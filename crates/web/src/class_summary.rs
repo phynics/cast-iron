@@ -389,7 +389,7 @@ fn feature_text(body: &[Block]) -> Option<String> {
 /// Spellcasting read from the feature's own sentences, for a class without the printed block.
 ///
 /// Each part must be stated plainly: one tradition (`divine spells drawn from the … list`); the preparing style
-/// (`prepare` or `do not need to prepare`); and a key ability that the text names twice, as
+/// (`prepare` or a negated `need to prepare`); and a key ability that the text names twice, as
 /// `{Ability} score` and `{Ability} modifier`, with no other ability named that way. One
 /// mention is not enough. Before corpus v0.1.25 the Bloodrager's section named `Constitution modifier`
 /// once, and the card showed no ability for it; the corrected text names Charisma twice.
@@ -414,7 +414,14 @@ fn casting_prose(body: &[Block]) -> Casting {
             })
         })
         .collect();
-    let style = if text.contains("do not need to prepare") || text.contains("don't need to prepare")
+    let style = if [
+        "do not need to prepare",
+        "don't need to prepare",
+        "does not need to prepare",
+        "doesn't need to prepare",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
     {
         Some("spontaneous")
     } else if text.contains("prepare") {
@@ -990,6 +997,19 @@ mod tests {
         ];
         let casting = read_without_typed(&body).summary.casting;
         assert_eq!(casting.line(), "Arcane, spontaneous");
+    }
+
+    #[test]
+    fn third_person_negation_means_spontaneous_casting() {
+        let body = vec![
+            heading("Spells"),
+            labelled(
+                "Spells",
+                "A bloodrager casts arcane spells drawn from the bloodrager spell list. The bloodrager does not need to prepare these spells in advance. The DC is 10 + the spell level + the bloodrager's Charisma modifier. A bloodrager receives bonus spells per day if she has a high Charisma score.",
+            ),
+        ];
+        let casting = read_without_typed(&body).summary.casting;
+        assert_eq!(casting.line(), "Arcane, spontaneous · Charisma");
     }
 
     #[test]
