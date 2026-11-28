@@ -41,53 +41,14 @@ test.describe("from the library as pinned", () => {
     await installLibrary(page);
   });
 
-  test("Abjuration lays its powers out as a head, a meta line, the effect, then one line per upgrade", async ({ page }) => {
+  test("A converted arcane school renders its printed prose without power layout", async ({ page }) => {
     await open(page, "ref/arcaneschool/abjuration");
-
-    // Resistance (Ex): a passive power. Its head holds the level, with no meta line.
-    const resistance = power(page, "Resistance (Ex)");
-    await expect(resistance.locator(".power-level")).toHaveText("Gained at Level 1");
-    await expect(resistance.locator(".power-level")).toContainText("Level 1");
-    await expect(resistance.locator(".power-meta")).toHaveCount(0);
-    const lines = await paragraphs(resistance);
-    // The base effect comes first, then one line per upgrade, in print order.
-    expect(lines[0]).toMatch(/^You gain resistance 5 to an energy type of your choice/);
-    expect(lines[1]).toMatch(/^At 11th level, this resistance increases to 10\./);
-    expect(lines[2]).toMatch(/^At 20th level, this resistance changes to immunity/);
-    expect(lines).toHaveLength(3);
-    await expect(resistance.locator(".power-upgrade strong").first()).toHaveText("At 11th level,");
-    // The labels of a passive row and of Gained are not shown.
-    await expect(resistance).not.toContainText("Passive");
-    await expect(resistance).not.toContainText("Gained:");
-
-    // Protective Ward (Su): the action and the uses fold into one muted meta line.
-    const ward = power(page, "Protective Ward (Su)");
-    // The dot is decorative: hidden from assistive technology, with a visually hidden comma beside it.
-    await expect(ward.locator(".power-meta .meta-sep")).toHaveAttribute("aria-hidden", "true");
-    await expect(ward.locator(".power-meta .sr-only")).toHaveText(", ");
-    expect(await ward.locator(".power-meta span:not(.meta-sep):not(.sr-only)").allInnerTexts()).toEqual([
-      "Standard action",
-      "3 + Intelligence modifier times/day",
-    ]);
-
-    // Energy Absorption (Su) is gained at 6th level.
-    await expect(power(page, "Energy Absorption (Su)").locator(".power-level")).toContainText("Level 6");
-
-    // A power before the first body heading is h2. The body's first heading, `Banishment School`
-    // (stored as h3), is h2 too, so the page skips no level (#12, L3), and the power after it is h3.
-    await expect(page.getByRole("heading", { level: 2, name: "Resistance (Ex)", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 3, name: "Aura of Banishment (Su)", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Banishment School" })).toBeVisible();
-
-    // A passive row and an action row: the passive text first, then the action as its own line.
-    const mastery = power(page, "Counterspell Mastery");
-    await expect(mastery.locator(".power-meta")).toContainText("Immediate action");
-    const masteryLines = await paragraphs(mastery);
-    expect(masteryLines[0]).toMatch(/^You gain Improved Counterspell/);
-    expect(masteryLines[1]).toMatch(/^You may attempt to counterspell an opponent's spell/);
-
-    // The power names are not in the page outline: they are not in the contents.
-    await expect(page.locator(".entry-contents, nav[aria-label='On this page']").getByText("Resistance (Ex)")).toHaveCount(0);
+    const resistance = page.getByRole("heading", { name: "Resistance (Ex)", exact: true });
+    await expect(resistance).toBeVisible();
+    await expect(resistance.locator("xpath=ancestor::div[contains(@class,'feature-head')]")).toHaveCount(1);
+    await expect(page.locator(".rich")).toContainText("At 11th level, this resistance increases to 10.");
+    await expect(page.locator(".rich")).toContainText("You can use this ability a number of times per day");
+    await expect(page.getByRole("heading", { name: "Banishment School", exact: true })).toBeVisible();
   });
 
   test("A mystery keeps the Prereq row and shows no level where Gained is absent", async ({ page }) => {
@@ -128,31 +89,14 @@ test.describe("from the library as pinned", () => {
     await expect(burning.locator(":scope > p").last().locator("strong")).toHaveText("Special:");
   });
 
-  test("A section label and the blocks under it render as they did before", async ({ page }) => {
+  test("A converted domain renders prose and its spell list without power layout", async ({ page }) => {
     await open(page, "ref/domain/fire");
-
-    // Fire Resistance (Ex): the base effect, then its upgrades.
-    const resistance = power(page, "Fire Resistance (Ex)");
-    const lines = await paragraphs(resistance);
-    expect(lines[0]).toMatch(/^You gain resist fire/);
-    expect(lines[1]).toMatch(/^At 12th level, your resistance increases to 20\./);
-    expect(lines[2]).toMatch(/^At 20th level, you gain immunity/);
-
-    // `Domain Spells` is a section label, not a power: a bold paragraph, then its list, no `.power`.
-    const label = page.locator(".rich > p", { has: page.locator(":scope > strong", { hasText: /^Domain Spells$/ }) });
-    await expect(label).toHaveCount(1);
-    await expect(label.locator("xpath=ancestor::*[contains(@class,'power')]")).toHaveCount(0);
-    await expect(label.locator("xpath=following-sibling::*[1]")).toHaveJSProperty("tagName", "OL");
-
-    // `Replacement Domain Spells` of a subdomain keeps its labeled rows.
-    const replacement = page
-      .locator(".rich > p", { has: page.locator(":scope > strong", { hasText: /^Replacement Domain Spells$/ }) })
-      .first();
-    await expect(replacement).toBeVisible();
-    const next = replacement.locator("xpath=following-sibling::p[1]");
-    await expect(next.locator("strong")).toHaveText("2nd:");
-    await expect(next).toHaveText("2nd: flaming sphere");
-    await expect(page.locator(".rich .power").filter({ hasText: "Replacement Domain Spells" })).toHaveCount(0);
+    const resistance = page.getByRole("heading", { name: "Fire Resistance (Ex)", exact: true });
+    await expect(resistance).toBeVisible();
+    await expect(resistance.locator("xpath=ancestor::div[contains(@class,'feature-head')]")).toHaveCount(1);
+    await expect(page.locator(".rich")).toContainText("This resistance increases to 20 at 12th level.");
+    await expect(page.locator(".rich")).toContainText("Domain Spells");
+    await expect(page.locator(".rich")).toContainText("burning hands");
   });
 
   test("A converted option is printed prose: the ability type in the title, no power layout", async ({ page }) => {
@@ -195,45 +139,13 @@ test.describe("from the library as pinned", () => {
     expect(await page.locator(".rich .power > p strong").allInnerTexts()).toEqual(["Special:"]);
   });
 
-  test("A long power name wraps and the level stays on its first line", async ({ page }) => {
+  test("A converted divination school renders its printed prose at mobile width", async ({ page }) => {
     await open(page, "ref/arcaneschool/divination", 390);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
-    const head = power(page, "In Accordance with the Prophecy (Su)").locator(".power-head");
-    await expect(head.locator(".power-level")).toBeVisible();
-
-    // Whether a name wraps at 390 px depends on the fonts of the machine. So measure the name on
-    // one line, then give the head 70% of that width for the name: the name must wrap whatever the
-    // font. The real styles still decide how the head lays out.
-    await head.evaluate((el) => {
-      const name = el.querySelector<HTMLElement>(".power-name")!;
-      const level = el.querySelector<HTMLElement>(".power-level")!;
-      const before = { whiteSpace: name.style.whiteSpace, flex: name.style.flex };
-      name.style.whiteSpace = "nowrap";
-      name.style.flex = "none";
-      const natural = name.getBoundingClientRect().width;
-      name.style.whiteSpace = before.whiteSpace;
-      name.style.flex = before.flex;
-      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
-      el.style.width = `${Math.ceil(natural * 0.7 + level.getBoundingClientRect().width + 2 * gap)}px`;
-    });
-
-    // The name's own line height, so the test does not depend on the size of the font either.
-    const line = await head.locator(".power-name").evaluate((el) => {
-      const style = getComputedStyle(el);
-      return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.3;
-    });
-    const [name, level, leader] = await Promise.all([
-      head.locator(".power-name").boundingBox(),
-      head.locator(".power-level").boundingBox(),
-      head.locator(".power-leader").boundingBox(),
-    ]);
-    // The name wraps, the level never does and sits on the first line at the right edge.
-    expect(name!.height).toBeGreaterThan(line * 1.5);
-    expect(level!.y).toBeLessThan(name!.y + line);
-    expect(Math.abs(level!.y - name!.y)).toBeLessThan(level!.height);
-    expect(level!.x + level!.width).toBeLessThanOrEqual(390);
-    // The leader takes only the space that is left, which is none when the name wraps.
-    expect(leader === null || leader.width < 2).toBe(true);
+    const forewarned = page.getByRole("heading", { name: "Forewarned (Su)", exact: true });
+    await expect(forewarned).toBeVisible();
+    await expect(forewarned.locator("xpath=ancestor::div[contains(@class,'feature-head')]")).toHaveCount(1);
+    await expect(page.locator(".rich")).toContainText("At 8th level, you are always aware");
   });
 
   // phynics/cast-iron-data#165: the printed text of the Linnorm ray names no table, so the corpus
