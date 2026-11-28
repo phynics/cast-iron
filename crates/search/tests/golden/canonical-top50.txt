@@ -1,16 +1,16 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 4d635089edcd34ad0c6d5a1e30b61d1e5fe728f1
-# tag v0.1.66
-# content vdfca03aaa4a17a38
+# corpus e44941514d105343ccf0ad90237c719d83825853
+# tag v0.1.70
+# content vc7b0040180469f0f
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
+ref/domain/fire
 ref/subtype/fire
 ref/spelldef/fire
 ref/rule/fire
 ref/arcaneschool/fire
 ref/rule/ss-fire
-ref/domain/fire
 ref/blessing/fire
 ref/ability/elements
 ref/carried/ultimate-magic/rules/spellcasting-class-options/cleric
@@ -323,6 +323,7 @@ ref/spell/hide-from-undead
 ref/spell/hide-from-undead-greater
 ref/magic-wondrous/amulet-of-the-blooded-undead
 ref/feat/blazing-channel
+ref/arcaneschool/necromancy
 ref/magic-armor/elysian-shield
 ref/trait/stubborn
 ref/feat/eerie-sense
@@ -330,8 +331,8 @@ ref/feat/charge-of-the-righteous
 ref/arc-witch/gravewalker
 ref/rule/high-rp-types
 ref/magic-ioun/amethyst-pyramid
-ref/discovery/boneshard-bomb
 ref/npc/master-of-undeath
+ref/discovery/boneshard-bomb
 ref/oraclecurse/lich
 ref/feat/cleansing-burst
 ref/arc-inquisitor/expulsionist
@@ -359,7 +360,6 @@ ref/faith/ruzel
 ref/pclass/death-slayer
 ref/carried/ultimate-magic/rules/spellcasting-class-options/cleric
 ref/monster/psychopomp-esobok
-ref/arcaneschool/necromancy
 ref/magic-armor/hallowed-chain-varisian
 query: magic missile
 ref/spell/magic-missile
@@ -367,6 +367,7 @@ ref/spell/magic-missile/mythic
 book-section/mythic-adventures/5-2-163
 ref/magic-weapon/quarterstaff-of-entwined-serpents
 ref/evolution/minor-magic
+ref/arcaneschool/evocation
 ref/magic-ring/ring-of-forcefangs
 ref/magic-ring/ring-of-stairs-and-stars
 ref/magic-wondrous/scarves-of-the-stinging-dancer
@@ -377,7 +378,6 @@ ref/feat/magic-trick
 ref/exploit/force-strike
 ref/magic-staff/staff-of-evocation
 ref/magic-staff/staff-of-minor-arcana
-ref/arcaneschool/evocation
 ref/magic-wondrous/mask-of-destruction-and-creation-nethys
 ref/monster/witchwyrd
 ref/eq-spellbook/calamaes-fragment
@@ -545,6 +545,7 @@ book-section/bestiary-4/2-10-1
 ref/eq-spellbook/master-books-of-rul-thaven
 ref/eq-spellbook/journeyman-book-of-rul-thaven
 ref/npc/shadow-cleric
+ref/arcaneschool/illusion
 ref/magic-staff/staff-of-stealth
 ref/magic-wondrous/dust-of-disappearance
 ref/rule/swi-cloak
@@ -564,7 +565,6 @@ ref/talent/the-whole-time
 ref/spell/vanish
 ref/npc/toothy-transmuter
 ref/npc/demonologist
-ref/magic-wondrous/mariners-eye-patch
 query: potion
 ref/rule/potions
 ref/eq-misc/potion-sponge
@@ -673,8 +673,8 @@ ref/feat/target-of-opportunity/stamina
 ref/feat/target-of-opportunity
 ref/feat/misdirection-attack
 ref/feat/shielded-gauntlet-attack
-ref/talent/positioning-attack
 ref/rule/swift-and-immediate-actions
+ref/talent/positioning-attack
 ref/feat/spring-attack/teitr
 ref/feat/spring-attack
 ref/carried/mythic-adventures/feats/spring-attack/mythic
@@ -700,8 +700,8 @@ ref/feat/improved-disarm-partner
 ref/feat/snap-shot
 ref/feat/paired-opportunists
 ref/feat/improved-two-weapon-fighting/stamina
-ref/feat/porcupine-defense/stamina
 ref/arc-fighter/two-weapon-warrior
+ref/feat/porcupine-defense/stamina
 ref/feat/aquatic-advantage
 ref/trait/reckless-contempt
 ref/feat/intrepid-rescuer/stamina
@@ -821,8 +821,8 @@ ref/carried/advanced-players-guide/rules/races/halflings/alternate-racial-traits
 ref/npc/chernasardo-sniper
 ref/feat/exquisite-sneak
 query: charm
-ref/spelldef/charm
 ref/domain/charm
+ref/spelldef/charm
 ref/shamanhex/charm
 ref/hex/charm
 ref/blessing/charm
@@ -950,15 +950,15 @@ ref/feat/flying-tackle
 ref/monster/giant-fly
 ref/spell/fly-mass
 ref/monster/hook-fly-giant-hook-fly
-ref/ragepower/bestial-flyer
 ref/feat/careful-flyer
 ref/monster/hook-fly-hook-fly-swarm
+ref/ragepower/bestial-flyer
 ref/trait/natural-flyer
-ref/ragepower/raging-flyer
 ref/magic-wondrous/carpet-of-flying
 ref/monster/giant-flytrap
 ref/magic-wondrous/broom-of-flying
 book-section/mythic-adventures/5-2-115
+ref/ragepower/raging-flyer
 ref/magic-wondrous/wings-of-flying-lesser
 ref/magic-wondrous/racing-broom-of-flying
 ref/rule/execute-flying-maneuvers
@@ -1229,8 +1229,8 @@ ref/spell/inflict-pain
 ref/spell/itching-curse
 ref/spell/darkvision
 query: arcane
-ref/blrgbloodline/arcane
 ref/sorcbloodline/arcane
+ref/blrgbloodline/arcane
 ref/carried/npc-codex/rules/prestige-class-npcs/arcane-trickster
 ref/carried/npc-codex/rules/prestige-class-npcs/arcane-archer
 ref/arc-bard/arcane-duelist
@@ -1552,21 +1552,21 @@ ref/feat/blinding-critical
 ref/misc/blinded
 ref/umr/blindsight
 ref/umr/blindsense
-ref/unchevolution/blindsight
 ref/feat/blinding-flash
 ref/carried/bestiary/rules/universal-monster-rules/blindsight
+ref/unchevolution/blindsight
 ref/spell/blinding-ray
 ref/evolution/blindsight
 ref/magic-fleshcraft/blinding-spittle-glands
 ref/carried/bestiary/rules/universal-monster-rules/blindsense
 ref/feat/blinding-critical/stamina
-ref/unchevolution/blindsense
 ref/mercy/blinded
 ref/invtalent/blinding-strike
 ref/feat/blinding-sneak-attack
 ref/ninjatrick/blinding-bomb
 ref/magic-enh/blinding
 ref/discovery/blinding-bomb
+ref/unchevolution/blindsense
 ref/evolution/blindsense
 ref/spell/blinding-ray/mythic
 ref/talent/blinding-strike
@@ -1587,11 +1587,11 @@ ref/magic-wondrous/swordmasters-blindfold
 ref/umr/light-blindness
 query: blood
 ref/arc-arcanist/blood-arcanist
+ref/class/bloodrager
 ref/ability/bloodrager-bloodlines
 ref/arc-summoner/blood-summoner
 ref/arc-bloodrager/bloodrider
 ref/umr/blood-drain
-ref/class/bloodrager
 ref/arc-kineticist/blood-kineticist
 ref/umr/blood-rage
 ref/arc-bloodrager/blood-conduit
@@ -1671,6 +1671,7 @@ ref/spell/lightning-bolt/mythic
 book-section/game-mastery-guide/5-5-8
 book-section/mythic-adventures/5-2-158
 ref/arc-vigilante/warlock
+ref/domain/fire
 ref/feat/symbolic-mastery
 ref/spell/call-lightning
 ref/magic-weapon/cornerstone-crossbow
@@ -1686,7 +1687,6 @@ ref/magic-weapon/vaultbow
 ref/spell/umbral-strike
 ref/magic-weapon/ikarikurusai-the-raging-cyclone
 ref/arc-fighter/cavern-sniper
-ref/spell/call-lightning-storm
 query: bow
 ref/arc-ranger/bow-nomad
 ref/spell/bow-spirit
@@ -1717,8 +1717,8 @@ ref/arc-monk/zen-archer
 ref/eq-weapon/hornbow-orc
 ref/magic-enh/adaptive
 ref/eq-weapon/spear-sling
-ref/trait/toxophilite
 ref/eq-weapon/composite-longbow
+ref/trait/toxophilite
 ref/eq-weapon/composite-shortbow
 ref/carried/mythic-adventures/feats/elven-accuracy/mythic
 ref/feat/stabbing-shot
@@ -1980,7 +1980,6 @@ ref/eq-weapon/combat-scabbard-sharpened
 ref/carried/mythic-adventures/feats/combat-reflexes/mythic
 ref/misc/combat-maneuver-bonus
 ref/misc/combat-maneuver-defense
-ref/talent/combat-swipe-unchained-rogue
 ref/feat/combat-casting
 ref/feat/combat-expertise/teitr
 ref/invtalent/combat-inspiration
@@ -1991,6 +1990,7 @@ ref/carried/bestiary/rules/monster-roles/combat-role
 ref/feat/combat-vigor
 ref/feat/combat-reflexes/stamina
 ref/feat/combat-style-master/stamina
+ref/talent/combat-swipe-unchained-rogue
 book-section/core-rulebook/8
 ref/rule/unarmed-combatant
 query: cure
@@ -2046,9 +2046,9 @@ ref/eq-poison/nights-eye-dust
 ref/infestation/soldiers-peace
 query: darkness
 ref/spelldef/darkness
+ref/domain/darkness
 ref/spell/darkness
 ref/blessing/darkness
-ref/domain/darkness
 ref/rule/darkness
 ref/carried/ultimate-magic/rules/spellcasting-class-options/cleric
 ref/spell/darkness/mythic
@@ -2332,8 +2332,8 @@ ref/magic-wondrous/belt-of-dwarvenkind
 ref/trait/ruthless
 ref/magic-wondrous/gray-gamblers-hat
 ref/trait/goldsniffer
-ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/arc-monk/ouat
+ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/trait/fungal-brewing
 ref/trait/grounded
 ref/trait/spellcasters-anathema
@@ -2486,7 +2486,6 @@ ref/npc/elemental-priest
 ref/carried/bestiary-2/monsters/elemental/magma/elder
 ref/feat/elemental-vigor
 ref/ragepower/elemental-rage
-ref/kipower/elemental-burst
 ref/feat/elemental-fist
 ref/magic-ring/elemental-ring
 ref/carried/bestiary/monsters/elemental/water/elder
@@ -2501,15 +2500,16 @@ ref/magic-armor/elemental-bulwark
 ref/eq-weapon/elemental-brine
 ref/trait/elemental-apprentice
 ref/feat/elemental-spell/teitr
+ref/kipower/elemental-burst
 ref/feat/elemental-spell
 ref/eq-misc/elemental-breath
 query: energy
 ref/umr/energy-drain
 ref/arc-alchemist/energy-scientist
 ref/exploit/energy-absorption
-ref/unchevolution/energy-attacks
 ref/feat/energy-channel
 ref/magic-enh/energy-resistance
+ref/unchevolution/energy-attacks
 ref/exploit/energy-shield
 ref/evolution/energy-attacks
 ref/ragepower/energy-resistance

@@ -8,8 +8,8 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.66`, commit `4d635089edcd34ad0c6d5a1e30b61d1e5fe728f1` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-11-27](status/2026-11-27-pin-corpus-v0-1-66.md) |
-| Content version | `vdfca03aaa4a17a38` (`cargo xtask content` on `main` at `5d4bf3a27` plus the v0.1.66 pin, 2026-11-27). `release` serves it too ([entry](status/2026-11-27-release-33af444-corpus-v0-1-66.md)). |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.70`, commit `e44941514d105343ccf0ad90237c719d83825853` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-11-28](status/2026-11-28-pin-corpus-v0-1-70.md) |
+| Content version | `vc7b0040180469f0f` (`cargo xtask content` with the v0.1.70 pin, 2026-11-28). `release` still serves `vdfca03aaa4a17a38` ([entry](status/2026-11-27-release-33af444-corpus-v0-1-66.md)). |
 | Library | 31,766 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 8 on `main` (`crates/schema/src/lib.rs`): the library is shipped and stored as gzip files ([decision](decisions/2026-11-27-precompressed-library.md)); `release` is schema 8 since 2026-11-27 (the haunt kind of schema 7 is in it too, [decision](decisions/2026-11-23-haunts-are-a-kind-schema-7.md)) |
 | `INDEX_FORMAT_VERSION` | 2 (`crates/search/src/lib.rs`) |
@@ -17,7 +17,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 ## Main and release
 
 - **`release` is at `33af444`**, published 2026-11-27: corpus `v0.1.66`, schema 8, index format 2, and the installer stall timeout of [#768](https://github.com/phynics/cast-iron/issues/768) ([release entry](status/2026-11-27-release-33af444-corpus-v0-1-66.md)). That is what Pages serves. The previous release was `36cacaa`, the first schema 8 release ([entry](status/2026-11-27-release-36cacaa-corpus-v0-1-65-schema-8.md)).
-- **`main` is ahead of `release` only by docs**: `main` was `33af444` when it was promoted, and later commits on `main` are status records. Promotion follows [releasing.md](releasing.md); `main` never publishes by itself.
+- **`main` includes the v0.1.70 corpus pin** for class-option entries from [#540](https://github.com/phynics/cast-iron/issues/540); `release` remains on v0.1.66 until promoted. Promotion follows [releasing.md](releasing.md); `main` never publishes by itself.
 - **The haunt window and the promotion gate are done.** The haunt kind (schema 7) is published, and the schema upgrade check of [releasing.md](releasing.md) (old library to new shell to new library, an interrupted download, stars including a haunt star made under `rule`) passed before the promotion in Chromium and WebKit.
 - **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. The class-option power check is an error from the v0.1.35 pin: 0 power errors, 19 powers excepted in `power-exceptions.toml` ([#557](https://github.com/phynics/cast-iron/issues/557)).
 
