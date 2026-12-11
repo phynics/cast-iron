@@ -949,6 +949,7 @@ ref/deed/quick-clear	class_option	Quick Clear
 ref/deed/slingers-luck	class_option	Slinger's Luck
 ref/deed/startling-shot	class_option	Startling Shot
 ref/deed/stunning-shot	class_option	Stunning Shot
+ref/deed/targeting	class_option	Targeting
 ref/deed/utility-shot	class_option	Utility Shot
 ref/discipline/abomination	class_option	Abomination
 ref/discipline/bleaching	class_option	Bleaching
@@ -2436,6 +2437,7 @@ ref/ragepower/greater-hurling	class_option	Greater Hurling
 ref/ragepower/greater-infernal-blood	class_option	Greater Infernal Blood
 ref/ragepower/greater-moon-totem	class_option	Greater Moon Totem
 ref/ragepower/greater-psychopomp-totem	class_option	Greater Psychopomp Totem
+ref/ragepower/greater-shove-aside	class_option	Greater Shove Aside
 ref/ragepower/greater-spire-totem	class_option	Greater Spire Totem
 ref/ragepower/greater-spirit-totem	class_option	Greater Spirit Totem
 ref/ragepower/greater-suffocating-grip	class_option	Greater Suffocating Grip
@@ -2532,6 +2534,7 @@ ref/ragepower/savage-intuition	class_option	Savage Intuition
 ref/ragepower/savage-jaw	class_option	Savage Jaw
 ref/ragepower/scent	class_option	Scent
 ref/ragepower/sharpened-accuracy	class_option	Sharpened Accuracy
+ref/ragepower/shove-aside	class_option	Shove Aside
 ref/ragepower/smasher	class_option	Smasher
 ref/ragepower/spell-sunder	class_option	Spell Sunder
 ref/ragepower/spellbreaker	class_option	Spellbreaker
@@ -2884,6 +2887,7 @@ ref/swashdeed/superior-feint	class_option	Superior Feint
 ref/swashdeed/swashbuckler-initiative	class_option	Swashbuckler Initiative
 ref/swashdeed/swashbucklers-edge	class_option	Swashbuckler's Edge
 ref/swashdeed/swashbucklers-grace	class_option	Swashbuckler's Grace
+ref/swashdeed/targeted-strike	class_option	Targeted Strike
 ref/talent/accurate-poisoner	class_option	Accurate Poisoner
 ref/talent/acrobatic-assist	class_option	Acrobatic Assist
 ref/talent/acrobatic-stunt	class_option	Acrobatic Stunt
