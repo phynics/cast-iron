@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus e44941514d105343ccf0ad90237c719d83825853
-# tag v0.1.70
-# content vc7b0040180469f0f
+# corpus a2687fa413e2584289ccf117f079a6e5f278d6e8
+# tag v0.1.71
+# content v9fe5d4c30428dd1d
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -136,9 +136,9 @@ ref/feat/rapid-grappler
 ref/feat/tatzlwyrm-grappler
 ref/feat/resisting-grappler
 ref/feat/rapid-grappler/stamina
-book-section/pathfinder-unchained/1-520
-book-section/pathfinder-unchained/1-561
-book-section/pathfinder-unchained/1-689
+book-section/pathfinder-unchained/1-522
+book-section/pathfinder-unchained/1-563
+book-section/pathfinder-unchained/1-691
 ref/arc-barbarian/brutal-pugilist
 ref/carried/bestiary/rules/universal-monster-rules/rake
 ref/umr/rake
@@ -299,9 +299,9 @@ ref/rule/npcclass-expert/expert
 ref/rule/npcclass-commoner/commoner
 ref/class/fighter
 ref/rule/npcclass-warrior/warrior
+ref/rule/class-fighter/fighter
 ref/rule/npcclass-aristocrat/aristocrat
 ref/rule/pclass-duelist/duelist
-ref/rule/class-fighter/fighter
 ref/rule/pclass-dragon-disciple/dragon-disciple
 ref/rule/feats-mastery
 ref/rule/pclass-assassin/assassin
@@ -445,8 +445,8 @@ book-section/chronicle-of-legends/1-114
 book-section/chronicle-of-legends/1-114-1
 book-section/monster-codex/21-1-1-11
 book-section/npc-codex/1-12
-book-section/pathfinder-unchained/1-1002-5
-book-section/pathfinder-unchained/1-308
+book-section/pathfinder-unchained/1-1004-5
+book-section/pathfinder-unchained/1-310
 book-section/ultimate-campaign/1-6-2-1-14
 book-section/ultimate-combat/1-5-16
 book-section/ultimate-magic/1-2-15
@@ -666,7 +666,7 @@ ref/magic-weapon/junkblade-goblin
 ref/magic-wondrous/warchanters-torch-goblin
 ref/trait/gold-goblin-regular
 book-section/monster-codex/9-2-1
-book-section/pathfinder-unchained/1-1042
+book-section/pathfinder-unchained/1-1044
 query: attack of opportunity
 ref/rule/attacks-of-opportunity
 ref/feat/target-of-opportunity/stamina
@@ -754,8 +754,8 @@ book-section/chronicle-of-legends/1-97
 book-section/chronicle-of-legends/1-97-1
 book-section/monster-codex/21-1-1-8
 book-section/npc-codex/1-9
-book-section/pathfinder-unchained/1-1000-5
-book-section/pathfinder-unchained/1-299
+book-section/pathfinder-unchained/1-1002-5
+book-section/pathfinder-unchained/1-301
 book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-113
 book-section/ultimate-campaign/1-6-2-1-11
 book-section/ultimate-combat/1-5-14
@@ -778,7 +778,7 @@ ref/talent/stealthy-sniper
 ref/talent/stealth-stunt
 ref/feat/stealth-synergy
 ref/trait/stealthy-escape
-book-section/pathfinder-unchained/1-223
+book-section/pathfinder-unchained/1-225
 ref/feat/hellcat-stealth
 ref/ninjatrick/fast-stealth
 ref/talent/fast-stealth
@@ -881,12 +881,12 @@ ref/feat/greater-weapon-focus/teitr
 ref/magic-weapon/focused-shadowcraft-weapon
 ref/feat/greater-weapon-focus/stamina
 ref/feat/gnome-weapon-focus
-book-section/pathfinder-unchained/1-811
+book-section/pathfinder-unchained/1-813
 ref/feat/gnome-weapon-focus/stamina
 ref/arc-magus/kensai
 ref/arc-magus/kapenia-dancer
-book-section/pathfinder-unchained/1-503
-book-section/pathfinder-unchained/1-533
+book-section/pathfinder-unchained/1-505
+book-section/pathfinder-unchained/1-535
 ref/feat/aquadynamic-focus
 ref/feat/martial-focus
 ref/feat/improvisational-focus
@@ -971,7 +971,7 @@ ref/magic-wondrous/carpet-of-flying-5-ft-by-10-ft
 ref/magic-wondrous/carpet-of-flying-5-ft-by-5-ft
 ref/carried/bestiary-2/monsters/fly/giant/special-abilities/disease/filth-fever/giant-fly
 ref/magic-wondrous/figurine-of-wondrous-power-ebony-fly
-book-section/pathfinder-unchained/1-167
+book-section/pathfinder-unchained/1-169
 ref/arc-fighter/airborne-ambusher
 query: summon
 ref/umr/summon
@@ -1184,13 +1184,13 @@ ref/arc-antipaladin/dread-vanguard
 ref/arc-antipaladin/fearmonger
 ref/spell/widen-auras
 ref/arc-antipaladin/insinuator
+ref/ability/channel-energy
 ref/spell/draconic-malice
 ref/feat/champion-of-malevolence
 ref/faith/hei-feng
 ref/carried/monster-codex/rules/bugbears/new-rules
 ref/spell/shared-suffering
 ref/arc-antipaladin/iron-tyrant
-ref/ability/channel-energy
 ref/arc-antipaladin/knight-of-the-sepulcher
 ref/spell/defile-armor
 ref/spell/inflict-serious-wounds
@@ -1421,8 +1421,8 @@ book-section/chronicle-of-legends/1-77
 book-section/chronicle-of-legends/1-77-1
 book-section/monster-codex/21-1-1-2
 book-section/npc-codex/1-3
-book-section/pathfinder-unchained/1-291
-book-section/pathfinder-unchained/1-997-3
+book-section/pathfinder-unchained/1-293
+book-section/pathfinder-unchained/1-999-3
 book-section/ultimate-campaign/1-6-2-1-3
 book-section/ultimate-combat/1-5-4
 book-section/ultimate-magic/1-2-3
@@ -1582,7 +1582,7 @@ ref/feat/greater-blind-fight
 ref/spell/power-word-blind/mythic
 ref/feat/greater-blind-fight/stamina
 ref/spell/power-word-blind
-book-section/pathfinder-unchained/1-370
+book-section/pathfinder-unchained/1-372
 ref/magic-wondrous/swordmasters-blindfold
 ref/umr/light-blindness
 query: blood
@@ -1871,8 +1871,8 @@ book-section/chronicle-of-legends/1-80
 book-section/chronicle-of-legends/1-80-1
 book-section/monster-codex/21-1-1-3
 book-section/npc-codex/1-4
-book-section/pathfinder-unchained/1-292
-book-section/pathfinder-unchained/1-999-1
+book-section/pathfinder-unchained/1-1001-1
+book-section/pathfinder-unchained/1-294
 book-section/ultimate-campaign/1-6-2-1-4
 book-section/ultimate-combat/1-5-6
 book-section/ultimate-magic/1-2-4
@@ -1885,8 +1885,8 @@ ref/npc/shoreline-cleric
 ref/npc/fire-cleric
 ref/npc/vivisectionist-cleric
 book-section/ultimate-magic/4-14-3
-book-section/pathfinder-unchained/1-999
-book-section/pathfinder-unchained/1-1052
+book-section/pathfinder-unchained/1-1001
+book-section/pathfinder-unchained/1-1054
 ref/feat/versatile-channeler
 ref/feat/adept-channel
 ref/eq-weaponenh/consecrated-weapon
