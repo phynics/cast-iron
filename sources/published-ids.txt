@@ -10404,6 +10404,7 @@ ref/deed/quick-clear
 ref/deed/slingers-luck
 ref/deed/startling-shot
 ref/deed/stunning-shot
+ref/deed/targeting
 ref/deed/utility-shot
 ref/discipline/abomination
 ref/discipline/bleaching
@@ -28109,6 +28110,7 @@ ref/ragepower/greater-hurling
 ref/ragepower/greater-infernal-blood
 ref/ragepower/greater-moon-totem
 ref/ragepower/greater-psychopomp-totem
+ref/ragepower/greater-shove-aside
 ref/ragepower/greater-spire-totem
 ref/ragepower/greater-spirit-totem
 ref/ragepower/greater-suffocating-grip
@@ -28205,6 +28207,7 @@ ref/ragepower/savage-intuition
 ref/ragepower/savage-jaw
 ref/ragepower/scent
 ref/ragepower/sharpened-accuracy
+ref/ragepower/shove-aside
 ref/ragepower/smasher
 ref/ragepower/spell-sunder
 ref/ragepower/spellbreaker
@@ -35375,6 +35378,7 @@ ref/swashdeed/superior-feint
 ref/swashdeed/swashbuckler-initiative
 ref/swashdeed/swashbucklers-edge
 ref/swashdeed/swashbucklers-grace
+ref/swashdeed/targeted-strike
 ref/talent/accurate-poisoner
 ref/talent/acrobatic-assist
 ref/talent/acrobatic-stunt
