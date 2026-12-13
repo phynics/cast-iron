@@ -98,36 +98,47 @@ fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u32> {
     None
 }
 
-impl PostingsSection {
-    /// Decodes the postings for a term. Malformed data ends the list early.
-    pub fn decode(&self, term: usize) -> Vec<Posting> {
-        let (Some(&a), Some(&b)) = (self.offsets.get(term), self.offsets.get(term + 1)) else {
-            return Vec::new();
-        };
-        let Some(buf) = self.blob.get(a as usize..b as usize) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        let (mut pos, mut doc) = (0, 0u32);
-        while pos < buf.len() {
-            let (Some(d), Some(t), Some(al), Some(x)) = (
-                get_varint(buf, &mut pos),
-                get_varint(buf, &mut pos),
-                get_varint(buf, &mut pos),
-                get_varint(buf, &mut pos),
-            ) else {
-                break;
-            };
-            let Some(nd) = doc.checked_add(d) else { break };
-            doc = nd;
-            out.push(Posting {
-                doc,
-                tf_title: t,
-                tf_alias: al,
-                tf_text: x,
-            });
+/// Zero-allocation iterator over the postings of one term (#790).
+pub(crate) struct PostingsIter<'a> {
+    buf: &'a [u8],
+    pos: usize,
+    doc: u32,
+}
+
+impl Iterator for PostingsIter<'_> {
+    type Item = Posting;
+
+    #[inline]
+    fn next(&mut self) -> Option<Posting> {
+        if self.pos >= self.buf.len() {
+            return None;
         }
-        out
+        let d = get_varint(self.buf, &mut self.pos)?;
+        let t = get_varint(self.buf, &mut self.pos)?;
+        let al = get_varint(self.buf, &mut self.pos)?;
+        let x = get_varint(self.buf, &mut self.pos)?;
+        self.doc = self.doc.checked_add(d)?;
+        Some(Posting {
+            doc: self.doc,
+            tf_title: t,
+            tf_alias: al,
+            tf_text: x,
+        })
+    }
+}
+
+impl PostingsSection {
+    /// Iterates the postings for a term without allocating (#790). Malformed data ends the list early.
+    pub(crate) fn iter(&self, term: usize) -> PostingsIter<'_> {
+        let buf = match (self.offsets.get(term), self.offsets.get(term + 1)) {
+            (Some(&a), Some(&b)) => self.blob.get(a as usize..b as usize).unwrap_or(&[]),
+            _ => &[],
+        };
+        PostingsIter {
+            buf,
+            pos: 0,
+            doc: 0,
+        }
     }
 
     pub fn validate(&self) -> Result<(), IndexError> {

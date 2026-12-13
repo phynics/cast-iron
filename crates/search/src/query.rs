@@ -264,39 +264,30 @@ impl SearchIndex {
         let idf_of = |df: f32| (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
         // A prefix such as "fire" expands to completions such as "firewood". Scoring each
         // completion with its own IDF lets the rarest completion win, which is noise. All
-        // completions share the IDF of the set of documents that the prefix matches.
-        let prefix_idf = {
-            timer.enter(Phase::Lookup);
-            let mut seen = vec![false; m.docs.len()];
-            let mut count = 0u32;
-            for &(ti, weight) in expansion {
-                if weight < 1.0 {
-                    for p in self.postings.decode(ti) {
-                        if let Some(slot) = seen.get_mut(p.doc as usize)
-                            && !*slot
-                        {
-                            *slot = true;
-                            count += 1;
-                        }
-                    }
-                }
-            }
-            timer.exit(Phase::Lookup);
-            idf_of(count as f32)
-        };
+        // completions share the IDF of the set of documents that the prefix matches, computed in
+        // one pass over the postings without decoding any term twice (#790).
         let mut map = TokenHits::new(m.docs.len());
+        let mut prefix_docs: Vec<u32> = Vec::new();
+        let mut prefix_scores: Vec<f32> = Vec::new();
+        let mut has_prefix = false;
         for &(ti, weight) in expansion {
-            let idf = if weight < 1.0 {
-                prefix_idf
+            let is_prefix = weight < 1.0;
+            if is_prefix && !has_prefix {
+                has_prefix = true;
+                prefix_scores.resize(m.docs.len(), 0.0);
+            }
+            let exact_idf = if is_prefix {
+                1.0
             } else {
                 idf_of(self.postings.dfs[ti] as f32)
             };
             timer.enter(Phase::Lookup);
-            let postings = self.postings.decode(ti);
-            timer.exit(Phase::Lookup);
-            timer.enter(Phase::Scoring);
-            for p in postings {
+            for p in self.postings.iter(ti) {
+                timer.exit(Phase::Lookup);
+                timer.enter(Phase::Scoring);
                 let Some(d) = m.docs.get(p.doc as usize) else {
+                    timer.exit(Phase::Scoring);
+                    timer.enter(Phase::Lookup);
                     continue;
                 };
                 let part = |tf: u32, len: u32, a: f32, w: f32| {
@@ -309,11 +300,49 @@ impl SearchIndex {
                 let s = part(p.tf_title, d.len_title, m.avg_title, W_TITLE)
                     + part(p.tf_alias, d.len_alias, m.avg_alias, W_ALIAS)
                     + part(p.tf_text, d.len_text, m.avg_text, W_TEXT);
-                let e = map.entry(p.doc);
-                e.score += s * idf * weight;
-                e.in_title |= p.tf_title > 0;
+                if is_prefix {
+                    let slot = &mut prefix_scores[p.doc as usize];
+                    if *slot == 0.0 && s == 0.0 {
+                        // Still track unique doc for prefix_idf even if s == 0.
+                        prefix_docs.push(p.doc);
+                    } else if *slot == 0.0 {
+                        prefix_docs.push(p.doc);
+                    }
+                    *slot += s * weight;
+                    map.entry(p.doc).in_title |= p.tf_title > 0;
+                } else {
+                    let e = map.entry(p.doc);
+                    e.score += s * exact_idf * weight;
+                    e.in_title |= p.tf_title > 0;
+                }
+                timer.exit(Phase::Scoring);
+                timer.enter(Phase::Lookup);
             }
-            timer.exit(Phase::Scoring);
+            timer.exit(Phase::Lookup);
+        }
+        if has_prefix {
+            // Deduplicate prefix_docs using a dense bit/bool check only if needed; prefix_docs
+            // may have duplicates across multiple prefix terms, so sort/dedup or count via map.
+            // Actually `map.docs` holds every doc touched by prefix (plus exact if any).
+            // Use a fast seen check over prefix_docs to compute exact unique count!
+            let mut seen = vec![false; m.docs.len()];
+            let mut unique_count = 0u32;
+            for &doc in &prefix_docs {
+                if !seen[doc as usize] {
+                    seen[doc as usize] = true;
+                    unique_count += 1;
+                }
+            }
+            let prefix_idf = idf_of(unique_count as f32);
+            for &doc in &prefix_docs {
+                if seen[doc as usize] {
+                    seen[doc as usize] = false;
+                    let raw = prefix_scores[doc as usize];
+                    if raw != 0.0 {
+                        map.entry(doc).score += raw * prefix_idf;
+                    }
+                }
+            }
         }
         map
     }
@@ -354,11 +383,11 @@ impl SearchIndex {
                 .map(|i| i as u32)
                 .collect()
         } else {
-            match self.score_docs(&qtokens, |doc| mask.allows(doc), &mut NoTimer) {
-                Some((scored, _)) => scored.into_iter().map(|(doc, _)| doc).collect(),
-                None => return FilterCounts::default(),
-            }
+            self.matching_doc_ids(&qtokens, |doc| mask.allows(doc))
         };
+        if base.is_empty() {
+            return FilterCounts::default();
+        }
 
         // Each active filter group gets one bit. A document's failure mask then answers every
         // chip at once: the full result passes no bit, and a chip ignores its own group, so a
@@ -764,18 +793,26 @@ impl SearchIndex {
             per_token.push(self.token_hits(&exp, timer));
         }
         let qn = qtokens.join(" ");
-        let (first, rest) = per_token.split_first().expect("non-empty");
+        // Drive intersection from the smallest token hit list, while summing scores in original
+        // token order so floating-point sums stay identical (#790).
+        let min_idx = per_token
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, m)| m.docs.len())
+            .map(|(i, _)| i)
+            .unwrap_or(0);
         let mut scored: Vec<(u32, f32)> = Vec::new();
+        let mut nt = String::new();
+        let mut alias_buf = String::new();
         timer.enter(Phase::Scoring);
-        for &doc in &first.docs {
-            let h0 = first.get(doc).expect("touched document");
+        for &doc in &per_token[min_idx].docs {
             if !accept(doc as usize) {
                 continue;
             }
-            let mut score = h0.score;
-            let mut all_title = h0.in_title;
+            let mut score = 0.0f32;
+            let mut all_title = true;
             let mut ok = true;
-            for m in rest {
+            for m in &per_token {
                 match m.get(doc) {
                     Some(h) => {
                         score += h.score;
@@ -791,18 +828,26 @@ impl SearchIndex {
                 continue;
             }
             let d = &self.meta.docs[doc as usize];
-            let nt = normalize(&d.title);
+            crate::text::normalize_into(&d.title, &mut nt);
             let mut boost = 0.0f32;
             if nt == qn {
                 boost = BOOST_EXACT_TITLE;
-            } else if d.kind == "rule" && d.aliases.iter().any(|a| normalize(a) == qn) {
+            } else if d.kind == "rule"
+                && d.aliases.iter().any(|a| {
+                    crate::text::normalize_into(a, &mut alias_buf);
+                    alias_buf == qn
+                })
+            {
                 // Exact named rule sections should beat a longer item title sharing the prefix.
                 boost = 600.0;
             } else if nt.starts_with(&qn) {
                 boost = BOOST_TITLE_PREFIX;
             } else if all_title {
                 boost = BOOST_ALL_IN_TITLE;
-            } else if d.aliases.iter().any(|a| normalize(a) == qn) {
+            } else if d.aliases.iter().any(|a| {
+                crate::text::normalize_into(a, &mut alias_buf);
+                alias_buf == qn
+            }) {
                 boost = BOOST_FEATURE_ALIAS;
             }
             if d.kind == crate::BOOK_SECTION_KIND {
@@ -812,6 +857,67 @@ impl SearchIndex {
         }
         timer.exit(Phase::Scoring);
         Some((scored, matcher))
+    }
+
+    /// Intersects postings for `qtokens` without computing BM25 scores or title boosts (#790).
+    fn matching_doc_ids(&self, qtokens: &[String], accept: impl Fn(usize) -> bool) -> Vec<u32> {
+        let last = qtokens.len() - 1;
+        let n = self.meta.docs.len();
+        let mut sets: Vec<Vec<u32>> = Vec::with_capacity(qtokens.len());
+        let mut seen = vec![0u32; n];
+        let mut stamp = 0u32;
+        for (i, q) in qtokens.iter().enumerate() {
+            let (exp, _) = self.expand(q, i == last);
+            if exp.is_empty() {
+                return Vec::new();
+            }
+            stamp += 1;
+            let mut docs = Vec::new();
+            for (ti, _) in exp {
+                for p in self.postings.iter(ti) {
+                    let d = p.doc as usize;
+                    if d < n && seen[d] != stamp {
+                        seen[d] = stamp;
+                        docs.push(p.doc);
+                    }
+                }
+            }
+            if docs.is_empty() {
+                return Vec::new();
+            }
+            sets.push(docs);
+        }
+        if sets.len() == 1 {
+            return sets
+                .into_iter()
+                .next()
+                .unwrap()
+                .into_iter()
+                .filter(|&d| accept(d as usize))
+                .collect();
+        }
+        let min_idx = sets
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, s)| s.len())
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        // Count membership across the remaining sets using `seen`.
+        seen.fill(0);
+        for (idx, set) in sets.iter().enumerate() {
+            if idx == min_idx {
+                continue;
+            }
+            for &d in set {
+                seen[d as usize] += 1;
+            }
+        }
+        let needed = (sets.len() - 1) as u32;
+        sets[min_idx]
+            .iter()
+            .copied()
+            .filter(|&d| seen[d as usize] == needed && accept(d as usize))
+            .collect()
     }
 
     fn make_hit<T: PhaseTimer>(&self, ord: u32, score: f32, m: &Matcher, timer: &mut T) -> Hit {

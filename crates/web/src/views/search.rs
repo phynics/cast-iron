@@ -1068,6 +1068,52 @@ pub(crate) fn discovery_for(
 pub const MISSING_BOOK_LINE: &str =
     "A book in this link isn't in your library, so it can't match anything.";
 
+#[derive(Clone)]
+struct CachedPageResults {
+    seq: u64,
+    index: Rc<SearchIndex>,
+    query: Query,
+    query_text: String,
+    grouped: Vec<SearchHit>,
+}
+
+/// Materializes `hits` in place (snippets/highlights and rule/feature anchors) (#790).
+async fn materialize_search_hits(
+    idx: &SearchIndex,
+    query: &Query,
+    query_text: &str,
+    library: &crate::library::Library,
+    hits: &mut [SearchHit],
+) {
+    let highlighter = idx.highlighter(query);
+    for result in hits.iter_mut() {
+        idx.materialize_hit(&highlighter, &mut result.hit);
+        for (hit, _) in &mut result.variants {
+            idx.materialize_hit(&highlighter, hit);
+        }
+    }
+    for result in hits.iter_mut() {
+        for (hit, anchor) in std::iter::once((&result.hit, &mut result.anchor)).chain(
+            result
+                .variants
+                .iter_mut()
+                .map(|(hit, anchor)| (&*hit, anchor)),
+        ) {
+            if hit.kind != EntryKind::Rule.slug() {
+                if feature_alias_kind(&hit.kind) {
+                    *anchor = hit.alias.clone();
+                }
+                continue;
+            }
+            if let Ok(id) = EntryId::parse(hit.id.clone())
+                && let Ok(entry) = library.entry(&id).await
+            {
+                *anchor = crate::views::entry_contents::matching_heading(&entry.body, query_text);
+            }
+        }
+    }
+}
+
 #[component]
 pub fn Search() -> impl IntoView {
     let library = use_library();
@@ -1126,6 +1172,7 @@ pub fn Search() -> impl IntoView {
     // book is active or nothing is hidden.
     let inactive = RwSignal::new(None::<InactiveMatches>);
     let seq = StoredValue::new(0u64);
+    let cached_pages = StoredValue::new_local(None::<CachedPageResults>);
     let filters_open = RwSignal::new(false);
     let publication_filter = RwSignal::new(String::new());
     let publications_open = RwSignal::new(false);
@@ -1166,13 +1213,13 @@ pub fn Search() -> impl IntoView {
             if previous.as_ref() != Some(&current) {
                 pages.update_untracked(|p| *p = 1);
             }
-            let limit = pages.get() * PAGE;
+            let page_limit = pages.get_untracked() * PAGE;
             let id = seq.get_value() + 1;
             seq.set_value(id);
             let library = library.clone();
             let query = current.query(usize::MAX);
             // The requested page is sliced only after eligible hits have been ranked and counted.
-            let page_limit = limit;
+            let has_revisions = u64::from(revision_state.is_some());
             let runs = !current.q.trim().is_empty() || current.filter_count() > 0;
             spawn_local(async move {
                 // A search that outlives the screen must not read its signals: the owner is
@@ -1183,13 +1230,19 @@ pub fn Search() -> impl IntoView {
                         && library.selection_revision().get_untracked() == revision
                 };
                 if !runs {
+                    cached_pages.update_value(|slot| *slot = None);
                     phase.set(Phase::Idle);
                     search_ms.set(None);
                     inactive.set(None);
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;
                     if let Ok(fresh) = discovery
-                        .filter_counts_counted("", &Filters::default(), counts_row)
+                        .filter_counts_counted_cached(
+                            "",
+                            &Filters::default(),
+                            has_revisions,
+                            counts_row,
+                        )
                         .await
                         && alive()
                     {
@@ -1299,7 +1352,7 @@ pub fn Search() -> impl IntoView {
                 }
                 let grouped = grouped_hits(all_hits);
                 let groups = grouped.len();
-                let mut hits = grouped.into_iter().take(page_limit).collect::<Vec<_>>();
+                let mut hits = grouped.iter().take(page_limit).cloned().collect::<Vec<_>>();
                 // Only the rendered rows scan their document text for highlights.
                 let highlighter = idx.highlighter(&query);
                 let section_total = section_hits.len();
@@ -1317,18 +1370,14 @@ pub fn Search() -> impl IntoView {
                         })
                     })
                     .collect::<Vec<_>>();
-                for result in &mut hits {
-                    idx.materialize_hit(&highlighter, &mut result.hit);
-                    for (hit, _) in &mut result.variants {
-                        idx.materialize_hit(&highlighter, hit);
-                    }
-                }
                 for section in &mut sections {
                     idx.materialize_hit(&highlighter, &mut section.hit);
                 }
                 let engine_ms = now() - started;
                 let fresh_counts = discovery
-                    .filter_counts_counted(&current.q, &query.filters, |id| counts_row(id))
+                    .filter_counts_counted_cached(&current.q, &query.filters, has_revisions, |id| {
+                        counts_row(id)
+                    })
                     .await
                     .ok();
                 let mut facet_data = Vec::new();
@@ -1375,33 +1424,17 @@ pub fn Search() -> impl IntoView {
                 // never cause shard reads. A result that the query matched through a class
                 // feature (#540) carries the feature's name in the anchor of its link; the entry
                 // page resolves the anchor from the entry it loads, so no shard is read here.
-                let query_text = current.q.clone();
-                for result in &mut hits {
-                    for (hit, anchor) in std::iter::once((&result.hit, &mut result.anchor)).chain(
-                        result
-                            .variants
-                            .iter_mut()
-                            .map(|(hit, anchor)| (&*hit, anchor)),
-                    ) {
-                        if hit.kind != EntryKind::Rule.slug() {
-                            if feature_alias_kind(&hit.kind) {
-                                *anchor = hit.alias.clone();
-                            }
-                            continue;
-                        }
-                        if let Ok(id) = EntryId::parse(hit.id.clone())
-                            && let Ok(entry) = library.entry(&id).await
-                        {
-                            *anchor = crate::views::entry_contents::matching_heading(
-                                &entry.body,
-                                &query_text,
-                            );
-                        }
-                    }
-                }
+                materialize_search_hits(&idx, &query, &current.q, &library, &mut hits).await;
                 if !alive() {
                     return;
                 }
+                cached_pages.set_value(Some(CachedPageResults {
+                    seq: id,
+                    index: idx,
+                    query,
+                    query_text: current.q.clone(),
+                    grouped,
+                }));
                 eligible_facets.set(facet_data);
                 if let Some(fresh) = fresh_counts {
                     counts.set(Some(fresh));
@@ -1430,6 +1463,54 @@ pub fn Search() -> impl IntoView {
                 });
             });
             previous_value
+        });
+    }
+
+    // "Show more results" materializes only the newly revealed slice from the cached grouped
+    // results instead of re-running the search (#790).
+    {
+        let library = library.clone();
+        crate::views::util::effect(move || {
+            let limit = pages.get() * PAGE;
+            let current_len = phase.with_untracked(|p| match p {
+                Phase::Done { hits, .. } => Some(hits.len()),
+                _ => None,
+            });
+            let Some(already) = current_len else {
+                return;
+            };
+            if limit <= already {
+                return;
+            }
+            let next_slice = cached_pages.with_value(|slot| {
+                let cached = slot.as_ref()?;
+                if seq.try_get_value() != Some(cached.seq) || already >= cached.grouped.len() {
+                    return None;
+                }
+                let end = limit.min(cached.grouped.len());
+                Some((
+                    cached.seq,
+                    Rc::clone(&cached.index),
+                    cached.query.clone(),
+                    cached.query_text.clone(),
+                    cached.grouped[already..end].to_vec(),
+                ))
+            });
+            let Some((cached_seq, idx, query, query_text, mut extra)) = next_slice else {
+                return;
+            };
+            let library = library.clone();
+            spawn_local(async move {
+                materialize_search_hits(&idx, &query, &query_text, &library, &mut extra).await;
+                if seq.try_get_value() != Some(cached_seq) {
+                    return;
+                }
+                phase.update(|p| {
+                    if let Phase::Done { hits, .. } = p {
+                        hits.extend(extra);
+                    }
+                });
+            });
         });
     }
 
