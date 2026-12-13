@@ -2792,24 +2792,8 @@ mark {
   }
 }
 
-.class-skills > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  margin: calc(var(--space-1) * -1) 0;
-  cursor: pointer;
-  list-style: none;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.class-skills > summary::-webkit-details-marker {
-  display: none;
-}
-
 .class-skill-list {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   padding: 0;
   list-style: none;
 }

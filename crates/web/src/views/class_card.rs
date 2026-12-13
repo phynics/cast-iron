@@ -4,7 +4,6 @@
 //! The values come from `class_summary`. A row without a reliable value is not drawn.
 
 use crate::class_summary::ClassSummary;
-use crate::fmt;
 use crate::views::icons;
 use leptos::prelude::*;
 
@@ -70,17 +69,9 @@ pub fn class_card(summary: &ClassSummary, list: Option<SpellListLink>) -> Option
                 view! { <li>{ability}{group.skills.join(", ")}</li> }
             })
             .collect_view();
-        action_row(
+        row(
             "Class skills",
-            view! {
-                <details class="class-skills">
-                    <summary>
-                        {icons::chevron_right("disclosure-chevron")}
-                        {fmt::pluralize(summary.skill_count(), "skill", "skills")}
-                    </summary>
-                    <ul class="class-skill-list">{groups}</ul>
-                </details>
-            },
+            view! { <ul class="class-skill-list">{groups}</ul> },
         )
     });
     let alignment = summary

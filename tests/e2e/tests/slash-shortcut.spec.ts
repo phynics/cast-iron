@@ -52,3 +52,33 @@ test("slash focuses the field of the results page instead of opening a second on
   await expect(page.locator("#search-input")).toBeFocused();
   await expect(quickSearch(page)).toBeHidden();
 });
+
+test("Ctrl+F opens Quick search, preserves an open query, and focuses the results field", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/entry/ref/feat/dodge");
+  await expect(page.getByTestId("entry-title")).toHaveText("Dodge");
+
+  await page.keyboard.press("Control+f");
+  const field = quickField(page);
+  await expect(quickSearch(page)).toBeVisible();
+  await expect(field).toBeFocused();
+
+  await page.keyboard.type("fire");
+  await expect(field).toHaveValue("fire");
+  await page.keyboard.press("Control+f");
+  await expect(quickSearch(page)).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("fire");
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(quickSearch(page)).toBeHidden();
+
+  await page.goto("#/search?q=fire");
+  await waitResults(page, "fire");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("Control+f");
+  await expect(page.locator("#search-input")).toBeFocused();
+  await expect(page.locator("#search-input")).toHaveValue("fire");
+  await expect(quickSearch(page)).toBeHidden();
+});
