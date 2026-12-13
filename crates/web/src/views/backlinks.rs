@@ -1,4 +1,4 @@
-//! The "Referenced by" panel: entries whose body links point at this one.
+//! The "Referenced from" panel: entries whose body links point at this one.
 //!
 //! The reverse index is optional. A library without it, or without a row for this target,
 //! renders nothing; a read error is logged and also renders nothing, so the entry itself
@@ -16,10 +16,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
 
-/// Rows shown before a group offers "Show all".
+/// Rows shown before a list offers "Show all".
 pub const GROUP_PREVIEW: usize = 8;
-/// Groups with this many rows or fewer open by default.
-pub const OPEN_GROUP_UP_TO: usize = 3;
 
 /// One source entry that links here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,18 +25,11 @@ pub struct BacklinkRow {
     pub source: EntryId,
     pub title: String,
     pub kind: EntryKind,
-    /// The publication that owns the source, used as the group heading.
+    /// The publication that owns the source, shown on the row.
     pub book: String,
     /// The heading in the current entry that the source linked to, when one source reaches
     /// this target through exactly one anchor.
     pub anchor: Option<String>,
-}
-
-/// Rows under one publication heading.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BacklinkGroup {
-    pub heading: String,
-    pub rows: Vec<BacklinkRow>,
 }
 
 /// One row per source. The compiler already collapses a source's several anchors; this
@@ -67,8 +58,9 @@ pub fn rows(library: &Library, sources: &[BacklinkSource]) -> Vec<BacklinkRow> {
         let Some(stub) = library.stub(&source) else {
             continue;
         };
+        let book_id = library.row_book(stub);
         let book = library
-            .source(&stub.source)
+            .source(book_id)
             .map_or_else(|| "Other".to_string(), |source| source.title.clone());
         out.push(BacklinkRow {
             source: stub.id.clone(),
@@ -79,27 +71,8 @@ pub fn rows(library: &Library, sources: &[BacklinkSource]) -> Vec<BacklinkRow> {
         });
     }
     cast_iron_sort::sort_by(&mut out, |a, b| {
-        (sort_key(&a.title), &a.source).cmp(&(sort_key(&b.title), &b.source))
+        (sort_key(&a.title), &a.book, &a.source).cmp(&(sort_key(&b.title), &b.book, &b.source))
     });
-    out
-}
-
-/// Groups rows by publication, headings in name order and rows in title order.
-pub fn group(rows: Vec<BacklinkRow>) -> Vec<BacklinkGroup> {
-    let mut groups: BTreeMap<String, Vec<BacklinkRow>> = BTreeMap::new();
-    for row in rows {
-        groups.entry(row.book.clone()).or_default().push(row);
-    }
-    let mut out: Vec<BacklinkGroup> = groups
-        .into_iter()
-        .map(|(heading, mut rows)| {
-            cast_iron_sort::sort_by(&mut rows, |a, b| {
-                (sort_key(&a.title), &a.source).cmp(&(sort_key(&b.title), &b.source))
-            });
-            BacklinkGroup { heading, rows }
-        })
-        .collect();
-    cast_iron_sort::sort_by_cached_key(&mut out, |a| sort_key(&a.heading));
     out
 }
 
@@ -168,22 +141,33 @@ pub fn Backlinks(
                 if rows.is_empty() {
                     return ().into_any();
                 }
-                let groups = group(rows);
-                let total: usize = groups.iter().map(|group| group.rows.len()).sum();
-                let groups_view = groups
-                    .into_iter()
-                    .map(|group| {
-                        group_view(&library, &current, &headings, group)
-                    })
+                let total = rows.len();
+                let (preview, rest) = split_preview(&rows);
+                let preview_rows = preview
+                    .iter()
+                    .map(|row| row_view(&library, &current, &headings, row.clone()))
                     .collect_view();
+                let rest: Vec<BacklinkRow> = rest.to_vec();
+                let lazy_library = library.clone();
+                let lazy_current = current.clone();
+                let lazy_headings = headings.clone();
                 view! {
                     <details class="ref-block entry-backlinks ref-fold" id="entry-backlinks" open=move || open.get()>
                         <summary>
                             {icons::chevron_right("disclosure-chevron")}
-                            <span class="ref-fold-name">"Referenced by"</span>
+                            <span class="ref-fold-name">"Referenced from"</span>
                             <span class="rel-count">{fmt::count(total)}</span>
                         </summary>
-                        {groups_view}
+                        <ul class="ref-list">{preview_rows}</ul>
+                        {(!rest.is_empty()).then(|| show_all(total, Rc::new(move || view! {
+                            <ul class="ref-list">
+                                {rest.iter()
+                                    .map(|row| {
+                                        row_view(&lazy_library, &lazy_current, &lazy_headings, row.clone())
+                                    })
+                                    .collect_view()}
+                            </ul>
+                        }.into_any())))}
                     </details>
                 }.into_any()
             }
@@ -216,48 +200,6 @@ pub fn show_all(count: usize, rows: Rc<dyn Fn() -> AnyView>) -> AnyView {
     .into_any()
 }
 
-fn group_view(
-    library: &Library,
-    current: &EntryId,
-    headings: &BTreeMap<String, String>,
-    group: BacklinkGroup,
-) -> impl IntoView + use<> {
-    let count = group.rows.len();
-    let open = count <= OPEN_GROUP_UP_TO;
-    let (preview, rest) = split_preview(&group.rows);
-    let preview_rows = preview
-        .iter()
-        .map(|row| row_view(library, current, headings, row.clone()))
-        .collect_view();
-    // The rest waits until "Show all" opens, so a heavily linked entry does not build every
-    // row inside a closed disclosure. The closure owns what it needs, so it can run after the
-    // first render.
-    let rest: Vec<BacklinkRow> = rest.to_vec();
-    let lazy_library = library.clone();
-    let lazy_current = current.clone();
-    let lazy_headings = headings.clone();
-    let heading = group.heading;
-    view! {
-        <details class="rel-group backlink-group" open=open>
-            <summary>
-                {icons::chevron_right("disclosure-chevron")}
-                <span class="rel-group-name">{heading}</span>
-                <span class="rel-count">{fmt::count(count)}</span>
-            </summary>
-            <ul class="ref-list">{preview_rows}</ul>
-            {(!rest.is_empty()).then(|| show_all(count, Rc::new(move || view! {
-                <ul class="ref-list">
-                    {rest.iter()
-                        .map(|row| {
-                            row_view(&lazy_library, &lazy_current, &lazy_headings, row.clone())
-                        })
-                        .collect_view()}
-                </ul>
-            }.into_any())))}
-        </details>
-    }
-}
-
 fn row_view(
     library: &Library,
     current: &EntryId,
@@ -282,11 +224,12 @@ fn row_view(
         .href();
         view! { <a class="muted backlink-anchor" href=href>{format!("at {text}")}</a> }
     });
+    let meta = format!(" · {kind} · {}", row.book);
     let _ = library;
     view! {
         <li>
             <a href=href>{title}</a>
-            <span class="muted">" · "{kind}</span>
+            <span class="muted">{meta}</span>
             {anchor}
         </li>
     }
@@ -317,37 +260,6 @@ mod tests {
                     Some("one".to_string())
                 ),
             ]
-        );
-    }
-
-    #[test]
-    fn groups_are_named_sorted_and_split_at_the_preview() {
-        let row = |id: &str, title: &str, book: &str| BacklinkRow {
-            source: EntryId::parse(id).unwrap(),
-            title: title.into(),
-            kind: EntryKind::Rule,
-            book: book.into(),
-            anchor: None,
-        };
-        let groups = group(vec![
-            row("ref/rule/b", "Beta", "Zed"),
-            row("ref/rule/a", "Alpha", "Able"),
-            row("ref/rule/c", "Gamma", "Able"),
-        ]);
-        assert_eq!(
-            groups
-                .iter()
-                .map(|group| group.heading.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Able", "Zed"]
-        );
-        assert_eq!(
-            groups[0]
-                .rows
-                .iter()
-                .map(|row| row.title.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Alpha", "Gamma"]
         );
     }
 

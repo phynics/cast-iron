@@ -7,7 +7,6 @@ use crate::fmt;
 use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
 use crate::library::{Library, LibraryError, use_library};
 use crate::route::{Route, push, replace, use_route};
-use crate::views::book_tier::Tier;
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::filter_menu::{
@@ -96,19 +95,6 @@ pub fn meta_parts(detail: Option<&SpellListDetail>, book: Option<&str>) -> Vec<(
         parts.push((Part::Book, book.to_string()));
     }
     parts
-}
-
-/// Keeps the order inside each tier and puts Rulebooks first, then the other tiers in
-/// [`Tier::ALL`] order. A tier with no spell is left out.
-pub fn by_tier<T>(rows: Vec<(Tier, T)>) -> Vec<(Tier, Vec<T>)> {
-    let mut groups: Vec<(Tier, Vec<T>)> = Tier::ALL.iter().map(|&t| (t, Vec::new())).collect();
-    for (tier, row) in rows {
-        if let Some((_, rows)) = groups.iter_mut().find(|(t, _)| *t == tier) {
-            rows.push(row);
-        }
-    }
-    groups.retain(|(_, rows)| !rows.is_empty());
-    groups
 }
 
 /// `1 spell` or `22 spells`.
@@ -290,13 +276,12 @@ pub fn same_spell_list(previous: &Route, next: &Route) -> bool {
     )
 }
 
-/// One row of a list: the spell, what its second line says, and the tier of its book.
+/// One row of a list: the spell and what its second line says.
 struct SpellRow {
     id: cast_iron_schema::EntryId,
     title: String,
     school: String,
     parts: Vec<(Part, String)>,
-    tier: Tier,
 }
 
 impl SpellRow {
@@ -304,7 +289,6 @@ impl SpellRow {
         let source = library
             .entry_row_book(spell.id)
             .and_then(|id| library.source(id).cloned());
-        let tier = source.as_ref().map_or(Tier::Other, Tier::of);
         let book = source.as_ref().map(|s| s.title.as_str());
         Self {
             id: spell.id.clone(),
@@ -314,7 +298,6 @@ impl SpellRow {
                 .map(|d| school_label(&d.school))
                 .unwrap_or_default(),
             parts: meta_parts(spell.detail, book),
-            tier,
         }
     }
 }
@@ -327,7 +310,6 @@ fn spell_row(row: SpellRow) -> impl IntoView {
         title,
         school,
         parts,
-        ..
     } = row;
     // Separators are drawn by the stylesheet, so the narrow layout can move the gist to its own
     // line and keep the dots right. `sep` is a dot before the part on the one-line layout;
@@ -544,44 +526,13 @@ fn ListPage(
             }
             .into_any();
         }
-        // Tier headings appear once the list spans more than one tier.
-        let tiered: Vec<(u8, Vec<(Tier, SpellRow)>)> = groups
+        let sections = groups
             .into_iter()
             .map(|(l, spells)| {
-                let rows = spells
+                let n = spells.len();
+                let items = spells
                     .into_iter()
-                    .map(|spell| {
-                        let row = SpellRow::new(&library_for_body, spell);
-                        (row.tier, row)
-                    })
-                    .collect();
-                (l, rows)
-            })
-            .collect();
-        let several_tiers = cast_iron_sort::set_of(
-            tiered
-                .iter()
-                .flat_map(|(_, rows)| rows.iter().map(|(tier, _)| *tier)),
-        )
-        .len()
-            > 1;
-        let sections = tiered
-            .into_iter()
-            .map(|(l, rows)| {
-                let n = rows.len();
-                let tiers = by_tier(rows)
-                    .into_iter()
-                    .map(|(tier, rows)| {
-                        let head = several_tiers.then(|| {
-                            if level.is_none() {
-                                view! { <h3 class="tier-head">{tier.label()}</h3> }.into_any()
-                            } else {
-                                view! { <h2 class="tier-head">{tier.label()}</h2> }.into_any()
-                            }
-                        });
-                        let items = rows.into_iter().map(spell_row).collect_view();
-                        view! { {head}<ul class="spell-rows">{items}</ul> }
-                    })
+                    .map(|spell| spell_row(SpellRow::new(&library_for_body, spell)))
                     .collect_view();
                 let head = level.is_none().then(|| {
                     // A level link keeps the chosen schools, like the level bar's links.
@@ -602,7 +553,7 @@ fn ListPage(
                 view! {
                     <section class="level-group" data-level=l>
                         {head}
-                        {tiers}
+                        <ul class="spell-rows">{items}</ul>
                     </section>
                 }
             })
@@ -840,24 +791,6 @@ mod tests {
         );
         assert!(meta_parts(None, None).is_empty());
         assert!(meta_parts(Some(&SpellListDetail::default()), Some("")).is_empty());
-    }
-
-    #[test]
-    fn tiers_put_rulebooks_first_and_keep_the_title_order_inside_a_tier() {
-        let rows = vec![
-            (Tier::Adventures, "Aid"),
-            (Tier::Rulebooks, "Bless"),
-            (Tier::Other, "Calm"),
-            (Tier::Rulebooks, "Daze"),
-        ];
-        assert_eq!(
-            by_tier(rows),
-            [
-                (Tier::Rulebooks, vec!["Bless", "Daze"]),
-                (Tier::Adventures, vec!["Aid"]),
-                (Tier::Other, vec!["Calm"]),
-            ]
-        );
     }
 
     #[test]

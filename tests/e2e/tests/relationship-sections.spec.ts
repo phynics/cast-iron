@@ -57,13 +57,13 @@ test("Class page fold counts have no border", async ({ page }) => {
   }
 });
 
-test("Referenced by folds below 64 rem and Leads to shows 8 rows with Show all", async ({ page }) => {
+test("Referenced from folds below 64 rem and Leads to shows 8 rows with Show all", async ({ page }) => {
   await open(page, POWER_ATTACK, 390, 844);
   const refs = page.locator("#entry-backlinks");
   await expect(refs).toBeVisible();
   expect(await refs.evaluate((node) => node.tagName)).toBe("DETAILS");
   await expect(refs).not.toHaveAttribute("open", "");
-  await expect(refs.locator("> summary")).toHaveText(/Referenced by\s*[\d,]+/);
+  await expect(refs.locator("> summary")).toHaveText(/Referenced from\s*[\d,]+/);
   for (const fold of await page.locator(".entry-refs details.ref-fold").all()) {
     await expect(fold).not.toHaveAttribute("open", "");
   }
@@ -93,7 +93,7 @@ test("Power Attack shows both lists open beside the body from 64 rem", async ({ 
   const panel = page.locator(".entry > .entry-refs");
   await expect(panel).toBeVisible();
   const folds = panel.locator("details.ref-fold");
-  await expect(folds.filter({ hasText: /^Referenced by/ })).toHaveCount(1);
+  await expect(folds.filter({ hasText: /^Referenced from/ })).toHaveCount(1);
   for (const fold of await folds.all()) await expect(fold).toHaveAttribute("open", "");
   const body = (await page.locator(".entry > .rich").first().boundingBox())!;
   const box = (await panel.boundingBox())!;
