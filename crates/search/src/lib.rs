@@ -216,6 +216,9 @@ pub struct SearchIndex {
     pub(crate) postings: PostingsSection,
     pub(crate) texts: TextSection,
     pub(crate) doc_lists: DocLists,
+    /// Source ranks by source id, kept so `set_extra_sources` and `active_doc_ranks` can
+    /// compute the best tier across all active member books (#792).
+    pub(crate) source_ranks: std::collections::BTreeMap<String, u8>,
     /// Tie-break rank per document ordinal, empty until [`SearchIndex::set_source_ranks`] runs.
     /// Not serialized: the client derives it from the catalog, so the format is unchanged.
     pub(crate) doc_ranks: Vec<u8>,
@@ -242,6 +245,7 @@ impl SearchIndex {
             postings,
             texts,
             doc_lists,
+            source_ranks: std::collections::BTreeMap::new(),
             doc_ranks: Vec::new(),
             doc_recency: Vec::new(),
             extra_sources: ExtraSources::new(),
@@ -255,18 +259,56 @@ impl SearchIndex {
     /// [`NEUTRAL_SOURCE_RANK`], and an index that never receives ranks ranks every document the
     /// same. The ranks are plain data from the caller and are not part of the serialized index.
     pub fn set_source_ranks<'a>(&mut self, ranks: impl IntoIterator<Item = (&'a str, u8)>) {
-        let by_source: std::collections::BTreeMap<&str, u8> = cast_iron_sort::map_of(ranks);
-        self.doc_ranks = self
-            .meta
+        let mut by_source = std::collections::BTreeMap::new();
+        for (source, rank) in ranks {
+            by_source.insert(source.to_owned(), rank);
+        }
+        self.source_ranks = by_source;
+        self.recompute_doc_ranks();
+    }
+
+    fn recompute_doc_ranks(&mut self) {
+        if self.source_ranks.is_empty() {
+            self.doc_ranks = Vec::new();
+            return;
+        }
+        self.doc_ranks = self.active_doc_ranks(|_| true);
+    }
+
+    /// Computes per-document tie-break ranks as the best (lowest) tier among each document's
+    /// active member books (`doc.source` and `extra_sources`) (#792).
+    pub fn active_doc_ranks(&self, book_active: impl Fn(&str) -> bool) -> Vec<u8> {
+        if self.source_ranks.is_empty() {
+            return Vec::new();
+        }
+        self.meta
             .docs
             .iter()
-            .map(|doc| {
-                by_source
-                    .get(doc.source.as_str())
-                    .copied()
-                    .unwrap_or(NEUTRAL_SOURCE_RANK)
+            .enumerate()
+            .map(|(ord, doc)| {
+                let mut best = if book_active(&doc.source) {
+                    self.source_ranks
+                        .get(&doc.source)
+                        .copied()
+                        .unwrap_or(NEUTRAL_SOURCE_RANK)
+                } else {
+                    NEUTRAL_SOURCE_RANK
+                };
+                if let Some(extras) = self.extra_sources.get(&(ord as u32)) {
+                    for book in extras {
+                        if book_active(book) {
+                            let r = self
+                                .source_ranks
+                                .get(book)
+                                .copied()
+                                .unwrap_or(NEUTRAL_SOURCE_RANK);
+                            best = best.min(r);
+                        }
+                    }
+                }
+                best
             })
-            .collect();
+            .collect()
     }
 
     /// Assigns each document a printing recency, as `(document id, recency)` pairs, for breaking
@@ -328,6 +370,7 @@ impl SearchIndex {
         }
         self.doc_lists = DocLists::build(&self.meta.docs, &extra);
         self.extra_sources = extra;
+        self.recompute_doc_ranks();
     }
 
     /// Configures source ranks, printing recency, and extra member books in a single pass,
@@ -338,18 +381,11 @@ impl SearchIndex {
         recency: impl IntoIterator<Item = (&'a str, u32)>,
         extra_sources: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) {
-        let by_source: std::collections::BTreeMap<&str, u8> = cast_iron_sort::map_of(ranks);
-        self.doc_ranks = self
-            .meta
-            .docs
-            .iter()
-            .map(|doc| {
-                by_source
-                    .get(doc.source.as_str())
-                    .copied()
-                    .unwrap_or(NEUTRAL_SOURCE_RANK)
-            })
-            .collect();
+        let mut by_source = std::collections::BTreeMap::new();
+        for (source, rank) in ranks {
+            by_source.insert(source.to_owned(), rank);
+        }
+        self.source_ranks = by_source;
 
         let ords: std::collections::HashMap<&str, u32> = self
             .meta
@@ -384,6 +420,7 @@ impl SearchIndex {
         }
         self.doc_lists = DocLists::build(&self.meta.docs, &extra);
         self.extra_sources = extra;
+        self.recompute_doc_ranks();
     }
 
     /// True when the document belongs to `source`: its own source, or an extra book. Case is
