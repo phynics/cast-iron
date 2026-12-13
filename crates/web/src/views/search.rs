@@ -1077,6 +1077,74 @@ struct CachedPageResults {
     grouped: Vec<SearchHit>,
 }
 
+fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
+    use cast_iron_schema::Block;
+    use cast_iron_schema::headings::plain_text;
+    for block in blocks {
+        match block {
+            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
+                let s = plain_text(content);
+                if !s.is_empty() {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(&s);
+                }
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    append_blocks_text(item, out);
+                }
+            }
+            Block::Table(table) => {
+                for row in table
+                    .head
+                    .iter()
+                    .chain(table.body.iter())
+                    .chain(table.foot.iter())
+                {
+                    for cell in &row.cells {
+                        let s = plain_text(&cell.content);
+                        if !s.is_empty() {
+                            if !out.is_empty() {
+                                out.push(' ');
+                            }
+                            out.push_str(&s);
+                        }
+                    }
+                }
+            }
+            Block::Quote { content } => append_blocks_text(content, out),
+            Block::StatBlock { title, rows } => {
+                if let Some(title) = title
+                    && !title.is_empty()
+                {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(title);
+                }
+                for row in rows {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(&row.label);
+                    out.push(' ');
+                    out.push_str(&plain_text(&row.value));
+                }
+            }
+            Block::EntryLink { title, .. } => {
+                if !title.is_empty() {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(title);
+                }
+            }
+        }
+    }
+}
+
 /// Materializes `hits` in place (snippets/highlights and rule/feature anchors) (#790).
 async fn materialize_search_hits(
     idx: &SearchIndex,
@@ -1093,11 +1161,11 @@ async fn materialize_search_hits(
         }
     }
     for result in hits.iter_mut() {
-        for (hit, anchor) in std::iter::once((&result.hit, &mut result.anchor)).chain(
+        for (hit, anchor) in std::iter::once((&mut result.hit, &mut result.anchor)).chain(
             result
                 .variants
                 .iter_mut()
-                .map(|(hit, anchor)| (&*hit, anchor)),
+                .map(|(hit, anchor)| (hit, anchor)),
         ) {
             if hit.kind != EntryKind::Rule.slug() {
                 if feature_alias_kind(&hit.kind) {
@@ -1109,6 +1177,17 @@ async fn materialize_search_hits(
                 && let Ok(entry) = library.entry(&id).await
             {
                 *anchor = crate::views::entry_contents::matching_heading(&entry.body, query_text);
+                if hit.snippet.matches.is_empty()
+                    && hit.title_matches.is_empty()
+                    && hit.alias.is_none()
+                {
+                    let mut body_text = String::new();
+                    append_blocks_text(&entry.body, &mut body_text);
+                    let full = idx.snippet_for(&highlighter, &body_text);
+                    if !full.matches.is_empty() {
+                        hit.snippet = full;
+                    }
+                }
             }
         }
     }

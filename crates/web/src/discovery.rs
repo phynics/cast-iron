@@ -22,6 +22,8 @@ pub(crate) struct SelectionMasks {
     pub(crate) sections: EligibleMask,
     /// The two together: what a correction searches when it includes sections.
     pub(crate) both: EligibleMask,
+    /// Best (lowest) tie-break rank among each document's active member books (#792).
+    pub(crate) ranks: Vec<u8>,
 }
 
 impl SelectionMasks {
@@ -42,6 +44,7 @@ impl SelectionMasks {
                     ids.contains(doc.id)
                 }
             }),
+            ranks: index.active_doc_ranks(book_active),
         }
     }
 }
@@ -188,7 +191,7 @@ impl Discovery {
     /// materializes only the rows it shows.
     pub async fn search_summaries(&self, query: &Query) -> Result<Vec<HitSummary>, LibraryError> {
         let (index, masks) = self.index_and_masks().await?;
-        Ok(index.search_summaries_masked(query, &masks.entries))
+        Ok(index.search_summaries_masked_ranked(query, &masks.entries, &masks.ranks))
     }
     /// A corrected spelling for a query that finds little, over the entries of the active books
     /// (and, with `sections`, the sections of active books). `None` when nothing needs fixing
@@ -212,7 +215,7 @@ impl Discovery {
     /// of the catalog id set. An inactive book contributes no section.
     pub async fn section_summaries(&self, query: &Query) -> Result<Vec<HitSummary>, LibraryError> {
         let (index, masks) = self.index_and_masks().await?;
-        Ok(index.search_summaries_masked(query, &masks.sections))
+        Ok(index.search_summaries_masked_ranked(query, &masks.sections, &masks.ranks))
     }
     /// Counts for the search filter chips: kinds, sources and facet values over the eligible
     /// entries that match `text`, each applying every active filter except its own group.

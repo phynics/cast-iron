@@ -12,11 +12,15 @@ const K1: f32 = 1.2;
 const B: f32 = 0.75;
 
 const BOOST_EXACT_TITLE: f32 = 1000.0;
-const BOOST_TITLE_PREFIX: f32 = 500.0;
+const BOOST_RULE_ALIAS: f32 = 600.0;
+const BOOST_TITLE_WORD_PREFIX: f32 = 500.0;
+const BOOST_RULE_ALIAS_PREFIX: f32 = 450.0;
+const BOOST_TITLE_MID_PREFIX: f32 = 420.0;
 const BOOST_ALL_IN_TITLE: f32 = 200.0;
 /// An entry that a class feature of it names (#540): below every entry whose title holds all the
 /// query words (owner ruling, 2026-11-24). Rule aliases keep their own boost.
 const BOOST_FEATURE_ALIAS: f32 = 100.0;
+const BOOST_FEATURE_ALIAS_PREFIX: f32 = 75.0;
 /// A book-section document is a contents row, not a rule: it takes only this share of the title
 /// boost an entry would get (#691). An exact title still lifts a section above every body match,
 /// but a close-scoring entry (the spell `summon` names, the feat `Burn! Burn! Burn!`) stays ahead.
@@ -140,6 +144,15 @@ struct Matcher {
 impl Matcher {
     fn is_match(&self, t: &str) -> bool {
         self.exact.iter().any(|q| q == t) || self.prefix.iter().any(|p| t.starts_with(p.as_str()))
+    }
+
+    fn token_index(&self, t: &str) -> Option<usize> {
+        self.exact.iter().position(|q| q == t).or_else(|| {
+            self.prefix.iter().find_map(|p| {
+                t.starts_with(p.as_str())
+                    .then(|| self.exact.iter().position(|q| q == p).unwrap_or(0))
+            })
+        })
     }
 
     fn ranges(&self, toks: &[Tok]) -> Vec<(usize, usize)> {
@@ -517,7 +530,7 @@ impl SearchIndex {
         query: &Query,
         accept: impl Fn(DocView<'_>) -> bool,
     ) -> Vec<HitSummary> {
-        self.search_summaries_by(query, |ord| accept(self.view(ord)))
+        self.search_summaries_by(query, |ord| accept(self.view(ord)), &self.doc_ranks)
     }
 
     /// Ranked results without snippets over the documents that `mask` allows. The mask is built
@@ -528,7 +541,18 @@ impl SearchIndex {
         query: &Query,
         mask: &crate::EligibleMask,
     ) -> Vec<HitSummary> {
-        self.search_summaries_by(query, |ord| mask.allows(ord))
+        self.search_summaries_by(query, |ord| mask.allows(ord), &self.doc_ranks)
+    }
+
+    /// Like [`SearchIndex::search_summaries_masked`], using caller-supplied per-document ranks
+    /// (e.g. best tier among active member books for the current selection) (#792).
+    pub fn search_summaries_masked_ranked(
+        &self,
+        query: &Query,
+        mask: &crate::EligibleMask,
+        ranks: &[u8],
+    ) -> Vec<HitSummary> {
+        self.search_summaries_by(query, |ord| mask.allows(ord), ranks)
     }
 
     /// [`SearchIndex::search_eligible`] over a prebuilt mask.
@@ -540,15 +564,23 @@ impl SearchIndex {
         &self,
         query: &Query,
         accept: impl Fn(usize) -> bool,
+        ranks: &[u8],
     ) -> Vec<HitSummary> {
         let limit = result_limit(query);
-        let Some((ranked, _)) = self.ranked(query, accept, &mut NoTimer, limit) else {
+        let Some((ranked, _)) = self.ranked_with_ranks(query, accept, &mut NoTimer, limit, ranks)
+        else {
             return Vec::new();
         };
         ranked
             .into_iter()
             .map(|(ord, score)| self.summary(ord, score))
             .collect()
+    }
+
+    /// Builds a highlighted snippet from caller-supplied text (e.g. full rule body when a match
+    /// fell past the 6 KB stored text cap) (#792).
+    pub fn snippet_for(&self, highlighter: &Highlighter, text: &str) -> Snippet {
+        snippet(text, &highlighter.matcher)
     }
 
     /// Builds the reusable highlighter for materializing summary hits.
@@ -652,6 +684,17 @@ impl SearchIndex {
         timer: &mut T,
         limit: usize,
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
+        self.ranked_with_ranks(query, accept, timer, limit, &self.doc_ranks)
+    }
+
+    fn ranked_with_ranks<T: PhaseTimer>(
+        &self,
+        query: &Query,
+        accept: impl Fn(usize) -> bool,
+        timer: &mut T,
+        limit: usize,
+        ranks: &[u8],
+    ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         timer.enter(Phase::Tokenize);
         let qtokens: Vec<String> = scan(&query.text).into_iter().map(|t| t.norm).collect();
         timer.exit(Phase::Tokenize);
@@ -668,10 +711,7 @@ impl SearchIndex {
                     .map(|i| {
                         (
                             normalize(&self.meta.docs[i].title),
-                            self.doc_ranks
-                                .get(i)
-                                .copied()
-                                .unwrap_or(crate::NEUTRAL_SOURCE_RANK),
+                            ranks.get(i).copied().unwrap_or(crate::NEUTRAL_SOURCE_RANK),
                             std::cmp::Reverse(self.doc_recency.get(i).copied().unwrap_or(0)),
                             self.meta.docs[i].id.as_str(),
                             i as u32,
@@ -700,7 +740,7 @@ impl SearchIndex {
             &mut scored,
             &self.meta.docs,
             Tiebreaks {
-                ranks: &self.doc_ranks,
+                ranks,
                 recency: &self.doc_recency,
             },
             limit,
@@ -832,23 +872,40 @@ impl SearchIndex {
             let mut boost = 0.0f32;
             if nt == qn {
                 boost = BOOST_EXACT_TITLE;
-            } else if d.kind == "rule"
-                && d.aliases.iter().any(|a| {
+            } else {
+                let mut exact_alias = false;
+                let mut prefix_alias = false;
+                for a in &d.aliases {
                     crate::text::normalize_into(a, &mut alias_buf);
-                    alias_buf == qn
-                })
-            {
-                // Exact named rule sections should beat a longer item title sharing the prefix.
-                boost = 600.0;
-            } else if nt.starts_with(&qn) {
-                boost = BOOST_TITLE_PREFIX;
-            } else if all_title {
-                boost = BOOST_ALL_IN_TITLE;
-            } else if d.aliases.iter().any(|a| {
-                crate::text::normalize_into(a, &mut alias_buf);
-                alias_buf == qn
-            }) {
-                boost = BOOST_FEATURE_ALIAS;
+                    if alias_buf == qn {
+                        exact_alias = true;
+                        break;
+                    }
+                    if !qn.is_empty() && alias_buf.starts_with(&qn) {
+                        prefix_alias = true;
+                    }
+                }
+                if d.kind == "rule" && exact_alias {
+                    // Exact named rule sections should beat a longer item title sharing the prefix.
+                    boost = BOOST_RULE_ALIAS;
+                } else if !qn.is_empty() && nt.starts_with(&qn) {
+                    // Word-boundary title prefixes ("fire bolt") outrank mid-word compounds
+                    // ("firebrand") (#792).
+                    let at_boundary = nt.as_bytes().get(qn.len()) == Some(&b' ');
+                    boost = if at_boundary {
+                        BOOST_TITLE_WORD_PREFIX
+                    } else {
+                        BOOST_TITLE_MID_PREFIX
+                    };
+                } else if d.kind == "rule" && prefix_alias {
+                    boost = BOOST_RULE_ALIAS_PREFIX;
+                } else if all_title {
+                    boost = BOOST_ALL_IN_TITLE;
+                } else if exact_alias {
+                    boost = BOOST_FEATURE_ALIAS;
+                } else if prefix_alias {
+                    boost = BOOST_FEATURE_ALIAS_PREFIX;
+                }
             }
             if d.kind == crate::BOOK_SECTION_KIND {
                 boost *= BOOK_SECTION_BOOST_SCALE;
@@ -954,13 +1011,25 @@ impl SearchIndex {
             .texts
             .get(hit.ord as usize)
             .map_or("", |s| cap_text(s));
-        let snippet = snippet(body, m);
+        let mut snippet = snippet(body, m);
         timer.exit(Phase::Snippets);
-        hit.alias = if title_matches.is_empty() {
+        let alias = if title_matches.is_empty() {
             matched_alias(&d.aliases, m)
         } else {
             None
         };
+        if snippet.matches.is_empty()
+            && !m.exact.is_empty()
+            && title_matches.is_empty()
+            && alias.is_none()
+            && body.len() >= crate::build::TEXT_CAP.saturating_sub(4)
+        {
+            snippet = Snippet {
+                text: "Match appears later in this entry.".to_owned(),
+                matches: Vec::new(),
+            };
+        }
+        hit.alias = alias;
         hit.title_matches = title_matches;
         hit.snippet = snippet;
     }
@@ -1031,11 +1100,14 @@ fn sort_scored(
             .copied()
             .unwrap_or(crate::NEUTRAL_SOURCE_RANK)
     };
+    let bucket = |s: f32| (s * 2.0).round() as i64;
     let order = |a: &(u32, f32), b: &(u32, f32)| {
         let (da, db) = (&docs[a.0 as usize], &docs[b.0 as usize]);
-        b.1.total_cmp(&a.1)
+        bucket(b.1)
+            .cmp(&bucket(a.1))
             .then_with(|| rank(a.0).cmp(&rank(b.0)))
             .then_with(|| newest(b.0).cmp(&newest(a.0)))
+            .then_with(|| b.1.total_cmp(&a.1))
             .then_with(|| da.title.cmp(&db.title))
             .then_with(|| da.id.cmp(&db.id))
     };
@@ -1047,25 +1119,21 @@ fn sort_scored(
     cast_iron_sort::sort_by(scored, order);
 }
 
-fn snippet(body: &str, m: &Matcher) -> Snippet {
-    let ranges = m.ranges(&scan(body));
-    let mut start = 0;
-    if let Some(&(first, _)) = ranges.first() {
-        start = body[..first]
+fn window_bounds(body: &str, anchor: usize) -> (usize, usize) {
+    let mut start = body[..anchor]
+        .char_indices()
+        .rev()
+        .nth(SNIP_BEFORE - 1)
+        .map_or(0, |(i, _)| i);
+    if start > 0 {
+        // Snap forward to a word start, within a small slack.
+        let tail = &body[start..anchor];
+        if let Some((i, c)) = tail
             .char_indices()
-            .rev()
-            .nth(SNIP_BEFORE - 1)
-            .map_or(0, |(i, _)| i);
-        if start > 0 {
-            // Snap forward to a word start, within a small slack.
-            let tail = &body[start..first];
-            if let Some((i, c)) = tail
-                .char_indices()
-                .take(SNIP_SNAP)
-                .find(|(_, c)| c.is_whitespace())
-            {
-                start += i + c.len_utf8();
-            }
+            .take(SNIP_SNAP)
+            .find(|(_, c)| c.is_whitespace())
+        {
+            start += i + c.len_utf8();
         }
     }
     let rest = &body[start..];
@@ -1085,15 +1153,65 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
             end = start + i;
         }
     }
+    (start, end)
+}
+
+fn snippet(body: &str, m: &Matcher) -> Snippet {
+    let matched: Vec<(usize, usize, usize)> = scan(body)
+        .into_iter()
+        .filter_map(|t| m.token_index(&t.norm).map(|qi| (t.start, t.end, qi)))
+        .collect();
+    let (start, end) = if matched.is_empty() {
+        window_bounds(body, 0)
+    } else if m.exact.len() <= 1 {
+        window_bounds(body, matched[0].0)
+    } else {
+        // Pick the 200-char window covering the most distinct query tokens, breaking ties by
+        // tightest span and then earliest offset (#792).
+        let mut best_key: Option<(usize, std::cmp::Reverse<usize>, std::cmp::Reverse<usize>)> =
+            None;
+        let mut best_bounds = window_bounds(body, matched[0].0);
+        let mut seen = vec![0u32; m.exact.len()];
+        let mut stamp = 0u32;
+        for (i, &(first_start, _, _)) in matched.iter().enumerate() {
+            let (win_start, win_end) = window_bounds(body, first_start);
+            stamp += 1;
+            let mut distinct = 0usize;
+            let mut last_end = first_start;
+            for &(ms, me, qi) in &matched[i..] {
+                if ms >= win_end {
+                    break;
+                }
+                if me <= win_end {
+                    last_end = me;
+                    if seen[qi] != stamp {
+                        seen[qi] = stamp;
+                        distinct += 1;
+                    }
+                }
+            }
+            let span = last_end.saturating_sub(first_start);
+            let key = (
+                distinct,
+                std::cmp::Reverse(span),
+                std::cmp::Reverse(win_start),
+            );
+            if best_key.is_none_or(|b| key > b) {
+                best_key = Some(key);
+                best_bounds = (win_start, win_end);
+            }
+        }
+        best_bounds
+    };
     let (pre, post) = (
         if start > 0 { "…" } else { "" },
         if end < body.len() { "…" } else { "" },
     );
     let shift = pre.len();
-    let matches = ranges
+    let matches = matched
         .into_iter()
-        .filter(|&(a, b)| a >= start && b <= end)
-        .map(|(a, b)| (a - start + shift, b - start + shift))
+        .filter(|&(a, b, _)| a >= start && b <= end)
+        .map(|(a, b, _)| (a - start + shift, b - start + shift))
         .collect();
     Snippet {
         text: format!("{pre}{}{post}", &body[start..end]),

@@ -112,9 +112,9 @@ of
   spell:wall-of-fire
   rule:attack-of-opportunity
   item:potion-of-cure-light-wounds
-  item:firewood
   monster:fire-elemental
   spell:magic-missile
+  item:firewood
   spell:fire-bolt
   feat:weapon-focus
   spell:mage-armor

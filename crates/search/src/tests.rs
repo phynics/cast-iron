@@ -2112,3 +2112,108 @@ fn an_all_allowing_mask_gives_the_library_totals() {
         idx.filter_counts_eligible("", &Filters::default(), all)
     );
 }
+
+#[test]
+fn word_boundary_title_prefix_outranks_mid_word_compound() {
+    let idx = build(vec![
+        doc(
+            "firebrand",
+            "Firebrand",
+            "spell",
+            "core",
+            "Flaming sword.",
+            &[],
+        ),
+        doc(
+            "fire-bolt",
+            "Fire Bolt",
+            "spell",
+            "core",
+            "Hurls a bolt.",
+            &[],
+        ),
+    ]);
+    assert_eq!(ids(&idx, &q("fire")), ["fire-bolt", "firebrand"]);
+}
+
+#[test]
+fn partial_alias_keeps_boost_mid_word() {
+    let idx = build(vec![
+        doc(
+            "body-only",
+            "Combat Guide",
+            "feat",
+            "core",
+            "Covers weapon training in detail.",
+            &[],
+        ),
+        DocInput {
+            aliases: vec!["Weapon Training".into()],
+            ..doc("fighter", "Fighter", "class", "core", "Martial class.", &[])
+        },
+    ]);
+    assert_eq!(ids(&idx, &q("weapon train")), ["fighter", "body-only"]);
+}
+
+#[test]
+fn active_multi_source_tier_ranks_by_best_active_book() {
+    let mut idx = build(vec![
+        doc("first", "Fireball", "spell", "ap", "Burst of flame.", &[]),
+        doc("second", "Fireball", "spell", "pc", "Burst of flame.", &[]),
+    ]);
+    idx.set_source_ranks([("core", 0), ("pc", 2), ("ap", 3)]);
+    idx.set_extra_sources([("first", "core")]);
+    // With all books active, "first" has extra source "core" (rank 0) < "second" ("pc", rank 2).
+    assert_eq!(ids(&idx, &q("fireball")), ["first", "second"]);
+
+    // When "core" is inactive, "first" falls back to its active book "ap" (rank 3) > "second" (rank 2).
+    let mask = idx.eligible_mask(|_| true);
+    let ranks = idx.active_doc_ranks(|s| s != "core");
+    let ranked: Vec<String> = idx
+        .search_summaries_masked_ranked(&q("fireball"), &mask, &ranks)
+        .into_iter()
+        .map(|h| h.id)
+        .collect();
+    assert_eq!(ranked, ["second", "first"]);
+}
+
+#[test]
+fn densest_window_snippet_picks_cluster_of_distinct_terms() {
+    let body = format!(
+        "An attack starts here. {} Triggering an attack of opportunity provokes.",
+        "Filler words here. ".repeat(15)
+    );
+    let idx = build(vec![doc("rule:aoo", "Combat", "rule", "core", &body, &[])]);
+    let hits = idx.search(&q("attack opportunity"));
+    assert_eq!(hits.len(), 1);
+    assert!(
+        hits[0].snippet.text.contains("opportunity"),
+        "expected snippet to anchor on dense cluster, got: {}",
+        hits[0].snippet.text
+    );
+    assert!(hits[0].snippet.matches.len() >= 2);
+}
+
+#[test]
+fn match_past_stored_text_cap_uses_fallback_and_snippet_for_recovers() {
+    let prefix = "word ".repeat(1300); // > 6 KB
+    let full_text = format!("{prefix} hidden arcanephrase here.");
+    let idx = build(vec![doc(
+        "long:entry",
+        "Long Entry",
+        "rule",
+        "core",
+        &full_text,
+        &[],
+    )]);
+    let query = q("arcanephrase");
+    let hits = idx.search(&query);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].snippet.text, "Match appears later in this entry.");
+    assert!(hits[0].snippet.matches.is_empty());
+
+    let hl = idx.highlighter(&query);
+    let recovered = idx.snippet_for(&hl, &full_text);
+    assert!(recovered.text.contains("arcanephrase"));
+    assert_eq!(recovered.matches.len(), 1);
+}
