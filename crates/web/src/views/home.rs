@@ -10,6 +10,7 @@ use cast_iron_schema::{EntryId, EntryKind};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::BTreeSet;
+use wasm_bindgen::JsCast;
 
 /// Starred rows shown before the reader asks for the rest.
 const STARRED_PREVIEW: usize = 6;
@@ -101,24 +102,44 @@ pub fn Home() -> impl IntoView {
     set_title("");
     let library = use_library();
     let bookmarks = RwSignal::new(None::<Result<Vec<Bookmark>, String>>);
-    spawn_local(async move {
-        bookmarks.set(Some(
-            store::list_bookmarks().await.map_err(|e| e.to_string()),
-        ));
-    });
-    // Load the index in the background so that the first search is instant. `data-index-ready`
+    {
+        let library = library.clone();
+        spawn_local(async move {
+            let result = store::list_bookmarks().await.map_err(|e| e.to_string());
+            if let Ok(list) = &result
+                && list.iter().any(|b| library.stub(&b.entry_id).is_none())
+            {
+                let _ = library.ensure_aliases().await;
+            }
+            bookmarks.set(Some(result));
+        });
+    }
+    // Defer background search-index pre-warm until after first paint (two rAFs + macrotask
+    // yield) so it does not compete with LCP or first interaction (#795). `data-index-ready`
     // marks the end of that read, so a test can wait for it before it reloads the page.
     let index_ready = RwSignal::new(false);
     {
         let library = library.clone();
-        spawn_local(async move {
-            let _ = library.search_index().await;
-            crate::diagnostics::mark_index_ready();
-            index_ready.try_set(true);
+        request_animation_frame(move || {
+            request_animation_frame(move || {
+                crate::diagnostics::mark_home();
+                let library = library.clone();
+                let cb = wasm_bindgen::closure::Closure::once_into_js(move || {
+                    spawn_local(async move {
+                        let _ = library.search_index().await;
+                        crate::diagnostics::mark_index_ready();
+                        index_ready.try_set(true);
+                    });
+                });
+                if let Some(window) = web_sys::window() {
+                    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                        cb.as_ref().unchecked_ref(),
+                        0,
+                    );
+                }
+            });
         });
     }
-    // Two frames on, the categories are on screen: the launch is usable (#423).
-    request_animation_frame(|| request_animation_frame(crate::diagnostics::mark_home));
     let star_error = RwSignal::new(None::<String>);
     let unstarring = RwSignal::new(false);
     let expanded = RwSignal::new(false);

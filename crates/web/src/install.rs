@@ -285,8 +285,12 @@ pub async fn verify_installed(
 }
 
 /// The boot check. Confirms that the active library's cache exists and holds every file of the
-/// manifest stored with it. Looks at presence only; "Verify library" re-hashes.
-pub async fn check_installed(active: &ActiveLibrary) -> Result<ContentManifest, String> {
+/// manifest stored with it, returning both the validated manifest and the open cache handle so
+/// `Library::load` does not open the cache a second time (#795). Looks at presence only;
+/// "Verify library" re-hashes.
+pub async fn check_installed_with_cache(
+    active: &ActiveLibrary,
+) -> Result<(ContentManifest, Cache), String> {
     let version = &active.content_version;
     let cache = content_cache::open_existing(version)
         .await?
@@ -300,12 +304,38 @@ pub async fn check_installed(active: &ActiveLibrary) -> Result<ContentManifest, 
     if manifest.content_version != *version || manifest.schema_version != active.schema_version {
         return Err("the stored manifest does not match the active library".into());
     }
+    let present: std::collections::HashSet<String> = content_cache::cached_paths(&cache)
+        .await?
+        .into_iter()
+        .collect();
+    let base = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.base_uri().ok().flatten());
     for file in &manifest.files {
-        if !content_cache::contains(&cache, &file.path).await? {
+        let rel = content_cache::url(&file.path);
+        let found = match base
+            .as_deref()
+            .and_then(|b| web_sys::Url::new_with_base(&rel, b).ok())
+        {
+            Some(resolved) => present.contains(&resolved.href()),
+            None => {
+                let suffix = format!("/{rel}");
+                present.iter().any(|url| url.ends_with(&suffix))
+            }
+        };
+        if !found {
             return Err(format!("{} is missing", file.path));
         }
     }
-    Ok(manifest)
+    Ok((manifest, cache))
+}
+
+/// The boot check. Confirms that the active library's cache exists and holds every file of the
+/// manifest stored with it. Looks at presence only; "Verify library" re-hashes.
+pub async fn check_installed(active: &ActiveLibrary) -> Result<ContentManifest, String> {
+    check_installed_with_cache(active)
+        .await
+        .map(|(manifest, _)| manifest)
 }
 
 /// True when the cache already holds this file and its bytes verify. Never fails: any problem
