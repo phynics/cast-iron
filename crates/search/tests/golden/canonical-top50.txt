@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus a2687fa413e2584289ccf117f079a6e5f278d6e8
-# tag v0.1.71
-# content v9fe5d4c30428dd1d
+# corpus ac6836df1259c8a70680b605ea2a8fede2ed4a58
+# tag v0.1.73
+# content v80fc33e6c4d8d727
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -641,9 +641,9 @@ ref/monster/goblin-goblin-vulture-pilot
 ref/magic-wondrous/goblin-skull-bomb
 ref/eq-misc/goblinvine
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/goblin-fire-drum
+ref/feat/goblin-cleaver
 ref/carried/monster-codex/rules/goblins/goblins
 ref/carried/monster-codex/rules/goblins
-ref/feat/goblin-cleaver
 ref/trait/goblin-watcher
 ref/eq-misc/goblin-fishing-lure
 ref/eq-misc/goblin-dog-common
@@ -1167,16 +1167,16 @@ ref/hex/animal-skin
 ref/eq-misc/animal-glue
 ref/eq-misc/animal-repellant-sack
 ref/magic-wondrous/animal-mask
-ref/hex/animal-servant
 ref/ability/companion-tricks
-ref/vigtalent/animal-patron
 ref/trait/animal-spirit-vitality
 ref/trait/animalistic-affliction
+ref/hex/animal-servant
 ref/eq-misc/animal-disguise-kit
 ref/eq-misc/animals
 ref/spell/animal-trance
 ref/magic-tattoo/animal-totem-tattoo
 ref/carried/ultimate-equipment/rules/gear/animals/mounts/and-related-gear
+ref/feat/animal-ferocity
 query: antipaladin
 ref/class/antipaladin
 ref/magic-weapon/bastards-sting
@@ -1621,15 +1621,15 @@ ref/spell/blood-armor
 ref/rule/umr-blood-drain/blood-drain
 ref/carried/bestiary/rules/universal-monster-rules/blood-drain
 ref/monster/blood-bramble
-ref/unchevolution/blood-frenzy
 ref/spell/blood-song
-ref/ninjatrick/blood-debt
 ref/spell/blood-sentinel
 ref/feat/blood-spurt
 ref/feat/blood-frenzy-assault
 ref/drug/blood-sap
 ref/spell/blood-tentacles
 ref/spell/blood-boil
+ref/unchevolution/blood-frenzy
+ref/ninjatrick/blood-debt
 ref/slayertalent/blood-reader
 ref/feat/blood-feast
 ref/trait/blood-stalker
@@ -1953,10 +1953,10 @@ ref/vigtalent/combat-expertise
 ref/carried/advanced-players-guide/rules/new-rules/combat-maneuvers
 ref/rule/combat-maneuvers
 ref/feat/combat-stamina
-ref/hex/combat-hypnosis
 ref/ability/combat-styles
 ref/rule/combat-stamina
 ref/feat/combat-meditation
+ref/hex/combat-hypnosis
 ref/ninjatrick/combat-trick
 ref/talent/combat-trick
 ref/feat/combat-patrol
@@ -2132,7 +2132,6 @@ ref/feat/death-roll
 ref/ragepower/deathless-frenzy
 ref/hex/death-curse
 ref/spell/death-knell
-ref/hex/death-interrupted
 ref/magic-wondrous/deathlurkers-cloak
 ref/monster/death-worm-death-worm-leviathan
 ref/spell/death-knell-aura
@@ -2146,6 +2145,7 @@ ref/magic-wondrous/deathwatch-eyes
 ref/feat/deathless-zealot
 ref/deed/deaths-shot
 ref/feat/deaths-host
+ref/feat/deathless-initiate
 query: demon
 ref/subtype/demon
 ref/family/demon
@@ -2195,8 +2195,8 @@ ref/template/demonic-vermin
 ref/disease/demonplague
 ref/feat/demonologist
 ref/carried/bestiary/monsters/night-hag/special-abilities/disease/demon-fever/night-hag
-ref/oraclecurse/demonic
 ref/magic-weapon/demonsorrow-curve-blade
+ref/feat/demonic-momentum
 query: detect
 ref/rule/detection-words
 ref/feat/detect-expertise
@@ -2275,7 +2275,6 @@ ref/feat/divine-interference
 ref/rule/divine-power
 ref/trait/divine-warrior
 ref/feat/divine-protection
-ref/discovery/divine-inks
 ref/spell/divine-power
 ref/rule/divine-magical-writing
 ref/magic-armor/diviners-blight
@@ -2289,6 +2288,7 @@ ref/trait/divine-confidante
 ref/trait/divine-deceiver
 ref/feat/divine-expression
 ref/spell/divine-favor
+ref/discovery/divine-inks
 ref/spell/divine-pursuit
 ref/spell/divine-transfer
 ref/spell/divine-vessel

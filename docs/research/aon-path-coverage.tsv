@@ -510,6 +510,7 @@ ref/arc-fighter/taldor-rondelero-duelist	archetype	Taldor: Rondelero Duelist
 ref/arc-sorcerer/bloodline-familiars	archetype	Bloodline Familiars
 ref/arc-unchained-summoner/morphic-savant	archetype	Morphic Savant
 ref/arc-witch/patron-familiars	archetype	Patron Familiars
+ref/arc-witch/vellemancer	archetype	Vellemancer
 ref/carried/advanced-players-guide/rules/core-classes/druid/druid-archetypes/animal-shamans	archetype	Animal Shamans
 ref/carried/ultimate-magic/rules/spellcasting-class-options/paladin/paladin-archetypes/oathbound-paladin	archetype	Oathbound Paladin
 ref/pclass/deadeye-devotee-arcane-archer	archetype	Deadeye Devotee (Arcane Archer)
@@ -2678,7 +2679,7 @@ ref/slayertalent/ranger-combat-style	class_option	Ranger Combat Style
 ref/slayertalent/reaping-stalker	class_option	Reaping Stalker
 ref/slayertalent/recall-training	class_option	Recall Training
 ref/slayertalent/redirect-poison	class_option	Redirect Poison
-ref/slayertalent/rogue-and-ninja-advanced-talents	class_option	Rogue and Ninja Advanced Talents
+ref/slayertalent/rogue-and-ninja-advanced-talents	class_option	Rogue Advanced Talents and Ninja Master Tricks
 ref/slayertalent/rogue-talent	class_option	Rogue Talent
 ref/slayertalent/scrying-familiarity	class_option	Scrying Familiarity
 ref/slayertalent/sever-alignment	class_option	Sever Alignment
@@ -3266,7 +3267,7 @@ ref/vigtalent/mockery	class_option	Mockery
 ref/vigtalent/monkeys-paws	class_option	Monkey's Paws
 ref/vigtalent/morphic-weaponry	class_option	Morphic Weaponry
 ref/vigtalent/nothing-can-stop-me	class_option	Nothing Can Stop Me
-ref/vigtalent/one-with-the-wild	class_option	One with the Wild
+ref/vigtalent/one-with-the-wild	class_option	One with the Wilds
 ref/vigtalent/perfect-fall	class_option	Perfect Fall
 ref/vigtalent/perfect-vulnerability	class_option	Perfect Vulnerability
 ref/vigtalent/poisoner	class_option	Poisoner
@@ -15523,6 +15524,7 @@ ref/rule/convention-play	rule	Convention Play
 ref/rule/converting-capital	rule	Converting Capital
 ref/rule/converting-content-from-35-or-other-systems	rule	Converting Content from 3.5 or Other Systems
 ref/rule/converting-existing-characters	rule	Converting Existing Characters
+ref/rule/converting-npcs	rule	Converting NPCs
 ref/rule/converting-other-actions	rule	Converting Other Actions
 ref/rule/cooperative-crafting	rule	Cooperative Crafting
 ref/rule/core-classes	rule	Core Classes

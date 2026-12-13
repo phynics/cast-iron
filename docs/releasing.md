@@ -355,7 +355,8 @@ Keep the previous release's `content/` directory outside `dist/` and `generated/
    ```
 
    In Chromium and WebKit, open `http://127.0.0.1:4318/cast-iron/` in a fresh profile, install the
-   library, star entries, change the active books, save a section address, and open an entry. The
+   library, star entries, change the active books, open a chapter URL such as
+   `#/browse/book/core-rulebook/getting-started` (for Continue reading), and open an entry. The
    active library is schema 7.
 
 2. **Serve the new build.** From the main checkout, build and serve it on the same origin and port:
@@ -366,11 +367,13 @@ Keep the previous release's `content/` directory outside `dist/` and `generated/
    node tests/e2e/server.mjs
    ```
 
-   Open the same profile and run the update check, explicit and daily. Both checks refuse the
-   schema-8 manifest with the reload message. `curl -s http://127.0.0.1:4318/__test/state` lists
-   `content/manifest.json` in its log and no `.gz` file. Settings → Diagnostics, "Device and
-   library", still shows the schema-7 library: the `library:` line reads `content format 7`, and
-   `library id:` names the schema-7 content version.
+   Open the same profile and run the explicit update check (Settings → Check now), plus the daily
+   check. The explicit check refuses the schema-8 manifest with the reload message; the daily
+   check ignores the error, records `update_check` with `known_version: null`, and shows no
+   message. `curl -s http://127.0.0.1:4318/__test/state` lists `content/manifest.json` in its log
+   and no `.gz` file. Settings → Diagnostics, "Device and library", still shows the schema-7
+   library: the `library:` line reads `content format 7`, and `library id:` names the schema-7
+   content version.
 
 3. **Apply the shell update.** Reload when the app offers it. The new shell opens the installed,
    uncompressed schema-7 library before any library update: an entry, a search, the stars and an
@@ -387,16 +390,18 @@ Keep the previous release's `content/` directory outside `dist/` and `generated/
 
    On reopen the old library is active and readable. With #747 merged, Settings shows the paused
    update. Resume skips the cached `.gz` files (`resumed_files` above 0 in Diagnostics) and fetches
-   only the rest.
+   only the remaining uncached files (only the stalled file when one file was stalled).
 
 5. **Check the activated library.** After activation, the progress total and "Size on this device"
-   read about 44.5 MB, the old cache is gone, and `navigator.storage.estimate()` drops by about
-   170 MB. Stars, active books, the saved address and Continue reading survive. "Verify library"
-   passes, and an offline reload works.
+   read about 42.5 MB (the app computes binary MiB and labels it `MB`: ~44.5 decimal MB / ~42.5 MiB),
+   and the old cache is gone. After reopening the profile (in the same session the browser can
+   still report ~263 decimal MB), `navigator.storage.estimate()` drops by about 170 decimal MB.
+   Stars, active books, and Continue reading survive. "Verify library" passes, and an offline
+   reload works.
 
 6. **Corrupt one file.** In a fresh profile, set the `corrupt` hook on one `.gz` file (the same
    request, with `"mode": "corrupt"`) and start a library install. The install stops with an
-   integrity error after its retries, and nothing is activated.
+   integrity error after its retries and shows a Retry button, and nothing is activated.
 
 7. **Measure a phone.** On the iPhone simulator (iOS 16.4 or later), install the library and record
    the `search.bin` read time that Diagnostics shows. A phone is slower than the desktop browsers
