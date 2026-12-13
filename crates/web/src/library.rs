@@ -123,9 +123,9 @@ struct Inner {
     printing_orders: std::cell::OnceCell<PrintingOrders>,
     legal: RefCell<Option<Rc<LegalNotices>>>,
     coverage: RefCell<Option<Rc<CoverageReport>>>,
-    /// The legacy alias map, loaded eagerly so resolution is synchronous. Empty for a
-    /// library built before the canonical cutover.
-    aliases: Rc<AliasIndex>,
+    /// The legacy alias map, loaded lazily once an unknown/legacy id is resolved or when
+    /// `aliases_sha256` differs from the stored migration marker (#795).
+    aliases: RefCell<Option<Rc<AliasIndex>>>,
     /// The manifest hash of `aliases.json`, used as the idempotent migration marker.
     aliases_sha256: String,
     /// Schema-3 files. The outer `Option` is "not loaded yet"; the inner one is "this library
@@ -176,27 +176,19 @@ struct Inner {
 async fn settle_first_run_defaults(
     sources: &[SourceInfo],
     migrate_book_sources: bool,
+    boot_meta: &store::BootMeta,
 ) -> Result<BTreeSet<String>, LibraryError> {
     let selection = |e: store::StoreError| LibraryError::BookSelection(e.to_string());
-    let marker = store::book_defaults_marker().await.map_err(selection)?;
-    let mut stored = store::stored_disabled_books().await.map_err(selection)?;
-    if migrate_book_sources
-        && !store::book_source_migration_done()
-            .await
-            .map_err(selection)?
-    {
+    let marker = boot_meta.book_defaults_marker.as_deref();
+    let mut stored = boot_meta.disabled_books.clone();
+    if migrate_book_sources && !boot_meta.book_source_migration_done {
         stored = store::settle_book_source_migration(stored.as_ref())
             .await
             .map_err(selection)?;
     }
-    let known_third_party = store::known_third_party().await.map_err(selection)?;
+    let known_third_party = boot_meta.known_third_party.as_ref();
     let books = book_presets::books_of(sources);
-    let settled = book_presets::settle_books(
-        marker.as_deref(),
-        stored.as_ref(),
-        known_third_party.as_ref(),
-        &books,
-    );
+    let settled = book_presets::settle_books(marker, stored.as_ref(), known_third_party, &books);
     // This runs inside `Library::load`, before the `Library` handle exists, so no selection
     // write from the UI can overlap it. `apply_active_plan`'s in-flight flag guards writes
     // that the reader starts; there is nothing to guard here. Two tabs that load at once can
@@ -218,7 +210,7 @@ async fn settle_first_run_defaults(
                 .map_err(selection)?;
         }
     }
-    if known_third_party.as_ref() != Some(&settled.known_third_party) {
+    if known_third_party != Some(&settled.known_third_party) {
         store::set_known_third_party(&settled.known_third_party)
             .await
             .map_err(selection)?;
@@ -227,6 +219,26 @@ async fn settle_first_run_defaults(
         store::queue_third_party_notice().await.map_err(selection)?;
     }
     Ok(settled.disabled)
+}
+
+async fn load_aliases_from_cache(
+    cache: &Cache,
+    manifest: &ContentManifest,
+) -> Result<Rc<AliasIndex>, LibraryError> {
+    if !manifest_has_file(manifest, ALIASES_FILE) {
+        return Ok(Rc::new(AliasIndex::default()));
+    }
+    let path = format!("{}/{ALIASES_FILE}", manifest.content_version);
+    let bytes = read_file(cache, manifest, ALIASES_FILE).await?;
+    let aliases: AliasIndex =
+        serde_json::from_slice(&bytes).map_err(|e| LibraryError::Corrupt {
+            path: path.clone(),
+            message: e.to_string(),
+        })?;
+    aliases
+        .validate()
+        .map_err(|message| LibraryError::Corrupt { path, message })?;
+    Ok(Rc::new(aliases))
 }
 
 /// True when the manifest lists `name` in the version directory. Libraries of schema 1 and 2
@@ -253,13 +265,10 @@ impl Library {
     /// the catalog. The search index, legal text, and coverage report load on first use.
     pub async fn load(active: &ActiveLibrary) -> Result<Library, LibraryError> {
         let check_started = diagnostics::now();
-        let manifest = install::check_installed(active)
+        let (manifest, cache) = install::check_installed_with_cache(active)
             .await
             .map_err(LibraryError::Storage)?;
         diagnostics::mark_library_check(diagnostics::now() - check_started);
-        let cache = content_cache::open(&active.content_version)
-            .await
-            .map_err(LibraryError::Storage)?;
         let catalog_started = diagnostics::now();
         let catalog: Catalog = read_json(&cache, &manifest, "catalog.json").await?;
         catalog
@@ -269,24 +278,18 @@ impl Library {
                 message,
             })?;
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
-        let books = if manifest_has_file(&manifest, BOOKS_FILE) {
-            let index: BookIndex = read_json(&cache, &manifest, BOOKS_FILE).await?;
-            Some(Rc::new(BookLookup::new(index)))
-        } else {
-            None
-        };
-        let (aliases, aliases_sha256) = if manifest_has_file(&manifest, ALIASES_FILE) {
-            let path = format!("{}/{ALIASES_FILE}", manifest.content_version);
-            let bytes = read_file(&cache, &manifest, ALIASES_FILE).await?;
-            let aliases: AliasIndex =
-                serde_json::from_slice(&bytes).map_err(|e| LibraryError::Corrupt {
-                    path: path.clone(),
-                    message: e.to_string(),
-                })?;
-            aliases
-                .validate()
-                .map_err(|message| LibraryError::Corrupt { path, message })?;
-            let sha256 = manifest
+        let boot_meta = store::boot_meta()
+            .await
+            .map_err(|e| LibraryError::BookSelection(e.to_string()))?;
+        let books_cell =
+            if !boot_meta.book_source_migration_done && manifest_has_file(&manifest, BOOKS_FILE) {
+                let index: BookIndex = read_json(&cache, &manifest, BOOKS_FILE).await?;
+                Some(Some(Rc::new(BookLookup::new(index))))
+            } else {
+                None
+            };
+        let aliases_sha256 = if manifest_has_file(&manifest, ALIASES_FILE) {
+            manifest
                 .files
                 .iter()
                 .find(|file| {
@@ -298,16 +301,25 @@ impl Library {
                         .map(|decoded| decoded.sha256.clone())
                         .unwrap_or_else(|| file.sha256.clone())
                 })
-                .unwrap_or_default();
-            (Rc::new(aliases), sha256)
+                .unwrap_or_default()
         } else {
-            (Rc::new(AliasIndex::default()), String::new())
+            String::new()
         };
-        let migrate_book_sources = books
+        let need_id_migration = !aliases_sha256.is_empty()
+            && boot_meta.id_migration_sha256.as_deref() != Some(aliases_sha256.as_str());
+        let aliases = if need_id_migration {
+            Some(load_aliases_from_cache(&cache, &manifest).await?)
+        } else if !manifest_has_file(&manifest, ALIASES_FILE) {
+            Some(Rc::new(AliasIndex::default()))
+        } else {
+            None
+        };
+        let migrate_book_sources = books_cell
             .as_ref()
+            .and_then(|opt| opt.as_ref())
             .is_some_and(|books| !crate::book_source::has_retired_book(books));
         let disabled_books =
-            settle_first_run_defaults(&catalog.sources, migrate_book_sources).await?;
+            settle_first_run_defaults(&catalog.sources, migrate_book_sources, &boot_meta).await?;
         let library = Library(SendWrapper::new(Rc::new(Inner {
             active: active.clone(),
             manifest,
@@ -318,11 +330,11 @@ impl Library {
             printing_orders: std::cell::OnceCell::new(),
             legal: RefCell::new(None),
             coverage: RefCell::new(None),
-            aliases,
+            aliases: RefCell::new(aliases),
             aliases_sha256,
             relations: RefCell::new(None),
             spell_lists: RefCell::new(None),
-            books: RefCell::new(Some(books)),
+            books: RefCell::new(books_cell),
             legacy_sections: RefCell::new(None),
             readings: ReadingCache::default(),
             option_groups: RefCell::new(None),
@@ -347,16 +359,19 @@ impl Library {
         );
         // A refused transaction is not fatal: every read still resolves the old id, and the
         // next load retries. Settings shows the non-blocking conversion notice meanwhile.
-        let migration = library.migrate_stored_ids().await;
-        if conversion_is_pending(&migration) {
-            if let Err(error) = &migration {
-                leptos::logging::warn!("the saved-item id conversion was refused: {error}");
+        if need_id_migration {
+            let migration = library.migrate_stored_ids().await;
+            if conversion_is_pending(&migration) {
+                if let Err(error) = &migration {
+                    leptos::logging::warn!("the saved-item id conversion was refused: {error}");
+                }
+                library.0.migration_refused.set(true);
             }
-            library.0.migration_refused.set(true);
         }
         // A kind can change between library versions (class options were `rule` before schema
         // 4). The stored snapshot is only a fallback for an entry the library no longer holds,
-        // but keep it true while the entry is here.
+        // but keep it true while the entry is here. `refresh_bookmark_kinds` checks in a
+        // readonly transaction first and only opens read-write when a row needs updating (#795).
         let kinds = library.clone();
         if let Err(error) =
             store::refresh_bookmark_kinds(|id| kinds.stub(id).map(|stub| stub.kind)).await
@@ -366,35 +381,62 @@ impl Library {
         Ok(library)
     }
 
+    /// Whether `aliases.json` is already loaded in memory (#795).
+    pub fn aliases_loaded(&self) -> bool {
+        self.0.aliases.borrow().is_some()
+    }
+
+    /// Loads `aliases.json` on demand when not yet cached (#795).
+    pub async fn ensure_aliases(&self) -> Result<Rc<AliasIndex>, LibraryError> {
+        if let Some(aliases) = self.0.aliases.borrow().as_ref() {
+            return Ok(Rc::clone(aliases));
+        }
+        let aliases = load_aliases_from_cache(&self.0.cache, &self.0.manifest).await?;
+        *self.0.aliases.borrow_mut() = Some(Rc::clone(&aliases));
+        Ok(aliases)
+    }
+
     /// One-step legacy-to-canonical lookup. A canonical catalog id always wins; a retired id
     /// reports its reason and is left to its snapshot; an unmapped id is unknown.
     pub fn resolve(&self, id: &EntryId) -> Resolution {
-        resolve_in(&self.0.catalog, &self.0.aliases, id)
+        if let Some(aliases) = self.0.aliases.borrow().as_ref() {
+            return resolve_in(&self.0.catalog, aliases, id);
+        }
+        resolve_in(&self.0.catalog, &AliasIndex::default(), id)
     }
 
     /// True when a stored row under `stored` is the saved item for `target`: either the row
     /// already uses the id, or the alias map sends it to `target`. This is the star contract,
     /// so a legacy row that a refused migration left behind still reads as pressed.
     pub fn resolves_to(&self, stored: &EntryId, target: &EntryId) -> bool {
-        resolves_to_in(&self.0.catalog, &self.0.aliases, stored, target)
+        if let Some(aliases) = self.0.aliases.borrow().as_ref() {
+            return resolves_to_in(&self.0.catalog, aliases, stored, target);
+        }
+        resolves_to_in(&self.0.catalog, &AliasIndex::default(), stored, target)
     }
 
     /// The id that a stored row is shown and saved under: the alias target when the map has
     /// one, otherwise the stored id itself. Retired and unknown rows keep their own id so
     /// that their snapshot stays visible.
     pub fn canonical_target(&self, stored: &EntryId) -> EntryId {
-        canonical_target_in(&self.0.catalog, &self.0.aliases, stored)
+        if let Some(aliases) = self.0.aliases.borrow().as_ref() {
+            return canonical_target_in(&self.0.catalog, aliases, stored);
+        }
+        canonical_target_in(&self.0.catalog, &AliasIndex::default(), stored)
     }
 
     /// Rewrites stored bookmark and recent ids to canonical targets. Idempotent: the marker
     /// records the alias file hash, so a second load with the same map changes nothing.
     pub async fn migrate_stored_ids(&self) -> Result<bool, store::StoreError> {
-        if self.0.aliases.is_empty() || self.0.aliases_sha256.is_empty() {
+        let Ok(aliases) = self.ensure_aliases().await else {
+            return Ok(false);
+        };
+        if aliases.is_empty() || self.0.aliases_sha256.is_empty() {
             return Ok(false);
         }
         let catalog = &self.0.catalog;
         store::migrate_entry_ids(
-            &self.0.aliases,
+            &aliases,
             &self.0.aliases_sha256,
             |id| catalog_has(catalog, id),
             |id| self.stub(id).map(|stub| stub.kind),

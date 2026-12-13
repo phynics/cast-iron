@@ -325,6 +325,22 @@ async fn other_printings(
 #[component]
 pub fn Entry(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl IntoView {
     let library = use_library();
+    if library.stub(&id).is_none() && !library.aliases_loaded() {
+        let alias_library = library.clone();
+        let ready = crate::views::util::local_resource(async move {
+            let _ = alias_library.ensure_aliases().await;
+        });
+        return view! {
+            {move || ready.get().map(|()| view! { <EntryInner id=id.clone() anchor=anchor.clone() book=book.clone() /> })}
+        }
+        .into_any();
+    }
+    view! { <EntryInner id=id anchor=anchor book=book /> }.into_any()
+}
+
+#[component]
+fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl IntoView {
+    let library = use_library();
     // An old bookmark or link resolves in one step. The address bar becomes canonical without
     // a Back entry; the fetch below uses the canonical id immediately.
     let resolution = library.resolve(&id);

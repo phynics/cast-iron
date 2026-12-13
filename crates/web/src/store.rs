@@ -598,6 +598,42 @@ pub async fn settle_third_party_notice() -> Result<()> {
     set_meta(KEY_THIRD_PARTY_NOTICE, &THIRD_PARTY_NOTICE_SHOWN).await
 }
 
+/// Steady-state boot metadata read in one readonly `META` transaction (#795).
+#[derive(Debug, Default)]
+pub struct BootMeta {
+    pub book_defaults_marker: Option<String>,
+    pub disabled_books: Option<std::collections::BTreeSet<String>>,
+    pub book_source_migration_done: bool,
+    pub known_third_party: Option<std::collections::BTreeSet<String>>,
+    pub id_migration_sha256: Option<String>,
+}
+
+/// Reads all steady-state boot metadata keys in a single readonly IndexedDB transaction (#795).
+pub async fn boot_meta() -> Result<BootMeta> {
+    let tx = Tx::begin(&[META], false).await?;
+    let store = tx.store(META)?;
+    let r_defaults = store.get(&JsValue::from_str(KEY_BOOK_DEFAULTS))?;
+    let r_disabled = store.get(&JsValue::from_str(KEY_DISABLED_BOOKS))?;
+    let r_migrated = store.get(&JsValue::from_str(KEY_BOOK_SOURCE_MIGRATION))?;
+    let r_third = store.get(&JsValue::from_str(KEY_KNOWN_THIRD_PARTY))?;
+    let r_id_mig = store.get(&JsValue::from_str(KEY_ID_MIGRATION))?;
+
+    let book_defaults_marker = from_js(request(Ok(r_defaults)).await?)?;
+    let disabled_books = from_js(request(Ok(r_disabled)).await?)?;
+    let book_source_migration_done =
+        from_js::<bool>(request(Ok(r_migrated)).await?)?.unwrap_or(false);
+    let known_third_party = from_js(request(Ok(r_third)).await?)?;
+    let id_migration_sha256 =
+        from_js::<IdMigration>(request(Ok(r_id_mig)).await?)?.map(|m| m.aliases_sha256);
+    Ok(BootMeta {
+        book_defaults_marker,
+        disabled_books,
+        book_source_migration_done,
+        known_third_party,
+        id_migration_sha256,
+    })
+}
+
 /// The first-run book default marker: `seed` on a profile that was new when its first library
 /// was activated, `done` once it has been dealt with, absent on a profile from before it existed.
 pub async fn book_defaults_marker() -> Result<Option<String>> {
@@ -769,6 +805,15 @@ fn refreshed_kinds(
 pub async fn refresh_bookmark_kinds(
     kind_of: impl Fn(&EntryId) -> Option<EntryKind>,
 ) -> Result<usize> {
+    // Check in a readonly transaction first so steady-state launches open zero read-write
+    // transactions when no bookmark needs a refresh (#795).
+    let ro = Tx::begin(&[BOOKMARKS], false).await?;
+    let ro_store = ro.store(BOOKMARKS)?;
+    let all = request(ro_store.get_all().map_err(Into::into)).await?;
+    let bookmarks = from_js_all::<Bookmark>(all);
+    if refreshed_kinds(&bookmarks, &kind_of).is_empty() {
+        return Ok(0);
+    }
     let tx = Tx::begin(&[BOOKMARKS], true).await?;
     let store = tx.store(BOOKMARKS)?;
     let all = request(store.get_all().map_err(Into::into)).await?;

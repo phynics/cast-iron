@@ -269,6 +269,7 @@ test("With Ultimate Magic inactive, its discoveries leave the class page and the
   const discoveryLink = groupLink(page, discoveries.label);
   await expect(discoveryLink.locator(".jump-count")).toHaveText(count(kept));
   await discoveryLink.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Class options" })).toBeVisible();
   await expect(page.locator(".list-count")).toContainText(
     `${count(kept)} of ${count(keptAll)} class options`,
   );
