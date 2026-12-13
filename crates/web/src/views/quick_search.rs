@@ -72,6 +72,8 @@ pub struct QuickSearch {
     route: ReadSignal<Route>,
     /// The Reader's library, captured at setup so an event handler keeps the context it needs.
     library: StoredValue<Library, LocalStorage>,
+    /// The AppCtx, captured at setup so global keydown handlers keep the context (#795).
+    app: StoredValue<crate::app::AppCtx, LocalStorage>,
     /// Bumps once lazy `aliases.json` finishes loading for a legacy recent id (#795).
     aliases_ready: RwSignal<u32>,
     /// What the search is limited to. Set at opening from a list page; the reader removes it
@@ -218,6 +220,7 @@ impl QuickSearch {
             lookup: StoredValue::new(0),
             route: use_route(),
             library: StoredValue::new_local(use_library()),
+            app: StoredValue::new_local(crate::app::use_app()),
             aliases_ready: RwSignal::new(0),
             scope: RwSignal::new(None),
         }
@@ -307,7 +310,7 @@ impl QuickSearch {
         });
         {
             let library = self.library.get_value();
-            let app = crate::app::use_app();
+            let app = self.app.get_value();
             if !library.aliases_loaded()
                 && app
                     .recents
