@@ -1282,6 +1282,7 @@ thread_local! {
 #[derive(Default)]
 struct ScrollMemory {
     current: Option<u32>,
+    pending: Option<u32>,
     saved: std::collections::HashMap<u32, f64>,
     /// Ids from least to most recently reached; the oldest is dropped past the limit.
     order: std::collections::VecDeque<u32>,
@@ -1290,12 +1291,26 @@ struct ScrollMemory {
 impl ScrollMemory {
     fn reach(&mut self, id: u32) {
         self.current = Some(id);
+        self.pending = None;
         self.order.retain(|&known| known != id);
         self.order.push_back(id);
         while self.order.len() > SCROLL_MEMORY_LIMIT {
             if let Some(oldest) = self.order.pop_front() {
                 self.saved.remove(&oldest);
             }
+        }
+    }
+
+    fn stage(&mut self, id: u32) {
+        // Hold `current` until the arrival frame finishes scrolling (#778), so a layout shrink
+        // before the frame fires cannot record the previous page's scroll offset under `id`.
+        self.current = None;
+        self.pending = Some(id);
+    }
+
+    fn activate_pending(&mut self) {
+        if let Some(id) = self.pending.take() {
+            self.reach(id);
         }
     }
 }
@@ -1311,6 +1326,11 @@ pub fn remember_scroll() {
             memory.saved.insert(id, y);
         }
     });
+}
+
+/// Activates scroll recording for the history entry once its arrival frame has scrolled (#778).
+pub fn activate_arrival_scroll() {
+    SCROLL_MEMORY.with(|memory| memory.borrow_mut().activate_pending());
 }
 
 /// Marks the history entry that a route change has just reached. An entry that this session
@@ -1348,7 +1368,7 @@ fn arrive_at_entry_unrecorded() -> Option<f64> {
     let id = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
     let state = state_with(&state, SCROLL_ID_FIELD, &f64::from(id).into());
     let _ = history.replace_state(&state, "");
-    SCROLL_MEMORY.with(|memory| memory.borrow_mut().reach(id));
+    SCROLL_MEMORY.with(|memory| memory.borrow_mut().stage(id));
     None
 }
 
@@ -2748,5 +2768,25 @@ mod tests {
         assert_eq!(percent_decode("%4"), None);
         assert_eq!(percent_decode("%FF"), None);
         assert_eq!(percent_decode("a+b").as_deref(), Some("a b"));
+    }
+
+    #[test]
+    fn staged_scroll_id_ignores_pre_frame_scroll_until_activated() {
+        let mut memory = ScrollMemory::default();
+        memory.reach(1);
+        if let Some(id) = memory.current {
+            memory.saved.insert(id, 1200.0);
+        }
+        memory.stage(2);
+        // A scroll event before the arrival frame fires must not record under `2`.
+        assert_eq!(memory.current, None);
+        assert_eq!(memory.saved.get(&2), None);
+        memory.activate_pending();
+        assert_eq!(memory.current, Some(2));
+        if let Some(id) = memory.current {
+            memory.saved.insert(id, 300.0);
+        }
+        assert_eq!(memory.saved.get(&1), Some(&1200.0));
+        assert_eq!(memory.saved.get(&2), Some(&300.0));
     }
 }

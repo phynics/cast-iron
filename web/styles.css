@@ -836,6 +836,7 @@ main:has(> .wide, > .search-page, > .entry) {
 
 @media (max-width: 47.99rem) {
   .app {
+    padding-top: var(--header-h);
     padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
 
@@ -845,7 +846,11 @@ main:has(> .wide, > .search-page, > .entry) {
     scroll-padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3));
   }
 
+  /* Keep the mobile header fixed rather than sticky so the fixed bottom nav is not nested
+     inside a sticky compositing layer (#786). */
   .app-header {
+    position: fixed;
+    inset: 0 0 auto 0;
     flex-wrap: nowrap;
   }
 

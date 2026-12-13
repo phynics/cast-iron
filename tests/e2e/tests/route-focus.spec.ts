@@ -165,3 +165,20 @@ test("From one entry to another the page is new: focus on <main>, the top, and n
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(await openDisclosures()).toBe(fresh);
 });
+
+test("Navigating from a scrolled page to a redirected route still opens at the top", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/entry/ref/class/wizard");
+  await expect(page.getByTestId("entry-title")).toHaveText("Wizard");
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+
+  // `#/browse/source/core-rulebook` redirects via `route::replace` to `#/browse/book/core-rulebook`.
+  await page.evaluate(() => {
+    location.hash = "#/browse/source/core-rulebook";
+  });
+  await expect(page.getByRole("heading", { level: 1, name: "Core Rulebook" })).toBeVisible();
+  await frames(page);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
