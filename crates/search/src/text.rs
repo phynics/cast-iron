@@ -107,15 +107,56 @@ pub(crate) fn scan(text: &str) -> Vec<Tok> {
     out
 }
 
+/// Lowercase, fold diacritics and quotes, collapse punctuation to single spaces into `out` (#790).
+pub fn normalize_into(text: &str, out: &mut String) {
+    out.clear();
+    let mut in_word = false;
+    let mut need_space = false;
+    for c in text.chars() {
+        let before = out.len();
+        if !in_word && need_space {
+            // Reserve space only if the next character starts a word.
+            match classify(c, out) {
+                Class::Word => {
+                    let added = out.len() - before;
+                    let word: String = out.drain(before..).collect();
+                    out.push(' ');
+                    out.push_str(&word);
+                    let _ = added;
+                    in_word = true;
+                    need_space = false;
+                }
+                Class::Skip => {
+                    out.truncate(before);
+                }
+                Class::Sep => {
+                    out.truncate(before);
+                }
+            }
+        } else {
+            match classify(c, out) {
+                Class::Word => {
+                    in_word = true;
+                }
+                Class::Skip => {
+                    out.truncate(before);
+                }
+                Class::Sep => {
+                    out.truncate(before);
+                    if in_word {
+                        in_word = false;
+                        need_space = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Lowercase, fold diacritics and quotes, collapse punctuation to single spaces.
 pub fn normalize(text: &str) -> String {
     let mut s = String::with_capacity(text.len());
-    for t in scan(text) {
-        if !s.is_empty() {
-            s.push(' ');
-        }
-        s.push_str(&t.norm);
-    }
+    normalize_into(text, &mut s);
     s
 }
 

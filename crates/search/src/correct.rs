@@ -301,12 +301,13 @@ impl SearchIndex {
         let typed: Vec<char> = word.chars().collect();
         let budget = edit_budget(typed.len());
         let mut buffer: Vec<char> = Vec::new();
+        let mut scratch: Vec<usize> = Vec::new();
         let mut found: Vec<Candidate> = Vec::new();
         for (term, name) in names.terms.iter().enumerate() {
             buffer.clear();
             buffer.extend(name.chars());
             let whole = if buffer.len().abs_diff(typed.len()) <= budget {
-                edit_distance(&typed, &buffer, budget)
+                edit_distance_with_scratch(&typed, &buffer, budget, &mut scratch)
             } else {
                 None
             };
@@ -315,7 +316,9 @@ impl SearchIndex {
             let prefix = if is_last && whole.is_none() {
                 (typed.len().saturating_sub(1)..=typed.len() + 1)
                     .filter(|&k| k <= buffer.len())
-                    .filter_map(|k| edit_distance(&typed, &buffer[..k], 1))
+                    .filter_map(|k| {
+                        edit_distance_with_scratch(&typed, &buffer[..k], 1, &mut scratch)
+                    })
                     .min()
             } else {
                 None
@@ -364,47 +367,54 @@ fn edit_budget(len: usize) -> usize {
 }
 
 /// Optimal string alignment distance (insert, delete, substitute, swap neighbours), or `None`
-/// when it exceeds `max`.
-fn edit_distance(a: &[char], b: &[char], max: usize) -> Option<usize> {
+/// when it exceeds `max`, reusing `scratch` across calls (#790).
+fn edit_distance_with_scratch(
+    a: &[char],
+    b: &[char],
+    max: usize,
+    scratch: &mut Vec<usize>,
+) -> Option<usize> {
     if a.len().abs_diff(b.len()) > max {
         return None;
     }
     let width = b.len() + 1;
-    let mut rows = [
-        vec![0usize; width],
-        vec![0usize; width],
-        vec![0usize; width],
-    ];
-    for (j, cell) in rows[1].iter_mut().enumerate() {
-        *cell = j;
+    scratch.clear();
+    scratch.resize(width * 3, 0);
+    let (r0_base, r1_base, r2_base) = (0, width, width * 2);
+    let mut idx = [r0_base, r1_base, r2_base];
+    for j in 0..width {
+        scratch[idx[1] + j] = j;
     }
-    // rows[0] holds i-2, rows[1] holds i-1, rows[2] is being filled.
+    // idx[0] holds i-2, idx[1] holds i-1, idx[2] is being filled.
     for i in 1..=a.len() {
-        rows[2][0] = i;
-        let mut row_min = rows[2][0];
+        let cur = idx[2];
+        let prev = idx[1];
+        let prev2 = idx[0];
+        scratch[cur] = i;
+        let mut row_min = i;
         for j in 1..=b.len() {
             let same = usize::from(a[i - 1] != b[j - 1]);
-            let mut best = (rows[1][j] + 1)
-                .min(rows[2][j - 1] + 1)
-                .min(rows[1][j - 1] + same);
+            let mut best = (scratch[prev + j] + 1)
+                .min(scratch[cur + j - 1] + 1)
+                .min(scratch[prev + j - 1] + same);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                best = best.min(rows[0][j - 2] + 1);
+                best = best.min(scratch[prev2 + j - 2] + 1);
             }
-            rows[2][j] = best;
+            scratch[cur + j] = best;
             row_min = row_min.min(best);
         }
         if row_min > max {
             return None;
         }
-        rows.rotate_left(1);
-        // After the rotation rows[1] is the finished row and rows[2] is scratch.
+        idx.rotate_left(1);
     }
-    let distance = rows[1][b.len()];
+    let distance = scratch[idx[1] + b.len()];
     (distance <= max).then_some(distance)
 }
 
 #[cfg(test)]
 pub(crate) fn edit_distance_for_tests(a: &str, b: &str, max: usize) -> Option<usize> {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    edit_distance(&a, &b, max)
+    let mut scratch = Vec::new();
+    edit_distance_with_scratch(&a, &b, max, &mut scratch)
 }

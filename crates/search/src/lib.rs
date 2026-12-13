@@ -330,6 +330,62 @@ impl SearchIndex {
         self.extra_sources = extra;
     }
 
+    /// Configures source ranks, printing recency, and extra member books in a single pass,
+    /// building the document-id map and `DocLists` once instead of three times (#790).
+    pub fn configure<'a>(
+        &mut self,
+        ranks: impl IntoIterator<Item = (&'a str, u8)>,
+        recency: impl IntoIterator<Item = (&'a str, u32)>,
+        extra_sources: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) {
+        let by_source: std::collections::BTreeMap<&str, u8> = cast_iron_sort::map_of(ranks);
+        self.doc_ranks = self
+            .meta
+            .docs
+            .iter()
+            .map(|doc| {
+                by_source
+                    .get(doc.source.as_str())
+                    .copied()
+                    .unwrap_or(NEUTRAL_SOURCE_RANK)
+            })
+            .collect();
+
+        let ords: std::collections::HashMap<&str, u32> = self
+            .meta
+            .docs
+            .iter()
+            .enumerate()
+            .map(|(ord, doc)| (doc.id.as_str(), ord as u32))
+            .collect();
+
+        let mut recency_pairs = recency.into_iter().peekable();
+        if recency_pairs.peek().is_none() {
+            self.doc_recency = Vec::new();
+        } else {
+            let mut by_doc = vec![0u32; self.meta.docs.len()];
+            for (id, value) in recency_pairs {
+                if let Some(&ord) = ords.get(id) {
+                    by_doc[ord as usize] = value;
+                }
+            }
+            self.doc_recency = by_doc;
+        }
+
+        let mut extra = ExtraSources::new();
+        let mut wanted: Vec<(&str, &str)> = extra_sources.into_iter().collect();
+        cast_iron_sort::sort(&mut wanted);
+        wanted.dedup();
+        for (id, book) in wanted {
+            let Some(&ord) = ords.get(id) else { continue };
+            if self.meta.docs[ord as usize].source != book {
+                extra.entry(ord).or_default().push(book.to_owned());
+            }
+        }
+        self.doc_lists = DocLists::build(&self.meta.docs, &extra);
+        self.extra_sources = extra;
+    }
+
     /// True when the document belongs to `source`: its own source, or an extra book. Case is
     /// ignored, like every filter.
     pub(crate) fn in_source(&self, ord: usize, source: &str) -> bool {

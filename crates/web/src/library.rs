@@ -680,6 +680,20 @@ impl Library {
         }
     }
 
+    /// The narrowed `entries` mask for `(revision, key)`, built at most once per pair (#790).
+    pub(crate) fn counted_mask(
+        &self,
+        revision: u64,
+        key: u64,
+        build: impl FnOnce() -> cast_iron_search::EligibleMask,
+    ) -> Rc<cast_iron_search::EligibleMask> {
+        if revision == self.0.selection_revision.get_untracked() {
+            self.0.discovery.counted_mask(revision, key, build)
+        } else {
+            Rc::new(build())
+        }
+    }
+
     pub fn source(&self, id: &str) -> Option<&SourceInfo> {
         self.0.catalog.sources.iter().find(|s| s.id == id)
     }
@@ -817,24 +831,18 @@ impl Library {
             bytes: bytes.len() as u64,
             stored_bytes,
         });
-        // Equal relevance orders by product line. The ranks come from the catalog, so a library
-        // installed before this ranking, or one without categories, still loads and searches.
-        index.set_source_ranks(source_ranks(&self.0.catalog.sources));
-        // Equal relevance and product line orders by the latest printing: an entry kept in
-        // several books ranks by its newest-dated book (#619). Derived from the catalog like
-        // the ranks, and not serialized.
-        index.set_printing_recency(printing_recency(
-            self.printing_orders(),
-            &self.0.catalog.entries,
-        ));
-        // An entry printed in several books is indexed under its first. The index learns the
-        // others from the catalog, so a book filter and a book chip see every member book.
-        index.set_extra_sources(self.0.catalog.entries.iter().flat_map(|stub| {
-            stub.member_books()
-                .iter()
-                .skip(1)
-                .map(|book| (stub.id.as_str(), book.as_str()))
-        }));
+        // Equal relevance orders by product line; equal relevance + product line orders by
+        // latest printing; extra member books let book filters/chips see every printing (#790).
+        index.configure(
+            source_ranks(&self.0.catalog.sources),
+            printing_recency(self.printing_orders(), &self.0.catalog.entries),
+            self.0.catalog.entries.iter().flat_map(|stub| {
+                stub.member_books()
+                    .iter()
+                    .skip(1)
+                    .map(|book| (stub.id.as_str(), book.as_str()))
+            }),
+        );
         let index = Rc::new(index);
         *self.0.index.borrow_mut() = Some(index.clone());
         // "Did you mean" needs the title-word table, which takes tens of milliseconds to build.

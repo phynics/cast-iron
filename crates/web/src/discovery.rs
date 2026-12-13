@@ -54,6 +54,7 @@ impl SelectionMasks {
 pub(crate) struct DiscoveryCache {
     cached: RefCell<Option<(u64, Rc<BTreeSet<String>>)>>,
     masks: RefCell<Option<(u64, Rc<SelectionMasks>)>>,
+    counted_mask: RefCell<Option<(u64, u64, Rc<EligibleMask>)>>,
 }
 
 impl DiscoveryCache {
@@ -89,6 +90,24 @@ impl DiscoveryCache {
         let masks = Rc::new(build());
         *self.masks.borrow_mut() = Some((revision, Rc::clone(&masks)));
         masks
+    }
+
+    /// The narrowed `entries` mask for `(revision, key)`, built once and reused across keystrokes (#790).
+    pub(crate) fn counted_mask(
+        &self,
+        revision: u64,
+        key: u64,
+        build: impl FnOnce() -> EligibleMask,
+    ) -> Rc<EligibleMask> {
+        if let Some((cached_revision, cached_key, mask)) = self.counted_mask.borrow().as_ref()
+            && *cached_revision == revision
+            && *cached_key == key
+        {
+            return Rc::clone(mask);
+        }
+        let mask = Rc::new(build());
+        *self.counted_mask.borrow_mut() = Some((revision, key, Rc::clone(&mask)));
+        mask
     }
 }
 
@@ -205,6 +224,21 @@ impl Discovery {
         let (index, masks) = self.index_and_masks().await?;
         Ok(index.filter_counts_masked(text, filters, &masks.entries))
     }
+    /// Counts over the rows a caller also counts, caching the narrowed mask per `(revision, key)` (#790).
+    pub async fn filter_counts_counted_cached(
+        &self,
+        text: &str,
+        filters: &Filters,
+        key: u64,
+        counted: impl Fn(&str) -> bool,
+    ) -> Result<FilterCounts, LibraryError> {
+        let (index, masks) = self.index_and_masks().await?;
+        let narrowed = self.library.counted_mask(self.revision, key, || {
+            index.narrow_mask(&masks.entries, |doc| counted(doc.id))
+        });
+        Ok(index.filter_counts_masked(text, filters, &narrowed))
+    }
+
     /// Counts over the rows a caller also counts. A revision selection passes its hidden set
     /// here so a base and its revision count once, and a removed or merged feat counts not at
     /// all while its book is active.
