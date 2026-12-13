@@ -993,12 +993,29 @@ fn is_text_entry(target: &web_sys::EventTarget) -> bool {
     false
 }
 
-/// `/` focuses the search box from anywhere outside a text field: the field of the results page
-/// when it is open, otherwise Quick search.
+/// `/` and `Ctrl+F` focus the search box: the field of the results page when it is open,
+/// otherwise Quick search (#782).
 pub fn install_slash_shortcut(quick: QuickSearch) {
     let handle = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.is_composing() {
+            return;
+        }
+        let is_ctrl_f = ev.ctrl_key()
+            && !ev.meta_key()
+            && !ev.alt_key()
+            && !ev.shift_key()
+            && ev.key().eq_ignore_ascii_case("f");
+        if is_ctrl_f {
+            ev.prevent_default();
+            if quick.is_open() {
+                quick.focus_input();
+            } else if !focus_results_field() {
+                quick.open();
+            }
+            return;
+        }
         // Match the produced character, not Shift: some layouts (German, French) need Shift for `/`.
-        if ev.is_composing() || ev.key() != "/" || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
+        if ev.key() != "/" || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
             return;
         }
         if quick.is_open() || ev.target().is_some_and(|target| is_text_entry(&target)) {

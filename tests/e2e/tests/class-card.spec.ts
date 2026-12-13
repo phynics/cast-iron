@@ -66,15 +66,11 @@ test("Wizard's summary card holds the class basics at 390 px", async ({ page }) 
   // The card is a stat block: it keeps the left accent rule.
   expect(await card(page).evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("4px");
 
-  // Class skills are compact and open in place.
-  const skills = rowOf(page, "Class skills").locator("details.class-skills");
-  const summary = skills.locator("summary");
-  await expect(summary).toHaveText(/^\d+ skills$/);
-  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(skills.getByText("Spellcraft")).toBeHidden();
-  await summary.click();
+  // Class skills are shown directly in the card without a disclosure (#788).
+  const skills = rowOf(page, "Class skills").locator(".class-skill-list");
   await expect(skills.getByText("Spellcraft")).toBeVisible();
   await expect(skills.locator("li").first()).toContainText("Fly");
+  await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
 
   // The card replaces the printed basics: none of them shows again in the body.
   const labels = await introLabels(page);
@@ -141,15 +137,11 @@ test("Wizard's summary card holds the class basics at 1280 px", async ({ page })
   // The card is a stat block: it keeps the left accent rule.
   expect(await card(page).evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("4px");
 
-  // Class skills are compact and open in place.
-  const skills = rowOf(page, "Class skills").locator("details.class-skills");
-  const summary = skills.locator("summary");
-  await expect(summary).toHaveText(/^\d+ skills$/);
-  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(skills.getByText("Spellcraft")).toBeHidden();
-  await summary.click();
+  // Class skills are shown directly in the card without a disclosure (#788).
+  const skills = rowOf(page, "Class skills").locator(".class-skill-list");
   await expect(skills.getByText("Spellcraft")).toBeVisible();
   await expect(skills.locator("li").first()).toContainText("Fly");
+  await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
 
   // The card replaces the printed basics: none of them shows again in the body.
   const labels = await introLabels(page);

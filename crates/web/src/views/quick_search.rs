@@ -224,6 +224,14 @@ impl QuickSearch {
         self.open.get_untracked()
     }
 
+    /// Focuses and selects the Quick search input when the layer is already open (#782).
+    pub fn focus_input(self) {
+        if let Some(input) = self.input.get_untracked() {
+            let _ = input.focus();
+            input.select();
+        }
+    }
+
     /// Opens the layer and focuses its field. Call it from the event handler that the reader's
     /// tap or key press runs, not from an effect: a phone shows the keyboard only for a focus
     /// that happens inside the gesture.

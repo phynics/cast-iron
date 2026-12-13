@@ -286,11 +286,8 @@ test("A stop chosen from a heading address is a jump: the page stays and the hea
       await page.reload();
       await expect(page.getByRole("heading", { level: 1, name: "Wizard" })).toBeVisible();
       await expect(page.locator("#h-arcane-bond")).toBeInViewport();
-      // What the reader has open on the page, to show that it is not rebuilt.
+      // What the reader has on the page, to show that it is not rebuilt.
       await page.locator("article.entry").evaluate((el) => el.setAttribute("data-kept", "1"));
-      const skills = page.locator("details.class-skills");
-      await skills.locator("summary").click();
-      await expect(skills).toHaveJSProperty("open", true);
 
       await stop(page, name).click();
       await expect.poll(() => page.evaluate(() => location.hash), `${name} at ${width}px`).toBe(`#/entry/${WIZARD}?s=${slug}`);
@@ -298,7 +295,6 @@ test("A stop chosen from a heading address is a jump: the page stays and the hea
       await expect(section(page, slug)).toBeFocused();
       await expectAtTop(page, slug, { exact: slug !== "spells" });
       await expect(page.locator("article.entry")).toHaveAttribute("data-kept", "1");
-      await expect(skills).toHaveJSProperty("open", true);
       await expect(page.locator("main#main")).not.toBeFocused();
     }
     // Overview from a heading address clears the anchor too, and keeps focus on the link.
