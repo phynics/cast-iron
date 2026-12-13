@@ -1717,7 +1717,7 @@ fn a_query_with_a_strong_result_is_left_alone_even_when_a_word_is_a_typo() {
             &format!("Tribe {n}"),
             "monster",
             "bestiary",
-            "Kobolds dwell here.",
+            "Kobolx dwell here.",
             &[],
         ));
     }
@@ -1731,10 +1731,10 @@ fn a_query_with_a_strong_result_is_left_alone_even_when_a_word_is_a_typo() {
     ));
     let idx = build(docs);
     assert!(
-        ids(&idx, &q("kobolds")).len() > CORRECTION_MAX_HITS,
+        ids(&idx, &q("kobolx")).len() > CORRECTION_MAX_HITS,
         "the fixture needs more hits than the limit"
     );
-    assert_eq!(suggest(&idx, "kobolds"), None);
+    assert_eq!(suggest(&idx, "kobolx"), None);
 
     // One body hit that names no title word is still weak, so it is corrected.
     let mut docs = corpus();
@@ -1751,12 +1751,12 @@ fn a_query_with_a_strong_result_is_left_alone_even_when_a_word_is_a_typo() {
         "Tribe",
         "monster",
         "bestiary",
-        "Kobolds dwell here.",
+        "Kobolx dwell here.",
         &[],
     ));
     let idx = build(docs);
-    assert_eq!(ids(&idx, &q("kobolds")), vec!["mon:k"]);
-    assert_eq!(suggest(&idx, "kobolds").as_deref(), Some("kobold"));
+    assert_eq!(ids(&idx, &q("kobolx")), vec!["mon:k"]);
+    assert_eq!(suggest(&idx, "kobolx").as_deref(), Some("kobold"));
 }
 
 #[test]
@@ -2216,4 +2216,121 @@ fn match_past_stored_text_cap_uses_fallback_and_snippet_for_recovers() {
     let recovered = idx.snippet_for(&hl, &full_text);
     assert!(recovered.text.contains("arcanephrase"));
     assert_eq!(recovered.matches.len(), 1);
+}
+
+#[test]
+fn quoted_phrase_filters_and_unquoted_proximity_ranks_adjacent_first() {
+    let idx = build(vec![
+        doc(
+            "scattered",
+            "Combat",
+            "rule",
+            "core",
+            "An attack may provoke. Opportunity is rare of course.",
+            &[],
+        ),
+        doc(
+            "adjacent",
+            "Provoking",
+            "rule",
+            "core",
+            "This provokes an attack of opportunity from foes.",
+            &[],
+        ),
+    ]);
+    assert_eq!(ids(&idx, &q("\"attack of opportunity\"")), ["adjacent"]);
+    assert_eq!(
+        ids(&idx, &q("attack of opportunity")),
+        ["adjacent", "scattered"]
+    );
+}
+
+#[test]
+fn inflections_compounds_and_abbreviations_recall_canonical_entries() {
+    let idx = build(vec![
+        doc(
+            "rule:grapple",
+            "Grapple",
+            "rule",
+            "core",
+            "You can grapple a foe.",
+            &[],
+        ),
+        doc(
+            "spell:dragon-breath",
+            "Dragon Breath",
+            "spell",
+            "apg",
+            "You breathe energy.",
+            &[],
+        ),
+        doc(
+            "cond:flat-footed",
+            "Flat-Footed",
+            "condition",
+            "core",
+            "Unable to react.",
+            &[],
+        ),
+        doc(
+            "rule:aoo",
+            "Attack of Opportunity",
+            "rule",
+            "core",
+            "Leaving a threatened square provokes.",
+            &[],
+        ),
+    ]);
+    assert_eq!(ids(&idx, &q("grappling")), ["rule:grapple"]);
+    assert_eq!(ids(&idx, &q("dragons breath")), ["spell:dragon-breath"]);
+    assert_eq!(ids(&idx, &q("flatfooted")), ["cond:flat-footed"]);
+    assert_eq!(ids(&idx, &q("aoo")), ["rule:aoo"]);
+}
+
+#[test]
+fn broader_typo_correction_handles_real_words_merges_and_splits() {
+    let idx = build(vec![
+        doc(
+            "rule:ac",
+            "Armor Class",
+            "rule",
+            "core",
+            "Defense against attacks.",
+            &[],
+        ),
+        doc(
+            "spell:fireball",
+            "Fireball",
+            "spell",
+            "core",
+            "Explodes in flame.",
+            &[],
+        ),
+        doc(
+            "spell:magic-missile",
+            "Magic Missile",
+            "spell",
+            "core",
+            "Unerring darts of force.",
+            &[],
+        ),
+        doc("item:glass", "Glass", "item", "core", "Fragile pane.", &[]),
+        doc("rule:fire", "Fire", "rule", "core", "Elemental flame.", &[]),
+        doc("item:ball", "Ball", "item", "core", "Round sphere.", &[]),
+    ]);
+    assert_eq!(
+        idx.suggest_correction("armor glass", &Filters::default(), |_| true)
+            .map(|c| c.text),
+        Some("armor class".to_string())
+    );
+    assert_eq!(
+        idx.suggest_correction("fire ball", &Filters::default(), |_| true)
+            .map(|c| c.text),
+        Some("fireball".to_string())
+    );
+    assert_eq!(
+        idx.suggest_correction("magicmissile", &Filters::default(), |_| true)
+            .map(|c| c.text),
+        Some("magic missile".to_string())
+    );
 }
