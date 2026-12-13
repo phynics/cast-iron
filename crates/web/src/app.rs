@@ -426,6 +426,7 @@ fn Reader(library: Library) -> impl IntoView {
                 (None, None, Some(y)) => route::scroll_to_offset(y),
                 (None, None, None) => route::scroll_to_top(),
             }
+            route::activate_arrival_scroll();
             if moves_focus && !first && !to_search && !section_jump {
                 focus_main();
             }

@@ -186,6 +186,19 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Table
   expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(boxes[0].y);
 });
 
+test("At 390 px the bottom bar stays pinned to the bottom after scrolling down and back up", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  const bar = page.locator("header.app-header nav");
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  const down = (await bar.boundingBox())!;
+  expect(Math.round(down.y + down.height)).toBe(844);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  const up = (await bar.boundingBox())!;
+  expect(Math.round(up.y + up.height)).toBe(844);
+});
+
 async function expectHeaderFits(page: Page, width: number) {
   {
     await page.setViewportSize({ width, height: 800 });
