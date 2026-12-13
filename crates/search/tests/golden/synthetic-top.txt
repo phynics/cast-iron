@@ -97,6 +97,7 @@ armor class
   spell:mage-armor
 ac
   rule:armor-class
+  spell:mage-armor
 goblin
   monster:goblin
   monster:goblin-dog
@@ -239,6 +240,7 @@ armor class
   spell:mage-armor
 ac
   rule:armor-class
+  spell:mage-armor
 goblin
   monster:goblin
 gob

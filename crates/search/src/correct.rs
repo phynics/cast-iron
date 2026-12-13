@@ -188,12 +188,12 @@ impl SearchIndex {
             }
             let found = self.candidates(names, word, i == last, &allowed);
             if found.is_empty() {
-                return None;
+                return self.suggest_word_splits(names, &words, &allowed);
             }
             options.push(Some(found));
         }
         if changed == 0 {
-            return None;
+            return self.suggest_real_word_or_compound(names, &words, &allowed);
         }
 
         // Try the cheapest combinations first. Equal totals fall back to each word's rank.
@@ -242,7 +242,7 @@ impl SearchIndex {
                 });
             }
         }
-        None
+        self.suggest_word_splits(names, &words, &allowed)
     }
 
     /// Whether the title or an alias of `doc` holds every word, the last as a prefix.
@@ -290,6 +290,119 @@ impl SearchIndex {
             .any(|(k, _)| viable(start + k))
     }
 
+    /// Fallback when every typed word is known in isolation (`changed == 0`), yet the query
+    /// has no strong title/alias match (#793): tries adjacent-word merges ("fire ball" ->
+    /// "fireball"), single-word splits ("magicmissile" -> "magic missile"), and 1-edit neighbors
+    /// of known words in multi-word queries ("armor glass" -> "armor class").
+    fn suggest_real_word_or_compound(
+        &self,
+        names: &NameTerms,
+        words: &[String],
+        allowed: &impl Fn(u32) -> bool,
+    ) -> Option<Correction> {
+        let last = words.len().checked_sub(1)?;
+        let verify = |candidate: Vec<String>| -> Option<Correction> {
+            let scored = self.matching_docs(&candidate, |doc| allowed(doc as u32))?;
+            if scored
+                .iter()
+                .any(|&(doc, _)| self.names_every_word(doc, &candidate))
+            {
+                Some(Correction {
+                    text: candidate.join(" "),
+                    distance: 1,
+                })
+            } else {
+                None
+            }
+        };
+
+        // 1. Adjacent-word merges ("fire ball" -> "fireball").
+        if words.len() >= 2 {
+            for i in 0..words.len() - 1 {
+                let merged = format!("{}{}", words[i], words[i + 1]);
+                if self.is_known(names, &merged, i + 1 == last, allowed) {
+                    let mut candidate = Vec::with_capacity(words.len() - 1);
+                    candidate.extend_from_slice(&words[..i]);
+                    candidate.push(merged);
+                    candidate.extend_from_slice(&words[i + 2..]);
+                    if let Some(corr) = verify(candidate) {
+                        return Some(corr);
+                    }
+                }
+            }
+        }
+
+        // 2. Single-word splits ("magicmissile" -> "magic missile").
+        if let Some(corr) = self.suggest_word_splits(names, words, allowed) {
+            return Some(corr);
+        }
+
+        // 3. 1-edit neighbors of exact known words in multi-word queries ("armor glass" -> "armor class").
+        // Skip prefix-only words (like an unfinished last token "zebr") so a rare prefix is not
+        // rewritten into another word while the user is still typing it.
+        if words.len() >= 2 {
+            for (i, word) in words.iter().enumerate() {
+                if !is_correctable(word)
+                    || names
+                        .terms
+                        .binary_search_by(|t| t.as_str().cmp(word.as_str()))
+                        .is_err()
+                {
+                    continue;
+                }
+                for cand in self.candidates_with_budget(names, word, i == last, allowed, Some(1)) {
+                    let replacement = &names.terms[cand.term];
+                    if replacement == word || cand.prefix_only {
+                        continue;
+                    }
+                    let mut candidate = words.to_vec();
+                    candidate[i] = replacement.clone();
+                    if let Some(corr) = verify(candidate) {
+                        return Some(corr);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn suggest_word_splits(
+        &self,
+        names: &NameTerms,
+        words: &[String],
+        allowed: &impl Fn(u32) -> bool,
+    ) -> Option<Correction> {
+        let last = words.len().checked_sub(1)?;
+        for (i, word) in words.iter().enumerate() {
+            if !word.is_ascii() || word.len() < 4 {
+                continue;
+            }
+            for k in 2..=word.len() - 2 {
+                let (left, right) = (&word[..k], &word[k..]);
+                if self.is_known(names, left, false, allowed)
+                    && self.is_known(names, right, i == last, allowed)
+                {
+                    let mut candidate = Vec::with_capacity(words.len() + 1);
+                    candidate.extend_from_slice(&words[..i]);
+                    candidate.push(left.to_owned());
+                    candidate.push(right.to_owned());
+                    candidate.extend_from_slice(&words[i + 1..]);
+                    if let Some(scored) = self.matching_docs(&candidate, |doc| allowed(doc as u32))
+                        && scored
+                            .iter()
+                            .any(|&(doc, _)| self.names_every_word(doc, &candidate))
+                    {
+                        return Some(Correction {
+                            text: candidate.join(" "),
+                            distance: 1,
+                        });
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Replacements for a misspelled word, best first, each carried by an allowed document.
     fn candidates(
         &self,
@@ -298,8 +411,19 @@ impl SearchIndex {
         is_last: bool,
         allowed: &impl Fn(u32) -> bool,
     ) -> Vec<Candidate> {
+        self.candidates_with_budget(names, word, is_last, allowed, None)
+    }
+
+    fn candidates_with_budget(
+        &self,
+        names: &NameTerms,
+        word: &str,
+        is_last: bool,
+        allowed: &impl Fn(u32) -> bool,
+        max_budget: Option<usize>,
+    ) -> Vec<Candidate> {
         let typed: Vec<char> = word.chars().collect();
-        let budget = edit_budget(typed.len());
+        let budget = max_budget.unwrap_or_else(|| edit_budget(typed.len()));
         let mut buffer: Vec<char> = Vec::new();
         let mut scratch: Vec<usize> = Vec::new();
         let mut found: Vec<Candidate> = Vec::new();

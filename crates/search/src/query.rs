@@ -21,6 +21,9 @@ const BOOST_ALL_IN_TITLE: f32 = 200.0;
 /// query words (owner ruling, 2026-11-24). Rule aliases keep their own boost.
 const BOOST_FEATURE_ALIAS: f32 = 100.0;
 const BOOST_FEATURE_ALIAS_PREFIX: f32 = 75.0;
+const BOOST_PHRASE: f32 = 40.0;
+const PROXIMITY_TOP_K: usize = 200;
+const INFLECTION_WEIGHT: f32 = 0.7;
 /// A book-section document is a contents row, not a rule: it takes only this share of the title
 /// boost an entry would get (#691). An exact title still lifts a section above every body match,
 /// but a close-scoring entry (the spell `summon` names, the feat `Burn! Burn! Burn!`) stays ahead.
@@ -139,20 +142,32 @@ impl TokenHits {
 struct Matcher {
     exact: Vec<String>,
     prefix: Vec<String>,
+    /// Inflection stems `(stem, query_token_index)` for highlighting (#793).
+    stems: Vec<(String, usize)>,
 }
 
 impl Matcher {
     fn is_match(&self, t: &str) -> bool {
-        self.exact.iter().any(|q| q == t) || self.prefix.iter().any(|p| t.starts_with(p.as_str()))
+        self.exact.iter().any(|q| q == t)
+            || self.prefix.iter().any(|p| t.starts_with(p.as_str()))
+            || self.stems.iter().any(|(s, _)| s == t)
     }
 
     fn token_index(&self, t: &str) -> Option<usize> {
-        self.exact.iter().position(|q| q == t).or_else(|| {
-            self.prefix.iter().find_map(|p| {
-                t.starts_with(p.as_str())
-                    .then(|| self.exact.iter().position(|q| q == p).unwrap_or(0))
+        self.exact
+            .iter()
+            .position(|q| q == t)
+            .or_else(|| {
+                self.prefix.iter().find_map(|p| {
+                    t.starts_with(p.as_str())
+                        .then(|| self.exact.iter().position(|q| q == p).unwrap_or(0))
+                })
             })
-        })
+            .or_else(|| {
+                self.stems
+                    .iter()
+                    .find_map(|(s, idx)| (s == t).then_some(*idx))
+            })
     }
 
     fn ranges(&self, toks: &[Tok]) -> Vec<(usize, usize)> {
@@ -267,6 +282,15 @@ impl SearchIndex {
             }
             out.extend(found.into_iter().map(|i| (i, PREFIX_WEIGHT)));
         }
+        // Query-time morphological fallback (#793): preserves exact/prefix priority while
+        // recovering singular/base forms ("grappling" -> "grapple", "spells" -> "spell").
+        for stem in inflection_stems(q) {
+            if let Ok(i) = terms.binary_search_by(|t| t.as_str().cmp(stem.as_str()))
+                && !out.iter().any(|&(existing, _)| existing == i)
+            {
+                out.push((i, INFLECTION_WEIGHT));
+            }
+        }
         (out, use_prefix)
     }
 
@@ -284,6 +308,7 @@ impl SearchIndex {
         let mut prefix_scores: Vec<f32> = Vec::new();
         let mut has_prefix = false;
         for &(ti, weight) in expansion {
+            let is_inflection = weight == INFLECTION_WEIGHT;
             let is_prefix = weight < 1.0;
             if is_prefix && !has_prefix {
                 has_prefix = true;
@@ -298,6 +323,11 @@ impl SearchIndex {
             for p in self.postings.iter(ti) {
                 timer.exit(Phase::Lookup);
                 timer.enter(Phase::Scoring);
+                if is_inflection && map.get(p.doc).is_some() {
+                    timer.exit(Phase::Scoring);
+                    timer.enter(Phase::Lookup);
+                    continue;
+                }
                 let Some(d) = m.docs.get(p.doc as usize) else {
                     timer.exit(Phase::Scoring);
                     timer.enter(Phase::Lookup);
@@ -374,6 +404,37 @@ impl SearchIndex {
         self.filter_counts_masked(text, filters, &self.eligible_mask_ids(eligible))
     }
 
+    /// Splits unknown compound tokens (e.g. `"flatfooted"` -> `["flat", "footed"]`) (#793).
+    fn resolve_tokens(&self, tokens: Vec<String>) -> Vec<String> {
+        let last = tokens.len().saturating_sub(1);
+        let mut out = Vec::with_capacity(tokens.len());
+        for (i, q) in tokens.into_iter().enumerate() {
+            if q.len() >= 6
+                && self.expand(&q, i == last).0.is_empty()
+                && let Some((left, right)) = split_compound(&self.postings.terms, &q)
+            {
+                out.push(left.to_owned());
+                out.push(right.to_owned());
+                continue;
+            }
+            out.push(q);
+        }
+        out
+    }
+
+    fn doc_matches_phrases(&self, ord: usize, phrases: &[Vec<String>]) -> bool {
+        if phrases.is_empty() {
+            return true;
+        }
+        let d = &self.meta.docs[ord];
+        let text = self.texts.texts.get(ord).map_or("", String::as_str);
+        phrases.iter().all(|phrase| {
+            contains_phrase(&d.title, phrase)
+                || d.aliases.iter().any(|a| contains_phrase(a, phrase))
+                || contains_phrase(text, phrase)
+        })
+    }
+
     /// [`SearchIndex::filter_counts_eligible`] over a mask that the caller built once for its
     /// selection. The mask is read, not rebuilt.
     pub fn filter_counts_masked(
@@ -389,14 +450,30 @@ impl SearchIndex {
             return self.doc_lists.totals.clone();
         }
 
-        let qtokens: Vec<String> = scan(text).into_iter().map(|t| t.norm).collect();
+        let (raw_tokens, phrases) = parse_query_text(text);
+        let qtokens = self.resolve_tokens(raw_tokens);
         let base: Vec<u32> = if qtokens.is_empty() {
             (0..n)
                 .filter(|&i| mask.allows(i))
                 .map(|i| i as u32)
                 .collect()
         } else {
-            self.matching_doc_ids(&qtokens, |doc| mask.allows(doc))
+            let mut docs = self.matching_doc_ids(&qtokens, |doc| {
+                mask.allows(doc) && self.doc_matches_phrases(doc, &phrases)
+            });
+            if phrases.is_empty()
+                && qtokens.len() == 1
+                && let Some(abbr) = expand_abbreviation(&qtokens[0])
+            {
+                let abbr_tokens: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
+                let extra = self.matching_doc_ids(&abbr_tokens, |doc| mask.allows(doc));
+                if !extra.is_empty() {
+                    docs.extend(extra);
+                    cast_iron_sort::sort(&mut docs);
+                    docs.dedup();
+                }
+            }
+            docs
         };
         if base.is_empty() {
             return FilterCounts::default();
@@ -585,11 +662,18 @@ impl SearchIndex {
 
     /// Builds the reusable highlighter for materializing summary hits.
     pub fn highlighter(&self, query: &Query) -> Highlighter {
-        let qtokens: Vec<String> = scan(&query.text).into_iter().map(|t| t.norm).collect();
-        let matcher = self.matcher(&qtokens).unwrap_or(Matcher {
-            exact: Vec::new(),
-            prefix: Vec::new(),
-        });
+        let (raw_tokens, _) = parse_query_text(&query.text);
+        let qtokens = self.resolve_tokens(raw_tokens);
+        let mut matcher = self.matcher(&qtokens).unwrap_or_else(empty_matcher);
+        if qtokens.len() == 1
+            && let Some(abbr) = expand_abbreviation(&qtokens[0])
+        {
+            for &word in abbr {
+                if !matcher.exact.iter().any(|e| e == word) {
+                    matcher.exact.push(word.to_owned());
+                }
+            }
+        }
         Highlighter { matcher }
     }
 
@@ -696,7 +780,8 @@ impl SearchIndex {
         ranks: &[u8],
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         timer.enter(Phase::Tokenize);
-        let qtokens: Vec<String> = scan(&query.text).into_iter().map(|t| t.norm).collect();
+        let (raw_tokens, phrases) = parse_query_text(&query.text);
+        let qtokens = self.resolve_tokens(raw_tokens);
         timer.exit(Phase::Tokenize);
         if qtokens.is_empty() {
             if query.filters.is_empty() {
@@ -730,11 +815,60 @@ impl SearchIndex {
             return Some((ranked, empty_matcher()));
         }
 
-        let (mut scored, matcher) = self.score_docs(
-            &qtokens,
-            |doc| accept(doc) && self.passes(doc, &query.filters),
-            timer,
-        )?;
+        let accept_doc = |doc: usize| {
+            accept(doc)
+                && self.passes(doc, &query.filters)
+                && self.doc_matches_phrases(doc, &phrases)
+        };
+        let scored_and_matcher = self.score_docs(&qtokens, accept_doc, timer);
+        let (mut scored, mut matcher) =
+            match (scored_and_matcher, phrases.is_empty() && qtokens.len() == 1) {
+                (Some((mut scored, mut matcher)), true) => {
+                    if let Some(abbr) = expand_abbreviation(&qtokens[0]) {
+                        let abbr_tokens: Vec<String> =
+                            abbr.iter().map(|s| (*s).to_owned()).collect();
+                        if let Some((extra, _)) = self.score_docs(&abbr_tokens, accept_doc, timer) {
+                            merge_abbr_scores(&mut scored, extra);
+                        }
+                        for &word in abbr {
+                            if !matcher.exact.iter().any(|e| e == word) {
+                                matcher.exact.push(word.to_owned());
+                            }
+                        }
+                    }
+                    (scored, matcher)
+                }
+                (Some(pair), false) => pair,
+                (None, true) => {
+                    let abbr = expand_abbreviation(&qtokens[0])?;
+                    let abbr_tokens: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
+                    let (mut scored, matcher) = self.score_docs(&abbr_tokens, accept_doc, timer)?;
+                    for (_, s) in &mut scored {
+                        *s *= 0.85;
+                    }
+                    (scored, matcher)
+                }
+                (None, false) => return None,
+            };
+        // Top-K proximity reranking for multi-word queries (#793): adjacent occurrences in
+        // stored text rank above scattered matches without bumping `INDEX_FORMAT_VERSION`.
+        if qtokens.len() >= 2 && scored.len() > 1 {
+            timer.enter(Phase::Scoring);
+            let top_k = PROXIMITY_TOP_K.min(scored.len());
+            if top_k < scored.len() {
+                scored.select_nth_unstable_by(top_k, |a, b| b.1.total_cmp(&a.1));
+            }
+            for (ord, score) in scored[..top_k].iter_mut() {
+                let text = self
+                    .texts
+                    .texts
+                    .get(*ord as usize)
+                    .map_or("", String::as_str);
+                *score += phrase_proximity_bonus(text, &qtokens);
+            }
+            timer.exit(Phase::Scoring);
+        }
+        let _ = &mut matcher;
         timer.enter(Phase::Sort);
         sort_scored(
             &mut scored,
@@ -787,6 +921,16 @@ impl SearchIndex {
             if prefixed {
                 matcher.prefix.push(q.clone());
             }
+            for stem in inflection_stems(q) {
+                if self
+                    .postings
+                    .terms
+                    .binary_search_by(|t| t.as_str().cmp(stem.as_str()))
+                    .is_ok()
+                {
+                    matcher.stems.push((stem, i));
+                }
+            }
         }
         Some(matcher)
     }
@@ -815,10 +959,7 @@ impl SearchIndex {
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         let last = qtokens.len() - 1;
         let mut per_token = Vec::with_capacity(qtokens.len());
-        let mut matcher = Matcher {
-            exact: vec![],
-            prefix: vec![],
-        };
+        let mut matcher = empty_matcher();
         for (i, q) in qtokens.iter().enumerate() {
             timer.enter(Phase::Lookup);
             let (exp, prefixed) = self.expand(q, i == last);
@@ -827,6 +968,16 @@ impl SearchIndex {
                 return None;
             }
             matcher.exact.push(q.clone());
+            for stem in inflection_stems(q) {
+                if self
+                    .postings
+                    .terms
+                    .binary_search_by(|t| t.as_str().cmp(stem.as_str()))
+                    .is_ok()
+                {
+                    matcher.stems.push((stem, i));
+                }
+            }
             if prefixed {
                 matcher.prefix.push(q.clone());
             }
@@ -1072,6 +1223,186 @@ fn empty_matcher() -> Matcher {
     Matcher {
         exact: Vec::new(),
         prefix: Vec::new(),
+        stems: Vec::new(),
+    }
+}
+
+/// Parses `text` into normalized query tokens and any `"quoted phrases"` of 2+ tokens (#793).
+fn parse_query_text(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
+    let mut tokens = Vec::new();
+    let mut phrases = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('"') {
+        for t in scan(&rest[..open]) {
+            tokens.push(t.norm);
+        }
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('"') else {
+            for t in scan(after_open) {
+                tokens.push(t.norm);
+            }
+            return (tokens, phrases);
+        };
+        let mut phrase = Vec::new();
+        for t in scan(&after_open[..close]) {
+            tokens.push(t.norm.clone());
+            phrase.push(t.norm);
+        }
+        if phrase.len() >= 2 {
+            phrases.push(phrase);
+        }
+        rest = &after_open[close + 1..];
+    }
+    for t in scan(rest) {
+        tokens.push(t.norm);
+    }
+    (tokens, phrases)
+}
+
+fn contains_phrase(haystack: &str, phrase: &[String]) -> bool {
+    if haystack.is_empty() || phrase.is_empty() {
+        return false;
+    }
+    let toks: Vec<String> = scan(haystack).into_iter().map(|t| t.norm).collect();
+    toks.windows(phrase.len())
+        .any(|w| w.iter().zip(phrase).all(|(a, b)| a == b))
+}
+
+fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
+    if text.is_empty() || qtokens.len() < 2 {
+        return 0.0;
+    }
+    let toks = scan(text);
+    if toks.is_empty() {
+        return 0.0;
+    }
+    let last = qtokens.len() - 1;
+    // Exact adjacent phrase in order.
+    if toks.len() >= qtokens.len()
+        && toks.windows(qtokens.len()).any(|w| {
+            w.iter().enumerate().all(|(i, t)| {
+                t.norm == qtokens[i] || (i == last && t.norm.starts_with(qtokens[i].as_str()))
+            })
+        })
+    {
+        return BOOST_PHRASE;
+    }
+    // Tightest span covering all query tokens.
+    let mut positions: Vec<(usize, usize)> = Vec::new();
+    for (pos, t) in toks.iter().enumerate() {
+        for (qi, q) in qtokens.iter().enumerate() {
+            if t.norm == *q || (qi == last && t.norm.starts_with(q.as_str())) {
+                positions.push((pos, qi));
+            }
+        }
+    }
+    if positions.len() < qtokens.len() {
+        return 0.0;
+    }
+    let mut counts = vec![0usize; qtokens.len()];
+    let mut covered = 0usize;
+    let mut best_span = usize::MAX;
+    let mut l = 0usize;
+    for r in 0..positions.len() {
+        let qi = positions[r].1;
+        if counts[qi] == 0 {
+            covered += 1;
+        }
+        counts[qi] += 1;
+        while covered == qtokens.len() {
+            let span = positions[r].0 - positions[l].0 + 1;
+            if span < best_span {
+                best_span = span;
+            }
+            let lqi = positions[l].1;
+            counts[lqi] -= 1;
+            if counts[lqi] == 0 {
+                covered -= 1;
+            }
+            l += 1;
+        }
+    }
+    if best_span == usize::MAX {
+        0.0
+    } else {
+        let extra = best_span.saturating_sub(qtokens.len());
+        25.0 / (1.0 + extra as f32)
+    }
+}
+
+fn inflection_stems(q: &str) -> Vec<String> {
+    let mut stems = Vec::new();
+    if q.len() < 4 || !q.is_ascii() {
+        return stems;
+    }
+    if q.ends_with("ies") && q.len() > 4 {
+        stems.push(format!("{}y", &q[..q.len() - 3]));
+    } else if q.ends_with("es") && q.len() > 4 {
+        stems.push(q[..q.len() - 2].to_owned());
+    } else if q.ends_with('s') && !q.ends_with("ss") {
+        stems.push(q[..q.len() - 1].to_owned());
+    }
+    if q.ends_with("ed") && q.len() > 4 {
+        let s = &q[..q.len() - 2];
+        stems.push(s.to_owned());
+        stems.push(format!("{s}e"));
+        if s.len() >= 2 && s.as_bytes()[s.len() - 1] == s.as_bytes()[s.len() - 2] {
+            stems.push(s[..s.len() - 1].to_owned());
+        }
+    }
+    if q.ends_with("ing") && q.len() > 5 {
+        let s = &q[..q.len() - 3];
+        stems.push(s.to_owned());
+        stems.push(format!("{s}e"));
+        if s.len() >= 2 && s.as_bytes()[s.len() - 1] == s.as_bytes()[s.len() - 2] {
+            stems.push(s[..s.len() - 1].to_owned());
+        }
+    }
+    stems
+}
+
+fn expand_abbreviation(q: &str) -> Option<&'static [&'static str]> {
+    match q {
+        "ac" => Some(&["armor", "class"]),
+        "aoo" => Some(&["attack", "of", "opportunity"]),
+        "cmb" => Some(&["combat", "maneuver", "bonus"]),
+        "cmd" => Some(&["combat", "maneuver", "defense"]),
+        "dr" => Some(&["damage", "reduction"]),
+        "sr" => Some(&["spell", "resistance"]),
+        "twf" => Some(&["two", "weapon", "fighting"]),
+        "bab" => Some(&["base", "attack", "bonus"]),
+        _ => None,
+    }
+}
+
+fn split_compound<'a>(terms: &[String], q: &'a str) -> Option<(&'a str, &'a str)> {
+    if !q.is_ascii() || q.len() < 6 {
+        return None;
+    }
+    for k in 3..=q.len() - 3 {
+        let (left, right) = (&q[..k], &q[k..]);
+        if terms.binary_search_by(|t| t.as_str().cmp(left)).is_ok()
+            && terms.binary_search_by(|t| t.as_str().cmp(right)).is_ok()
+        {
+            return Some((left, right));
+        }
+    }
+    None
+}
+
+fn merge_abbr_scores(base: &mut Vec<(u32, f32)>, extra: Vec<(u32, f32)>) {
+    let mut map: std::collections::HashMap<u32, usize> =
+        base.iter().enumerate().map(|(i, &(d, _))| (d, i)).collect();
+    for (doc, score) in extra {
+        let scaled = score * 0.85;
+        if let Some(&idx) = map.get(&doc) {
+            if scaled > base[idx].1 {
+                base[idx].1 = scaled;
+            }
+        } else {
+            map.insert(doc, base.len());
+            base.push((doc, scaled));
+        }
     }
 }
 
