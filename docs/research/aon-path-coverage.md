@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/a2687fa413e2584289ccf117f079a6e5f278d6e8) |
-| Tag | `v0.1.71` |
-| Commit | `a2687fa413e2584289ccf117f079a6e5f278d6e8` |
-| Tree hash | `5a3e17fc0a737ea77cf4b78194a63835166e6ae1b62b28d76655a68722114219` |
-| Entries | 31,770 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/ac6836df1259c8a70680b605ea2a8fede2ed4a58) |
+| Tag | `v0.1.73` |
+| Commit | `ac6836df1259c8a70680b605ea2a8fede2ed4a58` |
+| Tree hash | `d1e788c8b24ec50f824f8ff3493accc3943bc9640e1aebeac86ed1c57c5df59e` |
+| Entries | 31,772 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -20,7 +20,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | Kind | Matched | Missing | Total |
 |---|---:|---:|---:|
 | affliction | 0 | 462 | 462 |
-| archetype | 1,246 | 53 | 1,299 |
+| archetype | 1,246 | 54 | 1,300 |
 | class | 49 | 0 | 49 |
 | class_option | 30 | 2,793 | 2,823 |
 | creature | 2,193 | 1,469 | 3,662 |
@@ -30,12 +30,12 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | prestige_class | 115 | 0 | 115 |
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 342 | 342 |
-| rule | 0 | 5,981 | 5,981 |
+| rule | 0 | 5,982 | 5,982 |
 | skill | 0 | 44 | 44 |
 | spell | 2,999 | 31 | 3,030 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,483** | **19,287** | **31,770** |
+| **Total** | **12,483** | **19,289** | **31,772** |
 
 ## Publications
 
@@ -71,9 +71,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,287 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,289 data rows.
 
-SHA-256 of the list: `c9c7abf86f029754d39dfcd65f1b434593b444c860923987a904c107924ad8a6`
+SHA-256 of the list: `b99f280c81b7aac9aec2de38e95d1f99249c1f28e071df97d0e6550289300e2b`
 
 ## What a missing row means
 
