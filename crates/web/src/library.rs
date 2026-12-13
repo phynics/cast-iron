@@ -370,16 +370,13 @@ impl Library {
         }
         // A kind can change between library versions (class options were `rule` before schema
         // 4). The stored snapshot is only a fallback for an entry the library no longer holds,
-        // but keep it true while the entry is here.
-        if boot_meta.bookmark_kinds_version.as_deref() != Some(active.content_version.as_str()) {
-            let kinds = library.clone();
-            if let Err(error) = store::refresh_bookmark_kinds(&active.content_version, |id| {
-                kinds.stub(id).map(|stub| stub.kind)
-            })
-            .await
-            {
-                leptos::logging::warn!("the bookmark kind snapshots were not refreshed: {error}");
-            }
+        // but keep it true while the entry is here. `refresh_bookmark_kinds` checks in a
+        // readonly transaction first and only opens read-write when a row needs updating (#795).
+        let kinds = library.clone();
+        if let Err(error) =
+            store::refresh_bookmark_kinds(|id| kinds.stub(id).map(|stub| stub.kind)).await
+        {
+            leptos::logging::warn!("the bookmark kind snapshots were not refreshed: {error}");
         }
         Ok(library)
     }

@@ -69,6 +69,7 @@ installedTest("Show all keeps its rows when it is closed and reopened", async ({
   const more = section.locator("details.backlink-more").first();
   await more.locator("summary").click();
   await expect(more).toHaveAttribute("open", "");
+  await expect(more.locator("li").first()).toBeVisible();
   const opened = await more.locator("li").count();
   expect(opened).toBeGreaterThan(0);
 

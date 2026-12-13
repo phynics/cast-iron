@@ -47,8 +47,6 @@ pub const KEY_RECENT: &str = "recent";
 pub const KEY_CONTINUE_POINTS: &str = "continue_points";
 pub const KEY_RECENT_SEARCHES: &str = "recent_searches";
 pub const KEY_ID_MIGRATION: &str = "id_migration";
-/// The content version whose bookmark kind snapshots were last refreshed (#795).
-pub const KEY_BOOKMARK_KINDS_VERSION: &str = "bookmark_kinds_version";
 /// Set once the stored disabled set has been read under the merged book ids. A book source id
 /// can change while an install keeps its stored choices; this marker makes that rewrite happen
 /// once, not on every load.
@@ -608,7 +606,6 @@ pub struct BootMeta {
     pub book_source_migration_done: bool,
     pub known_third_party: Option<std::collections::BTreeSet<String>>,
     pub id_migration_sha256: Option<String>,
-    pub bookmark_kinds_version: Option<String>,
 }
 
 /// Reads all steady-state boot metadata keys in a single readonly IndexedDB transaction (#795).
@@ -620,7 +617,6 @@ pub async fn boot_meta() -> Result<BootMeta> {
     let r_migrated = store.get(&JsValue::from_str(KEY_BOOK_SOURCE_MIGRATION))?;
     let r_third = store.get(&JsValue::from_str(KEY_KNOWN_THIRD_PARTY))?;
     let r_id_mig = store.get(&JsValue::from_str(KEY_ID_MIGRATION))?;
-    let r_kinds = store.get(&JsValue::from_str(KEY_BOOKMARK_KINDS_VERSION))?;
 
     let book_defaults_marker = from_js(request(Ok(r_defaults)).await?)?;
     let disabled_books = from_js(request(Ok(r_disabled)).await?)?;
@@ -629,14 +625,12 @@ pub async fn boot_meta() -> Result<BootMeta> {
     let known_third_party = from_js(request(Ok(r_third)).await?)?;
     let id_migration_sha256 =
         from_js::<IdMigration>(request(Ok(r_id_mig)).await?)?.map(|m| m.aliases_sha256);
-    let bookmark_kinds_version = from_js(request(Ok(r_kinds)).await?)?;
     Ok(BootMeta {
         book_defaults_marker,
         disabled_books,
         book_source_migration_done,
         known_third_party,
         id_migration_sha256,
-        bookmark_kinds_version,
     })
 }
 
@@ -809,10 +803,18 @@ fn refreshed_kinds(
 /// not a permanent contract (class options were `rule` before schema 4), so a star made by an
 /// older library would otherwise keep the old label after its entry went missing.
 pub async fn refresh_bookmark_kinds(
-    content_version: &str,
     kind_of: impl Fn(&EntryId) -> Option<EntryKind>,
 ) -> Result<usize> {
-    let tx = Tx::begin(&[BOOKMARKS, META], true).await?;
+    // Check in a readonly transaction first so steady-state launches open zero read-write
+    // transactions when no bookmark needs a refresh (#795).
+    let ro = Tx::begin(&[BOOKMARKS], false).await?;
+    let ro_store = ro.store(BOOKMARKS)?;
+    let all = request(ro_store.get_all().map_err(Into::into)).await?;
+    let bookmarks = from_js_all::<Bookmark>(all);
+    if refreshed_kinds(&bookmarks, &kind_of).is_empty() {
+        return Ok(0);
+    }
+    let tx = Tx::begin(&[BOOKMARKS], true).await?;
     let store = tx.store(BOOKMARKS)?;
     let all = request(store.get_all().map_err(Into::into)).await?;
     let bookmarks = from_js_all::<Bookmark>(all);
@@ -820,15 +822,6 @@ pub async fn refresh_bookmark_kinds(
     for bookmark in &updates {
         request(store.put(&to_js(bookmark)?).map_err(Into::into)).await?;
     }
-    let meta = tx.store(META)?;
-    request(
-        meta.put_with_key(
-            &JsValue::from_str(content_version),
-            &JsValue::from_str(KEY_BOOKMARK_KINDS_VERSION),
-        )
-        .map_err(Into::into),
-    )
-    .await?;
     tx.finish().await?;
     Ok(updates.len())
 }

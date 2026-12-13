@@ -72,6 +72,8 @@ pub struct QuickSearch {
     route: ReadSignal<Route>,
     /// The Reader's library, captured at setup so an event handler keeps the context it needs.
     library: StoredValue<Library, LocalStorage>,
+    /// Bumps once lazy `aliases.json` finishes loading for a legacy recent id (#795).
+    aliases_ready: RwSignal<u32>,
     /// What the search is limited to. Set at opening from a list page; the reader removes it
     /// with the pill. It limits the suggestions and the results page that Enter opens.
     scope: RwSignal<Option<Scope>>,
@@ -216,6 +218,7 @@ impl QuickSearch {
             lookup: StoredValue::new(0),
             route: use_route(),
             library: StoredValue::new_local(use_library()),
+            aliases_ready: RwSignal::new(0),
             scope: RwSignal::new(None),
         }
     }
@@ -304,8 +307,25 @@ impl QuickSearch {
         });
         {
             let library = self.library.get_value();
+            let app = crate::app::use_app();
+            if !library.aliases_loaded()
+                && app
+                    .recents
+                    .with_untracked(|r| r.iter().any(|x| library.stub(&x.id).is_none()))
+            {
+                let alias_library = library.clone();
+                spawn_local(async move {
+                    let _ = alias_library.ensure_aliases().await;
+                    self.aliases_ready.try_update(|n| *n += 1);
+                });
+            }
             spawn_local(async move {
                 let points = continue_reading::load(&library).await;
+                if !library.aliases_loaded()
+                    && points.iter().any(|p| library.stub(&p.entry_id).is_none())
+                {
+                    let _ = library.ensure_aliases().await;
+                }
                 self.continue_row
                     .try_set(continue_viewed_row(&library, &points));
             });
@@ -664,6 +684,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
     let list = Memo::new(move |_| {
         // The active-book choice decides which visits are visible, so read its revision too.
         let _ = memo_library.selection_revision().get();
+        let _ = quick.aliases_ready.get();
         let text = quick.text.get();
         let suggestions = quick.suggestions.get();
         let correction = quick.correction.get();
