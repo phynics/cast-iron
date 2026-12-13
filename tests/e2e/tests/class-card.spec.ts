@@ -250,7 +250,7 @@ async function foldCount(fold: Locator) {
   return Number(text.replace(/,/g, ""));
 }
 
-test("References and Referenced by fold with their counts on a class page at 390 px", async ({ page }) => {
+test("References and Referenced from fold with their counts on a class page at 390 px", async ({ page }) => {
   const width = 390;
   await installLibrary(page);
   await openClass(page, "ref/class/wizard", width);
@@ -283,9 +283,9 @@ test("References and Referenced by fold with their counts on a class page at 390
     expect((await fold.locator("> summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await expect(references.locator("> summary")).toHaveText(/^References\s*[\d,]+$/);
-  await expect(referencedBy.locator("> summary")).toHaveText(/^Referenced by\s*[\d,]+$/);
+  await expect(referencedBy.locator("> summary")).toHaveText(/^Referenced from\s*[\d,]+$/);
   await expect(references.locator("ul.ref-list")).toBeHidden();
-  await expect(referencedBy.locator("details.backlink-group").first()).toBeHidden();
+  await expect(referencedBy.locator("ul.ref-list")).toBeHidden();
 
   // Opening shows the rows, and the count is the row count.
   await references.locator("> summary").click();
@@ -293,12 +293,14 @@ test("References and Referenced by fold with their counts on a class page at 390
   expect(total).toBeGreaterThan(0);
   await expect(references.locator("ul.ref-list > li")).toHaveCount(total);
   await referencedBy.locator("> summary").click();
-  const groups = await referencedBy.locator("details.backlink-group > summary .rel-count").allTextContents();
-  expect(groups.reduce((sum, n) => sum + Number(n.replace(/,/g, "")), 0)).toBe(await foldCount(referencedBy));
+  const backTotal = await foldCount(referencedBy);
+  const more = referencedBy.locator("details.backlink-more");
+  if ((await more.count()) > 0) await more.locator("> summary").click();
+  await expect(referencedBy.locator("ul.ref-list > li")).toHaveCount(backTotal);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test("References and Referenced by fold with their counts on a class page at 1280 px", async ({ page }) => {
+test("References and Referenced from fold with their counts on a class page at 1280 px", async ({ page }) => {
   const width = 1280;
   await installLibrary(page);
   await openClass(page, "ref/class/wizard", width);
@@ -331,9 +333,9 @@ test("References and Referenced by fold with their counts on a class page at 128
     expect((await fold.locator("> summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await expect(references.locator("> summary")).toHaveText(/^References\s*[\d,]+$/);
-  await expect(referencedBy.locator("> summary")).toHaveText(/^Referenced by\s*[\d,]+$/);
+  await expect(referencedBy.locator("> summary")).toHaveText(/^Referenced from\s*[\d,]+$/);
   await expect(references.locator("ul.ref-list")).toBeHidden();
-  await expect(referencedBy.locator("details.backlink-group").first()).toBeHidden();
+  await expect(referencedBy.locator("ul.ref-list")).toBeHidden();
 
   // Opening shows the rows, and the count is the row count.
   await references.locator("> summary").click();
@@ -341,18 +343,20 @@ test("References and Referenced by fold with their counts on a class page at 128
   expect(total).toBeGreaterThan(0);
   await expect(references.locator("ul.ref-list > li")).toHaveCount(total);
   await referencedBy.locator("> summary").click();
-  const groups = await referencedBy.locator("details.backlink-group > summary .rel-count").allTextContents();
-  expect(groups.reduce((sum, n) => sum + Number(n.replace(/,/g, "")), 0)).toBe(await foldCount(referencedBy));
+  const backTotal = await foldCount(referencedBy);
+  const more = referencedBy.locator("details.backlink-more");
+  if ((await more.count()) > 0) await more.locator("> summary").click();
+  await expect(referencedBy.locator("ul.ref-list > li")).toHaveCount(backTotal);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test("Other entries show References and Referenced by open in the side panel from 64 rem", async ({ page }) => {
+test("Other entries show References and Referenced from open in the side panel from 64 rem", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installLibrary(page);
   const spell = [...corpus.entries.values()].find((entry) => entry.kind === "spell" && entry.title === "Fireball")!;
   await page.goto(`#/entry/${spell.id}`);
   await expect(page.getByRole("heading", { level: 1, name: "Fireball" })).toBeVisible();
   const folds = page.locator(".entry-refs details.ref-fold");
-  await expect(folds.filter({ hasText: /^Referenced by/ })).toHaveCount(1);
+  await expect(folds.filter({ hasText: /^Referenced from/ })).toHaveCount(1);
   for (const fold of await folds.all()) await expect(fold).toHaveAttribute("open", "");
 });

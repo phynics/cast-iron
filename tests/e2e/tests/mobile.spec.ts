@@ -609,7 +609,8 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   expect(names.every(Boolean)).toBe(true);
   expect(await overflow()).toBeLessThanOrEqual(0);
 
-  // A Core spell comes before a spell that only an adventure prints.
+  // Spells from different source categories interleave alphabetically without tier headings (#785).
+  await expect(page.locator(".tier-head")).toHaveCount(0);
   const category = new Map<string, string>(corpus.catalog.sources.map((s: any) => [s.id, s.category]));
   const stubs = new Map(corpus.catalog.entries.map((stub) => [stub.id, stub]));
   const wizardFive = entries.filter((entry) => entry.kind === "spell" &&
@@ -620,8 +621,10 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   const order = await page.locator(".spell-rows a.spell-name").evaluateAll((nodes) => nodes.map((n) => (n as HTMLAnchorElement).hash));
   const at = (id: string) => order.indexOf(`#/entry/${id}`);
   expect(at("ref/spell/cone-of-cold")).toBeGreaterThanOrEqual(0);
-  expect(at(adventure!.id)).toBeGreaterThan(at("ref/spell/cone-of-cold"));
-  await expect(page.locator(".tier-head").first()).toHaveText("Rulebooks");
+  expect(at(adventure!.id)).toBeGreaterThanOrEqual(0);
+  const expectedAfterCone = adventure!.title.localeCompare("Cone of Cold") > 0;
+  if (expectedAfterCone) expect(at(adventure!.id)).toBeGreaterThan(at("ref/spell/cone-of-cold"));
+  else expect(at(adventure!.id)).toBeLessThan(at("ref/spell/cone-of-cold"));
 
   // The school menu narrows the list in place; its panel opens in the page flow under the row.
   const menu = page.getByRole("button", { name: "School: All schools", exact: true });

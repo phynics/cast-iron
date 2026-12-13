@@ -681,7 +681,16 @@ fn EntryView(
         .map(|reference| {
             let stub = library.stub(&reference.target);
             let title = stub.map_or_else(|| reference.target.to_string(), |s| s.title.clone());
-            let kind = stub.map(|s| kind_name(s.kind));
+            let meta = stub.map(|s| {
+                let kind = kind_name(s.kind);
+                let book = library
+                    .source(library.row_book(s))
+                    .map(|source| source.title.as_str());
+                match book {
+                    Some(book) if !book.is_empty() => format!(" · {kind} · {book}"),
+                    _ => format!(" · {kind}"),
+                }
+            });
             let href = Route::Entry {
                 id: reference.target.clone(),
                 anchor: reference.anchor.clone(),
@@ -693,7 +702,7 @@ fn EntryView(
             view! {
                 <li>
                     <a href=href>{title}</a>
-                    {kind.map(|k| view! { <span class="muted">" · "{k}</span> })}
+                    {meta.map(|m| view! { <span class="muted">{m}</span> })}
                 </li>
             }
         })

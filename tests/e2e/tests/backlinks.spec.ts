@@ -43,13 +43,7 @@ installedTest("Show all builds its rows only when it opens", async ({ page }) =>
   const section = page.locator("#entry-backlinks");
   await expect(section).toBeVisible();
 
-  // A long group starts closed; open it so "Show all" is on screen.
-  const group = section.locator("details.backlink-group:has(details.backlink-more)").first();
-  await expect(group).toBeAttached();
-  await group.locator("summary").first().click();
-  await expect(group).toHaveAttribute("open", "");
-
-  const more = group.locator("details.backlink-more").first();
+  const more = section.locator("details.backlink-more").first();
   await expect(more).toBeVisible();
   await expect(more).not.toHaveAttribute("open", "");
   // The closed disclosure holds no rows: the preview above it is the only built list.
@@ -72,11 +66,7 @@ installedTest("Show all keeps its rows when it is closed and reopened", async ({
   const section = page.locator("#entry-backlinks");
   await expect(section).toBeVisible();
 
-  const group = section.locator("details.backlink-group:has(details.backlink-more)").first();
-  await group.locator("summary").first().click();
-  await expect(group).toHaveAttribute("open", "");
-
-  const more = group.locator("details.backlink-more").first();
+  const more = section.locator("details.backlink-more").first();
   await more.locator("summary").click();
   await expect(more).toHaveAttribute("open", "");
   const opened = await more.locator("li").count();
@@ -91,7 +81,7 @@ installedTest("Show all keeps its rows when it is closed and reopened", async ({
 });
 
 // Plain `test`: it installs a variant library from a server overlay, so it needs a clean profile.
-test("A library without the reverse index shows no Referenced by panel", async ({ page, server }) => {
+test("A library without the reverse index shows no Referenced from panel", async ({ page, server }) => {
   const pair = choosePair();
   expect(pair, "the compiled corpus has a body link with a reverse-index row").toBeTruthy();
   const { target } = pair!;
@@ -119,7 +109,7 @@ test("A library without the reverse index shows no Referenced by panel", async (
 });
 
 // Plain `test`: it reads the library offline straight after its own install.
-test("Referenced by lists a body link's source and returns to it offline", async ({
+test("Referenced from lists a body link's source with its publication and returns to it offline", async ({
   page,
   context,
 }) => {
@@ -139,22 +129,23 @@ test("Referenced by lists a body link's source and returns to it offline", async
   await bodyLink.click();
   await expect(page.getByRole("heading", { level: 1, name: target.title })).toBeVisible();
 
-  // The target now lists the source under "Referenced by", read from the installed cache.
+  // The target now lists the source under "Referenced from", read from the installed cache, with no per-book groups.
   const section = page.locator("#entry-backlinks");
-  await expect(section.locator("> summary")).toContainText("Referenced by");
-  // Every row fits the preview, so there is no "Show all" and no empty list.
-  await expect(section.locator("details.backlink-more")).toHaveCount(0);
+  await expect(section.locator("> summary")).toContainText("Referenced from");
+  await expect(section.locator("details.backlink-group")).toHaveCount(0);
+  // Every row fits the preview or sits behind "Show all", and no list is empty.
   for (const list of await section.locator("ul.ref-list").all()) {
     expect(await list.locator("li").count()).toBeGreaterThan(0);
-  }
-  for (const summary of await section.locator("details.backlink-group:not([open]) > summary").all()) {
-    await summary.click();
   }
   for (const summary of await section.locator("details.backlink-more:not([open]) > summary").all()) {
     await summary.click();
   }
   const back = section.locator(`a[href="#/entry/${source.id}"]`).first();
   await expect(back).toHaveText(source.title);
+  const sourceBook = corpus.catalog.sources.find((s: any) => s.id === source.source)?.title;
+  if (sourceBook) {
+    await expect(back.locator("xpath=..")).toContainText(sourceBook);
+  }
 
   // Keyboard, not just pointer: focus the row and activate it with Enter.
   await back.focus();
