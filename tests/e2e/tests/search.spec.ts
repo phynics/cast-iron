@@ -2204,3 +2204,31 @@ installedTest("Equal relevance puts the latest printing of a rule first in its r
   expect(listed.filter((href) => ids.includes(href!))).toEqual(wanted);
   expect(listed[0]).toBe(`#/entry/${newest.id}`);
 });
+
+installedTest("Desktop results page shows facet tags, zero-result recovery, keyboard navigation, and Quick search highlights (#794)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await openQuickSearch(page);
+  await quickField(page).fill("fireball");
+  await expect(quickOptions(page).first().locator(".quick-search-name mark")).toBeVisible();
+
+  await page.goto("#/search?q=fireball&kind=spell");
+  await waitResults(page, "fireball");
+  await expect(page.locator(".results .hit-tags .hit-tag").first()).toBeVisible();
+
+  // ArrowDown from #search-input moves focus into .results .hit-link, and ArrowUp returns.
+  await page.locator("#search-input").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".results .hit-link").first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("#search-input")).toBeFocused();
+
+  // Zero-result filtered search offers one-click kind recovery chips backed by FilterCounts.
+  await page.goto("#/search?q=fireball&kind=haunt");
+  await waitResults(page, "fireball");
+  const recovery = page.getByTestId("empty-recovery");
+  await expect(recovery).toBeVisible();
+  await expect(recovery.getByRole("link", { name: /\d+ Creature/ })).toBeVisible();
+  await recovery.getByRole("link", { name: "All entries" }).click();
+  await expect(page.locator(".results > .hit").first()).toBeVisible();
+});
