@@ -7758,6 +7758,7 @@ ref/arc-witch/season-witch
 ref/arc-witch/seducer
 ref/arc-witch/synergist
 ref/arc-witch/tatterdemalion
+ref/arc-witch/vellemancer
 ref/arc-witch/veneficus-witch
 ref/arc-witch/venom-siphoner
 ref/arc-witch/white-haired-witch
@@ -28850,6 +28851,7 @@ ref/rule/convention-play
 ref/rule/converting-capital
 ref/rule/converting-content-from-35-or-other-systems
 ref/rule/converting-existing-characters
+ref/rule/converting-npcs
 ref/rule/converting-other-actions
 ref/rule/cooperative-crafting
 ref/rule/core-classes
