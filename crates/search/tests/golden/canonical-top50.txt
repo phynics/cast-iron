@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus ac6836df1259c8a70680b605ea2a8fede2ed4a58
-# tag v0.1.73
-# content v80fc33e6c4d8d727
+# corpus 205a3fa54f9e9b2decdc9ead8c95c7a53cfeb9c0
+# tag v0.1.74
+# content v8e8846cffe24605a
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -305,9 +305,9 @@ ref/feat/ally-shield
 ref/rule/common-terms
 ref/class/cavalier
 ref/pclass/pathfinder-field-agent
+ref/feat/hellknight-aegis
 ref/feat/cleave/stamina
 ref/feat/mounted-shield/stamina
-ref/feat/hellknight-aegis
 ref/eq-armor/hide-shirt
 ref/feat/swordplay-deflection
 query: turn undead
@@ -839,8 +839,8 @@ ref/rule/spell-lists-2
 ref/carried/core-rulebook/rules/glossary/special-abilities
 ref/carried/ultimate-magic/rules/spellcasting-class-options/inquisitor
 ref/magic-wondrous/charmers-kiss
-ref/exploit/charmer
 ref/trait/charmed-innocent
+ref/exploit/charmer
 ref/talent/charmer
 ref/trait/charming
 ref/feat/charming-performance
@@ -1575,8 +1575,8 @@ ref/discovery/blinding-bomb
 ref/unchevolution/blindsense
 ref/evolution/blindsense
 ref/spell/blinding-ray/mythic
-ref/talent/blinding-strike
 ref/disease/blinding-sickness
+ref/talent/blinding-strike
 ref/feat/blinding-stare
 ref/spell/blindness-deafness
 ref/feat/blinding-light
@@ -1626,7 +1626,6 @@ ref/spell/blood-tentacles
 ref/spell/blood-boil
 ref/unchevolution/blood-frenzy
 ref/ninjatrick/blood-debt
-ref/slayertalent/blood-reader
 ref/feat/blood-feast
 ref/trait/blood-stalker
 ref/rule/umr-blood-rage/blood-rage
@@ -1636,6 +1635,7 @@ ref/spell/blood-rage
 ref/monster/blood-algae-swarm
 ref/feat/blood-ties
 ref/magic-wondrous/blood-chest
+ref/feat/blood-frenzy-style
 query: bolt
 ref/kinetic/bolt
 ref/eq-weapon/bolt-poison
@@ -2024,9 +2024,9 @@ ref/feat/worst-case-jinx
 ref/rule/curse-templates
 ref/disease/crypt-fever
 ref/carried/core-rulebook/rules/glossary/special-abilities/curses/mummy-rot
+ref/magic-wondrous/restorative-ointment
 ref/disease/fungal-flu
 ref/affliction/ubashki-ubashki-swarm/ubashki-fever
-ref/magic-wondrous/restorative-ointment
 ref/eq-misc/alchemical-glue
 ref/affliction/great-old-one-xhamen-dor/seeded-infestation
 ref/rule/wounds-threshold-feats
@@ -2073,10 +2073,10 @@ ref/carried/bestiary/rules/universal-monster-rules/see-in-darkness
 ref/magic-wondrous/dust-of-darkness
 ref/talent/pierce-the-darkness
 ref/spell/shroud-of-darkness
-ref/talent/see-in-darkness
 ref/trick/see-in-darkness
 ref/evolution/see-in-darkness
 ref/magic-wondrous/lenses-of-darkness
+ref/talent/see-in-darkness
 ref/trait/blessing-of-darkness
 ref/spell/call-the-darkness
 ref/trait/light-in-the-darkness
