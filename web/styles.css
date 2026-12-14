@@ -1716,6 +1716,30 @@ mark {
   color: var(--ink-muted);
 }
 
+.hit-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: 0.25rem;
+}
+
+.hit-tag {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: var(--step--2, 0.78rem);
+  color: var(--ink-muted);
+}
+
+.empty-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+
 .hit-snippet {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -5361,6 +5385,12 @@ html:has(.quick-search[open]) {
 .quick-search-meta {
   font-size: var(--step--1);
   color: var(--ink-muted);
+}
+
+.quick-search-status {
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: var(--step--1);
 }
 
 .quick-search-remove {

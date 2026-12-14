@@ -61,6 +61,10 @@ pub struct QuickSearch {
     suggestions: RwSignal<Vec<Suggestion>>,
     /// A corrected spelling of the typed text, offered when the lookup finds little.
     correction: RwSignal<Option<String>>,
+    /// True while a suggestion lookup is waiting on the search index (#794).
+    loading: RwSignal<bool>,
+    /// Subtle hint when 0 active suggestions match but disabled books have hits (#794).
+    inactive_hint: RwSignal<Option<String>>,
     recents: RwSignal<Vec<RecentSearch>>,
     /// The most recently read book's Continue row, when that book is active.
     continue_row: RwSignal<Option<ViewedRow>>,
@@ -214,6 +218,8 @@ impl QuickSearch {
             list_open: RwSignal::new(true),
             suggestions: RwSignal::new(Vec::new()),
             correction: RwSignal::new(None),
+            loading: RwSignal::new(false),
+            inactive_hint: RwSignal::new(None),
             recents: RwSignal::new(Vec::new()),
             continue_row: RwSignal::new(None),
             viewed_expanded: RwSignal::new(false),
@@ -303,7 +309,16 @@ impl QuickSearch {
         }
         self.continue_row.set(None);
         self.viewed_expanded.set(false);
+        self.loading.set(false);
+        self.inactive_hint.set(None);
         self.open.set(true);
+        // Pre-warm the search index immediately when Quick search opens (#794).
+        {
+            let library = self.library.get_value();
+            spawn_local(async move {
+                let _ = library.search_index().await;
+            });
+        }
         spawn_local(async move {
             let list = recent_searches::load().await;
             self.recents.try_set(list);
@@ -544,6 +559,8 @@ fn watch_suggestions(quick: QuickSearch) {
         if !quick.open.get() || query.is_empty() {
             quick.suggestions.set(Vec::new());
             quick.correction.set(None);
+            quick.loading.set(false);
+            quick.inactive_hint.set(None);
             return;
         }
         let discovery = discovery_for(&library, cache, revision);
@@ -554,6 +571,7 @@ fn watch_suggestions(quick: QuickSearch) {
             if quick.lookup.try_get_value() != Some(id) {
                 return;
             }
+            quick.loading.try_set(true);
             let began = crate::diagnostics::now();
             let typed = query.clone();
             let query = Query {
@@ -564,8 +582,12 @@ fn watch_suggestions(quick: QuickSearch) {
             let filters = query.filters.clone();
             let engine_began = crate::diagnostics::now();
             let Ok(hits) = discovery.search_summaries(&query).await else {
+                if quick.lookup.try_get_value() == Some(id) {
+                    quick.loading.try_set(false);
+                }
                 return;
             };
+            let index = library.search_index().await.ok();
             let engine_ms = crate::diagnostics::now() - engine_began;
             // A mythic suggestion names its label instead of the kind while its base's book may
             // be inactive, so the labels read the whole graph. A class option names its group,
@@ -593,9 +615,14 @@ fn watch_suggestions(quick: QuickSearch) {
                 None
             };
             let hits = shortest_completion_first(hits, &typed);
+            let highlighter = index.as_ref().map(|idx| idx.highlighter(&query));
             let list: Vec<Suggestion> = dedupe_hits(hits, MAX_SUGGESTIONS)
                 .into_iter()
-                .filter_map(|hit| {
+                .filter_map(|summary| {
+                    let mut hit = summary.into_hit();
+                    if let (Some(idx), Some(hl)) = (index.as_ref(), highlighter.as_ref()) {
+                        idx.materialize_hit(hl, &mut hit);
+                    }
                     let id = EntryId::parse(hit.id.clone()).ok()?;
                     let kind = EntryKind::from_slug(&hit.kind).map_or("", kind_name);
                     let addon = relations
@@ -610,6 +637,10 @@ fn watch_suggestions(quick: QuickSearch) {
                         (Some(label), _) => label,
                         (None, Some(group)) => group,
                         (None, None) => kind,
+                    };
+                    let kind_label = match hit.alias {
+                        Some(alias) => format!("{row_kind} — {alias}"),
+                        None => row_kind.to_owned(),
                     };
                     // The row names the book that revised it, else one member book (the same rule
                     // as the search result rows).
@@ -630,13 +661,36 @@ fn watch_suggestions(quick: QuickSearch) {
                     Some(Suggestion {
                         id,
                         title: hit.title,
-                        detail: format!("{row_kind} · {book}"),
+                        title_matches: hit.title_matches,
+                        detail: format!("{kind_label} · {book}"),
                     })
                 })
                 .collect();
+            let inactive_hint = if list.is_empty() && library.has_inactive_books() {
+                index.as_ref().and_then(|idx| {
+                    let hidden = idx
+                        .search_summaries(&query)
+                        .into_iter()
+                        .filter(|h| {
+                            h.kind != cast_iron_search::BOOK_SECTION_KIND
+                                && !discovery.is_eligible(&h.id)
+                        })
+                        .count();
+                    (hidden > 0).then(|| {
+                        format!(
+                            "{} in disabled books — open full results to include",
+                            crate::fmt::pluralize(hidden, "match", "matches")
+                        )
+                    })
+                })
+            } else {
+                None
+            };
             // Only the newest lookup may show: the reader has typed on since the others began.
             if quick.lookup.try_get_value() == Some(id) {
                 let shown = list.len();
+                quick.loading.try_set(false);
+                quick.inactive_hint.try_set(inactive_hint);
                 quick.correction.try_set(fixed);
                 quick.suggestions.try_set(list);
                 // Recorded two frames later, if no newer lookup replaced this one (#423).
@@ -998,7 +1052,9 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                 };
                                 let body = match &row {
                                     Row::Entry(suggestion) => view! {
-                                        <span class="quick-search-name">{suggestion.title.clone()}</span>
+                                        <span class="quick-search-name">
+                                            {super::search::marked(&suggestion.title, &suggestion.title_matches)}
+                                        </span>
                                         <span class="quick-search-meta">{suggestion.detail.clone()}</span>
                                     }.into_any(),
                                     Row::Continue(viewed) | Row::Viewed(viewed) => view! {
@@ -1108,7 +1164,22 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                 }}
                             </button>
                         });
+                        let status = if quick.loading.get()
+                            && quick.suggestions.with(Vec::is_empty)
+                            && !quick.text.with(|t| t.trim().is_empty())
+                        {
+                            Some(view! {
+                                <p class="quick-search-status muted">"Loading search index…"</p>
+                            }.into_any())
+                        } else if quick.suggestions.with(Vec::is_empty) {
+                            quick.inactive_hint.get().map(|hint| {
+                                view! { <p class="quick-search-status muted">{hint}</p> }.into_any()
+                            })
+                        } else {
+                            None
+                        };
                         view! {
+                            {status}
                             <div class="quick-search-groups">{groups}</div>
                             <Show when=move || {
                                 quick.viewed_expanded.get()

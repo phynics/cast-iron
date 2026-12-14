@@ -17,7 +17,9 @@ pub const MAX_RECENT_VIEWED: usize = 5;
 pub struct Suggestion {
     pub id: EntryId,
     pub title: String,
-    /// The muted line: the kind, then the book.
+    /// Byte ranges of query matches in `title` for `<mark>` highlights (#794).
+    pub title_matches: Vec<(usize, usize)>,
+    /// The muted line: the kind (and optional matched alias), then the book.
     pub detail: String,
 }
 
@@ -343,6 +345,7 @@ mod tests {
         Suggestion {
             id: EntryId::parse(format!("ref/{}", title.to_lowercase())).unwrap(),
             title: title.to_owned(),
+            title_matches: Vec::new(),
             detail: "Spell · Core".to_owned(),
         }
     }

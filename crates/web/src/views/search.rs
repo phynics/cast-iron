@@ -862,6 +862,7 @@ fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
                 hit: summary.into_hit(),
                 anchor: None,
                 variants: Vec::new(),
+                tags: Vec::new(),
             });
         }
     }
@@ -900,6 +901,7 @@ struct SearchHit {
     hit: Hit,
     anchor: Option<String>,
     variants: Vec<(Hit, Option<String>)>,
+    tags: Vec<String>,
 }
 
 /// One book-section row. The target comes from the document metadata, not from an entry id.
@@ -1145,7 +1147,38 @@ fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
     }
 }
 
-/// Materializes `hits` in place (snippets/highlights and rule/feature anchors) (#790).
+/// Picks 1–2 concise facet metadata tags for a search result row (#794).
+fn row_facet_tags(kind: &str, facets: &[(String, String)]) -> Vec<String> {
+    let preferred: &[&str] = match kind {
+        "spell" => &["school", "spell_level"],
+        "monster" => &["cr", "creature_type"],
+        "feat" => &["feat_type"],
+        _ => &[],
+    };
+    let mut tags = Vec::new();
+    for &field in preferred {
+        if let Some((_, value)) = facets.iter().find(|(f, _)| f == field) {
+            let label = facet_label(field, value);
+            if !label.is_empty() && !tags.contains(&label) {
+                tags.push(label);
+            }
+        }
+        if tags.len() >= 2 {
+            break;
+        }
+    }
+    if tags.is_empty() {
+        for (field, value) in facets.iter().take(2) {
+            let label = facet_label(field, value);
+            if !label.is_empty() && !tags.contains(&label) {
+                tags.push(label);
+            }
+        }
+    }
+    tags
+}
+
+/// Materializes `hits` in place (snippets/highlights, facet tags, and batched rule anchors) (#790, #794).
 async fn materialize_search_hits(
     idx: &SearchIndex,
     query: &Query,
@@ -1154,12 +1187,44 @@ async fn materialize_search_hits(
     hits: &mut [SearchHit],
 ) {
     let highlighter = idx.highlighter(query);
+    let mut rule_ids: Vec<EntryId> = Vec::new();
     for result in hits.iter_mut() {
         idx.materialize_hit(&highlighter, &mut result.hit);
+        if let Some(doc) = idx.doc(result.hit.ord) {
+            result.tags = row_facet_tags(doc.kind, doc.facets);
+        }
+        if result.hit.kind == EntryKind::Rule.slug()
+            && let Ok(id) = EntryId::parse(result.hit.id.clone())
+        {
+            rule_ids.push(id);
+        }
         for (hit, _) in &mut result.variants {
             idx.materialize_hit(&highlighter, hit);
+            if hit.kind == EntryKind::Rule.slug()
+                && let Ok(id) = EntryId::parse(hit.id.clone())
+            {
+                rule_ids.push(id);
+            }
         }
     }
+    cast_iron_sort::sort(&mut rule_ids);
+    rule_ids.dedup();
+    let rule_data: std::collections::BTreeMap<EntryId, (Option<String>, Option<String>)> =
+        if rule_ids.is_empty() {
+            std::collections::BTreeMap::new()
+        } else {
+            let pairs = library
+                .read_entries(&rule_ids, |entry| {
+                    let anchor =
+                        crate::views::entry_contents::matching_heading(&entry.body, query_text);
+                    let mut body_text = String::new();
+                    append_blocks_text(&entry.body, &mut body_text);
+                    (anchor, Some(body_text))
+                })
+                .await
+                .unwrap_or_default();
+            cast_iron_sort::map_of(pairs)
+        };
     for result in hits.iter_mut() {
         for (hit, anchor) in std::iter::once((&mut result.hit, &mut result.anchor)).chain(
             result
@@ -1174,16 +1239,15 @@ async fn materialize_search_hits(
                 continue;
             }
             if let Ok(id) = EntryId::parse(hit.id.clone())
-                && let Ok(entry) = library.entry(&id).await
+                && let Some((rule_anchor, body_text)) = rule_data.get(&id)
             {
-                *anchor = crate::views::entry_contents::matching_heading(&entry.body, query_text);
+                *anchor = rule_anchor.clone();
                 if hit.snippet.matches.is_empty()
                     && hit.title_matches.is_empty()
                     && hit.alias.is_none()
+                    && let Some(body_text) = body_text
                 {
-                    let mut body_text = String::new();
-                    append_blocks_text(&entry.body, &mut body_text);
-                    let full = idx.snippet_for(&highlighter, &body_text);
+                    let full = idx.snippet_for(&highlighter, body_text);
                     if !full.matches.is_empty() {
                         hit.snippet = full;
                     }
@@ -2182,11 +2246,47 @@ pub fn Search() -> impl IntoView {
             } else {
                 "Check the spelling, use fewer words, or clear a filter."
             };
-            let did_you_mean = correction.map(|fixed| did_you_mean(&state.get_untracked(), &fixed));
+            let current_state = state.get_untracked();
+            let did_you_mean = correction.map(|fixed| did_you_mean(&current_state, &fixed));
+            let recovery = (current_state.filter_count() > 0).then(|| {
+                let mut kind_links: Vec<(String, String)> = Vec::new();
+                if let Some(c) = counts.get() {
+                    let mut candidates: Vec<(u32, EntryKind)> = EntryKind::ALL
+                        .into_iter()
+                        .filter(|k| !current_state.kinds.contains(k))
+                        .filter_map(|k| {
+                            let n = c.kind(k.slug());
+                            (n > 0).then_some((n, k))
+                        })
+                        .collect();
+                    cast_iron_sort::sort_by(&mut candidates, |a, b| b.0.cmp(&a.0));
+                    for (n, k) in candidates.into_iter().take(4) {
+                        let mut next = current_state.clone();
+                        next.kinds = vec![k];
+                        next.facets = prune_facets(&next.facets, &next.kinds);
+                        let label = format!("{} {}", fmt::count(n), kind_name(k));
+                        kind_links.push((label, next.route().href()));
+                    }
+                }
+                let mut all_next = current_state.clone();
+                all_next.kinds.clear();
+                all_next.facets.clear();
+                all_next.sources.clear();
+                let all_href = all_next.route().href();
+                view! {
+                    <div class="empty-recovery" data-testid="empty-recovery">
+                        {kind_links.into_iter().map(|(label, href)| view! {
+                            <a class="chip recovery-chip" href=href>{label}</a>
+                        }).collect_view()}
+                        <a class="chip recovery-chip" href=all_href>"All entries"</a>
+                    </div>
+                }
+            });
             view! {
                 <div class="empty">
                     <p>"No entries match."</p>
                     {did_you_mean}
+                    {recovery}
                     <p class="muted">{advice}</p>
                 </div>
             }
@@ -2220,7 +2320,7 @@ pub fn Search() -> impl IntoView {
                     if result.variants.is_empty() {
                         let addon = addon_of(&result.hit);
                         let group = group_of(&result.hit);
-                        return hit_view(&lib_for_hits, &result.hit, result.anchor.as_deref(), addon, group.as_deref(), &chosen).into_any();
+                        return hit_view(&lib_for_hits, &result.hit, result.anchor.as_deref(), addon, group.as_deref(), &chosen, &result.tags).into_any();
                     }
                     let title = marked(&result.hit.title, &result.hit.title_matches);
                     let count = result.variants.len() + 1;
@@ -2228,7 +2328,7 @@ pub fn Search() -> impl IntoView {
                         .map(|(hit, anchor)| {
                             let addon = addon_of(hit);
                             let group = group_of(hit);
-                            hit_view(&lib_for_hits, hit, anchor.as_deref(), addon, group.as_deref(), &chosen)
+                            hit_view(&lib_for_hits, hit, anchor.as_deref(), addon, group.as_deref(), &chosen, &[])
                         }).collect_view();
                     let summary_kind = group_of(&result.hit).unwrap_or_else(|| {
                         EntryKind::from_slug(&result.hit.kind).map_or("", kind_name).to_string()
@@ -2310,10 +2410,58 @@ pub fn Search() -> impl IntoView {
                 }
                 .into_any()
             });
+            let on_results_keydown = move |ev: leptos::ev::KeyboardEvent| {
+                let key = ev.key();
+                if key != "ArrowDown" && key != "ArrowUp" {
+                    return;
+                }
+                let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+                    return;
+                };
+                let Ok(links) = doc.query_selector_all(".results .hit-link") else {
+                    return;
+                };
+                let len = links.length();
+                if len == 0 {
+                    return;
+                }
+                let active = doc.active_element();
+                let mut current = None;
+                for i in 0..len {
+                    if let Some(node) = links.item(i)
+                        && active
+                            .as_ref()
+                            .is_some_and(|a| node.is_same_node(Some(a.as_ref())))
+                    {
+                        current = Some(i);
+                        break;
+                    }
+                }
+                let next_idx = match (key.as_str(), current) {
+                    ("ArrowDown", None) => Some(0),
+                    ("ArrowDown", Some(i)) if i + 1 < len => Some(i + 1),
+                    ("ArrowUp", Some(0)) => {
+                        ev.prevent_default();
+                        if let Some(input) = input_ref.get_untracked() {
+                            let _ = input.focus();
+                        }
+                        return;
+                    }
+                    ("ArrowUp", Some(i)) => Some(i - 1),
+                    _ => None,
+                };
+                if let Some(idx) = next_idx
+                    && let Some(node) = links.item(idx)
+                    && let Ok(el) = node.dyn_into::<web_sys::HtmlElement>()
+                {
+                    ev.prevent_default();
+                    let _ = el.focus();
+                }
+            };
             view! {
                 {did_you_mean}
                 {section_block}
-                <ol class="results">{items}</ol>
+                <ol class="results" on:keydown=on_results_keydown>{items}</ol>
                 {full.then(|| view! {
                     <p><button class="btn" type="button" on:click=move |_| pages.update(|p| *p += 1)>
                         "Show more results"
@@ -2563,6 +2711,16 @@ pub fn Search() -> impl IntoView {
                         enterkeyhint="search"
                         prop:value=move || text.get()
                         on:input=move |ev| { text.set(event_target_value(&ev)); schedule(); }
+                        on:keydown=move |ev| {
+                            if ev.key() == "ArrowDown"
+                                && let Some(doc) = web_sys::window().and_then(|w| w.document())
+                                && let Ok(Some(first)) = doc.query_selector(".results .hit-link")
+                                && let Ok(el) = first.dyn_into::<web_sys::HtmlElement>()
+                            {
+                                ev.prevent_default();
+                                let _ = el.focus();
+                            }
+                        }
                     />
                     <Show when=move || text.with(|text| !text.is_empty())>
                         <button class="search-clear" type="button" aria-label="Clear search"
@@ -2781,6 +2939,7 @@ fn hit_view(
     addon: Option<RelationLabel>,
     group: Option<&str>,
     chosen: &[String],
+    tags: &[String],
 ) -> impl IntoView + use<> {
     let entry_id = EntryId::parse(hit.id.clone()).ok();
     let href = entry_id
@@ -2829,11 +2988,19 @@ fn hit_view(
     // `Kind · Book` line. The hidden copy in the row is what sighted readers see.
     let snippet_id = has_snippet.then(|| format!("hit-snippet-{}", hit.id));
     let described_by = snippet_id.clone();
+    let has_tags = !tags.is_empty();
+    let tags_view = tags
+        .iter()
+        .map(|t| view! { <span class="hit-tag">{t.clone()}</span> })
+        .collect_view();
     view! {
         <li class="hit">
             <a class="hit-link" href=href aria-describedby=described_by>
                 <span class="hit-title">{title}</span>
                 <span class="hit-meta">{row_kind}" · "{source}</span>
+                {has_tags.then(|| view! {
+                    <span class="hit-tags">{tags_view}</span>
+                })}
                 {has_snippet.then(|| view! {
                     <span class="hit-snippet" id=snippet_id aria-hidden="true">{snippet}</span>
                 })}
