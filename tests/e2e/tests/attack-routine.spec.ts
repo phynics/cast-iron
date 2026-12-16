@@ -106,7 +106,7 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
 
 test("Weapon editor keeps a protected draft with keyboard focus and two hands side by side", async ({ page }, info) => {
   await setup(page, "6", "4", "3");
-  await byLabel(page, "Grip").selectOption({ label: "Two weapons" });
+  await page.getByRole("combobox", { name: "Grip", exact: true }).selectOption({ label: "Two weapons" });
   await add(page, "Shared axe", "Thrown-capable", "Primary weapon");
   const primary = byLabel(page, "Primary weapon");
   const off = byLabel(page, "Off hand");
@@ -132,7 +132,8 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(edit).toBeFocused();
   await expect(copied(page)).toHaveText(before);
 
-  await edit.click();
+  if (info.project.name === "mobile-chromium") await edit.tap();
+  else await edit.click();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
   await editor(page).getByLabel("STR rating").fill("2");
   await expect(editor(page).getByLabel("Weapon preview")).toContainText("1d6 +2");
