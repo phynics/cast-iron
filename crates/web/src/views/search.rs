@@ -1132,7 +1132,10 @@ fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
 }
 
 /// Picks 1–2 concise facet metadata tags for a search result row (#794).
-fn row_facet_tags(kind: &str, facets: &[(std::sync::Arc<str>, std::sync::Arc<str>)]) -> Vec<String> {
+fn row_facet_tags(
+    kind: &str,
+    facets: &[(std::sync::Arc<str>, std::sync::Arc<str>)],
+) -> Vec<String> {
     let preferred: &[&str] = match kind {
         "spell" => &["school", "spell_level"],
         "monster" => &["cr", "creature_type"],

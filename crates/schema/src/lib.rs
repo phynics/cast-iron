@@ -1668,7 +1668,7 @@ impl RetirementReason {
     }
 }
 
-/// `catalog.json`: everything that browsing needs without loading entry shards.
+/// `catalog.bin`: everything that browsing needs without loading entry shards.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Catalog {
     pub sources: Vec<SourceInfo>,
@@ -1684,7 +1684,7 @@ impl Catalog {
         for pair in self.entries.windows(2) {
             if pair[0].id >= pair[1].id {
                 return Err(format!(
-                    "catalog.json entries are not sorted by unique id: {:?} then {:?}",
+                    "catalog entries are not sorted by unique id: {:?} then {:?}",
                     pair[0].id, pair[1].id
                 ));
             }
@@ -1700,7 +1700,7 @@ impl Catalog {
                 .all(|(i, book)| !stub.books[..i].contains(book));
             if stub.books.len() < 2 || stub.books[0] != stub.source || !distinct {
                 return Err(format!(
-                    "catalog.json entry {:?} has malformed member books {:?}",
+                    "catalog entry {:?} has malformed member books {:?}",
                     stub.id, stub.books
                 ));
             }

@@ -23,3 +23,14 @@ current decoder does not silently accept it.
 V2-decoded indices retain their version when re-encoded, so their legacy postings are never labeled
 as v3. This decision covers metadata interning and compact postings. Compact preview storage is
 implemented separately under issue #791.
+
+The stored text uses a separate dictionary ordered by descending frequency, with spelling
+as the tie breaker. Each document has a range of variable-length word IDs. Empty tokens
+preserve repeated spaces and all other whitespace stays inside the token. This preserves
+the previous text cap, phrase matching and snippet context. Queries expand the documents
+they inspect, so broad phrase queries can spend more CPU than a direct string lookup.
+
+Keep decoding in the existing WASM instance for now. A separate worker would require
+another runtime and a message boundary for queries, book filters and snippets. It could
+improve responsiveness during decode, but the extra memory and synchronization costs
+need a separate comparison. This change measures the single-instance path only.
