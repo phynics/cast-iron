@@ -1281,7 +1281,7 @@ fn EntryView(
         </header>
         {disabled_book.then(|| view! {
             <p class="notice disabled-book-notice">
-                "This entry's book is turned off, so it doesn't appear in search or lists. "
+                "This entry's book is turned off. Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
                 {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
                 <a href=Route::books_manage().href()>"Manage books"</a>
             </p>

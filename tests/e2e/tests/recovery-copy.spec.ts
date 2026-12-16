@@ -422,7 +422,7 @@ test("An entry of a turned-off book says so, and mentions Starred only when it i
   await waitControlled(page);
   await page.goto(`#/entry/${stub.id}`);
   const notice = page.locator(".disabled-book-notice");
-  await expect(notice).toContainText("This entry's book is turned off, so it doesn't appear in search or lists.");
+  await expect(notice).toContainText("This entry's book is turned off. Browse lists omit it. Search hides it by default. You can show inactive matches for one search.");
   await expect(notice.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
   await expect(notice).not.toContainText("Starred");
   expect(await visibleText(page)).not.toMatch(OLD_STATE_WORDS);

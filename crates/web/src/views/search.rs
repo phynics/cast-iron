@@ -886,6 +886,7 @@ enum Phase {
     LoadingIndex,
     Done {
         hits: Vec<SearchHit>,
+        active_shown: usize,
         total: usize,
         groups: usize,
         sections: Vec<SectionHit>,
@@ -1061,6 +1062,22 @@ struct CachedPageResults {
     query: Query,
     query_text: String,
     grouped: Vec<SearchHit>,
+    active_groups: usize,
+}
+
+/// Take one slice per set so active groups never use up the inactive page allowance.
+fn next_hits(
+    grouped: &[SearchHit],
+    active_groups: usize,
+    active: usize,
+    inactive: usize,
+    limit: usize,
+) -> (Vec<SearchHit>, usize) {
+    let (first, second) = grouped.split_at(active_groups);
+    let mut next = first[active..limit.min(first.len())].to_vec();
+    let added_active = next.len();
+    next.extend_from_slice(&second[inactive..limit.min(second.len())]);
+    (next, added_active)
 }
 
 fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
@@ -1477,11 +1494,12 @@ pub fn Search() -> impl IntoView {
                 }
                 // Fold printings within each set so inactive rows never displace active ones.
                 let mut grouped = grouped_hits(all_hits);
+                let active_groups = grouped.len();
                 if include {
                     grouped.extend(grouped_hits(extra));
                 }
                 let groups = grouped.len();
-                let mut hits = grouped.iter().take(page_limit).cloned().collect::<Vec<_>>();
+                let (mut hits, active_shown) = next_hits(&grouped, active_groups, 0, 0, page_limit);
                 // Only the rendered rows scan their document text for highlights.
                 let highlighter = idx.highlighter(&query);
                 let section_total = section_hits.len();
@@ -1568,6 +1586,7 @@ pub fn Search() -> impl IntoView {
                     query,
                     query_text: current.q.clone(),
                     grouped,
+                    active_groups,
                 }));
                 eligible_facets.set(facet_data);
                 if let Some(fresh) = fresh_counts {
@@ -1589,6 +1608,7 @@ pub fn Search() -> impl IntoView {
                 );
                 phase.set(Phase::Done {
                     hits,
+                    active_shown,
                     total,
                     groups,
                     sections,
@@ -1607,30 +1627,40 @@ pub fn Search() -> impl IntoView {
         crate::views::util::effect(move || {
             let limit = pages.get() * PAGE;
             let current_len = phase.with_untracked(|p| match p {
-                Phase::Done { hits, .. } => Some(hits.len()),
+                Phase::Done {
+                    hits, active_shown, ..
+                } => Some((*active_shown, hits.len() - active_shown)),
                 _ => None,
             });
-            let Some(already) = current_len else {
+            let Some((active, inactive)) = current_len else {
                 return;
             };
-            if limit <= already {
+            if limit <= active.max(inactive) {
                 return;
             }
             let next_slice = cached_pages.with_value(|slot| {
                 let cached = slot.as_ref()?;
-                if seq.try_get_value() != Some(cached.seq) || already >= cached.grouped.len() {
+                if seq.try_get_value() != Some(cached.seq) {
                     return None;
                 }
-                let end = limit.min(cached.grouped.len());
+                let (next, added_active) = next_hits(
+                    &cached.grouped,
+                    cached.active_groups,
+                    active,
+                    inactive,
+                    limit,
+                );
                 Some((
                     cached.seq,
                     Rc::clone(&cached.index),
                     cached.query.clone(),
                     cached.query_text.clone(),
-                    cached.grouped[already..end].to_vec(),
+                    added_active,
+                    next,
                 ))
             });
-            let Some((cached_seq, idx, query, query_text, mut extra)) = next_slice else {
+            let Some((cached_seq, idx, query, query_text, added_active, mut extra)) = next_slice
+            else {
                 return;
             };
             let library = library.clone();
@@ -1640,8 +1670,18 @@ pub fn Search() -> impl IntoView {
                     return;
                 }
                 phase.update(|p| {
-                    if let Phase::Done { hits, .. } = p {
+                    if let Phase::Done {
+                        hits, active_shown, ..
+                    } = p
+                        && hits.len() == active + inactive
+                    {
+                        // Append each page to its own set, keeping all active rows first.
+                        let new_inactive = extra.split_off(added_active);
+                        let old_inactive = hits.split_off(active);
                         hits.extend(extra);
+                        *active_shown = hits.len();
+                        hits.extend(old_inactive);
+                        hits.extend(new_inactive);
                     }
                 });
             });
@@ -2474,22 +2514,27 @@ pub fn Search() -> impl IntoView {
     let count_text = move || match phase.get() {
         Phase::LoadingIndex => "Loading search index…".to_string(),
         Phase::Done {
+            hits,
+            active_shown,
             total,
             groups,
             section_total,
             ..
         } => {
             let n = groups;
-            let limit = pages.get() * PAGE;
+            let limit = hits.len();
             let text = match (n, n > limit) {
                 (0, _) if section_total > 0 => "No entry results".to_string(),
                 (0, _) => "No results".to_string(),
                 (1, _) => "1 result".to_string(),
-                (_, true) => format!(
-                    "Top {} of {} results",
-                    fmt::count(limit.min(n)),
-                    fmt::count(n)
-                ),
+                (_, true) => {
+                    let label = if active_shown > 0 && active_shown < limit {
+                        "Showing"
+                    } else {
+                        "Top"
+                    };
+                    format!("{label} {} of {} results", fmt::count(limit), fmt::count(n))
+                }
                 _ => format!("{} results", fmt::count(n)),
             };
             let text = match page_scope.get() {
@@ -2563,6 +2608,13 @@ pub fn Search() -> impl IntoView {
                         aria-label=move || if reveal.get() { "Hide inactive matches" } else { "Show inactive matches" }
                         on:click=move |_| reveal.update(|show| *show = !*show)>
                         {move || if reveal.get() { "Hide" } else { "Show" }}
+                    </button>
+                    <button class="count-action" type="button"
+                        hidden=move || !phase.with(|p| matches!(p,
+                            Phase::Done { hits, active_shown, .. } if *active_shown > 0 && *active_shown < hits.len()
+                        ))
+                        on:click=move |_| focus_search_element(".results .inactive-hit :is(a,summary)")>
+                        "Jump to inactive matches"
                     </button>
                 </p>
             }
@@ -2669,7 +2721,7 @@ pub fn Search() -> impl IntoView {
                     // Enter ends the typing: the filters sit before the results in the page, so
                     // the next Tab would cross every filter control. Put the focus on the count
                     // instead; the first result is the next Tab stop. Typing never moves focus.
-                    focus_result_count();
+                    focus_search_element(".result-count");
                 }
             }>
                 <label class="sr-only" for="search-input">"Search the rules"</label>
@@ -2868,14 +2920,13 @@ fn reveal_focused_scope(event: web_sys::FocusEvent) {
     }
 }
 
-/// Focus the results status line after a deliberate submit.
-fn focus_result_count() {
-    if let Some(status) = web_sys::window()
+fn focus_search_element(selector: &str) {
+    if let Some(target) = web_sys::window()
         .and_then(|window| window.document())
-        .and_then(|document| document.query_selector(".result-count").ok().flatten())
+        .and_then(|document| document.query_selector(selector).ok().flatten())
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
     {
-        let _ = status.focus();
+        let _ = target.focus();
     }
 }
 
