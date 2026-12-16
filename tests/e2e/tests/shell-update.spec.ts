@@ -84,3 +84,118 @@ test("App update waits for reload and keeps the installed library and Home bookm
   await expect(page.getByRole("heading", { level: 1, name: spell.title, exact: true })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("App update waits when registration resolves during installation", async ({ page, server }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  await expect(page.getByTestId("app-update")).toHaveCount(0);
+
+  // Publish after navigation so the browser's own navigation check cannot win the race.
+  await page.exposeFunction("publishShell", () => server.shellVersion("already-installing"));
+  await server.hook("index.html", "slow", { ms: 500 });
+  // Deliver the real registration only after updatefound, while a shell file is still loading.
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker;
+    sw.register = async () => {
+      const reg = await sw.ready;
+      const found = new Promise<void>((resolve) => reg.addEventListener("updatefound", () => resolve(), { once: true }));
+      await (window as any).publishShell();
+      await reg.update();
+      await found;
+      (window as any).atRegistration = reg.installing?.state;
+      return reg;
+    };
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => (window as any).atRegistration)).toBe("installing");
+  await expect(page.getByTestId("app-update").getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(page.getByTestId("shell-version")).toContainText(distShellVersion().slice(0, 8));
+  await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(distManifest()));
+});
+
+test("App update waits until Check now discovers a missed waiting worker", async ({ page, server }) => {
+  // Listen before the app so neither engine delivers updatefound to the bridge.
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker;
+    const register = sw.register.bind(sw);
+    sw.register = async (...args) => {
+      const reg = await register(...args);
+      reg.addEventListener("updatefound", (event) => event.stopImmediatePropagation());
+      return reg;
+    };
+  });
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  await server.shellVersion("already-waiting");
+  await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.update();
+  });
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting?.state)).toBe("installed");
+  await expect(page.getByTestId("app-update")).toHaveCount(0);
+  await page.getByRole("button", { name: "Check now" }).click();
+  await expect(page.getByTestId("app-update").getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(page.getByTestId("update-status")).toHaveText("The library is up to date.");
+  await expect(page.getByTestId("app-check-status")).toBeEmpty();
+});
+
+test("App update waits for a successful shell download and reports failures separately", async ({ page, server, guard }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  const check = page.getByRole("button", { name: "Check now" });
+  const app = page.getByTestId("app-check-status");
+  const failedCheck = async () => {
+    await check.click();
+    await expect(app).toContainText("Reload this page while online and try again.");
+    await expect(page.getByTestId("update-status")).toHaveText("The library is up to date.");
+    await expect(page.getByTestId("app-update")).toHaveCount(0);
+    await expect(page.getByTestId("shell-version")).toContainText(distShellVersion().slice(0, 8));
+  };
+  guard.allow(/500 \(Internal Server Error\)|HTTP response code \(500\)/);
+  await server.hook("sw.js", "status", { status: 500 });
+  await failedCheck();
+  await server.unhook("sw.js");
+  await check.click();
+  await expect(app).toHaveText("No app update found.");
+
+  await server.shellVersion("broken-shell");
+  await server.hook("index.html", "status", { status: 500 });
+  await failedCheck();
+  await server.reset();
+
+  // The old controller still serves the page even if this tab's registration fails.
+  await page.addInitScript(() => {
+    navigator.serviceWorker.register = async () => { throw new Error("registration unavailable"); };
+  });
+  await page.reload();
+  await waitReady(page);
+  await failedCheck();
+});
+
+test("App update waits without blocking the library check or a retry", async ({ page, server }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const update = reg.update.bind(reg);
+    reg.update = () => {
+      reg.update = update;
+      return new Promise<ServiceWorkerRegistration>(() => {});
+    };
+  });
+  const check = page.getByRole("button", { name: "Check now" });
+  const app = page.getByTestId("app-check-status");
+  await check.click();
+  await expect(page.getByTestId("update-status")).toHaveText("The library is up to date.");
+  await expect(app).toHaveText("Checking the app…");
+  await expect(app).toContainText("taking longer than expected", { timeout: 40_000 });
+  await expect(check).toBeEnabled();
+  await server.shellVersion("retried-shell");
+  await check.click();
+  await expect(page.getByTestId("app-update").getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(app).toBeEmpty();
+});

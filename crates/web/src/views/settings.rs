@@ -57,6 +57,15 @@ enum UpdateState {
     Failed(String),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum AppCheck {
+    Idle,
+    Checking,
+    NoUpdate,
+    TimedOut,
+    Failed,
+}
+
 #[derive(Clone)]
 enum VerifyState {
     Idle,
@@ -396,14 +405,31 @@ fn VersionSection() -> impl IntoView {
     let shell = RwSignal::new(None::<Option<js::ShellInfo>>);
     spawn_local(async move { shell.set(Some(js::shell_info().await)) });
     let status = RwSignal::new(UpdateState::Idle);
+    let app_check = RwSignal::new(AppCheck::Idle);
+    let checking = move || {
+        !app.online.get()
+            || matches!(status.get(), UpdateState::Checking)
+            || app_check.get() == AppCheck::Checking
+    };
     let resume = RwSignal::new(ResumeState::Idle);
     let on_done = Callback::new(move |active: ActiveLibrary| app.activate(active));
 
     let check_now = Callback::new(move |_: ()| {
         status.set(UpdateState::Checking);
+        app_check.set(AppCheck::Checking);
         spawn_local(async move {
-            // Also ask for a newer app shell. A failure here changes nothing the user can act on.
-            let _ = js::check_shell_update().await;
+            // Only bound the UI wait. The browser can still finish and announce an update.
+            use futures::future::{Either, select};
+            let check = js::check_shell_update();
+            let timeout = js::sleep(30_000);
+            futures::pin_mut!(check, timeout);
+            app_check.set(match select(check, timeout).await {
+                Either::Left((Ok(()), _)) => AppCheck::NoUpdate,
+                Either::Left((Err(_), _)) => AppCheck::Failed,
+                Either::Right(_) => AppCheck::TimedOut,
+            });
+        });
+        spawn_local(async move {
             status.set(match updates.check_now().await {
                 Ok(UpdateCheck::UpToDate) => UpdateState::UpToDate,
                 Ok(UpdateCheck::Available(_)) => UpdateState::Idle,
@@ -509,7 +535,7 @@ fn VersionSection() -> impl IntoView {
                             (None, _) => view! {
                                 <p class="update-prompt">
                                     <button class="btn" type="button" on:click=move |_| check_now.run(())
-                                        prop:disabled=move || !app.online.get()>
+                                        prop:disabled=checking>
                                         "Check now"
                                     </button>
                                     <span class="muted">"Check first, then download it."</span>
@@ -551,7 +577,7 @@ fn VersionSection() -> impl IntoView {
 
             <p class="update-check">
                 <button class="btn" type="button" on:click=move |_| check_now.run(())
-                    prop:disabled=move || !app.online.get() || matches!(status.get(), UpdateState::Checking)>
+                    prop:disabled=checking>
                     "Check now"
                 </button>
                 <span class="muted" data-testid="last-checked">
@@ -564,6 +590,17 @@ fn VersionSection() -> impl IntoView {
             <Show when=move || !app.online.get()>
                 <p class="muted">"You are offline. Connect to check for updates."</p>
             </Show>
+            <p class="status" role="status" data-testid="app-check-status"
+                hidden=move || app_check.get() == AppCheck::Idle || app.shell_update_ready.get()>
+                {move || match app_check.get() {
+                    _ if app.shell_update_ready.get() => "",
+                    AppCheck::Idle => "",
+                    AppCheck::Checking => "Checking the app…",
+                    AppCheck::NoUpdate => "No app update found.",
+                    AppCheck::TimedOut => "The app check is taking longer than expected. You can try Check now again.",
+                    AppCheck::Failed => "Couldn’t check for an app update. Reload this page while online and try again.",
+                }}
+            </p>
             <p class="status" role="status" aria-live="polite" data-testid="update-status">
                 {move || match status.get() {
                     UpdateState::Idle => String::new(),
