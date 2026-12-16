@@ -127,6 +127,7 @@ export async function storageEstimate() {
 }
 
 let registration = null;
+let announceWaiting = null;
 
 /**
  * Registers the service worker. `onWaiting()` fires when a new shell is installed and waiting.
@@ -143,25 +144,37 @@ export async function registerServiceWorker(url, scope, onWaiting) {
     !registration.active && !navigator.serviceWorker.controller
       ? registration.installing || registration.waiting
       : null;
-  const announce = () => {
+  announceWaiting = () => {
     const waiting = registration.waiting;
     // A waiting worker is an update only when it is installed, is not the first one, and a
     // controller exists for it to replace.
     if (waiting && waiting !== firstWorker && waiting.state === "installed" && navigator.serviceWorker.controller) {
       onWaiting();
+      return true;
     }
+    return false;
   };
-  announce();
-  registration.addEventListener("updatefound", () => {
+  // updatefound may have fired before register() resolved.
+  const observe = () => {
     const worker = registration.installing;
-    if (worker && worker !== firstWorker) worker.addEventListener("statechange", () => worker.state === "installed" && announce());
-  });
+    if (worker && worker !== firstWorker) worker.addEventListener("statechange", announceWaiting);
+    announceWaiting();
+  };
+  registration.addEventListener("updatefound", observe);
+  observe();
   return true;
 }
 
-/** Asks the browser to look for a newer sw.js now. Rejects when offline. */
+/** A successful script check can still be followed by a failed shell download. */
 export async function checkShellUpdate() {
-  if (registration) await registration.update();
+  if (!registration) throw new Error("App update registration unavailable");
+  if (announceWaiting()) return;
+  if (!registration.installing) await registration.update();
+  const worker = registration.installing;
+  if (worker?.state === "installing") {
+    await new Promise((resolve) => worker.addEventListener("statechange", resolve, { once: true }));
+  }
+  if (!announceWaiting() && worker?.state === "redundant") throw new Error("App update failed to install");
 }
 
 /** Tells the waiting worker to take over and reloads once it controls the page. */
