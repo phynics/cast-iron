@@ -82,3 +82,6 @@ in `target/link-previews/` and timings on stdout. Add `--interactive` to try
 the same links in a window. On Nix prefix each command with `devenv shell --`.
 The script installs the library, goes offline and starts at Frightened. Use
 in-app links in that tab. A page reload removes the experiment.
+
+The [implementation decision](../decisions/2026-12-16-inline-rule-previews.md)
+records the scope adopted from this experiment.

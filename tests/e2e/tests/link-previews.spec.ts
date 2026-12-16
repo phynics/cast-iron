@@ -1,0 +1,181 @@
+import type { Page } from "@playwright/test";
+import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
+import { waitControlled } from "./helpers";
+
+const frightened = "#/entry/ref/misc/frightened";
+const shaken = "#/entry/ref/misc/shaken";
+const panicked = "#/entry/ref/misc/panicked";
+const excerpt = "A shaken character takes a -2 penalty on attack rolls, saving throws, skill checks, and ability checks.";
+
+function bodyLink(page: Page, href: string) {
+  return page.locator('.entry > .rich a[href="' + href + '"]').first();
+}
+
+test.beforeEach(async ({ page, context, server }) => {
+  await page.goto(frightened);
+  await waitControlled(page);
+  await goOffline(context, server);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Frightened" })).toBeVisible();
+  await server.clearLog();
+});
+
+test("Rule previews survive slow pointer travel and leave navigation to the link", async ({ page, context, hasTouch, server }) => {
+  test.skip(hasTouch, "Mouse interaction");
+  const link = bodyLink(page, shaken);
+  const note = page.getByRole("tooltip");
+  const requests: string[] = [];
+  page.on("request", request => requests.push(request.url()));
+
+  await link.hover();
+  await expect(note).toBeHidden();
+  await expect(note).toContainText("Shaken");
+  await expect(note).toContainText("Rule · Core Rulebook p. 568");
+  await expect(note.locator(":scope > span")).toHaveText(excerpt);
+  await expect(note.getByRole("link")).toHaveCount(0);
+  await expect(link).toHaveAccessibleName("shaken");
+  await expect(link).toHaveAccessibleDescription(new RegExp(excerpt.slice(0, -1)));
+
+  const trigger = (await link.boundingBox())!;
+  const panel = (await note.boundingBox())!;
+  const x = trigger.x + trigger.width / 2;
+  await page.mouse.move(x, (panel.y + trigger.y + trigger.height) / 2);
+  await page.waitForTimeout(450); // Longer than the leave grace period.
+  await expect(note).toBeVisible();
+  await page.mouse.move(x, panel.y + panel.height / 2);
+  await page.waitForTimeout(450);
+  await expect(note).toBeVisible();
+  await page.mouse.move(1, 1);
+  await expect(note).toBeHidden();
+
+  for (let i = 0; i < 5; i++) {
+    await link.hover();
+    await bodyLink(page, panicked).hover();
+  }
+  await expect(note.locator("strong")).toHaveText("Panicked");
+  await page.waitForTimeout(450);
+  await expect(note.locator("strong")).toHaveText("Panicked");
+  await page.keyboard.press("Escape");
+  await expect(note).toBeHidden();
+  expect(requests).toEqual([]);
+  // The browser can check for service-worker updates after an offline reload.
+  expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
+
+  const popup = context.waitForEvent("page");
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  const opened = await popup;
+  await expect(opened.getByRole("heading", { level: 1, name: "Shaken" })).toBeVisible();
+  await opened.close();
+  await expect(page).toHaveURL(new RegExp(frightened + "$"));
+  await link.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Shaken" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Frightened" })).toBeVisible();
+  await expect(note).toBeHidden();
+});
+
+test("Rule previews follow keyboard focus, fit above a low link, and dismiss on scroll", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Keyboard and mouse interaction");
+  const first = bodyLink(page, shaken);
+  const second = bodyLink(page, panicked);
+  const note = page.getByRole("tooltip");
+  await page.keyboard.press("Tab");
+  await second.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(first).toBeFocused();
+  await expect(note.locator("strong")).toHaveText("Shaken");
+  await expect(first).toHaveAccessibleDescription(new RegExp(excerpt.slice(0, -1)));
+  await page.keyboard.press("Escape");
+  await expect(note).toBeHidden();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAccessibleDescription("");
+  await page.keyboard.press("Tab");
+  await expect(second).toBeFocused();
+  await expect(note.locator("strong")).toHaveText("Panicked");
+  await page.keyboard.press("Tab");
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Shift+Tab");
+  await expect(second).toBeFocused();
+  await expect(note.locator("strong")).toHaveText("Panicked");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Panicked" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Frightened" })).toBeVisible();
+  await expect(note).toBeHidden();
+
+  await page.setViewportSize({ width: 860, height: 900 });
+  await page.evaluate(() => scrollTo(0, 0));
+  const initial = (await second.boundingBox())!;
+  const height = Math.ceil(initial.y + initial.height + 16);
+  await page.setViewportSize({ width: 860, height });
+  await second.hover();
+  await expect(note).toHaveAttribute("data-side", "above");
+  const anchor = (await second.boundingBox())!;
+  const panel = (await note.boundingBox())!;
+  expect(panel.x).toBeGreaterThanOrEqual(8);
+  expect(panel.x + panel.width).toBeLessThanOrEqual(852);
+  expect(panel.y + panel.height).toBeLessThan(anchor.y);
+  await page.mouse.wheel(0, 100);
+  await expect(note).toBeHidden();
+});
+
+test("Rule previews omit section links, options, and opening sentences that are too long", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Mouse interaction");
+  const note = page.getByRole("tooltip");
+  for (const [from, to] of [
+    ["#/entry/ref/arc-warpriest/proselytizer", "#/entry/ref/rule/converting-npcs?a=successful-conversion"],
+    ["#/entry/ref/class/rogue", "#/entry/ref/talent/fast-stealth"],
+    ["#/entry/ref/misc/blinded", "#/entry/ref/rule/darkness"],
+  ]) {
+    await page.goto(from);
+    await bodyLink(page, to).hover();
+    await page.waitForTimeout(500); // Let an erroneous hover preview open.
+    await expect(note).toBeHidden();
+  }
+});
+
+test("A late offline rule read cannot replace a preview on the next entry", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Mouse interaction");
+  await page.goto("#/entry/ref/misc/blinded");
+  await expect(page.getByRole("heading", { level: 1, name: "Blinded" })).toBeVisible();
+  const shard = loadCorpus().catalog.entries.find(entry => entry.id === "ref/rule/concealment")!.shard;
+  // Hold the Cache.match response after the dwell expires so navigation can invalidate the read.
+  await page.evaluate(shard => {
+    const match = Cache.prototype.match;
+    Cache.prototype.match = async function (request, options) {
+      const response = await match.call(this, request, options);
+      if (String(request).includes(shard)) {
+        await new Promise<void>(resume => Reflect.set(window, "resumePreviewRead", resume));
+      }
+      return response;
+    };
+  }, shard);
+  await bodyLink(page, "#/entry/ref/rule/concealment").hover();
+  await page.waitForFunction(() => Boolean(Reflect.get(window, "resumePreviewRead")));
+  await page.mouse.move(1, 1);
+  await page.goto(frightened);
+  await bodyLink(page, shaken).hover();
+  const note = page.getByRole("tooltip");
+  await expect(note.locator("strong")).toHaveText("Shaken");
+  await page.evaluate(() => Reflect.get(window, "resumePreviewRead")());
+  await page.waitForTimeout(450);
+  await expect(note.locator("strong")).toHaveText("Shaken");
+  await expect(note).toHaveCount(1);
+});
+
+test("A touch tap opens the rule directly, even after a mouse preview", async ({ page, hasTouch, server }) => {
+  test.skip(!hasTouch, "Touch interaction");
+  const link = bodyLink(page, shaken);
+  const note = page.getByRole("tooltip");
+  await link.tap();
+  await expect(page.getByRole("heading", { level: 1, name: "Shaken" })).toBeVisible();
+  await expect(note).toBeHidden();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Frightened" })).toBeVisible();
+  await link.hover(); // A mouse still works on a touch-first device.
+  await expect(note.locator("strong")).toHaveText("Shaken");
+  await link.tap();
+  await expect(page.getByRole("heading", { level: 1, name: "Shaken" })).toBeVisible();
+  await expect(note).toBeHidden();
+  expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
+});

@@ -2109,6 +2109,56 @@ mark {
   text-decoration-thickness: 1px;
 }
 
+.link-preview {
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  width: min(23rem, calc(100% - 16px));
+  padding: var(--space-3) var(--space-4);
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 var(--space-1) var(--space-3) var(--shadow-edge);
+  font-size: var(--step-0);
+  line-height: var(--leading);
+  overflow-wrap: break-word;
+}
+
+.link-preview:not([data-side]) {
+  visibility: hidden;
+}
+
+.link-preview strong {
+  display: block;
+  font: 600 var(--step-1)/var(--leading-tight) var(--font-display);
+}
+
+.link-preview small {
+  display: block;
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+/* Bridge the 8px gap only along the link's width, including the tooltip border. */
+.link-preview[data-side]::before {
+  position: absolute;
+  left: calc(var(--preview-bridge-left) - 1px);
+  width: var(--preview-bridge-width);
+  height: 9px;
+  content: "";
+}
+
+.link-preview[data-side="below"]::before {
+  bottom: 100%;
+}
+
+.link-preview[data-side="above"]::before {
+  top: 100%;
+}
+
 .rich .stat-line,
 .rich .indented {
   margin-bottom: var(--space-1);
@@ -2987,6 +3037,7 @@ mark {
   .app-footer,
   .bookmark-control,
   .entry-title-row .bookmark-control,
+  .link-preview,
   .letter-nav {
     display: none;
   }
