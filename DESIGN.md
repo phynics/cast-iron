@@ -448,8 +448,9 @@ A class page opens with `section.class-card.stat-block`, directly under the meta
 statistics card's ledger and left accent rule. Rows, in order: Hit Die, Base attack (`Good · +1 per
 level`), Good saves, Skill ranks, Class skills, Alignment, Starting wealth, Spellcasting. A row
 appears only with a reliable value, so a prestige class shows four rows and a non-caster has no
-Spellcasting. Class skills is a `details.class-skills` with a 44 px summary (`16 skills`) that
-opens the names by ability. Spellcasting ends with a `.page-link` to the class's spell list. The
+Spellcasting. Class skills lists the names by ability directly in the card. On phones the list
+uses the full width below its label so longer lists leave room for the section switcher above
+the bottom navigation. Spellcasting ends with a `.page-link` to the class's spell list. The
 card replaces the printed bold-label paragraphs it shows; it does not repeat them.
 
 On a class or prestige-class page, References and Referenced by are closed `details.ref-fold` rows

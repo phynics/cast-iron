@@ -112,10 +112,11 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
     const card = (await page.locator("section.class-card").boundingBox())!;
     const bar = (await switcher(page).boundingBox())!;
     const firstText = (await page.locator(".entry > .rich").first().boundingBox())!;
+    const bottomNav = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
     expect(card.y + card.height, `${id} card`).toBeLessThan(bar.y);
-    expect(bar.y + bar.height, `${id} bar`).toBeLessThan(844);
-    // The text under the bar begins on screen too.
-    expect(firstText.y, `${id} text`).toBeLessThan(844 - 24);
+    expect(bar.y + bar.height, `${id} bar`).toBeLessThan(bottomNav.y);
+    // Allow for the fixed navigation covering the bottom of the viewport.
+    expect(firstText.y, `${id} text`).toBeLessThan(bottomNav.y - 24);
     // A six-stop row scrolls inside the bar. Tab must reveal even the last stop.
     expect(bar.height).toBeLessThan(64);
     const row = switcher(page).locator("ul");

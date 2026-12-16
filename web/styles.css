@@ -2675,7 +2675,7 @@ mark {
   overflow-wrap: break-word;
 }
 
-/* The class summary card is a stat block. Its class-skills row opens in place. */
+/* The class summary card is a stat block with skills listed by ability. */
 .class-card {
   max-width: var(--measure);
   margin-top: var(--space-3);
@@ -2712,6 +2712,25 @@ mark {
 @media (max-width: 30rem) {
   .section-switcher {
     --bleed: var(--space-3);
+    margin-block: var(--space-1);
+  }
+
+  /* Make room above the bottom navigation for the switcher and first line of prose.
+     Long skill lists wrap much less when they can use the whole card. */
+  .class-card {
+    margin-bottom: var(--space-1);
+  }
+
+  .class-card .stat-row {
+    padding-block: 0.15rem;
+  }
+
+  .class-card dd:has(> .class-skill-list) {
+    flex-basis: 100%;
+  }
+
+  .class-card .class-skill-list li {
+    padding-block: 0;
   }
 }
 
@@ -2803,6 +2822,10 @@ mark {
 
   .section-switcher:has(li:nth-child(5)) a {
     font-size: var(--step--2);
+  }
+
+  .section-switcher:has(li:nth-child(5)) ul {
+    gap: 0.125rem;
   }
 }
 
