@@ -6540,7 +6540,7 @@ label.choice-row {
 .attack-worksheet :is(input:not([type="checkbox"]), select, textarea) {
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius);
   box-sizing: border-box;
   min-block-size: 44px;
@@ -6658,6 +6658,21 @@ label.choice-row {
   overflow-wrap: anywhere;
 }
 .attack-preview output { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 47.99rem) {
+  .attack-pair {
+    align-items: stretch;
+    row-gap: 0.3rem;
+  }
+  .attack-pair > div:not(.attack-hand, [hidden]),
+  .attack-pair .attack-hand .attack-heading { display: contents; }
+  .attack-pair .attack-hand {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+  .attack-pair .attack-hand button { justify-self: start; }
+}
 
 @media (max-width: 30rem) {
   .attack-dialog-head, .attack-dialog-body, .attack-dialog-foot { padding-inline: 0.55rem; }

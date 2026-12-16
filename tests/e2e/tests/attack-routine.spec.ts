@@ -132,6 +132,21 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   expect(offBox).toBeTruthy();
   expect(Math.abs(mainBox!.y - offBox!.y)).toBeLessThan(2);
   expect(offBox!.x).toBeGreaterThan(mainBox!.x);
+  if (info.project.name === "mobile-chromium") {
+    const labels = await page.locator(".attack-hands .attack-heading > span").evaluateAll((elements) =>
+      elements.map((element) => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return { top, bottom };
+      }),
+    );
+    const primaryEdit = (await button(page, "Edit primary weapon").boundingBox())!;
+    const offEdit = (await button(page, "Edit off-hand weapon").boundingBox())!;
+    expect(labels).toHaveLength(2);
+    expect(Math.abs(labels[0].top - labels[1].top)).toBeLessThan(2);
+    expect(Math.abs(primaryEdit.y - offEdit.y)).toBeLessThan(2);
+    expect(primaryEdit.y).toBeGreaterThanOrEqual(labels[0].bottom);
+    expect(offEdit.y).toBeGreaterThanOrEqual(labels[1].bottom);
+  }
 
   const edit = button(page, "Edit off-hand weapon");
   const before = await copied(page).innerText();
@@ -165,11 +180,14 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(editor(page).getByLabel("STR dmg cap")).toHaveValue("0");
 
   const screenshotDir = process.env.CAST_IRON_ATTACK_SCREENSHOTS;
-  if (screenshotDir) {
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.screenshot({ path: `${screenshotDir}/${info.project.name}-light.png` });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.screenshot({ path: `${screenshotDir}/${info.project.name}-dark.png` });
+  for (const [colorScheme, border] of [
+    ["light", "rgb(133, 122, 109)"],
+    ["dark", "rgb(133, 122, 110)"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(rating).toHaveCSS("border-top-color", border);
+    await expect(editor(page).getByRole("combobox", { name: "Weapon type" })).toHaveCSS("border-top-color", border);
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${info.project.name}-${colorScheme}.png` });
   }
   await page.setViewportSize({ width: 320, height: 430 });
   await page.evaluate(() => document.documentElement.style.fontSize = "150%");
