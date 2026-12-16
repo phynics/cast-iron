@@ -508,6 +508,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     let shown_id = id.clone();
     view! {
         <article class="entry">
+            {super::spellcasting::back_link()}
             {move || entry.with(|state| match state {
                 None => view! {
                     <h1>{stub_title.clone().unwrap_or_else(|| "Entry".to_string())}</h1>

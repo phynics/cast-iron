@@ -155,14 +155,15 @@ fn remove_viewed(recents: RwSignal<Vec<Recent>>, library: &Library, id: EntryId)
 
 /// Keeps Tab and Shift+Tab inside the layer. A modal dialog already blocks the page behind it,
 /// but a browser lets focus leave through its own toolbar; the reader should wrap instead.
-fn wrap_tab_focus(dialog: &web_sys::HtmlDialogElement, event: &web_sys::KeyboardEvent) {
-    let Ok(list) = dialog.query_selector_all("input:not([disabled]), button:not([disabled])")
+pub(super) fn wrap_tab_focus(dialog: &web_sys::HtmlDialogElement, event: &web_sys::KeyboardEvent) {
+    let Ok(list) = dialog.query_selector_all("input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary")
     else {
         return;
     };
     let controls: Vec<web_sys::HtmlElement> = (0..list.length())
         .filter_map(|index| list.item(index))
-        .filter_map(|node| node.dyn_into().ok())
+        .filter_map(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
+        .filter(|control| control.offset_width() > 0 || control.offset_height() > 0)
         .collect();
     let (Some(first), Some(last)) = (controls.first(), controls.last()) else {
         return;

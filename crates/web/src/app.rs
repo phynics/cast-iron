@@ -383,6 +383,7 @@ fn Reader(library: Library) -> impl IntoView {
     let app = use_app();
     let current = use_route();
     let quick = QuickSearch::provide();
+    views::spellcasting::Session::provide();
 
     // After each route change: scroll to the anchor or the top, and move focus to <main>
     // so that screen readers announce the new page. Search edits its own route while the user
@@ -578,7 +579,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
-        Route::Quick => "Table",
+        Route::Quick | Route::Spellcasting => "Table",
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -767,6 +768,7 @@ fn RouteView() -> impl IntoView {
             id, anchor, book, ..
         } => view! { <Entry id anchor book /> }.into_fresh(),
         Route::Quick => view! { <Quick /> }.into_fresh(),
+        Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),

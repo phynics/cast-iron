@@ -1,0 +1,247 @@
+import { expect, installedTest as test, type Page } from "./fixtures";
+import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, waitControlled } from "./helpers";
+
+const bless = corpusEntry("spell", "Bless");
+const sanctuary = corpusEntry("spell", "Sanctuary");
+const light = corpusEntry("spell", "Light");
+const command = corpusEntry("spell", "Command");
+const spellcasting = "#/quick/spellcasting";
+
+const dialog = (page: Page) => page.getByRole("dialog");
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const modalButton = (page: Page, name: string) => dialog(page).getByRole("button", { name, exact: true });
+const level = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const slot = (page: Page, number: number) => level(page, "1st level").locator("[data-slot]").nth(number - 1);
+
+async function setup(page: Page, style = "Individual slots", count = "2", book = false) {
+  await button(page, "Set up worksheet").click();
+  await dialog(page).getByRole("radio", { name: new RegExp(style) }).check();
+  await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
+  if (book) await dialog(page).getByRole("checkbox", { name: "Track a spellbook" }).check();
+  await dialog(page).getByRole("combobox", { name: "Default spell list" }).selectOption("Cleric");
+  await modalButton(page, "Create worksheet").click();
+  await expect(button(page, "Prepare")).toHaveAttribute("aria-pressed", "true");
+}
+
+async function candidate(page: Page, name: string) {
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(name);
+  await modalButton(page, name).click();
+  await expect(dialog(page).getByRole("heading", { name, exact: true })).toBeVisible();
+}
+
+async function assign(page: Page, number: number, name: string, action = "Prepare spell") {
+  await slot(page, number).getByRole("button", { name: /^(Prepare|Swap) / }).click();
+  await candidate(page, name);
+  await modalButton(page, action).click();
+  await expect(slot(page, number)).toContainText(name);
+}
+
+test.beforeEach(async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+});
+
+test("individual slots keep stable duplicates, restrictions and the originating row offline", async ({ page, context }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 810 });
+  await page.goto("#/quick");
+  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Table" })).toHaveAttribute("aria-current", "page");
+  await setup(page);
+  await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
+  await dialog(page).getByRole("textbox", { name: "Slot label" }).fill("Domain");
+  await dialog(page).getByRole("checkbox", { name: "Mark as nonconvertible" }).check();
+  await modalButton(page, "Save row").click();
+  await expect(slot(page, 2)).toContainText("Domain · No conversion");
+
+  await assign(page, 1, bless.title);
+  await slot(page, 2).getByRole("button", { name: /^Prepare / }).click();
+  await candidate(page, bless.title);
+  await expect(dialog(page).getByText("Duration", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page).getByRole("searchbox")).toHaveValue(bless.title);
+  await expect(modalButton(page, bless.title)).toBeFocused();
+  await modalButton(page, "Close").click();
+  await expect(slot(page, 2)).toContainText("Open slot");
+  await assign(page, 2, bless.title);
+
+  await button(page, "Add a starting list").click();
+  await modalButton(page, "Cleric cure").click();
+  const conversions = level(page, "Conversions");
+  await expect(conversions.getByRole("button", { name: "Cure Light Wounds", exact: true })).toBeVisible();
+  await button(page, "Add a conversion").click();
+  await candidate(page, command.title);
+  await modalButton(page, "Use for conversion").click();
+  await dialog(page).getByRole("textbox", { name: "Source" }).fill("Evangelist");
+  await dialog(page).getByRole("textbox", { name: "Conditions" }).fill("Replaces the normal cure choices");
+  await modalButton(page, "Save conversion").click();
+  await expect(conversions).toContainText("Evangelist");
+  await button(page, "In play").click();
+  await conversions.getByRole("button", { name: "Command", exact: true }).click();
+  await expect(dialog(page)).toContainText("Evangelist");
+  await dialog(page).getByRole("link", { name: "Open spell page ›" }).click();
+  await expect(page).toHaveURL(new RegExp(command.id + "$"));
+  await page.goBack();
+  await expect(conversions.getByRole("button", { name: "Command", exact: true })).toBeFocused();
+  await expect(level(page, "1st level")).toContainText("2 ready, 0 open, 0 spent");
+
+  const second = slot(page, 2).getByRole("button", { name: /^Bless ·/ });
+  const sameKey = await slot(page, 2).getAttribute("data-slot");
+  await second.click();
+  await expect(dialog(page)).toContainText("Slot 2");
+  const openPage = dialog(page).getByRole("link", { name: "Open spell page ›" });
+  const href = await openPage.getAttribute("href");
+  const other = await context.newPage();
+  await other.goto(href!);
+  await expect(other.getByRole("heading", { level: 1, name: bless.title })).toBeVisible();
+  await expect(other.getByRole("link", { name: "← Back to Spellcasting" })).toHaveCount(0);
+  await other.close();
+  await openPage.click();
+  const back = page.getByRole("link", { name: "← Back to Spellcasting" });
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(second).toBeFocused();
+  await page.goForward();
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(second).toBeFocused();
+
+  const spend = slot(page, 2).getByRole("button", { name: /^Expend / });
+  expect((await spend.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await spend.click();
+  await expect(slot(page, 2).getByRole("button", { name: /^Restore / })).toBeFocused();
+  await expect(slot(page, 1)).not.toContainText("Expended");
+  await button(page, "Prepare").click();
+  await assign(page, 2, sanctuary.title, "Swap spell");
+  await expect(slot(page, 2)).toHaveAttribute("data-slot", sameKey!);
+  await expect(slot(page, 2)).toContainText("Expended · Domain · No conversion");
+  await button(page, "Restore all").click();
+  await expect(dialog(page)).toContainText("Restore 1 spent");
+  await modalButton(page, "Restore all").click();
+  await expect(slot(page, 2)).not.toContainText("Expended");
+  await slot(page, 2).getByRole("button", { name: /^Swap / }).click();
+  await modalButton(page, "Leave slot open").click();
+  await expect(level(page, "1st level")).toContainText("1 ready, 1 open, 0 spent");
+  await expect(slot(page, 2)).toHaveAttribute("data-slot", sameKey!);
+  await slot(page, 2).getByRole("button", { name: "Undo last change" }).click();
+  await expect(slot(page, 2)).toContainText(sanctuary.title);
+
+  await page.getByRole("link", { name: "Quick reference ›" }).click();
+  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await expect(slot(page, 2)).toContainText(sanctuary.title);
+  await button(page, "Prepare").click();
+  await slot(page, 2).getByRole("button", { name: /^Sanctuary ·/ }).click();
+  await dialog(page).getByRole("link", { name: "Open spell page ›" }).click();
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
+  await modalButton(page, "Remove slot").click();
+  await modalButton(page, "Remove slot").click();
+  await expect(slot(page, 2)).toHaveCount(0);
+  await page.goForward();
+  await expect(back).toBeVisible();
+  await page.goBack();
+  await expect(level(page, "1st level").getByRole("heading", { name: "1st level" })).toBeFocused();
+});
+
+test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(spellcasting);
+  await setup(page, "Prepared spells with shared slots", "1", true);
+  await button(page, "Spellbook").click();
+  await button(page, "Record a spell").click();
+  await candidate(page, bless.title);
+  await modalButton(page, "Record spell").click();
+  await expect(level(page, "Spellbook").getByRole("button", { name: bless.title, exact: true })).toBeVisible();
+  await button(page, "Prepare").click();
+  await button(page, "Prepare a spell").click();
+  await expect(dialog(page).getByRole("combobox", { name: "Spell list" })).toHaveValue("#book");
+  await candidate(page, bless.title);
+  await modalButton(page, "Add spell").click();
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await button(page, "Add cantrip").click();
+  await dialog(page).getByRole("combobox", { name: "Spell list" }).selectOption("");
+  await candidate(page, light.title);
+  await modalButton(page, "Add spell").click();
+  await button(page, "In play").click();
+  await expect(level(page, "Cantrips").getByRole("button", { name: /^Light ·/ })).toBeVisible();
+  await expect(level(page, "Cantrips").getByRole("button", { name: /^Expend/ })).toHaveCount(0);
+  await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(button(page, "Restore one")).toBeFocused();
+  await expect(slot(page, 1).getByRole("button", { name: /^Expend / })).toBeDisabled();
+  await page.reload();
+  await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
+
+  await button(page, "Transfer worksheet").click();
+  const exportField = dialog(page).getByRole("textbox", { name: "Export worksheet" });
+  const original = await exportField.inputValue();
+  const edited = JSON.parse(original);
+  edited.worksheet.levels[0].rows[0].spell = "core-rulebook/spells/bless";
+  edited.worksheet.style = "known";
+  edited.worksheet.levels[0].used = 0;
+  const importField = dialog(page).getByRole("textbox", { name: "Import worksheet data" });
+  await importField.fill(original.replace('"version":1', '"version":999'));
+  await modalButton(page, "Review import").click();
+  await expect(dialog(page).getByRole("alert")).toContainText("Unsupported");
+  await importField.fill(JSON.stringify(edited));
+  await modalButton(page, "Review import").click();
+  await expect(dialog(page)).toContainText("Known spells");
+  await modalButton(page, "Close").click();
+  await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
+
+  await button(page, "Transfer worksheet").click();
+  await importField.fill(JSON.stringify(edited));
+  await modalButton(page, "Review import").click();
+  await modalButton(page, "Replace worksheet").click();
+  await expect(level(page, "1st level")).toContainText("1 of 1 slots available");
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(button(page, "Restore one")).toBeFocused();
+  await button(page, "Restore one").click();
+  await expect(level(page, "1st level")).toContainText("1 of 1 slots available");
+
+  await page.reload();
+  await button(page, "Transfer worksheet").click();
+  await modalButton(page, "Undo import").click();
+  await modalButton(page, "Restore previous worksheet").click();
+  await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
+  await button(page, "Transfer worksheet").click();
+  await expect(exportField).toHaveValue(original);
+});
+
+test("the worksheet survives library replacement and rejects a conflicting tab write", async ({ page, context, server }) => {
+  test.setTimeout(300_000);
+  await page.goto(spellcasting);
+  await setup(page);
+  await assign(page, 1, bless.title);
+  const second = await context.newPage();
+  await second.goto(spellcasting);
+  await expect(slot(second, 1).getByRole("button", { name: /^Expend / })).toBeVisible();
+  await button(page, "In play").click();
+  await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(slot(page, 1)).toContainText("Expended");
+  await slot(second, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(second.getByRole("alert")).toContainText("changed in another tab");
+  await button(second, "Retry").click();
+  await expect(slot(second, 1)).toContainText("Expended");
+  await second.close();
+
+  const replacement = buildUpdatedLibrary("SPELLCASTING-UPDATE");
+  try {
+    await server.overlay(replacement.dir);
+    await context.setOffline(false);
+    await page.goto("#/settings");
+    await button(page, "Check now").click();
+    await button(page, "Download library update").click();
+    await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);
+    await context.setOffline(true);
+    await page.goto(spellcasting);
+    await expect(slot(page, 1)).toContainText(bless.title);
+    await expect(slot(page, 1)).toContainText("Expended");
+    await expect(slot(page, 2)).toContainText("Open slot");
+  } finally {
+    replacement.cleanup();
+  }
+});

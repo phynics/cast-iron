@@ -43,6 +43,7 @@ pub mod settings;
 pub mod share_set;
 pub mod source_variants;
 pub mod sources;
+pub mod spellcasting;
 pub mod spells;
 pub mod stat_sets;
 pub mod util;

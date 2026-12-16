@@ -203,7 +203,10 @@ pub fn Quick() -> impl IntoView {
         })
         .collect_view();
     view! {
-        <h1>"Quick reference"</h1>
+        <div class="worksheet-heading">
+            <h1>"Quick reference"</h1>
+            {super::spellcasting::table_link(Route::Spellcasting, "Spellcasting ›")}
+        </div>
         {groups}
     }
 }
