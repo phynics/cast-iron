@@ -30,6 +30,7 @@ test("Rule previews survive slow pointer travel and leave navigation to the link
   await link.hover();
   await expect(note).toBeHidden();
   await expect(note).toContainText("Shaken");
+  await expect(page.locator('.rich [role="tooltip"]')).toHaveCount(0);
   await expect(note).toContainText("Rule · Core Rulebook p. 568");
   await expect(note.locator(":scope > span")).toHaveText(excerpt);
   await expect(note.getByRole("link")).toHaveCount(0);

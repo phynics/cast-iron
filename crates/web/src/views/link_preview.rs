@@ -251,10 +251,7 @@ impl Preview {
         if event.pointer_type() != "mouse" {
             return;
         }
-        let target = element(event.target());
-        if inside_note(target.as_ref()) {
-            self.state.update_value(State::clear_timer);
-        } else if let Some(link) = prose_link(target)
+        if let Some(link) = prose_link(element(event.target()))
             && !is_within(&link, element(event.related_target()).as_ref())
         {
             self.trigger(link, false, library);
@@ -466,6 +463,7 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
         content: RwSignal::new(None),
     };
     preview.global_events();
+    // Keep the floating note outside the rules body so its final Notes group stays last.
     let hover_library = library.clone();
     view! {
         <div class="rich" class:companion-sheet=companion_sheet
@@ -490,15 +488,21 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
             }
         >
             {content}
-            <span id=NOTE_ID class="link-preview" role="tooltip" node_ref=preview.note
-                hidden=move || preview.content.with(Option::is_none)
-            >
-                {move || preview.content.with(|content| content.as_ref().map(|note| view! {
-                    <strong>{note.title.clone()}</strong>
-                    <small>{note.credit.clone()}</small>
-                    <span>{note.excerpt.clone()}</span>
-                }))}
-            </span>
         </div>
+        <span id=NOTE_ID class="link-preview" role="tooltip" node_ref=preview.note
+            on:pointerover=move |event: PointerEvent| {
+                if event.pointer_type() == "mouse" {
+                    preview.state.update_value(State::clear_timer);
+                }
+            }
+            on:pointerout=move |event| preview.pointer_out(event)
+            hidden=move || preview.content.with(Option::is_none)
+        >
+            {move || preview.content.with(|content| content.as_ref().map(|note| view! {
+                <strong>{note.title.clone()}</strong>
+                <small>{note.credit.clone()}</small>
+                <span>{note.excerpt.clone()}</span>
+            }))}
+        </span>
     }.into_any()
 }
