@@ -376,11 +376,12 @@ fn Reader(library: Library) -> impl IntoView {
         ) || previous.as_ref().is_some_and(|p| same_book(p, &route))
             // Choosing a school edits the schools in the URL of the spell list that is on screen.
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
-            // Opening a chain head edits `?open=` of the feat chains page that is on screen.
-            || matches!(
+            // A disclosure edits this history entry. A new visit to the same
+            // page still needs its own scroll and focus arrival.
+            || (matches!(
                 (&previous, &route),
                 (Some(Route::FeatChains { .. }), Route::FeatChains { .. })
-            )
+            ) && route::is_current_arrival())
             // Typing in the Find a book field of Books or Manage books edits `?q=` of the page.
             || previous.as_ref().is_some_and(|p| views::book_find::same_page(p, &route))
             // So does choosing an archetype filter on the class page that is on screen.
@@ -629,7 +630,7 @@ fn RouteView() -> impl IntoView {
             }
         });
     }
-    let page = Memo::new(move |previous: Option<&(Route, u64)>| {
+    let page = Memo::new(move |previous: Option<&(Route, u64, Option<u32>)>| {
         let route = match current.get() {
             Route::Search { .. } => Route::search(""),
             Route::Book { source, .. } => Route::Book {
@@ -664,7 +665,7 @@ fn RouteView() -> impl IntoView {
             Route::Entry {
                 id, anchor, book, ..
             } => {
-                let kept = previous.and_then(|(shown, _)| match shown {
+                let kept = previous.and_then(|(shown, _, _)| match shown {
                     Route::Entry {
                         id: shown_id,
                         anchor: shown_anchor,
@@ -702,7 +703,12 @@ fn RouteView() -> impl IntoView {
         } else {
             revision.get()
         };
-        (route, selection)
+        // Two hash changes can skip rendering the intervening page (#846).
+        // Keep disclosures only within one visit. replaceState preserves this
+        // mark when a toggle updates ?open= without adding a history entry.
+        let chain_visit = matches!(route, Route::FeatChains { .. })
+            .then(|| route::mark_current_entry("chainVisit"));
+        (route, selection, chain_visit)
     });
     move || match page.get().0 {
         Route::Home => view! { <Home /> }.into_fresh(),

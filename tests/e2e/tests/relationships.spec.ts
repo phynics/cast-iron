@@ -421,11 +421,15 @@ test("every feat chain opens from ?open= and keeps the chain open on Back", asyn
   await expect(item.locator("> details")).toHaveAttribute("open", "");
   await expect(item).toBeInViewport();
 
-  // Opening and closing a head rewrites the address in place and adds no history entry.
-  await page.goto("#/browse");
-  await page.goto("#/feats/chains");
+  // Queue both hashes before the router can render Browse. The final history
+  // entry must start collapsed even if the previous chain view is still mounted.
+  await page.evaluate(() => {
+    location.hash = "#/browse";
+    location.hash = "#/feats/chains";
+  });
   await expect(item.locator("summary").first()).toBeVisible();
   await expect(item.locator("> details")).not.toHaveAttribute("open", "");
+  // Opening and closing a head rewrites the address in place and adds no history entry.
   const length = await page.evaluate(() => history.length);
   await item.locator("> details > summary").click();
   await expect(page).toHaveURL(new RegExp(`#/feats/chains\\?open=${encoded}$`));
