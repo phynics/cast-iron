@@ -86,11 +86,7 @@ for (const start of ["nothing focused", "a footer link focused"]) {
   });
 }
 
-test("A newer navigation cancels the focus move and the scroll of an older one", async ({ page }) => {
-  await installLibrary(page);
-  await page.goto("#/");
-  await frames(page);
-  await spyOnMoves(page);
+async function holdFrames(page: Page) {
   // Hold the animation frames, so that the order is the test's and not the host's.
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -106,6 +102,18 @@ test("A newer navigation cancels the focus move and the scroll of an older one",
       for (const callback of callbacks) callback(performance.now());
     };
   });
+}
+
+async function releaseFrames(page: Page) {
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+}
+
+test("A newer navigation cancels the focus move and the scroll of an older one", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await frames(page);
+  await spyOnMoves(page);
+  await holdFrames(page);
   const held = () => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length);
 
   // Books is processed and its frame is waiting.
@@ -125,7 +133,7 @@ test("A newer navigation cancels the focus move and the scroll of an older one",
   expect(await moves(page)).toEqual({ main: 0, scroll: 0 });
 
   // Release the frames in the order they were queued: only the latest navigation acts.
-  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await releaseFrames(page);
   await expect(page.locator("main#main")).toBeFocused();
   await frames(page);
   expect(await moves(page)).toEqual({ main: 1, scroll: 1 });
@@ -181,4 +189,42 @@ test("Navigating from a scrolled page to a redirected route still opens at the t
   await expect(page.getByRole("heading", { level: 1, name: "Core Rulebook" })).toBeVisible();
   await frames(page);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("Queued links from a scrolled entry open Books at the top on desktop and mobile (#778)", async ({ page }) => {
+  await installLibrary(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("#/entry/ref/class/wizard");
+    await expect(page.getByTestId("entry-title")).toHaveText("Wizard");
+    await frames(page);
+    await page.evaluate(() => window.scrollTo(0, 1500));
+    await frames(page);
+    expect(await page.evaluate(() => window.scrollY)).toBe(1500);
+
+    // Both hash changes are queued before the browser delivers the first event.
+    await holdFrames(page);
+    await page.evaluate(async () => {
+      const nav = document.querySelector('nav[aria-label="Primary"]')!;
+      const books = nav.querySelector<HTMLAnchorElement>('a[href="#/books"]')!;
+      const changed = new Promise<void>((resolve) => {
+        function onChange(event: HashChangeEvent) {
+          if (event.newURL.endsWith("#/books")) {
+            window.removeEventListener("hashchange", onChange);
+            resolve();
+          }
+        }
+        window.addEventListener("hashchange", onChange);
+      });
+      nav.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click();
+      books.focus({ preventScroll: true });
+      books.click();
+      await changed;
+    });
+    await releaseFrames(page);
+    await frames(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Books" })).toBeInViewport();
+    await expect(page.locator("main#main")).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
 });

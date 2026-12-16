@@ -1020,7 +1020,15 @@ struct RouteContext {
 pub fn provide_route() {
     let (read, write) = signal(read_location_route());
     // Back and forward fire `hashchange` too, so the browser's history stays the only history.
-    let handle = window_event_listener(leptos::ev::hashchange, move |_| {
+    let handle = window_event_listener(leptos::ev::hashchange, move |event| {
+        // Two links can change the hash before either event runs. Reading the latest address
+        // twice would cancel its arrival frame and treat the second Books or Search update as
+        // an in-page edit that leaves the previous page's scroll in place (#778).
+        if let Ok(href) = window().location().href()
+            && event.new_url() != href
+        {
+            return;
+        }
         crate::focus_guard::begin_navigation();
         write.set(read_location_route());
     });
