@@ -2811,6 +2811,9 @@ mark {
 }
 
 .section-switcher a {
+  /* The sticky links start closer to the header than the root scroll padding.
+     Discount that gap so native focus scrolling leaves the reading position alone. */
+  scroll-margin-top: calc(var(--space-2) - var(--space-3));
   min-width: var(--touch);
   display: flex;
   align-items: center;
