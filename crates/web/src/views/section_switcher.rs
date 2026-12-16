@@ -26,11 +26,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
             && let Ok(Some(link)) = row.query_selector("a[aria-current='true']")
             && let Some(link) = link.dyn_ref::<web_sys::HtmlElement>()
         {
-            let left = link.offset_left();
-            let right = left + link.offset_width();
-            if left < row.scroll_left() || right > row.scroll_left() + row.client_width() {
-                row.set_scroll_left(left - (row.client_width() - link.offset_width()) / 2);
-            }
+            reveal_link(&row, link);
         }
     });
     let items = std::iter::once(None).chain(stops.iter().copied().map(Some));
@@ -94,7 +90,21 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
         .collect_view();
     view! {
         <nav class="section-switcher" aria-label="Sections">
-            <ul node_ref=row>{links}</ul>
+            <ul node_ref=row on:focusin=move |event| {
+                // Chromium can leave a partially visible link clipped when the row is sticky.
+                if let Some(row) = row.get() {
+                    reveal_link(&row, &event_target::<web_sys::HtmlElement>(&event));
+                }
+            }>{links}</ul>
         </nav>
+    }
+}
+
+/// The positioned row is the offset parent of each link. Leave page scrolling to the browser.
+fn reveal_link(row: &web_sys::HtmlElement, link: &web_sys::HtmlElement) {
+    let left = link.offset_left();
+    let right = left + link.offset_width();
+    if left < row.scroll_left() || right > row.scroll_left() + row.client_width() {
+        row.set_scroll_left(left - (row.client_width() - link.offset_width()) / 2);
     }
 }
