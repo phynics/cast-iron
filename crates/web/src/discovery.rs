@@ -18,6 +18,8 @@ use std::rc::Rc;
 pub(crate) struct SelectionMasks {
     /// Catalog entries with an active member book.
     pub(crate) entries: EligibleMask,
+    /// Only entries with no active member book. Sections never participate in reveal.
+    inactive: EligibleMask,
     /// Book-section documents of active books.
     pub(crate) sections: EligibleMask,
     /// The two together: what a correction searches when it includes sections.
@@ -35,6 +37,8 @@ impl SelectionMasks {
     ) -> Self {
         Self {
             entries: index.eligible_mask_ids(|id| ids.contains(id)),
+            inactive: index
+                .eligible_mask(|doc| doc.kind != BOOK_SECTION_KIND && !ids.contains(doc.id)),
             sections: index
                 .eligible_mask(|doc| doc.kind == BOOK_SECTION_KIND && book_active(doc.source)),
             both: index.eligible_mask(|doc| {
@@ -136,12 +140,21 @@ impl Discovery {
     /// at a revision and read by every search after it.
     async fn index_and_masks(&self) -> Result<(Rc<SearchIndex>, Rc<SelectionMasks>), LibraryError> {
         let index = self.library.search_index().await?;
-        let masks = self.library.selection_masks(self.revision, || {
-            SelectionMasks::build(&index, &self.eligible_ids, |source| {
+        let masks = self.masks(&index);
+        Ok((index, masks))
+    }
+
+    fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
+        self.library.selection_masks(self.revision, || {
+            SelectionMasks::build(index, &self.eligible_ids, |source| {
                 self.library.book_active(source)
             })
-        });
-        Ok((index, masks))
+        })
+    }
+
+    /// Rank inactive entries by their own publications. Apply the mask before Quick search's limit.
+    pub fn inactive_summaries(&self, index: &SearchIndex, query: &Query) -> Vec<HitSummary> {
+        index.search_summaries_masked(query, &self.masks(index).inactive)
     }
 
     pub fn active_ids(&self) -> &BTreeSet<String> {
@@ -426,6 +439,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(allowed(&masks.entries), ["a/one"]);
+        assert_eq!(allowed(&masks.inactive), ["a/two"]);
         assert_eq!(allowed(&masks.sections), ["section:a"]);
         assert_eq!(allowed(&masks.both), ["a/one", "section:a"]);
         // The masked search answers like the closure search it replaces.

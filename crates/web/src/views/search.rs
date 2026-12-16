@@ -919,24 +919,7 @@ const SECTION_LIMIT: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct InactiveMatches {
     count: usize,
-    source: String,
     title: String,
-}
-
-/// Counts the query's hits that discovery removed because their entry's book is inactive,
-/// grouped by that book. Pure data, so a native test covers the counting without a browser.
-fn inactive_match_counts(
-    hits: &[HitSummary],
-    is_eligible: impl Fn(&str) -> bool,
-    source_of: impl Fn(&HitSummary) -> String,
-) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    for hit in hits {
-        if !is_eligible(&hit.id) {
-            *counts.entry(source_of(hit)).or_default() += 1;
-        }
-    }
-    counts
 }
 
 /// The hidden count and the book to name: the one with the most hidden matches, then the
@@ -944,17 +927,19 @@ fn inactive_match_counts(
 /// `None` when nothing is hidden.
 fn inactive_matches(
     hits: &[HitSummary],
-    is_eligible: impl Fn(&str) -> bool,
     source_of: impl Fn(&HitSummary) -> String,
     tier_of: impl Fn(&str) -> Tier,
 ) -> Option<(usize, String)> {
-    let counts = inactive_match_counts(hits, is_eligible, source_of);
+    let mut counts = BTreeMap::<String, usize>::new();
+    for hit in hits {
+        *counts.entry(source_of(hit)).or_default() += 1;
+    }
     let (source, _) = counts.iter().max_by(|a, b| {
         a.1.cmp(b.1)
             .then_with(|| tier_of(b.0).cmp(&tier_of(a.0)))
             .then_with(|| b.0.cmp(a.0))
     })?;
-    Some((counts.values().sum(), source.clone()))
+    Some((hits.len(), source.clone()))
 }
 
 #[derive(Clone, PartialEq)]
@@ -1284,7 +1269,7 @@ pub fn Search() -> impl IntoView {
     // Facet values do not depend on the query or the active filters: only on the library and
     // the active-book selection. Cache them per revision so typing and toggling chips do not
     // rescan every indexed document for every field on every search.
-    let facet_values_cache = StoredValue::new(None::<(u64, BTreeMap<String, Vec<String>>)>);
+    let facet_values_cache = StoredValue::new(None::<((u64, bool), BTreeMap<String, Vec<String>>)>);
     let discovery_cache = StoredValue::new_local(None::<(u64, Rc<crate::discovery::Discovery>)>);
     // One effective revision state per active-book set. The chip totals, the facet values and
     // every count predicate read it, so the revision graph is not rebuilt per keystroke.
@@ -1313,6 +1298,7 @@ pub fn Search() -> impl IntoView {
     let counts = RwSignal::new(None::<FilterCounts>);
     // Matches that the active-book filter removed, with the book to name. `None` while every
     // book is active or nothing is hidden.
+    let reveal = RwSignal::new(false);
     let inactive = RwSignal::new(None::<InactiveMatches>);
     let seq = StoredValue::new(0u64);
     let cached_pages = StoredValue::new_local(None::<CachedPageResults>);
@@ -1353,6 +1339,10 @@ pub fn Search() -> impl IntoView {
                 move |id: &str| counts_state.as_ref().is_none_or(|state| !state.hides(id));
             let current = state.get();
             let previous_value = current.clone();
+            if previous.as_ref().is_some_and(|old| old.q != current.q) {
+                reveal.set(false);
+            }
+            let include = reveal.get();
             if previous.as_ref() != Some(&current) {
                 pages.update_untracked(|p| *p = 1);
             }
@@ -1440,42 +1430,32 @@ pub fn Search() -> impl IntoView {
                 if !alive() {
                     return;
                 }
-                // The index holds every book; eligibility is applied per query. Search the
-                // unfiltered index once more to say what the active-book filter removed. Book
-                // sections are not entries, so they are never part of that count.
-                let hidden = if library.has_inactive_books() {
-                    let every_hit: Vec<HitSummary> = idx
-                        .search_summaries(&query)
-                        .into_iter()
-                        .filter(|hit| hit.kind != BOOK_SECTION_KIND)
-                        .collect();
-                    inactive_matches(
-                        &every_hit,
-                        |id| discovery.is_eligible(id),
-                        |hit| {
-                            EntryId::parse(hit.id.clone())
-                                .ok()
-                                .and_then(|id| library.entry_row_book(&id).map(str::to_owned))
-                                .unwrap_or_else(|| hit.source.clone())
-                        },
-                        |id| library.source(id).map_or(Tier::Other, Tier::of),
-                    )
+                let mut extra = if library.has_inactive_books() {
+                    discovery.inactive_summaries(&idx, &query)
                 } else {
-                    None
+                    Vec::new()
                 };
-                if !alive() {
-                    return;
+                extra.retain(|hit| counts_row(&hit.id));
+                let hidden = inactive_matches(
+                    &extra,
+                    |hit| {
+                        EntryId::parse(hit.id.clone())
+                            .ok()
+                            .and_then(|id| library.entry_row_book(&id).map(str::to_owned))
+                            .unwrap_or_else(|| hit.source.clone())
+                    },
+                    |id| library.source(id).map_or(Tier::Other, Tier::of),
+                );
+                let message = hidden.map(|(count, source)| InactiveMatches {
+                    count,
+                    title: library
+                        .source(&source)
+                        .map_or_else(|| source.clone(), |s| s.title.clone()),
+                });
+                if inactive.get_untracked() != message {
+                    inactive.set(message);
                 }
-                inactive.set(hidden.map(|(count, source)| {
-                    InactiveMatches {
-                        count,
-                        title: library
-                            .source(&source)
-                            .map_or_else(|| source.clone(), |s| s.title.clone()),
-                        source,
-                    }
-                }));
-                let total = all_hits.len();
+                let total = all_hits.len() + if include { extra.len() } else { 0 };
                 // A query that finds little may be a misspelling. The engine only looks when
                 // the page would show this few results, so a broad query never pays for it.
                 let correction = if !current.q.trim().is_empty()
@@ -1493,7 +1473,11 @@ pub fn Search() -> impl IntoView {
                 if !alive() {
                     return;
                 }
-                let grouped = grouped_hits(all_hits);
+                // Fold printings within each set so inactive rows never displace active ones.
+                let mut grouped = grouped_hits(all_hits);
+                if include {
+                    grouped.extend(grouped_hits(extra));
+                }
                 let groups = grouped.len();
                 let mut hits = grouped.iter().take(page_limit).cloned().collect::<Vec<_>>();
                 // Only the rendered rows scan their document text for highlights.
@@ -1517,49 +1501,54 @@ pub fn Search() -> impl IntoView {
                     idx.materialize_hit(&highlighter, &mut section.hit);
                 }
                 let engine_ms = now() - started;
-                let fresh_counts = discovery
-                    .filter_counts_counted_cached(&current.q, &query.filters, has_revisions, |id| {
-                        counts_row(id)
-                    })
-                    .await
-                    .ok();
+                let fresh_counts = if include {
+                    let mask = idx
+                        .eligible_mask(|doc| doc.kind != BOOK_SECTION_KIND && counts_row(doc.id));
+                    Some(idx.filter_counts_masked(&current.q, &query.filters, &mask))
+                } else {
+                    discovery
+                        .filter_counts_counted_cached(
+                            &current.q,
+                            &query.filters,
+                            has_revisions,
+                            |id| counts_row(id),
+                        )
+                        .await
+                        .ok()
+                };
                 let mut facet_data = Vec::new();
                 for (field, _) in facet_fields_for(&current.kinds) {
                     if !alive() {
                         return;
                     }
+                    let facet_key = (revision, include);
                     let cached = facet_values_cache.with_value(|slot| match slot {
-                        Some((cached, values)) if *cached == revision => values.get(field).cloned(),
+                        Some((cached, values)) if *cached == facet_key => {
+                            values.get(field).cloned()
+                        }
                         _ => None,
                     });
                     let values = match cached {
                         Some(values) => values,
-                        None => match discovery
-                            .facet_values_counted(field, |id| counts_row(id))
-                            .await
-                        {
-                            Ok(pairs) => {
-                                if !alive() {
-                                    return;
+                        None => {
+                            let pairs = idx.facet_values_eligible(field, |id| {
+                                (include || discovery.is_eligible(id)) && counts_row(id)
+                            });
+                            let mut values = pairs.into_iter().map(|(v, _)| v).collect::<Vec<_>>();
+                            sort_facet_values(field, &mut values);
+                            let for_cache = values.clone();
+                            facet_values_cache.update_value(|slot| {
+                                let fresh =
+                                    !matches!(slot, Some((cached, _)) if *cached == facet_key);
+                                if fresh {
+                                    *slot = Some((facet_key, BTreeMap::new()));
                                 }
-                                let mut values =
-                                    pairs.into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-                                sort_facet_values(field, &mut values);
-                                let for_cache = values.clone();
-                                facet_values_cache.update_value(|slot| {
-                                    let fresh =
-                                        !matches!(slot, Some((cached, _)) if *cached == revision);
-                                    if fresh {
-                                        *slot = Some((revision, BTreeMap::new()));
-                                    }
-                                    if let Some((_, values)) = slot {
-                                        values.insert(field.to_owned(), for_cache);
-                                    }
-                                });
-                                values
-                            }
-                            Err(_) => continue,
-                        },
+                                if let Some((_, values)) = slot {
+                                    values.insert(field.to_owned(), for_cache);
+                                }
+                            });
+                            values
+                        }
                     };
                     facet_data.push((field.to_owned(), values));
                 }
@@ -1767,9 +1756,10 @@ pub fn Search() -> impl IntoView {
             .iter()
             .map(|(kind, total)| (kind.slug(), *total))
             .collect();
-        let options: Vec<MultiOption> = kind_counts
-            .iter()
-            .map(|(kind, _)| MultiOption {
+        // A kind may exist only in inactive books. Its count updates on reveal.
+        let options: Vec<MultiOption> = EntryKind::ALL
+            .into_iter()
+            .map(|kind| MultiOption {
                 value: kind.slug().to_string(),
                 label: kind.label().to_string(),
                 count: 0,
@@ -2322,6 +2312,7 @@ pub fn Search() -> impl IntoView {
                         let group = group_of(&result.hit);
                         return hit_view(&lib_for_hits, &result.hit, result.anchor.as_deref(), addon, group.as_deref(), &chosen, &result.tags).into_any();
                     }
+                    let inactive = inactive_hit(&lib_for_hits, &result.hit);
                     let title = marked(&result.hit.title, &result.hit.title_matches);
                     let count = result.variants.len() + 1;
                     let variants = std::iter::once((&result.hit, &result.anchor)).chain(result.variants.iter().map(|(hit, anchor)| (hit, anchor)))
@@ -2333,12 +2324,12 @@ pub fn Search() -> impl IntoView {
                     let summary_kind = group_of(&result.hit).unwrap_or_else(|| {
                         EntryKind::from_slug(&result.hit.kind).map_or("", kind_name).to_string()
                     });
-                    view! { <li class="hit hit-group"><details class="source-variants">
+                    view! { <li class="hit hit-group" class:inactive-hit=inactive><details class="source-variants">
                         <summary>
                             {icons::chevron_right("disclosure-chevron")}
                             <span class="hit-text">
                                 <span class="hit-title">{title}</span>
-                                <span class="hit-meta">{format!("{summary_kind} · {}", fmt::pluralize(count, "publication entry", "publication entries"))}</span>
+                                <span class="hit-meta">{format!("{summary_kind} · {}", fmt::pluralize(count, "publication entry", "publication entries"))}{inactive.then_some(" · Inactive")}</span>
                             </span>
                         </summary>
                         <ul>{variants}</ul>
@@ -2556,38 +2547,20 @@ pub fn Search() -> impl IntoView {
         })
     };
 
-    // Matches that only an inactive book holds. The count is real, but no row shows it, so the
-    // hint names the book with the most hidden matches and includes it in one tap. Including a
-    // book changes the stored active set only because the reader asked for it here.
     let inactive_hint = move || {
-        inactive.get().map(|hidden| {
-            let title = hidden.title.clone();
-            let source = hidden.source.clone();
-            let library = library.clone();
+        let hidden = inactive.get();
+        (hidden.is_some() || reveal.get()).then(|| {
+            let hint = hidden.map_or_else(|| "No matches in inactive books.".to_owned(), |hidden| {
+                format!("{} in inactive books ({}).", fmt::pluralize(hidden.count, "match", "matches"), hidden.title)
+            });
             view! {
                 <p class="inactive-books-hint" role="status">
-                    <span>{format!(
-                        "{} {} in inactive books ({}).",
-                        fmt::count(hidden.count),
-                        if hidden.count == 1 { "more match" } else { "more matches" },
-                        title
-                    )}</span>
+                    <span>{hint}</span>
                     <button class="count-action" type="button"
-                        aria-label=format!("Turn on {title}")
-                        on:click=move |_| {
-                            let library = library.clone();
-                            let source = source.clone();
-                            // Keep focus in the page while the hint unmounts.
-                            focus_result_count();
-                            spawn_local(async move {
-                                let _ = library.set_book_active(&source, true).await;
-                                js::sleep(0).await;
-                                // The results have re-rendered. Keep focus on the status line
-                                // instead of dropping it to <body>.
-                                focus_result_count();
-                            });
-                        }>
-                        "Turn on"
+                        aria-expanded=move || reveal.get().to_string()
+                        aria-label=move || if reveal.get() { "Hide inactive matches" } else { "Show inactive matches" }
+                        on:click=move |_| reveal.update(|show| *show = !*show)>
+                        {move || if reveal.get() { "Hide" } else { "Show" }}
                     </button>
                 </p>
             }
@@ -2893,8 +2866,7 @@ fn reveal_focused_scope(event: web_sys::FocusEvent) {
     }
 }
 
-/// Focus the results status line. The inactive-book hint unmounts after its action, so the
-/// next focus target has to be found after the render.
+/// Focus the results status line after a deliberate submit.
 fn focus_result_count() {
     if let Some(status) = web_sys::window()
         .and_then(|window| window.document())
@@ -2930,6 +2902,10 @@ fn section_hit_view(
             </a>
         </li>
     }
+}
+
+fn inactive_hit(library: &crate::library::Library, hit: &Hit) -> bool {
+    EntryId::parse(hit.id.clone()).is_ok_and(|id| !library.is_entry_active(&id))
 }
 
 fn hit_view(
@@ -2988,16 +2964,17 @@ fn hit_view(
     // `Kind · Book` line. The hidden copy in the row is what sighted readers see.
     let snippet_id = has_snippet.then(|| format!("hit-snippet-{}", hit.id));
     let described_by = snippet_id.clone();
+    let inactive = inactive_hit(library, hit);
     let has_tags = !tags.is_empty();
     let tags_view = tags
         .iter()
         .map(|t| view! { <span class="hit-tag">{t.clone()}</span> })
         .collect_view();
     view! {
-        <li class="hit">
+        <li class="hit" class:inactive-hit=inactive>
             <a class="hit-link" href=href aria-describedby=described_by>
                 <span class="hit-title">{title}</span>
-                <span class="hit-meta">{row_kind}" · "{source}</span>
+                <span class="hit-meta">{row_kind}" · "{source}{inactive.then_some(" · Inactive")}</span>
                 {has_tags.then(|| view! {
                     <span class="hit-tags">{tags_view}</span>
                 })}
@@ -3397,50 +3374,35 @@ mod tests {
     }
 
     #[test]
-    fn hidden_matches_count_only_inactive_entries_by_book() {
+    fn the_hint_counts_all_inactive_hits_and_names_the_most_common_book() {
         let hits = [
-            summary("a", "core"),
             summary("b", "bestiary"),
             summary("c", "bestiary"),
             summary("d", "um"),
         ];
-        let counts = inactive_match_counts(&hits, |id| id == "a", |hit| hit.source.clone());
-        assert_eq!(counts.get("bestiary"), Some(&2));
-        assert_eq!(counts.get("um"), Some(&1));
-        assert_eq!(
-            inactive_matches(
-                &hits,
-                |id| id == "a",
-                |hit| hit.source.clone(),
-                |_| Tier::Other
-            ),
-            Some((3, "bestiary".to_string()))
-        );
-        // With every entry eligible there is nothing to say.
-        assert_eq!(
-            inactive_matches(&hits, |_| true, |hit| hit.source.clone(), |_| Tier::Other),
-            None
-        );
+        let hint =
+            |hits: &[HitSummary]| inactive_matches(hits, |hit| hit.source.clone(), |_| Tier::Other);
+        assert_eq!(hint(&hits), Some((3, "bestiary".to_string())));
+        assert_eq!(hint(&[]), None);
     }
 
     #[test]
     fn an_inactive_tie_prefers_the_higher_tier_then_the_source_id() {
         // “core” (Rulebooks) ties “ap” (Adventures); the higher tier wins over the id order.
         let hits = [summary("a", "ap"), summary("b", "core")];
-        let hidden = |_: &str| false;
         let tier = |id: &str| match id {
             "core" => Tier::Rulebooks,
             "ap" => Tier::Adventures,
             _ => Tier::Other,
         };
         assert_eq!(
-            inactive_matches(&hits, hidden, |hit| hit.source.clone(), tier),
+            inactive_matches(&hits, |hit| hit.source.clone(), tier),
             Some((2, "core".to_string()))
         );
         // In one tier the source id ascending decides.
         let hits = [summary("a", "zeta"), summary("b", "alpha")];
         assert_eq!(
-            inactive_matches(&hits, hidden, |hit| hit.source.clone(), |_| Tier::Other),
+            inactive_matches(&hits, |hit| hit.source.clone(), |_| Tier::Other),
             Some((2, "alpha".to_string()))
         );
     }

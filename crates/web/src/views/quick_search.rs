@@ -63,8 +63,8 @@ pub struct QuickSearch {
     correction: RwSignal<Option<String>>,
     /// True while a suggestion lookup is waiting on the search index (#794).
     loading: RwSignal<bool>,
-    /// Subtle hint when 0 active suggestions match but disabled books have hits (#794).
-    inactive_hint: RwSignal<Option<String>>,
+    has_inactive: RwSignal<bool>,
+    reveal: RwSignal<bool>,
     recents: RwSignal<Vec<RecentSearch>>,
     /// The most recently read book's Continue row, when that book is active.
     continue_row: RwSignal<Option<ViewedRow>>,
@@ -219,7 +219,8 @@ impl QuickSearch {
             suggestions: RwSignal::new(Vec::new()),
             correction: RwSignal::new(None),
             loading: RwSignal::new(false),
-            inactive_hint: RwSignal::new(None),
+            has_inactive: RwSignal::new(false),
+            reveal: RwSignal::new(false),
             recents: RwSignal::new(Vec::new()),
             continue_row: RwSignal::new(None),
             viewed_expanded: RwSignal::new(false),
@@ -310,7 +311,8 @@ impl QuickSearch {
         self.continue_row.set(None);
         self.viewed_expanded.set(false);
         self.loading.set(false);
-        self.inactive_hint.set(None);
+        self.has_inactive.set(false);
+        self.reveal.set(false);
         self.open.set(true);
         // Pre-warm the search index immediately when Quick search opens (#794).
         {
@@ -553,6 +555,7 @@ fn watch_suggestions(quick: QuickSearch) {
     crate::views::util::effect(move || {
         let query = quick.text.with(|text| normalize(text));
         let scope = quick.scope.get();
+        let include = quick.reveal.get();
         let revision = library.selection_revision().get();
         let id = quick.lookup.get_value() + 1;
         quick.lookup.set_value(id);
@@ -560,7 +563,7 @@ fn watch_suggestions(quick: QuickSearch) {
             quick.suggestions.set(Vec::new());
             quick.correction.set(None);
             quick.loading.set(false);
-            quick.inactive_hint.set(None);
+            quick.has_inactive.set(false);
             return;
         }
         let discovery = discovery_for(&library, cache, revision);
@@ -614,9 +617,26 @@ fn watch_suggestions(quick: QuickSearch) {
             } else {
                 None
             };
-            let hits = shortest_completion_first(hits, &typed);
+            let mut hits = dedupe_hits(shortest_completion_first(hits, &typed), MAX_SUGGESTIONS);
+            // Apply the inactive predicate before the limit, even when active hits fill the list.
+            let mut has_inactive = false;
+            if library.has_inactive_books()
+                && let Some(idx) = &index
+            {
+                let mut extra = discovery.inactive_summaries(idx, &query);
+                if let Some(state) = &revisions {
+                    extra.retain(|hit| !state.hides(&hit.id));
+                }
+                has_inactive = !extra.is_empty();
+                if include {
+                    hits.extend(dedupe_hits(
+                        shortest_completion_first(extra, &typed),
+                        MAX_SUGGESTIONS,
+                    ));
+                }
+            }
             let highlighter = index.as_ref().map(|idx| idx.highlighter(&query));
-            let list: Vec<Suggestion> = dedupe_hits(hits, MAX_SUGGESTIONS)
+            let list: Vec<Suggestion> = hits
                 .into_iter()
                 .filter_map(|summary| {
                     let mut hit = summary.into_hit();
@@ -658,39 +678,24 @@ fn watch_suggestions(quick: QuickSearch) {
                     let book = library
                         .source(source_id)
                         .map_or(source_id, |source| source.title.as_str());
+                    let inactive = !discovery.is_eligible(&hit.id);
                     Some(Suggestion {
+                        inactive,
                         id,
                         title: hit.title,
                         title_matches: hit.title_matches,
-                        detail: format!("{kind_label} · {book}"),
+                        detail: format!(
+                            "{kind_label} · {book}{}",
+                            if inactive { " · Inactive" } else { "" }
+                        ),
                     })
                 })
                 .collect();
-            let inactive_hint = if list.is_empty() && library.has_inactive_books() {
-                index.as_ref().and_then(|idx| {
-                    let hidden = idx
-                        .search_summaries(&query)
-                        .into_iter()
-                        .filter(|h| {
-                            h.kind != cast_iron_search::BOOK_SECTION_KIND
-                                && !discovery.is_eligible(&h.id)
-                        })
-                        .count();
-                    (hidden > 0).then(|| {
-                        format!(
-                            "{} in disabled books — open full results to include",
-                            crate::fmt::pluralize(hidden, "match", "matches")
-                        )
-                    })
-                })
-            } else {
-                None
-            };
             // Only the newest lookup may show: the reader has typed on since the others began.
             if quick.lookup.try_get_value() == Some(id) {
                 let shown = list.len();
                 quick.loading.try_set(false);
-                quick.inactive_hint.try_set(inactive_hint);
+                quick.has_inactive.try_set(has_inactive);
                 quick.correction.try_set(fixed);
                 quick.suggestions.try_set(list);
                 // Recorded two frames later, if no newer lookup replaced this one (#423).
@@ -900,6 +905,8 @@ pub fn QuickSearchLayer() -> impl IntoView {
                         enterkeyhint="search"
                         prop:value=move || quick.text.get()
                         on:input=move |ev| {
+                            quick.reveal.set(false);
+                            quick.has_inactive.set(false);
                             quick.text.set(event_target_value(&ev));
                             quick.active.set(None);
                             quick.list_open.set(true);
@@ -963,6 +970,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                 <div class="quick-search-scope" role="group" aria-label="Search scope">
                     <span class="quick-search-scope-label">"Searching in"</span>
                     <ScopePill scope on_remove=Callback::new(move |()| {
+                        quick.reveal.set(false);
                         quick.scope.set(None);
                         quick.focus_field();
                     }) />
@@ -1095,6 +1103,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                         <div
                                             id=option_id(i)
                                             class="quick-search-row"
+                                            class:inactive-hit=matches!(&row, Row::Entry(s) if s.inactive)
                                             class:quick-search-all=all
                                             class:quick-search-correction=correction
                                             class:quick-search-reference=reference
@@ -1171,10 +1180,19 @@ pub fn QuickSearchLayer() -> impl IntoView {
                             Some(view! {
                                 <p class="quick-search-status muted">"Loading search index…"</p>
                             }.into_any())
-                        } else if quick.suggestions.with(Vec::is_empty) {
-                            quick.inactive_hint.get().map(|hint| {
-                                view! { <p class="quick-search-status muted">{hint}</p> }.into_any()
-                            })
+                        } else if quick.has_inactive.get() && expanded() {
+                            Some(view! {
+                                <p class="quick-search-status">
+                                    <button type="button" class="count-action"
+                                        aria-expanded=move || quick.reveal.get().to_string()
+                                        on:click=move |_| {
+                                            quick.reveal.update(|show| *show = !*show);
+                                            quick.focus_field();
+                                        }>
+                                        {move || if quick.reveal.get() { "Hide matches from inactive books" } else { "Show matches from inactive books" }}
+                                    </button>
+                                </p>
+                            }.into_any())
                         } else {
                             None
                         };

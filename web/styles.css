@@ -6116,3 +6116,13 @@ label.choice-row {
 .panic-notice p {
   margin: 0 0 var(--space-3);
 }
+
+/* Inactive entries keep normal snippet, highlight and focus contrast. */
+.inactive-hit .hit-title,
+.quick-search-row.inactive-hit .quick-search-name {
+  color: var(--ink-muted);
+}
+
+.quick-search-status .count-action {
+  min-height: var(--touch);
+}

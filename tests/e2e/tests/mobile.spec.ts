@@ -366,8 +366,8 @@ installedTest("Search results at 390 px: the hidden-matches hint sits in the sta
   const hint = page.locator(".results-status .inactive-books-hint");
   await expect(hint).toBeVisible();
   // The action keeps its full name for assistive technology and shows a short label.
-  const action = hint.getByRole("button", { name: /^Turn on .+/ });
-  await expect(action).toHaveText("Turn on");
+  const action = hint.getByRole("button", { name: "Show inactive matches" });
+  await expect(action).toHaveText("Show");
   // Like "Show all": a line of text whose ::after pseudo-element is the 44 px hit area.
   const hit = await action.evaluate((el) => parseFloat(getComputedStyle(el, "::after").height));
   expect(Math.round(hit)).toBeGreaterThanOrEqual(44);

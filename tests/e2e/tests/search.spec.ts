@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, num, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, closeQuickSearch } from "./helpers";
+import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, num, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -1811,7 +1811,44 @@ installedTest("An inactive first source is replaced by the active book that stil
   await page.keyboard.press("Escape");
 });
 
-installedTest("Search names hidden matches in an inactive book and includes it in one tap", async ({ page }) => {
+installedTest("With no active books, hidden matches follow filters, paging and query changes", async ({ page }) => {
+  await installLibrary(page);
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", bookSources());
+  await page.reload();
+  await page.goto("#/search?q=fire");
+  await waitResults(page, "fire");
+  const hits = page.locator(".results > .hit");
+  await expect(hits).toHaveCount(0);
+  await page.getByRole("button", { name: "Show inactive matches" }).click();
+  await expect(hits).toHaveCount(50);
+  await page.getByRole("button", { name: "Show more results" }).click();
+  await expect(page.locator(".results > .inactive-hit")).toHaveCount(100);
+  await page.locator(".scope-choice", { hasText: "Spells" }).click();
+  await expect(hits).toHaveCount(50);
+  await expect(hits.first()).toContainText("Inactive");
+  await expect(page.getByRole("button", { name: "Hide inactive matches" })).toBeVisible();
+  await page.locator("#search-input").fill("ice");
+  await waitResults(page, "ice");
+  await expect(hits).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show inactive matches" })).toBeVisible();
+});
+
+async function captureInactive(page: Page, surface: string) {
+  if (!process.env.PR_SHOTS) return;
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rows = surface === "results" ? ".results > .inactive-hit" : ".quick-search-row.inactive-hit";
+    await page.locator(rows).first().evaluate(el => el.scrollIntoView({ block: "center" }));
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${process.env.PR_SHOTS}/${surface}-${width}-${colorScheme}.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+}
+
+installedTest("Search and Quick search reveal hidden matches without changing saved books", async ({ page }) => {
   // The corpus merged the separate "Ancient Red Dragon" into its Bestiary twin.
   const dragon = corpusEntry("creature", "Dragon, Chromatic, Red, Ancient");
   const bookId = dragon.source_ids[0];
@@ -1832,14 +1869,58 @@ installedTest("Search names hidden matches in an inactive book and includes it i
   const hint = page.locator(".inactive-books-hint");
   await expect(hint).toBeVisible();
   await expect(hint).toContainText(`inactive books (${book.title})`);
-  await expect(hint.getByRole("button", { name: `Turn on ${book.title}`, exact: true })).toBeVisible();
+  const saved = await storedMeta(page, "disabled_books");
+  expect(saved).toContain(bookId);
+  const action = hint.getByRole("button");
+  const result = page.locator(`.results a[href="#/entry/${dragon.id}"]`);
+  await expect(result).toHaveCount(0);
+  const active = await hitTitles(page);
+  await action.press("Enter");
+  await expect(action).toBeFocused();
+  await expect(result).toContainText(`${book.title} · Inactive`);
+  expect((await hitTitles(page)).slice(0, active.length)).toEqual(active);
+  await expect(action).toHaveAccessibleName("Hide inactive matches");
+  await action.press("Space");
+  await expect(result).toHaveCount(0);
+  await action.click();
+  await expect(result).toBeVisible();
+  await captureInactive(page, "results");
+  await result.click();
+  await expect(page.locator(".disabled-book-notice")).toBeVisible();
+  expect(await storedMeta(page, "disabled_books")).toEqual(saved);
 
-  // One tap includes the book and the same search now finds the dragon. The hint unmounts,
-  // so focus lands on the results status line rather than falling to <body>.
-  await hint.getByRole("button", { name: `Turn on ${book.title}`, exact: true }).click();
-  await expect(page.locator(`.results a[href^="#/entry/${dragon.id}"]`)).toBeVisible();
-  await expect(hint).toHaveCount(0);
-  await expect(page.locator(".result-count")).toBeFocused();
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  await page.reload();
+  await expect(page.locator(".disabled-book-notice")).toBeVisible();
+  await page.goto("#/");
+  const layer = await openQuickSearch(page, { keyboard: true });
+  const field = quickField(page);
+  await field.fill("ancient red dragon");
+  const show = layer.getByRole("button", { name: "Show matches from inactive books" });
+  await show.press("Enter");
+  const option = layer.getByRole("option").filter({ hasText: dragon.title });
+  await expect(option).toContainText(`${book.title} · Inactive`);
+  await expect(field).toBeFocused();
+  await captureInactive(page, "quick");
+  await layer.getByRole("button", { name: "Hide matches from inactive books" }).press("Enter");
+  await expect(option).toHaveCount(0);
+  await show.click();
+  await expect(option).toBeVisible();
+  await field.fill("fire");
+  await expect(show).toBeVisible();
+  await expect(layer.locator(".inactive-hit")).toHaveCount(0);
+  await field.fill("ancient red dragon");
+  await show.click();
+  await expect(option).toBeVisible();
+  const index = await option.evaluate(el => [...document.querySelectorAll('dialog [role="option"]')].indexOf(el));
+  expect(index).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i <= index; i++) await field.press("ArrowDown");
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await field.press("Enter");
+  await expect(layer).toBeHidden();
+  await expect(page.locator(".disabled-book-notice")).toBeVisible();
+  expect(await storedMeta(page, "disabled_books")).toEqual(saved);
 });
 
 installedTest("A book section result opens its chapter page at the section and Back returns", async ({ page }) => {
