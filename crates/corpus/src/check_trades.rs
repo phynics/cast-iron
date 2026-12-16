@@ -734,6 +734,7 @@ mod tests {
                 singular: "Domain".into(),
                 classes: vec![],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         assert!(check(&c).problems.is_empty());

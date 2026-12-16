@@ -82,8 +82,8 @@ pub mod validate;
 /// version. So are `features` of [`ArchetypeFields`], [`ClassOptionFields`] and [`ClassFields`]
 /// and `by` of [`Trade`] (corpus format 4, #540): both are omitted when empty, and no reader of
 /// these types denies unknown fields. So is `ability_type` of [`ClassOptionFields`] (#540,
-/// owner ruling 63): omitted when absent, ignored by a reader that does not know it. So is `feature`
-/// of [`OptionGroup`] (#754): omitted when absent, ignored by a reader that does not know it.
+/// owner ruling 63): omitted when absent, ignored by a reader that does not know it. The same applies to
+/// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770).
 pub const SCHEMA_VERSION: u32 = 8;
 
 /// Name of the relation index, relative to the version directory.
@@ -1133,10 +1133,12 @@ pub struct OptionGroup {
     /// Singular display label, such as `Arcane discovery`.
     pub singular: String,
     /// The explicit `{#anchor}` of the class heading that grants a choice from the group, in
-    /// every class that `classes` lists (#754). Absent when the corpus sets none; the class page
-    /// then finds the feature by name.
+    /// each class without an override (#754). Without either key the page matches by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
+    /// Explicit granting heading overrides keyed by the full class id (#770).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub feature_by_class: std::collections::BTreeMap<String, String>,
     /// Class entries that take the group, sorted by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<EntryId>,
@@ -2455,6 +2457,7 @@ mod tests {
             label: "Inquisitions".into(),
             singular: "Inquisition".into(),
             feature: None,
+            feature_by_class: Default::default(),
             classes: Vec::new(),
             entries: Vec::new(),
         };
@@ -2470,6 +2473,21 @@ mod tests {
             r#"{"slug":"inquisition","label":"Inquisitions","singular":"Inquisition","feature":"domain"}"#
         );
         assert_eq!(serde_json::from_str::<OptionGroup>(&json).unwrap(), group);
+        group
+            .feature_by_class
+            .insert("ref/class/skald".into(), "raging-song".into());
+        let overrides = serde_json::to_string(&group).unwrap();
+        assert!(overrides.contains(r#""feature_by_class":{"ref/class/skald":"raging-song"}"#));
+        assert_eq!(
+            serde_json::from_str::<OptionGroup>(&overrides).unwrap(),
+            group
+        );
+        assert!(
+            serde_json::from_str::<OptionGroup>(&none)
+                .unwrap()
+                .feature_by_class
+                .is_empty()
+        );
         // A library written before the key reads as `None`.
         assert_eq!(
             serde_json::from_str::<OptionGroup>(&none).unwrap().feature,

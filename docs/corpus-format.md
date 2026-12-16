@@ -526,13 +526,26 @@ classes = ["ref/class/inquisitor"]
 feature = "domain"
 ```
 
-`feature` is the explicit `{#anchor}` of a heading of the class body. It names one anchor for every
-class in `classes`, so each of those classes must have a heading with exactly that anchor;
-`corpus-check` reports a class without one, with the line of the `feature` key. A heading that
-only gets its key from its text does not count. The key wins over name matching on the class
-page: a group with `feature` is not matched by its label. A group without it keeps name
-matching. The key is absent when unset, so a file that does not use it is written back
-byte-identical, and the compiler copies it to `option-groups.json` as `feature` only when set.
+A shared `feature` gives the default heading anchor. Use `feature_by_class` when a class
+grants the same choices under a different heading (#770). For example, the Skald chooses
+masterpieces under Raging Song while the Bard keeps the printed-name match.
+
+```toml
+[groups.bardic-masterpiece]
+label = "Bardic masterpieces"
+singular = "Bardic masterpiece"
+classes = ["ref/class/bard", "ref/class/skald"]
+feature_by_class = { "ref/class/skald" = "raging-song" }
+```
+
+The class page uses its own override first, then the shared `feature`, then printed-name
+matching when neither key applies. Each override key must be a full id in `classes`.
+For each class, `corpus-check` verifies that the selected anchor is an explicit
+`{#anchor}` in that class body. A key derived from heading text does not count.
+
+The writer emits the inline table in class id order. Both the writer and the compiler
+omit an empty table, so groups without overrides keep their existing representation
+in TOML and in `option-groups.json`.
 
 ## Stored and derived data
 
@@ -1160,8 +1173,8 @@ file and line, when:
   `merged` body that links no feat;
 - a `mythic` add-on is not a feat whose `feat_types` include `Mythic`;
 - a `class_option` names a group missing from `option-groups.toml`, a declared
-  group names a class that does not resolve, or a group holds no option, or a group's
-  `feature` is not an explicit heading anchor of a class that the group lists;
+  group names a class that does not resolve, a group holds no option, an override names a class
+  outside the group, or the applicable granting anchor is missing from the class headings;
 - an add-on or revision does not take the id suffix its publication declares, or
   an id under an existing entry ends in a known suffix but holds no matching edge;
 - two publications share a suffix, or a suffix is not one id segment;

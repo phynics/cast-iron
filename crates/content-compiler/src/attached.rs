@@ -30,6 +30,7 @@ pub fn option_groups(corpus: &Corpus, entries: &[RuleEntry]) -> OptionGroupIndex
             label: group.label.clone(),
             singular: group.singular.clone(),
             feature: group.feature.clone(),
+            feature_by_class: group.feature_by_class.clone(),
             classes: group
                 .classes
                 .iter()

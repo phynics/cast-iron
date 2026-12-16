@@ -970,6 +970,7 @@ mod tests {
                 singular: "Domain".into(),
                 classes: vec![],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let planned = plan(&c);

@@ -1341,7 +1341,7 @@ fn options_inserts(
 ) -> Vec<(usize, Callback<(), AnyView>)> {
     let named: Vec<&cast_iron_schema::OptionGroup> = groups.iter().collect();
     let mut inserts: Vec<(usize, Callback<(), AnyView>)> = Vec::new();
-    for link in option_list::option_links(body, &entry.title, &named) {
+    for link in option_list::option_links(body, entry.id.as_str(), &entry.title, &named) {
         let Some(group) = groups.iter().find(|group| group.slug == link.group) else {
             continue;
         };

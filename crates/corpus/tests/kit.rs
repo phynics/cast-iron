@@ -120,6 +120,7 @@ fn the_examples_check_as_one_corpus_with_no_drift() {
                     singular: "Arcane discovery".into(),
                     classes: vec!["ref/class/example-wayfarer".into()],
                     feature: None,
+                    feature_by_class: Default::default(),
                 },
             );
             groups
