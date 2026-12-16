@@ -21,11 +21,12 @@ pub(super) fn Number(
     set: Callback<i32>,
     #[prop(default = -99)] min: i32,
     #[prop(default = 99)] max: i32,
+    #[prop(optional)] described_by: Option<&'static str>,
 ) -> impl IntoView {
     view! {
         <label class="attack-field">
             {label}
-            <input type="number" min=min max=max prop:value=move || value.get()
+            <input type="number" min=min max=max aria-describedby=described_by prop:value=move || value.get()
                 on:input=move |ev| {
                     let text = event_target_value(&ev);
                     if let Ok(number) = text.parse::<i32>() {

@@ -76,7 +76,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     view! {
         <div class="attack-worksheet">
             <h1>"Attack routine"</h1>
-            <p class="subtle">"Enter your numbers and choose the effects that apply. This worksheet clears on reload."</p>
+            <p class="subtle">"This worksheet clears on reload."</p>
             <WeaponEditor />
             <p class="sr-only" role="status">{move || page.status.get()}</p>
             <div class="attack-layout">

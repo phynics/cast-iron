@@ -6648,6 +6648,8 @@ main:has(> .attack-worksheet) { max-inline-size: 74rem; }
 .attack-dialog-body { overflow: auto; overscroll-behavior: contain; padding: 0.7rem 0.85rem; }
 .attack-dialog-body > p:first-child { margin-block: 0 0.5rem; }
 .attack-dialog-body > label { margin-block: 0.45rem; }
+.attack-bow-rating { grid-column: 1 / -1; }
+.attack-bow-rating input { max-inline-size: 12rem; }
 .attack-preview {
   display: grid;
   background: var(--surface-2);

@@ -135,19 +135,15 @@ pub(super) fn WeaponEditor() -> impl IntoView {
     });
     let affected = move || {
         let Some(id) = draft.with(|d| d.id) else {
-            return "Save to add this profile. Choose an assignment below if you want to use it now.".to_owned();
+            return String::new();
         };
         let count = page
             .sequence
             .with(|s| s.rows.iter().filter(|row| row.weapon == Some(id)).count());
         match count {
-            0 => "Saving updates this profile wherever it is assigned.".into(),
-            1 => {
-                "Saving updates 1 roll in this sequence and every other use of this profile.".into()
-            }
-            _ => format!(
-                "Saving updates {count} rolls in this sequence and every other use of this profile."
-            ),
+            0 => "Saving updates all uses.".into(),
+            1 => "Used in 1 roll. Saving updates all uses.".into(),
+            _ => format!("Used in {count} rolls. Saving updates all uses."),
         }
     };
     let ability_summary = move || {
@@ -187,10 +183,17 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 .iter()
                 .filter(|term| !term.expression.trim().is_empty())
                 .count();
-            format!(
-                "Attack {:+} · Damage {:+} · {count} extras",
-                d.weapon.other_attack, d.weapon.other_damage
-            )
+            let mut terms = Vec::new();
+            if d.weapon.other_attack != 0 {
+                terms.push(format!("Attack {:+}", d.weapon.other_attack));
+            }
+            if d.weapon.other_damage != 0 {
+                terms.push(format!("Damage {:+}", d.weapon.other_damage));
+            }
+            if count != 0 {
+                terms.push(format!("{count} extra damage"));
+            }
+            terms.join(" · ")
         })
     };
 
@@ -215,7 +218,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         }>"Duplicate"</button>
                 </div>
                 <div class="attack-dialog-body">
-                    <p class="subtle">{affected}</p>
+                    <p class="subtle" hidden=move || !existing()>{affected}</p>
                     {text_field!(draft, "Weapon name", weapon.name, required=true, autofocus=true)}
                     <div class="attack-grid">
                         {select!(draft, "Weapon type", Family, |d: &Draft| d.weapon.family, |d: &mut Draft, family| d.weapon.set_family(family))}
@@ -230,9 +233,35 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                                     d.weapon.default_use = uses[(index + 1) % uses.len()];
                                 })>{default_use}</button>
                         </div>
-                        <div hidden=move || draft.with(|d| d.weapon.family != Family::Composite)>
-                            {number!(draft, "STR rating", weapon.rating, 0, 30)}
+                        <div class="attack-bow-rating" hidden=move || draft.with(|d| d.weapon.family != Family::Composite)>
+                            <Number label="Composite bow STR rating" min=0 max=30
+                                value=read(draft, |d| d.weapon.rating)
+                                set=write(draft, |d, rating| d.weapon.rating = rating)
+                                described_by="attack-bow-rating-help" />
+                            <small id="attack-bow-rating-help">"Enter the bow’s printed rating, such as +2."</small>
                         </div>
+                    </div>
+                    <label class="attack-field" hidden=existing>
+                        "Assign on save"
+                        <select on:change=move |ev| draft.update(|d| {
+                            d.assignment = match event_target_value(&ev).as_str() {
+                                "primary" => Assignment::Primary, "off" => Assignment::Off, _ => Assignment::Keep,
+                            };
+                        })>
+                            <option value="" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Keep))>"Keep current assignments"</option>
+                            <option value="primary" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Primary))>"Primary weapon"</option>
+                            <option value="off" hidden=move || !sheet.with(Worksheet::twf)
+                                disabled=move || !sheet.with(Worksheet::twf)
+                                prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Off))>"Off hand"</option>
+                        </select>
+                    </label>
+                    <div class="attack-preview">
+                        <span>"Primary roll preview"</span>
+                        <small hidden=move || !draft.with(|d| d.from_off_hand)>
+                            "This edit opened from the off hand."
+                        </small>
+                        <output aria-label="Weapon preview">{move || math_summary(preview.get())}</output>
+                        {move || preview.get().notes.into_iter().map(|note| view! { <small>{note}</small> }).collect_view()}
                     </div>
                     <details class="attack-editor-section">
                         <summary>"Weapon traits"</summary>
@@ -256,7 +285,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             {select!(draft, "Damage uses", Ability, |d: &Draft| d.weapon.damage, |d: &mut Draft, value| d.weapon.damage = value)}
                             {select!(draft, "Damage scaling", Scaling, |d: &Draft| d.weapon.scaling[d.weapon.default_use as usize], |d: &mut Draft, value| d.weapon.scaling[d.weapon.default_use as usize] = value)}
                         </div>
-                        <p class="subtle">"Scaling applies to the use selected above. Auto scales STR by hand when applicable and uses full DEX."</p>
+                        <p class="subtle">"Scaling applies to the selected default use."</p>
                     </details>
                     <details class="attack-editor-section">
                         <summary><span>"Other bonuses"</span><small>{other_summary}</small></summary>
@@ -267,30 +296,8 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             {check!(draft, "Exclude Power Attack damage", weapon.power_damage_excluded)}
                         </div>
                         <ExtraFields />
-                        <p class="subtle">"For Manyshot, mark precision damage once per roll. Mark uncertain damage conditional."</p>
+                        <p class="subtle">"For Manyshot, mark precision damage once per roll."</p>
                     </details>
-                    <label class="attack-field" hidden=existing>
-                        "Assign on save"
-                        <select on:change=move |ev| draft.update(|d| {
-                            d.assignment = match event_target_value(&ev).as_str() {
-                                "primary" => Assignment::Primary, "off" => Assignment::Off, _ => Assignment::Keep,
-                            };
-                        })>
-                            <option value="" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Keep))>"Keep current assignments"</option>
-                            <option value="primary" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Primary))>"Primary weapon"</option>
-                            <option value="off" hidden=move || !sheet.with(Worksheet::twf)
-                                disabled=move || !sheet.with(Worksheet::twf)
-                                prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Off))>"Off hand"</option>
-                        </select>
-                    </label>
-                    <div class="attack-preview">
-                        <span>"Hypothetical primary roll with current options"</span>
-                        <small hidden=move || !draft.with(|d| d.from_off_hand)>
-                            "Off-hand rolls use their own hand modifiers."
-                        </small>
-                        <output aria-label="Weapon preview">{move || math_summary(preview.get())}</output>
-                        {move || preview.get().notes.into_iter().map(|note| view! { <small>{note}</small> }).collect_view()}
-                    </div>
                     <div hidden=move || !existing()>
                         <button type="button" class="btn" hidden=move || confirming.get() on:click=move |_| confirming.set(true)>
                             "Remove weapon"

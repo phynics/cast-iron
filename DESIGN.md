@@ -160,7 +160,7 @@ A sheet is a modal `<dialog>`. Filter menus and other disclosures stay in the pa
 - **`.install-sheet`:** the iOS install guide, `Add Cast Iron to your Home Screen`. Three steps with an icon each (Share, Add to Home Screen, Add), then a `Done` `.btn`. It is at most 22rem wide, a `--surface` box with the card radius and a dimmed backdrop. Esc and `Done` close it and return focus to the control that opened it.
 - **`.panic-notice`:** the notice that a panic shows (`Cast Iron hit an error and may have stopped following your taps. Your library and bookmarks are safe. Reload to carry on.`). It is an `alertdialog` on `--error-bg` with an `--error` border, built from plain DOM outside the reactive tree, with a `.btn-primary` `Reload` that takes focus. Esc does not close it; only a reload does.
 
-- **`.attack-dialog`** opens a single weapon draft. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows relevant fields, summaries for ability modifiers and other bonuses, and a hypothetical primary roll. The footer keeps Cancel and Save in reach. Escape discards the draft. Closing returns focus to the control that opened it.
+- **`.attack-dialog`** opens a single weapon draft. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows the bow’s printed STR rating for composite bows, a hypothetical primary roll, and collapsed ability and bonus choices. The footer keeps Cancel and Save in reach. Escape discards the draft. Closing returns focus to the control that opened it.
 
 ## Shell
 

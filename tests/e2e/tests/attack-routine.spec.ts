@@ -123,8 +123,8 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await edit.focus();
   await page.keyboard.press("Enter");
   await expect(editor(page).getByLabel("Weapon name")).toBeFocused();
-  await expect(editor(page).getByText(/Saving updates 3 rolls/)).toBeVisible();
-  await expect(editor(page).getByText("Off-hand rolls use their own hand modifiers.")).toBeVisible();
+  await expect(editor(page).getByText("Used in 3 rolls. Saving updates all uses.")).toBeVisible();
+  await expect(editor(page).getByText("This edit opened from the off hand.")).toBeVisible();
   await editor(page).getByLabel("Enhancement").fill("3");
   await expect(copied(page)).toHaveText(before);
   await page.keyboard.press("Escape");
@@ -135,13 +135,19 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   if (info.project.name === "mobile-chromium") await edit.tap();
   else await edit.click();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
-  await editor(page).getByLabel("STR rating").fill("2");
+  const rating = editor(page).getByLabel("Composite bow STR rating");
+  await expect(rating).toHaveAccessibleDescription("Enter the bow’s printed rating, such as +2.");
+  await rating.fill("2");
+  const abilities = editor(page).locator(details("Ability modifiers"));
+  await abilities.click();
+  await expect(editor(page).getByRole("combobox", { name: "Attack uses" }).locator("option")).toHaveText(["Auto", "STR", "DEX", "None"]);
+  await abilities.click();
   await expect(editor(page).getByLabel("Weapon preview")).toContainText("1d6 +2");
   await expect(editor(page).getByText("Composite bow caps STR damage at its rating.")).toBeVisible();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Crossbow" });
-  await expect(editor(page).getByLabel("STR rating")).toBeHidden();
+  await expect(editor(page).getByLabel("Composite bow STR rating")).toBeHidden();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
-  await expect(editor(page).getByLabel("STR rating")).toHaveValue("0");
+  await expect(editor(page).getByLabel("Composite bow STR rating")).toHaveValue("0");
 
   const screenshotDir = process.env.CAST_IRON_ATTACK_SCREENSHOTS;
   if (screenshotDir) {
