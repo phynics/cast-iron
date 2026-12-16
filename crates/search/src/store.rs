@@ -1,6 +1,11 @@
 //! On-disk layout: header, then three independently decodable sections
 //! (metadata, postings, stored text), each postcard-encoded.
 
+pub(crate) use crate::metadata::DocMeta;
+use crate::metadata::{
+    MetaSection, decode_v2 as decode_legacy_meta, decode_v3 as decode_meta_v3,
+    encode_v2 as encode_legacy_meta, encode_v3 as encode_meta_v3,
+};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAGIC: &[u8; 4] = b"CIDX";
@@ -27,31 +32,6 @@ impl std::fmt::Display for IndexError {
 }
 
 impl std::error::Error for IndexError {}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub(crate) struct DocMeta {
-    pub id: String,
-    pub title: String,
-    pub aliases: Vec<String>,
-    pub kind: String,
-    pub source: String,
-    pub section: String,
-    pub facets: Vec<(String, String)>,
-    /// The chapter page of a book-section document, and its row anchor. Empty for entries.
-    pub chapter: String,
-    pub anchor: String,
-    pub len_title: u32,
-    pub len_alias: u32,
-    pub len_text: u32,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub(crate) struct MetaSection {
-    pub docs: Vec<DocMeta>,
-    pub avg_title: f32,
-    pub avg_alias: f32,
-    pub avg_text: f32,
-}
 
 /// Sorted term table plus delta/varint-coded postings.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -195,11 +175,12 @@ pub(crate) fn encode(
     t: &TextSection,
 ) -> Vec<u8> {
     let enc = |r: Result<Vec<u8>, postcard::Error>| r.expect("postcard encoding of owned data");
-    let (m, p, t) = (
-        enc(postcard::to_allocvec(m)),
-        enc(postcard::to_allocvec(p)),
-        enc(postcard::to_allocvec(t)),
-    );
+    let m = if version == 2 {
+        encode_legacy_meta(m)
+    } else {
+        encode_meta_v3(m)
+    };
+    let (p, t) = (enc(postcard::to_allocvec(p)), enc(postcard::to_allocvec(t)));
     let mut out = Vec::with_capacity(HEADER_LEN + m.len() + p.len() + t.len());
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&version.to_le_bytes());
@@ -243,7 +224,11 @@ pub(crate) fn decode(
     let a = HEADER_LEN + lens[0];
     let b = a + lens[1];
     let bad = |_| IndexError::Corrupt("section decode failed");
-    let meta: MetaSection = postcard::from_bytes(&bytes[HEADER_LEN..a]).map_err(bad)?;
+    let meta = if version == 2 {
+        decode_legacy_meta(&bytes[HEADER_LEN..a])?
+    } else {
+        decode_meta_v3(&bytes[HEADER_LEN..a])?
+    };
     let mut post: PostingsSection = postcard::from_bytes(&bytes[a..b]).map_err(bad)?;
     post.packed = version >= 3;
     let text: TextSection = postcard::from_bytes(&bytes[b..total]).map_err(bad)?;

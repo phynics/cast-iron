@@ -597,11 +597,45 @@ fn v3_packed_postings_are_smaller_and_v2_has_an_explicit_reader() {
     let v3 = idx.to_bytes();
     assert!(v3.len() < v2.len(), "v3={}; v2={}", v3.len(), v2.len());
     let old = SearchIndex::from_legacy_v2_bytes(&v2).unwrap();
+    assert_eq!(old.to_bytes(), v2, "v2 indices re-encode as v2");
     assert_eq!(ids(&old, &q("fireball")), ids(&idx, &q("fireball")));
     assert!(matches!(
         SearchIndex::from_bytes(&v2),
         Err(IndexError::UnsupportedVersion(2))
     ));
+}
+
+#[test]
+fn repeated_metadata_strings_share_runtime_storage() {
+    let idx = build(corpus());
+    let (first, repeated) = idx
+        .meta
+        .docs
+        .iter()
+        .enumerate()
+        .find_map(|(i, first)| {
+            idx.meta.docs[i + 1..]
+                .iter()
+                .find(|other| other.source == first.source)
+                .map(|other| (first, other))
+        })
+        .expect("fixture repeats source metadata");
+    assert!(std::sync::Arc::ptr_eq(&first.source, &repeated.source));
+    let (left, right) = idx
+        .meta
+        .docs
+        .iter()
+        .flat_map(|doc| &doc.facets)
+        .find_map(|(field, _)| {
+            idx.meta
+                .docs
+                .iter()
+                .flat_map(|doc| &doc.facets)
+                .find(|(other, _)| other == field)
+                .map(|(other, _)| (field, other))
+        })
+        .expect("fixture repeats facet field metadata");
+    assert!(std::sync::Arc::ptr_eq(left, right));
 }
 
 #[test]
