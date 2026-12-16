@@ -1398,8 +1398,23 @@ fn arrive_at_entry_unrecorded() -> Option<f64> {
     None
 }
 
+thread_local! {
+    static SCROLL_GENERATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts explicit route scrolls, including those after an asynchronous render.
+/// A layout correction measured before such a scroll no longer applies.
+pub fn scroll_generation() -> u32 {
+    SCROLL_GENERATION.with(std::cell::Cell::get)
+}
+
+fn mark_scroll() {
+    SCROLL_GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
+}
+
 pub fn scroll_to_offset(y: f64) {
     if let Some(window) = web_sys::window() {
+        mark_scroll();
         window.scroll_to_with_x_and_y(0.0, y);
     }
 }
@@ -1424,6 +1439,7 @@ pub fn scroll_to_anchor(anchor: &str) -> bool {
         return false;
     };
     open_enclosing_disclosure(&element);
+    mark_scroll();
     element.scroll_into_view();
     true
 }
@@ -1463,6 +1479,7 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
     let Some(target) = document.query_selector(&selector).ok().flatten() else {
         return false;
     };
+    mark_scroll();
     target.scroll_into_view();
     if focus && let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
         let options = web_sys::FocusOptions::new();
@@ -1473,9 +1490,7 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
 }
 
 pub fn scroll_to_top() {
-    if let Some(window) = web_sys::window() {
-        window.scroll_to_with_x_and_y(0.0, 0.0);
-    }
+    scroll_to_offset(0.0);
 }
 
 #[cfg(test)]

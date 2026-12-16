@@ -175,6 +175,39 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
   expect(await overflow(page), WIZARD).toBeLessThanOrEqual(0);
 });
 
+test("Keyboard focus in the sticky switcher preserves the reading position", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, WIZARD, 320);
+  // Native focus must still bring a genuinely offscreen switcher into view.
+  await page.setViewportSize({ width: 320, height: 300 });
+  const overview = stop(page, OVERVIEW.name);
+  await expect(overview).not.toBeInViewport();
+  await overview.focus();
+  await expect(overview).toBeInViewport({ ratio: 0.99 });
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 3000));
+  await stop(page, FEATURES.name).evaluate(el => (el as HTMLElement).focus({ preventScroll: true }));
+  expect(await scrollY(page)).toBe(3000);
+  const visit = async (name: string, key: "Tab" | "Shift+Tab") => {
+    await page.keyboard.press(key);
+    const link = stop(page, name);
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 0.99 });
+    expect(await scrollY(page), name).toBe(3000);
+  };
+  const stops = CLASSES.find(({ id }) => id === WIZARD)!.stops;
+  await visit(OVERVIEW.name, "Shift+Tab");
+  for (const { name } of stops.slice(1)) await visit(name, "Tab");
+  for (const { name } of stops.slice(0, -1).reverse()) await visit(name, "Shift+Tab");
+  expect(new URL(page.url()).hash).toBe(`#/entry/${WIZARD}`);
+
+  await visit(FEATURES.name, "Tab");
+  await page.keyboard.press("Enter");
+  await expect(section(page, FEATURES.slug)).toBeFocused();
+  await expectAtTop(page, FEATURES.slug);
+});
+
 test("A stop moves the page to its section, sticks under the header, and records its address", async ({ page }) => {
   await installLibrary(page);
   for (const { id, stops } of CLASSES) {
@@ -623,5 +656,57 @@ test("An NPC class has the stops it has, and a casting one gets Spells", async (
     await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Spells"]);
     await openClass(page, "ref/npcclass/warrior", width);
     await expect(switcher(page)).toHaveCount(0);
+  }
+});
+
+test("A Wizard heading edit after Back survives the Options rows settling", async ({ page }) => {
+  const heading = page.locator("#h-arcane-bond");
+  const target = `#/entry/${WIZARD}?a=arcane-bond`;
+  // Both arrival and the Options list can scroll on a frame. Check the settled
+  // result, since the heading can be visible briefly before the list moves it.
+  const settle = () => page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const ready = async () => {
+    await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+    await settle();
+  };
+  const atHeading = async () => {
+    await ready();
+    await expect(heading).toBeInViewport();
+    const bar = await switcher(page).evaluate(el => el.getBoundingClientRect().bottom);
+    expect(await top(heading)).toBeGreaterThanOrEqual(Math.max(bar, await headerBottom(page)) - 1);
+  };
+
+  for (const width of WIDTHS) {
+    await openClass(page, WIZARD, width);
+    await ready();
+    // The list only holds a reading position below Options.
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight - 300));
+    await settle();
+    const reading = await scrollY(page);
+    expect(await top(heading)).toBeLessThan(0);
+
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(0);
+    await page.evaluate(() => scrollTo(0, 400));
+    await settle();
+    await page.goBack();
+    await ready();
+    expect(await scrollY(page)).toBe(reading);
+    await page.goForward();
+    await expect(page.locator("#book-find")).toBeVisible();
+    await settle();
+    expect(await scrollY(page)).toBe(400);
+    await page.goBack();
+    await ready();
+    expect(await scrollY(page)).toBe(reading);
+
+    await page.goto(target);
+    await atHeading();
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
+    await page.goto(target);
+    await atHeading();
   }
 });
