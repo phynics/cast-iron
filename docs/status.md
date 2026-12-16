@@ -8,8 +8,8 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.75`, commit `e4afbac8e763b2334b53cb38483e564446c637aa` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-12-16](status/2026-12-16-pin-corpus-v0-1-75.md) |
-| Content version | `vac422dbdcdb3723e` (`cargo xtask content` with the v0.1.75 pin, 2026-12-16). `release` serves `v8e8846cffe24605a` ([entry](status/2026-12-14-release-14ef5ee-corpus-v0-1-74.md)). |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.76`, commit `1b1d8cf6fb2a862740b5a2465b9f134ec45c28cd` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-12-16](status/2026-12-16-pin-corpus-v0-1-76.md) |
+| Content version | `v631fb27ad45a5bc2` (`cargo xtask content` with the v0.1.76 pin, 2026-12-16). `release` serves `v8e8846cffe24605a` ([entry](status/2026-12-14-release-14ef5ee-corpus-v0-1-74.md)). |
 | Library | 31,772 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 8 on `main` (`crates/schema/src/lib.rs`): the library is shipped and stored as gzip files ([decision](decisions/2026-11-27-precompressed-library.md)); `release` is schema 8 since 2026-11-27 (the haunt kind of schema 7 is in it too, [decision](decisions/2026-11-23-haunts-are-a-kind-schema-7.md)) |
 | `INDEX_FORMAT_VERSION` | 2 (`crates/search/src/lib.rs`) |
@@ -17,7 +17,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 ## Main and release
 
 - **`release` is at `14ef5ee`**, published 2026-12-14: corpus `v0.1.74`, schema 8, index format 2 ([release entry](status/2026-12-14-release-14ef5ee-corpus-v0-1-74.md)). The previous release was `a7ed60c` ([entry](status/2026-12-12-release-a7ed60c-corpus-v0-1-71.md)).
-- **`main` pins v0.1.75** with [Combat Styles](https://github.com/phynics/cast-iron/issues/797), [Animal Tricks](https://github.com/phynics/cast-iron/issues/783) and 45 class options from four books. Promotion follows [releasing.md](releasing.md).
+- **`main` pins v0.1.76** with 152 single-power conversions, Scorpion bloodline headings and 115 formatting repairs ([#831](https://github.com/phynics/cast-iron/issues/831)). Promotion follows [releasing.md](releasing.md).
 - **The haunt window and the promotion gate are done.** The haunt kind (schema 7) is published, and the schema upgrade check of [releasing.md](releasing.md) (old library to new shell to new library, an interrupted download, stars including a haunt star made under `rule`) passed before the promotion in Chromium and WebKit.
 - **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. The class-option power check is an error from the v0.1.35 pin: 0 power errors, 19 powers excepted in `power-exceptions.toml` ([#557](https://github.com/phynics/cast-iron/issues/557)).
 
