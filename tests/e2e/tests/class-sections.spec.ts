@@ -117,15 +117,8 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
     expect(bar.y + bar.height, `${id} bar`).toBeLessThan(bottomNav.y);
     // Allow for the fixed navigation covering the bottom of the viewport.
     expect(firstText.y, `${id} text`).toBeLessThan(bottomNav.y - 24);
-    // A six-stop row scrolls inside the bar. Tab must reveal even the last stop.
+    // Font metrics decide whether six stops fit. Tab must reveal every stop either way.
     expect(bar.height).toBeLessThan(64);
-    const row = switcher(page).locator("ul");
-    if (stops.includes(SPELLS)) {
-      expect(await row.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-      await row.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-      await expect(stop(page, SPELLS.name)).toBeInViewport({ ratio: 0.99 });
-      await row.evaluate(el => { el.scrollLeft = 0; });
-    }
     await stop(page, OVERVIEW.name).focus();
     for (const { name } of stops) {
       if (name !== OVERVIEW.name) await page.keyboard.press("Tab");
@@ -137,13 +130,23 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
       expect(box.width, `${id} ${name}`).toBeGreaterThanOrEqual(44);
     }
     if (stops.includes(SPELLS)) {
-      expect(await row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
       await page.keyboard.press("Enter");
       await expect(section(page, SPELLS.slug)).toBeFocused();
       await expectAtTop(page, SPELLS.slug, { exact: false });
     }
     expect(await overflow(page), id).toBeLessThanOrEqual(0);
   }
+  // Exercise a narrower phone as well. Only the row should scroll to reveal Spells.
+  await openClass(page, WIZARD, 320);
+  const row = switcher(page).locator("ul");
+  await stop(page, OVERVIEW.name).focus();
+  const needsScroll = await row.evaluate(el => el.scrollWidth > el.clientWidth);
+  const count = await row.getByRole("link").count();
+  for (let i = 1; i < count; i++) await page.keyboard.press("Tab");
+  await expect(stop(page, SPELLS.name)).toBeFocused();
+  await expect(stop(page, SPELLS.name)).toBeInViewport({ ratio: 0.99 });
+  if (needsScroll) expect(await row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await overflow(page), WIZARD).toBeLessThanOrEqual(0);
 });
 
 test("A stop moves the page to its section, sticks under the header, and records its address", async ({ page }) => {
