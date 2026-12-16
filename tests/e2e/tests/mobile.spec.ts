@@ -55,6 +55,78 @@ installedTest("Mobile viewport shows no horizontal page scroll on key screens", 
   expect(wide).toEqual([]);
 });
 
+installedTest("The mobile tab bar stays at the visible bottom as long pages scroll and resize", async ({ page }) => {
+  await installLibrary(page);
+  const entry = firstEntry("the Wizard class", (entry) => entry.kind === "class" && entry.title === "Wizard");
+  const routes = [
+    { hash: `#/entry/${entry.id}`, ready: page.locator(".rich").first() },
+    { hash: `#/spells/${encodeURIComponent(listClass)}`, ready: page.locator(".spell-row").first() },
+  ];
+  const bar = page.getByRole("navigation", { name: "Primary" });
+  const expectPinned = async (step: string, inset: number) => {
+    const layout = await bar.evaluate((el) => {
+      const viewport = window.visualViewport!;
+      const bounds = el.getBoundingClientRect();
+      const links = [...el.querySelectorAll("a")];
+      return {
+        bottom: bounds.bottom,
+        visibleBottom: viewport.offsetTop + viewport.height,
+        safeArea: bounds.bottom - Math.max(...links.map((link) => link.getBoundingClientRect().bottom)),
+        reachable: links.map((link) => {
+          const { left, top, width, height } = link.getBoundingClientRect();
+          return link.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }),
+      };
+    });
+    expect(Math.abs(layout.bottom - layout.visibleBottom), step).toBeLessThanOrEqual(1);
+    expect(layout.safeArea, step).toBeCloseTo(inset, 0);
+    expect(layout.reachable, step).toEqual([true, true, true, true]);
+  };
+  const scrollTo = (top: number) => page.evaluate((y) => {
+    window.scrollTo({ top: y, behavior: "instant" });
+    return window.scrollY;
+  }, top);
+
+  const cdp = await page.context().newCDPSession(page);
+  for (const { hash, ready } of routes) {
+    await page.goto(hash);
+    await expect(ready).toBeVisible();
+    await expectPinned(`${hash} at full height`, 0);
+
+    // Simulate a shorter viewport and a bottom inset, then verify that the document really
+    // moves in both directions. Toolbar and keyboard animations require a device.
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+    await page.setViewportSize({ width: 390, height: 788 });
+    expect(await scrollTo(700), hash).toBeCloseTo(700, 0);
+    await expectPinned(`${hash} scrolling down at reduced height`, 34);
+    expect(await scrollTo(250), hash).toBeCloseTo(250, 0);
+    await expectPinned(`${hash} scrolling back up`, 34);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 0 } });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectPinned(`${hash} after restoring the height`, 0);
+  }
+
+  await scrollTo(0);
+  const field = page.getByRole("searchbox", { name: "Filter this list by name" });
+  await field.tap();
+  await expect(field).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expectPinned("short viewport with the list field focused", 0);
+  await field.blur();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectPinned("full viewport after leaving the list field", 0);
+
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+  const lastRow = page.locator(".spell-row").last();
+  await scrollTo(await page.evaluate(() => document.documentElement.scrollHeight));
+  await expectPinned("at the end of the spell list with a bottom inset", 34);
+  await expect(lastRow).toBeInViewport({ ratio: 1 });
+  const rowBottom = await lastRow.evaluate((el) => el.getBoundingClientRect().bottom);
+  const barTop = await bar.evaluate((el) => el.getBoundingClientRect().top);
+  expect(rowBottom).toBeLessThanOrEqual(barTop);
+  await lastRow.getByRole("link").tap({ trial: true });
+});
+
 installedTest("A creature breadcrumb is one line of working links at 390 px", async ({ page }) => {
   await installLibrary(page);
   // The deepest printed taxonomy: Monsters > Dragon > Chromatic > Red.
