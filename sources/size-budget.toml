@@ -23,4 +23,6 @@
 library_bytes = 42480000
 largest_file_bytes = 30970000
 # Raised for Search Group 5 (#790, #792, #793, #794): measured 2,753,153 bytes.
-wasm_bytes = 2780000
+# Schema 9 reads both installed schema 8 and compact files (#791, #796).
+# Measured 2,817,257 bytes with both readers.
+wasm_bytes = 2830000
