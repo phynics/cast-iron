@@ -1,4 +1,4 @@
-import { installedTest as test, expect } from "./fixtures";
+import { installedTest as test, expect, type Page } from "./fixtures";
 import { installLibrary, quickField, quickSearch, waitResults } from "./helpers";
 
 test("slash opens Quick search from the page and types inside it", async ({ page }) => {
@@ -55,17 +55,46 @@ test("slash focuses the field of the results page instead of opening a second on
 
 test("Ctrl+F opens Quick search, preserves an open query, and focuses the results field", async ({ page }) => {
   await installLibrary(page);
+  await checkFindShortcut(page, "Control+f");
+});
+
+test("Command+F opens Quick search and focuses the results field without taking other shortcuts", async ({ page }) => {
+  await installLibrary(page);
+  await expect(page.locator("#home-title")).toBeVisible();
+  const prevented = await page.evaluate(() =>
+    [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { isComposing: true }].map(extra =>
+      !document.body.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "f", metaKey: true, bubbles: true, cancelable: true, ...extra,
+      })),
+    ),
+  );
+  expect(prevented).toEqual([false, false, false, false]);
+  await expect(quickSearch(page)).toBeHidden();
+  await checkFindShortcut(page, "Meta+f");
+});
+
+async function checkFindShortcut(page: Page, shortcut: string) {
   await page.goto("#/entry/ref/feat/dodge");
   await expect(page.getByTestId("entry-title")).toHaveText("Dodge");
 
-  await page.keyboard.press("Control+f");
+  // Observe the event after the app's window listener, including in headless browsers without Find UI.
+  await page.evaluate(() => {
+    const onFind = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "f") return;
+      document.body.dataset.findPrevented = String(event.defaultPrevented);
+      window.removeEventListener("keydown", onFind);
+    };
+    window.addEventListener("keydown", onFind);
+  });
+  await page.keyboard.press(shortcut);
+  await expect(page.locator("body")).toHaveAttribute("data-find-prevented", "true");
   const field = quickField(page);
   await expect(quickSearch(page)).toBeVisible();
   await expect(field).toBeFocused();
 
   await page.keyboard.type("fire");
   await expect(field).toHaveValue("fire");
-  await page.keyboard.press("Control+f");
+  await page.keyboard.press(shortcut);
   await expect(quickSearch(page)).toBeVisible();
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("fire");
@@ -77,8 +106,8 @@ test("Ctrl+F opens Quick search, preserves an open query, and focuses the result
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press("Control+f");
+  await page.keyboard.press(shortcut);
   await expect(page.locator("#search-input")).toBeFocused();
   await expect(page.locator("#search-input")).toHaveValue("fire");
   await expect(quickSearch(page)).toBeHidden();
-});
+}

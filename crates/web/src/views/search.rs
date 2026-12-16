@@ -980,19 +980,18 @@ fn is_text_entry(target: &web_sys::EventTarget) -> bool {
     false
 }
 
-/// `/` and `Ctrl+F` focus the search box: the field of the results page when it is open,
-/// otherwise Quick search (#782).
+/// Slash, Ctrl+F and Command+F focus the results field on Search and open Quick search elsewhere.
 pub fn install_slash_shortcut(quick: QuickSearch) {
     let handle = window_event_listener(leptos::ev::keydown, move |ev| {
         if ev.is_composing() {
             return;
         }
-        let is_ctrl_f = ev.ctrl_key()
-            && !ev.meta_key()
+        // Exactly one modifier: Control+Command+F belongs to macOS.
+        let is_find = ev.ctrl_key() != ev.meta_key()
             && !ev.alt_key()
             && !ev.shift_key()
             && ev.key().eq_ignore_ascii_case("f");
-        if is_ctrl_f {
+        if is_find {
             ev.prevent_default();
             if quick.is_open() {
                 quick.focus_input();
