@@ -867,7 +867,7 @@ html {
   min-height: var(--header-h);
 }
 
-main:has(> .wide, > .search-page, > .entry) {
+main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   max-width: var(--wide);
 }
 
@@ -6522,7 +6522,6 @@ label.choice-row {
 }
 
 /* Attack routine worksheet */
-main:has(> .attack-worksheet) { max-inline-size: 74rem; }
 .attack-worksheet .subtle { color: var(--ink-muted); }
 .attack-layout, .attack-hands, .attack-grid {
   display: grid;

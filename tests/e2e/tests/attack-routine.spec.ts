@@ -40,7 +40,22 @@ test.beforeEach(async ({ page, context }) => {
   await expect(tools).toHaveAttribute("aria-current", "page");
 });
 
-test("Mixed attack routine stays offline, keeps its role overrides, and survives reading a rule", async ({ page }) => {
+test("Mixed attack routine stays offline, keeps its role overrides, and survives reading a rule", async ({ page }, info) => {
+  if (info.project.name === "chromium") {
+    const original = page.viewportSize()!;
+    for (const width of [1152, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const frame = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
+        brandLeft: document.querySelector(".app-header > a")!.getBoundingClientRect().left,
+        titleLeft: document.querySelector(".attack-worksheet h1")!.getBoundingClientRect().left,
+      }));
+      expect(frame.scrollWidth, `document width at ${width} px`).toBe(frame.viewportWidth);
+      expect(Math.abs(frame.titleLeft - frame.brandLeft), `header alignment at ${width} px`).toBeLessThan(1);
+    }
+    await page.setViewportSize(original);
+  }
   const layer = await openQuickSearch(page, { keyboard: true });
   const shortcut = quickAllOptions(page).first();
   await expect(layer.getByRole("listbox", { name: "Tools", exact: true })).toBeVisible();
