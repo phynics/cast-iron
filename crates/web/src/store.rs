@@ -436,6 +436,30 @@ where
     Ok(result)
 }
 
+/// Applies a change to a user record only if it still matches the reader's snapshot.
+pub async fn compare_meta(key: &str, expected: Option<&str>, next: &str) -> Result<bool> {
+    let tx = Tx::begin(&[META], true).await?;
+    let compared = async {
+        let store = tx.store(META)?;
+        let key = JsValue::from_str(key);
+        let value = request(store.get(&key).map_err(Into::into)).await?;
+        let current: Option<String> = from_js(value)?;
+        let matches = current.as_deref() == expected;
+        if matches {
+            request(
+                store
+                    .put_with_key(&JsValue::from_str(next), &key)
+                    .map_err(Into::into),
+            )
+            .await?;
+        }
+        Ok(matches)
+    }
+    .await;
+    let committed = tx.finish().await;
+    compared.and_then(|matches| committed.map(|()| matches))
+}
+
 pub async fn remove_meta(key: &str) -> Result<()> {
     let tx = Tx::begin(&[META], true).await?;
     let store = tx.store(META)?;

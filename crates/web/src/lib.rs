@@ -47,6 +47,7 @@ pub mod report;
 pub mod revisions;
 pub mod route;
 pub mod row_parents;
+mod spellcasting;
 pub mod store;
 pub mod theme;
 pub mod updates;
