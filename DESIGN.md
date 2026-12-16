@@ -354,6 +354,22 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 The sections below are the parts of the page that have rules of their own.
 
+#### Inline rule previews
+
+A whole-entry rule link in an entry's prose can show a brief note. The note uses
+the reading surface and entry typography. It shows the target title, kind,
+printed book and page where known, and a complete opening sentence. Links in
+lists, tables, option rows and links to a heading keep their ordinary presentation.
+
+Mouse hover opens the note after a short pause. The pointer can move over the
+note and stay there to read. Keyboard focus opens it and keeps the link focused.
+Escape, leaving the link and note, scrolling, and navigation dismiss it. The
+link remains the action for both keyboard and pointer, including touch and
+modifier clicks. Place the note close to the link, above it when there's no
+room below. If neither side fits or the link wraps across lines, keep the
+ordinary link. A note on a wrapped link can leave a gap that a reader moving
+the pointer slowly cannot cross.
+
 #### Stat sets
 
 A creature that prints several stat sets (two or more `##` sections with a `Challenge rating` row, see `docs/corpus-format.md`) shows `Stat sets` above `On this page`: an `h2.sub-head` over a `.jump-list`. Each link is a `.jump` (Navigation role, a rectangle with the card radius, 44 px) with the set's heading text and a muted `.jump-count` that reads `CR 1/2 · Small`. The rating is text, never a colour alone. A link scrolls to the set's `##` heading and moves nothing else. The list is a `nav` named by its heading. An entry with one set shows no list. The list is not a filter: it never hides a set, and it follows the entry's visible text, so a revision that replaces the body brings its own sets. The CR filter of the lists finds the creature under every set's rating.

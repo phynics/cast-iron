@@ -503,7 +503,7 @@ impl Renderer {
                 let list = std::mem::take(&mut run);
                 out.push(view! { <ul class="entry-links">{list}</ul> }.into_any());
             }
-            out.push(self.block(item));
+            out.push(self.block(item, top));
             if top && self.slot_open {
                 out.extend(self.take_slot());
             }
@@ -527,7 +527,7 @@ impl Renderer {
         self.slot.take().map(|(_, slot)| slot.run(()))
     }
 
-    fn block(&mut self, item: &Block) -> AnyView {
+    fn block(&mut self, item: &Block, top: bool) -> AnyView {
         match item {
             Block::Heading {
                 level,
@@ -587,7 +587,11 @@ impl Renderer {
                 } else {
                     self.paragraph_content(content)
                 };
-                view! { <p class=class>{nodes}</p> }.into_any()
+                let prose = top && *style == ParagraphStyle::Normal;
+                view! {
+                    <p class=class data-rule-prose=prose.then_some("")>{nodes}</p>
+                }
+                .into_any()
             }
             Block::List { ordered, items } => {
                 let rows: Vec<AnyView> = items
@@ -1239,7 +1243,7 @@ pub fn RichBody(
             route::scroll_to_anchor(&anchor);
         });
     }
-    view! { <div class="rich" class:companion-sheet=companion_sheet>{content}</div> }
+    super::link_preview::prose(content, companion_sheet)
 }
 
 #[cfg(test)]
