@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus e4afbac8e763b2334b53cb38483e564446c637aa
-# tag v0.1.75
-# content vac422dbdcdb3723e
+# corpus 1b1d8cf6fb2a862740b5a2465b9f134ec45c28cd
+# tag v0.1.76
+# content v631fb27ad45a5bc2
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -27,7 +27,6 @@ ref/kinetic/fire-blast
 ref/feat/fire-music
 ref/spell/fire-trap
 ref/carried/monster-codex/rules/fire-giants/fire-giants
-ref/ragepower/fire-totem
 ref/spell/fire-snake
 ref/kinetic/fire-corridor
 ref/kinetic/fire-steed
@@ -50,6 +49,7 @@ ref/monster/veela-fire-veela
 ref/eq-misc/fire-ink
 ref/spell/fire-sneeze
 ref/spell/fire-trail
+ref/ragepower/fire-totem
 ref/eq-misc/fire-pump
 ref/monster/wysp-fire-wysp
 ref/discovery/fire-brand
@@ -120,9 +120,8 @@ ref/feat/greater-grapple/teitr
 ref/feat/piercing-grapple
 ref/feat/improved-grapple
 ref/feat/dirty-grapple
-ref/talent/ambuscading-grapple
 ref/magic-wondrous/steadfast-grapple
-ref/ragepower/raging-grappler
+ref/talent/ambuscading-grapple
 ref/feat/deadly-grappler
 ref/feat/greater-grapple/stamina
 ref/carried/mythic-adventures/feats/improved-grapple/mythic
@@ -130,6 +129,7 @@ ref/feat/improved-grapple/stamina
 ref/arc-brawler/verdant-grappler
 ref/feat/brutal-grappler
 ref/feat/kudzu-grappler
+ref/ragepower/raging-grappler
 ref/feat/opportunistic-grappler
 ref/feat/improved-grapple/teitr
 ref/feat/rapid-grappler
@@ -502,9 +502,9 @@ ref/feat/quicken-blessing
 ref/feat/channeled-blessing
 ref/feat/war-blessing
 ref/magic-staff/staff-of-blessed-relief
-ref/talent/founders-blessing
 ref/arcanedisc/yuelrals-blessing
 ref/spell/baphomets-blessing
+ref/talent/founders-blessing
 ref/trait/priest-blessed
 ref/magic-wondrous/redemptors-blessing
 ref/feat/sunder-blessing
@@ -686,13 +686,13 @@ ref/talent/sleight-of-hand-stunt
 ref/feat/deceitful-incompetence
 ref/magic-wondrous/belt-of-teeth
 ref/feat/combat-reflexes/stamina
-ref/ragepower/cult-totem
 ref/feat/intrepid-rescuer
 ref/feat/smiting-reversal
 ref/feat/improved-disarm-partner
 ref/feat/snap-shot
 ref/feat/paired-opportunists
 ref/feat/improved-two-weapon-fighting/stamina
+ref/ragepower/cult-totem
 ref/arc-fighter/two-weapon-warrior
 ref/feat/porcupine-defense/stamina
 ref/feat/aquatic-advantage
@@ -700,7 +700,6 @@ ref/trait/reckless-contempt
 ref/feat/intrepid-rescuer/stamina
 ref/feat/snake-fang/stamina
 ref/spell/aspect-of-the-stag
-ref/talent/got-your-back
 ref/rule/reactions
 ref/feat/stand-still
 ref/spell/symbol-of-striking
@@ -708,8 +707,8 @@ ref/magic-enh/fortuitous
 ref/aspect/snake
 ref/magic-wondrous/balm-of-impish-grace
 ref/feat/panther-style
-ref/order/order-of-vengeance
 ref/spell/expeditious-retreat/mythic
+ref/order/order-of-vengeance
 ref/feat/combat-reflexes
 ref/talent/opportunist
 ref/feat/suppress-regeneration
@@ -718,6 +717,7 @@ ref/rule/action-types-and-subtypes
 ref/feat/potion-glutton
 ref/feat/counterpunch
 ref/feat/linnorm-hunter-style
+ref/feat/surprising-strategy
 query: ranger
 ref/carried/ultimate-magic/rules/spellcasting-class-options/ranger
 ref/carried/ultimate-combat/rules/class-archetypes/ranger
@@ -772,8 +772,8 @@ book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-114
 query: stealth
 ref/rule/stealth-dex
 ref/skill/stealth
-ref/talent/stealth-stunt
 ref/feat/stealth-synergy
+ref/talent/stealth-stunt
 ref/rule/spell-lists-6
 ref/carried/mythic-adventures/feats/stealthy/mythic
 ref/feat/stealthy
@@ -931,7 +931,6 @@ ref/feat/flyby-attack
 ref/carried/monster-codex/rules/goblins/goblin-archetype/goblin-equipment/flying-straps
 ref/haunt/flytrap
 ref/magic-enh/flying
-ref/talent/flying-stunt
 ref/magic-wondrous/flying-platform
 ref/eq-misc/flying-straps-masterwork
 ref/eq-misc/flying-straps-standard
@@ -941,6 +940,7 @@ ref/monster/familiar-flying-squirrel
 ref/monster/leshy-flytrap-leshy
 ref/monster/flying-polyp
 ref/arc-swashbuckler/flying-blade
+ref/talent/flying-stunt
 ref/magic-wondrous/flying-chest
 ref/magic-wondrous/flying-ointment
 ref/eq-weapon/flying-blade
@@ -1239,7 +1239,6 @@ ref/pclass/arcane-archer
 ref/rule/pclass-arcane-archer/arcane-archer
 ref/exploit/arcane-discovery
 ref/feat/arcane-insight
-ref/arcana/arcane-dealer
 ref/arc-wizard/arcane-warden
 ref/arc-wizard/arcane-physician
 ref/trait/arcane-revitalization
@@ -1253,6 +1252,7 @@ ref/pclass/arcane-trickster
 ref/rule/pclass-arcane-trickster/arcane-trickster
 ref/magic-wondrous/arcane-battery
 ref/arc-bard/arcane-healer
+ref/arcana/arcane-dealer
 ref/spell/arcane-concordance
 ref/carried/advanced-race-guide/races/elves/alternate-racial-rules/alternate-racial-traits/arcane-focus
 ref/spell/arcane-mark
@@ -1271,7 +1271,6 @@ ref/arcana/arcane-redoubt
 ref/spell/arcane-pocket
 ref/arcana/arcane-edge
 ref/feat/arcane-shield
-ref/ninjatrick/arcane-backfire
 ref/carried/advanced-players-guide/rules/races/half-elves/alternate-racial-traits/arcane-training
 ref/carried/advanced-race-guide/races/half-elves/alternate-racial-rules/alternate-racial-traits/arcane-training
 ref/trait/arcane-dabbler
@@ -1279,6 +1278,7 @@ ref/arcana/arcane-deed
 ref/feat/arcane-blast
 ref/npc/arcane-pretender
 ref/carried/mythic-adventures/feats/arcane-strike/mythic
+ref/carried/mythic-adventures/feats/arcane-shield/mythic
 query: armor
 ref/carried/advanced-players-guide/rules/gear/armor
 ref/carried/ultimate-equipment/rules/arms-and-armor/armor
@@ -1308,9 +1308,9 @@ ref/rule/armor-class
 ref/vigtalent/armor-skin
 ref/rule/armor-attunement
 ref/trait/armor-expert
-ref/talent/armor-piercer
 ref/eq-armorenh/armor-vents
 ref/eq-armorenh/armor-spikes
+ref/talent/armor-piercer
 ref/ragepower/armor-ripper
 ref/magic-armor/armor-of-the-tireless-warrior
 ref/rule/armor-for-unusual-creatures
@@ -1736,8 +1736,8 @@ ref/eq-weapon/shortbow
 ref/monster/giant-jungle-giant
 ref/magic-weapon/oathbow
 ref/magic-weapon/felhart
-ref/feat/erastils-blessing
 ref/rule/dexterity
+ref/feat/erastils-blessing
 query: burn
 ref/umr/burn
 ref/rule/umr-burn/burn
@@ -2071,12 +2071,12 @@ ref/spell/shield-of-darkness
 ref/rule/umr-see-in-darkness/see-in-darkness
 ref/carried/bestiary/rules/universal-monster-rules/see-in-darkness
 ref/magic-wondrous/dust-of-darkness
-ref/talent/pierce-the-darkness
 ref/spell/shroud-of-darkness
-ref/trick/see-in-darkness
 ref/evolution/see-in-darkness
+ref/talent/pierce-the-darkness
 ref/magic-wondrous/lenses-of-darkness
 ref/talent/see-in-darkness
+ref/trick/see-in-darkness
 ref/trait/blessing-of-darkness
 ref/spell/call-the-darkness
 ref/trait/light-in-the-darkness
@@ -2159,9 +2159,9 @@ ref/family/demon-lord
 ref/feat/demon-hunter
 ref/umr/demon-lord-traits
 ref/magic-implant/demon-tongue
-ref/talent/demon-lantern
 ref/magic-implant/demon-talon
 ref/magic-implant/demon-blood
+ref/talent/demon-lantern
 ref/magic-implant/demon-heart
 ref/trait/demon-eradicator
 ref/feat/demon-grafter
@@ -2392,8 +2392,8 @@ ref/rule/f-vangard
 ref/carried/bestiary/rules/monster-roles/no-role
 ref/trait/promising
 ref/trait/slave-runner
-ref/arc-rogue/toxic-talon
 ref/hkdiscipline/tracker
+ref/arc-rogue/toxic-talon
 ref/feat/summon-good-monster
 ref/rule/wt-3
 ref/magic-tattoo/animal-totem-tattoo
@@ -2419,7 +2419,6 @@ ref/carried/advanced-race-guide/races/oreads/alternate-racial-traits/earth-insig
 ref/trait/earth-touched
 ref/carried/bestiary/rules/universal-monster-rules/earth-glide
 ref/spell/earth-tremor
-ref/ragepower/earth-totem
 ref/kinetic/earth-tongue
 ref/kinetic/earth-child
 ref/spell/earth-glide
@@ -2432,6 +2431,7 @@ ref/monster/wysp-earth-wysp
 ref/feat/earth-child-binder
 ref/feat/earth-child-topple
 ref/feat/earth-magic
+ref/ragepower/earth-totem
 ref/magic-weapon/earth-breaker-of-righted-injustice
 ref/feat/earth-child-style
 ref/magic-wondrous/earth-root-boots
