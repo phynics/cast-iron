@@ -81,7 +81,7 @@ test("A corrupted gzip file stops the update and the old library stays active", 
   await server.hook(`content/${bad}`, "corrupt");
   await page.goto("#/settings");
   await page.getByRole("button", { name: "Check now", exact: true }).click();
-  await page.getByRole("button", { name: "Download update" }).click();
+  await page.getByRole("button", { name: "Download library update" }).click();
   const error = page.getByRole("alert").filter({ hasText: bad.split("/").pop()! });
   await expect(error).toContainText(/checksum|hash|sha/i, { timeout: 120_000 });
 

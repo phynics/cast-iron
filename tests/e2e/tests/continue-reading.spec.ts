@@ -226,7 +226,7 @@ test("A tab on the old library records no continue point and reopens on the repl
     const updater = await context.newPage();
     await updater.goto("#/settings");
     await updater.getByRole("button", { name: "Check now", exact: true }).click();
-    await updater.getByRole("button", { name: "Download update" }).click();
+    await updater.getByRole("button", { name: "Download library update" }).click();
     await expect
       .poll(async () => (await activeLibrary(updater))?.content_version, { timeout: 120_000 })
       .toBe(next.version);

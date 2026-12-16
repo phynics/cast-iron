@@ -6,7 +6,6 @@ use crate::install::{
     self,
     plan::{FailureKind, Phase, Progress},
 };
-use crate::store::ActiveLibrary;
 use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -22,8 +21,6 @@ pub enum InstallMode {
 /// The first-run screen. `notice` explains why the app is here when a library was expected.
 #[component]
 pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
-    let app = use_app();
-    let on_done = Callback::new(move |active: ActiveLibrary| app.activate(active));
     view! {
         <div class="app app-install">
             <header class="app-header">
@@ -39,7 +36,7 @@ pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
                     "It needs to download its library once. After that it works without a connection."
                 </p>
                 {notice.map(|text| view! { <p class="notice" role="status">{text}</p> })}
-                <InstallPanel mode=InstallMode::Fresh on_done />
+                <InstallPanel mode=InstallMode::Fresh />
             </main>
             <footer class="app-footer">
                 <p>
@@ -57,14 +54,18 @@ pub fn InstallPanel(
     #[prop(optional)] manifest: Option<ContentManifest>,
     // The reader already asked for this download (Resume), so it starts on mount.
     #[prop(optional)] autostart: bool,
-    on_done: Callback<ActiveLibrary>,
 ) -> impl IntoView {
-    let phase = RwSignal::new(if manifest.is_some() {
-        Phase::Offer
-    } else {
-        Phase::Checking
-    });
-    let progress = RwSignal::new(Progress::default());
+    let app = use_app();
+    let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
+    let (phase, progress) = match updates {
+        Some(ctx) => (ctx.phase, ctx.progress),
+        None => (
+            RwSignal::new(Phase::Checking),
+            RwSignal::new(Progress::default()),
+        ),
+    };
+    let disabled = move || updates.is_some_and(|ctx| ctx.checking.get() || !app.online.get());
+    let primary = move || updates.is_none() || app.shell_update.get().is_none();
     let manifest = RwSignal::new(manifest);
     // Pressing Download or Retry unmounts the button that had focus, so the status line (always
     // mounted) takes it, and so does the error on a failure (#12).
@@ -100,6 +101,7 @@ pub fn InstallPanel(
             load_manifest();
             return;
         };
+        progress.set(Progress::default());
         phase.set(Phase::Scanning);
         spawn_local(async move {
             let report = move |next: Phase, done: Progress| {
@@ -109,7 +111,7 @@ pub fn InstallPanel(
             match install::install(&found, &report).await {
                 Ok(active) => {
                     phase.set(Phase::Done);
-                    on_done.run(active);
+                    app.activate(active);
                 }
                 Err(failure) => phase.set(Phase::Failed(failure)),
             }
@@ -169,12 +171,9 @@ pub fn InstallPanel(
                         <p>"The library is saved on this device for offline use."</p>
                         <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download"</button>
                     }.into_any(),
-                    // The reader installed the app already: one button and one reassurance.
+                    // Settings keeps the guidance visible when the button becomes progress.
                     InstallMode::Update => view! {
-                        <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download update"</button>
-                        <p class="muted">
-                            "Your stars and book choices stay. The current library keeps working until the new one is verified."
-                        </p>
+                        <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| start()>"Download library update"</button>
                     }.into_any(),
                 },
                 Phase::Failed(failure) => {
@@ -188,7 +187,7 @@ pub fn InstallPanel(
                         {(failure.kind == FailureKind::Integrity).then(|| view! {
                             <p>"Files that were verified are kept, so a retry continues where it stopped."</p>
                         })}
-                        <button class="btn btn-primary" type="button" on:click=move |_| {
+                        <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| {
                             if matches!(phase.get_untracked(), Phase::Failed(ref f) if f.kind == FailureKind::Schema) {
                                 manifest.set(None);
                             }

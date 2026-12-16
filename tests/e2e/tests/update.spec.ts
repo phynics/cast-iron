@@ -77,7 +77,7 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     // nothing that belongs to the first install.
     const updates = page.locator("#set-updates");
     const offer = page.getByTestId("library-update");
-    await expect(offer.getByRole("button", { name: "Download update" })).toHaveCount(1);
+    await expect(offer.getByRole("button", { name: "Download library update" })).toHaveCount(1);
     await expect(offer.locator(".install-panel .facts")).toHaveCount(0);
     await expect(updates.getByText("On iPhone?")).toHaveCount(0);
     await expect(updates.getByTestId("download-size")).toHaveCount(0);
@@ -86,7 +86,7 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     expect(text.match(/\d+(\.\d+)? [MG]B/g) ?? [], "the size appears once").toHaveLength(1);
     expect((await updates.innerText()).match(/Your stars/g) ?? [], "the reassurance appears once").toHaveLength(1);
     await expect(offer).toContainText("Your stars and book choices stay. The current library keeps working until the new one is verified.");
-    await page.getByRole("button", { name: "Download update" }).click();
+    await page.getByRole("button", { name: "Download library update" }).click();
     await expect(page.getByTestId("install-status")).toContainText(/Downloading/);
 
     // While v2 downloads, the open page still reads v1 and shows the old legal text.
@@ -213,7 +213,8 @@ test("A stored newer library mounts no installer until the reader asks", async (
   await expect(row.getByText("Update available", { exact: true })).toBeVisible();
   await expect(row).toContainText("v0000000000000000");
   await expect(row.locator(".install-panel")).toHaveCount(0);
-  await expect(row.getByRole("button", { name: "Check now", exact: true })).toBeVisible();
+  await expect(row).toContainText("refresh the file list");
+  await expect(page.getByRole("button", { name: "Check now", exact: true })).toHaveCount(1);
   await expect
     .poll(async () => (await server.requests()).filter((p) => p === "content/manifest.json"))
     .toEqual([]);
@@ -355,7 +356,7 @@ test("A library update cut off by a reload shows as paused, waits for Resume, an
     await server.hook(`content/${cut}`, "abort");
     await page.goto("#/settings");
     await page.getByRole("button", { name: "Check now", exact: true }).click();
-    await page.getByRole("button", { name: "Download update" }).click();
+    await page.getByRole("button", { name: "Download library update" }).click();
     await expect(page.getByTestId("library-update").locator(".error")).toBeVisible({ timeout: 60_000 });
 
     // The reader closes the app: the page forgets, the cache and the marker stay.
@@ -428,7 +429,7 @@ test("A paused update with a missing cache counts nothing, and a stale one is dr
     // update goes, the newest is offered, and nothing downloads.
     await server.overlay(other.dir);
     await row.getByRole("button", { name: "Resume", exact: true }).click();
-    await expect(row.getByRole("button", { name: "Download update" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Download library update" })).toBeVisible();
     await expect(row.getByTestId("update-paused")).toHaveCount(0);
     await expect(row).toContainText(other.manifest.corpus_tag ?? other.version);
     expect(await storedMeta(page, "pending_install")).toBeNull();

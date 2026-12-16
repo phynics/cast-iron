@@ -184,9 +184,9 @@ export function applyShellUpdate() {
   registration.waiting.postMessage({ type: "SKIP_WAITING" });
 }
 
-/** Resolves `{ version, date }` that the controlling worker reports, or null. */
-export function shellInfo() {
-  const worker = navigator.serviceWorker?.controller;
+/** Resolves `{ version, date }` that the controlling or waiting worker reports, or null. */
+export function shellInfo(waiting) {
+  const worker = waiting ? registration?.waiting : navigator.serviceWorker?.controller;
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve) => {
     const channel = new MessageChannel();

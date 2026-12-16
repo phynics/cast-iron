@@ -19,7 +19,7 @@
 //                     That is an engine simulation. It is not iOS Safari and not a device (#423).
 //
 // Two states sit below the first screen: the iOS Settings install row and the phone
-// combined-update reload row. Their `settings-install-row-scrolled` and `settings-reload-row`
+// combined-update library row. Their `settings-install-row-scrolled` and `settings-library-row`
 // captures scroll the subject to the middle and check its bounds and text (#448).
 
 import { chromium, webkit } from '@playwright/test';
@@ -141,7 +141,7 @@ const GROUPS = [
     steps: [
       'Install the library from the built site.',
       'POST /__test/overlay {dir}: the server answers content/manifest.json from a copy that names a newer content version (no content files; it is never downloaded).',
-      'Settings → Updates → Check now. The newer library is offered with its size and "Download update"; the app does not download it.',
+      'Settings → Updates → Check now. The newer library is offered with its size and "Download library update"; the app does not download it.',
       'Open a reading page: the header shows "Update ready" for the library.',
     ],
     async run({ page, capture }) {
@@ -149,9 +149,9 @@ const GROUPS = [
       try {
         await control('overlay', { dir: overlay.dir });
         await checkNow(page);
-        await page.getByRole('button', { name: 'Download update' }).waitFor();
+        await page.getByRole('button', { name: 'Download library update' }).waitFor();
         await capture('settings-updates', {
-          description: 'Settings → Updates with a newer rules library offered (version, size, Download update). Nothing downloads.',
+          description: 'Settings → Updates with a newer rules library offered (version, size, Download library update). Nothing downloads.',
           ready: '#set-updates [data-testid="library-update"] .install-panel .btn-primary',
         });
         await page.goto(FIREBALL);
@@ -174,7 +174,7 @@ const GROUPS = [
       'Install the library from the built site.',
       'Do both of the shell-update and library-update fixtures: a different SHELL_VERSION and an overlay manifest with a newer content version.',
       'Settings → Updates → Check now. The header action and Settings both say that updates are waiting.',
-      'On a phone the first screen ends above the reload row. Scroll the reload row to the middle for the scrolled frame; desktop shows both rows already.',
+      'On a phone scroll to the library action for the second frame.',
     ],
     async run({ page, capture, viewport }) {
       const overlay = newerLibraryOverlay();
@@ -182,19 +182,18 @@ const GROUPS = [
         await control('shell', { version: `capture-next-${build.shell_version}` });
         await control('overlay', { dir: overlay.dir });
         await checkNow(page);
-        await page.getByRole('button', { name: 'Download update' }).waitFor();
+        await page.getByRole('button', { name: 'Download library update' }).waitFor();
         await header(page).getByRole('button', { name: UPDATE_BUTTONS.both }).waitFor();
         await page.getByTestId('app-update').waitFor();
         await capture('settings-updates', {
           description: 'Settings → Updates with the app reload row and the newer library offered together.',
-          ready: '#set-updates [data-testid="library-update"] .install-panel .btn-primary',
+          ready: '#set-updates [data-testid="library-update"] .install-panel .btn',
         });
-        // The phone frame above stops above the reload row, so the combined state needs a scrolled
-        // frame there. Desktop already shows both rows; it is not captured twice (#448).
-        if (viewport === 'phone') await capture('settings-reload-row', {
-          description: 'Settings → Updates scrolled so the app reload row ("Update ready" and Reload) and part of the library offer are in view.',
+        // The phone frame shows the app first. Keep a frame of the library action below it.
+        if (viewport === 'phone') await capture('settings-library-row', {
+          description: 'Settings → Updates scrolled to the library download action.',
           ready: '[data-testid="app-update"]',
-          scrollTo: { selector: '[data-testid="app-update"]', text: ['Update ready', 'Reload'] },
+          scrollTo: { selector: '[data-testid="library-update"] button', text: ['Download library update'] },
         });
         await page.goto(FIREBALL);
         await header(page).getByRole('button', { name: UPDATE_BUTTONS.both }).waitFor();

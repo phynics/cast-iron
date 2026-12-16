@@ -114,6 +114,25 @@ pub fn corpus_label(tag: Option<&str>, content_version: &str) -> String {
     }
 }
 
+pub fn library_date(manifest: &cast_iron_schema::ContentManifest) -> String {
+    manifest
+        .corpus_date
+        .as_deref()
+        .and_then(day_month_year)
+        .map_or_else(
+            || "Release date unavailable".to_string(),
+            |date| format!("Released {date}"),
+        )
+}
+
+pub fn library_release(manifest: &cast_iron_schema::ContentManifest) -> String {
+    format!(
+        "{} · {}",
+        corpus_label(manifest.corpus_tag.as_deref(), &manifest.content_version),
+        library_date(manifest)
+    )
+}
+
 /// Settings: `Released 7 Nov 2026 (5ec392ee…)`. A build without a commit date shows the shell
 /// hash alone.
 pub fn app_label(date: Option<&str>, shell_version: &str) -> String {

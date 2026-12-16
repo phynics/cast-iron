@@ -1,5 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, corpusLabel, distManifest, distShellVersion, goOffline } from "./fixtures";
-import { activeLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, waitControlled, waitHomeIdle, waitReady } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady } from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
 const UPDATE_NAME = "App update ready. Open Settings";
@@ -48,7 +50,7 @@ test("App update waits for reload and keeps the installed library and Home bookm
   // Settings keeps its own reload row.
   const settingsRow = page.getByTestId("app-update");
   await expect(settingsRow).toContainText("Update ready");
-  await expect(settingsRow.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
+  await expect(settingsRow.getByRole("button", { name: "Reload app", exact: true })).toBeVisible();
   expect((await activeLibrary(page)).content_version).toBe(library.content_version);
   await expect.poll(async () => Object.keys(await cacheContents(page))).toContain(`cast-iron-shell-${nextShell}`);
   expect(Object.keys(await cacheContents(page))).toContain(`cast-iron-shell-${previousShell}`);
@@ -66,10 +68,10 @@ test("App update waits for reload and keeps the installed library and Home bookm
   expect(await page.evaluate(() => (window as any).__castIronNoReload)).toBe(true);
   await expect(shell).toContainText(`(${previousShell.slice(0, 8)}…)`);
   await expect(page.getByTestId("library-version")).toHaveText(previousLabel);
-  await expect(page.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload app", exact: true })).toBeVisible();
 
   // Reload in Settings applies it.
-  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await page.getByRole("button", { name: "Reload app", exact: true }).click();
   await waitReady(page);
   await expect(page.getByTestId("shell-version")).toContainText(`(${nextShell.slice(0, 8)}…)`);
   await expect.poll(async () => Object.keys(await cacheContents(page))).not.toContain(`cast-iron-shell-${previousShell}`);
@@ -161,6 +163,12 @@ test("App update waits for a successful shell download and reports failures sepa
   await check.click();
   await expect(app).toHaveText("No app update found.");
 
+  await server.hook("content/manifest.json", "status", { status: 500 });
+  await check.click();
+  await expect(page.getByTestId("update-status")).toContainText("Couldn’t check the library");
+  await expect(app).toHaveText("No app update found.");
+  await server.unhook("content/manifest.json");
+
   await server.shellVersion("broken-shell");
   await server.hook("index.html", "status", { status: 500 });
   await failedCheck();
@@ -198,4 +206,96 @@ test("App update waits without blocking the library check or a retry", async ({ 
   await check.click();
   await expect(page.getByTestId("app-update").getByRole("button", { name: "Reload" })).toBeVisible();
   await expect(app).toBeEmpty();
+});
+
+test("App update waits alongside a remembered library and a resumable download", async ({ page, context, server }) => {
+  test.setTimeout(300_000);
+  // A real, separately hashed library with the shape of an older manifest.
+  const old = buildUpdatedLibrary("EARLIER-LIBRARY");
+  const next = distManifest();
+  try {
+    fs.writeFileSync(path.join(old.dir, "content/manifest.json"), JSON.stringify({
+      ...old.manifest, corpus_tag: "v0.0.1", corpus_date: undefined,
+    }));
+    await server.overlay(old.dir);
+    await installLibrary(page);
+    await waitControlled(page);
+    await page.goto("#/settings");
+    const check = page.getByRole("button", { name: "Check now", exact: true });
+    const automatic = page.getByRole("checkbox", { name: "Check for updates automatically" });
+    await automatic.uncheck();
+    await expect.poll(() => storedMeta(page, "auto_update_check")).toBe(false);
+    await expect(page.locator("#set-updates h3")).toHaveText(["App", "Rules library"]);
+    await expect(page.getByTestId("library-facts")).toContainText("Release date unavailable");
+    await expect(page.getByTestId("app-update")).toHaveCount(0);
+
+    await server.overlay(null);
+    await server.shellVersion("firstnew-shell");
+    await check.click();
+    const reload = page.getByRole("button", { name: "Reload app" });
+    const download = page.getByRole("button", { name: "Download library update" });
+    const offer = page.getByTestId("library-update");
+    await expect(reload).toHaveClass(/btn-primary/);
+    await expect(page.getByTestId("app-update")).toContainText(/Released .* \(firstnew…\)/);
+    await expect(download).toBeEnabled();
+    await expect(download).not.toHaveClass(/btn-primary/);
+    await expect(offer).toContainText(corpusLabel(next));
+    const release = (await offer.innerText()).match(/Released \d+ \w+ \d{4}/)?.[0];
+    expect(release).toBeTruthy();
+
+    await server.clearLog();
+    await reload.click();
+    await expect(page.getByTestId("shell-version")).toContainText("firstnew…");
+    await expect(offer).toContainText("refresh the file list");
+    await expect(offer).toContainText(corpusLabel(next));
+    await expect(offer).toContainText(release!);
+    await expect(download).toHaveCount(0);
+    expect((await server.requests()).filter(p => p.startsWith("content/"))).toEqual([]);
+
+    // A second replacement lets us interrupt with the actual Reload app action.
+    await server.shellVersion("othernew-shell");
+    const slow = next.files.reduce((a, b) => a.bytes > b.bytes ? a : b);
+    await server.hook(`content/${slow.path}`, "slow", { ms: 100 });
+    await check.click();
+    await expect(reload).toBeEnabled();
+    await download.click();
+    await expect(page.getByTestId("install-status")).toContainText("Downloading");
+    await expect(page.getByTestId("install-status")).toBeFocused();
+    await page.goto(`#/entry/${spell.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: spell.title, exact: true })).toBeVisible();
+    await page.goto("#/settings");
+    await expect(page.getByTestId("install-status")).toContainText("Downloading");
+    await expect(download).toHaveCount(0);
+    await expect(page.getByTestId("app-update")).toContainText("interrupts the download");
+    const cache = `cast-iron-content-${next.content_version}`;
+    await expect.poll(async () => (await cacheContents(page))[cache]?.length).toBeGreaterThan(0);
+    // Exercise keyboard activation after Settings remounts. Check both ends of
+    // the transition so a stale offer cannot pass as a second replacement.
+    await expect(page.getByTestId("app-update")).toContainText("othernew…");
+    await expect.poll(() => page.evaluate(async () =>
+      (await navigator.serviceWorker.ready).waiting?.state)).toBe("installed");
+    await reload.focus();
+    await expect(reload).toBeFocused();
+    await reload.press("Enter");
+    await expect(page.getByTestId("shell-version")).toContainText("othernew…");
+    await expect(page.getByTestId("update-paused")).toContainText(/Update paused · [1-9]/);
+    expect((await activeLibrary(page)).content_version).toBe(old.version);
+    await server.unhook(`content/${slow.path}`);
+    await server.clearLog();
+    const kept = (await cacheContents(page))[cache];
+    await page.getByRole("button", { name: "Resume" }).click();
+    await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(next), { timeout: 120_000 });
+    const fetched = (await server.requests()).filter(p => p.startsWith(`content/${next.content_version}/`));
+    expect(fetched).toHaveLength(next.files.length - kept.length);
+    await goOffline(context, server);
+    await page.reload();
+    await waitReady(page);
+    await expect(page.getByTestId("shell-version")).toContainText(/Released .* \(othernew…\)/);
+    await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(next));
+    await expect(page.getByTestId("library-facts")).toContainText(release!);
+    await expect(automatic).not.toBeChecked();
+    await expect(check).toBeDisabled();
+  } finally {
+    old.cleanup();
+  }
 });

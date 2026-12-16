@@ -125,6 +125,9 @@ pub struct UpdateCheckRecord {
     /// The size of that manifest's library, so Settings can name it after a reload.
     #[serde(default)]
     pub known_bytes: u64,
+    /// Display metadata only. A fresh manifest is still required before downloading.
+    #[serde(default)]
+    pub known_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1511,6 +1514,7 @@ mod tests {
             last_checked: 3.0,
             known_version: Some("vabc".into()),
             known_bytes: 42,
+            known_label: Some("v1".into()),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert_eq!(

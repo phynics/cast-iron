@@ -53,6 +53,15 @@ pub enum Boot {
     Fatal(String),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum AppCheck {
+    Idle,
+    Checking,
+    NoUpdate,
+    TimedOut,
+    Failed,
+}
+
 /// App-wide state. Get it with [`use_app`].
 #[derive(Clone, Copy)]
 pub struct AppCtx {
@@ -62,8 +71,9 @@ pub struct AppCtx {
     pub density: RwSignal<Density>,
     /// Recently viewed entries. The entry screen records a visit here; Quick search shows them.
     pub recents: RwSignal<Vec<Recent>>,
+    pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
-    pub shell_update_ready: RwSignal<bool>,
+    pub shell_update: RwSignal<Option<String>>,
     /// The shell version that the controlling service worker reports, once it answers. The
     /// report link reads it; Settings asks the same worker for the same value.
     pub app_version: RwSignal<Option<String>>,
@@ -191,7 +201,8 @@ pub fn App() -> impl IntoView {
         theme: RwSignal::new(theme::mirrored()),
         density: RwSignal::new(Density::default()),
         recents: RwSignal::new(Vec::new()),
-        shell_update_ready: RwSignal::new(false),
+        app_check: RwSignal::new(AppCheck::Idle),
+        shell_update: RwSignal::new(None),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
     };
@@ -215,7 +226,16 @@ pub fn App() -> impl IntoView {
         recent::load_into(app.recents).await;
     });
     spawn_local(async move {
-        let result = js::register_service_worker(move || app.shell_update_ready.set(true)).await;
+        let result = js::register_service_worker(move || {
+            spawn_local(async move {
+                let label = js::shell_info(true).await.map_or_else(
+                    || "Version and date unavailable".to_string(),
+                    |info| crate::fmt::app_label(info.date.as_deref(), &info.version),
+                );
+                app.shell_update.set(Some(label));
+            });
+        })
+        .await;
         match result {
             Ok(true) => {}
             Ok(false) => leptos::logging::warn!("service workers are not supported here"),
@@ -226,7 +246,7 @@ pub fn App() -> impl IntoView {
     // the claim. No request leaves the origin: this only asks the worker for its version.
     spawn_local(async move {
         for _ in 0..20 {
-            if let Some(info) = js::shell_info().await {
+            if let Some(info) = js::shell_info(false).await {
                 app.app_version.set(Some(info.version));
                 return;
             }

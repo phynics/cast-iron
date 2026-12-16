@@ -16,6 +16,7 @@ use wasm_bindgen::JsCast;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeaderActionKind {
     Install,
+    UpdatingLibrary,
     /// An update is waiting. `app` and `library` say which; at least one of them is true.
     /// `paused` means the library update was started and stopped; it needs `library`.
     Update {
@@ -30,6 +31,7 @@ impl HeaderActionKind {
     fn label(self) -> &'static str {
         match self {
             Self::Install => "Install",
+            Self::UpdatingLibrary => "Updating",
             Self::Update {
                 app: false,
                 paused: true,
@@ -44,6 +46,7 @@ impl HeaderActionKind {
     fn aria_label(self) -> &'static str {
         match self {
             Self::Install => "Install Cast Iron as an app",
+            Self::UpdatingLibrary => "Updating library. Open Settings",
             Self::Update {
                 app: true,
                 library: false,
@@ -67,6 +70,7 @@ impl HeaderActionKind {
     fn status(self) -> Option<&'static str> {
         match self {
             Self::Install => None,
+            Self::UpdatingLibrary => Some("Updating library."),
             Self::Update {
                 app: true,
                 library: false,
@@ -88,14 +92,14 @@ impl HeaderActionKind {
 
     /// Update marks the icon with a pip, so the waiting update is visible without a label.
     fn has_pip(self) -> bool {
-        matches!(self, Self::Update { .. })
+        self != Self::Install
     }
 
     fn activate(self, install: InstallCtx, opener: Option<web_sys::HtmlElement>) {
         match self {
             Self::Install => install.request(opener),
             // The header never applies an update by surprise: it opens the controls that do.
-            Self::Update { .. } => open_updates(),
+            Self::Update { .. } | Self::UpdatingLibrary => open_updates(),
         }
     }
 }
@@ -125,13 +129,17 @@ pub fn HeaderAction() -> impl IntoView {
     let install = use_install();
     let updates = use_updates();
     let current = Memo::new(move |_| {
-        let library = updates.library_update.get();
-        choose_action(
-            app.shell_update_ready.get(),
-            library.is_some(),
-            library.is_some_and(|update| update.paused.is_some()),
-            install.show_in_header(),
-        )
+        let ready = app.shell_update.with(Option::is_some);
+        if !ready && updates.phase.with(crate::install::plan::Phase::is_busy) {
+            return Some(HeaderActionKind::UpdatingLibrary);
+        }
+        let (available, paused) = updates.library_update.with(|offer| {
+            (
+                offer.is_some(),
+                offer.as_ref().is_some_and(|update| update.paused.is_some()),
+            )
+        });
+        choose_action(ready, available, paused, install.show_in_header())
     });
     view! {
         // Announced once, when the update becomes ready. The button is not a live region, so it
@@ -159,7 +167,7 @@ fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
             }
         >
             <span class="header-action-icon">
-                {icons::header_action(matches!(kind, HeaderActionKind::Update { .. }))}
+                {icons::header_action(kind.has_pip())}
                 {kind.has_pip().then(|| view! {
                     <span class="header-action-pip" aria-hidden="true"></span>
                 })}
