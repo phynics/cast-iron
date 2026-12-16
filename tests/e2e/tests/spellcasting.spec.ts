@@ -266,3 +266,150 @@ test("the worksheet survives failed writes, a conflicting tab and library replac
     replacement.cleanup();
   }
 });
+
+test("validation offers no retry and a conflicting tab cannot carry Undo across reload", async ({ page, context }) => {
+  await page.goto(spellcasting);
+  await setup(page);
+  await assign(page, 1, bless.title);
+  await expect(button(page, "Undo last change")).toBeVisible();
+
+  const other = await context.newPage();
+  await other.goto(spellcasting);
+  await slot(other, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(slot(other, 1)).toContainText("Expended");
+
+  await button(page, "Add a conversion").click();
+  await candidate(page, command.title);
+  await modalButton(page, "Use for conversion").click();
+  await dialog(page).getByRole("textbox", { name: "Source" }).fill("   ");
+  await modalButton(page, "Save conversion").click();
+  await expect(page.getByRole("alert")).toHaveText("Invalid conversion reference.");
+  await expect(button(page, "Retry")).toHaveCount(0);
+
+  await button(page, "Undo last change").click();
+  await expect(page.getByRole("alert")).toContainText("changed in another tab");
+  await expect(button(page, "Undo last change")).toHaveCount(0);
+  await button(page, "Retry").click();
+  await expect(slot(page, 1)).toContainText("Expended");
+  await expect(button(page, "Undo last change")).toHaveCount(0);
+  await page.reload();
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await expect(slot(page, 1)).toContainText("Expended");
+  await expect(button(page, "Undo last change")).toHaveCount(0);
+});
+
+test("a pending first import blocks blank actions and long spell context scrolls", async ({ page, context }, info) => {
+  await page.goto(spellcasting);
+  const stale = await context.newPage();
+  await stale.goto(spellcasting);
+  await button(stale, "Set up worksheet").click();
+
+  const source = "S".repeat(100);
+  const conditions = "C".repeat(500);
+  const label = "L".repeat(100);
+  await button(page, "Import worksheet").click();
+  await dialog(page).getByRole("textbox", { name: "Import worksheet data" }).fill(JSON.stringify({
+    version: 1,
+    worksheet: {
+      style: "individual",
+      list: "Cleric",
+      show_book: false,
+      levels: [{ number: 1, capacity: 0, used: 0, rows: [
+        { key: 1, spell: bless.id, spent: false, notes: { label, nonconvertible: false } },
+      ] }],
+      book: [],
+      conversions: [{ key: 2, spell: command.id, minimum: 1, source, conditions }],
+      next_key: 3,
+    },
+  }));
+  await modalButton(page, "Review import").click();
+
+  // Keep the real transaction alive after the put request succeeds, until the test lets it commit.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = put.call(this, value, key);
+      if (this.name === "meta" && key === "spellcasting_worksheet") {
+        IDBObjectStore.prototype.put = put;
+        let held = true;
+        document.documentElement.dataset.testWorksheetCommit = "held";
+        document.addEventListener("release-worksheet-commit", () => { held = false; }, { once: true });
+        const until = performance.now() + 10_000;
+        const keepAlive = () => {
+          if (held && performance.now() < until) this.count().onsuccess = keepAlive;
+        };
+        keepAlive();
+      }
+      return request;
+    };
+  });
+  await modalButton(page, "Replace worksheet").click();
+  try {
+    await expect(page.locator("html")).toHaveAttribute("data-test-worksheet-commit", "held");
+    for (const name of ["Set up worksheet", "Import worksheet"]) {
+      await expect(button(page, name)).toBeDisabled();
+      await button(page, name).dispatchEvent("click");
+    }
+    await expect(dialog(page)).toBeHidden();
+    await expect(slot(page, 1)).toHaveCount(0);
+  } finally {
+    await page.evaluate(() => document.dispatchEvent(new Event("release-worksheet-commit")));
+  }
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await expect(button(page, "Set up worksheet")).toHaveCount(0);
+
+  await modalButton(stale, "Create worksheet").click();
+  await expect(stale.getByRole("alert")).toContainText("changed in another tab");
+  await button(stale, "Retry").click();
+  await expect(slot(stale, 1)).toContainText(bless.title);
+  await expect(slot(stale, 2)).toHaveCount(0);
+  await stale.close();
+
+  await page.setViewportSize({ width: 320, height: 330 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await slot(page, 1).getByRole("button", { name: /^Bless ·/ }).press("Enter");
+  const body = dialog(page).locator(".quick-search-body");
+  await expect(body.locator(".worksheet-context")).toContainText(label);
+  await modalButton(page, "Close").click();
+
+  await level(page, "Conversions").getByRole("button", { name: command.title, exact: true }).press("Enter");
+  await expect(body.locator(".worksheet-context")).toContainText(source);
+  await expect(body.locator(".worksheet-context")).toContainText(conditions);
+  await expect(dialog(page).locator("header")).not.toContainText(source);
+  expect(await body.evaluate((el) => el.clientHeight)).toBeGreaterThan(0);
+  const duration = body.getByText("Duration", { exact: true });
+  await duration.scrollIntoViewIfNeeded();
+  await expect(duration).toBeInViewport();
+  const openPage = body.getByRole("link", { name: "Open spell page ›" });
+  await openPage.scrollIntoViewIfNeeded();
+  await expect(openPage).toBeInViewport();
+  await expect(modalButton(page, "Close")).toBeInViewport();
+  if (info.project.name !== "webkit") await info.attach("worksheet-short-viewport", { body: await page.screenshot(), contentType: "image/png" });
+  await openPage.click();
+  await expect(page).toHaveURL(new RegExp(command.id + "$"));
+
+  // Focus Prepare as the return schedules its second frame, after its focus ticket was taken.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame;
+    let inFrame = false;
+    window.requestAnimationFrame = (callback) => {
+      const prepare = document.querySelector<HTMLButtonElement>("#worksheet-prepare");
+      if (inFrame && prepare) {
+        window.requestAnimationFrame = frame;
+        prepare.focus({ preventScroll: true });
+      }
+      return frame.call(window, (time) => {
+        inFrame = true;
+        try {
+          callback(time);
+        } finally {
+          inFrame = false;
+        }
+      });
+    };
+  });
+  await page.goBack();
+  await expect(button(page, "Prepare")).toBeFocused();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(button(page, "Prepare")).toBeFocused();
+});

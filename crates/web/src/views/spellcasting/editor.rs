@@ -151,13 +151,14 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                 }
             }>
             <header class="quick-search-bar worksheet-heading">
-                <div>
-                    <h2 id="worksheet-dialog-title">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
-                    <span class="worksheet-muted">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).1))}</span>
-                </div>
+                <h2 id="worksheet-dialog-title">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
                 <button class="quick-search-cancel" id="worksheet-dialog-close" on:click=move |_| page.close()>"Close"</button>
             </header>
             <div class="quick-search-body" id="worksheet-dialog-body">
+                {move || page.screen.with(|s| s.as_ref().and_then(|s| {
+                    let context = s.heading(page).1;
+                    (!context.is_empty()).then(|| view! { <p class="worksheet-context worksheet-muted">{context}</p> })
+                }))}
                 {move || {
                     if let Some(body) = web_sys::window().and_then(|w| w.document())
                         .and_then(|doc| doc.get_element_by_id("worksheet-dialog-body")) {
@@ -203,6 +204,9 @@ fn Setup(page: Page) -> impl IntoView {
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
+            if !untrack(|| page.session.can_configure(blank)) {
+                return;
+            }
             let list = list.get_untracked();
             let show_book = book.get_untracked();
             if blank {
@@ -247,7 +251,7 @@ fn Setup(page: Page) -> impl IntoView {
                 <Check value=cantrips label="Include reusable cantrips" />
             })}
             <Check value=book label="Track a spellbook" />
-            <button class="btn btn-primary" type="submit" disabled=move || page.session.busy.get()>
+            <button class="btn btn-primary" type="submit" disabled=move || !page.session.can_configure(blank)>
                 {if blank { "Create worksheet" } else { "Save" }}
             </button>
         </form>

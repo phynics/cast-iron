@@ -86,11 +86,22 @@ pub fn back_link() -> impl IntoView {
     }
 }
 
+/// The worksheet's arrival restores its row instead of focusing the main landmark.
+pub fn restores_row_focus() -> bool {
+    route::current_entry_mark(VISIT).is_some_and(|visit| {
+        VISITS.with_borrow_mut(|visits| {
+            visits
+                .get(&visit)
+                .is_some_and(|visit| visit.origin.is_some())
+        })
+    })
+}
+
 fn focus_after_render(id: String, level: Option<u8>) {
     let ticket = crate::focus_guard::FocusTicket::take();
     request_animation_frame(move || {
         request_animation_frame(move || {
-            if ticket.verdict() == crate::focus_guard::Verdict::Stale {
+            if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
                 return;
             }
             let Some(doc) = web_sys::window().and_then(|window| window.document()) else {
@@ -166,6 +177,9 @@ impl Page {
     }
 
     fn open(self, screen: Screen) {
+        if matches!(screen, Screen::Setup | Screen::Transfer) && self.session.busy.get_untracked() {
+            return;
+        }
         self.screen.set(Some(screen));
         if let Some(dialog) = self.dialog.get_untracked() {
             if dialog.open() {
@@ -295,10 +309,12 @@ pub fn Spellcasting() -> impl IntoView {
                     <button class="btn" disabled=move || session.busy.get() on:click=move |_| session.undo()>"Undo last change"</button>
                 </Show>
             </div>
-            <Show when=move || !session.error.get().is_empty()>
+            <Show when=move || session.error().is_some()>
                 <div class="notice error">
-                    <p role="alert">{move || session.error.get()}</p>
-                    <button class="btn" disabled=move || session.busy.get() on:click=move |_| session.retry()>"Retry"</button>
+                    <p role="alert">{move || session.error()}</p>
+                    <Show when=move || session.can_retry()>
+                        <button class="btn" disabled=move || session.busy.get() on:click=move |_| session.retry()>"Retry"</button>
+                    </Show>
                 </div>
             </Show>
             <Show when=move || !session.ready() && session.busy.get()>
@@ -308,7 +324,8 @@ pub fn Spellcasting() -> impl IntoView {
                 <section>
                     <h2>"Set up spellcasting"</h2>
                     <p>"Choose how you spend slots and set your first level. Add more levels as you prepare."</p>
-                    <button class="btn btn-primary" on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
+                    <button class="btn btn-primary" disabled=move || !session.can_configure(true)
+                        on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
                 </section>
             </Show>
             <Show when=configured>
@@ -320,7 +337,8 @@ pub fn Spellcasting() -> impl IntoView {
                         <button class="btn" disabled=move || session.busy.get() on:click=move |_| page.open(Screen::Transfer)>"Transfer worksheet"</button>
                     </Show>
                     <Show when=move || !configured() && !session.has_backup()>
-                        <button class="btn" on:click=move |_| page.open(Screen::Transfer)>"Import worksheet"</button>
+                        <button class="btn" disabled=move || !session.can_configure(true)
+                            on:click=move |_| page.open(Screen::Transfer)>"Import worksheet"</button>
                     </Show>
                 </footer>
             </Show>

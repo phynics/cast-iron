@@ -6321,6 +6321,18 @@ label.choice-row {
   overflow-wrap: anywhere;
 }
 
+.worksheet-dialog .quick-search-bar h2 {
+  min-width: 0;
+}
+
+.worksheet-dialog .worksheet-link {
+  white-space: normal;
+}
+
+.worksheet-context {
+  overflow-wrap: anywhere;
+}
+
 .worksheet-dialog .quick-search-body > :first-child {
   margin-top: 0;
 }
@@ -6344,7 +6356,7 @@ label.choice-row {
   font: inherit;
   color: var(--ink);
   background: var(--surface);
-  border: var(--border);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius);
   padding-inline: var(--space-2);
 }
