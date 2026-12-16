@@ -543,21 +543,21 @@ impl SearchIndex {
                 counts.total += 1;
             }
             if fail == 0 || Some(fail) == kind_bit {
-                *counts.kinds.entry(doc.kind.clone()).or_default() += 1;
+                *counts.kinds.entry(doc.kind.to_string()).or_default() += 1;
             }
             if fail == 0 || Some(fail) == source_bit {
-                *counts.sources.entry(doc.source.clone()).or_default() += 1;
+                *counts.sources.entry(doc.source.to_string()).or_default() += 1;
                 for book in self.extra_sources.get(&ord).into_iter().flatten() {
                     *counts.sources.entry(book.clone()).or_default() += 1;
                 }
             }
             seen.clear();
             for (field, value) in &doc.facets {
-                if seen.contains(&(field.as_str(), value.as_str())) {
+                if seen.contains(&(field.as_ref(), value.as_ref())) {
                     continue;
                 }
-                seen.push((field, value));
-                let bit = facet_bits.get(field.as_str()).copied().or_else(|| {
+                seen.push((field.as_ref(), value.as_ref()));
+                let bit = facet_bits.get(field.as_ref()).copied().or_else(|| {
                     facet_bits
                         .iter()
                         .find(|(name, _)| name.eq_ignore_ascii_case(field))
@@ -568,8 +568,10 @@ impl SearchIndex {
                     None => fail == 0,
                 };
                 if counts_here {
-                    let key = (field.to_lowercase(), value.clone());
-                    *counts.facets.entry(key).or_default() += 1;
+                    *counts
+                        .facets
+                        .entry((field.to_lowercase(), value.to_string()))
+                        .or_default() += 1;
                 }
             }
         }
@@ -899,8 +901,8 @@ impl SearchIndex {
             ord,
             id: d.id.clone(),
             title: d.title.clone(),
-            kind: d.kind.clone(),
-            source: d.source.clone(),
+            kind: d.kind.to_string(),
+            source: d.source.to_string(),
             score,
         }
     }
@@ -1032,7 +1034,7 @@ impl SearchIndex {
                         prefix_alias = true;
                     }
                 }
-                if d.kind == "rule" && exact_alias {
+                if d.kind.as_ref() == "rule" && exact_alias {
                     // Exact named rule sections should beat a longer item title sharing the prefix.
                     boost = BOOST_RULE_ALIAS;
                 } else if !qn.is_empty() && nt.starts_with(&qn) {
@@ -1044,7 +1046,7 @@ impl SearchIndex {
                     } else {
                         BOOST_TITLE_MID_PREFIX
                     };
-                } else if d.kind == "rule" && prefix_alias {
+                } else if d.kind.as_ref() == "rule" && prefix_alias {
                     boost = BOOST_RULE_ALIAS_PREFIX;
                 } else if all_title {
                     boost = BOOST_ALL_IN_TITLE;
@@ -1054,7 +1056,7 @@ impl SearchIndex {
                     boost = BOOST_FEATURE_ALIAS_PREFIX;
                 }
             }
-            if d.kind == crate::BOOK_SECTION_KIND {
+            if d.kind.as_ref() == crate::BOOK_SECTION_KIND {
                 boost *= BOOK_SECTION_BOOST_SCALE;
             }
             scored.push((doc, score + boost));
@@ -1130,8 +1132,8 @@ impl SearchIndex {
         let (id, title, kind, source) = (
             d.id.clone(),
             d.title.clone(),
-            d.kind.clone(),
-            d.source.clone(),
+            d.kind.to_string(),
+            d.source.to_string(),
         );
         timer.exit(Phase::Materialize);
         let mut hit = Hit {
