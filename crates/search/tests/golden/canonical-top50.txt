@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 205a3fa54f9e9b2decdc9ead8c95c7a53cfeb9c0
-# tag v0.1.74
-# content v8e8846cffe24605a
+# corpus e4afbac8e763b2334b53cb38483e564446c637aa
+# tag v0.1.75
+# content vac422dbdcdb3723e
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -153,8 +153,8 @@ ref/feat/kudzu-invasion
 ref/feat/greater-whip-mastery
 ref/feat/tatzlwyrm-claw-style
 ref/spell/hungry-earth
-ref/magic-wondrous/quicksand-cloak
 ref/ragepower/suffocating-grip
+ref/magic-wondrous/quicksand-cloak
 ref/feat/unfair-grip
 ref/spell/incorporeal-chains
 query: dragon
@@ -912,6 +912,7 @@ ref/arc-fighter/tribal-fighter
 ref/arc-warpriest/molthuni-arsenal-chaplain
 ref/feat/aldori-style-aegis
 ref/arc-paladin/tempered-champion
+ref/ability/combat-styles
 ref/arc-vigilante/psychometrist
 ref/rule/step-4-feats
 ref/rule/elephant-overview
@@ -921,7 +922,6 @@ ref/feat/dazzling-display
 ref/feat/dazzling-display/teitr
 ref/feat/disciple-of-the-sword
 ref/feat/small-but-deadly
-ref/feat/violent-display
 query: fly
 ref/skill/fly
 ref/spell/fly
@@ -1133,7 +1133,6 @@ ref/blessing/animal
 ref/rule/creature-type-grafts
 ref/carried/bestiary/rules/creature-types/creature-types
 ref/arc-familiar/animal-exemplar
-ref/ability/animal-tricks
 ref/sidekick/animal-companion
 ref/arc-bard/animal-speaker
 ref/rule/animal-words
@@ -1142,6 +1141,7 @@ ref/template/animal-lord
 ref/eq-misc/animal-repellent
 ref/trait/animal-whisperer
 ref/carried/bestiary-3/monsters/animal-lord
+ref/ability/animal-tricks
 ref/trait/animal-friend
 ref/misc/animal-pen
 ref/eq-misc/animal-harness
@@ -1948,11 +1948,11 @@ ref/rule/combat
 ref/family/dragon-true
 ref/rule/combat-options
 ref/rule/combat-errata
-ref/vigtalent/combat-expertise
+ref/ability/combat-styles
 ref/carried/advanced-players-guide/rules/new-rules/combat-maneuvers
+ref/vigtalent/combat-expertise
 ref/rule/combat-maneuvers
 ref/feat/combat-stamina
-ref/ability/combat-styles
 ref/rule/combat-stamina
 ref/feat/combat-meditation
 ref/hex/combat-hypnosis
@@ -2198,6 +2198,7 @@ ref/faith/pazuzu
 ref/faith/dagon
 ref/faith/haagenti
 query: detect
+ref/ability/animal-tricks
 ref/feat/detect-expertise
 ref/spell/detect-aberration
 ref/spell/detect-chaos
@@ -2247,7 +2248,6 @@ ref/rule/create-or-detect-forgeries
 ref/magic-wondrous/lenses-of-detection
 ref/magic-wondrous/lens-of-detection
 ref/rule/magic-items-and-detect-magic
-book-section/mythic-adventures/5-2-70
 query: divine
 ref/arc-cleric/divine-scourge
 ref/arc-cleric/divine-paragon
@@ -2459,6 +2459,7 @@ ref/sorcbloodline/elemental
 ref/eidolon/elemental
 ref/mystery/elemental
 ref/blrgbloodline/elemental
+ref/ability/combat-styles
 ref/arc-druid/elemental-ally
 ref/arc-magus/elemental-knight
 ref/arc-familiar/elemental-familiar
@@ -2502,7 +2503,6 @@ ref/kipower/elemental-burst
 ref/feat/elemental-spell
 ref/eq-misc/elemental-breath
 ref/feat/elemental-conversion
-ref/kinetic/elemental-trap
 query: energy
 ref/umr/energy-drain
 ref/arc-alchemist/energy-scientist
