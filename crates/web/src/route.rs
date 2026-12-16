@@ -174,6 +174,7 @@ pub enum Route {
     /// Quick reference (#437): chips to the rules a table looks up mid-play. The Table tab.
     Quick,
     Spellcasting,
+    AttackRoutine,
     Settings,
     /// Timings and storage that this device recorded, for a bug report (#423). It belongs to
     /// Settings in the navigation.
@@ -485,6 +486,7 @@ impl Route {
             ["bookmarks"] | ["collection", _] => Route::Home,
             ["quick"] => Route::Quick,
             ["quick", "spellcasting"] => Route::Spellcasting,
+            ["quick", "attack-routine"] => Route::AttackRoutine,
             ["settings"] => Route::Settings,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
@@ -655,6 +657,7 @@ impl Route {
             }
             Route::Quick => "#/quick".into(),
             Route::Spellcasting => "#/quick/spellcasting".into(),
+            Route::AttackRoutine => "#/quick/attack-routine".into(),
             Route::Settings => "#/settings".into(),
             Route::Diagnostics => "#/settings/diagnostics".into(),
             Route::Legal => "#/legal".into(),
@@ -1514,6 +1517,7 @@ mod tests {
             Route::Home,
             Route::Quick,
             Route::Spellcasting,
+            Route::AttackRoutine,
             Route::Settings,
             Route::Diagnostics,
             Route::Legal,

@@ -14,6 +14,7 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::{
     self,
     active_books::ActiveBooks,
+    attack_routine::{AttackRoutine, Session as AttackRoutineSession},
     book::{BookView, ChapterView, same_book},
     browse::{Books, BrowseKind, BrowseSource, FeatBrowseKind},
     chains::FeatChains,
@@ -384,6 +385,7 @@ fn Reader(library: Library) -> impl IntoView {
     let current = use_route();
     let quick = QuickSearch::provide();
     views::spellcasting::Session::provide();
+    AttackRoutineSession::provide();
 
     // After each route change: scroll to the anchor or the top, and move focus to <main>
     // so that screen readers announce the new page. Search edits its own route while the user
@@ -558,7 +560,7 @@ struct Held<'a> {
 
 /// The tab that holds `current`, or `None` for a page that belongs to none (#571). A tab is the
 /// section that holds the route: Books for the Books family, and for an entry or a kind list that
-/// names a book the library holds; Table for Quick reference only; Settings for Settings,
+/// names a book the library holds; Table for Quick reference and its tools; Settings for Settings,
 /// Diagnostics and Legal; Home for everything else that has a tab, including an entry reached
 /// without a book, an unavailable entry and a book the library does not hold. Search and Not
 /// found highlight none.
@@ -584,7 +586,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
-        Route::Quick | Route::Spellcasting => "Table",
+        Route::Quick | Route::Spellcasting | Route::AttackRoutine => "Table",
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -774,6 +776,7 @@ fn RouteView() -> impl IntoView {
         } => view! { <Entry id anchor book /> }.into_fresh(),
         Route::Quick => view! { <Quick /> }.into_fresh(),
         Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
+        Route::AttackRoutine => view! { <AttackRoutine /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
@@ -910,8 +913,9 @@ mod tests {
         for settings in [Route::Settings, Route::Diagnostics, Route::Legal] {
             assert_eq!(tab(&settings), Some("Settings"), "{settings:?}");
         }
-        // Table (#437) is one page and highlights only itself.
+        // Table holds Quick reference and the attack worksheet.
         assert_eq!(tab(&Route::Quick), Some("Table"));
+        assert_eq!(tab(&Route::AttackRoutine), Some("Table"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

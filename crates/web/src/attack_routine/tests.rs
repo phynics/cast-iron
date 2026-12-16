@@ -1,0 +1,605 @@
+use super::*;
+
+fn weapon(name: &str, family: Family) -> Weapon {
+    let mut weapon = Weapon {
+        name: name.into(),
+        base: "1d6".into(),
+        ..Weapon::default()
+    };
+    weapon.set_family(family);
+    weapon
+}
+
+fn armed() -> (Worksheet, WeaponId) {
+    let mut sheet = Worksheet {
+        bab: 6,
+        strength: 4,
+        dexterity: 3,
+        ..Worksheet::default()
+    };
+    let id = sheet.add_weapon(weapon("Axe", Family::Ordinary));
+    sheet.roles_mut().primary = Some(id);
+    (sheet, id)
+}
+
+fn bonuses(sequence: &Sequence) -> Vec<i32> {
+    sequence
+        .rows
+        .iter()
+        .map(|row| row.math.as_ref().unwrap().bonus())
+        .collect()
+}
+
+fn math(sequence: &Sequence, source: Source) -> &Breakdown {
+    sequence
+        .rows
+        .iter()
+        .find(|row| row.source == source)
+        .unwrap()
+        .math
+        .as_ref()
+        .unwrap()
+}
+
+fn damage(math: &Breakdown, label: &str) -> Option<i32> {
+    math.damage
+        .iter()
+        .find(|(term, _)| term == label)
+        .map(|(_, value)| *value)
+}
+
+#[test]
+fn iterative_thresholds_use_bab_before_any_modifiers() {
+    let (mut sheet, _) = armed();
+    sheet.combat.attack = -45;
+    for (bab, count) in [
+        (0, 1),
+        (5, 1),
+        (6, 2),
+        (10, 2),
+        (11, 3),
+        (15, 3),
+        (16, 4),
+        (21, 4),
+    ] {
+        sheet.bab = bab;
+        let sequence = sheet.sequence();
+        assert_eq!(sequence.rows.len(), count, "BAB {bab}");
+        for (offset, roll) in sequence.rows.iter().enumerate() {
+            assert_eq!(
+                roll.math.as_ref().unwrap().bonus(),
+                bab - 5 * offset as i32 + 4 - 45
+            );
+        }
+    }
+}
+
+#[test]
+fn mixed_roll_uses_and_manual_overrides_stay_on_their_source() {
+    let (mut sheet, axe) = armed();
+    let iterative = Source::Primary(1);
+    sheet.weapons[0].1.throwable = true;
+    sheet.roles_mut().set_use(iterative, axe, Use::Thrown);
+    assert_eq!(bonuses(&sheet.sequence()), [10, 4]);
+    sheet.combat.extra = true;
+    assert_eq!(bonuses(&sheet.sequence()), [10, 10, 4]);
+    let bow = sheet.add_weapon(weapon("Bow", Family::Bow));
+    sheet.roles_mut().primary = Some(bow);
+    assert_eq!(sheet.sequence().rows[2].use_, Use::Projectile);
+    sheet.roles_mut().primary = Some(axe);
+    assert_eq!(sheet.sequence().rows[2].use_, Use::Thrown);
+    sheet.roles_mut().pick(iterative, Some(bow));
+    sheet.weapons[0].1.other_attack = 2;
+    assert_eq!(bonuses(&sheet.sequence()), [12, 12, 4]);
+    sheet.choose_routine(Routine::Single);
+    sheet.roles_mut().primary = Some(bow);
+    sheet.choose_routine(Routine::Full);
+    assert_eq!(sheet.sequence().rows[2].weapon, Some(bow));
+    sheet.roles_mut().restore_all();
+    assert_eq!(bonuses(&sheet.sequence()), [12, 12, 7]);
+    assert!(sheet.weapon(bow).is_some());
+    assert!(sheet.combat.extra);
+    sheet.choose_routine(Routine::Single);
+    assert_eq!(sheet.roles().primary, Some(bow));
+    sheet.roles_mut().restore_all();
+    sheet.choose_routine(Routine::Full);
+    sheet.choose_routine(Routine::Single);
+    assert_eq!(sheet.roles().primary, Some(bow));
+}
+
+#[test]
+fn power_attack_applies_on_each_melee_use_and_both_terms_reach_the_opportunity_attack() {
+    let (mut sheet, axe) = armed();
+    sheet.combat.power = true;
+    sheet.combat.aim = true;
+    sheet
+        .roles_mut()
+        .set_use(Source::Primary(1), axe, Use::Thrown);
+    sheet.combat.extra = true;
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [8, 8, -2]);
+    assert!(sequence.rows[2].improvised);
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(1)), "Power Attack"),
+        None
+    );
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(1)), "Deadly Aim"),
+        Some(4)
+    );
+    let follow_up = sequence.follow_up.math.as_ref().unwrap();
+    assert_eq!(follow_up.bonus(), 8);
+    assert_eq!(damage(follow_up, "Power Attack"), Some(4));
+    assert!(sequence.copy_text().contains("Thrown, Improvised −4"));
+    assert_eq!(sequence.copy_text().lines().count(), 3);
+    for bab in [0, 1, 3, 4, 7, 8, 11, 12, 15, 16, 19, 20] {
+        sheet.bab = bab;
+        let sequence = sheet.sequence();
+        let expected = if bab == 0 {
+            None
+        } else {
+            Some(2 + 2 * (bab / 4))
+        };
+        assert_eq!(
+            damage(math(&sequence, Source::Primary(0)), "Power Attack"),
+            expected
+        );
+    }
+}
+
+#[test]
+fn defense_and_primary_opportunity_are_independent_of_assignments() {
+    let (mut sheet, _) = armed();
+    let bow = sheet.add_weapon(weapon("Bow", Family::Bow));
+    sheet.roles_mut().pick(Source::Primary(0), Some(bow));
+    sheet.combat.expertise = true;
+    sheet.combat.defensive = true;
+    let sequence = sheet.sequence();
+    assert_eq!(sequence.dodge, 4);
+    assert_eq!(sequence.follow_up.name, "Axe");
+    assert_eq!(sequence.follow_up.math.unwrap().bonus(), 4);
+    sheet.combat.acrobatics = true;
+    assert_eq!(sheet.sequence().dodge, 5);
+    sheet.roles_mut().primary = Some(bow);
+    assert_eq!(sheet.sequence().dodge, 3);
+    assert_eq!(sheet.sequence().follow_up.use_, Use::Projectile);
+}
+
+#[test]
+fn twf_penalties_shield_master_and_damage_terms_are_independent() {
+    let (mut sheet, axe) = armed();
+    sheet.bab = 11;
+    sheet.strength = 0;
+    sheet.roles_mut().grip = Grip::Pair;
+    let shield = sheet.add_weapon(Weapon {
+        handling: Handling::Light,
+        shield: true,
+        enhancement: 1,
+        ..weapon("Shield", Family::Ordinary)
+    });
+    sheet.roles_mut().off = Some(shield);
+    for (fighting, primary, off) in [
+        (Fighting::None, vec![7, 2, -3], vec![4]),
+        (Fighting::Basic, vec![9, 4, -1], vec![10]),
+        (Fighting::Improved, vec![9, 4, -1], vec![10, 5]),
+        (Fighting::Greater, vec![9, 4, -1], vec![10, 5, 0]),
+    ] {
+        sheet.fighting = fighting;
+        let sequence = sheet.sequence();
+        for (index, bonus) in primary.iter().enumerate() {
+            assert_eq!(
+                math(&sequence, Source::Primary(index as u8)).bonus(),
+                *bonus
+            );
+        }
+        for (index, bonus) in off.iter().enumerate() {
+            assert_eq!(math(&sequence, Source::Off(index as u8)).bonus(), *bonus);
+        }
+    }
+
+    sheet.bab = 8;
+    sheet.strength = 5;
+    sheet.combat.power = true;
+    sheet.shield_master = true;
+    sheet.fighting = Fighting::Basic;
+    let sequence = sheet.sequence();
+    assert_eq!(math(&sequence, Source::Off(0)).bonus(), 11);
+    assert_eq!(math(&sequence, Source::Primary(0)).bonus(), 8);
+    let off = math(&sequence, Source::Off(0));
+    assert_eq!(damage(off, "Half STR"), Some(2));
+    assert_eq!(damage(off, "Power Attack"), Some(3));
+    assert_eq!(damage(off, "Enhancement"), Some(1));
+    sheet.double_slice = true;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Off(0)), "STR"),
+        Some(5)
+    );
+    sheet.strength = -3;
+    sheet.double_slice = false;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Off(0)), "STR"),
+        Some(-3)
+    );
+
+    // A thrown shield loses its TWF penalty while keeping the sequence-wide Rapid Shot penalty.
+    sheet
+        .roles_mut()
+        .set_use(Source::Off(0), shield, Use::Thrown);
+    sheet.combat.rapid = true;
+    let sequence = sheet.sequence();
+    let off = math(&sequence, Source::Off(0));
+    assert!(
+        off.attack
+            .iter()
+            .any(|(label, value)| label == "Rapid Shot" && *value == -2)
+    );
+    assert!(
+        off.attack
+            .iter()
+            .all(|(label, _)| label != "Two-Weapon Fighting")
+    );
+    assert_eq!(damage(off, "Power Attack"), None);
+    sheet.combat.rapid = false;
+    sheet.roles_mut().restore(Source::Off(0));
+
+    // If a shield becomes primary, the waiver follows it and the off-hand attack is heavy.
+    let roles = sheet.roles_mut();
+    std::mem::swap(&mut roles.primary, &mut roles.off);
+    assert_eq!(sheet.roles().off, Some(axe));
+    assert!(
+        math(&sheet.sequence(), Source::Primary(0))
+            .attack
+            .iter()
+            .any(|(label, _)| label.starts_with("Shield Master"))
+    );
+    assert!(
+        math(&sheet.sequence(), Source::Off(0))
+            .attack
+            .iter()
+            .any(|(label, value)| label == "Two-Weapon Fighting" && *value == -4)
+    );
+}
+
+#[test]
+fn secondary_roles_and_scoped_modifiers_keep_identity() {
+    let (mut sheet, axe) = armed();
+    sheet.bab = 11;
+    sheet.strength = 5;
+    sheet.double_slice = true;
+    let claw = sheet.add_weapon(weapon("Claw", Family::Ordinary));
+    sheet.roles_mut().secondary = vec![(1, Some(claw)), (2, Some(claw))];
+    let source = Source::Secondary(1);
+    assert_eq!(math(&sheet.sequence(), source).bonus(), 11);
+    assert_eq!(damage(math(&sheet.sequence(), source), "Half STR"), Some(2));
+    sheet.multiattack = true;
+    assert_eq!(math(&sheet.sequence(), source).bonus(), 14);
+    sheet.roles_mut().pick(source, Some(axe));
+    sheet.modifiers.push((
+        10,
+        Modifier {
+            scope: Scope::Roll(Routine::Full, source),
+            name: "Named".into(),
+            attack: 4,
+            damage: -2,
+            extra: ExtraDamage::default(),
+        },
+    ));
+    assert_eq!(math(&sheet.sequence(), source).bonus(), 18);
+    assert_eq!(math(&sheet.sequence(), Source::Secondary(2)).bonus(), 14);
+    sheet.roles_mut().restore_all();
+    assert_eq!(sheet.sequence().rows[3].weapon, Some(claw));
+    assert_eq!(math(&sheet.sequence(), source).bonus(), 18);
+    sheet.clear_turn();
+    assert_eq!(math(&sheet.sequence(), source).bonus(), 14);
+}
+
+#[test]
+fn projectile_families_caps_and_explicit_choices() {
+    let (mut sheet, _) = armed();
+    let primary = &mut sheet.weapons[0].1;
+    primary.set_family(Family::Composite);
+    primary.rating = 2;
+    assert_eq!(
+        damage(
+            math(&sheet.sequence(), Source::Primary(0)),
+            "Composite STR (rating cap)"
+        ),
+        Some(2)
+    );
+    sheet.strength = 1;
+    assert_eq!(bonuses(&sheet.sequence()), [7, 2]);
+    assert_eq!(
+        damage(
+            math(&sheet.sequence(), Source::Primary(0)),
+            "Composite STR (rating cap)"
+        ),
+        Some(1)
+    );
+    sheet.strength = -3;
+    assert_eq!(
+        damage(
+            math(&sheet.sequence(), Source::Primary(0)),
+            "Composite STR (rating cap)"
+        ),
+        Some(-3)
+    );
+    sheet.weapons[0].1.set_family(Family::Crossbow);
+    assert_eq!(sheet.weapons[0].1.rating, 0);
+    assert_eq!(bonuses(&sheet.sequence()), [9, 4]);
+    assert!(!sheet.sequence().many_available);
+    sheet.weapons[0].1.set_family(Family::Bow);
+    assert_eq!(
+        damage(
+            math(&sheet.sequence(), Source::Primary(0)),
+            "Bow STR (penalty only)"
+        ),
+        Some(-3)
+    );
+    sheet.weapons[0].1.damage = Ability::Dexterity;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        Some(3)
+    );
+    sheet.weapons[0].1.set_family(Family::Sling);
+    sheet.weapons[0].1.damage = Ability::Auto;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
+        Some(-3)
+    );
+    sheet.weapons[0].1.set_family(Family::Ordinary);
+    sheet.weapons[0].1.attack = Ability::Dexterity;
+    assert_eq!(bonuses(&sheet.sequence()), [9, 4]);
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
+        Some(-3)
+    );
+}
+
+#[test]
+fn rapid_shot_and_manyshot_use_separate_roll_and_hit_counts() {
+    let (mut sheet, axe) = armed();
+    let bow = sheet.add_weapon(Weapon {
+        extra: vec![
+            ExtraDamage {
+                expression: "1d6 fire".into(),
+                timing: Timing::Hit,
+            },
+            ExtraDamage {
+                expression: "2d6 sneak attack".into(),
+                timing: Timing::Roll,
+            },
+            ExtraDamage {
+                expression: "2 on first hit".into(),
+                timing: Timing::Conditional,
+            },
+        ],
+        ..weapon("Bow", Family::Bow)
+    });
+    sheet.roles_mut().primary = Some(bow);
+    sheet.dexterity = 4;
+    sheet.combat.rapid = true;
+    sheet.combat.many = true;
+    sheet.combat.extra = true;
+    sheet.combat.attack = 1;
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [9, 9, 9, 4]);
+    assert!(sequence.rows[0].math.as_ref().unwrap().arrows);
+    assert_eq!(
+        sequence
+            .rows
+            .iter()
+            .filter(|row| row.math.as_ref().unwrap().arrows)
+            .count(),
+        1
+    );
+    assert_eq!(
+        sequence.rows[0].math.as_ref().unwrap().damage_text(),
+        "2 × (1d6 + 1d6 fire) + 2d6 sneak attack (once per roll) + 2 on first hit (conditional)"
+    );
+    sheet.roles_mut().pick(Source::Primary(0), Some(axe));
+    sheet.roles_mut().pick(Source::Rapid, Some(axe));
+    assert_eq!(
+        sheet
+            .sequence()
+            .rows
+            .iter()
+            .find(|roll| roll.source == Source::Rapid)
+            .unwrap()
+            .use_,
+        Use::Thrown
+    );
+    let sequence = sheet.sequence();
+    assert!(!sequence.many_available);
+    assert!(
+        sequence
+            .rows
+            .iter()
+            .all(|row| !row.math.as_ref().unwrap().arrows)
+    );
+    sheet
+        .roles_mut()
+        .set_use(Source::Primary(0), axe, Use::Thrown);
+    assert!(!sheet.sequence().many_available);
+    sheet.choose_routine(Routine::Single);
+    assert!(!sheet.sequence().many_available);
+    assert!(!sheet.sequence().rapid_available);
+}
+
+#[test]
+fn both_flurry_progressions_and_ki_thresholds() {
+    let (mut sheet, _) = armed();
+    sheet.weapons[0].1.set_family(Family::Monk);
+    sheet.choose_routine(Routine::Original);
+    for (level, expected) in [
+        (1, vec![-1, -1]),
+        (5, vec![3, 3]),
+        (6, vec![4, 4, -1]),
+        (7, vec![5, 5, 0]),
+        (8, vec![6, 6, 1, 1]),
+        (14, vec![12, 12, 7, 7, 2]),
+        (15, vec![13, 13, 8, 8, 3, 3]),
+    ] {
+        sheet.monk_level = level;
+        sheet.strength = 0;
+        assert_eq!(bonuses(&sheet.sequence()), expected);
+    }
+    sheet.roles_mut().grip = Grip::Two;
+    sheet.monk_level = 3;
+    sheet.strength = 4;
+    sheet.combat.power = true;
+    sheet.combat.ki = true;
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [4, 4]);
+    let primary = math(&sequence, Source::Primary(0));
+    assert_eq!(damage(primary, "STR"), Some(4));
+    assert_eq!(damage(primary, "Power Attack"), Some(3));
+    sheet.monk_level = 4;
+    sheet.other_bab = 4;
+    assert_eq!(bonuses(&sheet.sequence()), [7, 7, 7, 2]);
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Power Attack"),
+        Some(9)
+    );
+    assert_eq!(
+        damage(
+            sheet.sequence().follow_up.math.as_ref().unwrap(),
+            "Power Attack"
+        ),
+        Some(6)
+    );
+
+    sheet.choose_routine(Routine::Unchained);
+    sheet.combat.power = false;
+    sheet.combat.ki = false;
+    sheet.strength = 0;
+    sheet.other_bab = 0;
+    sheet.monk_level = 10;
+    assert_eq!(bonuses(&sheet.sequence()), [10, 10, 5]);
+    sheet.monk_level = 11;
+    sheet.roles_mut().grip = Grip::Pair;
+    assert_eq!(bonuses(&sheet.sequence()), [11, 11, 11, 6, 1]);
+    let fist = sheet.add_weapon(Weapon {
+        unarmed: true,
+        ..weapon("Unarmed", Family::Ordinary)
+    });
+    sheet.combat.ki = true;
+    sheet.monk_level = 2;
+    assert_eq!(sheet.sequence().rows.len(), 2);
+    sheet.monk_level = 3;
+    assert_eq!(
+        sheet
+            .sequence()
+            .rows
+            .iter()
+            .find(|roll| roll.source == Source::Ki)
+            .unwrap()
+            .weapon,
+        Some(fist)
+    );
+    sheet.choose_routine(Routine::Full);
+    assert_eq!(sheet.roles().grip, Grip::One);
+}
+
+#[test]
+fn spell_combat_has_no_implicit_attack_and_spellstrike_keeps_the_penalty() {
+    let (mut sheet, _) = armed();
+    sheet.strength = 0;
+    sheet.choose_routine(Routine::SpellCombat);
+    assert_eq!(bonuses(&sheet.sequence()), [4, -1]);
+    sheet.combat.spellstrike = Spellstrike::Before;
+    assert_eq!(bonuses(&sheet.sequence()), [4, 4, -1]);
+    assert_eq!(sheet.sequence().rows[0].source, Source::Spellstrike);
+    sheet.combat.casting_penalty = 2;
+    sheet.combat.spellstrike = Spellstrike::After;
+    assert_eq!(bonuses(&sheet.sequence()), [2, -3, 2]);
+    assert_eq!(sheet.sequence().rows[2].source, Source::Spellstrike);
+    sheet.roles_mut().grip = Grip::Two;
+    assert_eq!(bonuses(&sheet.sequence()), [6, 1]);
+}
+
+#[test]
+fn preview_uses_the_primary_role_and_profile_removal_leaves_a_gap() {
+    let (mut sheet, axe) = armed();
+    sheet.roles_mut().grip = Grip::Pair;
+    sheet.roles_mut().off = Some(axe);
+    let draft = Weapon {
+        enhancement: 3,
+        ..sheet.weapon(axe).unwrap().clone()
+    };
+    let sequence = sheet.sequence();
+    assert_eq!(
+        sheet.preview(&draft, Some(axe)).bonus(),
+        math(&sequence, Source::Primary(0)).bonus() + 3
+    );
+    assert_eq!(sheet.weapon(axe).unwrap().enhancement, 0);
+    sheet.roles_mut().pick(Source::Primary(1), Some(axe));
+    sheet.weapons.clear();
+    assert!(sheet.sequence().rows.iter().all(|row| row.math.is_none()));
+    let replacement = sheet.add_weapon(weapon("Replacement", Family::Ordinary));
+    sheet.roles_mut().primary = Some(replacement);
+    assert!(
+        sheet
+            .sequence()
+            .rows
+            .iter()
+            .find(|row| row.source == Source::Primary(1))
+            .unwrap()
+            .math
+            .is_none()
+    );
+    sheet.roles_mut().restore_all();
+    assert_eq!(
+        sheet
+            .sequence()
+            .rows
+            .iter()
+            .find(|row| row.source == Source::Primary(1))
+            .unwrap()
+            .weapon,
+        Some(replacement)
+    );
+}
+
+#[test]
+fn original_flurry_expertise_uses_improved_bab_only_inside_the_flurry() {
+    let (mut sheet, _) = armed();
+    sheet.choose_routine(Routine::Original);
+    sheet.weapons[0].1.set_family(Family::Monk);
+    sheet.combat.expertise = true;
+    sheet.combat.power = true;
+    for (level, sequence_step, normal_step) in [(3, 1, 1), (4, 2, 1), (7, 2, 2), (8, 3, 2)] {
+        sheet.monk_level = level;
+        let sequence = sheet.sequence();
+        assert_eq!(sequence.dodge, sequence_step);
+        let expertise = |math: &Breakdown| {
+            math.attack
+                .iter()
+                .find(|(label, _)| label == "Combat Expertise")
+                .map(|(_, value)| *value)
+        };
+        assert_eq!(
+            expertise(math(&sequence, Source::Primary(0))),
+            Some(-sequence_step)
+        );
+        assert_eq!(
+            expertise(sequence.follow_up.math.as_ref().unwrap()),
+            Some(-normal_step)
+        );
+    }
+}
+
+#[test]
+fn damage_scaling_can_be_overridden_independently_for_each_use() {
+    let (mut sheet, axe) = armed();
+    sheet.weapons[0].1.throwable = true;
+    sheet.weapons[0].1.scaling[Use::Thrown as usize] = Scaling::Half;
+    sheet
+        .roles_mut()
+        .set_use(Source::Primary(1), axe, Use::Thrown);
+    let sequence = sheet.sequence();
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "STR"), Some(4));
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(1)), "Half STR"),
+        Some(2)
+    );
+}

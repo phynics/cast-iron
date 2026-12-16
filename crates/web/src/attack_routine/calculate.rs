@@ -1,0 +1,721 @@
+use super::*;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Breakdown {
+    pub(crate) attack: Vec<(String, i32)>,
+    pub(crate) damage: Vec<(String, i32)>,
+    pub(crate) extra: Vec<ExtraDamage>,
+    pub(crate) notes: Vec<&'static str>,
+    pub(crate) base: String,
+    pub(crate) arrows: bool,
+}
+
+impl Breakdown {
+    pub(crate) fn bonus(&self) -> i32 {
+        self.attack.iter().map(|(_, value)| value).sum()
+    }
+
+    pub(crate) fn damage_text(&self) -> String {
+        let flat: i32 = self.damage.iter().map(|(_, value)| value).sum();
+        let mut per_hit = self.base.clone();
+        if flat != 0 {
+            per_hit.push_str(&format!(" {flat:+}"));
+        }
+        let mut once = String::new();
+        let mut conditional = String::new();
+        for extra in &self.extra {
+            let expression = extra.expression.trim();
+            if expression.is_empty() {
+                continue;
+            }
+            let target = match extra.timing {
+                Timing::Hit => &mut per_hit,
+                Timing::Roll => &mut once,
+                Timing::Conditional => &mut conditional,
+            };
+            if expression.starts_with(['+', '-', '−']) {
+                target.push(' ');
+            } else {
+                target.push_str(" + ");
+            }
+            target.push_str(expression);
+            match extra.timing {
+                Timing::Roll => target.push_str(" (once per roll)"),
+                Timing::Conditional => target.push_str(" (conditional)"),
+                Timing::Hit => {}
+            }
+        }
+        if self.arrows {
+            format!("2 × ({per_hit}){once}{conditional}")
+        } else {
+            format!("{per_hit}{once}{conditional}")
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Roll {
+    pub(crate) source: Source,
+    pub(crate) hand: Hand,
+    pub(crate) name: String,
+    pub(crate) weapon: Option<WeaponId>,
+    pub(crate) use_: Use,
+    pub(crate) improvised: bool,
+    pub(crate) math: Option<Breakdown>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Sequence {
+    pub(crate) rows: Vec<Roll>,
+    pub(crate) follow_up: Roll,
+    pub(crate) dodge: i32,
+    pub(crate) rapid_available: bool,
+    pub(crate) many_available: bool,
+    pub(crate) melee: bool,
+    pub(crate) spell_combat: bool,
+}
+
+impl Sequence {
+    pub(crate) fn copy_text(&self) -> String {
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(index, roll)| {
+                let use_ = roll.use_.label();
+                let improvised = if roll.improvised {
+                    ", Improvised −4"
+                } else {
+                    ""
+                };
+                let result = roll
+                    .math
+                    .as_ref()
+                    .map(|math| format!(" {:+} ({})", math.bonus(), math.damage_text()))
+                    .unwrap_or_default();
+                format!(
+                    "{}. {} [{use_}{improvised}]{result} · {}",
+                    index + 1,
+                    roll.name,
+                    roll.source.label()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    source: Source,
+    hand: Hand,
+    step: i32,
+    weapon: Option<WeaponId>,
+    use_: Use,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Effects {
+    rapid: bool,
+    many: Option<Source>,
+    expertise: i32,
+    spell_combat: bool,
+    off_light: bool,
+}
+
+fn term(terms: &mut Vec<(String, i32)>, label: &str, value: i32) {
+    if value != 0 {
+        terms.push((label.into(), value));
+    }
+}
+
+fn step(bab: i32) -> i32 {
+    if bab >= 1 { 1 + bab / 4 } else { 0 }
+}
+
+impl Worksheet {
+    pub(crate) fn normal_bab(&self) -> i32 {
+        match self.routine {
+            Routine::Original => self.other_bab + self.monk_level * 3 / 4,
+            Routine::Unchained => self.other_bab + self.monk_level,
+            _ => self.bab,
+        }
+    }
+
+    pub(crate) fn sequence_bab(&self) -> i32 {
+        if self.routine.flurry() {
+            self.other_bab + self.monk_level
+        } else {
+            self.bab
+        }
+    }
+
+    fn slot(
+        &self,
+        source: Source,
+        hand: Hand,
+        step: i32,
+        fallback: Option<WeaponId>,
+        default: Option<Use>,
+    ) -> Slot {
+        let choice = self.roles().assignment(source);
+        let weapon = choice.and_then(|choice| choice.weapon).or(fallback);
+        let use_ = weapon
+            .and_then(|id| {
+                let weapon = self.weapon(id)?;
+                let custom = choice
+                    .and_then(|choice| choice.uses.iter().find(|(key, _)| *key == id))
+                    .map(|(_, use_)| *use_);
+                let default = if choice.is_some_and(|choice| choice.weapon.is_some()) {
+                    None
+                } else {
+                    default
+                };
+                let current = source
+                    .forced_use()
+                    .or(custom)
+                    .or(default)
+                    .unwrap_or(weapon.default_use);
+                Some(if source == Source::Rapid && current == Use::Melee {
+                    if weapon.family.projectile() {
+                        Use::Projectile
+                    } else {
+                        Use::Thrown
+                    }
+                } else if weapon.uses().contains(&current) {
+                    current
+                } else {
+                    weapon.default_use
+                })
+            })
+            .unwrap_or_default();
+        Slot {
+            source,
+            hand,
+            step,
+            weapon,
+            use_,
+        }
+    }
+
+    fn primary(&self, source: Source, step: i32) -> Slot {
+        self.slot(source, Hand::Primary, step, self.roles().primary, None)
+    }
+
+    fn spell_combat(&self) -> bool {
+        self.routine == Routine::SpellCombat && self.roles().grip == Grip::One
+    }
+
+    fn slots(&self) -> Vec<Slot> {
+        let roles = self.roles();
+        let mut slots = vec![self.primary(Source::Primary(0), 0)];
+        if self.routine.full() {
+            let iteratives = ((self.sequence_bab() - 1) / 5).clamp(0, 3) as u8;
+            for index in 1..=iteratives {
+                slots.push(self.primary(Source::Primary(index), -5 * i32::from(index)));
+            }
+        }
+        if self.twf() {
+            for index in 0..=match self.fighting {
+                Fighting::None | Fighting::Basic => 0,
+                Fighting::Improved => 1,
+                Fighting::Greater => 2,
+            } {
+                slots.push(self.slot(
+                    Source::Off(index),
+                    Hand::Off,
+                    -5 * i32::from(index),
+                    roles.off,
+                    None,
+                ));
+            }
+        }
+        if self.routine.flurry() {
+            let thresholds: &[(i32, i32)] = match self.routine {
+                Routine::Original => &[(1, 0), (8, -5), (15, -10)],
+                _ => &[(1, 0), (11, 0)],
+            };
+            for (index, &(level, step)) in thresholds.iter().enumerate() {
+                if self.monk_level >= level {
+                    slots.push(self.primary(Source::Flurry(index as u8), step));
+                }
+            }
+            if self.combat.ki
+                && self.monk_level
+                    >= if self.routine == Routine::Original {
+                        4
+                    } else {
+                        3
+                    }
+            {
+                let fallback = if self.routine == Routine::Original {
+                    roles.primary
+                } else {
+                    roles
+                        .primary
+                        .filter(|id| self.weapon(*id).is_some_and(|weapon| weapon.unarmed))
+                        .or_else(|| {
+                            self.weapons
+                                .iter()
+                                .find(|(_, weapon)| weapon.unarmed)
+                                .map(|(id, _)| *id)
+                        })
+                };
+                slots.push(self.slot(Source::Ki, Hand::Primary, 0, fallback, None));
+            }
+        }
+        if self.routine.full()
+            && self.combat.extra
+            && (self.routine != Routine::SpellCombat || self.spell_combat())
+        {
+            slots.push(self.primary(Source::Extra, 0));
+        }
+        for extra in &roles.manual {
+            slots.push(self.slot(
+                Source::Manual(extra.id),
+                extra.hand,
+                extra.step,
+                extra.weapon,
+                None,
+            ));
+        }
+        if self.routine == Routine::Full {
+            for (id, weapon) in &roles.secondary {
+                slots.push(self.slot(
+                    Source::Secondary(*id),
+                    Hand::Off,
+                    if self.multiattack { -2 } else { -5 },
+                    *weapon,
+                    None,
+                ));
+            }
+        }
+        slots
+    }
+
+    fn order(slots: &mut [Slot]) {
+        // Secondary attacks follow the manufactured routine. Ties preserve source order.
+        cast_iron_sort::sort_by_key(slots, |slot| {
+            (matches!(slot.source, Source::Secondary(_)), -slot.step)
+        });
+    }
+
+    fn has_weapon(&self, slot: &Slot) -> bool {
+        slot.weapon.and_then(|id| self.weapon(id)).is_some()
+    }
+
+    pub(crate) fn sequence(&self) -> Sequence {
+        let mut slots = self.slots();
+        Self::order(&mut slots);
+        let ranged = self
+            .routine
+            .full()
+            .then(|| {
+                slots
+                    .iter()
+                    .copied()
+                    .find(|slot| slot.use_ != Use::Melee && self.has_weapon(slot))
+            })
+            .flatten();
+        let rapid = ranged.is_some() && self.combat.rapid && self.routine != Routine::SpellCombat;
+        if rapid && let Some(ranged) = ranged {
+            slots.push(self.slot(
+                Source::Rapid,
+                ranged.hand,
+                0,
+                ranged.weapon,
+                Some(ranged.use_),
+            ));
+            Self::order(&mut slots);
+        }
+        if self.spell_combat() && self.combat.spellstrike != Spellstrike::None {
+            let spellstrike = self.primary(Source::Spellstrike, 0);
+            if self.combat.spellstrike == Spellstrike::Before {
+                slots.insert(0, spellstrike);
+            } else {
+                slots.push(spellstrike);
+            }
+        }
+        let many = slots
+            .first()
+            .filter(|slot| {
+                self.routine == Routine::Full
+                    && slot.use_ == Use::Projectile
+                    && slot
+                        .weapon
+                        .and_then(|id| self.weapon(id))
+                        .is_some_and(|weapon| weapon.family.bow())
+            })
+            .map(|slot| slot.source);
+        let melee = slots
+            .iter()
+            .any(|slot| slot.use_ == Use::Melee && self.has_weapon(slot));
+        let expertise = if melee && self.combat.expertise {
+            step(self.sequence_bab())
+        } else {
+            0
+        };
+        let effects = Effects {
+            rapid,
+            many: many.filter(|_| self.combat.many),
+            expertise,
+            spell_combat: self.spell_combat(),
+            off_light: slots
+                .iter()
+                .find(|slot| slot.source == Source::Off(0))
+                .and_then(|slot| slot.weapon)
+                .and_then(|id| self.weapon(id))
+                .is_some_and(|weapon| weapon.handling == Handling::Light),
+        };
+        let follow_up = self
+            .roles()
+            .primary
+            .and_then(|id| self.weapon(id))
+            .map(|weapon| {
+                if weapon.default_use == Use::Projectile {
+                    Use::Projectile
+                } else {
+                    Use::Melee
+                }
+            })
+            .unwrap_or_default();
+        let follow_up = Slot {
+            source: Source::Primary(0),
+            hand: Hand::Primary,
+            step: 0,
+            weapon: self.roles().primary,
+            use_: follow_up,
+        };
+        Sequence {
+            rows: slots
+                .into_iter()
+                .map(|slot| self.roll(slot, effects, false))
+                .collect(),
+            follow_up: self.roll(follow_up, effects, true),
+            dodge: expertise
+                + if self.combat.defensive {
+                    if self.combat.acrobatics { 3 } else { 2 }
+                } else {
+                    0
+                },
+            rapid_available: ranged.is_some() && self.routine != Routine::SpellCombat,
+            many_available: many.is_some(),
+            melee,
+            spell_combat: effects.spell_combat,
+        }
+    }
+
+    pub(crate) fn preview(&self, weapon: &Weapon, id: Option<WeaponId>) -> Breakdown {
+        // Replace the hypothetical primary through the same pipeline so feat availability and
+        // weapon-scoped modifiers reflect the draft. The actual worksheet is never mutated.
+        let mut staged = self.clone();
+        let id = if let Some(id) = id {
+            if let Some((_, entry)) = staged.weapons.iter_mut().find(|(key, _)| *key == id) {
+                *entry = weapon.clone();
+            }
+            id
+        } else {
+            staged.add_weapon(weapon.clone())
+        };
+        staged.roles_mut().primary = Some(id);
+        staged.roles_mut().restore(Source::Primary(0));
+        staged
+            .sequence()
+            .rows
+            .into_iter()
+            .find(|roll| roll.source == Source::Primary(0))
+            .and_then(|roll| roll.math)
+            .unwrap_or_default()
+    }
+
+    fn roll(&self, slot: Slot, effects: Effects, follow_up: bool) -> Roll {
+        let weapon = slot.weapon.and_then(|id| self.weapon(id));
+        let name = match slot.source {
+            Source::Manual(id) => self
+                .roles()
+                .manual
+                .iter()
+                .find(|entry| entry.id == id)
+                .filter(|entry| !entry.name.trim().is_empty())
+                .map(|entry| {
+                    format!(
+                        "{} · {}",
+                        entry.name,
+                        weapon.map_or("Choose a weapon", |w| &w.name)
+                    )
+                }),
+            _ => None,
+        }
+        .unwrap_or_else(|| weapon.map_or("Choose a weapon", |w| w.name.as_str()).into());
+        Roll {
+            source: slot.source,
+            hand: slot.hand,
+            name,
+            weapon: slot.weapon,
+            use_: slot.use_,
+            improvised: weapon
+                .is_some_and(|weapon| slot.use_ == Use::Thrown && !weapon.can_throw()),
+            math: weapon.map(|weapon| self.calculate(slot, weapon, effects, follow_up)),
+        }
+    }
+
+    fn calculate(
+        &self,
+        slot: Slot,
+        weapon: &Weapon,
+        effects: Effects,
+        follow_up: bool,
+    ) -> Breakdown {
+        let mut result = Breakdown {
+            base: weapon.base.clone(),
+            arrows: !follow_up && effects.many == Some(slot.source),
+            extra: weapon.extra.clone(),
+            ..Breakdown::default()
+        };
+        let melee = slot.use_ == Use::Melee;
+        let secondary = matches!(slot.source, Source::Secondary(_));
+        let off = slot.hand == Hand::Off && !self.routine.flurry() && !secondary;
+        let two_handed = !off
+            && !secondary
+            && self.roles().grip == Grip::Two
+            && weapon.handling != Handling::Light;
+        let flurry = !follow_up && self.routine.flurry();
+        let bab = if follow_up {
+            self.normal_bab()
+        } else {
+            self.sequence_bab()
+        };
+        let (auto_attack, auto_damage) = match slot.use_ {
+            Use::Melee => (Ability::Strength, Ability::Strength),
+            Use::Thrown => (Ability::Dexterity, Ability::Strength),
+            Use::Projectile => (
+                Ability::Dexterity,
+                match weapon.family {
+                    Family::Bow | Family::Composite | Family::Sling => Ability::Strength,
+                    _ => Ability::None,
+                },
+            ),
+        };
+        let attack = if weapon.attack == Ability::Auto {
+            auto_attack
+        } else {
+            weapon.attack
+        };
+        let damage = if weapon.damage == Ability::Auto {
+            auto_damage
+        } else {
+            weapon.damage
+        };
+        result
+            .attack
+            .push((if flurry { "Flurry BAB" } else { "BAB" }.into(), bab));
+        term(
+            &mut result.attack,
+            if secondary {
+                if self.multiattack {
+                    "Multiattack"
+                } else {
+                    "Secondary natural attack"
+                }
+            } else if matches!(slot.source, Source::Manual(_)) {
+                "Chosen step"
+            } else {
+                "BAB step"
+            },
+            slot.step,
+        );
+        if attack != Ability::None {
+            result
+                .attack
+                .push((attack.label().into(), self.ability(attack)));
+        }
+        term(&mut result.attack, "Size", self.size);
+        term(&mut result.attack, "Enhancement", weapon.enhancement);
+        term(&mut result.attack, "Other attack", weapon.other_attack);
+        term(&mut result.attack, "Turn adjustment", self.combat.attack);
+        if slot.use_ == Use::Thrown && !weapon.can_throw() {
+            term(&mut result.attack, "Improvised throw", -4);
+            result
+                .notes
+                .push("This profile has no thrown capability. Improvised throw −4.");
+        }
+        if slot.use_ == Use::Projectile
+            && weapon.family == Family::Composite
+            && self.strength < weapon.rating
+        {
+            term(&mut result.attack, "Below composite STR rating", -2);
+            result
+                .notes
+                .push("STR is below the composite bow’s rating.");
+        }
+        if !follow_up {
+            if flurry && self.routine == Routine::Original {
+                term(&mut result.attack, "Original flurry", -2);
+            }
+            if flurry
+                && (!weapon.monk()
+                    || (slot.source == Source::Ki
+                        && self.routine == Routine::Unchained
+                        && !weapon.unarmed))
+            {
+                result.notes.push(
+                    if slot.source == Source::Ki && self.routine == Routine::Unchained {
+                        "Unchained ki requires an unarmed strike."
+                    } else {
+                        "Flurry requires an unarmed strike or monk weapon."
+                    },
+                );
+            }
+            if self.twf() && !secondary {
+                if self.shield_master && weapon.shield {
+                    result
+                        .attack
+                        .push(("Shield Master removes TWF penalty".into(), 0));
+                } else {
+                    let penalty = match (self.fighting, off) {
+                        (Fighting::None, true) => -10,
+                        (Fighting::None, false) => -6,
+                        _ => -4,
+                    } + if effects.off_light { 2 } else { 0 };
+                    term(&mut result.attack, "Two-Weapon Fighting", penalty);
+                }
+            }
+            if effects.rapid {
+                term(&mut result.attack, "Rapid Shot", -2);
+            }
+            if effects.spell_combat {
+                term(&mut result.attack, "Spell Combat", -2);
+                term(
+                    &mut result.attack,
+                    "Defensive casting",
+                    -self.combat.casting_penalty,
+                );
+                if !melee || weapon.handling == Handling::Two {
+                    result.notes.push("Spell Combat calls for a light or one-handed melee weapon and a free hand.");
+                }
+            }
+        }
+        if melee && effects.expertise != 0 {
+            let penalty = if follow_up {
+                step(self.normal_bab())
+            } else {
+                effects.expertise
+            };
+            term(&mut result.attack, "Combat Expertise", -penalty);
+        }
+        if self.combat.defensive {
+            term(&mut result.attack, "Fight defensively", -4);
+        }
+
+        if damage != Ability::None {
+            let mut value = self.ability(damage);
+            let mut label = damage.label();
+            if weapon.damage == Ability::Auto && slot.use_ == Use::Projectile {
+                match weapon.family {
+                    Family::Bow => {
+                        value = value.min(0);
+                        label = "Bow STR (penalty only)";
+                    }
+                    Family::Composite => {
+                        if value > weapon.rating {
+                            result
+                                .notes
+                                .push("Composite bow caps STR damage at its rating.");
+                        }
+                        value = value.min(weapon.rating);
+                        label = "Composite STR (rating cap)";
+                    }
+                    _ => {}
+                }
+            }
+            let scaling = match weapon.scaling[slot.use_ as usize] {
+                Scaling::Auto if damage == Ability::Dexterity || slot.use_ == Use::Projectile => {
+                    Scaling::Full
+                }
+                Scaling::Auto if flurry && (self.routine == Routine::Original || weapon.monk()) => {
+                    Scaling::Full
+                }
+                Scaling::Auto if secondary || (off && !self.double_slice) => Scaling::Half,
+                Scaling::Auto if two_handed || (!off && weapon.natural_power) => {
+                    Scaling::OneAndHalf
+                }
+                Scaling::Auto => Scaling::Full,
+                explicit => explicit,
+            };
+            let label = match (scaling, value > 0) {
+                (Scaling::Half, true) => {
+                    value /= 2;
+                    format!("Half {label}")
+                }
+                (Scaling::OneAndHalf, true) => {
+                    value = value * 3 / 2;
+                    format!("1½ × {label}")
+                }
+                _ => label.into(),
+            };
+            result.damage.push((label, value));
+        }
+        term(&mut result.damage, "Enhancement", weapon.enhancement);
+        term(&mut result.damage, "Other damage", weapon.other_damage);
+        term(&mut result.damage, "Turn adjustment", self.combat.damage);
+
+        if melee && self.combat.power {
+            let step = step(bab);
+            term(&mut result.attack, "Power Attack", -step);
+            let multiplier = if off || secondary {
+                1
+            } else if two_handed || weapon.natural_power {
+                3
+            } else {
+                2
+            };
+            if weapon.power_damage_excluded {
+                result
+                    .notes
+                    .push("Power Attack damage is excluded on this profile.");
+            } else {
+                term(&mut result.damage, "Power Attack", multiplier * step);
+            }
+        }
+        if !melee && self.combat.aim {
+            let step = step(self.normal_bab());
+            term(&mut result.attack, "Deadly Aim", -step);
+            if weapon.deadly_aim_excluded {
+                result
+                    .notes
+                    .push("Deadly Aim damage is excluded on this profile.");
+            } else {
+                term(&mut result.damage, "Deadly Aim", 2 * step);
+            }
+        }
+
+        for (_, modifier) in &self.modifiers {
+            let applies = match modifier.scope {
+                Scope::Primary => slot.hand == Hand::Primary,
+                Scope::Off => off,
+                Scope::Weapon(id) => slot.weapon == Some(id),
+                Scope::Roll(routine, source) => {
+                    !follow_up && routine == self.routine && source == slot.source
+                }
+            };
+            if applies {
+                let label = if modifier.name.trim().is_empty() {
+                    "Named modifier"
+                } else {
+                    &modifier.name
+                };
+                term(&mut result.attack, label, modifier.attack);
+                term(&mut result.damage, label, modifier.damage);
+                result.extra.push(modifier.extra.clone());
+            }
+        }
+        result
+    }
+
+    fn ability(&self, ability: Ability) -> i32 {
+        match ability {
+            Ability::Strength => self.strength,
+            Ability::Dexterity => self.dexterity,
+            _ => 0,
+        }
+    }
+}
