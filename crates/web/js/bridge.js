@@ -177,10 +177,16 @@ export async function checkShellUpdate() {
   if (!announceWaiting() && worker?.state === "redundant") throw new Error("App update failed to install");
 }
 
+// A delayed activation can outlive a retry. Keep one listener across attempts.
+function reloadOnChange() {
+  location.reload();
+}
+
 /** Tells the waiting worker to take over and reloads once it controls the page. */
 export function applyShellUpdate() {
-  if (!registration?.waiting) return;
-  navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+  // Another tab may already have activated the waiting worker.
+  if (!registration?.waiting) return location.reload();
+  navigator.serviceWorker.addEventListener("controllerchange", reloadOnChange, { once: true });
   registration.waiting.postMessage({ type: "SKIP_WAITING" });
 }
 

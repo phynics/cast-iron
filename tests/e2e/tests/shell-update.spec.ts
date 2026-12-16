@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, corpusLabel, distManifest, distShellVersion, goOffline } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady } from "./helpers";
+import { activeLibrary, buildNewerManifest, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
 const UPDATE_NAME = "App update ready. Open Settings";
@@ -143,7 +143,7 @@ test("App update waits until Check now discovers a missed waiting worker", async
   await expect(page.getByTestId("app-check-status")).toBeEmpty();
 });
 
-test("App update waits for a successful shell download and reports failures separately", async ({ page, server, guard }) => {
+test("App update waits for a successful shell download and reports failures separately", async ({ page, context, server, guard }) => {
   await installLibrary(page);
   await waitControlled(page);
   await page.goto("#/settings");
@@ -163,6 +163,10 @@ test("App update waits for a successful shell download and reports failures sepa
   await check.click();
   await expect(app).toHaveText("No app update found.");
 
+  await context.setOffline(true);
+  await expect(app).toContainText("Offline. The last check found no app update.");
+  await expect(page.getByTestId("update-status")).toContainText("at the last check");
+  await context.setOffline(false);
   await server.hook("content/manifest.json", "status", { status: 500 });
   await check.click();
   await expect(page.getByTestId("update-status")).toContainText("Couldn’t check the library");
@@ -214,7 +218,7 @@ test("App update waits alongside a remembered library and a resumable download",
   const old = buildUpdatedLibrary("EARLIER-LIBRARY");
   const next = distManifest();
   try {
-    fs.writeFileSync(path.join(old.dir, "content/manifest.json"), JSON.stringify({
+    await fs.promises.writeFile(path.join(old.dir, "content/manifest.json"), JSON.stringify({
       ...old.manifest, corpus_tag: "v0.0.1", corpus_date: undefined,
     }));
     await server.overlay(old.dir);
@@ -274,6 +278,22 @@ test("App update waits alongside a remembered library and a resumable download",
     await expect(page.getByTestId("app-update")).toContainText("othernew…");
     await expect.poll(() => page.evaluate(async () =>
       (await navigator.serviceWorker.ready).waiting?.state)).toBe("installed");
+    // Simulate one activation request that never changes the controller.
+    // The reader can retry without losing the download or rechecking the offer.
+    await page.evaluate(() => {
+      const post = ServiceWorker.prototype.postMessage;
+      ServiceWorker.prototype.postMessage = function (message, ...rest: any[]) {
+        if (message?.type === "SKIP_WAITING") {
+          ServiceWorker.prototype.postMessage = post;
+          return;
+        }
+        Reflect.apply(post, this, [message, ...rest]);
+      };
+    });
+    await reload.click();
+    await expect(page.getByTestId("app-check-status")).toContainText("Waiting for the new app");
+    await expect(reload).toBeDisabled();
+    await expect(page.getByTestId("app-check-status")).toContainText("Try Reload app again", { timeout: 20_000 });
     await reload.focus();
     await expect(reload).toBeFocused();
     await reload.press("Enter");
@@ -283,7 +303,26 @@ test("App update waits alongside a remembered library and a resumable download",
     await server.unhook(`content/${slow.path}`);
     await server.clearLog();
     const kept = (await cacheContents(page))[cache];
+    // Keep the recheck in flight until the reader leaves Settings. Resuming
+    // must not require the reader to come back and mount the download panel.
+    await page.evaluate(() => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (url, init) => {
+        if (String(url).endsWith("content/manifest.json")) {
+          window.fetch = fetch;
+          await new Promise<void>(resolve => window.addEventListener("release-manifest", () => resolve(), { once: true }));
+        }
+        return fetch(url, init);
+      };
+    });
     await page.getByRole("button", { name: "Resume" }).click();
+    await expect(page.locator("#update-library")).toBeFocused();
+    await page.goto(`#/entry/${spell.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: spell.title, exact: true })).toBeVisible();
+    expect((await server.requests()).some(p => p.startsWith(`content/${next.content_version}/`))).toBe(false);
+    await page.evaluate(() => window.dispatchEvent(new Event("release-manifest")));
+    await expect.poll(async () => (await activeLibrary(page)).content_version, { timeout: 120_000 }).toBe(next.content_version);
+    await page.goto("#/settings");
     await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(next), { timeout: 120_000 });
     const fetched = (await server.requests()).filter(p => p.startsWith(`content/${next.content_version}/`));
     expect(fetched).toHaveLength(next.files.length - kept.length);
@@ -297,5 +336,30 @@ test("App update waits alongside a remembered library and a resumable download",
     await expect(check).toBeDisabled();
   } finally {
     old.cleanup();
+  }
+});
+
+test("App update waits for fresh consent when Resume discovers a replacement library", async ({ page, server }) => {
+  const other = buildNewerManifest();
+  try {
+    await installLibrary(page);
+    await waitControlled(page);
+    await waitHomeIdle(page);
+    const version = "v1111111111111111";
+    await writeMeta(page, "auto_update_check", false);
+    await writeMeta(page, "pending_install", { content_version: version, started_at: Date.now(), files_total: 12 });
+    await writeMeta(page, "update_check", { last_checked: Date.now(), known_version: version, known_bytes: 5000 });
+    await page.reload();
+    await waitReady(page);
+    await server.overlay(other.dir);
+    await page.goto("#/settings");
+    await page.getByRole("button", { name: "Resume" }).press("Enter");
+    await expect(page.getByRole("button", { name: "Download library update" })).toBeEnabled();
+    await expect(page.locator("#update-library")).toBeFocused();
+    await expect(page.getByTestId("update-status")).toContainText("A different library is available");
+    expect(await storedMeta(page, "pending_install")).toBeNull();
+    expect((await server.requests()).filter(p => p.startsWith(`content/${other.version}/`))).toEqual([]);
+  } finally {
+    other.cleanup();
   }
 });

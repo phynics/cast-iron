@@ -6,7 +6,7 @@
 //! own `content/manifest.json`. It never downloads the library; downloading still needs a tap.
 //! It never blocks a read and failures stay in Settings.
 
-use crate::app::use_app;
+use crate::app::{AppCtx, use_app};
 use crate::install::{
     self, UpdateCheck,
     plan::{Phase, Progress},
@@ -21,6 +21,7 @@ use wasm_bindgen::closure::Closure;
 
 /// The shortest gap between automatic checks: one day.
 pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+pub const UP_TO_DATE: &str = "The library is up to date.";
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
 /// asked; a clock that went backwards waits instead of asking again.
@@ -69,8 +70,6 @@ pub struct LibraryUpdate {
     /// Set when an earlier session started downloading this version and stopped. Nothing
     /// downloads until the reader taps Resume.
     pub paused: Option<PausedProgress>,
-    /// One-shot: the reader tapped Resume, so the installer panel starts by itself on mount.
-    pub resume: bool,
 }
 
 impl LibraryUpdate {
@@ -81,9 +80,32 @@ impl LibraryUpdate {
             label: crate::fmt::library_release(manifest),
             manifest: Some(manifest.clone()),
             paused: None,
-            resume: false,
         }
     }
+}
+
+/// Shared by the first install, a new update and an explicitly resumed download.
+pub(crate) fn start_download(
+    app: AppCtx,
+    phase: RwSignal<Phase>,
+    progress: RwSignal<Progress>,
+    found: ContentManifest,
+) {
+    progress.set(Progress::default());
+    phase.set(Phase::Scanning);
+    spawn_local(async move {
+        let report = move |next: Phase, done: Progress| {
+            phase.set(next);
+            progress.set(done);
+        };
+        match install::install(&found, &report).await {
+            Ok(active) => {
+                phase.set(Phase::Done);
+                app.activate(active);
+            }
+            Err(failure) => phase.set(Phase::Failed(failure)),
+        }
+    });
 }
 
 /// App-wide update state. Get it with [`use_updates`].
@@ -104,7 +126,7 @@ pub struct UpdateCtx {
     pub result: RwSignal<&'static str>,
     /// The active library's version, which a check compares against the manifest.
     active_version: RwSignal<String>,
-    online: RwSignal<bool>,
+    app: AppCtx,
 }
 
 pub fn use_updates() -> UpdateCtx {
@@ -125,7 +147,7 @@ impl UpdateCtx {
             progress: RwSignal::new(Progress::default()),
             result: RwSignal::new("Not checked this session."),
             active_version: RwSignal::new(active.content_version),
-            online: app.online,
+            app,
         };
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
@@ -149,7 +171,7 @@ impl UpdateCtx {
         if should_check(
             js::now_ms(),
             self.last_checked.get_untracked(),
-            self.online.get_untracked(),
+            self.app.online.get_untracked(),
             self.auto.get_untracked(),
         ) {
             self.check_now(false);
@@ -176,7 +198,7 @@ impl UpdateCtx {
         // The rate limit counts the attempt, so a failing server is not asked on every focus.
         self.last_checked.set(Some(checked_at));
         self.result.set(match &result {
-            Ok(UpdateCheck::UpToDate) => "The library is up to date.",
+            Ok(UpdateCheck::UpToDate) => UP_TO_DATE,
             Ok(UpdateCheck::Available(_)) => "",
             Err(failure) if failure.kind == install::plan::FailureKind::Schema => {
                 "This library needs a different app version. Check for an app update."
@@ -184,6 +206,7 @@ impl UpdateCtx {
             Err(_) => "Couldn’t check the library. Check your connection and try again.",
         });
         let previous = self.library_update.get_untracked();
+        let mut restart = None;
         let found = match &result {
             Ok(UpdateCheck::Available(manifest)) => {
                 let mut found = LibraryUpdate::found(manifest);
@@ -191,8 +214,9 @@ impl UpdateCtx {
                     && previous.version == found.version
                 {
                     // Resume is consent for this exact version only.
-                    found.resume = resume && previous.paused.is_some();
-                    if !found.resume {
+                    if resume && previous.paused.is_some() {
+                        restart = Some(manifest.clone());
+                    } else {
                         found.paused = previous.paused;
                     }
                 }
@@ -223,6 +247,13 @@ impl UpdateCtx {
         if result.is_ok() {
             self.phase.set(Phase::Offer);
             self.library_update.set(found);
+            // The reader may have left Settings while the manifest was in flight.
+            if let Some(manifest) = restart {
+                start_download(self.app, self.phase, self.progress, manifest);
+            } else if resume && matches!(result, Ok(UpdateCheck::Available(_))) {
+                self.result
+                    .set("A different library is available. Choose Download to start it.");
+            }
         }
     }
 
@@ -250,7 +281,6 @@ impl UpdateCtx {
                     .unwrap_or_else(|| version.clone()),
                 manifest: None,
                 paused: None,
-                resume: false,
             }
         }));
     }
@@ -285,7 +315,6 @@ impl UpdateCtx {
                     bytes: record.map_or(0, |record| record.known_bytes),
                     manifest: None,
                     paused: Some(paused),
-                    resume: false,
                 });
             }
         });

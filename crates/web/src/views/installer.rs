@@ -52,8 +52,6 @@ pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
 pub fn InstallPanel(
     mode: InstallMode,
     #[prop(optional)] manifest: Option<ContentManifest>,
-    // The reader already asked for this download (Resume), so it starts on mount.
-    #[prop(optional)] autostart: bool,
 ) -> impl IntoView {
     let app = use_app();
     let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
@@ -101,32 +99,8 @@ pub fn InstallPanel(
             load_manifest();
             return;
         };
-        progress.set(Progress::default());
-        phase.set(Phase::Scanning);
-        spawn_local(async move {
-            let report = move |next: Phase, done: Progress| {
-                phase.set(next);
-                progress.set(done);
-            };
-            match install::install(&found, &report).await {
-                Ok(active) => {
-                    phase.set(Phase::Done);
-                    app.activate(active);
-                }
-                Err(failure) => phase.set(Phase::Failed(failure)),
-            }
-        });
+        crate::updates::start_download(app, phase, progress, found);
     };
-
-    if autostart && manifest.get_untracked().is_some() {
-        start();
-        // The Resume button went away with the paused row; the status line takes focus.
-        request_animation_frame(move || {
-            if let Some(status) = status_ref.get_untracked() {
-                let _ = status.focus();
-            }
-        });
-    }
 
     let status = move || match phase.get() {
         Phase::Checking | Phase::Offer | Phase::Failed(_) => String::new(),

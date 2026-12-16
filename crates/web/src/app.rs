@@ -58,6 +58,8 @@ pub enum AppCheck {
     Idle,
     Checking,
     NoUpdate,
+    Reloading,
+    ReloadDelayed,
     TimedOut,
     Failed,
 }

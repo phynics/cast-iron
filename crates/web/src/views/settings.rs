@@ -380,11 +380,12 @@ fn VersionSection() -> impl IntoView {
     spawn_local(async move { shell.set(Some(js::shell_info(false).await)) });
     let released = fmt::library_date(library.manifest());
     let app_check = app.app_check;
+    let library_heading = NodeRef::<leptos::html::H3>::new();
     let checking = move || {
         !app.online.get()
             || updates.checking.get()
             || updates.phase.with(Phase::is_busy)
-            || app_check.get() == AppCheck::Checking
+            || matches!(app_check.get(), AppCheck::Checking | AppCheck::Reloading)
     };
 
     let check_now = move |_| {
@@ -396,11 +397,14 @@ fn VersionSection() -> impl IntoView {
             let check = js::check_shell_update();
             let timeout = js::sleep(30_000);
             futures::pin_mut!(check, timeout);
-            app_check.set(match select(check, timeout).await {
+            let outcome = match select(check, timeout).await {
                 Either::Left((Ok(()), _)) => AppCheck::NoUpdate,
                 Either::Left((Err(_), _)) => AppCheck::Failed,
                 Either::Right(_) => AppCheck::TimedOut,
-            });
+            };
+            if app_check.get_untracked() == AppCheck::Checking {
+                app_check.set(outcome);
+            }
         });
     };
 
@@ -418,9 +422,12 @@ fn VersionSection() -> impl IntoView {
                 }}</span></p>
                 <p role="status" data-testid="app-check-status">
                     {move || match app_check.get() {
+                        AppCheck::Reloading => "Waiting for the new app to take over…",
+                        AppCheck::ReloadDelayed => "The app hasn’t reloaded yet. Try Reload app again or quit and reopen your browser.",
                         _ if app.shell_update.with(Option::is_some) => "",
                         AppCheck::Idle => "Not checked this session.",
                         AppCheck::Checking => "Checking the app…",
+                        AppCheck::NoUpdate if !app.online.get() => "Offline. The last check found no app update.",
                         AppCheck::NoUpdate => "No app update found.",
                         AppCheck::TimedOut => "The app check is taking longer than expected. Try Check now again. If it stalls, quit and reopen your browser.",
                         AppCheck::Failed => "Couldn’t check for an app update. Reload this page while online and try again.",
@@ -429,8 +436,17 @@ fn VersionSection() -> impl IntoView {
                 {move || app.shell_update.get().map(|label| view! {
                     <div data-testid="app-update">
                         <p><strong>"Update ready"</strong>" · "{label}</p>
-                        <button class="btn btn-primary" type="button" prop:disabled=move || updates.checking.get()
-                            on:click=|_| js::apply_shell_update()>"Reload app"</button>
+                        <button class="btn btn-primary" type="button" prop:disabled=move || updates.checking.get() || app_check.get() == AppCheck::Reloading
+                            on:click=move |_| {
+                                app_check.set(AppCheck::Reloading);
+                                js::apply_shell_update();
+                                spawn_local(async move {
+                                    js::sleep(10_000).await;
+                                    if app_check.get_untracked() == AppCheck::Reloading {
+                                        app_check.set(AppCheck::ReloadDelayed);
+                                    }
+                                });
+                            }>"Reload app"</button>
                         <p class="muted">{move || if updates.phase.with(Phase::is_busy) {
                             "Reloading interrupts the download. Resume in Settings after the app reopens."
                         } else {
@@ -441,23 +457,17 @@ fn VersionSection() -> impl IntoView {
             </section>
 
             <section class="update-row" aria-labelledby="update-library" data-testid="library-facts">
-                <h3 id="update-library">"Rules library"</h3>
+                <h3 id="update-library" node_ref=library_heading tabindex="-1">"Rules library"</h3>
                 <p class="muted">"Updates the rules, books and search index."</p>
                 <p><span class="muted">"Installed · "</span><span data-testid="library-version">{corpus_label}</span>" · "{released}</p>
                 <p class="muted"><span data-testid="library-size">{fmt::bytes(active.total_bytes)}</span>" on this device · "<span data-testid="library-books">{fmt::count(book_count)}</span>" books"</p>
                 <p role="status" data-testid="update-status">
-                    {move || if updates.checking.get() { "Checking the library…" } else { updates.result.get() }}
+                    {move || if updates.checking.get() { "Checking the library…" } else if !app.online.get() && updates.result.get() == crate::updates::UP_TO_DATE { "Offline. The library was up to date at the last check." } else { updates.result.get() }}
                 </p>
                 {move || updates.library_update.get().map(|found| {
                     let mut label = found.label;
                     if found.bytes > 0 {
                         label.push_str(&format!(" · {}", fmt::bytes(found.bytes)));
-                    }
-                    let autostart = found.resume;
-                    if autostart {
-                        updates.library_update.update_untracked(|slot| {
-                            if let Some(slot) = slot { slot.resume = false; }
-                        });
                     }
                     view! {
                         <div data-testid="library-update">
@@ -466,7 +476,13 @@ fn VersionSection() -> impl IntoView {
                                 view! {
                                     <p role="status" data-testid="update-paused">{paused.label()}</p>
                                     <button class="btn" class:btn-primary=move || app.shell_update.with(Option::is_none)
-                                        type="button" on:click=move |_| updates.check_now(true)
+                                        type="button" on:click=move |_| {
+                                            // This heading survives even when a different offer replaces Resume.
+                                            if let Some(heading) = library_heading.get_untracked() {
+                                                let _ = heading.focus();
+                                            }
+                                            updates.check_now(true);
+                                        }
                                         prop:disabled=checking>
                                         "Resume"
                                     </button>
@@ -478,7 +494,7 @@ fn VersionSection() -> impl IntoView {
                                 }.into_any()
                             } else if let Some(manifest) = found.manifest {
                                 view! {
-                                    <InstallPanel mode=InstallMode::Update manifest autostart />
+                                    <InstallPanel mode=InstallMode::Update manifest />
                                     <p class="muted">"Your stars and book choices stay. The current library keeps working until the new one is verified."</p>
                                 }.into_any()
                             } else {

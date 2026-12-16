@@ -82,3 +82,24 @@ descendants of main. The timing includes scheduling on a shared host.
 | Chromium | 1280 | 831 → 1,061 | 109 → 112 | 1,005 → 629 |
 | WebKit | 390 | 832 → 1,062 | 109 → 112 | 3,851 → 1,940 |
 | WebKit | 1280 | 832 → 1,057 | 109 → 112 | 3,341 → 670 |
+
+## Review follow-up
+
+The comparisons above predate the review fixes. The integrated build with the
+navigation changes used shell `6df3c7b5176daf83` and 2,777,178 bytes of WASM.
+
+In a local Chromium probe the second Reload click reached the button and the
+page posted `SKIP_WAITING`. The worker was still waiting 15 seconds later.
+A separate isolated Enter run also timed out. These observations do not
+establish why Chromium delayed activation or what happened on the reported Mac.
+
+The worker now keeps the activation request alive with `waitUntil`. Settings
+shows a pending state and offers a retry after ten seconds. A retry shares
+the controller-change listener with the original request. The test deliberately
+drops one activation message to exercise recovery. That simulation cannot
+establish that the original intermittent delay is gone.
+
+Resume now belongs to the reader even during the manifest recheck. The Rules
+library heading holds focus when a changed offer replaces Resume. Offline,
+successful results refer to the last check. The original offline comparison
+shows the earlier wording.
