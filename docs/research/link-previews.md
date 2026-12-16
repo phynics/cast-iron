@@ -74,14 +74,30 @@ hybrid input, keyboard navigation at high zoom and actual screen reader output
 before release. Compare reading with and without the note on a long paragraph.
 For options, first check how often a shared introduction hides the effect.
 
+## Implementation follow-up
+
+In the offline production build, hovering over Concealment in Blinded took
+369 ms on the first visit and 367 ms and 368 ms on two repeats. This measures
+pointer entry through placement, including the 350 ms delay, in local
+Chromium. The note left the link visible but covered part of the following
+text and the References column until dismissed.
+
+Chromium exposed the Shaken excerpt as the focused link's description. At
+200% text size in a short viewport the note stayed hidden and Enter still
+followed the link. A tap followed the link directly in both themes under
+touch emulation. Spoken output and physical devices remain unverified.
+
 ## Reproduce
 
-From the repository root with a built site and the Playwright dependencies
-installed, run `node tests/e2e/preview-links.mjs` for light and dark captures
+Use a site built from the prototype commit `3258c6c7` for the original
+experiment. A newer build can open its own note alongside the prototype.
+From the repository root with the Playwright dependencies installed,
+run `node tests/e2e/preview-links.mjs` for light and dark captures
 in `target/link-previews/` and timings on stdout. Add `--interactive` to try
 the same links in a window. On Nix prefix each command with `devenv shell --`.
 The script installs the library, goes offline and starts at Frightened. Use
 in-app links in that tab. A page reload removes the experiment.
 
 The [implementation decision](../decisions/2026-12-16-inline-rule-previews.md)
-records the scope adopted from this experiment.
+records the scope adopted from this experiment. Use the
+[preview tests](../../tests/e2e/tests/link-previews.spec.ts) for the current app.

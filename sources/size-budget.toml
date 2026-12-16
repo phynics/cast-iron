@@ -30,5 +30,6 @@
 # approves that line. Never raise it to make a build pass without a reason.
 library_bytes = 46840000
 largest_file_bytes = 72210000
-# Raised for Search Group 5 (#790, #792, #793, #794): measured 2,753,153 bytes.
+# Inline rule previews (#789) added 25,549 bytes for the Rust view, controller and DOM
+# bindings. The production build measured 2,802,727 bytes.
 wasm_bytes = 2810000
