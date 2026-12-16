@@ -2399,3 +2399,13 @@ fn broader_typo_correction_handles_real_words_merges_and_splits() {
         Some("magic missile".to_string())
     );
 }
+
+#[test]
+fn loading_facet_lists_is_lazy_and_does_not_change_index_equality() {
+    let index = SearchIndex::from_bytes(&build(corpus()).to_bytes()).unwrap();
+    assert!(index.doc_lists.0.get().is_none());
+    let cold = index.clone();
+    let _ = index.facet_values("school");
+    assert!(index.doc_lists.0.get().is_some());
+    assert_eq!(cold, index);
+}

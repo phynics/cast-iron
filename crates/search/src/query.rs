@@ -447,7 +447,7 @@ impl SearchIndex {
 
         // Nothing is filtered: the precomputed library totals are the answer.
         if filters.is_empty() && text.trim().is_empty() && mask.len() == n && mask.allows_all() {
-            return self.doc_lists.totals.clone();
+            return self.doc_lists().totals.clone();
         }
 
         let (raw_tokens, phrases) = parse_query_text(text);

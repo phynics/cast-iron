@@ -217,13 +217,24 @@ impl DocLists {
     }
 }
 
+/// Like the spelling cache, filter lists are derived from metadata and extra
+/// memberships. Warming the cache must leave index equality unchanged.
+#[derive(Debug, Clone, Default)]
+struct LazyDocLists(std::sync::OnceLock<DocLists>);
+
+impl PartialEq for LazyDocLists {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// An immutable, queryable index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchIndex {
     pub(crate) meta: MetaSection,
     pub(crate) postings: PostingsSection,
     pub(crate) texts: TextSection,
-    pub(crate) doc_lists: DocLists,
+    doc_lists: LazyDocLists,
     /// Source ranks by source id, kept so `set_extra_sources` and `active_doc_ranks` can
     /// compute the best tier across all active member books (#792).
     pub(crate) source_ranks: std::collections::BTreeMap<String, u8>,
@@ -249,12 +260,11 @@ impl SearchIndex {
         texts: TextSection,
         format_version: u32,
     ) -> Self {
-        let doc_lists = DocLists::build(&meta.docs, &ExtraSources::new());
         Self {
             meta,
             postings,
             texts,
-            doc_lists,
+            doc_lists: Default::default(),
             source_ranks: std::collections::BTreeMap::new(),
             doc_ranks: Vec::new(),
             doc_recency: Vec::new(),
@@ -379,7 +389,7 @@ impl SearchIndex {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists = DocLists::build(&self.meta.docs, &extra);
+        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
     }
@@ -429,7 +439,7 @@ impl SearchIndex {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists = DocLists::build(&self.meta.docs, &extra);
+        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
     }
@@ -479,9 +489,18 @@ impl SearchIndex {
         })
     }
 
+    // The app supplies extra memberships immediately after decoding. Building
+    // before configure would populate and discard an entire set of filter lists.
+    // Standalone callers without configuration still get the default lists.
+    fn doc_lists(&self) -> &DocLists {
+        self.doc_lists
+            .0
+            .get_or_init(|| DocLists::build(&self.meta.docs, &self.extra_sources))
+    }
+
     /// Values of a facet field with the number of docs having each, sorted by value.
     pub fn facet_values(&self, field: &str) -> Vec<(String, u32)> {
-        self.doc_lists
+        self.doc_lists()
             .facets
             .get(&field.to_lowercase())
             .map(|values| {
@@ -498,7 +517,7 @@ impl SearchIndex {
         field: &str,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<(String, u32)> {
-        let Some(values) = self.doc_lists.facets.get(&field.to_lowercase()) else {
+        let Some(values) = self.doc_lists().facets.get(&field.to_lowercase()) else {
             return Vec::new();
         };
         values
@@ -527,7 +546,7 @@ impl SearchIndex {
         value: &str,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<&str> {
-        let Some(values) = self.doc_lists.facets.get(&field.to_lowercase()) else {
+        let Some(values) = self.doc_lists().facets.get(&field.to_lowercase()) else {
             return Vec::new();
         };
         let mut ords: Vec<u32> = values

@@ -72,9 +72,21 @@ pub(crate) fn put_varint(out: &mut Vec<u8>, mut v: u32) {
     out.push(v as u8);
 }
 
+#[inline]
 pub(crate) fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u32> {
-    let mut v: u32 = 0;
-    for shift in (0..35).step_by(7) {
+    // One- and two-byte values dominate excerpt codes and posting deltas.
+    let first = *buf.get(*pos)?;
+    *pos += 1;
+    if first < 128 {
+        return Some(first.into());
+    }
+    let second = *buf.get(*pos)?;
+    *pos += 1;
+    let mut v = u32::from(first & 127) | (u32::from(second & 127) << 7);
+    if second < 128 {
+        return Some(v);
+    }
+    for shift in [14, 21, 28] {
         let b = *buf.get(*pos)?;
         *pos += 1;
         if shift == 28 && b > 15 {
