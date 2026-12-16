@@ -8,7 +8,12 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 /// Files that the reader cannot work without, relative to the version directory.
-pub const REQUIRED_FILES: [&str; 4] = ["catalog.json", "legal.json", "coverage.json", "search.bin"];
+pub const REQUIRED_FILES: [&str; 4] = [
+    crate::compact::CATALOG_FILE,
+    "legal.json",
+    "coverage.json",
+    "search.bin",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanError {
@@ -75,7 +80,15 @@ impl std::error::Error for PlanError {}
 /// to it. Schema 7 adds the haunt kind and changes nothing else. Schema 8 stores every file but the
 /// manifest as gzip and adds the `gzip` key to each manifest row; a row without it is read as
 /// stored, so every older library opens as it is.
-pub const READABLE_SCHEMAS: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION];
+pub const READABLE_SCHEMAS: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION];
+
+fn required_files(schema: u32) -> [&'static str; 4] {
+    let mut files = REQUIRED_FILES;
+    if schema < 9 {
+        files[0] = "catalog.json";
+    }
+    files
+}
 
 /// Checks a manifest and says what is wrong with it, before any download starts.
 pub fn validate_manifest(manifest: &ContentManifest) -> Result<(), PlanError> {
@@ -142,7 +155,7 @@ pub fn validate_manifest(manifest: &ContentManifest) -> Result<(), PlanError> {
         return Err(PlanError::DuplicatePath(duplicate[0].to_owned()));
     }
     let logical_paths: BTreeSet<&str> = logical_paths.into_iter().collect();
-    for required in REQUIRED_FILES {
+    for required in required_files(manifest.schema_version) {
         let path = format!("{version}/{required}");
         if !logical_paths.contains(path.as_str()) {
             return Err(PlanError::Missing(path));
@@ -189,7 +202,10 @@ mod tests {
             bytes,
             gzip: None,
         };
-        let mut files: Vec<ManifestFile> = REQUIRED_FILES.iter().map(|n| file(n, 100)).collect();
+        let mut files: Vec<ManifestFile> = required_files(schema_version)
+            .iter()
+            .map(|n| file(n, 100))
+            .collect();
         files.push(file("entries/spell-000.json", 600));
         ContentManifest {
             schema_version,
@@ -206,9 +222,9 @@ mod tests {
     #[test]
     fn the_current_schema_and_every_older_one_validate() {
         // Schema 4 and 5 are the formats of libraries that are installed today; they must keep
-        // validating and opening after the reader moves to schema 8.
-        assert_eq!(SCHEMA_VERSION, 8);
-        for version in [1, 2, 3, 4, 5, 6, 7, 8] {
+        // validating and opening after the reader moves to schema 9.
+        assert_eq!(SCHEMA_VERSION, 9);
+        for version in 1..=SCHEMA_VERSION {
             assert_eq!(
                 validate_manifest(&manifest(version)),
                 Ok(()),
@@ -245,7 +261,7 @@ mod tests {
             sha256: "cd".repeat(32),
             bytes: 200,
         });
-        assert_eq!(m.files[0].logical_path(), "v0123456789abcdef/catalog.json");
+        assert_eq!(m.files[0].logical_path(), "v0123456789abcdef/catalog.bin");
         assert_eq!(validate_manifest(&m), Ok(()));
     }
 
@@ -304,7 +320,7 @@ mod tests {
         ));
         let error = validate_manifest(&m).unwrap_err();
         assert!(
-            error.to_string().contains("v0123456789abcdef/catalog.json"),
+            error.to_string().contains("v0123456789abcdef/catalog.bin"),
             "{error}"
         );
     }

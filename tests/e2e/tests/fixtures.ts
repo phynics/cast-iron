@@ -1,3 +1,4 @@
+import { readCatalog } from "../catalog.cjs";
 import { test as base, expect, type BrowserContext, type Frame, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -108,7 +109,7 @@ export function loadCorpus(): Corpus {
   for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".json")).sort()) {
     for (const entry of JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"))) entries.set(entry.id, entry);
   }
-  const catalog = JSON.parse(fs.readFileSync(path.join(GENERATED, manifest.content_version, "catalog.json"), "utf8"));
+  const catalog = readCatalog(path.join(GENERATED, manifest.content_version));
   cachedCorpus = { version: manifest.content_version, entries, catalog };
   return cachedCorpus;
 }

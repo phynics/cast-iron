@@ -270,13 +270,23 @@ impl Library {
             .map_err(LibraryError::Storage)?;
         diagnostics::mark_library_check(diagnostics::now() - check_started);
         let catalog_started = diagnostics::now();
-        let catalog: Catalog = read_json(&cache, &manifest, "catalog.json").await?;
-        catalog
-            .validate()
-            .map_err(|message| LibraryError::Corrupt {
-                path: format!("{}/catalog.json", active.content_version),
+        let catalog = if manifest.schema_version >= 9 {
+            let name = cast_iron_schema::compact::CATALOG_FILE;
+            let bytes = read_file(&cache, &manifest, name).await?;
+            Catalog::decode_binary(&bytes).map_err(|message| LibraryError::Corrupt {
+                path: format!("{}/{name}", active.content_version),
                 message,
-            })?;
+            })?
+        } else {
+            let catalog: Catalog = read_json(&cache, &manifest, "catalog.json").await?;
+            catalog
+                .validate()
+                .map_err(|message| LibraryError::Corrupt {
+                    path: format!("{}/catalog.json", active.content_version),
+                    message,
+                })?;
+            catalog
+        };
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
         let boot_meta = store::boot_meta()
             .await
@@ -937,6 +947,22 @@ impl Library {
 
     /// Spell lists per class and level. `Ok(None)` for a library without `lists.json`.
     pub async fn spell_lists(&self) -> Result<Option<Rc<SpellLists>>, LibraryError> {
+        if self.0.manifest.schema_version >= 9 {
+            if let Some(loaded) = self.0.spell_lists.borrow().clone() {
+                return Ok(loaded);
+            }
+            if !self.has_spell_lists() {
+                return Ok(None);
+            }
+            let packed: cast_iron_schema::compact::PackedLists =
+                read_json(&self.0.cache, &self.0.manifest, SPELL_LISTS_FILE).await?;
+            let lists = Rc::new(packed.unpack().map_err(|message| LibraryError::Corrupt {
+                path: format!("{}/{SPELL_LISTS_FILE}", self.version()),
+                message,
+            })?);
+            *self.0.spell_lists.borrow_mut() = Some(Some(lists.clone()));
+            return Ok(Some(lists));
+        }
         self.lazy(
             &self.0.spell_lists,
             SPELL_LISTS_FILE,

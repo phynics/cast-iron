@@ -7,6 +7,7 @@
 // It serves dist/ on its own port, installs the library in a fresh profile per browser,
 // and prints one JSON object plus a short table. Record the output in docs/status.md.
 
+import { readCatalog } from "./catalog.cjs";
 import { chromium, webkit } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
@@ -32,7 +33,7 @@ const QUERIES = [
 
 function firstEntry() {
   const manifest = JSON.parse(fs.readFileSync(path.join(generated, "manifest.json"), "utf8"));
-  const catalog = JSON.parse(fs.readFileSync(path.join(generated, manifest.content_version, "catalog.json"), "utf8"));
+  const catalog = readCatalog(path.join(generated, manifest.content_version));
   // A rule entry is present in every library and gives the reader real body content.
   const stub = catalog.entries.find((entry) => entry.kind === "rule");
   const shard = JSON.parse(

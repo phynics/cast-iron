@@ -520,7 +520,7 @@ mod tests {
         let out = base.join("content");
         library(&backup_dir(&out), "vold");
         // The manifest is written last, so a staging directory without one is partial.
-        write_file(&staging_dir(&out).join("vnew/catalog.json"), b"{}").unwrap();
+        write_file(&staging_dir(&out).join("vnew/catalog.bin"), b"{}").unwrap();
         recover_out(&locked(&out)).unwrap();
         assert_eq!(version(&out), "vold");
         only_out_remains(&out);
@@ -553,7 +553,7 @@ mod tests {
         let out = base.join("content");
         library(&out, "vnew");
         // A recursive delete that stopped after the manifest: files remain, no manifest.
-        write_file(&backup_dir(&out).join("vold/catalog.json"), b"{}").unwrap();
+        write_file(&backup_dir(&out).join("vold/catalog.bin"), b"{}").unwrap();
         recover_out(&locked(&out)).unwrap();
         assert_eq!(version(&out), "vnew");
         only_out_remains(&out);
@@ -564,7 +564,7 @@ mod tests {
         let base = temp("mid-staging");
         let out = base.join("content");
         library(&out, "vold");
-        write_file(&staging_dir(&out).join("vnew/catalog.json"), b"{}").unwrap();
+        write_file(&staging_dir(&out).join("vnew/catalog.bin"), b"{}").unwrap();
         recover_out(&locked(&out)).unwrap();
         assert_eq!(version(&out), "vold");
         only_out_remains(&out);
@@ -577,7 +577,7 @@ mod tests {
         let out = base.join("content");
         library(&out, "vnew");
         library(&backup_dir(&out), "vold");
-        let victim = out.join("vnew/catalog.json");
+        let victim = out.join("vnew/catalog.bin");
         let mut bytes = fs::read(&victim).unwrap();
         bytes[2] ^= 1;
         fs::write(&victim, bytes).unwrap();
@@ -603,8 +603,8 @@ mod tests {
         let out = base.join("content");
         library(&out, "vnew");
         library(&backup_dir(&out), "vold");
-        fs::write(out.join("vnew/catalog.json"), b"x").unwrap();
-        fs::write(backup_dir(&out).join("vold/catalog.json"), b"x").unwrap();
+        fs::write(out.join("vnew/catalog.bin"), b"x").unwrap();
+        fs::write(backup_dir(&out).join("vold/catalog.bin"), b"x").unwrap();
         let error = recover_out(&locked(&out)).unwrap_err();
         assert!(error.contains("neither"), "{error}");
         assert!(out.exists() && backup_dir(&out).exists());
@@ -668,7 +668,7 @@ mod tests {
         assert!(is_whole(&out));
 
         // The stored file is damaged (same length).
-        let stored = out.join("vgz/catalog.json.gz");
+        let stored = out.join("vgz/catalog.bin.gz");
         let mut bytes = fs::read(&stored).unwrap();
         bytes[9] ^= 1;
         fs::write(&stored, &bytes).unwrap();
@@ -678,7 +678,7 @@ mod tests {
         assert!(is_whole(&out));
 
         // The decoded file is damaged (same length).
-        let decoded = out.join("vgz/catalog.json");
+        let decoded = out.join("vgz/catalog.bin");
         let mut bytes = fs::read(&decoded).unwrap();
         bytes[2] ^= 1;
         fs::write(&decoded, &bytes).unwrap();
@@ -729,7 +729,7 @@ mod tests {
             }),
             ("library and staging", |out| {
                 library(out, "vold");
-                write_file(&staging_dir(out).join("vstale/catalog.json"), b"{}").unwrap();
+                write_file(&staging_dir(out).join("vstale/catalog.bin"), b"{}").unwrap();
             }),
         ];
         for (name, make) in states {
@@ -761,7 +761,7 @@ mod tests {
     fn two_unusable_directories_stop_the_compile_and_are_kept() {
         let base = temp("unusable");
         let out = base.join("content");
-        write_file(&backup_dir(&out).join("vold/catalog.json"), b"{}").unwrap();
+        write_file(&backup_dir(&out).join("vold/catalog.bin"), b"{}").unwrap();
         let error = recover_out(&locked(&out)).unwrap_err();
         assert!(error.contains("neither is a whole library"), "{error}");
         assert!(backup_dir(&out).exists());
@@ -788,7 +788,7 @@ mod tests {
         library(&out, "vold");
         // The holder is part way through its write: a staging directory with some files.
         let first = locked(&out);
-        write_file(&staging_dir(&out).join("vnew/catalog.json"), b"{}").unwrap();
+        write_file(&staging_dir(&out).join("vnew/catalog.bin"), b"{}").unwrap();
         let before = listing(&base);
 
         let error = OutLock::acquire(&out).unwrap_err();
