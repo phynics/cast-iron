@@ -5133,20 +5133,10 @@ input::placeholder {
 /* Let the words stack before the action crowds out the brand. Measure the
    button in rem so enlarged text can fall back to the named icon. */
 @media (max-width: 47.99rem) {
-  .app-header:has(.header-update) {
-    flex-wrap: nowrap;
-    column-gap: min(var(--space-2), 8px);
-  }
-
-  .app-header:has(.header-update) .header-search-btn {
-    width: 44px;
-  }
-
   .header-update {
     container: update / inline-size;
     /* Reserve space for the wordmark, Search, gaps and Offline. */
     width: clamp(44px, 100% - 11.5rem, 9.25rem);
-    min-width: 44px;
     line-height: 1.15;
     text-align: left;
   }
@@ -5252,13 +5242,19 @@ input::placeholder {
   flex: none;
 }
 
-/* Large text (#12 L6). `--touch` and the wordmark are rem sizes, so at 200 % text the wordmark
-   (292 px) and a search button (88 px) no longer fit a 390 px screen. On a phone the brand takes
-   what the other controls leave, and the wordmark scales down inside it at its own aspect ratio;
-   a control that still does not fit moves to a second row instead of leaving the screen. */
+/* Keep Search at the same right edge as actions appear and disappear. At 200% text,
+   44px still fits a 40px glyph. Let the wordmark scale into the remaining space. */
 @media (max-width: 47.99rem) {
   .app-header {
-    flex-wrap: wrap;
+    column-gap: min(var(--space-2), 8px);
+  }
+
+  .app-header .header-search-btn {
+    width: 44px;
+  }
+
+  .app-header .header-action-btn {
+    min-width: 44px;
   }
 
   .app-header .brand {
