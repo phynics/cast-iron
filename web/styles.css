@@ -5105,38 +5105,17 @@ input::placeholder {
   height: 1.25rem;
 }
 
-/* The icon wrapper carries the update pip at its top-right corner. */
-.header-action-icon {
-  position: relative;
-  display: inline-flex;
+.header-update svg {
+  color: var(--accent);
 }
 
-.header-action-pip {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  /* A surface-colored ring keeps the pip distinct from the arrow tip it touches. */
-  box-shadow: 0 0 0 1.5px var(--surface);
-}
-
-.header-action-btn:hover .header-action-pip {
-  box-shadow: 0 0 0 1.5px var(--surface-2);
-}
-
-/* Below 64rem the header action and the Offline mark show only their glyphs, so the four tabs,
-   the search icon, the action and the mark fit one row at 48rem. The accessible names stay: the
-   button's `aria-label`, and the mark's text, which is only visually hidden. */
+/* Install and Offline can shrink to glyphs. Keep the update state readable. */
 @media (max-width: 63.99rem) {
   .header-action-btn {
-    width: var(--touch);
     padding: 0;
   }
 
-  .header-action-label {
+  .header-action-btn:not(.header-update) .header-action-label {
     display: none;
   }
 
@@ -5148,6 +5127,21 @@ input::placeholder {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* Two short lines fit beside Search even with the full navigation at 48rem. */
+@media (max-width: 22.99rem), (min-width: 48rem) and (max-width: 55.99rem) {
+  .header-update {
+    width: min-content;
+    line-height: 1.15;
+    text-align: left;
+  }
+}
+
+@media (min-width: 48rem) and (max-width: 55.99rem) {
+  .app-header:has(.header-update) .nav-link {
+    padding-inline: 0.375rem;
   }
 }
 
