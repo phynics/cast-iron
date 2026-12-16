@@ -1076,7 +1076,13 @@ pub fn RichBody(
     /// index, and one at `body.len()` goes at the end (#739).
     #[prop(optional_no_strip)]
     inserts: Vec<(usize, Callback<(), AnyView>)>,
+    #[prop(optional)] companion_sheet: bool,
 ) -> impl IntoView {
+    let body = if companion_sheet {
+        crate::animal_companion::stat_sheet(&body)
+    } else {
+        body
+    };
     let changed: BTreeSet<_> = cast_iron_sort::set_of(changed);
     let plan = power_title
         .map(|title| powers::plan_for(&title, &body, &features))
@@ -1096,7 +1102,7 @@ pub fn RichBody(
             route::scroll_to_anchor(&anchor);
         });
     }
-    view! { <div class="rich">{content}</div> }
+    view! { <div class="rich" class:companion-sheet=companion_sheet>{content}</div> }
 }
 
 #[cfg(test)]

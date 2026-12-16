@@ -230,6 +230,62 @@ test("An option's metadata line names its group and links its only class", async
   );
 });
 
+test("Animal companion rules lead to comparable options and anchored stat sheets offline", async ({ page, context }) => {
+  const overview = corpus.entries.get("ref/sidekick/animal-companion")!;
+  const ape = corpus.entries.get("ref/companion/ape")!;
+  const quetzalcoatlus = corpus.entries.get("ref/companion/quetzalcoatlus")!;
+  const group = groups.groups.find((group) => group.slug === "animal-companion")!;
+  expect(group.entries).toContain(ape.id);
+  expect(group.entries).toContain(quetzalcoatlus.id);
+  const list = `#/browse/kind/class_option?facet=group:${group.slug}`;
+
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  await page.goto(`#/entry/${overview.id}?book=core-rulebook`);
+  const browse = page.getByRole("link", { name: "Browse animal companions" });
+  await expect(browse).toHaveAttribute("href", list);
+  await browse.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: group.label, level: 1 })).toBeVisible();
+  const filterLabel = page.getByRole("button", { name: `Group: ${group.label}`, exact: true })
+    .locator(".filter-btn-text");
+  await expect(filterLabel).toBeVisible();
+  expect(await filterLabel.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+  await expect(page.getByRole("link", { name: "Companion rules", exact: true }))
+    .toHaveAttribute("href", `#/entry/${overview.id}`);
+  const row = page.locator(".entry-list > li").filter({
+    has: page.getByRole("link", { name: ape.title, exact: true }),
+  });
+  await expect(row.locator(".companion-summary")).toContainText("Medium");
+  await expect(row.locator(".companion-summary")).toContainText("30 ft., climb 30 ft.");
+  await expect(row.locator(".companion-summary")).toContainText("4th-Level Advancement");
+  await expect(row.locator(".row-source")).toHaveText("Core Rulebook");
+  await row.getByRole("link", { name: ape.title, exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: ape.title, level: 1 })).toBeVisible();
+  await expect(page.locator(".entry-meta").getByRole("link", { name: group.singular, exact: true }))
+    .toHaveAttribute("href", list);
+  const starting = page.locator("#h-sec-starting-statistics + .stat-block");
+  await expect(starting.locator("dd").filter({ hasText: "bite (1d4), 2 claws (1d4)" })).toBeVisible();
+  await expect(starting.getByRole("link", { name: "scent", exact: true }))
+    .toHaveAttribute("href", "#/entry/ref/umr/scent");
+  await expect(page.locator("#h-sec-4th-level-advancement + .stat-block"))
+    .toContainText("bite (1d6), 2 claws (1d6)");
+  await expect(page.locator(".sources-line")).toContainText("53");
+
+  await page.goto(`#/entry/${quetzalcoatlus.id}?a=sec-9th-level-advancement`);
+  const ninth = page.locator("#h-sec-9th-level-advancement");
+  await expect(ninth).toBeInViewport();
+  await expect.poll(() => ninth.evaluate((heading) => {
+    const top = heading.getBoundingClientRect().top;
+    return top >= 0 && top < innerHeight / 2;
+  })).toBe(true);
+  await expect(page.locator("#h-sec-9th-level-advancement + .stat-block"))
+    .toContainText("razor-sharp beak");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("Search and Quick search label a class option with its group", async ({ page }) => {
   await installLibrary(page);
   await page.goto(`#/search?q=${encodeURIComponent(arcaneBuilder.title)}`);
