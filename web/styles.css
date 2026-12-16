@@ -6220,13 +6220,28 @@ label.choice-row {
   margin-block: var(--space-3);
 }
 
-.worksheet-tools .status:empty,
 .worksheet-note:empty,
 .worksheet-target:empty,
 .worksheet-gist:empty,
 .worksheet-school:empty,
 .worksheet-form .error:empty {
   display: none;
+}
+
+.worksheet-modes {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 2;
+  padding-block: var(--space-2);
+  background: var(--bg);
+}
+
+.worksheet-modes .btn {
+  padding-inline: var(--space-2);
+}
+
+.worksheet-row {
+  scroll-margin-top: calc(2 * var(--touch) + var(--space-2));
 }
 
 .worksheet-tools [aria-pressed="true"] {

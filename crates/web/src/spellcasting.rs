@@ -192,7 +192,9 @@ fn check(ok: bool, message: &'static str) -> Result<(), &'static str> {
 fn valid_id(id: &EntryId) -> bool {
     id.as_str().len() <= 200
         && EntryId::parse(id.as_str()).is_ok()
-        && (!id.as_str().starts_with("ref/") || id.as_str().starts_with("ref/spell/"))
+        && (!id.as_str().starts_with("ref/")
+            || id.as_str().starts_with("ref/spell/")
+            || id.as_str().starts_with("ref/carried/"))
 }
 
 impl Worksheet {
@@ -226,6 +228,7 @@ impl Worksheet {
             (1..=10).contains(&self.levels.len())
                 && self.levels.iter().any(|level| level.number > 0)
                 && self.list.chars().count() <= 100
+                && !self.list.starts_with('#')
                 && self.next_key > 0
                 && self.book.len() <= MAX_REFERENCES
                 && self.conversions.len() <= MAX_REFERENCES,
@@ -283,6 +286,14 @@ impl Worksheet {
             )?;
         }
         Ok(())
+    }
+
+    pub fn spell_ids(&self) -> impl Iterator<Item = &EntryId> {
+        self.levels
+            .iter()
+            .flat_map(|level| level.rows.iter().filter_map(|row| row.spell.as_ref()))
+            .chain(self.book.iter())
+            .chain(self.conversions.iter().map(|reference| &reference.spell))
     }
 
     pub fn individual(&self, level: u8) -> bool {

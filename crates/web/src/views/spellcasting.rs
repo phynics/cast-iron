@@ -153,6 +153,7 @@ impl Page {
         VISITS.with_borrow_mut(|visits| {
             let mut visit = visits.get(&self.visit).unwrap_or_default();
             visit.mode = mode;
+            visit.origin = None;
             visits.insert(self.visit, visit);
         });
     }
@@ -254,9 +255,7 @@ pub fn Spellcasting() -> impl IntoView {
         screen: RwSignal::new_local(None),
         dialog: NodeRef::new(),
     };
-    if !session.ready() {
-        session.load();
-    }
+    session.load_if_needed();
     spawn_local(async move {
         let _ = library.ensure_aliases().await;
         page.aliases_ready.try_set(true);
@@ -341,7 +340,7 @@ fn WorksheetBody(page: Page) -> impl IntoView {
             .with(|sheet| sheet.as_ref().map_or(0, Worksheet::spent))
     });
     view! {
-        <div class="worksheet-tools" role="group" aria-label="Worksheet mode">
+        <div class="worksheet-tools worksheet-modes" role="group" aria-label="Worksheet mode">
             <button id="worksheet-play" class="btn" aria-pressed=move || page.mode.get() == Mode::Play
                 on:click=move |_| page.set_mode(Mode::Play)>"In play"</button>
             <button id="worksheet-prepare" class="btn" aria-pressed=move || page.mode.get() == Mode::Prepare
@@ -350,6 +349,8 @@ fn WorksheetBody(page: Page) -> impl IntoView {
                 <button class="btn" aria-pressed=move || page.mode.get() == Mode::Book
                     on:click=move |_| page.set_mode(Mode::Book)>"Spellbook"</button>
             </Show>
+        </div>
+        <div class="worksheet-tools">
             <button class="btn" disabled=move || spent.get() == 0 || page.session.busy.get()
                 on:click=move |_| page.open(Screen::Confirm(Confirm::restore(spent.get_untracked())))>"Restore all"</button>
         </div>
@@ -366,7 +367,7 @@ fn WorksheetBody(page: Page) -> impl IntoView {
             <For
                 each=move || page.sheet.with(|sheet| {
                     let mut levels: Vec<_> = sheet.iter().flat_map(|sheet| sheet.levels.iter().map(|level| level.number)).collect();
-                    cast_iron_sort::sort_by(&mut levels, |a, b| (a.wrapping_sub(1)).cmp(&b.wrapping_sub(1)));
+                    cast_iron_sort::sort_by(&mut levels, |&a, &b| (a == 0, a).cmp(&(b == 0, b)));
                     levels
                 })
                 key=|number| *number

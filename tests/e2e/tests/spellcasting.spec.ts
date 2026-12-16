@@ -110,6 +110,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   const spend = slot(page, 2).getByRole("button", { name: /^Expend / });
   expect((await spend.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  if (info.project.name !== "webkit") await info.attach("spellcasting-dark", { body: await page.screenshot(), contentType: "image/png" });
   await spend.click();
   await expect(slot(page, 2).getByRole("button", { name: /^Restore / })).toBeFocused();
   await expect(slot(page, 1)).not.toContainText("Expended");
@@ -146,7 +147,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(level(page, "1st level").getByRole("heading", { name: "1st level" })).toBeFocused();
 });
 
-test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }) => {
+test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(spellcasting);
   await setup(page, "Prepared spells with shared slots", "1", true);
@@ -173,6 +174,7 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   await expect(slot(page, 1).getByRole("button", { name: /^Expend / })).toBeDisabled();
   await page.reload();
   await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
+  if (info.project.name !== "webkit") await info.attach("spellcasting-light", { body: await page.screenshot(), contentType: "image/png" });
 
   await button(page, "Transfer worksheet").click();
   const exportField = dialog(page).getByRole("textbox", { name: "Export worksheet" });
@@ -211,7 +213,7 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   await expect(exportField).toHaveValue(original);
 });
 
-test("the worksheet survives library replacement and rejects a conflicting tab write", async ({ page, context, server }) => {
+test("the worksheet survives failed writes, a conflicting tab and library replacement", async ({ page, context, server }) => {
   test.setTimeout(300_000);
   await page.goto(spellcasting);
   await setup(page);
@@ -220,7 +222,20 @@ test("the worksheet survives library replacement and rejects a conflicting tab w
   await second.goto(spellcasting);
   await expect(slot(second, 1).getByRole("button", { name: /^Expend / })).toBeVisible();
   await button(page, "In play").click();
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (this.name === "meta" && key === "spellcasting_worksheet") {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException("Test storage pressure", "QuotaExceededError");
+      }
+      return put.call(this, value, key);
+    };
+  });
   await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not save the worksheet");
+  await expect(slot(page, 1)).not.toContainText("Expended");
+  await button(page, "Retry").click();
   await expect(slot(page, 1)).toContainText("Expended");
   await slot(second, 1).getByRole("button", { name: /^Expend / }).click();
   await expect(second.getByRole("alert")).toContainText("changed in another tab");

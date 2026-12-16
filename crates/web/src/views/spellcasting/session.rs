@@ -63,6 +63,12 @@ impl Session {
         self.snapshot.with(Option::is_some)
     }
 
+    pub fn load_if_needed(self) {
+        if self.snapshot.with_untracked(Option::is_none) {
+            self.load();
+        }
+    }
+
     pub fn global_undo(self) -> bool {
         self.undo.with(|undo| {
             undo.as_ref()

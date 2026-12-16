@@ -522,6 +522,20 @@ fn StartingLists(page: Page) -> impl IntoView {
     }
 }
 
+fn review_transfer(page: Page, input: &str) -> Result<Transfer, &'static str> {
+    let transfer = Transfer::parse(input)?;
+    let valid = page.library.with_value(|library| {
+        transfer.worksheet.spell_ids().all(|id| {
+            library
+                .stub(&library.canonical_target(id))
+                .is_none_or(|stub| stub.kind == EntryKind::Spell)
+        })
+    });
+    valid
+        .then_some(transfer)
+        .ok_or("A worksheet reference points to an entry that is not a spell.")
+}
+
 #[component]
 fn TransferView(page: Page) -> impl IntoView {
     let data = page
@@ -542,7 +556,7 @@ fn TransferView(page: Page) -> impl IntoView {
         })}
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            match input.with_untracked(|input| Transfer::parse(input)) {
+            match input.with_untracked(|input| review_transfer(page, input)) {
                 Ok(transfer) => {
                     let count = transfer.worksheet.levels.len();
                     let spent = transfer.worksheet.spent();
