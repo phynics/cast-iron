@@ -2705,7 +2705,7 @@ mark {
   overflow-wrap: break-word;
 }
 
-/* The class summary card is a stat block. Its class-skills row opens in place. */
+/* The class summary card is a stat block with skills listed by ability. */
 .class-card {
   max-width: var(--measure);
   margin-top: var(--space-3);
@@ -2742,6 +2742,25 @@ mark {
 @media (max-width: 30rem) {
   .section-switcher {
     --bleed: var(--space-3);
+    margin-block: var(--space-1);
+  }
+
+  /* Make room above the bottom navigation for the switcher and first line of prose.
+     Long skill lists wrap much less when they can use the whole card. */
+  .class-card {
+    margin-bottom: var(--space-1);
+  }
+
+  .class-card .stat-row {
+    padding-block: 0.15rem;
+  }
+
+  .class-card dd:has(> .class-skill-list) {
+    flex-basis: 100%;
+  }
+
+  .class-card .class-skill-list li {
+    padding-block: 0;
   }
 }
 
@@ -2771,9 +2790,11 @@ mark {
 }
 
 .section-switcher ul {
+  position: relative;
   display: flex;
-  /* Large text (#12 L6): four nowrap links can be wider than the screen; the row wraps. */
-  flex-wrap: wrap;
+  /* Keep the sticky row the height assumed by the section scroll margin. */
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
   gap: var(--space-1);
   margin: 0;
   padding: 0;
@@ -2781,8 +2802,12 @@ mark {
 }
 
 .section-switcher li {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 0 auto;
+}
+
+/* Keep the keyboard outline inside the scrolling row. */
+.section-switcher a:focus-visible {
+  outline-offset: -3px;
 }
 
 .section-switcher a {
@@ -2819,9 +2844,7 @@ mark {
   }
 }
 
-/* Four and five stops (Options, #739) must still share one row at 390 px, because the bar is sticky
-   and its height is the scroll margin of every section: four take the tighter padding, five also
-   the smaller type. At larger text the row wraps, as it always has. */
+/* Make room for more stops before the reader needs to scroll sideways. */
 @media (max-width: 30rem) {
   .section-switcher:has(li:nth-child(4)) a {
     padding: 0 var(--space-1);
@@ -2829,6 +2852,10 @@ mark {
 
   .section-switcher:has(li:nth-child(5)) a {
     font-size: var(--step--2);
+  }
+
+  .section-switcher:has(li:nth-child(5)) ul {
+    gap: 0.125rem;
   }
 }
 

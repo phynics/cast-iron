@@ -10,11 +10,29 @@ use crate::class_sections::Section;
 use crate::route::{self, ArchFilter, Route, use_route};
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 /// `stops` are the sections after Overview that this class has, in switcher order.
 #[component]
 pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -> impl IntoView {
     let current = use_route();
+    let row = NodeRef::<leptos::html::Ul>::new();
+    // A bookmark or history jump can select a link beyond the phone's right edge.
+    // Scroll only the row so the section heading keeps its position and focus.
+    crate::views::util::effect(move || {
+        current.track();
+        let Some(row) = row.get() else { return };
+        if row.scroll_width() > row.client_width()
+            && let Ok(Some(link)) = row.query_selector("a[aria-current='true']")
+            && let Some(link) = link.dyn_ref::<web_sys::HtmlElement>()
+        {
+            let left = link.offset_left();
+            let right = left + link.offset_width();
+            if left < row.scroll_left() || right > row.scroll_left() + row.client_width() {
+                row.set_scroll_left(left - (row.client_width() - link.offset_width()) / 2);
+            }
+        }
+    });
     let items = std::iter::once(None).chain(stops.iter().copied().map(Some));
     let links = items
         .map(|section| {
@@ -35,6 +53,9 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
                 move || target(current.with(Route::arch)).href()
             };
             let label = section.map_or("Overview", Section::label);
+            let aria_label = section
+                .filter(|section| *section == Section::FavoredClassBonuses)
+                .map(|_| "Favored Class Bonuses");
             // An address that names a stop this class lacks (`?s=spells` on a fighter) opens at
             // the top, so Overview is the current one.
             let stops = stops.clone();
@@ -46,6 +67,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
                 <li>
                     <a
                         href=href
+                        aria-label=aria_label
                         aria-current=move || is_current().then_some("true")
                         on:click=move |event: leptos::ev::MouseEvent| {
                             // The address already names this stop, so the link would change
@@ -72,7 +94,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
         .collect_view();
     view! {
         <nav class="section-switcher" aria-label="Sections">
-            <ul>{links}</ul>
+            <ul node_ref=row>{links}</ul>
         </nav>
     }
 }

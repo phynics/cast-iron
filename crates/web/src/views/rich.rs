@@ -10,7 +10,8 @@ use crate::powers::{self, Placed, Plan};
 use crate::route::{self, Route};
 use cast_iron_schema::power::{Effect, upgrade_lead};
 use cast_iron_schema::{
-    Block, EntryId, FeatureFact, Inline, ParagraphStyle, StatRow, Table, TableCell, TableRow,
+    Block, EntryId, EntryKind, FeatureFact, Inline, ParagraphStyle, StatRow, Table, TableCell,
+    TableRow,
 };
 use leptos::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -115,6 +116,38 @@ fn inline(item: &Inline) -> AnyView {
 }
 
 // ---- blocks -----------------------------------------------------------------------------
+
+/// The imported class pages and their rule copies promise a separate list, but the
+/// link leads to general rules. Match the entire placeholder, including its formatting.
+/// The class token is sometimes wrong in the source, so never use it to infer a bonus.
+fn favored_rules(items: &[Inline]) -> Option<&EntryId> {
+    let [Inline::Em { c }] = items else {
+        return None;
+    };
+    let [
+        Inline::Text { v: lead },
+        Inline::Link {
+            target,
+            anchor: Some(anchor),
+            c,
+        },
+        Inline::Text { v: end },
+    ] = c.as_slice()
+    else {
+        return None;
+    };
+    let class = lead
+        .strip_prefix("The favored class options for ")?
+        .strip_suffix(" are listed on the ")?;
+    (!class.is_empty()
+        && class.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        && target.as_str()
+            == "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules"
+        && anchor == "favored-class-options"
+        && matches!(c.as_slice(), [Inline::Text { v }] if v == "separate class options page")
+        && end == ".")
+        .then_some(target)
+}
 
 /// Renders blocks in order. Consecutive entry links share one list.
 pub fn blocks(items: &[Block]) -> Vec<AnyView> {
@@ -445,6 +478,25 @@ impl Renderer {
                 }
             }
             Block::Paragraph { style, content } => {
+                if *style == ParagraphStyle::Normal
+                    && let Some(target) = favored_rules(content)
+                {
+                    let rules = Route::Entry {
+                        id: target.clone(),
+                        anchor: Some("favored-class-options".into()),
+                        book: None,
+                        section: None,
+                        arch: Default::default(),
+                    }
+                    .href();
+                    return view! {
+                        <p>
+                            <a class="xref" href=Route::browse_kind(EntryKind::Race).href()>"Browse races"</a>
+                            " and open your race’s entry. Look for your class under Favored Class Options. Some race and class combinations have no listed bonus. "
+                            <a class="xref" href=rules>"Read the general rules for favored class options"</a>"."
+                        </p>
+                    }.into_any();
+                }
                 let class = match style {
                     ParagraphStyle::Normal => None,
                     ParagraphStyle::StatLine => Some("stat-line"),
@@ -1140,6 +1192,31 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn only_the_complete_favored_class_placeholder_gets_directions() {
+        let id = "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules";
+        let paragraph = |label: Inline| {
+            vec![Inline::Em {
+                c: vec![
+                    text("The favored class options for unchained_rogue are listed on the "),
+                    Inline::Link {
+                        target: EntryId::parse(id).unwrap(),
+                        anchor: Some("favored-class-options".into()),
+                        c: vec![label],
+                    },
+                    text("."),
+                ],
+            }]
+        };
+        let label = text("separate class options page");
+        let mut complete = paragraph(label.clone());
+        assert!(favored_rules(&complete).is_some());
+        complete.push(text(" More."));
+        assert!(favored_rules(&complete).is_none());
+        assert!(favored_rules(&paragraph(text("Read the rules"))).is_none());
+        assert!(favored_rules(&paragraph(Inline::Strong { c: vec![label] })).is_none());
     }
 
     #[test]

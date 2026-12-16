@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary } from "./helpers";
+import { installLibrary, openBookGroups, waitControlled } from "./helpers";
 
-// The section switcher of a class page (#170, part A): Overview · (Requirements) · Features · (Options, #739) · Archetypes · Spells,
+// The section switcher of a class page (#170, part A): Overview · (Requirements) · Features · (Options, #739) · Archetypes · Favored · Spells,
 // the stops the class has, as a sticky bar of jump links. The page is one document, so every
 // section is in it; a stop moves the page, records `?s=` in the address, and moves focus to the
 // section's heading. Expectations come from the compiled corpus (docs/decisions.md, "Class pages:
@@ -14,10 +14,17 @@ const entryOf = (id: string) => corpus.entries.get(id)!;
 const WIZARD = "ref/class/wizard";
 const FIGHTER = "ref/class/fighter";
 const ARCANIST = "ref/class/arcanist";
+const SHIFTER = "ref/class/shifter";
+const FAVORED = { text: "Favored", name: "Favored Class Bonuses", slug: "favored-class-bonuses" };
+const OVERVIEW = { text: "Overview", name: "Overview", slug: "" };
+const FEATURES = { text: "Features", name: "Features", slug: "features" };
+const OPTIONS = { text: "Options", name: "Options", slug: "options" };
+const ARCHETYPES = { text: "Archetypes", name: "Archetypes", slug: "archetypes" };
+const SPELLS = { text: "Spells", name: "Spells", slug: "spells" };
 const CLASSES = [
-  { id: WIZARD, stops: ["Overview", "Features", "Options", "Archetypes", "Spells"] },
-  { id: FIGHTER, stops: ["Overview", "Features", "Archetypes"] },
-  { id: ARCANIST, stops: ["Overview", "Features", "Options", "Archetypes", "Spells"] },
+  { id: WIZARD, stops: [OVERVIEW, FEATURES, OPTIONS, ARCHETYPES, FAVORED, SPELLS] },
+  { id: FIGHTER, stops: [OVERVIEW, FEATURES, ARCHETYPES, FAVORED] },
+  { id: ARCANIST, stops: [OVERVIEW, FEATURES, OPTIONS, ARCHETYPES, FAVORED, SPELLS] },
 ];
 const WIDTHS = [390, 1280];
 
@@ -70,15 +77,15 @@ test("The switcher lists the stops a class has and every section stays in the pa
     for (const width of WIDTHS) {
       await openClass(page, id, width);
       const label = `${id} at ${width}px`;
-      await expect(switcher(page).getByRole("link"), label).toHaveText(stops);
+      await expect(switcher(page).getByRole("link"), label).toHaveText(stops.map(({ text }) => text));
       // It replaces `On this page`; the page keeps no second contents list.
       await expect(page.locator(".article-contents"), label).toHaveCount(0);
       // Overview is where the page opens.
       await expect(stop(page, "Overview"), label).toHaveAttribute("aria-current", "true");
       await expect(switcher(page).locator('[aria-current="true"]'), label).toHaveCount(1);
       // Each stop is a real link with the entry id untouched (rule 3).
-      for (const name of stops.slice(1)) {
-        await expect(stop(page, name), label).toHaveAttribute("href", `#/entry/${id}?s=${name.toLowerCase()}`);
+      for (const { name, slug } of stops.slice(1)) {
+        await expect(stop(page, name), label).toHaveAttribute("href", `#/entry/${id}?s=${slug}`);
       }
       await expect(stop(page, "Overview"), label).toHaveAttribute("href", `#/entry/${id}`);
       // Every section is in the document and visible, not only the chosen one, so Find in page
@@ -88,9 +95,10 @@ test("The switcher lists the stops a class has and every section stays in the pa
       await expect(section(page, "features"), label).toHaveText(features);
       await expect(section(page, "features"), label).toBeAttached();
       await expect(section(page, "archetypes"), label).toHaveText("Archetypes");
-      await expect(section(page, "spells"), label).toHaveCount(stops.includes("Spells") ? 1 : 0);
-      for (const slug of ["features", "options", "archetypes", "spells"]) {
-        if (await section(page, slug).count()) expect(await section(page, slug).isHidden(), `${label} ${slug}`).toBe(false);
+      await expect(section(page, "spells"), label).toHaveCount(stops.includes(SPELLS) ? 1 : 0);
+      await expect(section(page, FAVORED.slug), label).toHaveText(FAVORED.name);
+      for (const { slug } of stops.slice(1)) {
+        await expect(section(page, slug), label).toBeVisible();
       }
       expect(await overflow(page), label).toBeLessThanOrEqual(0);
     }
@@ -104,16 +112,35 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
     const card = (await page.locator("section.class-card").boundingBox())!;
     const bar = (await switcher(page).boundingBox())!;
     const firstText = (await page.locator(".entry > .rich").first().boundingBox())!;
+    const bottomNav = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
     expect(card.y + card.height, `${id} card`).toBeLessThan(bar.y);
-    expect(bar.y + bar.height, `${id} bar`).toBeLessThan(844);
-    // The text under the bar begins on screen too.
-    expect(firstText.y, `${id} text`).toBeLessThan(844 - 24);
-    // A stop is a touch target of at least 44 px, and the bar fits the page width.
-    for (const name of stops) {
-      const link = (await stop(page, name).boundingBox())!;
-      expect(link.height, `${id} ${name}`).toBeGreaterThanOrEqual(44);
-      expect(link.width, `${id} ${name}`).toBeGreaterThanOrEqual(44);
-      expect(link.x + link.width, `${id} ${name}`).toBeLessThanOrEqual(390);
+    expect(bar.y + bar.height, `${id} bar`).toBeLessThan(bottomNav.y);
+    // Allow for the fixed navigation covering the bottom of the viewport.
+    expect(firstText.y, `${id} text`).toBeLessThan(bottomNav.y - 24);
+    // A six-stop row scrolls inside the bar. Tab must reveal even the last stop.
+    expect(bar.height).toBeLessThan(64);
+    const row = switcher(page).locator("ul");
+    if (stops.includes(SPELLS)) {
+      expect(await row.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      await row.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+      await expect(stop(page, SPELLS.name)).toBeInViewport({ ratio: 0.99 });
+      await row.evaluate(el => { el.scrollLeft = 0; });
+    }
+    await stop(page, OVERVIEW.name).focus();
+    for (const { name } of stops) {
+      if (name !== OVERVIEW.name) await page.keyboard.press("Tab");
+      const link = stop(page, name);
+      await expect(link).toBeFocused();
+      await expect(link).toBeInViewport({ ratio: 0.99 });
+      const box = (await link.boundingBox())!;
+      expect(box.height, `${id} ${name}`).toBeGreaterThanOrEqual(44);
+      expect(box.width, `${id} ${name}`).toBeGreaterThanOrEqual(44);
+    }
+    if (stops.includes(SPELLS)) {
+      expect(await row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      await page.keyboard.press("Enter");
+      await expect(section(page, SPELLS.slug)).toBeFocused();
+      await expectAtTop(page, SPELLS.slug, { exact: false });
     }
     expect(await overflow(page), id).toBeLessThanOrEqual(0);
   }
@@ -127,16 +154,15 @@ test("A stop moves the page to its section, sticks under the header, and records
       const label = `${id} at ${width}px`;
       // A jump is not a rebuild: the page that is on screen stays, with what the reader opened.
       await page.locator("article.entry").evaluate((el) => el.setAttribute("data-kept", "1"));
-      for (const name of stops.slice(1)) {
+      for (const { name, slug } of stops.slice(1)) {
         await stop(page, name).click();
-        const slug = name.toLowerCase();
         await expect.poll(() => page.evaluate(() => location.hash), label).toBe(`#/entry/${id}?s=${slug}`);
         await expect(stop(page, name), label).toHaveAttribute("aria-current", "true");
         await expect(switcher(page).locator('[aria-current="true"]'), label).toHaveCount(1);
         // The section's heading takes focus, so the next Tab enters it.
         await expect(section(page, slug), label).toBeFocused();
-        // The Spell list panel is near the end of the page and may not reach the top of the view.
-        await expectAtTop(page, slug, { exact: slug !== "spells" });
+        // A final section can run out of space below it before it reaches the top.
+        await expectAtTop(page, slug, { exact: slug !== SPELLS.slug && slug !== FAVORED.slug });
         // The bar stays pinned under the header.
         expect(Math.abs((await top(switcher(page))) - (await headerBottom(page))), `${label} ${name}`).toBeLessThanOrEqual(1);
         await expect(page.locator("article.entry"), label).toHaveAttribute("data-kept", "1");
@@ -149,6 +175,78 @@ test("A stop moves the page to its section, sticks under the header, and records
       expect(await overflow(page), label).toBeLessThanOrEqual(0);
     }
   }
+});
+
+const rulesId = "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules";
+const rulesLink = (page: Page) => page.getByRole("link", { name: "Read the general rules for favored class options", exact: true });
+
+async function expectFavored(page: Page, id: string) {
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${id}?s=${FAVORED.slug}`);
+  const link = stop(page, FAVORED.name);
+  await expect(link).toHaveAttribute("aria-current", "true");
+  await expect(link).toBeInViewport({ ratio: 0.99 });
+  await expect(section(page, FAVORED.slug)).toBeFocused();
+  await expectAtTop(page, FAVORED.slug, { exact: false });
+  const directions = page.locator(`[data-class-section="${FAVORED.slug}"] + p`);
+  await expect(directions).toContainText("Look for your class under Favored Class Options.");
+  await expect(directions).not.toContainText("are listed on");
+  await expect(directions.getByRole("link", { name: "Browse races" })).toHaveAttribute("href", "#/browse/kind/race");
+  await expect(rulesLink(page)).toHaveAttribute("href", `#/entry/${rulesId}?a=favored-class-options`);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+}
+
+async function followRules(page: Page) {
+  await rulesLink(page).click();
+  const heading = page.locator("#h-favored-class-options");
+  await expect(heading).toHaveText("Favored Class Options");
+  await expect(heading).toBeInViewport({ ratio: 0.99 });
+  expect(await top(heading)).toBeGreaterThanOrEqual((await headerBottom(page)) - 1);
+  await expect(page.locator("#h-favored-class-options + p")).toContainText("alternate rewards");
+}
+
+test("Favored links open the general rules and lead to actual bonuses through Races", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  for (const width of WIDTHS) {
+    for (const id of [WIZARD, SHIFTER]) {
+      await useWidth(page, width);
+      await coldLoad(page, `#/entry/${id}?s=${FAVORED.slug}`);
+      await expectFavored(page, id);
+      await stop(page, FEATURES.name).click();
+      await expect(section(page, FEATURES.slug)).toBeFocused();
+      await page.goBack();
+      await expectFavored(page, id);
+      await page.goForward();
+      await expect(section(page, FEATURES.slug)).toBeFocused();
+      await stop(page, FAVORED.name).click();
+      await expectFavored(page, id);
+      await followRules(page);
+    }
+  }
+  await openClass(page, WIZARD, 390, `?s=${FAVORED.slug}`);
+  await page.getByRole("link", { name: "Browse races", exact: true }).click();
+  await page.locator('.entry-list a[href="#/entry/ref/race/human"]').click();
+  await expect(page.locator("#h-favored-class-options")).toHaveText("Favored Class Options");
+  await expect(page.locator("#h-wizard + p")).toContainText("Add one spell from the wizard spell list");
+});
+
+test("Favored rules remain directly readable with the Advanced Race Guide turned off", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/books/manage");
+  await openBookGroups(page);
+  const toggle = page.locator('.book-directory-item[data-book-id="advanced-race-guide"]').getByRole("checkbox");
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
+  await openClass(page, WIZARD, 390);
+  await stop(page, FAVORED.name).click();
+  await expectFavored(page, WIZARD);
+  await followRules(page);
+  await expect(page.locator(".disabled-book-notice")).toContainText("This entry's book is turned off");
+  await page.goto("#/books/manage");
+  await openBookGroups(page);
+  await expect(toggle).not.toBeChecked();
 });
 
 test("The bar stays pinned while the page scrolls, and a second tap on the same stop scrolls back", async ({ page }) => {
@@ -212,8 +310,9 @@ async function expectOpensAtSection(page: Page, width: number, id: string, slug:
   await page.goto(`#/entry/${id}?s=${slug}`);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: entryOf(id).title }), label).toBeVisible();
-  const name = slug[0].toUpperCase() + slug.slice(1);
+  const { name } = CLASSES.find(c => c.id === id)!.stops.find(s => s.slug === slug)!;
   await expect(stop(page, name), label).toHaveAttribute("aria-current", "true");
+  await expect(stop(page, name), label).toBeInViewport({ ratio: 0.99 });
   await expectAtTop(page, slug, { exact: slug !== "spells" });
   expect(await scrollY(page), label).toBeGreaterThan(300);
 }
@@ -431,15 +530,15 @@ test("A prestige class has a Requirements stop before the long introduction and 
     (entry) => entry.kind === "prestige_class" && headingCount(entry) >= 4,
   )!;
   expect(withContents, "a prestige class with four headings").toBeTruthy();
-  const stops = ["Overview", "Requirements", "Features"];
+  const stops = [OVERVIEW, { text: "Requirements", name: "Requirements", slug: "requirements" }, FEATURES];
   for (const width of WIDTHS) {
     for (const entry of [archer, withContents]) {
       const id = entry.id;
       const label = `${id} at ${width}px`;
       await openClass(page, id, width);
-      await expect(switcher(page).getByRole("link"), label).toHaveText(stops);
-      for (const name of stops.slice(1)) {
-        await expect(stop(page, name), label).toHaveAttribute("href", `#/entry/${id}?s=${name.toLowerCase()}`);
+      await expect(switcher(page).getByRole("link"), label).toHaveText(stops.map(({ text }) => text));
+      for (const { name, slug } of stops.slice(1)) {
+        await expect(stop(page, name), label).toHaveAttribute("href", `#/entry/${id}?s=${slug}`);
       }
       // The bar is in the first viewport; the Requirements heading is below it before the jump
       // (Arcane Archer at 390 px) and the page keeps every section.
@@ -459,9 +558,8 @@ test("A prestige class has a Requirements stop before the long introduction and 
         await expect(page.locator(".rich").getByText(words, { exact: false }).first(), label).toBeAttached();
       }
       await page.locator("article.entry").evaluate((el) => el.setAttribute("data-kept", "1"));
-      for (const name of stops.slice(1)) {
+      for (const { name, slug } of stops.slice(1)) {
         await stop(page, name).click();
-        const slug = name.toLowerCase();
         await expect.poll(() => page.evaluate(() => location.hash), label).toBe(`#/entry/${id}?s=${slug}`);
         await expect(stop(page, name), label).toHaveAttribute("aria-current", "true");
         await expect(section(page, slug), label).toBeFocused();

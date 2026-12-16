@@ -36,7 +36,7 @@ async function openClass(page: Page, id: string, query = "", width = 1280) {
 
 test("Rogue has an Options stop with a chip for rogue talents and its options as rows", async ({ page }) => {
   await openClass(page, ROGUE);
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Options", "Archetypes"]);
+  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Options", "Archetypes", "Favored"]);
   await expect(stop(page, "Options")).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
   await expect(page.locator('h2[data-class-section="options"]')).toHaveText("Options");
 
@@ -186,7 +186,7 @@ test("A class with two groups has a chip each, and the address names the group t
 test("A class with no option group has no Options stop and drops an address that names it", async ({ page }) => {
   expect(groups.some((group) => group.classes.includes(FIGHTER))).toBe(false);
   await openClass(page, FIGHTER, "?s=options");
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Archetypes"]);
+  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Archetypes", "Favored"]);
   await expect(page.locator('[data-class-section="options"]')).toHaveCount(0);
   await expect(page.locator(".opt-section")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${FIGHTER}`);
@@ -199,7 +199,7 @@ test("At 390 px the chips and the list fit the screen", async ({ page }) => {
     () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  // Four stops share one row, so the sticky bar keeps the height every section's scroll margin assumes.
+  // Five links share one row, so the sticky bar keeps the height every section's scroll margin assumes.
   expect((await switcher(page).boundingBox())!.height).toBeLessThan(64);
   // The chips are one row that scrolls sideways, not a page that does.
   const chip = (await chips(page).getByRole("link").first().boundingBox())!;
