@@ -14,7 +14,8 @@
 //!    sentence is a listed feature, or sits inside one. The opening text (before the first listed
 //!    feature) may print trades that no feature prints; those trades have no `by`. So may a
 //!    section under a scaffold heading ([`NOT_FEATURE_HEADINGS`]) wherever it sits, also after the
-//!    first feature (owner ruling 13, 2026-11-24), unless a listed feature contains it. Any other
+//!    first feature (owner ruling 13, 2026-11-24), unless a listed feature contains it.
+//!    Ruling 66 variants keep their sentences as prose. Any other
 //!    unlisted heading with a trade sentence is an error.
 //!
 //! 5. no listed feature has a scaffold heading ([`NOT_FEATURE_HEADINGS`]): those headings
@@ -397,9 +398,50 @@ pub(crate) enum Place {
     Unbound,
     /// In a listed feature's section, or inside one.
     Feature,
+    /// Ruling 66: a variant changes the parent only when chosen.
+    Variant,
     /// Under a heading that is neither listed nor a scaffold heading: no trade may be stated
     /// here. `home` and `needle` describe the place for the error message.
     Unlisted { home: String, needle: String },
+}
+
+/// Ruling 66 (#540). The entry can cite several books for different variants.
+/// Only a reviewed section key ties a particular heading to its printed source.
+type VariantSection = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+const VARIANT_SECTIONS: &[VariantSection] = include!("variant_sections.in");
+
+fn variant_heading(entry: &RuleEntry, heading: &str, anchor: Option<&str>) -> bool {
+    let (cast_iron_schema::TypedFields::ClassOption(fields), Some(anchor), Some(parent)) =
+        (&entry.fields, anchor, entry.sources.first())
+    else {
+        return false;
+    };
+    VARIANT_SECTIONS
+        .iter()
+        .any(|&(id, group, key, title, book, pages, credit)| {
+            id == entry.id.as_str()
+                && group == fields.group
+                && key == anchor
+                && (heading == title || heading == format!("{title} ({credit})"))
+                && parent.publication != book
+                && entry.sources.iter().any(|source| {
+                    source.publication == book && source.page.as_deref() == Some(pages)
+                })
+        })
+}
+
+enum HeadingKind {
+    Scaffold,
+    Variant,
+    Ordinary,
 }
 
 /// The non-heading blocks of [`feature_part`] with their [`Place`].
@@ -420,30 +462,40 @@ pub(crate) fn placements(entry: &RuleEntry) -> Vec<(&Block, Place)> {
             .find(|(candidate, _)| std::ptr::eq(*candidate, block))
             .and_then(|(_, key)| key.clone())
     };
-    // Open headings: level, key, whether the heading reads as a scaffold heading.
-    let mut stack: Vec<(u8, Option<String>, bool)> = Vec::new();
+    // Open headings: level, key, role outside listed features.
+    let mut stack: Vec<(u8, Option<String>, HeadingKind)> = Vec::new();
     let opening = opening_blocks(entry).len();
     let mut out = Vec::new();
     for (position, block) in blocks.iter().enumerate() {
-        if let Block::Heading { level, content, .. } = block {
+        if let Block::Heading {
+            level,
+            content,
+            anchor,
+        } = block
+        {
             while stack.last().is_some_and(|(open, _, _)| open >= level) {
                 stack.pop();
             }
-            stack.push((
-                *level,
-                key_of(block),
-                is_scaffold_heading(&plain_text(content)),
-            ));
+            let title = plain_text(content);
+            let kind = if is_scaffold_heading(&title) {
+                HeadingKind::Scaffold
+            } else if variant_heading(entry, &title, anchor.as_deref()) {
+                HeadingKind::Variant
+            } else {
+                HeadingKind::Ordinary
+            };
+            stack.push((*level, key_of(block), kind));
             continue;
         }
-        let place = if position < opening {
-            Place::Unbound
-        } else if stack
+        let place = if stack
             .iter()
             .any(|(_, key, _)| key.as_deref().is_some_and(listed))
         {
             Place::Feature
-        } else if stack.last().is_some_and(|(_, _, scaffold)| *scaffold) {
+        } else if matches!(stack.last(), Some((_, _, HeadingKind::Variant))) {
+            Place::Variant
+        } else if position < opening || matches!(stack.last(), Some((_, _, HeadingKind::Scaffold)))
+        {
             Place::Unbound
         } else {
             let last = stack.last().and_then(|(_, key, _)| key.clone());
@@ -819,6 +871,151 @@ mod tests {
             text("This ability replaces bravery."),
         ];
         assert!(problems(archetype(nested, vec![("a", Some(1))], vec![])).is_empty());
+    }
+
+    #[test]
+    fn variant_sentences_are_prose_only_under_their_own_headings() {
+        use cast_iron_schema::{Citation, ClassOptionFields};
+        let option = |group: &str, title: &str, key: &str, sentence: &str| {
+            let mut entry = rule(
+                if group == "sorcerer-bloodline" {
+                    "ref/sorcbloodline/abyssal"
+                } else {
+                    "ref/domain/charm"
+                },
+                vec![
+                    heading(Some("power"), "Power"),
+                    text("Granted power."),
+                    heading(Some(key), title),
+                    text(sentence),
+                    // Unlike the pinned sentences, this already parses as a trade.
+                    text("This ability replaces bravery."),
+                ],
+            );
+            entry.kind = EntryKind::ClassOption;
+            entry.fields = TypedFields::ClassOption(ClassOptionFields {
+                group: group.into(),
+                features: vec![FeatureFact {
+                    anchor: "power".into(),
+                    level: None,
+                }],
+                ..Default::default()
+            });
+            entry.sources = if group == "sorcerer-bloodline" {
+                [("core-rulebook", "72"), ("ultimate-magic", "70")]
+            } else {
+                [("core-rulebook", "42"), ("advanced-players-guide", "93")]
+            }
+            .map(|(book, page)| Citation {
+                publication: book.into(),
+                page: Some(page.into()),
+            })
+            .into();
+            entry
+        };
+        let love =
+            "The following granted power replaces the dazing touch power of the Charm domain.";
+        let brutal = "This bloodline power replaces strength of the abyss.";
+        for entry in [
+            option(
+                "cleric-domain",
+                "Love Subdomain",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Advanced Player's Guide page 93)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "sorcerer-bloodline",
+                "Brutal",
+                "sec-brutal-wildblooded-mutation",
+                brutal,
+            ),
+            option(
+                "sorcerer-bloodline",
+                "Brutal (Ultimate Magic page 70)",
+                "sec-brutal-wildblooded-mutation",
+                brutal,
+            ),
+        ] {
+            assert!(unbound_sentences(&entry).is_empty());
+            let found = problems(entry);
+            assert!(found.is_empty(), "{found:?}");
+        }
+        let mut single = option(
+            "cleric-domain",
+            "Love Subdomain",
+            "sec-love-subdomain",
+            love,
+        );
+        single.sources.pop();
+        let mut unrelated = single.clone();
+        unrelated.sources.push(Citation {
+            publication: "ultimate-magic".into(),
+            page: Some("93".into()),
+        });
+        let mut same_book = option(
+            "cleric-domain",
+            "Love Subdomain",
+            "sec-love-subdomain",
+            love,
+        );
+        same_book.sources[0].publication = "advanced-players-guide".into();
+        for entry in [
+            single,
+            unrelated,
+            same_book,
+            option(
+                "cleric-domain",
+                "Love Subdomain (Core Rulebook page 42)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Invented Book page 93)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Advanced Player's Guide page 91)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Bonus Subdomain",
+                "sec-bonus-subdomain",
+                love,
+            ),
+            option("cleric-domain", "Power (Book page 91)", "power-two", love),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Book page x)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "sorcerer-bloodline",
+                "Power (Book page 70)",
+                "power-two",
+                brutal,
+            ),
+            option(
+                "bloodrager-bloodline",
+                "Brutal",
+                "sec-brutal-wildblooded-mutation",
+                brutal,
+            ),
+        ] {
+            let found = problems(entry);
+            assert!(found.iter().any(|error| error.contains("replaces bravery") && error.contains("not listed")), "{found:?}");
+        }
     }
 
     #[test]
