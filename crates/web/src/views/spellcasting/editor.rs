@@ -239,16 +239,8 @@ fn Setup(page: Page) -> impl IntoView {
             } else {
                 view! { <p>{style.get_untracked().label()}</p> }.into_fresh()
             }}
-            <label>"Default spell list"
-                <select on:change=move |event| list.set(event_target_value(&event))>
-                    <option value="" selected=move || list.get().is_empty()>"All spells"</option>
-                    {move || page.lists.with(|lists| lists.as_ref().map(|lists| lists.classes.iter().map(|class| {
-                        let label = class.name.clone();
-                        let value = label.clone();
-                        view! { <option value=value selected=move || list.with(|list| *list == label)>{class.name.clone()}</option> }
-                    }).collect_view()))}
-                </select>
-            </label>
+            <ChoiceMenu label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
+                selected=Signal::derive(move || list.get()) choose=Callback::new(move |value| list.set(value)) />
             {blank.then(|| view! {
                 <LevelSelect choices=(1..=9).collect() value=level label="First level" />
                 <Count value=count min=1 label=Signal::derive(move || if style.get() == Style::Individual { "Slots" } else { "Shared slots" }) />
@@ -262,18 +254,88 @@ fn Setup(page: Page) -> impl IntoView {
     }
 }
 
+pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(String, String)> {
+    let mut options = vec![(String::new(), "All spells".into())];
+    if book {
+        options.push((super::reader::BOOK.into(), "My spellbook".into()));
+    }
+    page.lists.with(|lists| {
+        if let Some(lists) = lists {
+            options.extend(lists.classes.iter().map(|class| {
+                let name = class.name.clone();
+                let label =
+                    level.map_or_else(|| name.clone(), |n| format!("{name} · {}", level_name(n)));
+                (name, label)
+            }));
+        }
+    });
+    options
+}
+
+/// An in-flow choice list, like the app's directory filters. Creating a native select
+/// dynamically makes WebKit try to apply an inline style inside the control under our CSP.
+#[component]
+pub(super) fn ChoiceMenu(
+    label: &'static str,
+    options: Signal<Vec<(String, String)>>,
+    selected: Signal<String>,
+    choose: Callback<String>,
+) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let trigger = NodeRef::<leptos::html::Button>::new();
+    let dismiss = move || {
+        open.set(false);
+        if let Some(trigger) = trigger.get_untracked() {
+            let _ = trigger.focus();
+        }
+    };
+    view! {
+        <div class="worksheet-choice" on:keydown=move |event: web_sys::KeyboardEvent| {
+            if event.key() == "Escape" && open.get_untracked() {
+                event.stop_propagation();
+                event.prevent_default();
+                dismiss();
+            }
+        }>
+            <button type="button" class="btn" node_ref=trigger aria-expanded=move || open.get().to_string()
+                on:click=move |_| open.update(|open| *open = !*open)>
+                {move || {
+                    let selected = selected.get();
+                    options.with(|options| options.iter().find(|(key, _)| *key == selected)
+                        .or_else(|| options.first()).map_or_else(|| label.into(), |(_, value)| format!("{label} · {value}")))
+                }}
+            </button>
+            <Show when=move || open.get()>
+                <div class="worksheet-choice-list" role="group" aria-label=label>
+                    {move || options.get().into_iter().map(|(key, name)| {
+                        let pressed = key.clone();
+                        view! {
+                            <button type="button" class="quick-search-row worksheet-result"
+                                aria-pressed=move || selected.with(|value| (*value == pressed).to_string())
+                                on:click=move |_| {
+                                    choose.run(key.clone());
+                                    dismiss();
+                                }>{name}</button>
+                        }
+                    }).collect_view()}
+                </div>
+            </Show>
+        </div>
+    }
+}
+
 #[component]
 fn LevelSelect(choices: Vec<u8>, value: RwSignal<u8>, label: &'static str) -> impl IntoView {
+    let options: Vec<_> = choices
+        .into_iter()
+        .map(|n| (n.to_string(), level_name(n)))
+        .collect();
     view! {
-        <label>{label}
-            <select on:change=move |event| {
-                if let Ok(number) = event_target_value(&event).parse() { value.set(number); }
-            }>
-                {choices.into_iter().map(|number| view! {
-                    <option value=number.to_string() selected=move || value.get() == number>{level_name(number)}</option>
-                }).collect_view()}
-            </select>
-        </label>
+        <ChoiceMenu label options=Signal::derive(move || options.clone())
+            selected=Signal::derive(move || value.get().to_string())
+            choose=Callback::new(move |key: String| {
+                if let Ok(number) = key.parse() { value.set(number); }
+            }) />
     }
 }
 

@@ -18,7 +18,8 @@ async function setup(page: Page, style = "Individual slots", count = "2", book =
   await dialog(page).getByRole("radio", { name: new RegExp(style) }).check();
   await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
   if (book) await dialog(page).getByRole("checkbox", { name: "Track a spellbook" }).check();
-  await dialog(page).getByRole("combobox", { name: "Default spell list" }).selectOption("Cleric");
+  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await modalButton(page, "Cleric").click();
   await modalButton(page, "Create worksheet").click();
   await expect(button(page, "Prepare")).toHaveAttribute("aria-pressed", "true");
 }
@@ -88,8 +89,10 @@ test("individual slots keep stable duplicates, restrictions and the originating 
 
   const second = slot(page, 2).getByRole("button", { name: /^Bless ·/ });
   const sameKey = await slot(page, 2).getAttribute("data-slot");
+  await expect(slot(page, 2).locator(".worksheet-target")).toContainText(/all allies within a 50-ft\. burst/);
   await second.click();
   await expect(dialog(page)).toContainText("Slot 2");
+  const worksheetScroll = await page.evaluate(() => window.scrollY);
   const openPage = dialog(page).getByRole("link", { name: "Open spell page ›" });
   const href = await openPage.getAttribute("href");
   const other = await context.newPage();
@@ -102,6 +105,8 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(back).toBeVisible();
   await back.click();
   await expect(second).toBeFocused();
+  await expect(button(page, "In play")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - worksheetScroll)).toBeLessThanOrEqual(2);
   await page.goForward();
   await expect(back).toBeVisible();
   await page.goBack();
@@ -158,12 +163,13 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   await expect(level(page, "Spellbook").getByRole("button", { name: bless.title, exact: true })).toBeVisible();
   await button(page, "Prepare").click();
   await button(page, "Prepare a spell").click();
-  await expect(dialog(page).getByRole("combobox", { name: "Spell list" })).toHaveValue("#book");
+  await expect(modalButton(page, "Spell list · My spellbook")).toBeVisible();
   await candidate(page, bless.title);
   await modalButton(page, "Add spell").click();
   await expect(slot(page, 1)).toContainText(bless.title);
   await button(page, "Add cantrip").click();
-  await dialog(page).getByRole("combobox", { name: "Spell list" }).selectOption("");
+  await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
+  await modalButton(page, "All spells").click();
   await candidate(page, light.title);
   await modalButton(page, "Add spell").click();
   await button(page, "In play").click();

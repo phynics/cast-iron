@@ -6337,8 +6337,8 @@ label.choice-row {
   gap: var(--space-1);
 }
 
-.worksheet-form :is(textarea, select, input),
-.worksheet-picker :is(select, input) {
+.worksheet-form :is(textarea, input),
+.worksheet-picker input {
   min-width: 0;
   min-height: var(--touch);
   font: inherit;
@@ -6384,4 +6384,16 @@ label.choice-row {
 
 .worksheet-row-undo {
   grid-column: 1 / -1;
+}
+
+.worksheet-choice-list {
+  max-block-size: min(18rem, 40vh);
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.worksheet-choice-list button[aria-pressed="true"] {
+  background: var(--surface-2);
 }

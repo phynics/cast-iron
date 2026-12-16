@@ -1,4 +1,4 @@
-use super::editor::Screen;
+use super::editor::{ChoiceMenu, Screen, spell_lists};
 use super::{Origin, Page, level_name, plain_click, read_id};
 use crate::route::Route;
 use crate::spellcasting::{Change, Conversion, Worksheet};
@@ -34,7 +34,7 @@ pub(super) struct Pick {
     scroll: i32,
 }
 
-const BOOK: &str = "#book";
+pub(super) const BOOK: &str = "#book";
 const PAGE_SIZE: usize = 40;
 const RESULT_ID: &str = "worksheet-result-";
 
@@ -336,18 +336,10 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             <input aria-label="Find a spell" placeholder="Find a spell" type="search" autocomplete="off"
                 node_ref=field prop:value=move || query.get()
                 on:input=move |event| { query.set(event_target_value(&event)); limit.set(PAGE_SIZE); } />
-            <select aria-label="Spell list" on:change=move |event| { scope.set(event_target_value(&event)); limit.set(PAGE_SIZE); }>
-                <option value="" selected=move || scope.get().is_empty()>"All spells"</option>
-                <Show when=book_available>
-                    <option value=BOOK selected=move || scope.get() == BOOK>"My spellbook"</option>
-                </Show>
-                {move || page.lists.with(|lists| lists.as_ref().map(|lists| lists.classes.iter().map(|class| {
-                    let value = class.name.clone();
-                    let option = value.clone();
-                    let label = level.map_or_else(|| value.clone(), |n| format!("{value} · {}", level_name(n)));
-                    view! { <option value=value selected=move || scope.with(|scope| *scope == option)>{label}</option> }
-                }).collect_view()))}
-            </select>
+            <ChoiceMenu label="Spell list" options=Signal::derive(move || spell_lists(page, book_available(), level))
+                selected=Signal::derive(move || scope.get())
+                choose=Callback::new(move |value| { scope.set(value); limit.set(PAGE_SIZE); }) />
+
         </div>
         <Show when=move || current_row().is_some_and(|(_, _, row)| row.spent)>
             <p class="notice">"Swapping keeps this slot expended."</p>
