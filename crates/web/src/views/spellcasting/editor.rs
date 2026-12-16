@@ -151,10 +151,11 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                 }
             }>
             <header class="quick-search-bar worksheet-heading">
-                <h2 id="worksheet-dialog-title">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
+                <span class="worksheet-muted">"Spellcasting"</span>
                 <button class="quick-search-cancel" id="worksheet-dialog-close" on:click=move |_| page.close()>"Close"</button>
             </header>
             <div class="quick-search-body" id="worksheet-dialog-body">
+                <h2 id="worksheet-dialog-title">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
                 {move || page.screen.with(|s| s.as_ref().and_then(|s| {
                     let context = s.heading(page).1;
                     (!context.is_empty()).then(|| view! { <p class="worksheet-context worksheet-muted">{context}</p> })

@@ -307,6 +307,7 @@ test("a pending first import blocks blank actions and long spell context scrolls
   const source = "S".repeat(100);
   const conditions = "C".repeat(500);
   const label = "L".repeat(100);
+  const missing = "ref/spell/" + "z".repeat(190);
   await button(page, "Import worksheet").click();
   await dialog(page).getByRole("textbox", { name: "Import worksheet data" }).fill(JSON.stringify({
     version: 1,
@@ -318,8 +319,11 @@ test("a pending first import blocks blank actions and long spell context scrolls
         { key: 1, spell: bless.id, spent: false, notes: { label, nonconvertible: false } },
       ] }],
       book: [],
-      conversions: [{ key: 2, spell: command.id, minimum: 1, source, conditions }],
-      next_key: 3,
+      conversions: [
+        { key: 2, spell: command.id, minimum: 1, source, conditions },
+        { key: 3, spell: missing, minimum: 1, source, conditions },
+      ],
+      next_key: 4,
     },
   }));
   await modalButton(page, "Review import").click();
@@ -367,9 +371,24 @@ test("a pending first import blocks blank actions and long spell context scrolls
 
   await page.setViewportSize({ width: 320, height: 330 });
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await slot(page, 1).getByRole("button", { name: /^Bless ·/ }).press("Enter");
+  // At large text the mode bar wraps. A real pointer must reach the row between
+  // the header and navigation, even when the remaining screen is very short.
+  const readBless = slot(page, 1).getByRole("button", { name: /^Bless ·/ });
+  if (info.project.name === "mobile-chromium") await readBless.tap();
+  else await readBless.click();
   const body = dialog(page).locator(".quick-search-body");
   await expect(body.locator(".worksheet-context")).toContainText(label);
+  await modalButton(page, "Close").click();
+
+  const unavailable = "Unavailable spell (" + missing + ")";
+  await level(page, "Conversions").getByRole("button", { name: unavailable, exact: true }).press("Enter");
+  await expect(body.getByRole("heading", { name: unavailable, exact: true })).toBeVisible();
+  await expect(body.locator(".worksheet-context")).toContainText(conditions);
+  const notice = body.getByText(/Spell details are unavailable/);
+  await notice.scrollIntoViewIfNeeded();
+  await expect(notice).toBeInViewport();
+  expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(modalButton(page, "Close")).toBeInViewport();
   await modalButton(page, "Close").click();
 
   await level(page, "Conversions").getByRole("button", { name: command.title, exact: true }).press("Enter");

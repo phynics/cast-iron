@@ -6236,6 +6236,27 @@ label.choice-row {
   background: var(--bg);
 }
 
+/* A wrapped mode bar can cover the last usable strip between the app header
+   and bottom navigation. Let both top bars scroll away on short worksheets. */
+@media (max-height: 36rem) {
+  html:has(.worksheet) {
+    scroll-padding-top: var(--space-2);
+  }
+
+  .app:has(.worksheet) {
+    padding-top: 0;
+  }
+
+  .app:has(.worksheet) > .app-header,
+  .worksheet-modes {
+    position: static;
+  }
+
+  .worksheet .worksheet-row {
+    scroll-margin-top: 0;
+  }
+}
+
 .worksheet-modes .btn {
   padding-inline: var(--space-2);
 }
@@ -6274,6 +6295,24 @@ label.choice-row {
 
 .worksheet-row-actions {
   justify-content: end;
+}
+
+.worksheet {
+  container: worksheet / inline-size;
+}
+
+@container worksheet (max-width: 18rem) {
+  .worksheet-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .worksheet-modes {
+    position: static;
+  }
+
+  .worksheet-row-actions {
+    justify-content: start;
+  }
 }
 
 .worksheet-row .btn {
@@ -6315,14 +6354,21 @@ label.choice-row {
   margin-top: var(--space-1);
 }
 
+/* Only the fixed label and Close stay outside the scrolling content. A spell
+   title can be an unavailable entry ID up to 200 characters long. */
 .worksheet-dialog .quick-search-bar {
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: nowrap;
-  overflow-wrap: anywhere;
 }
 
-.worksheet-dialog .quick-search-bar h2 {
-  min-width: 0;
+.worksheet-dialog .quick-search-bar .worksheet-muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#worksheet-dialog-title {
+  overflow-wrap: anywhere;
 }
 
 .worksheet-dialog .worksheet-link {
