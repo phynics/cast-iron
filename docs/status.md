@@ -9,21 +9,21 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 | | |
 |---|---|
 | Corpus | `phynics/cast-iron-data` tag `v0.1.76`, commit `1b1d8cf6fb2a862740b5a2465b9f134ec45c28cd` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-12-16](status/2026-12-16-pin-corpus-v0-1-76.md) |
-| Content version | `v631fb27ad45a5bc2` on main and [release](status/2026-12-16-release-da62b7d-corpus-v0-1-76.md) |
+| Content version | `v631fb27ad45a5bc2` on main and [release](status/2026-12-16-release-cb61e55-corpus-v0-1-76.md) |
 | Library | 31,772 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 8 on `main` (`crates/schema/src/lib.rs`): the library is shipped and stored as gzip files ([decision](decisions/2026-11-27-precompressed-library.md)); `release` is schema 8 since 2026-11-27 (the haunt kind of schema 7 is in it too, [decision](decisions/2026-11-23-haunts-are-a-kind-schema-7.md)) |
 | `INDEX_FORMAT_VERSION` | 2 (`crates/search/src/lib.rs`) |
 
 ## Main and release
 
-- **`release` is at `da62b7d`**, published 2026-12-16 with corpus `v0.1.76`, schema 8 and index format 2 ([release entry](status/2026-12-16-release-da62b7d-corpus-v0-1-76.md)). The previous release was [`861a1be`](status/2026-12-16-release-861a1be-corpus-v0-1-75.md).
+- **`release` is at `cb61e55`**, published 2026-12-16 with corpus `v0.1.76`, schema 8 and index format 2 ([release entry](status/2026-12-16-release-cb61e55-corpus-v0-1-76.md)). The previous release was [`da62b7d`](status/2026-12-16-release-da62b7d-corpus-v0-1-76.md).
 - **`main` pins v0.1.76** with 152 single-power conversions, Scorpion bloodline headings and 115 formatting repairs ([#831](https://github.com/phynics/cast-iron/issues/831)). Promotion follows [releasing.md](releasing.md).
 - **The haunt window and the promotion gate are done.** The haunt kind (schema 7) is published, and the schema upgrade check of [releasing.md](releasing.md) (old library to new shell to new library, an interrupted download, stars including a haunt star made under `rule`) passed before the promotion in Chromium and WebKit.
 - **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. The class-option power check is an error from the v0.1.35 pin: 0 power errors, 19 powers excepted in `power-exceptions.toml` ([#557](https://github.com/phynics/cast-iron/issues/557)).
 
 ## Latest runs
 
-- **Full CI on `main`** passed all 14 jobs at `da62b7d` on 2026-12-16 ([run 49811916813](https://github.com/phynics/cast-iron/actions/runs/49811916813)). All runs: [ci.yml on `main`](https://github.com/phynics/cast-iron/actions/workflows/ci.yml?query=branch%3Amain).
-- **Pages** deployed `da62b7d` from `release` on 2026-12-16 ([run 49816311684](https://github.com/phynics/cast-iron/actions/runs/49816311684)). All runs: [pages.yml](https://github.com/phynics/cast-iron/actions/workflows/pages.yml).
+- **Full CI on `main`** passed all 14 jobs at `cb61e55` on 2026-12-16 ([run 49882850976](https://github.com/phynics/cast-iron/actions/runs/49882850976)). All runs: [ci.yml on `main`](https://github.com/phynics/cast-iron/actions/workflows/ci.yml?query=branch%3Amain).
+- **Pages** deployed `cb61e55` from `release` on 2026-12-16 ([run 49886772972](https://github.com/phynics/cast-iron/actions/runs/49886772972)). All runs: [pages.yml](https://github.com/phynics/cast-iron/actions/workflows/pages.yml).
 - **Measurements:** the integrated-browser run of 2026-11-24 on `2b56cc1` (install, cold start, search, Wizard page) is recorded in [its entry](status/2026-11-24-integrated-browser-measurements.md). These are not iPhone numbers.
-- **Live verification** on 2026-12-16 covered fresh Chromium installation, the v0.1.75 upgrade, saved stars and book choices, offline reading and search. No physical device was tested ([release record](status/2026-12-16-release-da62b7d-corpus-v0-1-76.md)). Earlier checks are in their own entries, such as the [simulator entry](status/2026-11-23-ios-simulator-acceptance-2b56cc1.md) and the [deferred upgrade acceptance](status/2026-11-18-deferred-upgrade-acceptance-6365dba-to-1324e1d.md).
+- **Live verification** on 2026-12-16 covered fresh Chromium installation, the app upgrade from `da62b7d`, saved stars and book choices, offline reading and search. No physical device was tested ([release record](status/2026-12-16-release-cb61e55-corpus-v0-1-76.md)). Earlier checks are in their own entries, such as the [simulator entry](status/2026-11-23-ios-simulator-acceptance-2b56cc1.md) and the [deferred upgrade acceptance](status/2026-11-18-deferred-upgrade-acceptance-6365dba-to-1324e1d.md).
