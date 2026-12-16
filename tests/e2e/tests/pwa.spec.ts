@@ -1,7 +1,7 @@
-import { installedTest as test, expect } from "./fixtures";
-import { installLibrary, waitControlled } from "./helpers";
+import { installedTest as test, expect, goOffline } from "./fixtures";
+import { installLibrary, waitControlled, waitReady } from "./helpers";
 
-test("Application is installable where browser support allows", async ({ page, baseURL }) => {
+test("Application is installable where browser support allows", async ({ page, baseURL, context, server }) => {
   await installLibrary(page);
   await waitControlled(page);
   const scope = new URL(baseURL!).pathname; // /cast-iron/
@@ -23,11 +23,22 @@ test("Application is installable where browser support allows", async ({ page, b
   }
   expect(new URL(manifest.scope, manifestUrl).pathname).toBe(scope);
 
-  // 192 and 512 px icons exist and load as images of their declared size.
-  for (const size of [192, 512]) {
-    const icon = manifest.icons.find((i: any) => i.sizes === `${size}x${size}` && i.type === "image/png" && i.purpose === "any");
-    expect(icon, `${size}px icon`).toBeTruthy();
-    const url = new URL(icon.src, manifestUrl).href;
+  // Reload offline before decoding the document and manifest icons from the shell.
+  await goOffline(context, server);
+  await page.reload();
+  await waitReady(page);
+  const icons = [];
+  for (const [rel, size] of [["icon", 192], ["apple-touch-icon", 180]] as const) {
+    const url = await page.locator(`link[rel="${rel}"]`).evaluate((link: HTMLLinkElement) => link.href);
+    icons.push({ url, size });
+  }
+  for (const [purpose, size] of [["any", 192], ["any", 512], ["maskable", 512]] as const) {
+    const icon = manifest.icons.find((i: any) => i.sizes === `${size}x${size}` && i.type === "image/png" && i.purpose === purpose);
+    expect(icon, `${size}px ${purpose} icon`).toBeTruthy();
+    icons.push({ url: new URL(icon.src, manifestUrl).href, size });
+  }
+  for (const { url, size } of icons) {
+    expect(url.startsWith(new URL(scope, page.url()).href), url).toBe(true);
     const loaded = await page.evaluate(
       (src) =>
         new Promise<{ w: number; h: number }>((resolve, reject) => {
@@ -40,7 +51,6 @@ test("Application is installable where browser support allows", async ({ page, b
     );
     expect(loaded).toEqual({ w: size, h: size });
   }
-  expect(manifest.icons.some((i: any) => i.purpose === "maskable")).toBe(true);
 
   // The service worker controls the page, with a scope that matches the manifest.
   const worker = await page.evaluate(async () => {
