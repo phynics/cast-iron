@@ -541,7 +541,8 @@ feature_by_class = { "ref/class/skald" = "raging-song" }
 The class page uses its own override first, then the shared `feature`, then printed-name
 matching when neither key applies. Each override key must be a full id in `classes`.
 For each class, `corpus-check` verifies that the selected anchor is an explicit
-`{#anchor}` in that class body. A key derived from heading text does not count.
+`{#anchor}` on a top-level heading in that class body. Headings inside lists and quotes
+and keys derived from heading text do not count.
 
 The writer emits the inline table in class id order. Both the writer and the compiler
 omit an empty table, so groups without overrides keep their existing representation

@@ -9,7 +9,7 @@
 //! first (see [`facts_of`] and [`facts_with_type`]).
 
 use crate::route::OptionChoice;
-use cast_iron_schema::headings::{keyed_headings, plain_text};
+use cast_iron_schema::headings::{granting_heading, plain_text};
 use cast_iron_schema::power::{split_ability_tag, straight_apostrophe};
 use cast_iron_schema::{Block, EntryId, Inline, OptionGroup};
 
@@ -122,23 +122,8 @@ struct Candidate {
 /// explicit `{#anchor}`. The row goes after all the text under the heading, before the next
 /// heading of the same or a higher level. `None` when no heading of the body has the anchor.
 fn explicit_link(body: &[Block], group: &OptionGroup, anchor: &str) -> Option<OptionLink> {
-    let keyed = keyed_headings(body);
-    let (index, printed) = body.iter().enumerate().find_map(|(index, block)| {
-        let Block::Heading {
-            anchor: Some(_),
-            content,
-            ..
-        } = block
-        else {
-            return None;
-        };
-        let key = keyed
-            .iter()
-            .find(|(candidate, _)| std::ptr::eq(*candidate, block))
-            .and_then(|(_, key)| key.as_deref());
-        (key == Some(anchor)).then(|| (index, plain_text(content)))
-    })?;
-    let Block::Heading { level, .. } = &body[index] else {
+    let index = granting_heading(body, anchor)?;
+    let Block::Heading { level, content, .. } = &body[index] else {
         return None;
     };
     let before = body[index + 1..]
@@ -147,7 +132,7 @@ fn explicit_link(body: &[Block], group: &OptionGroup, anchor: &str) -> Option<Op
         .map_or(body.len(), |offset| index + 1 + offset);
     Some(OptionLink {
         group: group.slug.clone(),
-        feature: printed.trim().to_string(),
+        feature: plain_text(content).trim().to_string(),
         before,
     })
 }
