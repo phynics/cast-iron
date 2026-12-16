@@ -77,15 +77,24 @@ impl IndexBuilder {
         let n = metas.len().max(1) as f64;
         let mut p = PostingsSection {
             offsets: vec![0],
+            packed: true,
             ..Default::default()
         };
         for (term, list) in table {
             let mut prev = 0;
             for (doc, a, b, c) in &list {
-                put_varint(&mut p.blob, doc - prev);
-                put_varint(&mut p.blob, *a);
-                put_varint(&mut p.blob, *b);
-                put_varint(&mut p.blob, *c);
+                let flags =
+                    u32::from(*a != 0) | (u32::from(*b != 0) << 1) | (u32::from(*c != 0) << 2);
+                put_varint(&mut p.blob, ((doc - prev) << 3) | flags);
+                if *a != 0 {
+                    put_varint(&mut p.blob, *a);
+                }
+                if *b != 0 {
+                    put_varint(&mut p.blob, *b);
+                }
+                if *c != 0 {
+                    put_varint(&mut p.blob, *c);
+                }
                 prev = *doc;
             }
             p.terms.push(term);
