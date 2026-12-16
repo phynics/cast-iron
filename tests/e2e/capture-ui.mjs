@@ -4,6 +4,7 @@
 // every capture (commit, shell and content version, corpus tag, viewport, theme, settled state,
 // masthead probe). The conditional views (storage failure, pending updates, iOS install guide)
 // are in `capture-conditional.mjs`.
+import { readCatalog } from "./catalog.cjs";
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,7 +31,7 @@ const build = buildProvenance();
  * disclosure the browse list really renders.
  */
 function sourceVariantCandidates() {
-  const catalog = JSON.parse(fs.readFileSync(path.join(dist, 'content', build.content_version, 'catalog.json'), 'utf8'));
+  const catalog = readCatalog(path.join(dist, 'content', build.content_version));
   const candidates = [];
   for (const kind of ['creature', 'item', 'spell', 'trait', 'feat']) {
     const groups = new Map();

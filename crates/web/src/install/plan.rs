@@ -378,10 +378,13 @@ mod tests {
     #[test]
     fn schema_one_to_four_libraries_remain_readable_during_the_upgrade() {
         let mut old = manifest();
+        let current = old.files[0].path.clone();
+        old.files[0].path = current.replace("catalog.bin", "catalog.json");
         for version in [1, 2, 3, 4] {
             old.schema_version = version;
             assert_eq!(validate_manifest(&old), Ok(()), "schema {version}");
         }
+        old.files[0].path = current;
         old.schema_version = SCHEMA_VERSION;
         assert_eq!(validate_manifest(&old), Ok(()));
     }
@@ -392,6 +395,7 @@ mod tests {
         // the published content version and offers the current-schema library.
         let mut active = manifest();
         active.schema_version = 3;
+        active.files[0].path = active.files[0].path.replace("catalog.bin", "catalog.json");
         active.content_version = "v0000000000000003".into();
         for file in &mut active.files {
             file.path = file
@@ -403,6 +407,9 @@ mod tests {
 
         let mut published = active.clone();
         published.schema_version = SCHEMA_VERSION;
+        published.files[0].path = published.files[0]
+            .path
+            .replace("catalog.json", "catalog.bin");
         published.content_version = "v0000000000000004".into();
         for file in &mut published.files {
             file.path = file

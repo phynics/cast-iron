@@ -4,7 +4,9 @@
 
 mod build;
 mod correct;
+mod excerpts;
 mod mask;
+mod metadata;
 mod query;
 mod store;
 mod text;
@@ -21,13 +23,15 @@ pub use query::{Highlighter, HitSummary};
 pub use store::IndexError;
 pub use text::{normalize, tokenize};
 
-use store::{MetaSection, PostingsSection, TextSection};
+use metadata::MetaSection;
+use std::sync::Arc;
+use store::{PostingsSection, TextSection};
 
 /// Bumped whenever the serialized layout changes.
 ///
-/// 2: document metadata carries a book section's chapter id and anchor. A version 1 library is
-/// rejected cleanly and the reader is sent to Settings for an update.
-pub const INDEX_FORMAT_VERSION: u32 = 2;
+/// 3: compact postings and v3 metadata/text layout. Version 2 remains readable through the
+/// explicit legacy decoder while installed libraries are upgraded.
+pub const INDEX_FORMAT_VERSION: u32 = 3;
 
 /// The kind of a book-section document: a node of a book's contents tree. Its id is not an
 /// entry id; the result opens `chapter` at `anchor` on the book's chapter page.
@@ -62,7 +66,7 @@ pub struct DocView<'a> {
     pub kind: &'a str,
     pub source: &'a str,
     pub section: &'a str,
-    pub facets: &'a [(String, String)],
+    pub facets: &'a [(Arc<str>, Arc<str>)],
     pub chapter: &'a str,
     pub anchor: &'a str,
 }
@@ -163,10 +167,14 @@ impl DocLists {
         let mut seen: Vec<(&str, &str)> = Vec::new();
         for (ord, doc) in docs.iter().enumerate() {
             let ord = ord as u32;
-            lists.kinds.entry(doc.kind.clone()).or_default().push(ord);
+            lists
+                .kinds
+                .entry(doc.kind.to_string())
+                .or_default()
+                .push(ord);
             lists
                 .sources
-                .entry(doc.source.clone())
+                .entry(doc.source.to_string())
                 .or_default()
                 .push(ord);
             for book in extra.get(&ord).into_iter().flatten() {
@@ -174,15 +182,15 @@ impl DocLists {
             }
             seen.clear();
             for (field, value) in &doc.facets {
-                if seen.contains(&(field.as_str(), value.as_str())) {
+                if seen.contains(&(field.as_ref(), value.as_ref())) {
                     continue;
                 }
-                seen.push((field, value));
+                seen.push((field.as_ref(), value.as_ref()));
                 lists
                     .facets
                     .entry(field.to_lowercase())
                     .or_default()
-                    .entry(value.clone())
+                    .entry(value.to_string())
                     .or_default()
                     .push(ord);
             }
@@ -209,13 +217,24 @@ impl DocLists {
     }
 }
 
+/// Like the spelling cache, filter lists are derived from metadata and extra
+/// memberships. Warming the cache must leave index equality unchanged.
+#[derive(Debug, Clone, Default)]
+struct LazyDocLists(std::sync::OnceLock<DocLists>);
+
+impl PartialEq for LazyDocLists {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// An immutable, queryable index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchIndex {
     pub(crate) meta: MetaSection,
     pub(crate) postings: PostingsSection,
     pub(crate) texts: TextSection,
-    pub(crate) doc_lists: DocLists,
+    doc_lists: LazyDocLists,
     /// Source ranks by source id, kept so `set_extra_sources` and `active_doc_ranks` can
     /// compute the best tier across all active member books (#792).
     pub(crate) source_ranks: std::collections::BTreeMap<String, u8>,
@@ -231,6 +250,7 @@ pub struct SearchIndex {
     /// The words of titles and aliases, built when the first correction is asked for. Not
     /// serialized, so the format is unchanged.
     pub(crate) names: correct::LazyNames,
+    pub(crate) format_version: u32,
 }
 
 impl SearchIndex {
@@ -238,18 +258,19 @@ impl SearchIndex {
         meta: MetaSection,
         postings: PostingsSection,
         texts: TextSection,
+        format_version: u32,
     ) -> Self {
-        let doc_lists = DocLists::build(&meta.docs, &ExtraSources::new());
         Self {
             meta,
             postings,
             texts,
-            doc_lists,
+            doc_lists: Default::default(),
             source_ranks: std::collections::BTreeMap::new(),
             doc_ranks: Vec::new(),
             doc_recency: Vec::new(),
             extra_sources: ExtraSources::new(),
             names: correct::LazyNames::default(),
+            format_version,
         }
     }
 
@@ -288,7 +309,7 @@ impl SearchIndex {
             .map(|(ord, doc)| {
                 let mut best = if book_active(&doc.source) {
                     self.source_ranks
-                        .get(&doc.source)
+                        .get(doc.source.as_ref())
                         .copied()
                         .unwrap_or(NEUTRAL_SOURCE_RANK)
                 } else {
@@ -364,11 +385,11 @@ impl SearchIndex {
         wanted.dedup();
         for (id, book) in wanted {
             let Some(&ord) = ords.get(id) else { continue };
-            if self.meta.docs[ord as usize].source != book {
+            if self.meta.docs[ord as usize].source.as_ref() != book {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists = DocLists::build(&self.meta.docs, &extra);
+        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
     }
@@ -414,11 +435,11 @@ impl SearchIndex {
         wanted.dedup();
         for (id, book) in wanted {
             let Some(&ord) = ords.get(id) else { continue };
-            if self.meta.docs[ord as usize].source != book {
+            if self.meta.docs[ord as usize].source.as_ref() != book {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists = DocLists::build(&self.meta.docs, &extra);
+        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
     }
@@ -434,18 +455,20 @@ impl SearchIndex {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        store::encode(
-            INDEX_FORMAT_VERSION,
-            &self.meta,
-            &self.postings,
-            &self.texts,
-        )
+        store::encode(self.format_version, &self.meta, &self.postings, &self.texts)
     }
 
     /// Never panics; corrupt or truncated input yields `Err`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
         let (m, p, t) = store::decode(INDEX_FORMAT_VERSION, bytes)?;
-        Ok(Self::from_parts(m, p, t))
+        Ok(Self::from_parts(m, p, t, INDEX_FORMAT_VERSION))
+    }
+
+    /// Reads an installed version 2 search index during the schema-9 transition.
+    /// Callers must select this path explicitly from the library manifest version.
+    pub fn from_legacy_v2_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
+        let (m, p, t) = store::decode(2, bytes)?;
+        Ok(Self::from_parts(m, p, t, 2))
     }
 
     pub fn doc_count(&self) -> usize {
@@ -466,9 +489,18 @@ impl SearchIndex {
         })
     }
 
+    // The app supplies extra memberships immediately after decoding. Building
+    // before configure would populate and discard an entire set of filter lists.
+    // Standalone callers without configuration still get the default lists.
+    fn doc_lists(&self) -> &DocLists {
+        self.doc_lists
+            .0
+            .get_or_init(|| DocLists::build(&self.meta.docs, &self.extra_sources))
+    }
+
     /// Values of a facet field with the number of docs having each, sorted by value.
     pub fn facet_values(&self, field: &str) -> Vec<(String, u32)> {
-        self.doc_lists
+        self.doc_lists()
             .facets
             .get(&field.to_lowercase())
             .map(|values| {
@@ -485,7 +517,7 @@ impl SearchIndex {
         field: &str,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<(String, u32)> {
-        let Some(values) = self.doc_lists.facets.get(&field.to_lowercase()) else {
+        let Some(values) = self.doc_lists().facets.get(&field.to_lowercase()) else {
             return Vec::new();
         };
         values
@@ -514,7 +546,7 @@ impl SearchIndex {
         value: &str,
         eligible: impl Fn(&str) -> bool,
     ) -> Vec<&str> {
-        let Some(values) = self.doc_lists.facets.get(&field.to_lowercase()) else {
+        let Some(values) = self.doc_lists().facets.get(&field.to_lowercase()) else {
             return Vec::new();
         };
         let mut ords: Vec<u32> = values
@@ -541,7 +573,7 @@ impl SearchIndex {
                 .docs
                 .iter()
                 .filter(|d| eligible(&d.id))
-                .flat_map(|d| d.facets.iter().map(|(f, _)| f.as_str())),
+                .flat_map(|d| d.facets.iter().map(|(f, _)| f.as_ref())),
         );
         set.into_iter().map(String::from).collect()
     }

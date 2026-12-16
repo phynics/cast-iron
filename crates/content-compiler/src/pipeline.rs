@@ -273,7 +273,19 @@ pub fn package(
 
     // Files, manifest, version.
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    files.insert("catalog.json".into(), json_bytes(&catalog)?);
+    let catalog_bytes = catalog.encode_binary()?;
+    if Catalog::decode_binary(&catalog_bytes)? != catalog {
+        return Err("catalog round trip changed an entry".to_string().into());
+    }
+    files.insert(
+        cast_iron_schema::compact::CATALOG_FILE.into(),
+        catalog_bytes,
+    );
+    let packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
+    let list_bytes = json_bytes(&packed)?;
+    if packed.unpack()? != spell_lists {
+        return Err("spell list round trip changed a detail".to_string().into());
+    }
     files.insert("legal.json".into(), json_bytes(&legal)?);
     files.insert("coverage.json".into(), json_bytes(&coverage)?);
     files.insert("search.bin".into(), search_bin);
@@ -286,7 +298,7 @@ pub fn package(
     let mut derived_bytes = BTreeMap::new();
     for (name, bytes) in [
         (RELATIONS_FILE, json_bytes(&relations)?),
-        (SPELL_LISTS_FILE, json_bytes(&spell_lists)?),
+        (SPELL_LISTS_FILE, list_bytes),
         (BOOKS_FILE, json_bytes(&books)?),
         (OPTION_GROUPS_FILE, json_bytes(&option_groups)?),
         (TRADES_FILE, json_bytes(&trades)?),

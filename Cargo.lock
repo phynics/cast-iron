@@ -157,6 +157,7 @@ name = "cast-iron-schema"
 version = "0.1.0"
 dependencies = [
  "cast-iron-sort",
+ "postcard",
  "serde",
  "serde_json",
 ]

@@ -9,10 +9,10 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 | | |
 |---|---|
 | Corpus | `phynics/cast-iron-data` tag `v0.1.76`, commit `1b1d8cf6fb2a862740b5a2465b9f134ec45c28cd` (`sources/corpus.toml`), corpus format 4. Pin entry: [2026-12-16](status/2026-12-16-pin-corpus-v0-1-76.md) |
-| Content version | `v631fb27ad45a5bc2` on main and [release](status/2026-12-16-release-cb61e55-corpus-v0-1-76.md) |
+| Content version | `v2d7874104b8baf63` on main and `v631fb27ad45a5bc2` on [release](status/2026-12-16-release-cb61e55-corpus-v0-1-76.md) |
 | Library | 31,772 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
-| `SCHEMA_VERSION` | 8 on `main` (`crates/schema/src/lib.rs`): the library is shipped and stored as gzip files ([decision](decisions/2026-11-27-precompressed-library.md)); `release` is schema 8 since 2026-11-27 (the haunt kind of schema 7 is in it too, [decision](decisions/2026-11-23-haunts-are-a-kind-schema-7.md)) |
-| `INDEX_FORMAT_VERSION` | 2 (`crates/search/src/lib.rs`) |
+| `SCHEMA_VERSION` | 9 on main ([compact catalog and spell lists](decisions/2026-12-16-compact-library.md)), 8 on release |
+| `INDEX_FORMAT_VERSION` | [3 on main](decisions/2026-12-16-search-index-v3-postings.md), 2 on release |
 
 ## Main and release
 

@@ -427,11 +427,11 @@ impl SearchIndex {
             return true;
         }
         let d = &self.meta.docs[ord];
-        let text = self.texts.texts.get(ord).map_or("", String::as_str);
+        let text = self.texts.get(ord);
         phrases.iter().all(|phrase| {
             contains_phrase(&d.title, phrase)
                 || d.aliases.iter().any(|a| contains_phrase(a, phrase))
-                || contains_phrase(text, phrase)
+                || contains_phrase(&text, phrase)
         })
     }
 
@@ -447,7 +447,7 @@ impl SearchIndex {
 
         // Nothing is filtered: the precomputed library totals are the answer.
         if filters.is_empty() && text.trim().is_empty() && mask.len() == n && mask.allows_all() {
-            return self.doc_lists.totals.clone();
+            return self.doc_lists().totals.clone();
         }
 
         let (raw_tokens, phrases) = parse_query_text(text);
@@ -543,21 +543,21 @@ impl SearchIndex {
                 counts.total += 1;
             }
             if fail == 0 || Some(fail) == kind_bit {
-                *counts.kinds.entry(doc.kind.clone()).or_default() += 1;
+                *counts.kinds.entry(doc.kind.to_string()).or_default() += 1;
             }
             if fail == 0 || Some(fail) == source_bit {
-                *counts.sources.entry(doc.source.clone()).or_default() += 1;
+                *counts.sources.entry(doc.source.to_string()).or_default() += 1;
                 for book in self.extra_sources.get(&ord).into_iter().flatten() {
                     *counts.sources.entry(book.clone()).or_default() += 1;
                 }
             }
             seen.clear();
             for (field, value) in &doc.facets {
-                if seen.contains(&(field.as_str(), value.as_str())) {
+                if seen.contains(&(field.as_ref(), value.as_ref())) {
                     continue;
                 }
-                seen.push((field, value));
-                let bit = facet_bits.get(field.as_str()).copied().or_else(|| {
+                seen.push((field.as_ref(), value.as_ref()));
+                let bit = facet_bits.get(field.as_ref()).copied().or_else(|| {
                     facet_bits
                         .iter()
                         .find(|(name, _)| name.eq_ignore_ascii_case(field))
@@ -568,8 +568,10 @@ impl SearchIndex {
                     None => fail == 0,
                 };
                 if counts_here {
-                    let key = (field.to_lowercase(), value.clone());
-                    *counts.facets.entry(key).or_default() += 1;
+                    *counts
+                        .facets
+                        .entry((field.to_lowercase(), value.to_string()))
+                        .or_default() += 1;
                 }
             }
         }
@@ -859,12 +861,8 @@ impl SearchIndex {
                 scored.select_nth_unstable_by(top_k, |a, b| b.1.total_cmp(&a.1));
             }
             for (ord, score) in scored[..top_k].iter_mut() {
-                let text = self
-                    .texts
-                    .texts
-                    .get(*ord as usize)
-                    .map_or("", String::as_str);
-                *score += phrase_proximity_bonus(text, &qtokens);
+                let text = self.texts.get(*ord as usize);
+                *score += phrase_proximity_bonus(&text, &qtokens);
             }
             timer.exit(Phase::Scoring);
         }
@@ -903,8 +901,8 @@ impl SearchIndex {
             ord,
             id: d.id.clone(),
             title: d.title.clone(),
-            kind: d.kind.clone(),
-            source: d.source.clone(),
+            kind: d.kind.to_string(),
+            source: d.source.to_string(),
             score,
         }
     }
@@ -1036,7 +1034,7 @@ impl SearchIndex {
                         prefix_alias = true;
                     }
                 }
-                if d.kind == "rule" && exact_alias {
+                if d.kind.as_ref() == "rule" && exact_alias {
                     // Exact named rule sections should beat a longer item title sharing the prefix.
                     boost = BOOST_RULE_ALIAS;
                 } else if !qn.is_empty() && nt.starts_with(&qn) {
@@ -1048,7 +1046,7 @@ impl SearchIndex {
                     } else {
                         BOOST_TITLE_MID_PREFIX
                     };
-                } else if d.kind == "rule" && prefix_alias {
+                } else if d.kind.as_ref() == "rule" && prefix_alias {
                     boost = BOOST_RULE_ALIAS_PREFIX;
                 } else if all_title {
                     boost = BOOST_ALL_IN_TITLE;
@@ -1058,7 +1056,7 @@ impl SearchIndex {
                     boost = BOOST_FEATURE_ALIAS_PREFIX;
                 }
             }
-            if d.kind == crate::BOOK_SECTION_KIND {
+            if d.kind.as_ref() == crate::BOOK_SECTION_KIND {
                 boost *= BOOK_SECTION_BOOST_SCALE;
             }
             scored.push((doc, score + boost));
@@ -1134,8 +1132,8 @@ impl SearchIndex {
         let (id, title, kind, source) = (
             d.id.clone(),
             d.title.clone(),
-            d.kind.clone(),
-            d.source.clone(),
+            d.kind.to_string(),
+            d.source.to_string(),
         );
         timer.exit(Phase::Materialize);
         let mut hit = Hit {
@@ -1157,11 +1155,8 @@ impl SearchIndex {
         timer.enter(Phase::Snippets);
         let d = &self.meta.docs[hit.ord as usize];
         let title_matches = m.ranges(&scan(&d.title));
-        let body = self
-            .texts
-            .texts
-            .get(hit.ord as usize)
-            .map_or("", |s| cap_text(s));
+        let stored = self.texts.get(hit.ord as usize);
+        let body = cap_text(&stored);
         let mut snippet = snippet(body, m);
         timer.exit(Phase::Snippets);
         let alias = if title_matches.is_empty() {

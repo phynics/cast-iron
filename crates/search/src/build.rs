@@ -1,4 +1,5 @@
-use crate::store::{DocMeta, MetaSection, PostingsSection, TextSection, put_varint};
+use crate::metadata::{RawDocMeta, intern};
+use crate::store::{PostingsSection, TextSection, put_varint};
 use crate::text::scan;
 use crate::{DocInput, SearchIndex};
 use std::collections::BTreeMap;
@@ -59,7 +60,7 @@ impl IndexBuilder {
             sa += u64::from(lens[1]);
             sx += u64::from(lens[2]);
             texts.push(cap_text(&d.text).to_string());
-            metas.push(DocMeta {
+            metas.push(RawDocMeta {
                 id: d.id,
                 title: d.title,
                 aliases: d.aliases,
@@ -77,28 +78,38 @@ impl IndexBuilder {
         let n = metas.len().max(1) as f64;
         let mut p = PostingsSection {
             offsets: vec![0],
+            packed: true,
             ..Default::default()
         };
         for (term, list) in table {
             let mut prev = 0;
             for (doc, a, b, c) in &list {
-                put_varint(&mut p.blob, doc - prev);
-                put_varint(&mut p.blob, *a);
-                put_varint(&mut p.blob, *b);
-                put_varint(&mut p.blob, *c);
+                let flags =
+                    u32::from(*a != 0) | (u32::from(*b != 0) << 1) | (u32::from(*c != 0) << 2);
+                assert!(doc - prev <= u32::MAX >> 3, "posting delta exceeds 29 bits");
+                put_varint(&mut p.blob, ((doc - prev) << 3) | flags);
+                if *a != 0 {
+                    put_varint(&mut p.blob, *a);
+                }
+                if *b != 0 {
+                    put_varint(&mut p.blob, *b);
+                }
+                if *c != 0 {
+                    put_varint(&mut p.blob, *c);
+                }
                 prev = *doc;
             }
             p.terms.push(term);
             p.dfs.push(list.len() as u32);
             p.offsets.push(p.blob.len() as u32);
         }
-        let meta = MetaSection {
-            docs: metas,
-            avg_title: (st as f64 / n) as f32,
-            avg_alias: (sa as f64 / n) as f32,
-            avg_text: (sx as f64 / n) as f32,
-        };
-        SearchIndex::from_parts(meta, p, TextSection { texts })
+        let meta = intern(
+            metas,
+            (st as f64 / n) as f32,
+            (sa as f64 / n) as f32,
+            (sx as f64 / n) as f32,
+        );
+        SearchIndex::from_parts(meta, p, TextSection::pack(&texts), 3)
     }
 }
 
