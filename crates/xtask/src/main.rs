@@ -1466,6 +1466,7 @@ mod tests {
             entry_count: 0,
             datasets: vec![],
             corpus_tag: None,
+            corpus_date: None,
         };
         write_manifest(dir, &manifest);
         manifest
@@ -1590,6 +1591,7 @@ mod tests {
             entry_count: 0,
             datasets: vec![],
             corpus_tag: None,
+            corpus_date: None,
         };
         write_manifest(dir, &manifest);
         manifest

@@ -343,6 +343,12 @@ pub fn package(
             .collect(),
         entry_count: entries.len() as u32,
         datasets,
+        corpus_date: corpus_tag.as_deref().and_then(|tag| {
+            include_str!("../../../sources/corpus-dates.tsv")
+                .lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find_map(|(name, date)| (name == tag).then(|| date.to_owned()))
+        }),
         corpus_tag,
     };
 
