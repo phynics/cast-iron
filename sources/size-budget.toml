@@ -30,6 +30,6 @@
 # approves that line. Never raise it to make a build pass without a reason.
 library_bytes = 46840000
 largest_file_bytes = 72210000
-# Inline rule previews (#789) added 25,449 bytes for the Rust view, controller and DOM
-# bindings. The production build measured 2,802,627 bytes.
+# Inline rule previews (#789) added 25,455 bytes for the Rust view, controller and DOM
+# bindings over main at 3058ef24. The production build measured 2,805,350 bytes.
 wasm_bytes = 2810000
