@@ -27,7 +27,7 @@ pub enum HeaderActionKind {
 }
 
 impl HeaderActionKind {
-    /// The visible label. Only Install loses its label on narrow screens.
+    /// Visible status where space permits. The accessible name always stays on the button.
     fn label(self) -> &'static str {
         match self {
             Self::Install => "Install",

@@ -5130,16 +5130,42 @@ input::placeholder {
   }
 }
 
-/* Two short lines fit beside Search even with the full navigation at 48rem. */
-@media (max-width: 22.99rem), (min-width: 48rem) and (max-width: 55.99rem) {
+/* Let the words stack before the action crowds out the brand. Measure the
+   button in rem so enlarged text can fall back to the named icon. */
+@media (max-width: 47.99rem) {
+  .app-header:has(.header-update) {
+    flex-wrap: nowrap;
+    column-gap: min(var(--space-2), 8px);
+  }
+
+  .app-header:has(.header-update) .header-search-btn {
+    width: 44px;
+  }
+
   .header-update {
-    width: min-content;
+    container: update / inline-size;
+    /* Reserve space for the wordmark, Search, gaps and Offline. */
+    width: clamp(44px, 100% - 11.5rem, 9.25rem);
+    min-width: 44px;
     line-height: 1.15;
     text-align: left;
   }
 }
 
+@container update (width < 6.5rem) {
+  .header-action-label {
+    display: none;
+  }
+}
+
+/* Two short lines fit beside Search even with the full navigation at 48rem. */
 @media (min-width: 48rem) and (max-width: 55.99rem) {
+  .header-update {
+    width: min-content;
+    line-height: 1.15;
+    text-align: left;
+  }
+
   .app-header:has(.header-update) .nav-link {
     padding-inline: 0.375rem;
   }
