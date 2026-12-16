@@ -594,8 +594,11 @@ fn v3_packed_postings_are_smaller_and_v2_has_an_explicit_reader() {
         legacy.offsets.push(legacy.blob.len() as u32);
     }
     let v2 = crate::store::encode(2, &idx.meta, &legacy, &idx.texts);
-    let v3 = idx.to_bytes();
-    assert!(v3.len() < v2.len(), "v3={}; v2={}", v3.len(), v2.len());
+    assert!(matches!(
+        SearchIndex::from_legacy_v2_bytes(&idx.to_bytes()),
+        Err(IndexError::UnsupportedVersion(3))
+    ));
+    assert!(idx.postings.blob.len() < legacy.blob.len());
     let old = SearchIndex::from_legacy_v2_bytes(&v2).unwrap();
     assert_eq!(ids(&old, &q("fireball")), ids(&idx, &q("fireball")));
     assert!(matches!(
@@ -703,8 +706,8 @@ fn snippet_window_and_ellipsis() {
 fn stored_text_is_capped_on_char_boundary() {
     let text = "é".repeat(5000);
     let idx = build(vec![doc("a", "T", "k", "s", &text, &[])]);
-    assert!(idx.texts.texts[0].len() <= 6 * 1024);
-    assert!(idx.texts.texts[0].chars().all(|c| c == 'é'));
+    assert!(idx.texts.get(0).len() <= 6 * 1024);
+    assert!(idx.texts.get(0).chars().all(|c| c == 'é'));
 }
 
 #[test]

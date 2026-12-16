@@ -4,6 +4,7 @@
 
 mod build;
 mod correct;
+mod excerpts;
 mod mask;
 mod query;
 mod store;

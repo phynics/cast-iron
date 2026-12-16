@@ -427,11 +427,11 @@ impl SearchIndex {
             return true;
         }
         let d = &self.meta.docs[ord];
-        let text = self.texts.texts.get(ord).map_or("", String::as_str);
+        let text = self.texts.get(ord);
         phrases.iter().all(|phrase| {
             contains_phrase(&d.title, phrase)
                 || d.aliases.iter().any(|a| contains_phrase(a, phrase))
-                || contains_phrase(text, phrase)
+                || contains_phrase(&text, phrase)
         })
     }
 
@@ -859,12 +859,8 @@ impl SearchIndex {
                 scored.select_nth_unstable_by(top_k, |a, b| b.1.total_cmp(&a.1));
             }
             for (ord, score) in scored[..top_k].iter_mut() {
-                let text = self
-                    .texts
-                    .texts
-                    .get(*ord as usize)
-                    .map_or("", String::as_str);
-                *score += phrase_proximity_bonus(text, &qtokens);
+                let text = self.texts.get(*ord as usize);
+                *score += phrase_proximity_bonus(&text, &qtokens);
             }
             timer.exit(Phase::Scoring);
         }
@@ -1157,11 +1153,8 @@ impl SearchIndex {
         timer.enter(Phase::Snippets);
         let d = &self.meta.docs[hit.ord as usize];
         let title_matches = m.ranges(&scan(&d.title));
-        let body = self
-            .texts
-            .texts
-            .get(hit.ord as usize)
-            .map_or("", |s| cap_text(s));
+        let stored = self.texts.get(hit.ord as usize);
+        let body = cap_text(&stored);
         let mut snippet = snippet(body, m);
         timer.exit(Phase::Snippets);
         let alias = if title_matches.is_empty() {

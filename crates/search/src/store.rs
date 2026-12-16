@@ -60,16 +60,20 @@ pub(crate) struct PostingsSection {
     pub dfs: Vec<u32>,
     /// `terms.len() + 1` offsets into `blob`.
     pub offsets: Vec<u32>,
+    #[serde(deserialize_with = "read_blob")]
     pub blob: Vec<u8>,
     /// Runtime interpretation; omitted from the serialized section.
     #[serde(skip)]
     pub packed: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-pub(crate) struct TextSection {
-    pub texts: Vec<String>,
+// Postcard represents &[u8] and Vec<u8> identically. Copy the slice once
+// instead of dispatching the deserializer once per byte of postings.
+fn read_blob<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    <&[u8]>::deserialize(d).map(<[u8]>::to_vec)
 }
+
+pub(crate) use crate::excerpts::TextSection;
 
 /// One decoded posting: doc ordinal and per-field term frequencies.
 #[derive(Clone, Copy, Debug)]
@@ -88,7 +92,7 @@ pub(crate) fn put_varint(out: &mut Vec<u8>, mut v: u32) {
     out.push(v as u8);
 }
 
-fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u32> {
+pub(crate) fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u32> {
     let mut v: u32 = 0;
     for shift in (0..35).step_by(7) {
         let b = *buf.get(*pos)?;
@@ -198,7 +202,7 @@ pub(crate) fn encode(
     let (m, p, t) = (
         enc(postcard::to_allocvec(m)),
         enc(postcard::to_allocvec(p)),
-        enc(postcard::to_allocvec(t)),
+        t.encode(version),
     );
     let mut out = Vec::with_capacity(HEADER_LEN + m.len() + p.len() + t.len());
     out.extend_from_slice(MAGIC);
@@ -246,9 +250,9 @@ pub(crate) fn decode(
     let meta: MetaSection = postcard::from_bytes(&bytes[HEADER_LEN..a]).map_err(bad)?;
     let mut post: PostingsSection = postcard::from_bytes(&bytes[a..b]).map_err(bad)?;
     post.packed = version >= 3;
-    let text: TextSection = postcard::from_bytes(&bytes[b..total]).map_err(bad)?;
+    let text = TextSection::decode(&bytes[b..total], version)?;
     post.validate()?;
-    if text.texts.len() != meta.docs.len() {
+    if text.len() != meta.docs.len() {
         return Err(IndexError::Corrupt("text/doc count mismatch"));
     }
     Ok((meta, post, text))

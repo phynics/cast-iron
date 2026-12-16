@@ -208,13 +208,13 @@ mod tests {
               {"id":"ref/spell/b","kind":"spell","title":"B","source":"two","parent":"ref/spell/a","shard":"a"}
             ]
         }"#).unwrap();
-        let mut data=catalog.encode_binary().unwrap();
-        assert_eq!(Catalog::decode_binary(&data).unwrap(),catalog);
-        assert_eq!(catalog.encode_binary().unwrap(),data);
+        let mut data = catalog.encode_binary().unwrap();
+        assert_eq!(Catalog::decode_binary(&data).unwrap(), catalog);
+        assert_eq!(catalog.encode_binary().unwrap(), data);
         data.push(0);
         assert!(Catalog::decode_binary(&data).is_err());
         data.pop();
-        *data.last_mut().unwrap()=7;
+        *data.last_mut().unwrap() = 7;
         assert!(Catalog::decode_binary(&data).is_err());
         data.pop();
         assert!(Catalog::decode_binary(&data).is_err());
@@ -222,17 +222,23 @@ mod tests {
 
     #[test]
     fn list_facts_share_indices_even_for_empty_fields() {
-        let mut lists=SpellLists::default();
-        for name in ["one","two"] {
-            lists.spells.push(SpellListSpell(EntryId::parse(name).unwrap(),name.into()));
-            lists.details.push(SpellListDetail{school:"illusion".into(),gist:name.into(),..Default::default()});
+        let mut lists = SpellLists::default();
+        for name in ["one", "two"] {
+            lists
+                .spells
+                .push(SpellListSpell(EntryId::parse(name).unwrap(), name.into()));
+            lists.details.push(SpellListDetail {
+                school: "illusion".into(),
+                gist: name.into(),
+                ..Default::default()
+            });
         }
-        let packed=PackedLists::pack(&lists);
-        assert_eq!(packed.facts, ["illusion",""]);
-        let data=serde_json::to_vec(&packed).unwrap();
-        let mut decoded:PackedLists=serde_json::from_slice(&data).unwrap();
-        assert_eq!(packed.unpack().unwrap(),lists);
-        decoded.details[1].1=99;
+        let packed = PackedLists::pack(&lists);
+        assert_eq!(packed.facts, ["illusion", ""]);
+        let data = serde_json::to_vec(&packed).unwrap();
+        let mut decoded: PackedLists = serde_json::from_slice(&data).unwrap();
+        assert_eq!(packed.unpack().unwrap(), lists);
+        decoded.details[1].1 = 99;
         assert!(decoded.unpack().is_err());
     }
 }

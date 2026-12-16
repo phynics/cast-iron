@@ -107,7 +107,7 @@ impl IndexBuilder {
             avg_alias: (sa as f64 / n) as f32,
             avg_text: (sx as f64 / n) as f32,
         };
-        SearchIndex::from_parts(meta, p, TextSection { texts })
+        SearchIndex::from_parts(meta, p, TextSection::pack(&texts))
     }
 }
 

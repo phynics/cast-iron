@@ -831,7 +831,12 @@ impl Library {
         let stored_bytes = manifest_row(&self.0.manifest, "search.bin")
             .map_or(bytes.len() as u64, |row| row.bytes);
         let decode_started = diagnostics::now();
-        let mut index = SearchIndex::from_bytes(&bytes).map_err(|e| LibraryError::Corrupt {
+        let mut index = if self.0.manifest.schema_version < 9 {
+            SearchIndex::from_legacy_v2_bytes(&bytes)
+        } else {
+            SearchIndex::from_bytes(&bytes)
+        }
+        .map_err(|e| LibraryError::Corrupt {
             path: format!("{}/search.bin", self.version()),
             message: format!("{e:?}"),
         })?;
