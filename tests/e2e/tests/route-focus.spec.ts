@@ -86,11 +86,7 @@ for (const start of ["nothing focused", "a footer link focused"]) {
   });
 }
 
-test("A newer navigation cancels the focus move and the scroll of an older one", async ({ page }) => {
-  await installLibrary(page);
-  await page.goto("#/");
-  await frames(page);
-  await spyOnMoves(page);
+async function holdFrames(page: Page) {
   // Hold the animation frames, so that the order is the test's and not the host's.
   await page.evaluate(() => {
     const w = window as unknown as {
@@ -106,6 +102,18 @@ test("A newer navigation cancels the focus move and the scroll of an older one",
       for (const callback of callbacks) callback(performance.now());
     };
   });
+}
+
+async function releaseFrames(page: Page) {
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+}
+
+test("A newer navigation cancels the focus move and the scroll of an older one", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await frames(page);
+  await spyOnMoves(page);
+  await holdFrames(page);
   const held = () => page.evaluate(() => (window as unknown as { held: unknown[] }).held.length);
 
   // Books is processed and its frame is waiting.
@@ -125,7 +133,7 @@ test("A newer navigation cancels the focus move and the scroll of an older one",
   expect(await moves(page)).toEqual({ main: 0, scroll: 0 });
 
   // Release the frames in the order they were queued: only the latest navigation acts.
-  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await releaseFrames(page);
   await expect(page.locator("main#main")).toBeFocused();
   await frames(page);
   expect(await moves(page)).toEqual({ main: 1, scroll: 1 });
@@ -181,4 +189,103 @@ test("Navigating from a scrolled page to a redirected route still opens at the t
   await expect(page.getByRole("heading", { level: 1, name: "Core Rulebook" })).toBeVisible();
   await frames(page);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+// Queue all changes in one turn and deliver every hashchange before releasing the frames.
+// The first matching URL need not be the last event (Books → Settings → Books).
+async function queuedLinks(page: Page, hashes: string[]) {
+  await holdFrames(page);
+  const before = await moves(page);
+  await page.evaluate(async (hashes) => {
+    const nav = document.querySelector('nav[aria-label="Primary"]')!;
+    const changed = new Promise<void>((resolve) => {
+      let remaining = hashes.length;
+      function onChange() {
+        if (--remaining === 0) {
+          window.removeEventListener("hashchange", onChange);
+          resolve();
+        }
+      }
+      window.addEventListener("hashchange", onChange);
+    });
+    for (const hash of hashes) {
+      const link = nav.querySelector<HTMLAnchorElement>(`a[href="${hash}"]`);
+      if (link) {
+        link.focus({ preventScroll: true });
+        link.click();
+      } else {
+        location.hash = hash;
+      }
+    }
+    await changed;
+  }, hashes);
+  await releaseFrames(page);
+  await frames(page);
+  const after = await moves(page);
+  expect(after.scroll - before.scroll).toBe(1);
+  expect(after.main - before.main).toBe(hashes.at(-1) === "#/books" ? 1 : 0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+}
+
+async function scrolledWizard(page: Page) {
+  await page.goto("#/entry/ref/class/wizard");
+  await expect(page.getByTestId("entry-title")).toHaveText("Wizard");
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await frames(page);
+  expect(await page.evaluate(() => window.scrollY)).toBe(1500);
+}
+
+test("Queued links open Books once at the top on desktop and mobile (#778)", async ({ page }) => {
+  await installLibrary(page);
+  await spyOnMoves(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const links of [["#/settings", "#/books"], ["#/books", "#/settings", "#/books"]]) {
+      await scrolledWizard(page);
+      await queuedLinks(page, links);
+      await expect(page.getByRole("heading", { level: 1, name: "Books" })).toBeInViewport();
+      await expect(page.locator("main#main")).toBeFocused();
+    }
+  }
+});
+
+test("Repeated Search in a burst scrolls once and typing keeps focus (#778)", async ({ page }) => {
+  await installLibrary(page);
+  await spyOnMoves(page);
+  await scrolledWizard(page);
+  const search = "#/search?q=fire";
+  await queuedLinks(page, [search, "#/settings", search]);
+  const input = page.locator("#search-input");
+  await expect(input).toBeFocused();
+  const before = await moves(page);
+  await input.fill("fireball");
+  await expect(page).toHaveURL(/#\/search\?q=fireball$/);
+  await frames(page);
+  await expect(input).toBeFocused();
+  expect(await moves(page)).toEqual(before);
+});
+
+test("Two Books history entries with the same URL restore independent offsets (#778)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/books");
+  const books = page.getByRole("heading", { level: 1, name: "Books" });
+  await expect(books).toBeVisible();
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await frames(page);
+  await spyOnMoves(page);
+  await queuedLinks(page, ["#/settings", "#/books"]);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await frames(page);
+
+  for (const [direction, offset] of [["goBack", 900], ["goForward", 400]] as const) {
+    await page[direction]();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await frames(page);
+    await page[direction]();
+    await expect(books).toBeVisible();
+    await frames(page);
+    expect(await page.evaluate(() => window.scrollY)).toBe(offset);
+  }
 });

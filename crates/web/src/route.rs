@@ -1020,9 +1020,24 @@ struct RouteContext {
 pub fn provide_route() {
     let (read, write) = signal(read_location_route());
     // Back and forward fire `hashchange` too, so the browser's history stays the only history.
-    let handle = window_event_listener(leptos::ev::hashchange, move |_| {
+    let handle = window_event_listener(leptos::ev::hashchange, move |event| {
+        // Two links can change the hash before either event runs. Reading the latest address
+        // twice would cancel its arrival frame and treat the second Books or Search update as
+        // an in-page edit that leaves the previous page's scroll in place (#778).
+        if let Ok(href) = window().location().href()
+            && event.new_url() != href
+        {
+            return;
+        }
+        // Books → Settings → Books can queue two events with the final URL. The first
+        // already scheduled the arrival for the live history entry. Keep its focus ticket
+        // even if the frame has yet to activate scroll recording.
+        let route = read_location_route();
+        if read.with_untracked(|shown| *shown == route) && is_current_arrival() {
+            return;
+        }
         crate::focus_guard::begin_navigation();
-        write.set(read_location_route());
+        write.set(route);
     });
     on_cleanup(move || handle.remove());
     provide_context(RouteContext { read });
@@ -1313,6 +1328,17 @@ impl ScrollMemory {
             self.reach(id);
         }
     }
+}
+
+/// Whether the browser is still on the history entry whose arrival the reader handled.
+/// A new entry has no scroll id yet, even when its address matches the previous one.
+pub fn is_current_arrival() -> bool {
+    current_entry_mark(SCROLL_ID_FIELD).is_some_and(|id| {
+        SCROLL_MEMORY.with(|memory| {
+            let memory = memory.borrow();
+            memory.pending.or(memory.current) == Some(id)
+        })
+    })
 }
 
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
