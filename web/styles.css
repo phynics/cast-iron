@@ -2741,9 +2741,11 @@ mark {
 }
 
 .section-switcher ul {
+  position: relative;
   display: flex;
-  /* Large text (#12 L6): four nowrap links can be wider than the screen; the row wraps. */
-  flex-wrap: wrap;
+  /* Keep the sticky row the height assumed by the section scroll margin. */
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
   gap: var(--space-1);
   margin: 0;
   padding: 0;
@@ -2751,8 +2753,12 @@ mark {
 }
 
 .section-switcher li {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 0 auto;
+}
+
+/* Keep the keyboard outline inside the scrolling row. */
+.section-switcher a:focus-visible {
+  outline-offset: -3px;
 }
 
 .section-switcher a {
@@ -2789,9 +2795,7 @@ mark {
   }
 }
 
-/* Four and five stops (Options, #739) must still share one row at 390 px, because the bar is sticky
-   and its height is the scroll margin of every section: four take the tighter padding, five also
-   the smaller type. At larger text the row wraps, as it always has. */
+/* Make room for more stops before the reader needs to scroll sideways. */
 @media (max-width: 30rem) {
   .section-switcher:has(li:nth-child(4)) a {
     padding: 0 var(--space-1);
@@ -2799,25 +2803,6 @@ mark {
 
   .section-switcher:has(li:nth-child(5)) a {
     font-size: var(--step--2);
-  }
-
-  /* Five or more links keep one sticky row; let them scroll horizontally when the viewport or
-     enlarged text cannot fit them. The section scroll margin stays one row tall. */
-  .section-switcher:has(li:nth-child(5)) ul,
-  .section-switcher:has(a[href*="s=favored-class-bonuses"]) ul {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-  }
-
-  .section-switcher:has(li:nth-child(5)) li,
-  .section-switcher:has(a[href*="s=favored-class-bonuses"]) li {
-    flex: 0 0 auto;
-  }
-
-  .section-switcher:has(li:nth-child(5)) a,
-  .section-switcher:has(a[href*="s=favored-class-bonuses"]) a {
-    padding-inline: var(--space-1);
   }
 }
 

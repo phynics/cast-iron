@@ -462,11 +462,13 @@ class page is one column with no side panel. Below 64 rem every entry folds them
 A class page with at least three stops (Overview and two more) has `nav.section-switcher` under the
 summary card: **Overview · Requirements · Features · Options · Archetypes · Favored · Spells**, only the stops the
 class has (Wizard and Arcanist six, Fighter four). At 390 px four stops take the tighter padding and
-five or more also `--step--2` type; a Favored stop or five or more links keeps one row and
-scrolls horizontally when needed, so the sticky bar keeps its measured height. Options is the stop of a base class that has an
+five or more also use `--step--2` type. The bar stays one row high and scrolls horizontally
+when needed to reveal the selected stop, including on a direct load or history jump.
+Options is the stop of a base class that has an
 option group (see "Options section"). Requirements starts at the top-level `Requirements` heading,
-and Favored bonuses at the top-level `Favored Class Bonuses` heading. That section's rules link opens
-the Advanced Race Guide's favored-class rules anchor. A prestige class has Overview, Requirements
+and Favored at the top-level `Favored Class Bonuses` heading. The section points to the Races
+list for bonuses in individual race entries and to the Advanced Race Guide for the general rules.
+A prestige class has Overview, Requirements
 and Features and gets the bar (#443): its
 introduction can run past 2,000 px at 390 px before the Requirements. The bar replaces the
 `On this page` disclosure on base classes, whose list was 40 or more headings. A prestige class keeps

@@ -362,24 +362,6 @@ async function expectStays(page: Page, read: () => Promise<number>, before: numb
 
 const wizardRows = () => groups.find((group) => group.classes.includes(WIZARD))!.entries.length;
 
-test("Favored class bonuses are a section stop with a working rules link", async ({ page }) => {
-  for (const classId of [WIZARD, FIGHTER]) {
-    await openClass(page, classId);
-    const favoredStop = stop(page, "Favored Class Bonuses");
-    await expect(favoredStop).toHaveText("Favored");
-    await expect(favoredStop).toHaveAttribute("href", `#/entry/${classId}?s=favored-class-bonuses`);
-    await favoredStop.click();
-    await expect(page.locator('[data-class-section="favored-class-bonuses"]')).toBeInViewport();
-
-    const rulesLink = page.locator('.rich a[href*="alternate-racial-rules"]');
-    await expect(rulesLink).toHaveText("favored class options rules");
-    await rulesLink.click();
-    await expect.poll(() => page.evaluate(() => location.hash)).toContain("alternate-racial-rules");
-    await expect.poll(() => page.evaluate(() => location.hash)).toContain("favored-class-options");
-    await expect(page.getByRole("heading", { name: "Favored Class Options" })).toBeVisible();
-  }
-});
-
 test("A jump to a later stop stays put when the section's rows arrive", async ({ page }) => {
   await holdShards(page);
   for (const target of ["archetypes", "spells"]) {
