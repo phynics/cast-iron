@@ -341,12 +341,12 @@ fn WorksheetBody(page: Page) -> impl IntoView {
     });
     view! {
         <div class="worksheet-tools worksheet-modes" role="group" aria-label="Worksheet mode">
-            <button id="worksheet-play" class="btn" aria-pressed=move || page.mode.get() == Mode::Play
+            <button id="worksheet-play" class="btn" aria-pressed=move || (page.mode.get() == Mode::Play).to_string()
                 on:click=move |_| page.set_mode(Mode::Play)>"In play"</button>
-            <button id="worksheet-prepare" class="btn" aria-pressed=move || page.mode.get() == Mode::Prepare
+            <button id="worksheet-prepare" class="btn" aria-pressed=move || (page.mode.get() == Mode::Prepare).to_string()
                 on:click=move |_| page.set_mode(Mode::Prepare)>"Prepare"</button>
             <Show when=book>
-                <button class="btn" aria-pressed=move || page.mode.get() == Mode::Book
+                <button class="btn" aria-pressed=move || (page.mode.get() == Mode::Book).to_string()
                     on:click=move |_| page.set_mode(Mode::Book)>"Spellbook"</button>
             </Show>
         </div>

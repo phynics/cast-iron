@@ -184,7 +184,7 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   edited.worksheet.style = "known";
   edited.worksheet.levels[0].used = 0;
   const importField = dialog(page).getByRole("textbox", { name: "Import worksheet data" });
-  await importField.fill(original.replace('"version":1', '"version":999'));
+  await importField.fill(original.replace('"version":1', '"version":2'));
   await modalButton(page, "Review import").click();
   await expect(dialog(page).getByRole("alert")).toContainText("Unsupported");
   await importField.fill(JSON.stringify(edited));
