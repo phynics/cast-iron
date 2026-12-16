@@ -73,7 +73,7 @@ pub(super) fn Check(
     let reason = move || unavailable.map(|reason| reason.get()).unwrap_or("");
     view! {
         <label class="attack-check">
-            <input type="checkbox" prop:checked=move || value.get()
+            <input type="checkbox" prop:checked=move || value.get() && reason().is_empty()
                 disabled=move || !reason().is_empty() on:change=move |ev| set.run(event_target_checked(&ev)) />
             <span>{label}<small>{reason}</small></span>
         </label>
