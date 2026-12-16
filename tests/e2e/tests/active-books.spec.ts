@@ -725,8 +725,20 @@ installedTest("A search hint offers to include an inactive book without changing
   await waitResults(page, entry.title);
   await page.locator(".inactive-books-hint")
     .getByRole("button", { name: "Show inactive matches", exact: true }).click();
-  // Exact id (or id plus an anchor): a nested add-on such as `<id>/mythic` shares the prefix.
-  await expect(page.locator(`.results a[href="#/entry/${entry.id}"], .results a[href^="#/entry/${entry.id}#"]`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide inactive matches" })).toBeVisible();
+  // Active matches can fill several pages. The active mythic add-on shares the spell's id prefix.
+  const spell = page.locator(
+    `.results .inactive-hit a[href="#/entry/${entry.id}"], .results .inactive-hit a[href^="#/entry/${entry.id}#"]`,
+  );
+  const more = page.getByRole("button", { name: "Show more results" });
+  const hits = page.locator(".results > .hit");
+  while (!(await spell.isVisible()) && await more.isVisible()) {
+    const shown = await hits.count();
+    await more.click();
+    await expect(hits.nth(shown)).toBeVisible();
+  }
+  await expect(spell).toBeVisible();
+  await expect(spell).toContainText(`${source.title} · Inactive`);
   await page.goto("#/books/manage");
   await openBookGroups(page);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
