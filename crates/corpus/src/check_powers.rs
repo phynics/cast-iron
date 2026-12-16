@@ -15,7 +15,7 @@
 use crate::check::{Report, body_text};
 use crate::load::{Corpus, Stored};
 use cast_iron_schema::EntryKind;
-use cast_iron_schema::power::{candidates, classify, is_import_row, validate_power};
+use cast_iron_schema::power::{BlockKind, candidates, classify, is_import_row, validate_power};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -137,6 +137,15 @@ pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
     }
 }
 
+// The importer also generated metadata outside power blocks. "Spells" is a
+// printed run-in in archetypes and classes, but an import row in class options.
+fn is_feature_import(kind: EntryKind, block: &BlockKind<'_>) -> bool {
+    is_import_row(block)
+        || matches!(block, BlockKind::Row(row) if
+        matches!(row.label.as_str(), "Details" | "Gained class skills" | "Lost class skills")
+        || (kind == EntryKind::ClassOption && row.label == "Spells"))
+}
+
 fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Report) {
     let wanted: BTreeSet<PowerKey> = exceptions.iter().map(PowerException::key).collect();
     // The exceptions that name a failing power, and those that name one that passes.
@@ -154,7 +163,7 @@ fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Rep
             && (entry.kind == EntryKind::Archetype || !entry.fields.features().is_empty())
         {
             for (index, block) in entry.body.iter().enumerate() {
-                if is_import_row(&classify(block)) {
+                if is_feature_import(entry.kind, &classify(block)) {
                     report.problems.push(format!(
                         "{}:{}: [feature-prose] entry `{}` has a bold import row; use printed feature prose",
                         stored.path.display(), block_line(stored, index), entry.id
@@ -338,6 +347,33 @@ mod tests {
     }
 
     #[test]
+    fn converted_options_reject_metadata_outside_power_blocks() {
+        for label in [
+            "Details",
+            "Spells",
+            "Gained class skills",
+            "Lost class skills",
+        ] {
+            let mut entry = option(
+                "ref/hex/test",
+                EntryKind::ClassOption,
+                vec![row(label, "Fly, Swim")],
+            );
+            assert_silent(&format_four(entry.clone()));
+            let TypedFields::ClassOption(fields) = &mut entry.fields else {
+                unreachable!()
+            };
+            fields.features.push(cast_iron_schema::FeatureFact {
+                anchor: "example".into(),
+                level: None,
+            });
+            let report = format_four(entry);
+            assert_eq!(report.problems.len(), 1, "{label}");
+            assert!(report.problems[0].contains("[feature-prose]"));
+        }
+    }
+
+    #[test]
     fn class_error_points_to_the_import_row_after_printed_text() {
         let mut entry = rule(
             "ref/class/test",
@@ -369,6 +405,7 @@ mod tests {
     fn printed_run_ins_and_pre_transition_archetypes_remain_valid() {
         assert_silent(&format_four(archetype(vec![
             row("Special", "A printed requirement."),
+            row("Spells", "Printed text."),
             row("Replacement Power", "A printed label."),
             paragraph(vec![Inline::text("At 8th level, the bonus increases.")]),
         ])));
