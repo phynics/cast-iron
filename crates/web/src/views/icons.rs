@@ -225,14 +225,15 @@ pub fn install_add_home() -> impl IntoView {
     }
 }
 
-/// The quiet header action icon: install when `update` is false, an update when it is true.
+/// A circled up arrow for updates, a download arrow for Install.
 pub fn header_action(update: bool) -> impl IntoView {
     view! {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             {if update {
                 view! {
-                    <path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v6h-6"/>
+                    <circle cx="12" cy="12" r="9.5"/>
+                    <path d="M12 17V7m-4 4 4-4 4 4"/>
                 }.into_any()
             } else {
                 view! {

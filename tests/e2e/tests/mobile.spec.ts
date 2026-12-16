@@ -253,9 +253,24 @@ test("Mobile header Install button is icon-only, a full touch target, and crowds
   expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
   expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
   const search = (await searchIcon(page).boundingBox())!;
-  expect(search.x + search.width).toBeLessThanOrEqual(box.x);
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(search.x);
+  expect(Math.abs(search.y - box.y)).toBeLessThan(1);
+  const overflow = () => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  // With enlarged text and both optional icons, Search must still end the same row.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await context.setOffline(true);
+  const offline = page.locator("header .offline-mark");
+  await expect(offline).toBeVisible();
+  const installBox = (await button.boundingBox())!;
+  const offlineBox = (await offline.boundingBox())!;
+  const searchBox = (await searchIcon(page).boundingBox())!;
+  expect(installBox.x + installBox.width).toBeLessThanOrEqual(offlineBox.x);
+  expect(offlineBox.x + offlineBox.width).toBeLessThanOrEqual(searchBox.x);
+  expect(Math.abs(installBox.y - searchBox.y)).toBeLessThan(1);
+  expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
 installedTest("Mobile entry header is compact: one metadata line and an icon star", async ({ page }) => {

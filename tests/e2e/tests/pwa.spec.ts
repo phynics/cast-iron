@@ -27,6 +27,16 @@ test("Application is installable where browser support allows", async ({ page, b
   await goOffline(context, server);
   await page.reload();
   await waitReady(page);
+  // The offline indicator must leave Quick Search at the right edge of the header.
+  const header = page.locator("header.app-header");
+  await expect(header.locator(".offline-mark")).toBeVisible();
+  const search = header.locator(".header-search-btn");
+  await expect(search).toBeVisible();
+  expect(await search.evaluate((button) => {
+    const row = button.parentElement!;
+    const right = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+    return Math.abs(button.getBoundingClientRect().right - right);
+  })).toBeLessThan(1);
   const icons = [];
   for (const [rel, size] of [["icon", 192], ["apple-touch-icon", 180]] as const) {
     const url = await page.locator(`link[rel="${rel}"]`).evaluate((link: HTMLLinkElement) => link.href);
@@ -39,6 +49,13 @@ test("Application is installable where browser support allows", async ({ page, b
   }
   for (const { url, size } of icons) {
     expect(url.startsWith(new URL(scope, page.url()).href), url).toBe(true);
+    // An artwork change needs a new URL even if the filename and dimensions stay the same.
+    const version = await page.evaluate(async (src) => {
+      const response = await fetch(src);
+      const digest = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
+      return Array.from(new Uint8Array(digest, 0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+    }, url);
+    expect(new URL(url).searchParams.get("v"), url).toBe(version);
     const loaded = await page.evaluate(
       (src) =>
         new Promise<{ w: number; h: number }>((resolve, reject) => {

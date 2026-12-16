@@ -27,7 +27,7 @@ pub enum HeaderActionKind {
 }
 
 impl HeaderActionKind {
-    /// The visible label. Narrow screens show only the icon.
+    /// Visible status where space permits. The accessible name always stays on the button.
     fn label(self) -> &'static str {
         match self {
             Self::Install => "Install",
@@ -90,11 +90,6 @@ impl HeaderActionKind {
         }
     }
 
-    /// Update marks the icon with a pip, so the waiting update is visible without a label.
-    fn has_pip(self) -> bool {
-        self != Self::Install
-    }
-
     fn activate(self, install: InstallCtx, opener: Option<web_sys::HtmlElement>) {
         match self {
             Self::Install => install.request(opener),
@@ -154,9 +149,11 @@ pub fn HeaderAction() -> impl IntoView {
 #[component]
 fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
     let install = use_install();
+    let update = kind != HeaderActionKind::Install;
     view! {
         <button
             class="header-action-btn"
+            class:header-update=update
             type="button"
             aria-label=kind.aria_label()
             on:click=move |event| {
@@ -166,12 +163,7 @@ fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
                 kind.activate(install, opener);
             }
         >
-            <span class="header-action-icon">
-                {icons::header_action(kind.has_pip())}
-                {kind.has_pip().then(|| view! {
-                    <span class="header-action-pip" aria-hidden="true"></span>
-                })}
-            </span>
+            {icons::header_action(update)}
             <span class="header-action-label">{kind.label()}</span>
         </button>
     }

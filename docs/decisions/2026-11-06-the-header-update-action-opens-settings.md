@@ -1,8 +1,8 @@
 ---
 title: "The header update action opens Settings"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-17-visible-update-label"]
 issues: [205]
 prs: []
 area: install-offline

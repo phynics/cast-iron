@@ -483,7 +483,6 @@ fn Reader(library: Library) -> impl IntoView {
                     <NavLink label="Table" route=Route::Quick />
                     <NavLink label="Settings" route=Route::Settings />
                 </nav>
-                <QuickSearchButton />
                 <HeaderAction />
                 <Show when=move || !app.online.get()>
                     <span class="offline-mark">
@@ -492,6 +491,7 @@ fn Reader(library: Library) -> impl IntoView {
                         <span class="sr-only">". Everything here still works."</span>
                     </span>
                 </Show>
+                <QuickSearchButton />
             </header>
             <InstallGuide />
             <QuickSearchLayer />

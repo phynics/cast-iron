@@ -275,27 +275,25 @@ main:focus {
   align-items: center;
 }
 
-/* The wordmark is an outlined SVG (icons/wordmark.svg) used as a mask, so one file serves both
-   themes: the paint below is the colour of the page ink, with a faint oil-slick sheen laid over
-   it. The sheen is a fixed gradient. Nothing moves. */
+/* Match the SVG viewBox. The two colour breaks fall in the gaps on either side
+   of the skillet, so the rim stays copper as the wordmark shrinks. */
 .brand-mark {
-  --wordmark-ar: 6.455;
+  --wordmark-ar: calc(845.6 / 129.6);
   display: block;
   flex: none;
-  height: 1.4rem;
+  aspect-ratio: var(--wordmark-ar);
   width: calc(1.4rem * var(--wordmark-ar));
   background: var(--ink);
   background-image: linear-gradient(
-    100deg,
-    var(--ink) 0%,
-    color-mix(in oklab, var(--ink) 70%, #3b82f6) 24%,
-    color-mix(in oklab, var(--ink) 66%, #a855f7) 42%,
-    color-mix(in oklab, var(--ink) 70%, #14b8a6) 60%,
-    color-mix(in oklab, var(--ink) 68%, #f59e0b) 78%,
-    var(--ink) 100%
+    90deg,
+    var(--ink) 71.1%,
+    var(--accent) 71.1%,
+    color-mix(in oklab, var(--accent) 65%, var(--ink)) 78%,
+    var(--accent) 85.6%,
+    var(--ink) 85.6%
   );
-  -webkit-mask: url("icons/wordmark.svg") left center / contain no-repeat;
-  mask: url("icons/wordmark.svg") left center / contain no-repeat;
+  -webkit-mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
+  mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
 }
 
 @media (forced-colors: active) {
@@ -5158,38 +5156,17 @@ input::placeholder {
   height: 1.25rem;
 }
 
-/* The icon wrapper carries the update pip at its top-right corner. */
-.header-action-icon {
-  position: relative;
-  display: inline-flex;
+.header-update svg {
+  color: var(--accent);
 }
 
-.header-action-pip {
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  /* A surface-colored ring keeps the pip distinct from the arrow tip it touches. */
-  box-shadow: 0 0 0 1.5px var(--surface);
-}
-
-.header-action-btn:hover .header-action-pip {
-  box-shadow: 0 0 0 1.5px var(--surface-2);
-}
-
-/* Below 64rem the header action and the Offline mark show only their glyphs, so the four tabs,
-   the search icon, the action and the mark fit one row at 48rem. The accessible names stay: the
-   button's `aria-label`, and the mark's text, which is only visually hidden. */
+/* Install and Offline can shrink to glyphs. Keep the update state readable. */
 @media (max-width: 63.99rem) {
   .header-action-btn {
-    width: var(--touch);
     padding: 0;
   }
 
-  .header-action-label {
+  .header-action-btn:not(.header-update) .header-action-label {
     display: none;
   }
 
@@ -5201,6 +5178,37 @@ input::placeholder {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+
+/* Let the words stack before the action crowds out the brand. Measure the
+   button in rem so enlarged text can fall back to the named icon. */
+@media (max-width: 47.99rem) {
+  .header-update {
+    container: update / inline-size;
+    /* Reserve space for the wordmark, Search, gaps and Offline. */
+    width: clamp(44px, 100% - 11.5rem, 9.25rem);
+    line-height: 1.15;
+    text-align: left;
+  }
+}
+
+@container update (width < 6.5rem) {
+  .header-action-label {
+    display: none;
+  }
+}
+
+/* Two short lines fit beside Search even with the full navigation at 48rem. */
+@media (min-width: 48rem) and (max-width: 55.99rem) {
+  .header-update {
+    width: min-content;
+    line-height: 1.15;
+    text-align: left;
+  }
+
+  .app-header:has(.header-update) .nav-link {
+    padding-inline: 0.375rem;
   }
 }
 
@@ -5285,13 +5293,19 @@ input::placeholder {
   flex: none;
 }
 
-/* Large text (#12 L6). `--touch` and the wordmark are rem sizes, so at 200 % text the wordmark
-   (289 px) and a search button (88 px) no longer fit a 390 px screen. On a phone the brand takes
-   what the other controls leave, and the wordmark scales down inside it (the mask is `contain`);
-   a control that still does not fit moves to a second row instead of leaving the screen. */
+/* Keep Search at the same right edge as actions appear and disappear. At 200% text,
+   44px still fits a 40px glyph. Let the wordmark scale into the remaining space. */
 @media (max-width: 47.99rem) {
   .app-header {
-    flex-wrap: wrap;
+    column-gap: min(var(--space-2), 8px);
+  }
+
+  .app-header .header-search-btn {
+    width: 44px;
+  }
+
+  .app-header .header-action-btn {
+    min-width: 44px;
   }
 
   .app-header .brand {
