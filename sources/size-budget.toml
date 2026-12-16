@@ -25,4 +25,6 @@ largest_file_bytes = 30970000
 # Raised for Search Group 5 (#790, #792, #793, #794): measured 2,753,153 bytes.
 # Schema 9 reads both installed schema 8 and compact files (#791, #796).
 # Measured 2,816,709 bytes with both readers.
-wasm_bytes = 2830000
+# Inline rule previews (#789) add 25,485 bytes for the Rust view, controller and DOM
+# bindings over main at 934d2591. The production build measured 2,842,194 bytes.
+wasm_bytes = 2850000
