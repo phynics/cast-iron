@@ -10,7 +10,7 @@ import { installLibrary, openBookGroups, visibleWithout, waitControlled } from "
 // compiled corpus (docs/decisions/2026-11-27-class-options-section.md).
 
 const corpus = loadCorpus();
-const groups: { slug: string; label: string; singular: string; classes: string[]; entries: string[] }[] = JSON.parse(
+const groups: { slug: string; label: string; singular: string; feature_by_class?: Record<string, string>; classes: string[]; entries: string[] }[] = JSON.parse(
   fs.readFileSync(path.join(GENERATED, corpus.version, "option-groups.json"), "utf8"),
 ).groups;
 const stubs = new Map<string, any>(corpus.catalog.entries.map((stub: any) => [stub.id, stub]));
@@ -117,6 +117,12 @@ const KEYED: { classId: string; slug: string; anchor: string }[] = [
   { classId: "ref/class/witch", slug: "witch-patron", anchor: "patron-spells" },
   { classId: "ref/class/summoner", slug: "summoner-evolution", anchor: "eidolon" },
 ];
+
+// The current pin predates the Skald mapping. Exercise it as soon as the corpus supplies it.
+const skald = "ref/class/skald";
+if (groups.find((group) => group.slug === "bardic-masterpiece")?.feature_by_class?.[skald]) {
+  KEYED.push({ classId: skald, slug: "bardic-masterpiece", anchor: "raging-song" });
+}
 
 for (const { classId, slug, anchor } of KEYED) {
   test(`The ${slug} row sits under the #${anchor} heading of ${classId}`, async ({ page }) => {

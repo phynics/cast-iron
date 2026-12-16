@@ -132,6 +132,18 @@ pub fn keyed_headings(body: &[Block]) -> Vec<(&Block, Option<String>)> {
     keyed
 }
 
+/// The top-level heading where a class page can insert an option row. Nested headings
+/// participate in key disambiguation, but a row cannot be inserted inside a quote or list.
+pub fn granting_heading(body: &[Block], anchor: &str) -> Option<usize> {
+    let (heading, _) = keyed_headings(body)
+        .into_iter()
+        .find(|(_, key)| key.as_deref() == Some(anchor))?;
+    if !matches!(heading, Block::Heading { anchor: Some(key), .. } if !key.is_empty()) {
+        return None;
+    }
+    body.iter().position(|block| std::ptr::eq(block, heading))
+}
+
 /// Final URL anchor keys for every heading in `body`, in document order. See [`keyed_headings`].
 pub fn heading_keys(body: &[Block]) -> Vec<Option<String>> {
     keyed_headings(body)

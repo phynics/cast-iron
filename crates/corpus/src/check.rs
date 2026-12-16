@@ -9,7 +9,9 @@ use crate::drift::{
 };
 use crate::entry::entry_path;
 use crate::load::Corpus;
-use cast_iron_schema::headings::{headings_in_order, keyed_headings, plain_text, slugify};
+use cast_iron_schema::headings::{
+    granting_heading, headings_in_order, keyed_headings, plain_text, slugify,
+};
 use cast_iron_schema::{
     Block, BookNode, BookTree, EntryId, EntryKind, Inline, Relation, RelationKind, RelationLabel,
     RuleEntry, TypedFields, stat_sets,
@@ -2353,6 +2355,39 @@ fn check_variant_cycles(edges: &BTreeMap<String, Vec<String>>, report: &mut Repo
     }
 }
 
+// Let TOML locate the values, including quoted keys, dotted keys and table headers.
+#[derive(Default, serde::Deserialize)]
+struct OptionLocations {
+    #[serde(default)]
+    groups: BTreeMap<String, toml::Spanned<GroupLocations>>,
+}
+
+#[derive(serde::Deserialize)]
+struct GroupLocations {
+    feature: Option<toml::Spanned<String>>,
+    #[serde(default)]
+    feature_by_class: BTreeMap<String, toml::Spanned<String>>,
+}
+
+fn option_line(text: &str, start: usize) -> usize {
+    text[..start].bytes().filter(|&b| b == b'\n').count() + 1
+}
+
+impl OptionLocations {
+    fn line(&self, text: &str, slug: &str, class: Option<&str>) -> usize {
+        let Some(group) = self.groups.get(slug) else {
+            return 1;
+        };
+        let fields = group.get_ref();
+        let value = match class {
+            Some(id) => fields.feature_by_class.get(id),
+            None => fields.feature.as_ref(),
+        };
+        let start = value.map_or_else(|| group.span().start, |value| value.span().start);
+        option_line(text, start)
+    }
+}
+
 fn check_option_groups(corpus: &Corpus, ids: &BTreeSet<&str>, report: &mut Report) {
     let mut used: BTreeMap<&str, usize> = BTreeMap::new();
     for stored in corpus.entries.values() {
@@ -2373,11 +2408,12 @@ fn check_option_groups(corpus: &Corpus, ids: &BTreeSet<&str>, report: &mut Repor
         *used.entry(fields.group.as_str()).or_default() += 1;
     }
     let text = std::fs::read_to_string(corpus.dir.join("option-groups.toml")).unwrap_or_default();
+    let locations = toml::from_str::<OptionLocations>(&text).unwrap_or_default();
     for (slug, group) in &corpus.option_groups.groups {
-        let line = text
-            .lines()
-            .position(|line| line.trim() == format!("[groups.{slug}]"))
-            .map_or(1, |index| index + 1);
+        let line = locations
+            .groups
+            .get(slug)
+            .map_or(1, |group| option_line(&text, group.span().start));
         for class in &group.classes {
             if !ids.contains(class.as_str()) {
                 report.problems.push(format!(
@@ -2390,37 +2426,31 @@ fn check_option_groups(corpus: &Corpus, ids: &BTreeSet<&str>, report: &mut Repor
                 "option-groups.toml:{line}: group `{slug}` holds no class_option entries"
             ));
         }
-        if let Some(feature) = &group.feature {
-            // The `feature = ` line of this group, which follows its table header.
-            let feature_line = text
-                .lines()
-                .enumerate()
-                .skip(line)
-                .take_while(|(_, text)| !text.trim_start().starts_with('['))
-                .find(|(_, text)| text.trim_start().starts_with("feature"))
-                .map_or(line, |(index, _)| index + 1);
-            for class in &group.classes {
-                let Some(stored) = corpus.entries.get(class) else {
-                    continue;
-                };
-                let has_anchor = keyed_headings(&stored.entry.body)
-                    .iter()
-                    .any(|(block, key)| {
-                        matches!(
-                            block,
-                            Block::Heading {
-                                anchor: Some(_),
-                                ..
-                            }
-                        ) && key.as_deref() == Some(feature.as_str())
-                    });
-                if !has_anchor {
-                    report.problems.push(format!(
-                        "option-groups.toml:{feature_line}: group `{slug}` names the feature \
-                         anchor `{feature}`, but `{class}` has no heading with the explicit \
+        for class in group.feature_by_class.keys() {
+            if !group.classes.contains(class) {
+                report.problems.push(format!(
+                    "option-groups.toml:{}: group `{slug}` feature_by_class key `{class}` is not in classes",
+                    locations.line(&text, slug, Some(class))
+                ));
+            }
+        }
+        for class in &group.classes {
+            let (feature, feature_line) = if let Some(anchor) = group.feature_by_class.get(class) {
+                (anchor, locations.line(&text, slug, Some(class)))
+            } else if let Some(anchor) = &group.feature {
+                (anchor, locations.line(&text, slug, None))
+            } else {
+                continue;
+            };
+            let Some(stored) = corpus.entries.get(class) else {
+                continue;
+            };
+            if granting_heading(&stored.entry.body, feature).is_none() {
+                report.problems.push(format!(
+                    "option-groups.toml:{feature_line}: group `{slug}` names the feature \
+                         anchor `{feature}`, but `{class}` has no top-level heading with the explicit \
                          anchor `{{#{feature}}}`"
-                    ));
-                }
+                ));
             }
         }
     }
@@ -5167,6 +5197,7 @@ mod tests {
                 singular: "Discovery".into(),
                 classes: vec!["ref/class/ghost".into()],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5183,6 +5214,7 @@ mod tests {
                 singular: "Empty".into(),
                 classes: vec![],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5361,6 +5393,7 @@ mod tests {
                 singular: "Discovery".into(),
                 classes: vec![],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5758,6 +5791,7 @@ mod tests {
                 singular: "Discovery".into(),
                 classes: vec!["ref/class/wizard".into()],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let report = check(&c);
@@ -5782,9 +5816,78 @@ mod tests {
                 singular: "Inquisition".into(),
                 classes: vec!["ref/class/inquisitor".into()],
                 feature: feature.map(str::to_string),
+                feature_by_class: Default::default(),
             },
         );
         c
+    }
+
+    #[test]
+    fn quoted_option_keys_report_the_value_line() {
+        let text = r#"[groups."song"] # alternate spelling
+'feature' = "music"
+"feature_by_class" = { "ref/class/skald" = "unknown" }
+"#;
+        let locations: OptionLocations = toml::from_str(text).unwrap();
+        assert_eq!(locations.line(text, "song", None), 2);
+        assert_eq!(locations.line(text, "song", Some("ref/class/skald")), 3);
+    }
+
+    #[test]
+    fn granting_rows_cannot_be_placed_inside_quotes_or_lists() {
+        let nested = heading(Some("domain"), "Domain");
+        for block in [
+            Block::Quote {
+                content: vec![nested.clone()],
+            },
+            Block::List {
+                ordered: false,
+                items: vec![vec![nested]],
+            },
+        ] {
+            let mut c = feature_corpus(None, block);
+            c.option_groups
+                .groups
+                .get_mut("inquisition")
+                .unwrap()
+                .feature_by_class
+                .insert("ref/class/inquisitor".into(), "domain".into());
+            assert!(
+                check(&c)
+                    .problems
+                    .iter()
+                    .any(|error| error.contains("no top-level heading"))
+            );
+        }
+    }
+
+    #[test]
+    fn overrides_must_name_a_member_and_its_explicit_heading() {
+        let mut c = feature_corpus(Some("fallback"), heading(Some("domain"), "Domain"));
+        let id = "ref/class/inquisitor";
+        c.option_groups
+            .groups
+            .get_mut("inquisition")
+            .unwrap()
+            .feature_by_class
+            .insert(id.into(), "domain".into());
+        let report = check(&c);
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        let group = c.option_groups.groups.get_mut("inquisition").unwrap();
+        group
+            .feature_by_class
+            .insert("ref/class/witch".into(), "domain".into());
+        group.feature_by_class.insert(id.into(), "missing".into());
+        let errors = check(&c).problems.join("\n");
+        assert!(
+            errors.contains("feature_by_class key `ref/class/witch` is not in classes"),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("names the feature anchor `missing`"),
+            "{errors}"
+        );
+        assert!(!errors.contains("fallback"), "{errors}");
     }
 
     #[test]
@@ -5808,7 +5911,9 @@ mod tests {
         assert!(
             text.contains(
                 "option-groups.toml:1: group `inquisition` names the feature anchor `patron`"
-            ) && text.contains("`ref/class/inquisitor` has no heading with the explicit anchor"),
+            ) && text.contains(
+                "`ref/class/inquisitor` has no top-level heading with the explicit anchor"
+            ),
             "{text}"
         );
 

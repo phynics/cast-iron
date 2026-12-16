@@ -152,14 +152,45 @@ pub struct OptionGroupDef {
     /// Class entries that take the option group.
     #[serde(default)]
     pub classes: Vec<String>,
-    /// The explicit `{#anchor}` of the class heading that grants a choice from the group, in every
-    /// class of `classes` (#754). Absent when unset, so the writer writes nothing for it.
+    /// The explicit `{#anchor}` of the class heading that grants a choice from the group, by
+    /// default for classes without an override (#754).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
+    /// Explicit granting heading overrides keyed by the full class id (#770).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub feature_by_class: std::collections::BTreeMap<String, String>,
 }
 
 pub fn write_option_groups(groups: &OptionGroups) -> String {
-    toml::to_string(groups).expect("option groups serialize")
+    // The document serializer emits maps as subtables. Keep each override map inline,
+    // while leaving table names and field escaping to the TOML serializer.
+    if groups
+        .groups
+        .values()
+        .all(|group| group.feature_by_class.is_empty())
+    {
+        return toml::to_string(groups).expect("option groups serialize");
+    }
+    let mut out = String::new();
+    for (slug, group) in &groups.groups {
+        let mut fields = group.clone();
+        let overrides = std::mem::take(&mut fields.feature_by_class);
+        let single = OptionGroups {
+            groups: std::collections::BTreeMap::from([(slug.clone(), fields)]),
+        };
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&toml::to_string(&single).expect("option group serializes"));
+        if !overrides.is_empty() {
+            out.push_str("feature_by_class = ");
+            overrides
+                .serialize(toml::ser::ValueSerializer::new(&mut out))
+                .expect("class overrides serialize");
+            out.push('\n');
+        }
+    }
+    out
 }
 
 pub fn read_option_groups(path: &Path, text: &str) -> Result<OptionGroups> {
@@ -813,6 +844,7 @@ mod tests {
                 singular: "Hex".into(),
                 classes: vec!["ref/class/witch".into()],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         groups.groups.insert(
@@ -822,6 +854,7 @@ mod tests {
                 singular: "Arcane discovery".into(),
                 classes: vec!["ref/class/wizard".into()],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let text = write_option_groups(&groups);
@@ -849,6 +882,7 @@ mod tests {
                 singular: "Inquisition".into(),
                 classes: vec!["ref/class/inquisitor".into()],
                 feature: Some("domain".into()),
+                feature_by_class: Default::default(),
             },
         );
         groups.groups.insert(
@@ -858,6 +892,7 @@ mod tests {
                 singular: "Hex".into(),
                 classes: vec!["ref/class/witch".into()],
                 feature: None,
+                feature_by_class: Default::default(),
             },
         );
         let text = write_option_groups(&groups);
@@ -873,6 +908,33 @@ mod tests {
         let read = read_option_groups(path, before).unwrap();
         assert_eq!(read.groups["hex"].feature, None);
         assert_eq!(write_option_groups(&read), before);
+    }
+
+    #[test]
+    fn overrides_are_inline_in_class_id_order() {
+        let input = r#"[groups.song]
+label = "Songs"
+singular = "Song"
+classes = ["ref/class/skald", "ref/class/bard"]
+feature = "music"
+feature_by_class = { "ref/class/skald" = "rage", "ref/class/bard" = "art" }
+
+[groups.trick]
+label = "Tricks"
+singular = "Trick"
+classes = []
+"#;
+        let path = Path::new("option-groups.toml");
+        let groups = read_option_groups(path, input).unwrap();
+        let written = write_option_groups(&groups);
+        assert_eq!(
+            written,
+            input.replace(
+                r#""ref/class/skald" = "rage", "ref/class/bard" = "art""#,
+                r#""ref/class/bard" = "art", "ref/class/skald" = "rage""#
+            )
+        );
+        assert_eq!(read_option_groups(path, &written).unwrap(), groups);
     }
 
     #[test]

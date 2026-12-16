@@ -9,7 +9,7 @@
 //! first (see [`facts_of`] and [`facts_with_type`]).
 
 use crate::route::OptionChoice;
-use cast_iron_schema::headings::{keyed_headings, plain_text};
+use cast_iron_schema::headings::{granting_heading, plain_text};
 use cast_iron_schema::power::{split_ability_tag, straight_apostrophe};
 use cast_iron_schema::{Block, EntryId, Inline, OptionGroup};
 
@@ -122,23 +122,8 @@ struct Candidate {
 /// explicit `{#anchor}`. The row goes after all the text under the heading, before the next
 /// heading of the same or a higher level. `None` when no heading of the body has the anchor.
 fn explicit_link(body: &[Block], group: &OptionGroup, anchor: &str) -> Option<OptionLink> {
-    let keyed = keyed_headings(body);
-    let (index, printed) = body.iter().enumerate().find_map(|(index, block)| {
-        let Block::Heading {
-            anchor: Some(_),
-            content,
-            ..
-        } = block
-        else {
-            return None;
-        };
-        let key = keyed
-            .iter()
-            .find(|(candidate, _)| std::ptr::eq(*candidate, block))
-            .and_then(|(_, key)| key.as_deref());
-        (key == Some(anchor)).then(|| (index, plain_text(content)))
-    })?;
-    let Block::Heading { level, .. } = &body[index] else {
+    let index = granting_heading(body, anchor)?;
+    let Block::Heading { level, content, .. } = &body[index] else {
         return None;
     };
     let before = body[index + 1..]
@@ -147,14 +132,14 @@ fn explicit_link(body: &[Block], group: &OptionGroup, anchor: &str) -> Option<Op
         .map_or(body.len(), |offset| index + 1 + offset);
     Some(OptionLink {
         group: group.slug.clone(),
-        feature: printed.trim().to_string(),
+        feature: plain_text(content).trim().to_string(),
         before,
     })
 }
 
 /// Where each of `groups` is chosen on the class page, one row per group at most.
 ///
-/// A group that sets `feature` (#754) is chosen at the heading of the class body with that
+/// A group with an override for `class_id` (#770) or a shared `feature` (#754) is chosen at the heading of the class body with that
 /// explicit anchor, and only there: a body without that heading gets no row for the group, and
 /// the printed names are not tried. Any other group is chosen in the Features section of `body`,
 /// where a heading is named for it (see [`group_names`]); a class that prints no such heading (the
@@ -165,16 +150,25 @@ fn explicit_link(body: &[Block], group: &OptionGroup, anchor: &str) -> Option<Op
 /// Options section still works. The name match reads the printed names, so it is the same on an
 /// imported body (bold names and plain headings) and on a converted one (headings that list
 /// `features`).
-pub fn option_links(body: &[Block], class_title: &str, groups: &[&OptionGroup]) -> Vec<OptionLink> {
-    let mut links: Vec<OptionLink> = groups
-        .iter()
-        .filter_map(|group| explicit_link(body, group, group.feature.as_deref()?))
-        .collect();
-    let by_name: Vec<&OptionGroup> = groups
-        .iter()
-        .copied()
-        .filter(|group| group.feature.is_none())
-        .collect();
+pub fn option_links(
+    body: &[Block],
+    class_id: &str,
+    class_title: &str,
+    groups: &[&OptionGroup],
+) -> Vec<OptionLink> {
+    let mut links = Vec::new();
+    let mut by_name = Vec::new();
+    for &group in groups {
+        if let Some(anchor) = group
+            .feature_by_class
+            .get(class_id)
+            .or(group.feature.as_ref())
+        {
+            links.extend(explicit_link(body, group, anchor));
+        } else {
+            by_name.push(group);
+        }
+    }
     links.extend(name_links(body, class_title, &by_name));
     // Rows at one place keep the order of the groups.
     links.sort_by_key(|link| {
@@ -480,6 +474,7 @@ mod tests {
             label: label.into(),
             singular: singular.into(),
             feature: None,
+            feature_by_class: Default::default(),
             classes: Vec::new(),
             entries: Vec::new(),
         }
@@ -577,7 +572,7 @@ mod tests {
     #[test]
     fn a_heading_that_names_the_group_gets_its_row_after_the_text_under_it() {
         let talents = group("rogue-talent", "Rogue talents", "Rogue talent");
-        let links = option_links(&rogue(), "Rogue", &[&talents]);
+        let links = option_links(&rogue(), "ref/class/rogue", "Rogue", &[&talents]);
         assert_eq!(
             links,
             [OptionLink {
@@ -600,7 +595,7 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let hex = group("witch-hex", "Witch hexes", "Witch hex");
-        let links = option_links(&body, "Witch", &[&hex]);
+        let links = option_links(&body, "ref/class/witch", "Witch", &[&hex]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].feature, "Hex");
         assert_eq!(links[0].before, 3);
@@ -612,7 +607,7 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let powers = group("rage-power", "Rage powers", "Rage power");
-        let links = option_links(&barbarian, "Barbarian", &[&powers]);
+        let links = option_links(&barbarian, "ref/class/barbarian", "Barbarian", &[&powers]);
         assert_eq!(links[0].feature, "Rage Powers (Ex)");
         assert_eq!(links[0].before, 3);
     }
@@ -628,7 +623,7 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let discoveries = group("arcane-discovery", "Arcane discoveries", "Arcane discovery");
-        let links = option_links(&body, "Wizard", &[&discoveries]);
+        let links = option_links(&body, "ref/class/wizard", "Wizard", &[&discoveries]);
         // The row goes right after the paragraph that opens with the bold name.
         assert_eq!(links[0].before, 4);
         // A heading wins over a bold name: it is the feature's own place.
@@ -640,7 +635,10 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let domains = group("cleric-domain", "Cleric domains", "Cleric domain");
-        assert_eq!(option_links(&both, "Cleric", &[&domains])[0].before, 4);
+        assert_eq!(
+            option_links(&both, "ref/class/cleric", "Cleric", &[&domains])[0].before,
+            4
+        );
     }
 
     #[test]
@@ -658,7 +656,7 @@ mod tests {
             "Sorcerer bloodlines",
             "Sorcerer bloodline",
         );
-        let links = option_links(&body, "Sorcerer", &[&bloodlines]);
+        let links = option_links(&body, "ref/class/sorcerer", "Sorcerer", &[&bloodlines]);
         assert_eq!(links[0].feature, "Bloodline");
         assert_eq!(links[0].before, 4);
         // A possessive in the heading does not hide the group.
@@ -669,7 +667,10 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let curses = group("oracle-curse", "Oracle curses", "Oracle curse");
-        assert_eq!(option_links(&oracle, "Oracle", &[&curses])[0].before, 3);
+        assert_eq!(
+            option_links(&oracle, "ref/class/oracle", "Oracle", &[&curses])[0].before,
+            3
+        );
     }
 
     #[test]
@@ -684,9 +685,17 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let talents = group("rogue-talent", "Rogue talents", "Rogue talent");
-        assert!(option_links(&body, "Rogue", &[&talents]).is_empty());
+        assert!(option_links(&body, "ref/class/rogue", "Rogue", &[&talents]).is_empty());
         // A body without a Features heading has no rows.
-        assert!(option_links(&[heading(3, "Rogue Talents")], "Rogue", &[&talents]).is_empty());
+        assert!(
+            option_links(
+                &[heading(3, "Rogue Talents")],
+                "ref/class/rogue",
+                "Rogue",
+                &[&talents]
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -701,7 +710,7 @@ mod tests {
         ];
         let companions = group("animal-companion", "Animal companions", "Animal companion");
         let domains = group("druid-domain", "Druid domains", "Druid domain");
-        let links = option_links(&body, "Druid", &[&domains, &companions]);
+        let links = option_links(&body, "ref/class/druid", "Druid", &[&domains, &companions]);
         let found: Vec<(&str, &str)> = links
             .iter()
             .map(|link| (link.group.as_str(), link.feature.as_str()))
@@ -724,7 +733,7 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let traps = group("ranger-trap", "Ranger traps", "Ranger trap");
-        assert!(option_links(&body, "Ranger", &[&traps]).is_empty());
+        assert!(option_links(&body, "ref/class/ranger", "Ranger", &[&traps]).is_empty());
     }
 
     fn anchored(level: u8, anchor: &str, title: &str) -> Block {
@@ -741,6 +750,40 @@ mod tests {
     }
 
     #[test]
+    fn an_override_beats_the_default_and_name_only_on_its_own_class() {
+        let body = [
+            heading(3, "Class Features"),
+            anchored(4, "masterpieces", "Bardic Masterpieces"),
+            anchored(4, "performance", "Performance"),
+            anchored(4, "raging-song", "Raging Song"),
+        ];
+        let mut group = group(
+            "bardic-masterpiece",
+            "Bardic masterpieces",
+            "Bardic masterpiece",
+        );
+        group
+            .feature_by_class
+            .insert("ref/class/skald".into(), "raging-song".into());
+        for default in [None, Some("performance")] {
+            group.feature = default.map(str::to_owned);
+            let skald = option_links(&body, "ref/class/skald", "Skald", &[&group]);
+            assert_eq!(skald.len(), 1);
+            assert_eq!(skald[0].feature, "Raging Song");
+            let bard = option_links(&body, "ref/class/bard", "Bard", &[&group]);
+            assert_eq!(bard.len(), 1);
+            assert_eq!(
+                bard[0].feature,
+                if default.is_some() {
+                    "Performance"
+                } else {
+                    "Bardic Masterpieces"
+                }
+            );
+        }
+    }
+
+    #[test]
     fn a_group_with_a_feature_key_goes_under_the_heading_with_that_anchor() {
         // The Inquisitor prints `Domain`; no heading says `Inquisition`, so names cannot find it.
         let body = vec![
@@ -752,9 +795,11 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let plain_group = group("inquisition", "Inquisitions", "Inquisition");
-        assert!(option_links(&body, "Inquisitor", &[&plain_group]).is_empty());
+        assert!(
+            option_links(&body, "ref/class/inquisitor", "Inquisitor", &[&plain_group]).is_empty()
+        );
         let keyed = with_feature(plain_group, "domain");
-        let links = option_links(&body, "Inquisitor", &[&keyed]);
+        let links = option_links(&body, "ref/class/inquisitor", "Inquisitor", &[&keyed]);
         assert_eq!(
             links,
             [OptionLink {
@@ -776,11 +821,11 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let hex = group("witch-hex", "Witch hexes", "Witch hex");
-        let by_name = option_links(&body, "Witch", &[&hex]);
+        let by_name = option_links(&body, "ref/class/witch", "Witch", &[&hex]);
         assert_eq!(by_name.len(), 1);
         assert_eq!(by_name[0].feature, "Hexes");
         let keyed = with_feature(hex, "patron");
-        let links = option_links(&body, "Witch", &[&keyed]);
+        let links = option_links(&body, "ref/class/witch", "Witch", &[&keyed]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].feature, "Patron");
         assert_eq!(links[0].before, 5);
@@ -798,9 +843,9 @@ mod tests {
             heading(3, "Archetypes"),
         ];
         let keyed = with_feature(group("witch-hex", "Witch hexes", "Witch hex"), "patron");
-        assert!(option_links(&body, "Witch", &[&keyed]).is_empty());
+        assert!(option_links(&body, "ref/class/witch", "Witch", &[&keyed]).is_empty());
         let missing = with_feature(group("witch-hex", "Witch hexes", "Witch hex"), "nowhere");
-        assert!(option_links(&body, "Witch", &[&missing]).is_empty());
+        assert!(option_links(&body, "ref/class/witch", "Witch", &[&missing]).is_empty());
     }
 
     #[test]
@@ -819,12 +864,15 @@ mod tests {
             group("inquisition", "Inquisitions", "Inquisition"),
             "domain",
         );
-        assert_eq!(option_links(&body, "Inquisitor", &[&first])[0].before, 3);
+        assert_eq!(
+            option_links(&body, "ref/class/inquisitor", "Inquisitor", &[&first])[0].before,
+            3
+        );
         let second = with_feature(
             group("inquisition", "Inquisitions", "Inquisition"),
             "domain-2",
         );
-        let links = option_links(&body, "Inquisitor", &[&second]);
+        let links = option_links(&body, "ref/class/inquisitor", "Inquisitor", &[&second]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].before, 5);
     }
@@ -842,7 +890,7 @@ mod tests {
             "eidolon",
         );
         let b = with_feature(group("a-other", "Others", "Other"), "eidolon");
-        let links = option_links(&body, "Summoner", &[&a, &b]);
+        let links = option_links(&body, "ref/class/summoner", "Summoner", &[&a, &b]);
         let slugs: Vec<&str> = links.iter().map(|link| link.group.as_str()).collect();
         assert_eq!(slugs, ["summoner-evolution", "a-other"]);
         assert!(links.iter().all(|link| link.before == body.len()));
