@@ -234,7 +234,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                                 })>{default_use}</button>
                         </div>
                         <div class="attack-bow-rating" hidden=move || draft.with(|d| d.weapon.family != Family::Composite)>
-                            <Number label="Composite bow STR rating" min=0 max=30
+                            <Number label="STR dmg cap" min=0 max=30
                                 value=read(draft, |d| d.weapon.rating)
                                 set=write(draft, |d, rating| d.weapon.rating = rating)
                                 described_by="attack-bow-rating-help" />

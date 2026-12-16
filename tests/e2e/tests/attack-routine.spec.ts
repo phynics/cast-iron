@@ -135,7 +135,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   if (info.project.name === "mobile-chromium") await edit.tap();
   else await edit.click();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
-  const rating = editor(page).getByLabel("Composite bow STR rating");
+  const rating = editor(page).getByLabel("STR dmg cap");
   await expect(rating).toHaveAccessibleDescription("Enter the bow’s printed rating, such as +2.");
   await rating.fill("2");
   const abilities = editor(page).locator(details("Ability modifiers"));
@@ -145,9 +145,9 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(editor(page).getByLabel("Weapon preview")).toContainText("1d6 +2");
   await expect(editor(page).getByText("Composite bow caps STR damage at its rating.")).toBeVisible();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Crossbow" });
-  await expect(editor(page).getByLabel("Composite bow STR rating")).toBeHidden();
+  await expect(editor(page).getByLabel("STR dmg cap")).toBeHidden();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
-  await expect(editor(page).getByLabel("Composite bow STR rating")).toHaveValue("0");
+  await expect(editor(page).getByLabel("STR dmg cap")).toHaveValue("0");
 
   const screenshotDir = process.env.CAST_IRON_ATTACK_SCREENSHOTS;
   if (screenshotDir) {
