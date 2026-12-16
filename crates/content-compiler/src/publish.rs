@@ -437,6 +437,7 @@ mod tests {
             entry_count: 0,
             datasets: vec![],
             corpus_tag: None,
+            corpus_date: None,
         };
         serde_json::to_vec(&manifest).unwrap()
     }
@@ -650,6 +651,7 @@ mod tests {
             entry_count: 0,
             datasets: vec![],
             corpus_tag: None,
+            corpus_date: None,
         };
         write_file(
             &dir.join("manifest.json"),

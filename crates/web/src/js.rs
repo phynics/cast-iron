@@ -47,7 +47,7 @@ extern "C" {
     #[wasm_bindgen(js_name = applyShellUpdate)]
     pub fn apply_shell_update();
     #[wasm_bindgen(js_name = shellInfo, catch)]
-    async fn shell_info_js() -> Result<JsValue, JsValue>;
+    async fn shell_info_js(waiting: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = installAvailable)]
     pub fn install_available() -> bool;
     #[wasm_bindgen(js_name = promptInstall, catch)]
@@ -186,7 +186,7 @@ pub async fn check_shell_update() -> Result<(), String> {
         .map_err(|e| describe(&e))
 }
 
-/// What the controlling service worker reports about the app shell.
+/// What the selected service worker reports about the app shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellInfo {
     pub version: String,
@@ -194,9 +194,9 @@ pub struct ShellInfo {
     pub date: Option<String>,
 }
 
-/// The shell version and build date that the controlling service worker reports.
-pub async fn shell_info() -> Option<ShellInfo> {
-    let value = shell_info_js().await.ok()?;
+/// The shell version and build date that the selected service worker reports.
+pub async fn shell_info(waiting: bool) -> Option<ShellInfo> {
+    let value = shell_info_js(waiting).await.ok()?;
     if value.is_null() || value.is_undefined() {
         return None;
     }

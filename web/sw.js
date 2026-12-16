@@ -71,7 +71,7 @@ self.addEventListener("message", (event) => {
   const message = event.data;
   if (!message || typeof message !== "object") return;
   if (message.type === "SKIP_WAITING") {
-    self.skipWaiting();
+    event.waitUntil(self.skipWaiting());
   } else if (message.type === "GET_VERSION" && event.ports[0]) {
     event.ports[0].postMessage({ version: VERSION, date: DATE });
   }

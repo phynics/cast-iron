@@ -4,11 +4,13 @@
 //! The owner narrowed the offline rule for this (#206): the automatic check is on by default,
 //! can be switched off, runs at most once a day, only while online, and fetches only the app's
 //! own `content/manifest.json`. It never downloads the library; downloading still needs a tap.
-//! It never blocks a read and it fails silently, because nothing the reader is doing depends on
-//! its answer.
+//! It never blocks a read and failures stay in Settings.
 
-use crate::app::use_app;
-use crate::install::{self, UpdateCheck};
+use crate::app::{AppCtx, use_app};
+use crate::install::{
+    self, UpdateCheck,
+    plan::{Phase, Progress},
+};
 use crate::js;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
 use cast_iron_schema::ContentManifest;
@@ -19,6 +21,7 @@ use wasm_bindgen::closure::Closure;
 
 /// The shortest gap between automatic checks: one day.
 pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+pub const UP_TO_DATE: &str = "The library is up to date.";
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
 /// asked; a clock that went backwards waits instead of asking again.
@@ -62,12 +65,11 @@ impl PausedProgress {
 pub struct LibraryUpdate {
     pub version: String,
     pub bytes: u64,
+    pub label: String,
     pub manifest: Option<ContentManifest>,
     /// Set when an earlier session started downloading this version and stopped. Nothing
     /// downloads until the reader taps Resume.
     pub paused: Option<PausedProgress>,
-    /// One-shot: the reader tapped Resume, so the installer panel starts by itself on mount.
-    pub resume: bool,
 }
 
 impl LibraryUpdate {
@@ -75,11 +77,35 @@ impl LibraryUpdate {
         Self {
             version: manifest.content_version.clone(),
             bytes: manifest.total_bytes,
+            label: crate::fmt::library_release(manifest),
             manifest: Some(manifest.clone()),
             paused: None,
-            resume: false,
         }
     }
+}
+
+/// Shared by the first install, a new update and an explicitly resumed download.
+pub(crate) fn start_download(
+    app: AppCtx,
+    phase: RwSignal<Phase>,
+    progress: RwSignal<Progress>,
+    found: ContentManifest,
+) {
+    progress.set(Progress::default());
+    phase.set(Phase::Scanning);
+    spawn_local(async move {
+        let report = move |next: Phase, done: Progress| {
+            phase.set(next);
+            progress.set(done);
+        };
+        match install::install(&found, &report).await {
+            Ok(active) => {
+                phase.set(Phase::Done);
+                app.activate(active);
+            }
+            Err(failure) => phase.set(Phase::Failed(failure)),
+        }
+    });
 }
 
 /// App-wide update state. Get it with [`use_updates`].
@@ -93,10 +119,14 @@ pub struct UpdateCtx {
     pub auto: RwSignal<bool>,
     /// A check is running. Guards against a start event and a visibility event, or a manual
     /// check, from asking the network twice at once.
-    checking: RwSignal<bool>,
+    pub checking: RwSignal<bool>,
+    /// The download belongs to the Reader. Settings can unmount while it is running.
+    pub phase: RwSignal<Phase>,
+    pub progress: RwSignal<Progress>,
+    pub result: RwSignal<&'static str>,
     /// The active library's version, which a check compares against the manifest.
     active_version: RwSignal<String>,
-    online: RwSignal<bool>,
+    app: AppCtx,
 }
 
 pub fn use_updates() -> UpdateCtx {
@@ -112,9 +142,12 @@ impl UpdateCtx {
             library_update: RwSignal::new(None),
             last_checked: RwSignal::new(None),
             auto: RwSignal::new(true),
-            checking: RwSignal::new(false),
+            checking: RwSignal::new(true),
+            phase: RwSignal::new(Phase::Offer),
+            progress: RwSignal::new(Progress::default()),
+            result: RwSignal::new("Not checked this session."),
             active_version: RwSignal::new(active.content_version),
-            online: app.online,
+            app,
         };
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
@@ -124,6 +157,7 @@ impl UpdateCtx {
                 ctx.show_known(record);
             }
             ctx.restore_paused(record.as_ref()).await;
+            ctx.checking.set(false);
             ctx.maybe_check();
         });
         ctx.follow_visibility();
@@ -134,84 +168,93 @@ impl UpdateCtx {
     /// document becomes visible again. The flag is set before the task starts, so two events in
     /// one turn cannot both spawn a fetch.
     pub fn maybe_check(self) {
-        if self.checking.get_untracked() {
-            return;
-        }
         if should_check(
             js::now_ms(),
             self.last_checked.get_untracked(),
-            self.online.get_untracked(),
+            self.app.online.get_untracked(),
             self.auto.get_untracked(),
         ) {
-            self.checking.set(true);
-            spawn_local(async move {
-                let _ = self.run_check().await;
-                self.checking.set(false);
-            });
+            self.check_now(false);
         }
     }
 
-    /// The explicit check. It shares the in-flight guard with the automatic one.
-    pub async fn check_now(self) -> Result<UpdateCheck, String> {
-        if self.checking.get_untracked() {
-            return Err("A check is already running.".to_string());
+    /// Manual and automatic checks share a guard. Only the Resume button passes true.
+    /// Recheck before continuing so a changed offer never starts without consent.
+    pub fn check_now(self, resume: bool) {
+        if self.checking.get_untracked() || self.phase.get_untracked().is_busy() {
+            return;
         }
         self.checking.set(true);
-        let result = self.run_check().await;
-        self.checking.set(false);
-        result
+        spawn_local(async move {
+            self.run_check(resume).await;
+            self.checking.set(false);
+        });
     }
 
-    /// Asks for the app's own manifest and records the answer. Never downloads the library.
-    /// Errors are returned for an explicit check to show; the automatic caller ignores them.
-    async fn run_check(self) -> Result<UpdateCheck, String> {
+    async fn run_check(self, resume: bool) {
         let active_version = self.active_version.get_untracked();
         let checked_at = js::now_ms();
         let result = install::check_for_update(&active_version).await;
         // The rate limit counts the attempt, so a failing server is not asked on every focus.
         self.last_checked.set(Some(checked_at));
-        let record = match &result {
+        self.result.set(match &result {
+            Ok(UpdateCheck::UpToDate) => UP_TO_DATE,
+            Ok(UpdateCheck::Available(_)) => "",
+            Err(failure) if failure.kind == install::plan::FailureKind::Schema => {
+                "This library needs a different app version. Check for an app update."
+            }
+            Err(_) => "Couldn’t check the library. Check your connection and try again.",
+        });
+        let previous = self.library_update.get_untracked();
+        let mut restart = None;
+        let found = match &result {
             Ok(UpdateCheck::Available(manifest)) => {
                 let mut found = LibraryUpdate::found(manifest);
-                if let Some(paused) = self.library_update.get_untracked().and_then(|previous| {
-                    if previous.version == manifest.content_version {
-                        previous.paused
+                if let Some(previous) = &previous
+                    && previous.version == found.version
+                {
+                    // Resume is consent for this exact version only.
+                    if resume && previous.paused.is_some() {
+                        restart = Some(manifest.clone());
                     } else {
-                        discard_paused(&previous);
-                        None
+                        found.paused = previous.paused;
                     }
-                }) {
-                    found.paused = Some(paused);
                 }
-                self.library_update.set(Some(found));
-                UpdateCheckRecord {
-                    last_checked: checked_at,
-                    known_version: Some(manifest.content_version.clone()),
-                    known_bytes: manifest.total_bytes,
-                }
+                Some(found)
             }
-            Ok(UpdateCheck::UpToDate) => {
-                if let Some(previous) = self.library_update.get_untracked() {
-                    discard_paused(&previous);
-                }
-                self.library_update.set(None);
-                UpdateCheckRecord {
-                    last_checked: checked_at,
-                    known_version: Some(active_version),
-                    known_bytes: 0,
-                }
-            }
-            Err(_) => {
-                let known = self.library_update.get_untracked();
-                UpdateCheckRecord {
-                    last_checked: checked_at,
-                    known_version: known.as_ref().map(|update| update.version.clone()),
-                    known_bytes: known.as_ref().map_or(0, |update| update.bytes),
-                }
-            }
+            Ok(UpdateCheck::UpToDate) => None,
+            Err(_) => previous.clone(),
         };
+        if let Some(previous) = previous
+            && previous.paused.is_some()
+            && found
+                .as_ref()
+                .is_none_or(|next| next.version != previous.version)
+        {
+            install::discard_pending(&previous.version).await;
+        }
+        let record = UpdateCheckRecord {
+            last_checked: checked_at,
+            known_version: found
+                .as_ref()
+                .map(|update| update.version.clone())
+                .or_else(|| matches!(&result, Ok(UpdateCheck::UpToDate)).then_some(active_version)),
+            known_bytes: found.as_ref().map_or(0, |update| update.bytes),
+            known_label: found.as_ref().map(|update| update.label.clone()),
+        };
+        // Keep Reload disabled until the remembered offer is committed.
         let _ = store::set_update_check(&record).await;
-        result.map_err(|failure| failure.message)
+        if result.is_ok() {
+            self.phase.set(Phase::Offer);
+            self.library_update.set(found);
+            // The reader may have left Settings while the manifest was in flight.
+            if let Some(manifest) = restart {
+                start_download(self.app, self.phase, self.progress, manifest);
+            } else if resume && matches!(result, Ok(UpdateCheck::Available(_))) {
+                self.result
+                    .set("A different library is available. Choose Download to start it.");
+            }
+        }
     }
 
     /// Stores the switch and follows it at once. A failed write leaves the default for next time.
@@ -228,12 +271,17 @@ impl UpdateCtx {
             .known_version
             .as_ref()
             .filter(|version| **version != self.active_version.get_untracked());
-        self.library_update.set(known.map(|version| LibraryUpdate {
-            version: version.clone(),
-            bytes: record.known_bytes,
-            manifest: None,
-            paused: None,
-            resume: false,
+        self.library_update.set(known.map(|version| {
+            LibraryUpdate {
+                version: version.clone(),
+                bytes: record.known_bytes,
+                label: record
+                    .known_label
+                    .clone()
+                    .unwrap_or_else(|| version.clone()),
+                manifest: None,
+                paused: None,
+            }
         }));
     }
 
@@ -262,51 +310,14 @@ impl UpdateCtx {
             Some(update) if update.version == version => update.paused = Some(paused),
             _ => {
                 *slot = Some(LibraryUpdate {
+                    label: version.clone(),
                     version,
                     bytes: record.map_or(0, |record| record.known_bytes),
                     manifest: None,
                     paused: Some(paused),
-                    resume: false,
                 });
             }
         });
-    }
-
-    /// Resume, for a paused update. It reads the app's own manifest if this session has none
-    /// (the reader asked for it), then hands the download to the installer panel, which scans the
-    /// cache and fetches only what is missing. When the manifest names a different newest
-    /// version, the paused one is stale: its partial cache is dropped and the newest is offered
-    /// instead, without downloading anything.
-    pub async fn resume(self) -> Result<(), String> {
-        let Some(update) = self.library_update.get_untracked() else {
-            return Ok(());
-        };
-        let manifest = match &update.manifest {
-            Some(manifest) => manifest.clone(),
-            None => install::fetch_manifest()
-                .await
-                .map_err(|failure| failure.message)?,
-        };
-        if manifest.content_version == update.version {
-            let mut found = LibraryUpdate::found(&manifest);
-            found.resume = true;
-            self.library_update.set(Some(found));
-            return Ok(());
-        }
-        install::discard_pending(&update.version).await;
-        let checked_at = js::now_ms();
-        self.last_checked.set(Some(checked_at));
-        let active = self.active_version.get_untracked();
-        let up_to_date = manifest.content_version == active;
-        self.library_update
-            .set((!up_to_date).then(|| LibraryUpdate::found(&manifest)));
-        let _ = store::set_update_check(&UpdateCheckRecord {
-            last_checked: checked_at,
-            known_version: Some(manifest.content_version.clone()),
-            known_bytes: if up_to_date { 0 } else { manifest.total_bytes },
-        })
-        .await;
-        Ok(())
     }
 
     /// Checks again when a hidden tab becomes visible, as the app start rule does.
@@ -330,16 +341,6 @@ impl UpdateCtx {
             let _ = document
                 .remove_event_listener_with_callback("visibilitychange", callback.unchecked_ref());
         });
-    }
-}
-
-/// Drops the partial download of a paused update that is no longer the newest. An update that is
-/// not paused has no start from an earlier session, and an install of this session may be running
-/// on it, so it is left alone.
-fn discard_paused(previous: &LibraryUpdate) {
-    if previous.paused.is_some() {
-        let version = previous.version.clone();
-        spawn_local(async move { install::discard_pending(&version).await });
     }
 }
 

@@ -53,7 +53,7 @@ The retired upstream import and the PSRD library build are preserved at the git 
 | `crates/xtask` | Build automation |
 | `web/` | `index.html`, `sw.js`, manifest, CSS, icons |
 | `docs/decisions/`, `docs/status/` | One Markdown file per decision and per status log entry, each with front matter and a static `README.md` (no list of entries). `scripts/split-docs.py` made them from the old single files |
-| `sources/corpus.toml` | Pin of the plain-text corpus (`phynics/cast-iron-data`): tag, commit, tree hash. To bump it: tag the corpus, update `commit` and `tree_sha256` (`cargo xtask corpus-tree-hash <extracted dir>`), run `cargo xtask fetch-sources` and `cargo xtask content`, then `cargo xtask search-golden` and commit the golden |
+| `sources/corpus.toml` | Pin of the plain-text corpus (`phynics/cast-iron-data`): tag, commit, tree hash. To bump it: tag the corpus, append the verified UTC tagger date to `sources/corpus-dates.tsv` when available, update `commit` and `tree_sha256` (`cargo xtask corpus-tree-hash <extracted dir>`), run `cargo xtask fetch-sources` and `cargo xtask content`, then `cargo xtask search-golden` and commit the golden |
 | `scripts/` | Publication screen and release promotion scripts |
 | `LICENSE`, `LICENSES/` | MIT code license, OGL text, and the licensing of the corpus |
 | `generated/`, `dist/`, `.cache/` | Build output. Never commit these directories |

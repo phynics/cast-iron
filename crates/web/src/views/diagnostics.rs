@@ -20,7 +20,7 @@ async fn collect(library: &Library, store: bool) -> Report {
     let launch = diagnostics::current();
     let estimate = js::storage_estimate().await;
     let persisted = js::storage_persisted().await;
-    let shell = js::shell_info().await;
+    let shell = js::shell_info(false).await;
     let window = web_sys::window();
     let manifest = library.manifest();
     let active = library.active();

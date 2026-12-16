@@ -1454,6 +1454,9 @@ pub struct ContentManifest {
     /// information only, so it does not change [`SCHEMA_VERSION`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corpus_tag: Option<String>,
+    /// UTC date of the annotated corpus tag, independent of build and installation time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corpus_date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

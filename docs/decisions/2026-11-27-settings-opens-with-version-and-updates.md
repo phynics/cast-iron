@@ -1,8 +1,8 @@
 ---
 title: "Settings opens with one Version & updates section, and a paused library update survives a reload"
 date: 2026-11-27
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-16-settings-release-dates"]
 issues: [747]
 prs: [750]
 area: ui
