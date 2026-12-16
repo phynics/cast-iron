@@ -31,7 +31,12 @@ issues = library.verify()
 if issues:
     print("\n".join(issues), file=sys.stderr)
     raise SystemExit(1)
-catalog = library.read_json("catalog.json")
+if manifest["schema_version"] >= 9:
+    catalog = json.loads(library.read("catalog.bin").split(b"\n", 1)[0])
+    catalog_count = catalog["count"]
+else:
+    catalog = library.read_json("catalog.json")
+    catalog_count = len(catalog["entries"])
 legal = library.read_json("legal.json")
 
 sources = {source["id"] for source in catalog["sources"]}
@@ -112,7 +117,7 @@ for entry in entries:
         issues.append(f"Outbound address in displayed text of {entry['id']}")
     if any(node.get("t") in {"image", "raw_html"} for node in nodes(entry["body"])):
         issues.append(f"Review artwork or raw HTML in {entry['id']}")
-if len(entries) != manifest["entry_count"] or len(entries) != len(catalog["entries"]):
+if len(entries) != manifest["entry_count"] or len(entries) != catalog_count:
     issues.append("Entry count mismatch")
 
 report = {

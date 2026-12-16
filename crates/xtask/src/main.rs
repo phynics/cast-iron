@@ -507,17 +507,16 @@ fn published_ids() -> Result {
         .map(str::to_string)
         .collect();
     let before = ids.len();
-    let catalog: serde_json::Value = read_json(&version_dir.join("catalog.json"))?;
-    let entries = catalog["entries"]
-        .as_array()
-        .ok_or("catalog.json has no entries")?;
-    for entry in entries {
-        ids.insert(
-            entry["id"]
-                .as_str()
-                .ok_or("a catalog entry has no id")?
-                .to_string(),
-        );
+    let catalog = if manifest["schema_version"].as_u64().is_some_and(|v| v >= 9) {
+        let data = fs::read(version_dir.join(cast_iron_schema::compact::CATALOG_FILE))
+            .map_err(|e| e.to_string())?;
+        cast_iron_schema::Catalog::decode_binary(&data)?
+    } else {
+        serde_json::from_value(read_json(&version_dir.join("catalog.json"))?)
+            .map_err(|e| e.to_string())?
+    };
+    for entry in catalog.entries {
+        ids.insert(entry.id.as_str().to_owned());
     }
     let aliases_path = version_dir.join("aliases.json");
     if aliases_path.is_file() {
@@ -1721,14 +1720,14 @@ mod tests {
         write_library(&plain_dir);
         let error = verify_published_content(&plain_dir).unwrap_err();
         assert!(error.contains("not gzip rows"), "{error}");
-        assert!(error.contains("vabc/catalog.json"), "{error}");
+        assert!(error.contains("vabc/catalog.bin"), "{error}");
         fs::remove_dir_all(&plain_dir).unwrap();
 
         // A file the manifest does not list, such as a decoded file.
-        fs::write(to.join("vabc/catalog.json"), "{}").unwrap();
+        fs::write(to.join("vabc/catalog.bin"), "{}").unwrap();
         let error = verify_published_content(&to).unwrap_err();
-        assert!(error.contains("vabc/catalog.json"), "{error}");
-        fs::remove_file(to.join("vabc/catalog.json")).unwrap();
+        assert!(error.contains("vabc/catalog.bin"), "{error}");
+        fs::remove_file(to.join("vabc/catalog.bin")).unwrap();
         assert_eq!(verify_published_content(&to), Ok(4));
 
         // A stored file that is missing.

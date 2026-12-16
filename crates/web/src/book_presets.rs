@@ -35,7 +35,7 @@ pub fn books_of(sources: &[SourceInfo]) -> Vec<PresetBook<'_>> {
 }
 
 /// The third-party marker (#189), read from the corpus `publications.toml` field through
-/// [`SourceInfo::third_party`]. The compiler copies the reviewed marker into `catalog.json`, so
+/// [`SourceInfo::third_party`]. The compiler copies the reviewed marker into `catalog.bin`, so
 /// the presets, Undo and the first-run default all follow the same flag.
 pub fn is_third_party(source: &SourceInfo) -> bool {
     source.third_party

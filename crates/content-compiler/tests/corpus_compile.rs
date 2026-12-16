@@ -1036,8 +1036,8 @@ fn a_book_gets_its_slot_from_the_published_books_file_and_a_new_book_fails_the_b
     .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
     let manifest: ContentManifest =
         serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
-    let catalog: cast_iron_schema::Catalog = serde_json::from_slice(
-        &fs::read(out.join(&manifest.content_version).join("catalog.json")).unwrap(),
+    let catalog = cast_iron_schema::Catalog::decode_binary(
+        &fs::read(out.join(&manifest.content_version).join("catalog.bin")).unwrap(),
     )
     .unwrap();
     assert_eq!(catalog.sources[0].id, "core-rulebook");
@@ -1048,8 +1048,8 @@ fn a_book_gets_its_slot_from_the_published_books_file_and_a_new_book_fails_the_b
     compile_corpus(&corpus, &plain, &temp("slots-plain-reports"), None, None).unwrap();
     let manifest: ContentManifest =
         serde_json::from_slice(&fs::read(plain.join("manifest.json")).unwrap()).unwrap();
-    let catalog: cast_iron_schema::Catalog = serde_json::from_slice(
-        &fs::read(plain.join(&manifest.content_version).join("catalog.json")).unwrap(),
+    let catalog = cast_iron_schema::Catalog::decode_binary(
+        &fs::read(plain.join(&manifest.content_version).join("catalog.bin")).unwrap(),
     )
     .unwrap();
     assert_eq!(catalog.sources[0].share_slot, None);
@@ -1288,11 +1288,11 @@ fn a_book_that_only_expands_an_entry_is_not_a_member_of_that_book() {
         "the credit must reach the stored entry"
     );
 
-    let catalog: cast_iron_schema::Catalog = serde_json::from_slice(
+    let catalog = cast_iron_schema::Catalog::decode_binary(
         &with_files
             .iter()
-            .find(|f| f.0 == "catalog.json")
-            .expect("catalog.json")
+            .find(|f| f.0 == "catalog.bin")
+            .expect("catalog.bin")
             .1,
     )
     .unwrap();

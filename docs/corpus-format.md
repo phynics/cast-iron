@@ -451,7 +451,7 @@ aon = "SourceDisplay.aspx?FixedSource=Core%20Rulebook"
 
 The value names `SourceDisplay.aspx` with the AoN source name in `FixedSource`. It has no
 scheme, host, leading slash, or fragment, and it is omitted when no confident match exists.
-`corpus-check` validates it, and the compiler carries it into `catalog.json` as the optional
+`corpus-check` validates it, and the compiler carries it into `catalog.bin` as the optional
 `SourceInfo.aon` field.
 
 `third_party = true` marks a publication that Paizo did not publish. Absent means a Paizo
@@ -495,7 +495,7 @@ season = 3
 - A row with any series field but no `series_kind` is rejected.
 
 The canonical writer emits the fields in the order above, after `publication_date` and before
-`third_party`, and omits every unset one. The fields are carried into `catalog.json` as
+`third_party`, and omits every unset one. The fields are carried into `catalog.bin` as
 optional `SourceInfo` fields; the grouping UI is a later change.
 
 ## `option-groups.toml`
@@ -556,7 +556,7 @@ reviewed source material that an entry cannot express.
 | Library file | Decision | Reason |
 |---|---|---|
 | `entries/*.json` | **Stored** as `entries/**/*.md` | The rules text and typed metadata are the corpus. |
-| `catalog.json` | **Partly stored** | Publication metadata is reviewed source data in `publications.toml`. Entry stubs, `source`, `shard`, and `entry_count` are derived from the entries. |
+| `catalog.bin` | **Partly stored** | Publication metadata is reviewed source data in `publications.toml`. Entry stubs, `source`, `shard`, and `entry_count` are derived from the entries. |
 | `books.json` | **Partly stored**: formats 1 and 2 store every book in `books.toml`; format 3 stores only the curated books in `books/<publication-id>.toml` | A printed chapter order is a curated decision, not a function of the body text. A page-order list is a function of the `[[sources]]` pages, so the compiler derives it (see [Books](#books-format-3)). |
 | `legal.json` | **Stored** as `legal.toml` | Licences and notices are reviewed legal text. |
 | `aliases.json` | **Stored** as `aliases.toml` | The legacy map is a reviewed compatibility decision. |

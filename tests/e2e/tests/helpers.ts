@@ -1,3 +1,4 @@
+import { decodeCatalog } from "../catalog.cjs";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /** A count as the app writes it: digits grouped by commas. */
@@ -450,20 +451,8 @@ export function buildUpdatedLibrary(
   legal.community_use_notice += ` ${marker}`;
   legalFile.decoded = Buffer.from(JSON.stringify(legal));
   if (options.dropFromBook) {
-    const { book, entryId } = options.dropFromBook;
-    const catalogFile = files.get("catalog.json")!;
-    const catalog = JSON.parse(catalogFile.decoded.toString());
-    const fallback = catalog.sources.find((source: { id: string }) => source.id !== book)?.id;
-    const stub = catalog.entries.find((candidate: { id: string }) => candidate.id === entryId);
-    if (!stub || !fallback) throw new Error(`The catalog cannot drop ${entryId} from ${book}.`);
-    const members: string[] = stub.books?.length ? stub.books : [stub.source];
-    if (!members.includes(book)) throw new Error(`${entryId} is not in ${book}.`);
-    const remaining = members.filter((member) => member !== book);
-    if (remaining.length === 0) remaining.push(fallback);
-    stub.source = remaining[0];
-    if (remaining.length > 1) stub.books = remaining;
-    else delete stub.books;
-    catalogFile.decoded = Buffer.from(JSON.stringify(catalog));
+    const file = files.get("catalog.bin")!;
+    file.decoded = decodeCatalog(file.decoded, options.dropFromBook);
   }
 
   // The stored files, sorted by stored name: the version hashes these lines, as the compiler does.
@@ -661,8 +650,15 @@ export function buildLibraryWithoutBacklinks() {
   const removed = old.files.filter(isBacklink);
   const files = old.files.filter((f) => !isBacklink(f));
   const total_bytes = old.total_bytes - removed.reduce((n, f) => n + f.bytes, 0);
+  // A real schema-3 reader expects a JSON catalog, even when using newer entry shards.
+  const idx = files.findIndex(f => logicalPath(f).endsWith("/catalog.bin"));
+  const catalog = files[idx];
+  const decoded = decodeCatalog(readLibraryFile(catalog));
   const manifest = { ...old, schema_version: 3, total_bytes, files };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cast-iron-e2e-no-backlinks-"));
+  files[idx] = writeLibraryFile(dir, {...catalog, path: catalog.path.replace("catalog.bin", "catalog.json")},
+    Buffer.from(JSON.stringify(decoded)));
+  manifest.total_bytes += files[idx].bytes - catalog.bytes;
   fs.mkdirSync(path.join(dir, "content"), { recursive: true });
   fs.writeFileSync(path.join(dir, "content/manifest.json"), JSON.stringify(manifest));
   return { dir, manifest, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };

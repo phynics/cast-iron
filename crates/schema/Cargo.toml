@@ -8,9 +8,8 @@ publish.workspace = true
 
 [dependencies]
 cast-iron-sort.workspace = true
+postcard.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]

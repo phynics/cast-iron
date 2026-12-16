@@ -575,6 +575,71 @@ fn round_trip() {
 }
 
 #[test]
+fn v3_packed_postings_are_smaller_and_v2_has_an_explicit_reader() {
+    let idx = build(corpus());
+    let mut legacy = idx.postings.clone();
+    legacy.packed = false;
+    legacy.blob.clear();
+    legacy.offsets.clear();
+    legacy.offsets.push(0);
+    for term in 0..idx.postings.terms.len() {
+        let mut previous = 0;
+        for posting in idx.postings.iter(term) {
+            crate::store::put_varint(&mut legacy.blob, posting.doc - previous);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_title);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_alias);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_text);
+            previous = posting.doc;
+        }
+        legacy.offsets.push(legacy.blob.len() as u32);
+    }
+    let v2 = crate::store::encode(2, &idx.meta, &legacy, &idx.texts);
+    assert!(matches!(
+        SearchIndex::from_legacy_v2_bytes(&idx.to_bytes()),
+        Err(IndexError::UnsupportedVersion(3))
+    ));
+    assert!(idx.postings.blob.len() < legacy.blob.len());
+    let old = SearchIndex::from_legacy_v2_bytes(&v2).unwrap();
+    assert_eq!(old.to_bytes(), v2, "v2 indices re-encode as v2");
+    assert_eq!(ids(&old, &q("fireball")), ids(&idx, &q("fireball")));
+    assert!(matches!(
+        SearchIndex::from_bytes(&v2),
+        Err(IndexError::UnsupportedVersion(2))
+    ));
+}
+
+#[test]
+fn repeated_metadata_strings_share_runtime_storage() {
+    let idx = SearchIndex::from_bytes(&build(corpus()).to_bytes()).unwrap();
+    let (first, repeated) = idx
+        .meta
+        .docs
+        .iter()
+        .enumerate()
+        .find_map(|(i, first)| {
+            idx.meta.docs[i + 1..]
+                .iter()
+                .find(|other| other.source == first.source)
+                .map(|other| (first, other))
+        })
+        .expect("fixture repeats source metadata");
+    assert!(std::sync::Arc::ptr_eq(&first.source, &repeated.source));
+    let fields: Vec<_> = idx.meta.docs.iter().flat_map(|doc| &doc.facets).collect();
+    let (left, right) = fields
+        .iter()
+        .enumerate()
+        .find_map(|(i, (field, _))| {
+            fields[i + 1..]
+                .iter()
+                .copied()
+                .find(|(other, _)| other == field)
+                .map(|(other, _)| (field, other))
+        })
+        .expect("fixture repeats facet field metadata");
+    assert!(std::sync::Arc::ptr_eq(left, right));
+}
+
+#[test]
 fn corrupt_bytes_never_panic() {
     let bytes = build(corpus()).to_bytes();
     assert!(SearchIndex::from_bytes(&[]).is_err());
@@ -673,8 +738,8 @@ fn snippet_window_and_ellipsis() {
 fn stored_text_is_capped_on_char_boundary() {
     let text = "é".repeat(5000);
     let idx = build(vec![doc("a", "T", "k", "s", &text, &[])]);
-    assert!(idx.texts.texts[0].len() <= 6 * 1024);
-    assert!(idx.texts.texts[0].chars().all(|c| c == 'é'));
+    assert!(idx.texts.get(0).len() <= 6 * 1024);
+    assert!(idx.texts.get(0).chars().all(|c| c == 'é'));
 }
 
 #[test]
@@ -1871,7 +1936,7 @@ fn a_correction_survives_a_round_trip_and_leaves_the_format_alone() {
     let decoded = SearchIndex::from_bytes(&after).unwrap();
     assert_eq!(decoded, idx, "the name-term cache is not part of equality");
     assert_eq!(suggest(&decoded, "magic missle"), first);
-    assert_eq!(INDEX_FORMAT_VERSION, 2);
+    assert_eq!(INDEX_FORMAT_VERSION, 3);
 }
 
 #[test]
@@ -2333,4 +2398,14 @@ fn broader_typo_correction_handles_real_words_merges_and_splits() {
             .map(|c| c.text),
         Some("magic missile".to_string())
     );
+}
+
+#[test]
+fn loading_facet_lists_is_lazy_and_does_not_change_index_equality() {
+    let index = SearchIndex::from_bytes(&build(corpus()).to_bytes()).unwrap();
+    assert!(index.doc_lists.0.get().is_none());
+    let cold = index.clone();
+    let _ = index.facet_values("school");
+    assert!(index.doc_lists.0.get().is_some());
+    assert_eq!(cold, index);
 }

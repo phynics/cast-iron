@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! manifest.json                    ContentManifest: the only unversioned file
-//! <content_version>/catalog.json   Catalog
+//! <content_version>/catalog.bin    Catalog (schema 9, formerly catalog.json)
 //! <content_version>/legal.json     LegalNotices
 //! <content_version>/coverage.json  CoverageReport
 //! <content_version>/search.bin     cast_iron_search::SearchIndex bytes
@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 pub mod books;
+pub mod compact;
 pub mod headings;
 pub mod manifest_check;
 pub mod power;
@@ -84,7 +85,10 @@ pub mod validate;
 /// these types denies unknown fields. So is `ability_type` of [`ClassOptionFields`] (#540,
 /// owner ruling 63): omitted when absent, ignored by a reader that does not know it. The same applies to
 /// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770).
-pub const SCHEMA_VERSION: u32 = 8;
+///
+/// 9: binary catalog, dictionary-encoded spell facts and search index v3. Older
+/// shells must reject the offer before downloading any of these files.
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// Name of the relation index, relative to the version directory.
 pub const RELATIONS_FILE: &str = "relations.json";
@@ -1664,7 +1668,7 @@ impl RetirementReason {
     }
 }
 
-/// `catalog.json`: everything that browsing needs without loading entry shards.
+/// `catalog.bin`: everything that browsing needs without loading entry shards.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Catalog {
     pub sources: Vec<SourceInfo>,
@@ -1680,7 +1684,7 @@ impl Catalog {
         for pair in self.entries.windows(2) {
             if pair[0].id >= pair[1].id {
                 return Err(format!(
-                    "catalog.json entries are not sorted by unique id: {:?} then {:?}",
+                    "catalog entries are not sorted by unique id: {:?} then {:?}",
                     pair[0].id, pair[1].id
                 ));
             }
@@ -1696,7 +1700,7 @@ impl Catalog {
                 .all(|(i, book)| !stub.books[..i].contains(book));
             if stub.books.len() < 2 || stub.books[0] != stub.source || !distinct {
                 return Err(format!(
-                    "catalog.json entry {:?} has malformed member books {:?}",
+                    "catalog entry {:?} has malformed member books {:?}",
                     stub.id, stub.books
                 ));
             }
