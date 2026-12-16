@@ -387,6 +387,10 @@ fn Reader(library: Library) -> impl IntoView {
             || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
             // So does choosing a group or a filter in the Options section (#739).
             || previous.as_ref().is_some_and(|p| p.only_options_differ(&route));
+        // A burst can leave us at the same address on a different history entry (#778).
+        // That entry gets its own arrival, including its own Back/Forward offset.
+        let within_search =
+            within_search && (previous.as_ref() != Some(&route) || route::is_current_arrival());
         // A jump to another section of the entry page that is on screen, also from an `?a=`
         // address. The page scrolls, and focus stays on the switcher (or moves to the section's
         // heading), not on <main>.

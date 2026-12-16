@@ -191,40 +191,101 @@ test("Navigating from a scrolled page to a redirected route still opens at the t
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("Queued links from a scrolled entry open Books at the top on desktop and mobile (#778)", async ({ page }) => {
+// Queue all changes in one turn and deliver every hashchange before releasing the frames.
+// The first matching URL need not be the last event (Books → Settings → Books).
+async function queuedLinks(page: Page, hashes: string[]) {
+  await holdFrames(page);
+  const before = await moves(page);
+  await page.evaluate(async (hashes) => {
+    const nav = document.querySelector('nav[aria-label="Primary"]')!;
+    const changed = new Promise<void>((resolve) => {
+      let remaining = hashes.length;
+      function onChange() {
+        if (--remaining === 0) {
+          window.removeEventListener("hashchange", onChange);
+          resolve();
+        }
+      }
+      window.addEventListener("hashchange", onChange);
+    });
+    for (const hash of hashes) {
+      const link = nav.querySelector<HTMLAnchorElement>(`a[href="${hash}"]`);
+      if (link) {
+        link.focus({ preventScroll: true });
+        link.click();
+      } else {
+        location.hash = hash;
+      }
+    }
+    await changed;
+  }, hashes);
+  await releaseFrames(page);
+  await frames(page);
+  const after = await moves(page);
+  expect(after.scroll - before.scroll).toBe(1);
+  expect(after.main - before.main).toBe(hashes.at(-1) === "#/books" ? 1 : 0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+}
+
+async function scrolledWizard(page: Page) {
+  await page.goto("#/entry/ref/class/wizard");
+  await expect(page.getByTestId("entry-title")).toHaveText("Wizard");
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await frames(page);
+  expect(await page.evaluate(() => window.scrollY)).toBe(1500);
+}
+
+test("Queued links open Books once at the top on desktop and mobile (#778)", async ({ page }) => {
   await installLibrary(page);
+  await spyOnMoves(page);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("#/entry/ref/class/wizard");
-    await expect(page.getByTestId("entry-title")).toHaveText("Wizard");
-    await frames(page);
-    await page.evaluate(() => window.scrollTo(0, 1500));
-    await frames(page);
-    expect(await page.evaluate(() => window.scrollY)).toBe(1500);
+    for (const links of [["#/settings", "#/books"], ["#/books", "#/settings", "#/books"]]) {
+      await scrolledWizard(page);
+      await queuedLinks(page, links);
+      await expect(page.getByRole("heading", { level: 1, name: "Books" })).toBeInViewport();
+      await expect(page.locator("main#main")).toBeFocused();
+    }
+  }
+});
 
-    // Both hash changes are queued before the browser delivers the first event.
-    await holdFrames(page);
-    await page.evaluate(async () => {
-      const nav = document.querySelector('nav[aria-label="Primary"]')!;
-      const books = nav.querySelector<HTMLAnchorElement>('a[href="#/books"]')!;
-      const changed = new Promise<void>((resolve) => {
-        function onChange(event: HashChangeEvent) {
-          if (event.newURL.endsWith("#/books")) {
-            window.removeEventListener("hashchange", onChange);
-            resolve();
-          }
-        }
-        window.addEventListener("hashchange", onChange);
-      });
-      nav.querySelector<HTMLAnchorElement>('a[href="#/settings"]')!.click();
-      books.focus({ preventScroll: true });
-      books.click();
-      await changed;
-    });
-    await releaseFrames(page);
+test("Repeated Search in a burst scrolls once and typing keeps focus (#778)", async ({ page }) => {
+  await installLibrary(page);
+  await spyOnMoves(page);
+  await scrolledWizard(page);
+  const search = "#/search?q=fire";
+  await queuedLinks(page, [search, "#/settings", search]);
+  const input = page.locator("#search-input");
+  await expect(input).toBeFocused();
+  const before = await moves(page);
+  await input.fill("fireball");
+  await expect(page).toHaveURL(/#\/search\?q=fireball$/);
+  await frames(page);
+  await expect(input).toBeFocused();
+  expect(await moves(page)).toEqual(before);
+});
+
+test("Two Books history entries with the same URL restore independent offsets (#778)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/books");
+  const books = page.getByRole("heading", { level: 1, name: "Books" });
+  await expect(books).toBeVisible();
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await frames(page);
+  await spyOnMoves(page);
+  await queuedLinks(page, ["#/settings", "#/books"]);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await frames(page);
+
+  for (const [direction, offset] of [["goBack", 900], ["goForward", 400]] as const) {
+    await page[direction]();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await frames(page);
-    await expect(page.getByRole("heading", { level: 1, name: "Books" })).toBeInViewport();
-    await expect(page.locator("main#main")).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page[direction]();
+    await expect(books).toBeVisible();
+    await frames(page);
+    expect(await page.evaluate(() => window.scrollY)).toBe(offset);
   }
 });

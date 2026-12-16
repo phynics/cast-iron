@@ -1029,8 +1029,15 @@ pub fn provide_route() {
         {
             return;
         }
+        // Books → Settings → Books can queue two events with the final URL. The first
+        // already scheduled the arrival for the live history entry. Keep its focus ticket
+        // even if the frame has yet to activate scroll recording.
+        let route = read_location_route();
+        if read.with_untracked(|shown| *shown == route) && is_current_arrival() {
+            return;
+        }
         crate::focus_guard::begin_navigation();
-        write.set(read_location_route());
+        write.set(route);
     });
     on_cleanup(move || handle.remove());
     provide_context(RouteContext { read });
@@ -1321,6 +1328,17 @@ impl ScrollMemory {
             self.reach(id);
         }
     }
+}
+
+/// Whether the browser is still on the history entry whose arrival the reader handled.
+/// A new entry has no scroll id yet, even when its address matches the previous one.
+pub fn is_current_arrival() -> bool {
+    current_entry_mark(SCROLL_ID_FIELD).is_some_and(|id| {
+        SCROLL_MEMORY.with(|memory| {
+            let memory = memory.borrow();
+            memory.pending.or(memory.current) == Some(id)
+        })
+    })
 }
 
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
