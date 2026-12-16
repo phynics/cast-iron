@@ -338,6 +338,31 @@ fn is_effect_marker(label: &str) -> bool {
     is_effect_label(label) || is_alias_label(label) || is_numbered_effect_label(label)
 }
 
+/// A bold import row can survive conversion even when its power name is gone.
+/// Ordinary printed leads and run-ins such as "Special:" also occur in feature prose.
+pub fn is_import_row(kind: &BlockKind<'_>) -> bool {
+    match kind {
+        BlockKind::Lead(_) => true,
+        BlockKind::Row(row) => {
+            is_power_marker(kind)
+                || matches!(
+                    row.label.as_str(),
+                    FLAVOR
+                        | CHOICE
+                        | INFO
+                        | USAGE
+                        | PREREQ
+                        | REPLACES
+                        | "Alters"
+                        | "Replace"
+                        | "Alter"
+                        | "Modifies"
+                )
+        }
+        _ => false,
+    }
+}
+
 /// A row, lead or legacy upgrade that marks a run as a power.
 fn is_power_marker(kind: &BlockKind<'_>) -> bool {
     match kind {

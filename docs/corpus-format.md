@@ -1548,6 +1548,17 @@ entry joins the list, read its heading.
 
 ## Class-option powers
 
+In format 4, every archetype and every entry with a nonempty `features` list uses printed
+feature prose (#779). The checker rejects individual bold import rows in those entries, even
+without a power name. This includes the effect labels and their aliases below, action, level,
+usage and trade rows, and bold upgrade leads. The check also catches `Details`, `Gained class skills`
+and `Lost class skills` outside powers. It treats `Spells` as an import label only in class
+options because classes and archetypes also print that label. Write upgrade sentences as ordinary
+prose. Printed run-ins such as `**Special:**` and `**Replacement Power:**` remain valid.
+Power exceptions cannot waive this check.
+
+The following layout still applies to unconverted class options.
+
 A class-option power (a school power, revelation, hex, curse, spirit ability or domain power)
 is a bold name paragraph followed by labeled rows. The decision
 [`2026-11-20-class-option-power-layout`](decisions/2026-11-20-class-option-power-layout.md)

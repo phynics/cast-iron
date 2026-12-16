@@ -15,7 +15,7 @@
 use crate::check::{Report, body_text};
 use crate::load::{Corpus, Stored};
 use cast_iron_schema::EntryKind;
-use cast_iron_schema::power::{candidates, validate_power};
+use cast_iron_schema::power::{BlockKind, candidates, classify, is_import_row, validate_power};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -137,6 +137,15 @@ pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
     }
 }
 
+// The importer also generated metadata outside power blocks. "Spells" is a
+// printed run-in in archetypes and classes, but an import row in class options.
+fn is_feature_import(kind: EntryKind, block: &BlockKind<'_>) -> bool {
+    is_import_row(block)
+        || matches!(block, BlockKind::Row(row) if
+        matches!(row.label.as_str(), "Details" | "Gained class skills" | "Lost class skills")
+        || (kind == EntryKind::ClassOption && row.label == "Spells"))
+}
+
 fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Report) {
     let wanted: BTreeSet<PowerKey> = exceptions.iter().map(PowerException::key).collect();
     // The exceptions that name a failing power, and those that name one that passes.
@@ -149,6 +158,19 @@ fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Rep
     let mut candidate_entries = 0usize;
     for stored in corpus.entries.values() {
         let entry = &stored.entry;
+        // Check individual rows before candidate detection or exception handling.
+        if corpus.config.format >= crate::FEATURES_FORMAT
+            && (entry.kind == EntryKind::Archetype || !entry.fields.features().is_empty())
+        {
+            for (index, block) in entry.body.iter().enumerate() {
+                if is_feature_import(entry.kind, &classify(block)) {
+                    report.problems.push(format!(
+                        "{}:{}: [feature-prose] entry `{}` has a bold import row; use printed feature prose",
+                        stored.path.display(), block_line(stored, index), entry.id
+                    ));
+                }
+            }
+        }
         if entry.kind != EntryKind::ClassOption {
             continue;
         }
@@ -259,6 +281,135 @@ mod tests {
             });
         }
         entry
+    }
+
+    fn archetype(body: Vec<Block>) -> cast_iron_schema::RuleEntry {
+        let mut entry = rule("ref/arc/test", body);
+        entry.kind = EntryKind::Archetype;
+        entry.fields = TypedFields::Archetype(Default::default());
+        entry
+    }
+
+    fn format_four(entry: cast_iron_schema::RuleEntry) -> Report {
+        let corpus = crate::testkit::corpus_in_format(crate::FEATURES_FORMAT, vec![entry]);
+        let mut report = Report::default();
+        check_powers(&corpus, &[], &mut report);
+        report
+    }
+
+    #[test]
+    fn archetypes_reject_even_isolated_import_rows() {
+        use cast_iron_schema::power::{ALIAS_LABELS, EFFECT_LABELS};
+        for label in EFFECT_LABELS.into_iter().chain(ALIAS_LABELS).chain([
+            "Ability2",
+            "Action",
+            "Action2",
+            "Gained",
+            "Flavor",
+            "Choice",
+            "Info",
+            "Usage",
+            "Prereq",
+            "Replaces",
+            "Alters",
+            "Replace",
+            "Alter",
+            "Modifies",
+            "At 8th Level",
+        ]) {
+            let report = format_four(archetype(vec![row(label, "Text.")]));
+            assert_eq!(report.problems.len(), 1, "{label}");
+            assert!(report.problems[0].contains("[feature-prose] entry `ref/arc/test`"));
+        }
+        let lead = paragraph(vec![strong("At 8th level,"), Inline::text(" text.")]);
+        assert_eq!(format_four(archetype(vec![lead])).problems.len(), 1);
+    }
+
+    #[test]
+    fn feature_facts_switch_an_option_from_rows_to_printed_prose() {
+        let mut entry = option("ref/hex/test", EntryKind::ClassOption, canonical("Example"));
+        assert!(format_four(entry.clone()).problems.is_empty());
+        let TypedFields::ClassOption(fields) = &mut entry.fields else {
+            unreachable!()
+        };
+        fields.features.push(cast_iron_schema::FeatureFact {
+            anchor: "example".into(),
+            level: Some(1),
+        });
+        let report = format_four(entry);
+        assert_eq!(report.problems.len(), 2);
+        assert!(
+            report
+                .problems
+                .iter()
+                .all(|p| p.contains("[feature-prose]"))
+        );
+    }
+
+    #[test]
+    fn converted_options_reject_metadata_outside_power_blocks() {
+        for label in [
+            "Details",
+            "Spells",
+            "Gained class skills",
+            "Lost class skills",
+        ] {
+            let mut entry = option(
+                "ref/hex/test",
+                EntryKind::ClassOption,
+                vec![row(label, "Fly, Swim")],
+            );
+            assert_silent(&format_four(entry.clone()));
+            let TypedFields::ClassOption(fields) = &mut entry.fields else {
+                unreachable!()
+            };
+            fields.features.push(cast_iron_schema::FeatureFact {
+                anchor: "example".into(),
+                level: None,
+            });
+            let report = format_four(entry);
+            assert_eq!(report.problems.len(), 1, "{label}");
+            assert!(report.problems[0].contains("[feature-prose]"));
+        }
+    }
+
+    #[test]
+    fn class_error_points_to_the_import_row_after_printed_text() {
+        let mut entry = rule(
+            "ref/class/test",
+            vec![row("Role", "Printed."), row("Usage", "Once.")],
+        );
+        entry.kind = EntryKind::Class;
+        entry.fields = TypedFields::Class(cast_iron_schema::ClassFields {
+            features: vec![cast_iron_schema::FeatureFact {
+                anchor: "example".into(),
+                level: None,
+            }],
+            ..Default::default()
+        });
+        let corpus = crate::testkit::corpus_in_format(crate::FEATURES_FORMAT, vec![entry]);
+        let stored = &corpus.entries["ref/class/test"];
+        let line = stored
+            .text
+            .lines()
+            .position(|l| l.starts_with("**Usage:**"))
+            .unwrap()
+            + 1;
+        let mut report = Report::default();
+        check_powers(&corpus, &[], &mut report);
+        assert_eq!(report.problems.len(), 1);
+        assert!(report.problems[0].starts_with(&format!("{}:{line}:", stored.path.display())));
+    }
+
+    #[test]
+    fn printed_run_ins_and_pre_transition_archetypes_remain_valid() {
+        assert_silent(&format_four(archetype(vec![
+            row("Special", "A printed requirement."),
+            row("Spells", "Printed text."),
+            row("Replacement Power", "A printed label."),
+            paragraph(vec![Inline::text("At 8th level, the bonus increases.")]),
+        ])));
+        assert_silent(&check(vec![archetype(canonical("Example"))]).0);
     }
 
     /// The report of the rule on entries and no exceptions file, and the corpus.
