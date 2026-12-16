@@ -338,6 +338,34 @@ test("Article contents lists sections, not its source books", async ({ page }) =
   expect(labels.filter((label) => named.includes(label))).toEqual([]);
 });
 
+test("Rule entries preserve complex formatting: Animal Tricks credits open their books offline", async ({ page, context }) => {
+  await waitControlled(page);
+  await context.setOffline(true);
+  const entry = "#/entry/ref/ability/animal-tricks?a=sec-aid";
+  await page.goto(entry);
+  const aid = page.locator("#h-sec-aid + p");
+  await expect(aid).toHaveText("DC 20 · Animal Archive p. 8 · Also in Ultimate Wilderness p. 214");
+  await expect(aid.locator("a")).toHaveText(["Animal Archive", "Ultimate Wilderness"]);
+  await expect(page.locator("#h-sec-attack + p")).toHaveText("DC 20 · Core Rulebook p. 97");
+  await expect(page.locator("#h-sec-air-support + p")).toHaveText(
+    "DC 20 · 3 weeks of training · Animal Archive p. 9",
+  );
+  for (const [anchor, title, id] of [
+    ["aid", "Animal Archive", "animal-archive"],
+    ["aid", "Ultimate Wilderness", "ultimate-wilderness"],
+    ["attack", "Core Rulebook", "core-rulebook"],
+    ["air-support", "Animal Archive", "animal-archive"],
+  ]) {
+    const link = page.locator(`#h-sec-${anchor} + p`).getByRole("link", { name: title, exact: true });
+    await expect(link).toHaveAttribute("href", `#/browse/book/${id}`);
+    await link.click();
+    await expect(page.locator("h1")).toHaveText(title);
+    await page.goBack();
+    await expect(aid).toBeVisible();
+    expect(new URL(page.url()).hash).toBe(entry);
+  }
+});
+
 test("Rule entries preserve complex formatting: stat block", async ({ page }) => {
   const spell = firstEntry("a spell with a stat block and a school", (entry) =>
     entry.kind === "spell" && hasBlock(entry, "stat_block") && entry.fields?.school);

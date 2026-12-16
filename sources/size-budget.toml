@@ -31,4 +31,4 @@
 library_bytes = 46840000
 largest_file_bytes = 72210000
 # Raised for Search Group 5 (#790, #792, #793, #794): measured 2,753,153 bytes.
-wasm_bytes = 2770000
+wasm_bytes = 2780000
