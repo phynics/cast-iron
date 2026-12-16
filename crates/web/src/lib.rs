@@ -13,6 +13,7 @@
 //! panic if run natively; tests only touch the pure parts.
 
 pub mod also_available;
+mod animal_companion;
 pub mod app;
 pub mod archetypes;
 pub mod book_code;

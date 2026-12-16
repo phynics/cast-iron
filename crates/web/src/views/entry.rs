@@ -1,6 +1,7 @@
 //! The entry screen: title, chips, breadcrumb, rich body, references, copyright, provenance.
 
 use crate::also_available;
+use crate::animal_companion;
 use crate::archetypes;
 use crate::class_options;
 use crate::class_sections::{Section, Sections};
@@ -1091,6 +1092,34 @@ fn EntryView(
         }
         false => (None, rendered_body, None, None, Vec::new()),
     };
+    let mut body_inserts = class_inserts;
+    if entry.id.as_str() == animal_companion::OVERVIEW
+        && !hide_body
+        && crate::library::manifest_has_file(
+            library.manifest(),
+            cast_iron_schema::OPTION_GROUPS_FILE,
+        )
+    {
+        let before = rendered_body
+            .iter()
+            .position(|block| matches!(block, Block::Heading { .. }))
+            .unwrap_or(rendered_body.len());
+        body_inserts.push((
+            before,
+            Callback::new(|()| {
+                view! {
+                    <p class="opt-link">
+                        <a class="page-link" href=animal_companion::list_route().href()>
+                            <span>"Browse animal companions"</span>
+                            {icons::chevron_right_large()}
+                        </a>
+                    </p>
+                }
+                .into_any()
+            }),
+        ));
+    }
+    let companion_sheet = animal_companion::is_companion(&entry);
     // The class features that the entry lists print under their own heading (corpus format 4,
     // #540) and render as feature heads. Such an entry is converted: it has no power rows, so
     // the class-option layout stays out of its way.
@@ -1264,7 +1293,7 @@ fn EntryView(
         {switcher}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=class_inserts />
+        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}

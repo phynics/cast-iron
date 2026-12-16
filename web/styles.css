@@ -1062,6 +1062,23 @@ mark {
   min-height: var(--touch);
 }
 
+/* Companion rows put their printed comparison facts below the title and book. */
+.companion-row > a {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.companion-summary {
+  flex-basis: 100%;
+  margin: 0 0 var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.companion-summary .meta-sep {
+  margin-inline: var(--space-1);
+}
+
 /* The muted group and publication text of a browse row. It wraps between its own words and
    never takes width from the title: the row wraps, so a long one drops to a second line. */
 .row-source {
@@ -2425,6 +2442,19 @@ mark {
   .stat-row dt {
     min-width: min(6.5rem, 100%);
   }
+}
+
+.companion-sheet .stat-block {
+  font-size: var(--step-0);
+}
+
+.companion-sheet .stat-row dt {
+  flex: 0 0 min(8.5rem, 100%);
+  min-width: 0;
+}
+
+.companion-sheet .stat-row a {
+  text-decoration: underline;
 }
 
 /* Tables scroll inside themselves, never the page. */
@@ -5657,6 +5687,15 @@ html:has(.quick-search[open]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.companion-filters .filter-menu {
+  flex-basis: min(100%, 17rem);
+}
+
+.companion-filters .filter-btn-text {
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .filter-btn-chevron {

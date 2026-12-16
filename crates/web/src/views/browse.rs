@@ -1,6 +1,7 @@
 //! Category browsing and the separate publication directory, with category lenses,
 //! A to Z lists, the rules hierarchy, and the old publication page for libraries without books.
 
+use crate::animal_companion;
 use crate::book_presets;
 use crate::class_options;
 use crate::fmt;
@@ -97,11 +98,28 @@ fn sort_rows(list: &mut Vec<EntryStub>) {
 
 // ---- views ------------------------------------------------------------------------------
 
-fn entry_row(stub: &EntryStub, source: Option<String>) -> impl IntoView + use<> {
+type CompanionSummaries = ReadSignal<Option<HashMap<EntryId, Vec<String>>>, LocalStorage>;
+
+fn entry_row(
+    stub: &EntryStub,
+    source: Option<String>,
+    companion_summaries: Option<CompanionSummaries>,
+) -> impl IntoView + use<> {
+    let summary = companion_summaries.map(|summaries| {
+        let id = stub.id.clone();
+        move || {
+            summaries.with(|rows| {
+                let parts = rows.as_ref()?.get(&id)?;
+                (!parts.is_empty())
+                    .then(|| crate::views::rich::muted_line("companion-summary", parts))
+            })
+        }
+    });
     view! {
-        <li>
+        <li class:companion-row=companion_summaries.is_some()>
             <a href=Route::entry(stub.id.clone()).href()>{stub.title.clone()}</a>
             {source.map(|s| view! { <span class="muted row-source">{s}</span> })}
+            {summary}
         </li>
     }
 }
@@ -1387,6 +1405,13 @@ fn Lenses(
             }
         }
     }
+    let companions = animal_companion::is_list(kind, &applied);
+    if companions {
+        let overview = animal_companion::overview_id();
+        if library.stub(&overview).is_some() {
+            links.push(("Companion rules", Route::entry(overview)));
+        }
+    }
     let row = (!buttons.is_empty() || !links.is_empty()).then(|| {
         let links = links
             .into_iter()
@@ -1399,7 +1424,7 @@ fn Lenses(
                 }
             })
             .collect_view();
-        view! { <div class="filter-row">{buttons}{links}</div> }
+        view! { <div class="filter-row" class:companion-filters=companions>{buttons}{links}</div> }
     });
     view! {
         <div class="lenses">
@@ -1596,6 +1621,7 @@ fn AzList(
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
+    let companions = animal_companion::is_list(kind, &facets);
     let source_titles = Shared::new(source_titles);
     let library = use_library();
 
@@ -1607,6 +1633,21 @@ fn AzList(
         let stubs = stubs.clone();
         let source_titles = source_titles.clone();
         move |indices: &[usize]| {
+            // Only the open letter needs comparison facts. Keep the row links available while
+            // their summaries are read from the installed library.
+            let summaries = companions.then(|| {
+                let ids: Vec<EntryId> = indices.iter().map(|&i| stubs[i].id.clone()).collect();
+                let library = library.clone();
+                local_resource(async move {
+                    let rows = library
+                        .read_entries(&ids, animal_companion::summary)
+                        .await
+                        .unwrap_or_default();
+                    let mut summaries = HashMap::with_capacity(rows.len());
+                    summaries.extend(rows);
+                    summaries
+                })
+            });
             let parent_of = |stub: &EntryStub| -> Option<Parent> {
                 parents.as_ref().and_then(|map| map.get(&stub.id)).cloned()
             };
@@ -1698,7 +1739,7 @@ fn AzList(
                                 parent_of(stub).as_ref(),
                                 book.as_deref(),
                             );
-                            entry_row(stub, line).into_any()
+                            entry_row(stub, line, summaries).into_any()
                         }
                     });
                 }
@@ -1905,7 +1946,12 @@ pub fn BrowseKind(
     #[prop(optional)]
     revisions: Option<Shared<EffectiveRevisions>>,
 ) -> impl IntoView {
-    set_title(kind.label());
+    let label = if animal_companion::is_list(kind, &facets) {
+        animal_companion::LABEL
+    } else {
+        kind.label()
+    };
+    set_title(label);
     let library = use_library();
     // A choice in a filter menu asks the page it opens to focus the menu's button. Removing the
     // book pill asks the same page to focus its first filter control.
@@ -2039,14 +2085,14 @@ pub fn BrowseKind(
         ids.with(|loaded| match loaded {
             None => view! {
                 <div class="wide list-page">
-                    <h1 tabindex="-1">{kind.label()}</h1>
+                    <h1 tabindex="-1">{label}</h1>
                     <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
                 </div>
             }
             .into_any(),
             Some(Err(error)) => view! {
                 <div class="wide list-page">
-                    <h1 tabindex="-1">{kind.label()}</h1>
+                    <h1 tabindex="-1">{label}</h1>
                     <p class="error" role="alert">{error.to_string()}</p>
                 </div>
             }
@@ -2239,6 +2285,7 @@ fn BrowseList(
         arranged(stubs)
     };
     let count = stubs.len();
+    let companions = animal_companion::is_list(kind, &applied);
     let narrowed = !applied.is_empty();
     let book = source_title.is_some();
     // A revised row names the book that revised it, not the book that printed the original. Any
@@ -2384,7 +2431,7 @@ fn BrowseList(
                 view! {
                     <AzList kind facets=applied.clone() source=source.clone() marks
                         groups=groups.clone() stubs=stubs.clone()
-                        source_titles=source_titles.clone() show_source=multi_source
+                        source_titles=source_titles.clone() show_source=multi_source || (companions && !book)
                         parents selected=selected focus=focus />
                 }
                 .into_any()
@@ -2400,7 +2447,9 @@ fn BrowseList(
         }
     };
 
-    let count_line = if book {
+    let count_line = if companions {
+        fmt::pluralize(count, "animal companion", "animal companions")
+    } else if book {
         book_count_line(kind, count, total, narrowed)
     } else if narrowed {
         narrowed_count_line(kind, count, total)
@@ -2415,7 +2464,9 @@ fn BrowseList(
         view! {
             " · "
             <a class="count-action" href=show_all_route.href()
-                aria-label=format!("Show all {}", kind.label().to_lowercase())>"Show all"</a>
+                aria-label=format!("Show all {}", kind.label().to_lowercase())>
+                {if companions { "All class options" } else { "Show all" }}
+            </a>
         }
     });
     let remove_route = Route::BrowseKind {
@@ -2484,7 +2535,7 @@ fn BrowseList(
     view! {
         <div class="wide list-page">
         <Crumbs items=crumbs />
-        <h1 tabindex="-1">{kind.label()}</h1>
+        <h1 tabindex="-1">{if companions { animal_companion::LABEL } else { kind.label() }}</h1>
         {notice}
         {pill}
         {class_pill}
@@ -2548,7 +2599,7 @@ pub fn BrowseSource(id: String, #[prop(optional)] bare: bool) -> impl IntoView {
                     </summary>
                     {move || opened.get().then(|| {
                         let rows = stubs.with_value(|list| {
-                            list.iter().map(|s| entry_row(s, None).into_any()).collect::<Vec<_>>()
+                            list.iter().map(|s| entry_row(s, None, None).into_any()).collect::<Vec<_>>()
                         });
                         view! { <ul class="entry-list">{rows}</ul> }
                     })}
