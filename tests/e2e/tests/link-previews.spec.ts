@@ -14,9 +14,13 @@ function bodyLink(page: Page, href: string) {
 test.beforeEach(async ({ page, context, server }) => {
   await page.goto(frightened);
   await waitControlled(page);
+  // A copied profile can already have a controller while the first app boot
+  // is still loading. Let it finish before cutting the connection in WebKit.
+  const heading = page.getByRole("heading", { level: 1, name: "Frightened" });
+  await expect(heading).toBeVisible();
   await goOffline(context, server);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Frightened" })).toBeVisible();
+  await expect(heading).toBeVisible();
   await server.clearLog();
 });
 
