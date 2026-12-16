@@ -383,7 +383,7 @@ Format 4 changes no existing key and no existing default, so the step from forma
 | `level`, when written, runs from 1 to 20 and agrees with an "At Nth level" or "Starting at Nth level" lead (also "Beginning at") when the first paragraph under the feature's heading has one. A paragraph without a lead states no level. | Fails. |
 | Every `by` names anchors of the same entry's `features`, in body order. | Fails. |
 | No listed feature's heading sits inside another listed feature's section (feature heads are siblings: give them one heading level; a subsection that is not listed may nest). | Fails. |
-| Every section after the opening text (the blocks before the first listed feature) of an archetype or class option that prints a trade sentence is a listed feature, or sits inside one. Exception (owner ruling 13 of 2026-11-24): a section under a scaffold heading (a heading in the closed scaffold list: `Bonus Feats`, `Weapon and Armor Proficiency`, `Skills`, `Alignment`, ...; owner ruling 33 of 2026-11-25 adds `Weapon and Armor Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`, `Skill Ranks per Level` and `Class Skills`; the Pearl Seeker (Aquatic Adventures p. 53) adds `Armor Proficiency and Class Skills`; the heading is compared without case, a trailing colon and an ability tag, so `Bonus Feats (Ex)` is `Bonus Feats`), wherever it sits and unless a listed feature contains it, may print trades; they have no `by`. Any other unlisted heading with a trade sentence stays an error. | Fails. |
+| Every section after the opening text (the blocks before the first listed feature) of an archetype or class option that prints a trade sentence is a listed feature, or sits inside one. Exception (owner ruling 13 of 2026-11-24): a section under a scaffold heading (a heading in the closed scaffold list: `Bonus Feats`, `Weapon and Armor Proficiency`, `Skills`, `Alignment`, ...; owner ruling 33 of 2026-11-25 adds `Weapon and Armor Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`, `Skill Ranks per Level` and `Class Skills`; the Pearl Seeker (Aquatic Adventures p. 53) adds `Armor Proficiency and Class Skills`; the heading is compared without case, a trailing colon and an ability tag, so `Bonus Feats (Ex)` is `Bonus Feats`), wherever it sits and unless a listed feature contains it, may print trades; they have no `by`. The [variant sections of ruling 66](#printed-trade-sentences-without-a-trade) keep their sentences as prose. Any other unlisted heading with a trade sentence stays an error. | Fails. |
 | The trades agree with the trade sentences of their features (see [Drift](#drift-between-fields-and-body)). | Drift: fails. |
 
 The feature's section runs from its heading to the next heading of the same or a higher level, so
@@ -1255,6 +1255,25 @@ a new uncited membership is a cleanup item (add the row or remove the book), not
 
 ### Printed trade sentences without a trade
 
+Under owner ruling 66 and its correction (#540), an unlisted subdomain or bloodline
+variant keeps its printed replacement sentence as prose. It needs neither a trade on
+the parent option nor a row in `trade-sentence-exceptions.toml`. The innermost heading
+outside any listed feature must match the parent group:
+
+- In `cleric-domain` or `druid-domain`, the title ends in ` Subdomain` after a name,
+  as in `Love Subdomain (Advanced Player's Guide page 91)`.
+- In `sorcerer-bloodline`, a name such as `Brutal (Ultimate Magic page 70)` also
+  needs the explicit anchor `sec-brutal-wildblooded-mutation`, formed from the
+  printed name's slug.
+
+The citation suffix has the form ` (Book page N)` with a nonempty book title and a
+positive page number. In v0.1.76 the titles omit that suffix. For a plain title the
+entry must cite a page from a second publication in `sources`, and the anchor must
+match the title in both groups (`sec-love-subdomain` or
+`sec-brutal-wildblooded-mutation`). The cleric domain title `Shadow Subdomain (Cleric Subdomain)`
+uses the same rule with the qualifier removed. The checker recognizes the citation form without
+verifying which page prints the variant.
+
 In an archetype or class option with `features`, every trade sentence that a listed feature prints
 needs a stored trade of the same op, a name that the phrase covers, and `by` that names the feature
 (#540). The drift check below compares a sentence with the trades of its feature, but it reads a
@@ -1376,8 +1395,8 @@ block), and compares them with the trades that name the feature in `by`:
   sentence of the opening text (the blocks before the first listed feature) or of a section under a
   scaffold heading that no listed feature contains (owner ruling 13 of 2026-11-24; Arcane Duelist
   and Zen Archer print trades under "Bonus Feats"), and every trade sentence of those places is
-  covered by the trades without `by`. A trade sentence under any other unlisted heading after the
-  opening text is not read here: the check rejects it. One more place states an `alters` trade
+  covered by the trades without `by`. The check skips ruling 66 variants and rejects trade sentences
+  under all other unlisted headings after the opening text. One more place states an `alters` trade
   without `by` (owner ruling 23 of 2026-11-24; True Primitive, Gladiator, Tactician): a **Weapon
   and Armor Proficiency** section (or one of its variants of ruling 33: `Weapon and Armor
   Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`) outside every listed feature that prints no `alters` sentence.
