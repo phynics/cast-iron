@@ -175,6 +175,39 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
   expect(await overflow(page), WIZARD).toBeLessThanOrEqual(0);
 });
 
+test("Keyboard focus in the sticky switcher preserves the reading position", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, WIZARD, 320);
+  // Native focus must still bring a genuinely offscreen switcher into view.
+  await page.setViewportSize({ width: 320, height: 300 });
+  const overview = stop(page, OVERVIEW.name);
+  await expect(overview).not.toBeInViewport();
+  await overview.focus();
+  await expect(overview).toBeInViewport({ ratio: 0.99 });
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 3000));
+  await stop(page, FEATURES.name).evaluate(el => (el as HTMLElement).focus({ preventScroll: true }));
+  expect(await scrollY(page)).toBe(3000);
+  const visit = async (name: string, key: "Tab" | "Shift+Tab") => {
+    await page.keyboard.press(key);
+    const link = stop(page, name);
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 0.99 });
+    expect(await scrollY(page), name).toBe(3000);
+  };
+  const stops = CLASSES.find(({ id }) => id === WIZARD)!.stops;
+  await visit(OVERVIEW.name, "Shift+Tab");
+  for (const { name } of stops.slice(1)) await visit(name, "Tab");
+  for (const { name } of stops.slice(0, -1).reverse()) await visit(name, "Shift+Tab");
+  expect(new URL(page.url()).hash).toBe(`#/entry/${WIZARD}`);
+
+  await visit(FEATURES.name, "Tab");
+  await page.keyboard.press("Enter");
+  await expect(section(page, FEATURES.slug)).toBeFocused();
+  await expectAtTop(page, FEATURES.slug);
+});
+
 test("A stop moves the page to its section, sticks under the header, and records its address", async ({ page }) => {
   await installLibrary(page);
   for (const { id, stops } of CLASSES) {
