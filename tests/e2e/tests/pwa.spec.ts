@@ -27,6 +27,16 @@ test("Application is installable where browser support allows", async ({ page, b
   await goOffline(context, server);
   await page.reload();
   await waitReady(page);
+  // The offline indicator must leave Quick Search at the right edge of the header.
+  const header = page.locator("header.app-header");
+  await expect(header.locator(".offline-mark")).toBeVisible();
+  const search = header.locator(".header-search-btn");
+  await expect(search).toBeVisible();
+  expect(await search.evaluate((button) => {
+    const row = button.parentElement!;
+    const right = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+    return Math.abs(button.getBoundingClientRect().right - right);
+  })).toBeLessThan(1);
   const icons = [];
   for (const [rel, size] of [["icon", 192], ["apple-touch-icon", 180]] as const) {
     const url = await page.locator(`link[rel="${rel}"]`).evaluate((link: HTMLLinkElement) => link.href);
