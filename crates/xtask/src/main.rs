@@ -5,6 +5,7 @@ mod docs_index;
 mod feature_map;
 mod legacy_sections;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
@@ -1129,14 +1130,9 @@ fn size_budget(args: &[String]) -> Result {
 
 /// Gives every wasm-bindgen snippet directory a content-derived name.
 ///
-/// Trunk names `snippets/<crate>-<hash>/` from the crate, not from the snippet bytes,
-/// so `bridge.js` keeps one URL across builds while the hashed glue file that imports
-/// it changes. Any URL-keyed cache (the browser HTTP cache, Pages' `max-age`, a shell
-/// cache from an earlier build on the same origin) can then pair new glue with an old
-/// bridge and fail with "Importing binding name ... is not found". Renaming the
-/// directory after its contents makes the import URL change exactly when the bridge
-/// does. Only the glue `import` and the `modulepreload` link in `index.html` name the
-/// path; the inline boot script does not, so its CSP hash is unaffected.
+/// Trunk names snippets from the crate, and names the glue before we rewrite
+/// its imports. Give both their final URLs before stamping the shell (#851).
+/// Otherwise a bridge-only edit can leave old imports cached at the new glue URL.
 fn content_address_snippets(dist: &Path) -> Result {
     let snippets = dist.join("snippets");
     if !snippets.is_dir() {
@@ -1169,45 +1165,77 @@ fn content_address_snippets(dist: &Path) -> Result {
         fs::rename(&dir, snippets.join(&new)).map_err(|e| e.to_string())?;
         renames.push((format!("snippets/{old}/"), format!("snippets/{new}/")));
     }
-    let mut rewritten = 0;
+    if renames.is_empty() {
+        return Ok(());
+    }
+    let index = dist.join("index.html");
+    let mut html = fs::read_to_string(&index).map_err(|e| e.to_string())?;
+    let old_hash = boot_script_hash(&html)?;
+    for (old, new) in &renames {
+        html = html.replace(old, new);
+    }
+    let mut rewritten = false;
     for item in fs::read_dir(dist).map_err(|e| e.to_string())? {
         let path = item.map_err(|e| e.to_string())?.path();
-        let text_file = path
-            .extension()
-            .is_some_and(|ext| ext == "js" || ext == "html");
-        if !path.is_file() || !text_file || path.file_name().is_some_and(|n| n == "sw.js") {
+        if path.extension().is_none_or(|ext| ext != "js")
+            || !path.is_file()
+            || path.file_name().is_some_and(|n| n == "sw.js")
+        {
             continue;
         }
         let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let html = path.extension().is_some_and(|ext| ext == "html");
         let mut updated = text.clone();
         for (old, new) in &renames {
-            if html {
-                // index.html names the bridge only in its modulepreload href.
-                updated = updated.replace(old.as_str(), new.as_str());
-            } else {
-                // Rewrite module specifiers only. The glue also keys the wasm imports
-                // object by the original path (`imports['./snippets/<old>/...']`), and
-                // that key must keep matching the module name compiled into the wasm.
-                for quote in ['\'', '"'] {
-                    for lead in ["from ", "import("] {
-                        updated = updated.replace(
-                            &format!("{lead}{quote}./{old}"),
-                            &format!("{lead}{quote}./{new}"),
-                        );
-                    }
+            // Keep the original imports['./snippets/...'] keys compiled into WASM.
+            for quote in ['\'', '"'] {
+                for lead in ["from ", "import("] {
+                    updated = updated.replace(
+                        &format!("{lead}{quote}./{old}"),
+                        &format!("{lead}{quote}./{new}"),
+                    );
                 }
             }
         }
-        if updated != text {
-            fs::write(&path, updated).map_err(|e| e.to_string())?;
-            rewritten += 1;
+        if updated == text {
+            continue;
         }
+        let old = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("invalid glue filename")?;
+        if !html.contains(old) {
+            return Err(format!("index.html does not reference {old}"));
+        }
+        let digest = hex(&Sha256::digest(updated.as_bytes()));
+        let new = format!("{}-{}.js", old.trim_end_matches(".js"), &digest[..16]);
+        fs::write(dist.join(&new), updated).map_err(|e| e.to_string())?;
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+        html = html.replace(old, &new);
+        rewritten = true;
     }
-    if !renames.is_empty() && rewritten == 0 {
-        return Err("snippet directories were renamed but no file referenced them".into());
+    if !rewritten {
+        return Err("snippet directories were renamed but no glue imported them".into());
     }
-    Ok(())
+    // Trunk's post-build hook already signed the original inline module.
+    // Only that module changed. Leave the style hash and all directives intact.
+    let new_hash = boot_script_hash(&html)?;
+    if old_hash == new_hash || !html.contains(&old_hash) {
+        return Err("expected a rewritten boot script and its original CSP hash".into());
+    }
+    fs::write(index, html.replace(&old_hash, &new_hash)).map_err(|e| e.to_string())
+}
+
+fn boot_script_hash(html: &str) -> Result<String> {
+    let (_, tail) = html
+        .split_once("<script type=\"module\">")
+        .ok_or("missing boot module")?;
+    let (script, _) = tail
+        .split_once("</script>")
+        .ok_or("unterminated boot module")?;
+    Ok(format!(
+        "sha256-{}",
+        STANDARD.encode(Sha256::digest(script.as_bytes()))
+    ))
 }
 
 fn list_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result {
@@ -1918,10 +1946,15 @@ mod tests {
                 "import * as b from './snippets/web-1/js/bridge.js';\nimports['./snippets/web-1/js/bridge.js'] = b;",
             )
             .unwrap();
-            fs::write(
-                dir.join("index.html"),
-                "<link rel=\"modulepreload\" href=\"/x/snippets/web-1/js/bridge.js\">",
-            )
+            fs::write(dir.join("index.html"), {
+                let page = r#"<link rel="modulepreload" href="/x/snippets/web-1/js/bridge.js">
+<link rel="modulepreload" href="/x/web-abc.js">
+<script type="module">import init from '/x/web-abc.js';</script>"#;
+                format!(
+                    "script-src 'self' '{}'; style-src 'self' 'sha256-untouched'; {page}",
+                    boot_script_hash(page).unwrap()
+                )
+            })
             .unwrap();
             fs::write(dir.join("sw.js"), "snippets/web-1/").unwrap();
             content_address_snippets(&dir).unwrap();
@@ -1932,12 +1965,24 @@ mod tests {
             assert_eq!(names.len(), 1);
             let name = names[0].clone();
             assert!(name.starts_with("web-1-") && name.len() == "web-1-".len() + 12);
-            let glue = fs::read_to_string(dir.join("web-abc.js")).unwrap();
+            let index = fs::read_to_string(dir.join("index.html")).unwrap();
+            let module = index
+                .split_once("import init from '/x/")
+                .unwrap()
+                .1
+                .split_once('\'')
+                .unwrap()
+                .0;
+            let glue = fs::read_to_string(dir.join(module)).unwrap();
+            assert!(!dir.join("web-abc.js").exists());
+            assert_eq!(index.matches(module).count(), 2);
+            assert!(index.contains(&boot_script_hash(&index).unwrap()));
+            assert!(index.contains("style-src 'self' 'sha256-untouched'"));
+            assert!(glue.contains("imports['./snippets/web-1/js/bridge.js']"));
             assert!(
                 glue.contains(&format!("./snippets/{name}/js/bridge.js")),
                 "{glue}"
             );
-            let index = fs::read_to_string(dir.join("index.html")).unwrap();
             assert!(index.contains(&format!("/x/snippets/{name}/js/bridge.js")));
             // sw.js is stamped afterwards from the directory listing, not rewritten here.
             assert_eq!(
@@ -1945,7 +1990,7 @@ mod tests {
                 "snippets/web-1/"
             );
             fs::remove_dir_all(&dir).unwrap();
-            name
+            module.to_owned()
         };
         let first = build("export function a() {}");
         assert_eq!(first, build("export function a() {}"), "deterministic");

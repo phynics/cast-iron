@@ -13,6 +13,7 @@ cast-iron-schema.workspace = true
 # compiler is the only crate that compresses (docs/decisions/2026-11-27-precompressed-library.md).
 flate2.workspace = true
 sha2.workspace = true
+base64.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 
