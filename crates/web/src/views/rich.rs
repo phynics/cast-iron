@@ -110,12 +110,89 @@ fn inline(item: &Inline) -> AnyView {
                 arch: Default::default(),
             }
             .href();
-            view! { <a class="xref" href=href>{inlines(c)}</a> }.into_any()
+            xref(href, inlines(c))
         }
     }
 }
 
 // ---- blocks -----------------------------------------------------------------------------
+
+fn xref(href: String, label: Vec<AnyView>) -> AnyView {
+    view! { <a class="xref" href=href>{label}</a> }.into_any()
+}
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Split off a printed page or range, retaining the exact suffix for display.
+fn trick_credit(credit: &str) -> Option<(&str, &str)> {
+    let (title, page) = credit.split_once(" p")?;
+    let valid = if let Some(page) = page.strip_prefix(". ") {
+        digits(page)
+    } else {
+        let (first, last) = page.strip_prefix("p. ")?.split_once('–')?;
+        digits(first) && digits(last)
+    };
+    (valid && !title.is_empty() && !title.contains('·')).then(|| (title, &credit[title.len()..]))
+}
+
+#[derive(Debug, PartialEq)]
+struct TrickCredits<'a> {
+    lead: &'a str,
+    first: (&'a str, &'a str),
+    alternate: Option<(&'a str, &'a str)>,
+}
+
+/// The alternate printing describes one trick and need not be among the entry's sources.
+fn trick_credits(content: &[Inline]) -> Option<TrickCredits<'_>> {
+    let [Inline::Strong { c }, Inline::Text { v }] = content else {
+        return None;
+    };
+    let [Inline::Text { v: dc }] = c.as_slice() else {
+        return None;
+    };
+    if !digits(dc.strip_prefix("DC ")?) {
+        return None;
+    }
+    let mut credits = v.strip_prefix(" · ")?;
+    if let Some((weeks, rest)) = credits.split_once(" weeks of training · ") {
+        if !digits(weeks) {
+            return None;
+        }
+        credits = rest;
+    }
+    let lead = &v[..v.len() - credits.len()];
+    let (first, alternate) = match credits.split_once(" · Also in ") {
+        Some((first, other)) => (first, Some(trick_credit(other)?)),
+        None => (credits, None),
+    };
+    Some(TrickCredits {
+        lead,
+        first: trick_credit(first)?,
+        alternate,
+    })
+}
+
+fn trick_paragraph(content: &[Inline]) -> Option<Vec<AnyView>> {
+    let credits = trick_credits(content)?;
+    let library = use_context::<Library>()?;
+    let mut nodes = vec![inline(&content[0])];
+    let mut push = |lead: &str, (title, pages): (&str, &str)| {
+        nodes.push(lead.to_owned().into_any());
+        let label = title.to_owned().into_any();
+        nodes.push(match super::sources::unique_book_href(&library, title) {
+            Some(href) => xref(href, vec![label]),
+            None => label,
+        });
+        nodes.push(pages.to_owned().into_any());
+    };
+    push(credits.lead, credits.first);
+    if let Some(other) = credits.alternate {
+        push(" · Also in ", other);
+    }
+    Some(nodes)
+}
 
 /// The imported class pages and their rule copies promise a separate list, but the
 /// link leads to general rules. Match the entire placeholder, including its formatting.
@@ -502,7 +579,15 @@ impl Renderer {
                     ParagraphStyle::StatLine => Some("stat-line"),
                     ParagraphStyle::Indented => Some("indented"),
                 };
-                view! { <p class=class>{self.paragraph_content(content)}</p> }.into_any()
+                let nodes = if *style == ParagraphStyle::Normal
+                    && self.hub.as_ref().map(EntryId::as_str) == Some("ref/ability/animal-tricks")
+                    && let Some(nodes) = trick_paragraph(content)
+                {
+                    nodes
+                } else {
+                    self.paragraph_content(content)
+                };
+                view! { <p class=class>{nodes}</p> }.into_any()
             }
             Block::List { ordered, items } => {
                 let rows: Vec<AnyView> = items
@@ -1164,6 +1249,50 @@ mod tests {
 
     fn text(s: &str) -> Inline {
         Inline::text(s)
+    }
+
+    #[test]
+    fn trick_credits_require_the_complete_dc_line() {
+        let line = |dc: &str, tail: &str| [Inline::Strong { c: vec![text(dc)] }, text(tail)];
+        assert_eq!(
+            trick_credits(&line(
+                "DC 20",
+                " · Animal Archive pp. 8–9 · Also in Ultimate Wilderness p. 215"
+            )),
+            Some(TrickCredits {
+                lead: " · ",
+                first: ("Animal Archive", " pp. 8–9"),
+                alternate: Some(("Ultimate Wilderness", " p. 215"))
+            })
+        );
+        assert_eq!(
+            trick_credits(&line(
+                "DC 15",
+                " · 3 weeks of training · Core Rulebook p. 98"
+            )),
+            Some(TrickCredits {
+                lead: " · 3 weeks of training · ",
+                first: ("Core Rulebook", " p. 98"),
+                alternate: None
+            })
+        );
+        for (dc, tail) in [
+            ("DC ?", " · Core Rulebook p. 97"),
+            ("DC 20", " · Animal Archive p. 8 in combat"),
+            (
+                "DC 20",
+                " · Animal Archive p. 8 · Also in Ultimate Wilderness",
+            ),
+            ("DC 20", " · Animal Archive pp. 8–"),
+            (
+                "DC 20",
+                " · several weeks of training · Core Rulebook p. 98",
+            ),
+        ] {
+            assert_eq!(trick_credits(&line(dc, tail)), None);
+        }
+        assert_eq!(trick_credits(&[text("DC 20 · Animal Archive p. 8")]), None);
+        assert_eq!(trick_credits(&[text("DC 20"), Inline::Break]), None);
     }
 
     #[test]

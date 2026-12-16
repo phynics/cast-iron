@@ -163,6 +163,22 @@ fn lookup(library: &Library, publication: &str) -> Option<(String, Option<String
     Some((source.title.clone(), href))
 }
 
+fn unique_id<'a>(books: impl Iterator<Item = (&'a str, &'a str)>, title: &str) -> Option<&'a str> {
+    let mut matches = books.filter(|(_, name)| *name == title);
+    let (id, _) = matches.next()?;
+    matches.next().is_none().then_some(id)
+}
+
+/// Resolve against the entire installed catalog, including books the reader turned off.
+pub(super) fn unique_book_href(library: &Library, title: &str) -> Option<String> {
+    let books = library
+        .sources()
+        .iter()
+        .map(|book| (book.id.as_str(), book.title.as_str()));
+    let id = unique_id(books, title)?;
+    lookup(library, id)?.1
+}
+
 /// The muted `Sources:` line. Nothing when the entry has no rows and no fallback.
 ///
 /// `fallback` keeps the pre-field behaviour of an add-on section that never carried a printed
@@ -352,6 +368,15 @@ pub fn printings_line(printings: &[Printing]) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_unique_exact_book_title_resolves() {
+        let books = [("a", "Archive"), ("b", "Archive"), ("c", "Animal Archive")];
+        assert_eq!(unique_id(books.into_iter(), "Animal Archive"), Some("c"));
+        for title in ["Archive", "animal archive", "Animal", "Unknown"] {
+            assert_eq!(unique_id(books.into_iter(), title), None);
+        }
+    }
 
     #[test]
     fn copy_status_names_the_outcome_and_the_fallback() {
