@@ -575,6 +575,36 @@ fn round_trip() {
 }
 
 #[test]
+fn v3_packed_postings_are_smaller_and_v2_has_an_explicit_reader() {
+    let idx = build(corpus());
+    let mut legacy = idx.postings.clone();
+    legacy.packed = false;
+    legacy.blob.clear();
+    legacy.offsets.clear();
+    legacy.offsets.push(0);
+    for term in 0..idx.postings.terms.len() {
+        let mut previous = 0;
+        for posting in idx.postings.iter(term) {
+            crate::store::put_varint(&mut legacy.blob, posting.doc - previous);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_title);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_alias);
+            crate::store::put_varint(&mut legacy.blob, posting.tf_text);
+            previous = posting.doc;
+        }
+        legacy.offsets.push(legacy.blob.len() as u32);
+    }
+    let v2 = crate::store::encode(2, &idx.meta, &legacy, &idx.texts);
+    let v3 = idx.to_bytes();
+    assert!(v3.len() < v2.len(), "v3={}; v2={}", v3.len(), v2.len());
+    let old = SearchIndex::from_legacy_v2_bytes(&v2).unwrap();
+    assert_eq!(ids(&old, &q("fireball")), ids(&idx, &q("fireball")));
+    assert!(matches!(
+        SearchIndex::from_bytes(&v2),
+        Err(IndexError::UnsupportedVersion(2))
+    ));
+}
+
+#[test]
 fn corrupt_bytes_never_panic() {
     let bytes = build(corpus()).to_bytes();
     assert!(SearchIndex::from_bytes(&[]).is_err());
@@ -1871,7 +1901,7 @@ fn a_correction_survives_a_round_trip_and_leaves_the_format_alone() {
     let decoded = SearchIndex::from_bytes(&after).unwrap();
     assert_eq!(decoded, idx, "the name-term cache is not part of equality");
     assert_eq!(suggest(&decoded, "magic missle"), first);
-    assert_eq!(INDEX_FORMAT_VERSION, 2);
+    assert_eq!(INDEX_FORMAT_VERSION, 3);
 }
 
 #[test]

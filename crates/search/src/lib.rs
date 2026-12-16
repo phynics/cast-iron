@@ -25,9 +25,9 @@ use store::{MetaSection, PostingsSection, TextSection};
 
 /// Bumped whenever the serialized layout changes.
 ///
-/// 2: document metadata carries a book section's chapter id and anchor. A version 1 library is
-/// rejected cleanly and the reader is sent to Settings for an update.
-pub const INDEX_FORMAT_VERSION: u32 = 2;
+/// 3: compact postings and v3 metadata/text layout. Version 2 remains readable through the
+/// explicit legacy decoder while installed libraries are upgraded.
+pub const INDEX_FORMAT_VERSION: u32 = 3;
 
 /// The kind of a book-section document: a node of a book's contents tree. Its id is not an
 /// entry id; the result opens `chapter` at `anchor` on the book's chapter page.
@@ -445,6 +445,13 @@ impl SearchIndex {
     /// Never panics; corrupt or truncated input yields `Err`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
         let (m, p, t) = store::decode(INDEX_FORMAT_VERSION, bytes)?;
+        Ok(Self::from_parts(m, p, t))
+    }
+
+    /// Reads an installed version 2 search index during the schema-9 transition.
+    /// Callers must select this path explicitly from the library manifest version.
+    pub fn from_legacy_v2_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
+        let (m, p, t) = store::decode(2, bytes)?;
         Ok(Self::from_parts(m, p, t))
     }
 

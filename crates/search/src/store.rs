@@ -61,6 +61,9 @@ pub(crate) struct PostingsSection {
     /// `terms.len() + 1` offsets into `blob`.
     pub offsets: Vec<u32>,
     pub blob: Vec<u8>,
+    /// Runtime interpretation; omitted from the serialized section.
+    #[serde(skip)]
+    pub packed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -103,6 +106,7 @@ pub(crate) struct PostingsIter<'a> {
     buf: &'a [u8],
     pos: usize,
     doc: u32,
+    packed: bool,
 }
 
 impl Iterator for PostingsIter<'_> {
@@ -114,9 +118,33 @@ impl Iterator for PostingsIter<'_> {
             return None;
         }
         let d = get_varint(self.buf, &mut self.pos)?;
-        let t = get_varint(self.buf, &mut self.pos)?;
-        let al = get_varint(self.buf, &mut self.pos)?;
-        let x = get_varint(self.buf, &mut self.pos)?;
+        let (d, t, al, x) = if self.packed {
+            let flags = d & 7;
+            let delta = d >> 3;
+            let t = if flags & 1 != 0 {
+                get_varint(self.buf, &mut self.pos)?
+            } else {
+                0
+            };
+            let al = if flags & 2 != 0 {
+                get_varint(self.buf, &mut self.pos)?
+            } else {
+                0
+            };
+            let x = if flags & 4 != 0 {
+                get_varint(self.buf, &mut self.pos)?
+            } else {
+                0
+            };
+            (delta, t, al, x)
+        } else {
+            (
+                d,
+                get_varint(self.buf, &mut self.pos)?,
+                get_varint(self.buf, &mut self.pos)?,
+                get_varint(self.buf, &mut self.pos)?,
+            )
+        };
         self.doc = self.doc.checked_add(d)?;
         Some(Posting {
             doc: self.doc,
@@ -138,6 +166,7 @@ impl PostingsSection {
             buf,
             pos: 0,
             doc: 0,
+            packed: self.packed,
         }
     }
 
@@ -215,7 +244,8 @@ pub(crate) fn decode(
     let b = a + lens[1];
     let bad = |_| IndexError::Corrupt("section decode failed");
     let meta: MetaSection = postcard::from_bytes(&bytes[HEADER_LEN..a]).map_err(bad)?;
-    let post: PostingsSection = postcard::from_bytes(&bytes[a..b]).map_err(bad)?;
+    let mut post: PostingsSection = postcard::from_bytes(&bytes[a..b]).map_err(bad)?;
+    post.packed = version >= 3;
     let text: TextSection = postcard::from_bytes(&bytes[b..total]).map_err(bad)?;
     post.validate()?;
     if text.texts.len() != meta.docs.len() {
