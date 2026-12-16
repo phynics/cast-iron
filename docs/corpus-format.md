@@ -1255,24 +1255,19 @@ a new uncited membership is a cleanup item (add the row or remove the book), not
 
 ### Printed trade sentences without a trade
 
-Under owner ruling 66 and its correction (#540), an unlisted subdomain or bloodline
-variant keeps its printed replacement sentence as prose. It needs neither a trade on
-the parent option nor a row in `trade-sentence-exceptions.toml`. The innermost heading
-outside any listed feature must match the parent group:
+Under owner ruling 66 and its correction (#540), an unlisted subdomain, school or
+bloodline variant keeps its printed replacement sentence as prose. It needs neither a
+trade on the parent option nor a row in `trade-sentence-exceptions.toml`. Outside any
+listed feature, the innermost heading must match a [reviewed section](../crates/corpus/src/variant_sections.in)
+by parent entry, option group, explicit anchor and printed title. The entry must cite
+the recorded publication and page field separately from its first publication.
+A heading may append the exact section credit in parentheses, as in
+`Love Subdomain (Advanced Player's Guide page 93)`.
 
-- In `cleric-domain` or `druid-domain`, the title ends in ` Subdomain` after a name,
-  as in `Love Subdomain (Advanced Player's Guide page 91)`.
-- In `sorcerer-bloodline`, a name such as `Brutal (Ultimate Magic page 70)` also
-  needs the explicit anchor `sec-brutal-wildblooded-mutation`, formed from the
-  printed name's slug.
-
-The citation suffix has the form ` (Book page N)` with a nonempty book title and a
-positive page number. In v0.1.76 the titles omit that suffix. For a plain title the
-entry must cite a page from a second publication in `sources`, and the anchor must
-match the title in both groups (`sec-love-subdomain` or
-`sec-brutal-wildblooded-mutation`). The cleric domain title `Shadow Subdomain (Cleric Subdomain)`
-uses the same rule with the qualifier removed. The checker recognizes the citation form without
-verifying which page prints the variant.
+The table covers the 77 sections with `sec-` anchors from the v0.1.76 corpus audit
+(`scripts/class-options/540-core-rulebook.tsv`, written variant rows). Check the section
+against that audit when adding a key or changing a citation. A changed title, anchor or
+page field needs a matching table update. Other unlisted sections retain normal validation.
 
 In an archetype or class option with `features`, every trade sentence that a listed feature prints
 needs a stored trade of the same op, a name that the phrase covers, and `by` that names the feature

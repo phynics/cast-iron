@@ -405,59 +405,36 @@ pub(crate) enum Place {
     Unlisted { home: String, needle: String },
 }
 
-/// Ruling 66 (#540). The cited title carries its own source. In v0.1.76 the
-/// citation lives on the entry instead, so require its explicit variant anchor.
+/// Ruling 66 (#540). The entry can cite several books for different variants.
+/// Only a reviewed section key ties a particular heading to its printed source.
+type VariantSection = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+const VARIANT_SECTIONS: &[VariantSection] = include!("variant_sections.in");
+
 fn variant_heading(entry: &RuleEntry, heading: &str, anchor: Option<&str>) -> bool {
-    let cast_iron_schema::TypedFields::ClassOption(fields) = &entry.fields else {
+    let (cast_iron_schema::TypedFields::ClassOption(fields), Some(anchor), Some(parent)) =
+        (&entry.fields, anchor, entry.sources.first())
+    else {
         return false;
     };
-    let (title, cited) = match heading.split_once(" (") {
-        // Shadow Subdomain in the Darkness domain carries this printed qualifier.
-        Some((title, "Cleric Subdomain)")) if fields.group == "cleric-domain" => (title, false),
-        Some((title, source)) => {
-            let Some((book, page)) = source
-                .strip_suffix(')')
-                .and_then(|s| s.rsplit_once(" page "))
-            else {
-                return false;
-            };
-            if book.trim().is_empty()
-                || book.contains(['(', ')'])
-                || !page.bytes().all(|b| b.is_ascii_digit())
-                || !page.parse::<u32>().is_ok_and(|n| n > 0)
-            {
-                return false;
-            }
-            (title, true)
-        }
-        None => (heading, false),
-    };
-    let slug = cast_iron_schema::headings::slugify(title);
-    let expected = match fields.group.as_str() {
-        "cleric-domain" | "druid-domain"
-            if title
-                .strip_suffix(" Subdomain")
-                .is_some_and(|name| !name.trim().is_empty()) =>
-        {
-            format!("sec-{slug}")
-        }
-        "sorcerer-bloodline" if !slug.is_empty() => format!("sec-{slug}-wildblooded-mutation"),
-        _ => return false,
-    };
-    let keyed = anchor == Some(expected.as_str());
-    if cited {
-        // A bloodline variant's printed name alone (e.g. "Brutal") is ambiguous.
-        return fields.group != "sorcerer-bloodline" || keyed;
-    }
-    keyed
-        && entry.sources.first().is_some_and(|parent| {
-            entry.sources.iter().any(|source| {
-                source.publication != parent.publication
-                    && source
-                        .page
-                        .as_ref()
-                        .is_some_and(|page| !page.trim().is_empty())
-            })
+    VARIANT_SECTIONS
+        .iter()
+        .any(|&(id, group, key, title, book, pages, credit)| {
+            id == entry.id.as_str()
+                && group == fields.group
+                && key == anchor
+                && (heading == title || heading == format!("{title} ({credit})"))
+                && parent.publication != book
+                && entry.sources.iter().any(|source| {
+                    source.publication == book && source.page.as_deref() == Some(pages)
+                })
         })
 }
 
@@ -901,7 +878,11 @@ mod tests {
         use cast_iron_schema::{Citation, ClassOptionFields};
         let option = |group: &str, title: &str, key: &str, sentence: &str| {
             let mut entry = rule(
-                "ref/domain/charm",
+                if group == "sorcerer-bloodline" {
+                    "ref/sorcbloodline/abyssal"
+                } else {
+                    "ref/domain/charm"
+                },
                 vec![
                     heading(Some("power"), "Power"),
                     text("Granted power."),
@@ -944,14 +925,8 @@ mod tests {
             ),
             option(
                 "cleric-domain",
-                "Shadow Subdomain (Cleric Subdomain)",
-                "sec-shadow-subdomain",
-                love,
-            ),
-            option(
-                "druid-domain",
-                "Love Subdomain (Advanced Player's Guide page 91)",
-                "love",
+                "Love Subdomain (Advanced Player's Guide page 93)",
+                "sec-love-subdomain",
                 love,
             ),
             option(
@@ -978,8 +953,46 @@ mod tests {
             love,
         );
         single.sources.pop();
+        let mut unrelated = single.clone();
+        unrelated.sources.push(Citation {
+            publication: "ultimate-magic".into(),
+            page: Some("93".into()),
+        });
+        let mut same_book = option(
+            "cleric-domain",
+            "Love Subdomain",
+            "sec-love-subdomain",
+            love,
+        );
+        same_book.sources[0].publication = "advanced-players-guide".into();
         for entry in [
             single,
+            unrelated,
+            same_book,
+            option(
+                "cleric-domain",
+                "Love Subdomain (Core Rulebook page 42)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Invented Book page 93)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Love Subdomain (Advanced Player's Guide page 91)",
+                "sec-love-subdomain",
+                love,
+            ),
+            option(
+                "cleric-domain",
+                "Bonus Subdomain",
+                "sec-bonus-subdomain",
+                love,
+            ),
             option("cleric-domain", "Power (Book page 91)", "power-two", love),
             option(
                 "cleric-domain",
