@@ -2811,6 +2811,7 @@ mark {
 }
 
 .section-switcher a {
+  min-width: var(--touch);
   display: flex;
   align-items: center;
   justify-content: center;

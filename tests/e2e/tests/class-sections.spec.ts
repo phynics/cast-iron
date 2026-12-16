@@ -140,12 +140,38 @@ test("At 390 px the card and the switcher are in the first viewport with the sta
   await openClass(page, WIZARD, 320);
   const row = switcher(page).locator("ul");
   await stop(page, OVERVIEW.name).focus();
+  const links = row.getByRole("link");
+  const boxes = await links.evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+  for (const box of boxes) {
+    expect(box.y).toBe(boxes[0].y);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
   const needsScroll = await row.evaluate(el => el.scrollWidth > el.clientWidth);
-  const count = await row.getByRole("link").count();
-  for (let i = 1; i < count; i++) await page.keyboard.press("Tab");
-  await expect(stop(page, SPELLS.name)).toBeFocused();
-  await expect(stop(page, SPELLS.name)).toBeInViewport({ ratio: 0.99 });
-  if (needsScroll) expect(await row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  const spells = stop(page, SPELLS.name);
+  for (let i = 1; i < boxes.length; i++) await page.keyboard.press("Tab");
+  await expect(spells).toBeFocused();
+  await expect(spells).toBeInViewport({ ratio: 0.99 });
+  if (needsScroll) {
+    expect(await row.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+
+    // With wider fonts, reaching Favored can already reveal all of Spells. Recreate
+    // the CI case where only the first six pixels of Spells were visible (#828).
+    await page.keyboard.press("Shift+Tab");
+    await expect(stop(page, FAVORED.name)).toBeFocused();
+    await row.evaluate(el => {
+      const last = el.lastElementChild!;
+      el.scrollLeft += last.getBoundingClientRect().left - el.getBoundingClientRect().right + 6;
+    });
+    await expect(spells).toBeInViewport();
+    await expect(spells).not.toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press("Tab");
+    await expect(spells).toBeFocused();
+    await expect(spells).toBeInViewport({ ratio: 0.99 });
+  }
+  await page.keyboard.press("Enter");
+  await expect(section(page, SPELLS.slug)).toBeFocused();
+  await expectAtTop(page, SPELLS.slug, { exact: false });
   expect(await overflow(page), WIZARD).toBeLessThanOrEqual(0);
 });
 
