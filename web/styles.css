@@ -275,27 +275,25 @@ main:focus {
   align-items: center;
 }
 
-/* The wordmark is an outlined SVG (icons/wordmark.svg) used as a mask, so one file serves both
-   themes: the paint below is the colour of the page ink, with a faint oil-slick sheen laid over
-   it. The sheen is a fixed gradient. Nothing moves. */
+/* Match the SVG viewBox. The two colour breaks fall in the gaps on either side
+   of the skillet, so the rim stays copper as the wordmark shrinks. */
 .brand-mark {
-  --wordmark-ar: 6.455;
+  --wordmark-ar: calc(845.6 / 129.6);
   display: block;
   flex: none;
-  height: 1.4rem;
+  aspect-ratio: var(--wordmark-ar);
   width: calc(1.4rem * var(--wordmark-ar));
   background: var(--ink);
   background-image: linear-gradient(
-    100deg,
-    var(--ink) 0%,
-    color-mix(in oklab, var(--ink) 70%, #3b82f6) 24%,
-    color-mix(in oklab, var(--ink) 66%, #a855f7) 42%,
-    color-mix(in oklab, var(--ink) 70%, #14b8a6) 60%,
-    color-mix(in oklab, var(--ink) 68%, #f59e0b) 78%,
-    var(--ink) 100%
+    90deg,
+    var(--ink) 71.1%,
+    var(--accent) 71.1%,
+    color-mix(in oklab, var(--accent) 65%, var(--ink)) 78%,
+    var(--accent) 85.6%,
+    var(--ink) 85.6%
   );
-  -webkit-mask: url("icons/wordmark.svg") left center / contain no-repeat;
-  mask: url("icons/wordmark.svg") left center / contain no-repeat;
+  -webkit-mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
+  mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
 }
 
 @media (forced-colors: active) {
@@ -5235,8 +5233,8 @@ input::placeholder {
 }
 
 /* Large text (#12 L6). `--touch` and the wordmark are rem sizes, so at 200 % text the wordmark
-   (289 px) and a search button (88 px) no longer fit a 390 px screen. On a phone the brand takes
-   what the other controls leave, and the wordmark scales down inside it (the mask is `contain`);
+   (292 px) and a search button (88 px) no longer fit a 390 px screen. On a phone the brand takes
+   what the other controls leave, and the wordmark scales down inside it at its own aspect ratio;
    a control that still does not fit moves to a second row instead of leaving the screen. */
 @media (max-width: 47.99rem) {
   .app-header {

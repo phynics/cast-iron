@@ -39,6 +39,13 @@ test("Application is installable where browser support allows", async ({ page, b
   }
   for (const { url, size } of icons) {
     expect(url.startsWith(new URL(scope, page.url()).href), url).toBe(true);
+    // An artwork change needs a new URL even if the filename and dimensions stay the same.
+    const version = await page.evaluate(async (src) => {
+      const response = await fetch(src);
+      const digest = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
+      return Array.from(new Uint8Array(digest, 0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+    }, url);
+    expect(new URL(url).searchParams.get("v"), url).toBe(version);
     const loaded = await page.evaluate(
       (src) =>
         new Promise<{ w: number; h: number }>((resolve, reject) => {

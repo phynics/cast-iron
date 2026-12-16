@@ -1,8 +1,8 @@
 ---
 title: "The masthead wordmark is an outlined SVG with a static oil-slick sheen"
 date: 2026-11-21
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-17-copper-skillet-wordmark"]
 issues: [181, 194]
 prs: [551]
 area: ui
