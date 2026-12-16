@@ -8,6 +8,15 @@ const copied = (page: Page) => page.getByLabel("Summary to copy");
 const editor = (page: Page) => page.getByRole("dialog");
 const details = (section: string) => `summary:has-text("${section}")`;
 
+const screenshotDir = process.env.CAST_IRON_ATTACK_SCREENSHOTS;
+
+async function captureWorksheet(page: Page, name: string, colorScheme: "light" | "dark", fullPage = false) {
+  if (!screenshotDir) return;
+  await page.emulateMedia({ colorScheme });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${screenshotDir}/${name}.png`, fullPage });
+}
+
 async function setup(page: Page, bab: string, str: string, dex: string) {
   await page.locator(details("Base values")).click();
   await byLabel(page, "Base attack bonus (BAB)").fill(bab);
@@ -85,6 +94,9 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await expect(rows(page).nth(0)).toContainText("+8 · 1d6 +8");
   await expect(page.locator(".attack-follow-up")).toContainText("+8 · 1d6 +8");
   await expect(copied(page)).toContainText("Axe [Thrown, Improvised −4]");
+  if (info.project.name === "chromium") {
+    await captureWorksheet(page, "desktop-1280-attack-routine-light", "light", true);
+  }
   const strength = byLabel(page, "STR modifier");
   await strength.press("Control+a");
   await strength.pressSequentially("-3");
@@ -146,6 +158,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
     expect(Math.abs(primaryEdit.y - offEdit.y)).toBeLessThan(2);
     expect(primaryEdit.y).toBeGreaterThanOrEqual(labels[0].bottom);
     expect(offEdit.y).toBeGreaterThanOrEqual(labels[1].bottom);
+    await captureWorksheet(page, "mobile-390-two-weapons-dark", "dark");
   }
 
   const edit = button(page, "Edit off-hand weapon");
@@ -179,7 +192,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Composite bow" });
   await expect(editor(page).getByLabel("STR dmg cap")).toHaveValue("0");
 
-  const screenshotDir = process.env.CAST_IRON_ATTACK_SCREENSHOTS;
+  await rating.fill("2");
   for (const [colorScheme, border] of [
     ["light", "rgb(133, 122, 109)"],
     ["dark", "rgb(133, 122, 110)"],
@@ -187,7 +200,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
     await page.emulateMedia({ colorScheme });
     await expect(rating).toHaveCSS("border-top-color", border);
     await expect(editor(page).getByRole("combobox", { name: "Weapon type" })).toHaveCSS("border-top-color", border);
-    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${info.project.name}-${colorScheme}.png` });
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${info.project.name}-weapon-editor-${colorScheme}.png` });
   }
   await page.setViewportSize({ width: 320, height: 430 });
   await page.evaluate(() => document.documentElement.style.fontSize = "150%");
@@ -229,7 +242,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(button(page, "Add weapon")).toBeFocused();
 });
 
-test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the first roll", async ({ page }) => {
+test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the first roll", async ({ page }, info) => {
   await setup(page, "6", "4", "4");
   await add(page, "Bow", "Bow", "Primary weapon");
   await button(page, "Edit primary weapon").click();
@@ -270,6 +283,9 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await expect(rapidShot).toBeDisabled();
   await expect(rapidShot).not.toBeChecked();
   await expect(rows(page)).toHaveCount(3);
+  if (info.project.name === "chromium") {
+    await captureWorksheet(page, "desktop-1280-unavailable-combat-options-dark", "dark");
+  }
   await primary.selectOption(bow);
   await expect(rapidShot).toBeChecked();
   await expect(rows(page)).toHaveCount(4);
