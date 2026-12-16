@@ -2,7 +2,7 @@
 //!
 //! A class page is one long document. The switcher is a sticky bar of links that jump to the
 //! start of a section; the whole page stays in the document (Find in page, screen readers). The
-//! six stops are **Overview · Requirements · Features · Options · Archetypes · Spells**, and a
+//! stops are **Overview · Requirements · Features · Options · Archetypes · Favored · Spells**, and a
 //! class shows only the stops it has:
 //!
 //! | Stop | Where it starts |
@@ -12,6 +12,7 @@
 //! | Features | the first top-level heading that begins `Class Features` |
 //! | Options | the section that the page draws before Archetypes, when the class has an option group (#739) |
 //! | Archetypes | the top-level heading `Archetypes` |
+//! | Favored | the top-level heading `Favored Class Bonuses`, when present |
 //! | Spells | the `Spell list` panel, which exists when the class has a spell list |
 //!
 //! The mapping reads the headings that the corpus already types, so no entry id, anchor or
@@ -29,16 +30,18 @@ pub enum Section {
     /// page draws the section, so the stop exists when the class has a group.
     Options,
     Archetypes,
+    FavoredClassBonuses,
     Spells,
 }
 
 impl Section {
     /// The stops in the order the switcher shows them, after Overview.
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Section::Requirements,
         Section::Features,
         Section::Options,
         Section::Archetypes,
+        Section::FavoredClassBonuses,
         Section::Spells,
     ];
 
@@ -49,6 +52,7 @@ impl Section {
             Section::Features => "features",
             Section::Options => "options",
             Section::Archetypes => "archetypes",
+            Section::FavoredClassBonuses => "favored-class-bonuses",
             Section::Spells => "spells",
         }
     }
@@ -59,6 +63,7 @@ impl Section {
             Section::Features => "Features",
             Section::Options => "Options",
             Section::Archetypes => "Archetypes",
+            Section::FavoredClassBonuses => "Favored",
             Section::Spells => "Spells",
         }
     }
@@ -80,6 +85,8 @@ pub struct Sections {
     features: Option<String>,
     /// The heading key where Archetypes starts.
     archetypes: Option<String>,
+    /// The heading key where Favored Class Bonuses starts.
+    favored_class_bonuses: Option<String>,
     /// Whether the page has a `Spell list` panel to jump to.
     spells: bool,
     /// Whether the class has an option group, and so the page draws the Options section.
@@ -117,6 +124,7 @@ impl Sections {
             requirements: top_level(&|title| title.trim() == "requirements"),
             features: top_level(&|title| title.trim().starts_with("class features")),
             archetypes: top_level(&|title| title.trim() == "archetypes"),
+            favored_class_bonuses: top_level(&|title| title.trim() == "favored class bonuses"),
             spells: has_spell_list,
             options: false,
         }
@@ -139,6 +147,7 @@ impl Sections {
             Section::Features => self.features.is_some(),
             Section::Options => self.options,
             Section::Archetypes => self.archetypes.is_some(),
+            Section::FavoredClassBonuses => self.favored_class_bonuses.is_some(),
             Section::Spells => self.spells,
         }
     }
@@ -163,6 +172,10 @@ impl Sections {
             (self.requirements.as_ref(), Section::Requirements),
             (self.features.as_ref(), Section::Features),
             (self.archetypes.as_ref(), Section::Archetypes),
+            (
+                self.favored_class_bonuses.as_ref(),
+                Section::FavoredClassBonuses,
+            ),
         ]
         .into_iter()
         .filter_map(|(key, section)| Some((key?.clone(), section)))
@@ -214,7 +227,12 @@ mod tests {
         let sections = Sections::read(&wizard(), true);
         assert_eq!(
             sections.present(),
-            [Section::Features, Section::Archetypes, Section::Spells]
+            [
+                Section::Features,
+                Section::Archetypes,
+                Section::FavoredClassBonuses,
+                Section::Spells
+            ]
         );
         assert!(sections.worth_a_switcher());
     }
@@ -222,7 +240,14 @@ mod tests {
     #[test]
     fn a_non_caster_has_no_spells_stop() {
         let sections = Sections::read(&wizard(), false);
-        assert_eq!(sections.present(), [Section::Features, Section::Archetypes]);
+        assert_eq!(
+            sections.present(),
+            [
+                Section::Features,
+                Section::Archetypes,
+                Section::FavoredClassBonuses
+            ]
+        );
         assert!(!sections.has(Section::Spells));
         assert!(sections.worth_a_switcher());
     }
@@ -237,6 +262,10 @@ mod tests {
             [
                 ("class-features".to_string(), Section::Features),
                 ("sec-archetypes".to_string(), Section::Archetypes),
+                (
+                    "sec-favored-class-bonuses".to_string(),
+                    Section::FavoredClassBonuses
+                ),
             ]
         );
     }
@@ -313,7 +342,7 @@ mod tests {
     #[test]
     fn a_heading_that_only_mentions_the_words_is_not_a_stop() {
         let body = vec![
-            h(2, "Favored Class Bonuses", None),
+            h(2, "Favored Class Bonuses by Level", None),
             h(2, "Archetypes by Feature", None),
             h(2, "Using Class Features", None),
         ];
@@ -342,16 +371,22 @@ mod tests {
                 Section::Features,
                 Section::Options,
                 Section::Archetypes,
+                Section::FavoredClassBonuses,
                 Section::Spells
             ]
         );
         // It has no body heading to mark: the page draws the section.
-        assert_eq!(sections.body_marks().len(), 2);
+        assert_eq!(sections.body_marks().len(), 3);
         let without = Sections::read(&wizard(), true);
         assert!(!without.has(Section::Options));
         assert_eq!(
             without.present(),
-            [Section::Features, Section::Archetypes, Section::Spells]
+            [
+                Section::Features,
+                Section::Archetypes,
+                Section::FavoredClassBonuses,
+                Section::Spells
+            ]
         );
     }
 

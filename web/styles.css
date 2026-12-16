@@ -2800,6 +2800,25 @@ mark {
   .section-switcher:has(li:nth-child(5)) a {
     font-size: var(--step--2);
   }
+
+  /* Five or more links keep one sticky row; let them scroll horizontally when the viewport or
+     enlarged text cannot fit them. The section scroll margin stays one row tall. */
+  .section-switcher:has(li:nth-child(5)) ul,
+  .section-switcher:has(a[href*="s=favored-class-bonuses"]) ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+
+  .section-switcher:has(li:nth-child(5)) li,
+  .section-switcher:has(a[href*="s=favored-class-bonuses"]) li {
+    flex: 0 0 auto;
+  }
+
+  .section-switcher:has(li:nth-child(5)) a,
+  .section-switcher:has(a[href*="s=favored-class-bonuses"]) a {
+    padding-inline: var(--space-1);
+  }
 }
 
 /* A section starts below the masthead and the bar. The page already pads its scroll by the

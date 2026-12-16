@@ -35,6 +35,9 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
                 move || target(current.with(Route::arch)).href()
             };
             let label = section.map_or("Overview", Section::label);
+            let aria_label = section
+                .filter(|section| *section == Section::FavoredClassBonuses)
+                .map(|_| "Favored Class Bonuses");
             // An address that names a stop this class lacks (`?s=spells` on a fighter) opens at
             // the top, so Overview is the current one.
             let stops = stops.clone();
@@ -46,6 +49,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
                 <li>
                     <a
                         href=href
+                        aria-label=aria_label
                         aria-current=move || is_current().then_some("true")
                         on:click=move |event: leptos::ev::MouseEvent| {
                             // The address already names this stop, so the link would change

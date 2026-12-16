@@ -460,11 +460,14 @@ class page is one column with no side panel. Below 64 rem every entry folds them
 #### Class section switcher
 
 A class page with at least three stops (Overview and two more) has `nav.section-switcher` under the
-summary card: **Overview · Requirements · Features · Options · Archetypes · Spells**, only the stops the
-class has (Wizard and Arcanist five, Fighter three). At 390 px four stops take the tighter padding and
-five also `--step--2` type, so the sticky bar stays one row. Options is the stop of a base class that has an
-option group (see "Options section"). Requirements starts at the top-level `Requirements`
-heading, so a prestige class has Overview, Requirements and Features and gets the bar (#443): its
+summary card: **Overview · Requirements · Features · Options · Archetypes · Favored · Spells**, only the stops the
+class has (Wizard and Arcanist six, Fighter four). At 390 px four stops take the tighter padding and
+five or more also `--step--2` type; a Favored stop or five or more links keeps one row and
+scrolls horizontally when needed, so the sticky bar keeps its measured height. Options is the stop of a base class that has an
+option group (see "Options section"). Requirements starts at the top-level `Requirements` heading,
+and Favored bonuses at the top-level `Favored Class Bonuses` heading. That section's rules link opens
+the Advanced Race Guide's favored-class rules anchor. A prestige class has Overview, Requirements
+and Features and gets the bar (#443): its
 introduction can run past 2,000 px at 390 px before the Requirements. The bar replaces the
 `On this page` disclosure on base classes, whose list was 40 or more headings. A prestige class keeps
 its disclosure (where it has four headings or more) beside the bar, below it, because the disclosure
@@ -476,7 +479,8 @@ spell level links). It is `position: sticky` under the masthead (`top: var(--hea
 opaque `--bg` that runs out to the page gutters, with a short fade under its edge. The whole page
 stays one document, so Find in page and a screen reader's heading list reach every section. A link
 moves the page to the start of its section and focus to that section's heading; the address
-records the stop as `?s=requirements`, `?s=features`, `?s=options`, `?s=archetypes` or `?s=spells` (Overview has no value), which
+records the stop as `?s=requirements`, `?s=features`, `?s=options`, `?s=archetypes`,
+`?s=favored-class-bonuses` or `?s=spells` (Overview has no value), which
 makes the stop a history entry. A section starts below the masthead and the bar
 (`scroll-margin-top`). On a wide screen a class page that has the switcher is one block column in
 document order, because a sticky grid item cannot leave its grid row.

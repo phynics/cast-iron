@@ -109,7 +109,18 @@ fn inline(item: &Inline) -> AnyView {
                 arch: Default::default(),
             }
             .href();
-            view! { <a class="xref" href=href>{inlines(c)}</a> }.into_any()
+            // Class pages use this corpus link for their favored-class section. Its printed
+            // label says "separate class options page", but its destination is the rules
+            // overview, not a class-filtered list. Name the actual destination accurately.
+            let children = if target.as_str()
+                == "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules"
+                && anchor.as_deref() == Some("favored-class-options")
+            {
+                view! { "favored class options rules" }.into_any()
+            } else {
+                inlines(c).into_any()
+            };
+            view! { <a class="xref" href=href>{children}</a> }.into_any()
         }
     }
 }
