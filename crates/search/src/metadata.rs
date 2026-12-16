@@ -145,26 +145,23 @@ struct LegacyDoc {
 }
 
 pub(crate) fn encode_v3(meta: &MetaSection) -> Vec<u8> {
-    let strings: BTreeSet<&str> = meta
-        .docs
-        .iter()
-        .flat_map(|doc| {
-            std::iter::once(doc.kind.as_ref())
-                .chain(std::iter::once(doc.source.as_ref()))
-                .chain(
-                    doc.facets
-                        .iter()
-                        .flat_map(|(field, value)| [field.as_ref(), value.as_ref()]),
-                )
-        })
-        .collect();
+    let strings: BTreeSet<&str> = cast_iron_sort::set_of(meta.docs.iter().flat_map(|doc| {
+        std::iter::once(doc.kind.as_ref())
+            .chain(std::iter::once(doc.source.as_ref()))
+            .chain(
+                doc.facets
+                    .iter()
+                    .flat_map(|(field, value)| [field.as_ref(), value.as_ref()]),
+            )
+    }));
     assert!(strings.len() <= usize::from(u16::MAX) + 1);
     let table: Vec<&str> = strings.into_iter().collect();
-    let ids: BTreeMap<&str, u16> = table
-        .iter()
-        .enumerate()
-        .map(|(i, value)| (*value, i as u16))
-        .collect();
+    let ids: BTreeMap<&str, u16> = cast_iron_sort::map_of(
+        table
+            .iter()
+            .enumerate()
+            .map(|(i, value)| (*value, i as u16)),
+    );
     let wire = WireMeta {
         strings: table.into_iter().map(str::to_owned).collect(),
         docs: meta

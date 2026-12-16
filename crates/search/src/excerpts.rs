@@ -29,7 +29,7 @@ impl TextSection {
         }
         // The common words get one-byte codes. Break frequency ties by spelling.
         let mut ranked: Vec<_> = counts.into_iter().collect();
-        ranked.sort_unstable_by_key(|&(word, n)| (std::cmp::Reverse(n), word));
+        cast_iron_sort::sort_by_key(&mut ranked, |&(word, n)| (std::cmp::Reverse(n), word));
         let mut ids = BTreeMap::new();
         let mut dictionary = String::new();
         let mut words = vec![0];
@@ -104,6 +104,23 @@ impl TextSection {
         {
             return Err(bad);
         }
+        // Validate without expanding or allocating a string per document.
+        for range in documents.windows(2) {
+            let buf = &codes[range[0] as usize..range[1] as usize];
+            let mut pos = 0;
+            let mut remaining = crate::build::TEXT_CAP + 1;
+            if buf.is_empty() {
+                return Err(bad);
+            }
+            while pos < buf.len() {
+                let id = get_varint(buf, &mut pos).ok_or_else(|| bad.clone())? as usize;
+                if id >= words.len() - 1 {
+                    return Err(bad);
+                }
+                let len = (words[id + 1] - words[id]) as usize;
+                remaining = remaining.checked_sub(len + 1).ok_or_else(|| bad.clone())?;
+            }
+        }
         Ok(Self::Packed {
             dictionary,
             words,
@@ -157,6 +174,17 @@ impl TextSection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn intact_lengths_do_not_hide_invalid_document_codes() {
+        let mut encoded = TextSection::pack(&["word".into()]).encode(3);
+        for invalid in [0x80, 1] {
+            *encoded.last_mut().unwrap() = invalid;
+            assert!(TextSection::decode(&encoded, 3).is_err());
+        }
+        let oversized = TextSection::pack(&["x".repeat(crate::build::TEXT_CAP + 1)]);
+        assert!(TextSection::decode(&oversized.encode(3), 3).is_err());
+    }
+
     #[test]
     fn packed_text_preserves_spacing_and_unicode() {
         let texts = vec!["".into(), "  café\t👋\n  café ".into(), "the end".into()];

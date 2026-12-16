@@ -86,6 +86,7 @@ impl IndexBuilder {
             for (doc, a, b, c) in &list {
                 let flags =
                     u32::from(*a != 0) | (u32::from(*b != 0) << 1) | (u32::from(*c != 0) << 2);
+                assert!(doc - prev <= u32::MAX >> 3, "posting delta exceeds 29 bits");
                 put_varint(&mut p.blob, ((doc - prev) << 3) | flags);
                 if *a != 0 {
                     put_varint(&mut p.blob, *a);

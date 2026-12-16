@@ -610,7 +610,7 @@ fn v3_packed_postings_are_smaller_and_v2_has_an_explicit_reader() {
 
 #[test]
 fn repeated_metadata_strings_share_runtime_storage() {
-    let idx = build(corpus());
+    let idx = SearchIndex::from_bytes(&build(corpus()).to_bytes()).unwrap();
     let (first, repeated) = idx
         .meta
         .docs
@@ -624,16 +624,14 @@ fn repeated_metadata_strings_share_runtime_storage() {
         })
         .expect("fixture repeats source metadata");
     assert!(std::sync::Arc::ptr_eq(&first.source, &repeated.source));
-    let (left, right) = idx
-        .meta
-        .docs
+    let fields: Vec<_> = idx.meta.docs.iter().flat_map(|doc| &doc.facets).collect();
+    let (left, right) = fields
         .iter()
-        .flat_map(|doc| &doc.facets)
-        .find_map(|(field, _)| {
-            idx.meta
-                .docs
+        .enumerate()
+        .find_map(|(i, (field, _))| {
+            fields[i + 1..]
                 .iter()
-                .flat_map(|doc| &doc.facets)
+                .copied()
                 .find(|(other, _)| other == field)
                 .map(|(other, _)| (field, other))
         })

@@ -77,6 +77,9 @@ pub(crate) fn get_varint(buf: &[u8], pos: &mut usize) -> Option<u32> {
     for shift in (0..35).step_by(7) {
         let b = *buf.get(*pos)?;
         *pos += 1;
+        if shift == 28 && b > 15 {
+            return None;
+        }
         v |= u32::from(b & 0x7f).checked_shl(shift)?;
         if b & 0x80 == 0 {
             return Some(v);
