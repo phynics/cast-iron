@@ -1,4 +1,4 @@
-//! The Table worksheet keeps one in-memory session above the router.
+//! The attack worksheet keeps one in-memory session above the router.
 
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;

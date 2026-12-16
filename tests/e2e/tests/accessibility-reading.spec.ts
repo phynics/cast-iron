@@ -262,7 +262,7 @@ test("Keyboard and touch readers keep the tab bar and stat values usable at 200 
   // accessible name and the current marker whether its label shows or not.
   const tabs = async () => {
     const nav = page.getByRole("navigation", { name: "Primary" });
-    for (const name of ["Home", "Books", "Table", "Settings"]) {
+    for (const name of ["Home", "Books", "Tools", "Settings"]) {
       const link = nav.getByRole("link", { name, exact: true });
       const box = (await link.boundingBox())!;
       const width = await page.evaluate(() => innerWidth);

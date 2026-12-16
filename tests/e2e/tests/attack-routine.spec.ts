@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Page } from "./fixtures";
-import { installLibrary, waitControlled } from "./helpers";
+import { installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const byLabel = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -29,12 +29,33 @@ test.beforeEach(async ({ page, context }) => {
   await installLibrary(page);
   await waitControlled(page);
   await context.setOffline(true);
-  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Table" }).click();
+  const tools = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true });
+  await expect(tools).toHaveAttribute("href", "#/quick");
+  await tools.click();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle("Tools · Cast Iron");
+  await expect(tools).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Attack routine", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Attack routine", level: 1 })).toBeVisible();
+  await expect(tools).toHaveAttribute("aria-current", "page");
 });
 
 test("Mixed attack routine stays offline, keeps its role overrides, and survives reading a rule", async ({ page }) => {
+  const layer = await openQuickSearch(page, { keyboard: true });
+  const shortcut = quickAllOptions(page).first();
+  await expect(layer.getByRole("listbox", { name: "Tools", exact: true })).toBeVisible();
+  await expect(shortcut.locator(".quick-search-name")).toHaveText("Tools");
+  await expect(shortcut.locator(".quick-search-meta")).toHaveText("Attack routine · Spellcasting · Quick reference");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/quick$/);
+  await page.getByRole("link", { name: "Spellcasting ›", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
+  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Tools ›", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick$/);
+  await page.getByRole("link", { name: "Attack routine", exact: true }).click();
   await setup(page, "6", "4", "3");
   await add(page, "Axe", "Ordinary", "Primary weapon");
   await expect(rows(page)).toHaveCount(2);

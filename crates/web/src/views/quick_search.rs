@@ -754,7 +754,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
         let recents = quick.recents.get();
         let continue_row = quick.continue_row.get();
         let expanded = quick.viewed_expanded.get();
-        // A scope means the reader came from a list to search it; the reference page is for
+        // A scope means the reader came from a list to search it; the Tools page is for
         // nowhere in particular, so it shows only in an unscoped layer.
         let reference = quick.scope.with(Option::is_none);
         let viewed = app
@@ -1006,7 +1006,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                             let heading_id = format!("quick-search-heading-{}", group.kind.slug());
                             let list_id = format!("quick-search-list-{}", group.kind.slug());
                             let heading = if matches!(group.kind, GroupKind::Suggestions | GroupKind::Reference) {
-                                // The suggestion popup and the reference row have no visible
+                                // The suggestion popup and the Tools row have no visible
                                 // heading, but each listbox still needs a name.
                                 view! { <h2 class="sr-only" id=heading_id.clone()>{label}</h2> }
                                     .into_any()
@@ -1092,7 +1092,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                         <span class="quick-search-name">{text.clone()}</span>
                                     }.into_any(),
                                     Row::Reference => view! {
-                                        <span class="quick-search-name">"Quick reference"</span>
+                                        <span class="quick-search-name">"Tools"</span>
                                         <span class="quick-search-meta">{quick_rows::REFERENCE_DETAIL}</span>
                                     }.into_any(),
                                 };

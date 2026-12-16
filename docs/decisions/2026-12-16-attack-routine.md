@@ -10,7 +10,7 @@ area: ui
 
 # Attack routine worksheet rules and state
 
-The Table worksheet takes the player's declared routine, weapon profiles and effects. It computes
+The attack worksheet takes the player's declared routine, weapon profiles and effects. It computes
 rolls and damage contributions without tracking turns or determining feat or action legality. The
 reader owns the session in memory so installed rule links can open in place and Back can return to
 the worksheet. Reload starts with an empty worksheet. A profile draft is local to its modal and

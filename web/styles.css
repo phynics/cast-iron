@@ -6521,7 +6521,7 @@ label.choice-row {
   background: var(--surface-2);
 }
 
-/* Table attack worksheet */
+/* Attack routine worksheet */
 main:has(> .attack-worksheet) { max-inline-size: 74rem; }
 .attack-worksheet .subtle { color: var(--ink-muted); }
 .attack-layout, .attack-hands, .attack-grid {

@@ -53,7 +53,7 @@ fn plain_click(event: &web_sys::MouseEvent) -> bool {
         && !event.alt_key()
 }
 
-/// The cross-link and Back return to the visit that opened the other Table page.
+/// The cross-link and Back return to the visit that opened the other Tools page.
 pub fn table_link(target: Route, label: &'static str) -> impl IntoView {
     view! {
         <a class="worksheet-link" href=target.href() on:click=move |ev| {
@@ -301,7 +301,7 @@ pub fn Spellcasting() -> impl IntoView {
         <div class="worksheet">
             <header class="worksheet-heading">
                 <h1 id="worksheet-heading" tabindex="-1">"Spellcasting"</h1>
-                {table_link(Route::Quick, "Quick reference ›")}
+                {table_link(Route::Quick, "Tools ›")}
             </header>
             <div class="worksheet-tools">
                 <p role="status" class="status">{move || session.status.get()}</p>

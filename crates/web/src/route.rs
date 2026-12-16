@@ -26,7 +26,7 @@
 //!                                    On `s=options` (#739): `group=<option group slug>`,
 //!                                    `find=<name text>`, `source=<book id>`, `level=<n>`
 //! #/bookmarks                        #/collection/<id>   old addresses: they open Home
-//! #/quick                            Quick reference: the rules a table looks up mid-play
+//! #/quick                            Tools: worksheets and rules for use during play
 //! #/settings[?section=updates]       #/settings/diagnostics       #/legal
 //! ```
 
@@ -171,7 +171,7 @@ pub enum Route {
         /// The archetype list's choices (`?keep=` and `?with=`). Empty on every other page.
         arch: ArchFilter,
     },
-    /// Quick reference (#437): chips to the rules a table looks up mid-play. The Table tab.
+    /// Quick reference (#437): chips to the rules a table looks up mid-play. The Tools tab.
     Quick,
     Spellcasting,
     AttackRoutine,
