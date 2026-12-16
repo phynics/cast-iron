@@ -1871,7 +1871,7 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   await expect(hint).toContainText(`inactive books (${book.title})`);
   const saved = await storedMeta(page, "disabled_books");
   expect(saved).toContain(bookId);
-  const action = hint.getByRole("button");
+  const action = hint.getByRole("button", { name: /^(Show|Hide) inactive matches$/ });
   const result = page.locator(`.results a[href="#/entry/${dragon.id}"]`);
   await expect(result).toHaveCount(0);
   const active = await hitTitles(page);
@@ -2313,3 +2313,85 @@ installedTest("Desktop results page shows facet tags, zero-result recovery, keyb
   await recovery.getByRole("link", { name: "All entries" }).click();
   await expect(page.locator(".results > .hit").first()).toBeVisible();
 });
+
+installedTest("Offline hidden matches beyond page one and inactive notices at 390px", async ({ page }) => {
+  await checkInactiveResults(page, 390);
+});
+
+installedTest("Offline hidden matches beyond page one and inactive notices at 1280px", async ({ page }) => {
+  await checkInactiveResults(page, 1280);
+});
+
+async function checkInactiveResults(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 844 });
+  await installLibrary(page);
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", ["core-rulebook", "advanced-class-origins"]);
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  await page.reload();
+  const capture = async (surface: string) => {
+    if (!process.env.PR_SHOTS) return;
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${process.env.PR_SHOTS}/${surface}-${width}-${colorScheme}.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  };
+  const saved = await storedMeta(page, "disabled_books");
+  await page.goto("#/search?q=magic%20missile");
+  await waitResults(page, "magic missile");
+  const active = await hitTitles(page);
+  expect(active).toHaveLength(50);
+  const show = page.getByRole("button", { name: "Show inactive matches" });
+  const hide = page.getByRole("button", { name: "Hide inactive matches" });
+  const missile = page.locator('.results a[href="#/entry/ref/spell/magic-missile"]');
+  await show.press("Enter");
+  await expect(hide).toBeFocused();
+  const more = page.getByRole("button", { name: "Show more results" });
+  const jump = page.getByRole("button", { name: "Jump to inactive matches" });
+  await expect(missile).toContainText("Core Rulebook · Inactive");
+  expect((await hitTitles(page)).slice(0, 50)).toEqual(active);
+  await page.keyboard.press("Tab");
+  await expect(jump).toBeFocused();
+  await capture("hint");
+  await page.keyboard.press("Enter");
+  const first = page.locator(".results > .inactive-hit").first();
+  await expect(first).toBeInViewport();
+  await expect(first.locator(":focus")).toHaveCount(1);
+  await capture("jump");
+  const revealed = await page.locator(".results > .inactive-hit").allTextContents();
+  await more.click();
+  const activeRows = page.locator(".results > .hit:not(.inactive-hit)");
+  await expect(activeRows).toHaveCount(100);
+  expect(await page.locator(".results > .inactive-hit").allTextContents()).toEqual(revealed);
+  await hide.press("Space");
+  await expect(jump).toHaveCount(0);
+  await expect(missile).toHaveCount(0);
+  await expect(activeRows).toHaveCount(100);
+  expect(await storedMeta(page, "disabled_books")).toEqual(saved);
+
+  const address = "#/entry/ref/invtalent/domino-effect";
+  const checkNotice = async () => {
+    await expect(page).toHaveURL(new RegExp(address + "$"));
+    const notice = page.locator(".disabled-book-notice");
+    await expect(notice).toContainText("Search hides it by default. You can show inactive matches for one search.");
+    await expect(notice.getByRole("link", { name: "Manage books" })).toHaveAttribute("href", "#/books/manage");
+    expect(await storedMeta(page, "disabled_books")).toEqual(saved);
+  };
+  await page.goto(address);
+  await checkNotice();
+  await capture("notice");
+  await page.goto("#/search?q=domino%20effect");
+  await waitResults(page, "domino effect");
+  await show.click();
+  await expect(more).toHaveCount(0);
+  await page.locator(`.results a[href="${address}"]`).click();
+  await checkNotice();
+  await page.goto("#/");
+  const layer = await openQuickSearch(page, { keyboard: true });
+  await quickField(page).fill("Domino Effect");
+  await layer.getByRole("button", { name: "Show matches from inactive books" }).click();
+  await layer.locator(".quick-search-row.inactive-hit").filter({ hasText: "Domino Effect" }).click();
+  await checkNotice();
+}
