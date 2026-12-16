@@ -618,7 +618,7 @@ impl SearchIndex {
         query: &Query,
         mask: &crate::EligibleMask,
     ) -> Vec<HitSummary> {
-        self.search_summaries_by(query, |ord| mask.allows(ord), &self.doc_ranks)
+        self.search_summaries_masked_ranked(query, mask, &self.doc_ranks)
     }
 
     /// Like [`SearchIndex::search_summaries_masked`], using caller-supplied per-document ranks

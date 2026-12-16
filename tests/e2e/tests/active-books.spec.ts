@@ -719,18 +719,18 @@ installedTest("A search hint offers to include an inactive book without changing
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
 
-  // The one-tap action is the reader asking, so it includes the book and the entry appears.
+  // Revealing the entry also leaves the book off.
   await page.goto("#/search");
   await page.locator("#search-input").fill(entry.title);
   await waitResults(page, entry.title);
   await page.locator(".inactive-books-hint")
-    .getByRole("button", { name: `Turn on ${source.title}`, exact: true }).click();
+    .getByRole("button", { name: "Show inactive matches", exact: true }).click();
   // Exact id (or id plus an anchor): a nested add-on such as `<id>/mythic` shares the prefix.
   await expect(page.locator(`.results a[href="#/entry/${entry.id}"], .results a[href^="#/entry/${entry.id}#"]`)).toBeVisible();
   await page.goto("#/books/manage");
   await openBookGroups(page);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
-    .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).toBeChecked();
+    .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
 });
 
 // ---- Find a book (#587) ---------------------------------------------------------------------

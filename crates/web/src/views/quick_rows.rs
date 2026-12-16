@@ -15,6 +15,7 @@ pub const MAX_RECENT_VIEWED: usize = 5;
 /// An entry offered while typing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
+    pub inactive: bool,
     pub id: EntryId,
     pub title: String,
     /// Byte ranges of query matches in `title` for `<mark>` highlights (#794).
@@ -343,6 +344,7 @@ mod tests {
 
     fn suggestion(title: &str) -> Suggestion {
         Suggestion {
+            inactive: false,
             id: EntryId::parse(format!("ref/{}", title.to_lowercase())).unwrap(),
             title: title.to_owned(),
             title_matches: Vec::new(),
