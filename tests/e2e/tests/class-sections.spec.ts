@@ -658,3 +658,55 @@ test("An NPC class has the stops it has, and a casting one gets Spells", async (
     await expect(switcher(page)).toHaveCount(0);
   }
 });
+
+test("A Wizard heading edit after Back survives the Options rows settling", async ({ page }) => {
+  const heading = page.locator("#h-arcane-bond");
+  const target = `#/entry/${WIZARD}?a=arcane-bond`;
+  // Both arrival and the Options list can scroll on a frame. Check the settled
+  // result, since the heading can be visible briefly before the list moves it.
+  const settle = () => page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const ready = async () => {
+    await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+    await settle();
+  };
+  const atHeading = async () => {
+    await ready();
+    await expect(heading).toBeInViewport();
+    const bar = await switcher(page).evaluate(el => el.getBoundingClientRect().bottom);
+    expect(await top(heading)).toBeGreaterThanOrEqual(Math.max(bar, await headerBottom(page)) - 1);
+  };
+
+  for (const width of WIDTHS) {
+    await openClass(page, WIZARD, width);
+    await ready();
+    // The list only holds a reading position below Options.
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight - 300));
+    await settle();
+    const reading = await scrollY(page);
+    expect(await top(heading)).toBeLessThan(0);
+
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(0);
+    await page.evaluate(() => scrollTo(0, 400));
+    await settle();
+    await page.goBack();
+    await ready();
+    expect(await scrollY(page)).toBe(reading);
+    await page.goForward();
+    await expect(page.locator("#book-find")).toBeVisible();
+    await settle();
+    expect(await scrollY(page)).toBe(400);
+    await page.goBack();
+    await ready();
+    expect(await scrollY(page)).toBe(reading);
+
+    await page.goto(target);
+    await atHeading();
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
+    await page.goto(target);
+    await atHeading();
+  }
+});

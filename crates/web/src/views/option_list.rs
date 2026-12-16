@@ -64,6 +64,7 @@ pub struct Hold {
     below: web_sys::HtmlElement,
     /// Where the element sits in the view, in pixels from its top.
     in_view: f64,
+    scroll_generation: u32,
 }
 
 /// The top of an element in the document, from the offsets of its parents. (`getBoundingClientRect`
@@ -113,14 +114,21 @@ impl Hold {
             .dyn_into::<web_sys::HtmlElement>()
             .ok()?;
         let in_view = document_top(&below) - scrolled();
-        Some(Hold { below, in_view })
+        Some(Hold {
+            below,
+            in_view,
+            scroll_generation: crate::route::scroll_generation(),
+        })
     }
 
     /// Scrolls the page by what the held element has moved in the view since [`Self::take`]. The
     /// read forces layout, so the browser's own anchoring has been applied and only what it left is
     /// counted.
     fn settle(self) {
-        if !self.below.is_connected() {
+        // An arrival can scroll between the measurement and this frame (#825). Its
+        // heading or restored offset supersedes the position we measured.
+        if self.scroll_generation != crate::route::scroll_generation() || !self.below.is_connected()
+        {
             return;
         }
         let moved = document_top(&self.below) - scrolled() - self.in_view;
