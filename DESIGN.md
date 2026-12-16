@@ -366,7 +366,9 @@ note and stay there to read. Keyboard focus opens it and keeps the link focused.
 Escape, leaving the link and note, scrolling, and navigation dismiss it. The
 link remains the action for both keyboard and pointer, including touch and
 modifier clicks. Place the note close to the link, above it when there's no
-room below. When neither side fits, leave the link unobstructed.
+room below. If neither side fits or the link wraps across lines, keep the
+ordinary link. A note on a wrapped link can leave a gap that a reader moving
+the pointer slowly cannot cross.
 
 #### Stat sets
 

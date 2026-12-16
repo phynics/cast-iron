@@ -116,6 +116,7 @@ struct State {
 struct Trigger {
     link: Element,
     focused: bool,
+    positioning_focus: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -178,7 +179,11 @@ impl Preview {
         };
         self.dismiss();
         let Some(serial) = self.state.try_update_value(|state| {
-            state.active = Some(Trigger { link, focused });
+            state.active = Some(Trigger {
+                link,
+                focused,
+                positioning_focus: focused,
+            });
             state.serial
         }) else {
             return;
@@ -202,6 +207,17 @@ impl Preview {
             });
         };
         if focused {
+            // Tab may scroll the link into view before the next frame. Later scrolls
+            // cancel even a slow shard read, just as they dismiss a visible note.
+            request_animation_frame(move || {
+                self.state.try_update_value(|state| {
+                    if state.serial == serial
+                        && let Some(trigger) = &mut state.active
+                    {
+                        trigger.positioning_focus = false;
+                    }
+                });
+            });
             read();
         } else {
             let timer = set_timeout_with_handle(read, HOVER_DELAY);
@@ -280,8 +296,7 @@ impl Preview {
     }
 
     fn global_events(self) {
-        // Capture scroll from the viewport and from any scrollable element. A Tab focus can
-        // scroll before its preview is positioned; measure that link after the scroll.
+        // Capture scroll from the viewport and from any scrollable element.
         let events = [
             "keydown",
             "pointerdown",
@@ -298,7 +313,10 @@ impl Preview {
                 "pointerdown" if !inside_note(element(event.target()).as_ref()) => self.dismiss(),
                 "scroll" => {
                     let focusing = self.state.try_with_value(|state| {
-                        state.active.as_ref().is_some_and(|trigger| trigger.focused)
+                        state
+                            .active
+                            .as_ref()
+                            .is_some_and(|trigger| trigger.positioning_focus)
                     });
                     if focusing != Some(true) || self.visible() {
                         self.dismiss();
@@ -374,6 +392,11 @@ fn rule_target(link: &Element, library: &Library) -> Option<EntryId> {
 
 fn position(link: &Element, note: &HtmlElement) -> bool {
     const GAP: f64 = 8.0;
+    // A wrapped link's bounding box includes unrelated prose. Bridging that box
+    // would intercept clicks on the intervening text or leave a gap on slow hover.
+    if link.get_client_rects().length() != 1 {
+        return false;
+    }
     let document = leptos::prelude::document();
     let Some(root) = document.document_element() else {
         return false;

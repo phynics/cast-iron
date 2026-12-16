@@ -134,8 +134,33 @@ test("Rule previews omit section links, options, and opening sentences that are 
   }
 });
 
-test("A late offline rule read cannot replace a preview on the next entry", async ({ page, hasTouch }) => {
+test("A wrapped rule link stays usable without a broken hover path", async ({ page, hasTouch }) => {
   test.skip(hasTouch, "Mouse interaction");
+  await page.goto("#/entry/ref/umr/ink-cloud");
+  const link = bodyLink(page, "#/entry/ref/rule/concealment");
+  await expect(link).toHaveText("total concealment");
+  // Find a wrap with the current font metrics, then hover the first fragment.
+  const first = await link.evaluate(el => {
+    const paragraph = el.closest("p")!;
+    for (let width = 520; width >= 240; width -= 5) {
+      paragraph.style.width = width + "px";
+      const rects = el.getClientRects();
+      if (rects.length === 2) {
+        const rect = rects[0];
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }
+    }
+    throw new Error("Could not wrap total concealment");
+  });
+  await page.mouse.move(first.x, first.y);
+  expect(await link.evaluate(el => el.matches(":hover"))).toBe(true);
+  await page.waitForTimeout(550);
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await page.mouse.click(first.x, first.y);
+  await expect(page.getByRole("heading", { level: 1, name: "Concealment" })).toBeVisible();
+});
+
+async function holdConcealmentRead(page: Page) {
   await page.goto("#/entry/ref/misc/blinded");
   await expect(page.getByRole("heading", { level: 1, name: "Blinded" })).toBeVisible();
   const shard = loadCorpus().catalog.entries.find(entry => entry.id === "ref/rule/concealment")!.shard;
@@ -150,6 +175,33 @@ test("A late offline rule read cannot replace a preview on the next entry", asyn
       return response;
     };
   }, shard);
+}
+
+test("Scrolling during a delayed keyboard lookup cancels the preview", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Keyboard interaction");
+  await holdConcealmentRead(page);
+  await page.evaluate(() => { document.body.style.minHeight = "200vh"; });
+  const link = bodyLink(page, "#/entry/ref/rule/concealment");
+  await page.keyboard.press("Tab");
+  await link.focus();
+  await page.waitForFunction(() => Boolean(Reflect.get(window, "resumePreviewRead")));
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    const scrolled = new Promise(resolve => window.addEventListener("scroll", resolve, { once: true }));
+    window.scrollBy(0, 12);
+    await scrolled;
+    Reflect.get(window, "resumePreviewRead")();
+  });
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(450);
+  await expect(page.getByRole("tooltip")).toBeHidden();
+  await expect(link).toHaveAccessibleDescription("");
+});
+
+test("A late offline rule read cannot replace a preview on the next entry", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Mouse interaction");
+  await holdConcealmentRead(page);
   await bodyLink(page, "#/entry/ref/rule/concealment").hover();
   await page.waitForFunction(() => Boolean(Reflect.get(window, "resumePreviewRead")));
   await page.mouse.move(1, 1);
