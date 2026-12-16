@@ -1654,6 +1654,16 @@ mark {
   margin-left: var(--space-1);
 }
 
+.inactive-books-hint .count-action[hidden] {
+  display: none;
+}
+
+/* Leave room for the enlarged touch targets of Hide and Jump. */
+.inactive-books-hint .count-action + .count-action {
+  margin-left: var(--space-3);
+  white-space: nowrap;
+}
+
 .results,
 .section-results {
   list-style: none;
