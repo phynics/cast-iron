@@ -193,6 +193,15 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(editor(page).getByLabel("STR dmg cap")).toHaveValue("0");
 
   await rating.fill("2");
+  const focusClearsRatingHelp = await rating.evaluate((input) => {
+    const help = document.getElementById(input.getAttribute("aria-describedby") ?? "");
+    const style = getComputedStyle(input);
+    const outlineWidth = parseFloat(style.outlineWidth);
+    const outlineOffset = parseFloat(style.outlineOffset);
+    return help !== null && outlineWidth > 0
+      && help.getBoundingClientRect().top > input.getBoundingClientRect().bottom + outlineWidth + outlineOffset;
+  });
+  expect(focusClearsRatingHelp).toBeTruthy();
   for (const [colorScheme, border] of [
     ["light", "rgb(133, 122, 109)"],
     ["dark", "rgb(133, 122, 110)"],

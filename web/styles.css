@@ -6649,6 +6649,10 @@ label.choice-row {
 .attack-dialog-body > label { margin-block: 0.45rem; }
 .attack-bow-rating { grid-column: 1 / -1; }
 .attack-bow-rating input { max-inline-size: 12rem; }
+.attack-bow-rating > small {
+  display: block;
+  margin-block-start: var(--space-2);
+}
 .attack-preview {
   display: grid;
   background: var(--surface-2);
