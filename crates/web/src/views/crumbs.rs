@@ -1,6 +1,6 @@
 //! The breadcrumb (#571): the linked pages between a tab's destination and the current page.
 //!
-//! A trail never names the tab's own destination (Home, Books, Table, Settings) and never names
+//! A trail never names the tab's own destination (Home, Books, Tools, Settings) and never names
 //! the page the reader is on. A page with nothing between the two has no trail at all, and
 //! [`Crumbs`] then renders no `<nav>`. Every screen builds a `Vec<Crumb>` and hands it here, so
 //! the markup, the separator and the empty case live in one place.

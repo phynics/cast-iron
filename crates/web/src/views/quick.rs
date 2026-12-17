@@ -1,6 +1,6 @@
-//! Quick reference (#437, `#/quick`): the Table tab. Chips to the rules that a table looks up
+//! Quick reference (#437, `#/quick`): the Tools tab. Chips to the rules that a table looks up
 //! in the middle of play. The page holds ids, anchors and chip labels only; every word of a
-//! rule stays in its entry, so nothing here copies text (DESIGN.md, "Quick reference").
+//! rule stays in its entry, so nothing here copies text (DESIGN.md, "Tools").
 //!
 //! A chip whose entry the library does not hold is not drawn, and a group with no chip left is
 //! not drawn. The list is one constant so that its order is the page's order and a test can
@@ -165,7 +165,7 @@ fn chip_route(chip: &Chip) -> Option<Route> {
 
 #[component]
 pub fn Quick() -> impl IntoView {
-    set_title("Quick reference");
+    set_title("Tools");
     let library = use_library();
     let groups = GROUPS
         .iter()
@@ -204,8 +204,11 @@ pub fn Quick() -> impl IntoView {
         .collect_view();
     view! {
         <div class="worksheet-heading">
-            <h1>"Quick reference"</h1>
-            {super::spellcasting::table_link(Route::Spellcasting, "Spellcasting ›")}
+            <h1>"Tools"</h1>
+            <div class="worksheet-heading">
+                <a class="worksheet-link" href=Route::AttackRoutine.href()>"Attack routine"</a>
+                {super::spellcasting::table_link(Route::Spellcasting, "Spellcasting ›")}
+            </div>
         </div>
         {groups}
     }

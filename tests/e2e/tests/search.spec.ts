@@ -1189,12 +1189,12 @@ installedTest("Recent searches persist offline, stay unique and newest first, an
   await expect(quickOptions(page)).toHaveText(["Grapple", "fireball"]);
   await expect(quickField(page)).toBeFocused();
 
-  // The first Down lands on the Quick reference row. It is not a recent search, so Delete
+  // The first Down lands on the Tools row. It is not a recent search, so Delete
   // leaves it and every other row alone.
   await page.keyboard.press("ArrowDown");
   await expect(quickAllOptions(page).first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Delete");
-  await expect(quickAllOptions(page).first()).toContainText("Quick reference");
+  await expect(quickAllOptions(page).first()).toContainText("Tools");
   await expect(quickOptions(page)).toHaveText(["Grapple", "fireball"]);
   await expect(quickAllOptions(page).first()).toHaveAttribute("aria-selected", "true");
   // A highlighted recent search is forgotten with Delete.
@@ -1264,7 +1264,7 @@ installedTest("Quick search shows Recent searches above Recently viewed, with th
   const viewedTop = (await viewed.first().boundingBox())!.y;
   expect(recentTop).toBeLessThan(viewedTop);
 
-  // The Quick reference row leads the list, so the first Down lands on it. Down then crosses from
+  // The Tools row leads the list, so the first Down lands on it. Down then crosses from
   // the recent searches into Recently viewed; Up returns.
   await page.keyboard.press("ArrowDown");
   await expect(quickAllOptions(page).first()).toHaveAttribute("aria-selected", "true");

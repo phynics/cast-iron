@@ -269,8 +269,8 @@ pub fn nav(label: &'static str) -> impl IntoView {
                 "Books" => view! {
                     <path d="M12 6c-2-2-5-2.5-9-2v15c4-.5 7 0 9 2m0-15c2-2 5-2.5 9-2v15c-4-.5-7 0-9 2m0-15v15"/>
                 }.into_any(),
-                // A die: the Table tab, for what a table looks up in play.
-                "Table" => view! {
+                // A die: the Tools tab, for what a table looks up in play.
+                "Tools" => view! {
                     <rect x="4" y="4" width="16" height="16" rx="3"/>
                     <path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>
                 }.into_any(),

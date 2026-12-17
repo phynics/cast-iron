@@ -29,4 +29,4 @@ largest_file_bytes = 30970000
 # bindings over 934d2591. The merged preview build measured 2,843,419 bytes.
 # The offline spellcasting worksheet (#811) adds 357,898 bytes for the reader,
 # picker, slot management and transfer. The integrated build measured 3,201,317 bytes.
-wasm_bytes = 3210000
+wasm_bytes = 3450000

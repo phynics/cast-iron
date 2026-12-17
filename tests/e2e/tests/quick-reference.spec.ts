@@ -46,11 +46,11 @@ test.beforeEach(async ({ page, context }) => {
   await context.setOffline(true);
 });
 
-test("Quick reference lists its groups in order with chips from the source constant", async ({ page }) => {
+test("Tools lists its rule groups in order with chips from the source constant", async ({ page }) => {
   expect(chips.length).toBe(groupSizes.reduce((a, b) => a + b, 0));
   await page.goto("#/quick");
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
-  await expect(page).toHaveTitle(/^Quick reference · Cast Iron$/);
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(/^Tools · Cast Iron$/);
   await expect(page.locator("main h2.sub-head")).toHaveText(groupNames);
   for (const [i, name] of groupNames.entries()) {
     const section = page.locator("main section", { has: page.getByRole("heading", { name, level: 2, exact: true }) });
@@ -138,11 +138,11 @@ test("The special chips open the entries and headings that the design names", as
   }
 });
 
-test("The Table tab is the third primary tab and shows its state on the quick page", async ({ page }) => {
+test("The Tools tab is the third primary tab and shows its state on the quick page", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("#/quick");
   const tabs = page.getByRole("navigation", { name: "Primary" }).getByRole("link");
-  await expect(tabs).toHaveText(["Home", "Books", "Table", "Settings"]);
+  await expect(tabs).toHaveText(["Home", "Books", "Tools", "Settings"]);
   await expect(tabs.nth(2)).toHaveAttribute("href", "#/quick");
   await expect(tabs.nth(2)).toHaveAttribute("aria-current", "page");
   for (const i of [0, 1, 3]) await expect(tabs.nth(i)).not.toHaveAttribute("aria-current", "page");
@@ -154,20 +154,20 @@ test("The Table tab is the third primary tab and shows its state on the quick pa
   await tabs.nth(2).click();
   await expect(page).toHaveURL(/#\/quick$/);
   await expect(tabs.nth(2)).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });
 
-test("At 390 px the bottom bar holds four equal targets of at least 44 px, Table third", async ({ page }) => {
+test("At 390 px the bottom bar holds four equal targets of at least 44 px, Tools third", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/quick");
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
   const boxes = await page.locator("header.app-header nav a.nav-link").evaluateAll((links) =>
     links.map((a) => {
       const r = a.getBoundingClientRect();
       return { text: (a.textContent ?? "").trim(), x: r.x, y: r.y, width: r.width, height: r.height };
     }),
   );
-  expect(boxes.map((b) => b.text)).toEqual(["Home", "Books", "Table", "Settings"]);
+  expect(boxes.map((b) => b.text)).toEqual(["Home", "Books", "Tools", "Settings"]);
   for (const box of boxes) {
     expect(box.width, box.text).toBeGreaterThanOrEqual(44);
     expect(box.height, box.text).toBeGreaterThanOrEqual(44);
@@ -176,7 +176,7 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Table
     expect(Math.abs(box.width - boxes[0].width), `${box.text} has the width of the others`).toBeLessThanOrEqual(1);
   }
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
-  await expect(page.locator("header.app-header nav a[aria-current=page]")).toHaveText("Table");
+  await expect(page.locator("header.app-header nav a[aria-current=page]")).toHaveText("Tools");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   // The last chip of the page is not hidden behind the bar.
@@ -189,7 +189,7 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Table
 test("At 390 px the bottom bar stays pinned to the bottom after scrolling down and back up", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/quick");
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
   const bar = page.locator("header.app-header nav");
   await page.evaluate(() => window.scrollTo(0, 1200));
   const down = (await bar.boundingBox())!;
@@ -203,7 +203,7 @@ async function expectHeaderFits(page: Page, width: number) {
   {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("#/quick");
-    await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
     const measure = () =>
       page.evaluate(() => {
         const header = document.querySelector("header.app-header")!;
@@ -232,7 +232,7 @@ async function expectHeaderFits(page: Page, width: number) {
     // it is with one row of 44 px targets, not two.
     const centres = quick.items.map((i) => (i.top + i.bottom) / 2);
     expect(Math.max(...centres) - Math.min(...centres), JSON.stringify(quick.items)).toBeLessThanOrEqual(2);
-    expect(quick.links.map((l) => l.text)).toEqual(["Home", "Books", "Table", "Settings"]);
+    expect(quick.links.map((l) => l.text)).toEqual(["Home", "Books", "Tools", "Settings"]);
     expect(Math.max(...quick.links.map((l) => l.top)) - Math.min(...quick.links.map((l) => l.top))).toBeLessThanOrEqual(1);
     expect(quick.headerHeight).toBeLessThan(80);
     // The controls do not overlap each other.
@@ -266,18 +266,18 @@ test("At 1280 px the header stays on one row with the column alignment of #409",
   await expectHeaderFits(page, 1280);
 });
 
-const referenceRow = (page: Page) => quickAllOptions(page).filter({ hasText: "Quick reference" });
+const referenceRow = (page: Page) => quickAllOptions(page).filter({ hasText: "Tools" });
 
-test("An empty unscoped Quick search leads with the Quick reference row, which typing and a scope hide", async ({ page }) => {
+test("An empty unscoped Quick search leads with the Tools row, which typing and a scope hide", async ({ page }) => {
   await page.goto("#/");
   await expect(page.locator("#home-title")).toBeVisible();
   const layer = await openQuickSearch(page);
 
   // Empty and unscoped: the first option, with the muted line, in the existing row form.
   const first = quickAllOptions(page).first();
-  await expect(first).toHaveText("Quick referenceConditions · Actions · Combat modifiers");
-  await expect(first.locator(".quick-search-name")).toHaveText("Quick reference");
-  await expect(first.locator(".quick-search-meta")).toHaveText("Conditions · Actions · Combat modifiers");
+  await expect(first).toHaveText("ToolsAttack routine · Spellcasting · Quick reference");
+  await expect(first.locator(".quick-search-name")).toHaveText("Tools");
+  await expect(first.locator(".quick-search-meta")).toHaveText("Attack routine · Spellcasting · Quick reference");
   await expect(referenceRow(page)).toHaveCount(1);
   // Nothing else is highlighted until a key moves the highlight.
   await expect(quickAllOptions(page).locator("xpath=self::*[@aria-selected='true']")).toHaveCount(0);
@@ -288,10 +288,10 @@ test("An empty unscoped Quick search leads with the Quick reference row, which t
   await expect(referenceRow(page)).toHaveCount(0);
   await quickField(page).fill("");
   await expect(referenceRow(page)).toHaveCount(1);
-  await expect(quickAllOptions(page).first()).toContainText("Quick reference");
+  await expect(quickAllOptions(page).first()).toContainText("Tools");
   // Whitespace is not text.
   await quickField(page).fill("   ");
-  await expect(quickAllOptions(page).first()).toContainText("Quick reference");
+  await expect(quickAllOptions(page).first()).toContainText("Tools");
   await closeQuickSearch(page);
 
   // A scope hides it too, and removing the scope brings it back.
@@ -303,10 +303,10 @@ test("An empty unscoped Quick search leads with the Quick reference row, which t
   await expect(referenceRow(page)).toHaveCount(0);
   await pill.click();
   await expect(pill).toHaveCount(0);
-  await expect(quickAllOptions(page).first()).toContainText("Quick reference");
+  await expect(quickAllOptions(page).first()).toContainText("Tools");
 });
 
-test("Down then Enter on the Quick reference row opens the page, and Back returns to where the reader was", async ({ page }) => {
+test("Down then Enter on the Tools row opens the page, and Back returns to where the reader was", async ({ page }) => {
   await page.goto("#/books");
   await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
   const before = page.url();
@@ -328,7 +328,7 @@ test("Down then Enter on the Quick reference row opens the page, and Back return
 
   await expect(page).toHaveURL(/#\/quick$/);
   await expect(quickSearch(page)).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 
   // The layer's history entry became the page, so one Back returns to the page before it.
   await page.goBack();
@@ -336,12 +336,12 @@ test("Down then Enter on the Quick reference row opens the page, and Back return
   await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
 });
 
-test("Tapping the Quick reference row opens the page", async ({ page }) => {
+test("Tapping the Tools row opens the page", async ({ page }) => {
   await page.goto("#/");
   await expect(page.locator("#home-title")).toBeVisible();
   await openQuickSearch(page);
   await referenceRow(page).click();
   await expect(page).toHaveURL(/#\/quick$/);
   await expect(quickSearch(page)).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });

@@ -293,12 +293,12 @@ export const quickField = (page: Page) => quickSearch(page).locator("#quick-sear
 
 /**
  * The rows of the Quick search list: suggestions, or recent and starter searches, and recently
- * viewed entries. It leaves out the "Quick reference" row, which leads the empty unscoped list.
+ * viewed entries. It leaves out the "Tools" row, which leads the empty unscoped list.
  */
 export const quickOptions = (page: Page) =>
   quickAllOptions(page).and(quickSearch(page).locator(":not(.quick-search-reference)"));
 
-/** Every option of the Quick search list, the "Quick reference" row included. */
+/** Every option of the Quick search list, the "Tools" row included. */
 export const quickAllOptions = (page: Page) => quickSearch(page).getByRole("option");
 
 /** The options of one named Quick search group, such as "Recently viewed". */

@@ -52,13 +52,13 @@ pub enum Row {
     Search(RecentSearch),
     /// A starter search, offered when nothing is recent: runs in the scope the layer has.
     Starter(String),
-    /// "Quick reference": opens `#/quick`. It is a page, not a search, and it is offered only
+    /// "Tools": opens `#/quick`. It is a page, not a search, and it is offered only
     /// while the field is empty and no scope is set.
     Reference,
 }
 
-/// The muted line under the "Quick reference" row: the page's first three groups.
-pub const REFERENCE_DETAIL: &str = "Conditions · Actions · Combat modifiers";
+/// The muted line under the "Tools" row: the worksheets and rule links.
+pub const REFERENCE_DETAIL: &str = "Attack routine · Spellcasting · Quick reference";
 
 /// Resolves the stored visits into the rows to show. `resolve` maps a stored id to the entry it
 /// now opens, following an alias and dropping anything that no longer resolves. Two stored ids
@@ -92,7 +92,7 @@ impl GroupKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Suggestions => "Suggestions",
-            Self::Reference => "Reference",
+            Self::Reference => "Tools",
             Self::Recent => "Recent searches",
             Self::Starters => "Try searching for",
             Self::Viewed => "Recently viewed",
@@ -155,7 +155,7 @@ impl List {
 
 /// The rows for the field's text: suggestions, then a "Did you mean" row when the search engine
 /// offered a correction, then a final "See all" row while the reader has typed something. With an
-/// empty field the list opens with the "Quick reference" row when `reference` is set (the layer
+/// empty field the list opens with the "Tools" row when `reference` is set (the layer
 /// has no scope), then the recent searches (or the starter searches when none) and then the
 /// recently viewed entries. The Continue row leads Recently viewed and counts toward the cap.
 #[allow(clippy::too_many_arguments)]
@@ -305,7 +305,7 @@ pub fn step(active: Option<usize>, len: usize, down: bool) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    /// The rows for a field's text, with no correction offered and no Quick reference row.
+    /// The rows for a field's text, with no correction offered and no Tools row.
     fn build(
         text: &str,
         suggestions: &[Suggestion],

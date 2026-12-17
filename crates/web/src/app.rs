@@ -14,6 +14,7 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::{
     self,
     active_books::ActiveBooks,
+    attack_routine::{AttackRoutine, Session as AttackRoutineSession},
     book::{BookView, ChapterView, same_book},
     browse::{Books, BrowseKind, BrowseSource, FeatBrowseKind},
     chains::FeatChains,
@@ -384,6 +385,7 @@ fn Reader(library: Library) -> impl IntoView {
     let current = use_route();
     let quick = QuickSearch::provide();
     views::spellcasting::Session::provide();
+    AttackRoutineSession::provide();
 
     // After each route change: scroll to the anchor or the top, and move focus to <main>
     // so that screen readers announce the new page. Search edits its own route while the user
@@ -480,7 +482,7 @@ fn Reader(library: Library) -> impl IntoView {
                 <nav aria-label="Primary">
                     <NavLink label="Home" route=Route::Home />
                     <NavLink label="Books" route=Route::books() />
-                    <NavLink label="Table" route=Route::Quick />
+                    <NavLink label="Tools" route=Route::Quick />
                     <NavLink label="Settings" route=Route::Settings />
                 </nav>
                 <HeaderAction />
@@ -558,7 +560,7 @@ struct Held<'a> {
 
 /// The tab that holds `current`, or `None` for a page that belongs to none (#571). A tab is the
 /// section that holds the route: Books for the Books family, and for an entry or a kind list that
-/// names a book the library holds; Table for Quick reference only; Settings for Settings,
+/// names a book the library holds; Tools for worksheets and quick rule links; Settings for Settings,
 /// Diagnostics and Legal; Home for everything else that has a tab, including an entry reached
 /// without a book, an unavailable entry and a book the library does not hold. Search and Not
 /// found highlight none.
@@ -584,7 +586,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
-        Route::Quick | Route::Spellcasting => "Table",
+        Route::Quick | Route::Spellcasting | Route::AttackRoutine => "Tools",
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -595,7 +597,7 @@ fn in_section(link: &Route, current: &Route, held: &Held) -> bool {
     let tab = match link {
         Route::Home => "Home",
         Route::Books { .. } => "Books",
-        Route::Quick => "Table",
+        Route::Quick => "Tools",
         Route::Settings => "Settings",
         _ => return false,
     };
@@ -774,6 +776,7 @@ fn RouteView() -> impl IntoView {
         } => view! { <Entry id anchor book /> }.into_fresh(),
         Route::Quick => view! { <Quick /> }.into_fresh(),
         Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
+        Route::AttackRoutine => view! { <AttackRoutine /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
@@ -813,7 +816,7 @@ mod tests {
         let tabs = [
             ("Home", Route::Home),
             ("Books", Route::books()),
-            ("Table", Route::Quick),
+            ("Tools", Route::Quick),
             ("Settings", Route::Settings),
         ];
         let on: Vec<&str> = tabs
@@ -910,8 +913,10 @@ mod tests {
         for settings in [Route::Settings, Route::Diagnostics, Route::Legal] {
             assert_eq!(tab(&settings), Some("Settings"), "{settings:?}");
         }
-        // Table (#437) is one page and highlights only itself.
-        assert_eq!(tab(&Route::Quick), Some("Table"));
+        // Tools holds the quick rule links and both worksheets.
+        assert_eq!(tab(&Route::Quick), Some("Tools"));
+        assert_eq!(tab(&Route::AttackRoutine), Some("Tools"));
+        assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

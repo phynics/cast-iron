@@ -155,10 +155,12 @@ A group with more options than fit one row at 320 px is one filter menu (`views/
 
 ### Sheets
 
-A sheet is a modal `<dialog>`. Only two exist; every other panel stays in the page flow (the filter menu is never a dialog).
+A sheet is a modal `<dialog>`. Filter menus and other disclosures stay in the page flow.
 
 - **`.install-sheet`:** the iOS install guide, `Add Cast Iron to your Home Screen`. Three steps with an icon each (Share, Add to Home Screen, Add), then a `Done` `.btn`. It is at most 22rem wide, a `--surface` box with the card radius and a dimmed backdrop. Esc and `Done` close it and return focus to the control that opened it.
 - **`.panic-notice`:** the notice that a panic shows (`Cast Iron hit an error and may have stopped following your taps. Your library and bookmarks are safe. Reload to carry on.`). It is an `alertdialog` on `--error-bg` with an `--error` border, built from plain DOM outside the reactive tree, with a `.btn-primary` `Reload` that takes focus. Esc does not close it; only a reload does.
+
+- **`.attack-dialog`** opens a single weapon draft. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows the bow’s printed STR rating for composite bows, a hypothetical primary roll, and collapsed ability and bonus choices. The footer keeps Cancel and Save in reach. Escape discards the draft. Closing returns focus to the control that opened it.
 
 ## Shell
 
@@ -176,7 +178,7 @@ The sticky header holds the brand, the primary nav (from 48rem; below it the nav
 
 ### Primary navigation
 
-Four tabs in one order, **Home, Books, Table, Settings**, each an icon above or beside its label. Below 48rem they are the bottom bar: one equal column per tab, each at least 44 px wide and `--nav-h` tall (at 390 px, about 97 px wide). From 48rem they are the header's top nav, icon beside label, after the brand. The tab that holds the current route carries `aria-current="page"`, and a page inside a section keeps its tab: spell lists belong to Home, a book and its chapters to Books, Legal to Settings. An entry or a kind list that names a book the library holds (`?book=` and `?source=`) belongs to Books; one that names a book the library lacks belongs to Home. **Large text.** The bar measures itself (`container: primary-nav / inline-size`). When its width is under 20rem (390 px above about 120 % text, 320 px at any enlargement) the labels are visually hidden (the `sr-only` clip, not `display: none`): the icon, the accessible name, the 44 px target and `aria-current` stay. A media query cannot decide this, because its `rem` ignores the root size. The label is the second `span` of each tab, `.nav-label`. Table is the die icon (`views/icons.rs`, the set's 24 px grid and 1.8 px round stroke); its page is Quick reference, and nothing else belongs to it. The header keeps the `--wide` column edge from 48rem, so the header is one row at every width from 48rem: four tabs beside the brand, the header action, the Offline mark and the search icon. Between 48rem and 64rem the column gap narrows to `--space-2`. Install and Offline show only their icons below 64rem. Updates keep their visible status.
+Four tabs in one order, **Home, Books, Tools, Settings**, each an icon above or beside its label. Below 48rem they are the bottom bar: one equal column per tab, each at least 44 px wide and `--nav-h` tall (at 390 px, about 97 px wide). From 48rem they are the header's top nav, icon beside label, after the brand. The tab that holds the current route carries `aria-current="page"`, and a page inside a section keeps its tab: spell lists belong to Home, a book and its chapters to Books, Legal to Settings. An entry or a kind list that names a book the library holds (`?book=` and `?source=`) belongs to Books; one that names a book the library lacks belongs to Home. **Large text.** The bar measures itself (`container: primary-nav / inline-size`). When its width is under 20rem (390 px above about 120 % text, 320 px at any enlargement) the labels are visually hidden (the `sr-only` clip, not `display: none`): the icon, the accessible name, the 44 px target and `aria-current` stay. A media query cannot decide this, because its `rem` ignores the root size. The label is the second `span` of each tab, `.nav-label`. Tools is the die icon (`views/icons.rs`, the set's 24 px grid and 1.8 px round stroke); its landing page holds quick rule links and opens Attack routine and Spellcasting. The header keeps the `--wide` column edge from 48rem, so the header is one row at every width from 48rem: four tabs beside the brand, the header action, the Offline mark and the search icon. Between 48rem and 64rem the column gap narrows to `--space-2`. Install and Offline show only their icons below 64rem. Updates keep their visible status.
 
 Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs-and-tabs.md`):
 
@@ -189,13 +191,13 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An old publication address (`#/browse/source/<id>`) | Books when the library has book pages, otherwise Home |
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
-| Quick reference | Table |
+| Tools landing page, Attack routine, Spellcasting | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
 ### Breadcrumbs
 
-A breadcrumb lists only the pages between a tab destination and the current page. It never names Home, Books, Table or Settings, and a page directly under a destination has none. When no items remain, the `<nav>` is not rendered.
+A breadcrumb lists only the pages between a tab destination and the current page. It never names Home, Books, Tools or Settings, and a page directly under a destination has none. When no items remain, the `<nav>` is not rendered.
 
 | Page | Breadcrumb |
 |---|---|
@@ -208,7 +210,7 @@ A breadcrumb lists only the pages between a tab destination and the current page
 | Book page | none |
 | Chapter page | `{Book}` |
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
-| Home, Search, Books, Quick reference, Settings, Diagnostics, Legal, Not found | none |
+| Home, Search, Books, Tools, Attack routine, Settings, Diagnostics, Legal, Not found | none |
 | Entry opened with `?book=` that the book places (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row or sits outside every listed chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -220,7 +222,7 @@ A printed section, and a creature's printed taxonomy, is never a crumb. The `{Bo
 
 A page head is, from the top: the breadcrumb when one exists (see Breadcrumbs), the `h1`, a muted count line on a list page, notices, and the filter row. List pages holds the full order and the sticky parts.
 
-A page's H1 takes `tabindex="-1"` only when the page moves focus to it itself: Home, Manage books, the kind lists, the spell hub, the spell lists and Feat chains. The other H1s (Books, Book page, Chapter page, entries, Search, Quick reference, Settings, Legal, Diagnostics, Not found) are plain; the frame focuses `<main>` for them (see Focus on route change).
+A page's H1 takes `tabindex="-1"` only when the page moves focus to it itself: Home, Manage books, the kind lists, the spell hub, the spell lists and Feat chains. The other H1s (Books, Book page, Chapter page, entries, Search, Tools, Attack routine, Settings, Legal, Diagnostics, Not found) are plain; the frame focuses `<main>` for them (see Focus on route change).
 
 ### Focus on route change
 
@@ -315,12 +317,12 @@ Opening a chain head writes `?open=<feat id>` into the address, replacing the cu
 
 ### Quick search
 
-The header search icon opens Quick search. While the reader types, it lists suggestions; with an empty field it lists a Quick reference row, Recent searches (or the starter searches when none) and then Recently viewed. The empty-state groups are the content of the layer, not a popup, so they stay expanded and Escape closes the layer at once.
+The header search icon opens Quick search. While the reader types, it lists suggestions; with an empty field it lists a Tools row, Recent searches (or the starter searches when none) and then Recently viewed. The empty-state groups are the content of the layer, not a popup, so they stay expanded and Escape closes the layer at once.
 
 - **Rows.** Suggestions and recently viewed entries are plain navigation rows: the title, then a muted `Kind · Book` line, 44 px tall, with no border or pill. The Continue row reads `Continue {Book}` and puts the saved entry's title on the muted line.
-- **Quick reference row.** While the field is empty and no scope is set, the first option is `Quick reference`, with the muted line `Conditions · Actions · Combat modifiers`. It is a plain row of the same form, and it opens `#/quick` (the Table tab) like any row opens its page, replacing the layer's history entry. It sits in a group of its own with a screen-reader heading and no visible one. It is a destination, not a search: it is never saved as a recent search and never counts as a search sample in diagnostics. Typing any text hides it; so does a scope, because a scoped layer was opened from a list to search that list. Removing the scope or clearing the text brings it back.
+- **Tools row.** While the field is empty and no scope is set, the first option is `Tools`, with the muted line `Attack routine · Spellcasting · Quick reference`. It is a plain row of the same form, and it opens `#/quick` (the Tools tab) like any row opens its page, replacing the layer's history entry. It sits in a group of its own with a screen-reader heading and no visible one. It is a destination, not a search: it is never saved as a recent search and never counts as a search sample in diagnostics. Typing any text hides it; so does a scope, because a scoped layer was opened from a list to search that list. Removing the scope or clearing the text brings it back.
 - **Recently viewed.** It shows the stored visits whose ids still resolve through the alias map and whose book is active; a retired entry or an inactive book is hidden. The Continue row is its first row when the reader has a saved place in an active book. Five rows show; `Show more (N)` expands the rest with `aria-expanded`, and `Show fewer` folds it back. Each group has its own `Clear`: Recent searches clears only searches; Recently viewed clears the visits and the continue points. Each recently viewed row also has a remove button, and Delete on the highlighted row does the same. The remove buttons sit beside the listbox, not inside it (a listbox owns only options): the rows and the buttons share one grid, so a button stays level with its row, and the Continue row has none.
-- **Order and keyboard.** The Quick reference row comes first when it shows, then Recent searches, then Recently viewed. Down and Up move through the groups in order, and Enter opens the focused row. The rows are options in a listbox per group; the field keeps focus and names every group's listbox through `aria-controls` only while the lists are shown (it is absent while the layer is closed or the suggestions are folded), while `aria-activedescendant` names the focused option. Each listbox takes its name from its heading through `aria-labelledby` alone.
+- **Order and keyboard.** The Tools row comes first when it shows, then Recent searches, then Recently viewed. Down and Up move through the groups in order, and Enter opens the focused row. The rows are options in a listbox per group; the field keeps focus and names every group's listbox through `aria-controls` only while the lists are shown (it is absent while the layer is closed or the suggestions are folded), while `aria-activedescendant` names the focused option. Each listbox takes its name from its heading through `aria-labelledby` alone.
 
 ### Scoped search
 
@@ -332,9 +334,13 @@ A recent search stores the scope it ran in (the kind and any facet), not only it
 
 Focusing a field never navigates. The scope control is never a second field in the header.
 
-### Quick reference
+### Tools
 
-`#/quick` (`views/quick.rs`) is the Table tab. It is an `h1` and four groups, each an `h2.sub-head` over a `.jump-list` of `.jump` chips: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. The groups are one Rust constant (`GROUPS`): a label, an entry id and, for a few chips, a `sec-` heading anchor inside the entry. The page copies no rules text. A chip opens the entry (and scrolls to the anchor when it has one), so the rule is read where it is maintained. A chip whose id is not in the library is not drawn, and a group with no chip left is not drawn. Chips follow the chip roles above: navigation, a rectangle with the card radius, never a pill, never a count. There is no chip row on Home; Starred is the personal list.
+`#/quick` (`views/quick.rs`) opens the Tools landing page. It starts with the `Tools` heading and links for Attack routine and Spellcasting, then four rule groups, each an `h2.sub-head` over a `.jump-list` of `.jump` chips: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. The groups are one Rust constant (`GROUPS`): a label, an entry id and, for a few chips, a `sec-` heading anchor inside the entry. The page copies no rules text. A chip opens the entry (and scrolls to the anchor when it has one), so the rule is read where it is maintained. A chip whose id is not in the library is not drawn, and a group with no chip left is not drawn. Chips follow the chip roles above: navigation, a rectangle with the card radius, never a pill, never a count. There is no chip row on Home; Starred is the personal list.
+
+### Attack routine
+
+`#/quick/attack-routine` opens from Tools. Setup comes before the sequence on small screens and sits beside it on wide screens. With Two weapons, Primary weapon and Off hand share a row at phone widths. Each numbered roll keeps its weapon and use controls next to its bonus and damage disclosure. The independent primary attack comes just before the copyable routine summary. The worksheet lives in memory while a reader follows rule links and clears on reload.
 
 ### Entry page
 

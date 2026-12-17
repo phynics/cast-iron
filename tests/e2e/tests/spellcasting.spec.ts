@@ -48,7 +48,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 810 });
   await page.goto("#/quick");
   await page.getByRole("link", { name: "Spellcasting ›" }).click();
-  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Table" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools" })).toHaveAttribute("aria-current", "page");
   await setup(page);
   await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
   await dialog(page).getByRole("textbox", { name: "Slot label" }).fill("Domain");
@@ -134,7 +134,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await slot(page, 2).getByRole("button", { name: "Undo last change" }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
 
-  await page.getByRole("link", { name: "Quick reference ›" }).click();
+  await page.getByRole("link", { name: "Tools ›" }).click();
   await page.getByRole("link", { name: "Spellcasting ›" }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();
