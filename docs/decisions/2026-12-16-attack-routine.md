@@ -25,14 +25,13 @@ modifiers, and named extra rolls while preserving setup and standard roll assign
 The pinned Core Rulebook provides the primary and off-hand chains, weapon ability defaults, feat
 steps, fighting defensively and the opportunity attack. The Bestiary defines secondary natural
 attacks, Pathfinder Unchained describes its own flurry and ki strike, and Ultimate Magic defines
-Spell Combat and Spellstrike. The worksheet links to the installed rules. The
-[Paizo Core Rulebook FAQ](https://paizo.com/paizo/faq/v5748nruor1fm) confirms that Shield Master
-waives the applicable two-weapon penalty and that original flurry's improved BAB determines
-both Power Attack and Combat Expertise in original flurry. The FAQ entry is “Monk: How does
-a monk's improved BAB when flurrying interact with feats like Power Attack and Combat Expertise,
-which have different effects depending on your BAB?” (July 2011). The flurry sequence and the
-Combat Expertise dodge bonus use the improved BAB. The separate opportunity line uses normal BAB
-for both feats and carries the declared defensive adjustments.
+Spell Combat and Spellstrike. The worksheet links to the installed rules.
+
+Shield Master waives the applicable two-weapon penalty for shield attacks. The July 2011 monk
+FAQ entry on feats that scale with BAB applies the original flurry's improved BAB to Power
+Attack and Combat Expertise, including the latter's dodge bonus. The separate opportunity line
+uses normal BAB for both feats and carries the declared defensive adjustments.
+[Paizo Core Rulebook FAQ](https://paizo.com/paizo/faq/v5748nruor1fm)
 
 The user chose full default STR for a two-handed monk weapon in either flurry and the +3 Power
 Attack damage multiplier per step. The two contributions can be inspected independently. Original
