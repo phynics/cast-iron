@@ -345,3 +345,91 @@ test("Tapping the Tools row opens the page", async ({ page }) => {
   await expect(quickSearch(page)).toBeHidden();
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });
+
+const fractionalRow = (page: Page, key: number) => page.getByRole("region", { name: `Class ${key}`, exact: true });
+const fractionalTotal = (page: Page, name: string) => page.getByRole("region", { name: "Combined base bonuses" })
+  .locator(".fractional-values > div").filter({ has: page.locator("dt", { hasText: name }) });
+
+async function chooseClass(page: Page, key: number, title: string) {
+  const row = fractionalRow(page, key);
+  const choose = row.getByRole("button", { name: "Choose a class" });
+  await choose.click();
+  await row.getByRole("searchbox", { name: "Find a class" }).fill(title);
+  await row.getByRole("button", { name: title, exact: true }).click();
+  await expect(choose).toHaveAttribute("aria-disabled", "false");
+  await expect(row.getByRole("heading", { name: title })).toBeVisible();
+}
+
+test("Fractional bonuses combines class defaults exactly, with edits and rule navigation offline", async ({ page, context }, info) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  await page.goto("#/quick");
+  await page.getByRole("link", { name: "Fractional bonuses", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Fractional bonuses", level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools" }))
+    .toHaveAttribute("aria-current", "page");
+
+  await chooseClass(page, 1, "Wizard");
+  await page.getByRole("button", { name: "Add class" }).click();
+  await expect(fractionalRow(page, 2).getByRole("spinbutton", { name: "Levels" })).toBeFocused();
+  await chooseClass(page, 2, "Rogue");
+  const bab = fractionalTotal(page, "BAB").locator("dd");
+  await expect(bab).toHaveText(["+1", "1 1/4"]);
+  const rule = page.getByRole("link", { name: "Read the rule" });
+  await rule.click();
+  await expect(page.getByRole("heading", { name: "Fractional Base Bonuses", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(bab).toHaveText(["+1", "1 1/4"]);
+
+  await fractionalRow(page, 2).getByRole("button", { name: "Remove class" }).click();
+  await expect(bab).toHaveText(["+0", "1/2"]);
+  await chooseClass(page, 1, "Barbarian");
+  await page.getByRole("button", { name: "Add class" }).click();
+  await chooseClass(page, 3, "Fighter");
+  const fortitude = fractionalTotal(page, "Fortitude").locator("dd");
+  await expect(fortitude).toHaveText(["+3", "3"]);
+
+  await chooseClass(page, 1, "Cleric");
+  await fractionalRow(page, 1).getByRole("spinbutton", { name: "Levels" }).fill("5");
+  await fractionalRow(page, 3).getByRole("spinbutton", { name: "Levels" }).fill("2");
+  await expect(fortitude.first()).toHaveText("+5");
+  await expect(fractionalTotal(page, "Reflex").locator("dd").first()).toHaveText("+2");
+  await expect(fractionalTotal(page, "Will").locator("dd").first()).toHaveText("+5");
+
+  if (info.project.name !== "webkit") {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: info.outputPath("fractional-bonuses.png") });
+  }
+  if (info.project.name === "mobile-chromium") {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("Fractional bonuses handles a prestige class and manual progressions without assuming a missing rate", async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  await page.goto("#/quick/fractional-bonuses");
+  const row = fractionalRow(page, 1);
+  const fortitude = fractionalTotal(page, "Fortitude").locator("dd");
+  await expect(fortitude.first()).toHaveText("—");
+
+  await chooseClass(page, 1, "Eldritch Knight");
+  await expect(row.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
+  const fortitudeRate = row.getByRole("group", { name: "Fortitude", exact: true });
+  await expect(fortitudeRate.getByRole("radio", { name: "Good" })).toBeChecked();
+  await expect(fortitude).toHaveText(["+2", "2 1/2"]);
+  await fortitudeRate.getByRole("radio", { name: "Poor" }).check();
+  await expect(fortitude).toHaveText(["+0", "1/3"]);
+
+  const levels = row.getByRole("spinbutton", { name: "Levels" });
+  await levels.fill("0");
+  await expect(levels).toHaveAttribute("aria-invalid", "true");
+  await expect(fortitude.first()).toHaveText("—");
+  await levels.fill("3");
+  await expect(levels).toHaveAttribute("aria-invalid", "false");
+  await expect(fortitude).toHaveText(["+1", "1"]);
+});

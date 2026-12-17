@@ -175,6 +175,7 @@ pub enum Route {
     Quick,
     Spellcasting,
     AttackRoutine,
+    FractionalBonuses,
     Settings,
     /// Timings and storage that this device recorded, for a bug report (#423). It belongs to
     /// Settings in the navigation.
@@ -487,6 +488,7 @@ impl Route {
             ["quick"] => Route::Quick,
             ["quick", "spellcasting"] => Route::Spellcasting,
             ["quick", "attack-routine"] => Route::AttackRoutine,
+            ["quick", "fractional-bonuses"] => Route::FractionalBonuses,
             ["settings"] => Route::Settings,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
@@ -658,6 +660,7 @@ impl Route {
             Route::Quick => "#/quick".into(),
             Route::Spellcasting => "#/quick/spellcasting".into(),
             Route::AttackRoutine => "#/quick/attack-routine".into(),
+            Route::FractionalBonuses => "#/quick/fractional-bonuses".into(),
             Route::Settings => "#/settings".into(),
             Route::Diagnostics => "#/settings/diagnostics".into(),
             Route::Legal => "#/legal".into(),
@@ -1518,6 +1521,7 @@ mod tests {
             Route::Quick,
             Route::Spellcasting,
             Route::AttackRoutine,
+            Route::FractionalBonuses,
             Route::Settings,
             Route::Diagnostics,
             Route::Legal,

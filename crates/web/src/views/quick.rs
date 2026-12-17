@@ -208,6 +208,7 @@ pub fn Quick() -> impl IntoView {
             <div class="worksheet-heading">
                 <a class="worksheet-link" href=Route::AttackRoutine.href()>"Attack routine"</a>
                 {super::spellcasting::table_link(Route::Spellcasting, "Spellcasting ›")}
+                <a class="worksheet-link" href=Route::FractionalBonuses.href()>"Fractional bonuses"</a>
             </div>
         </div>
         {groups}

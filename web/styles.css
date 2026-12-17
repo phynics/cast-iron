@@ -6682,3 +6682,94 @@ label.choice-row {
   .attack-dialog-head, .attack-dialog-body, .attack-dialog-foot { padding-inline: 0.55rem; }
   .attack-grid { gap: 0.45rem; }
 }
+
+/* Fractional base bonuses */
+.fractional-bonuses h2,
+.fractional-bonuses h3,
+.fractional-bonuses h4 {
+  margin-block: 0 var(--space-2);
+}
+
+.fractional-total,
+.fractional-row {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.fractional-values,
+.fractional-rates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-2);
+}
+
+.fractional-values {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.fractional-values dd {
+  margin: 0;
+}
+
+.fractional-total .fractional-values dd:first-of-type {
+  font-size: var(--step-2);
+  font-weight: 600;
+}
+
+.fractional-bonuses .subtle {
+  color: var(--ink-muted);
+}
+
+.fractional-status:empty {
+  display: none;
+}
+
+.fractional-picker-panel,
+.fractional-level,
+.fractional-rates {
+  margin-block: var(--space-2);
+}
+
+.fractional-bonuses input:not([type="radio"]) {
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: var(--touch);
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+}
+
+.fractional-level {
+  display: block;
+}
+
+.fractional-level input {
+  inline-size: 7rem;
+}
+
+.fractional-rates fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.fractional-rates label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--touch);
+  overflow-wrap: anywhere;
+}
+
+.fractional-rates input {
+  accent-color: var(--accent);
+}

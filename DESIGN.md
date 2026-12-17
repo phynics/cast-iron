@@ -191,7 +191,7 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An old publication address (`#/browse/source/<id>`) | Books when the library has book pages, otherwise Home |
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
-| Tools landing page, Attack routine, Spellcasting | Tools |
+| Tools landing page, Attack routine, Spellcasting, Fractional bonuses | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
@@ -336,7 +336,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Tools
 
-`#/quick` (`views/quick.rs`) opens the Tools landing page. It starts with the `Tools` heading and links for Attack routine and Spellcasting, then four rule groups, each an `h2.sub-head` over a `.jump-list` of `.jump` chips: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. The groups are one Rust constant (`GROUPS`): a label, an entry id and, for a few chips, a `sec-` heading anchor inside the entry. The page copies no rules text. A chip opens the entry (and scrolls to the anchor when it has one), so the rule is read where it is maintained. A chip whose id is not in the library is not drawn, and a group with no chip left is not drawn. Chips follow the chip roles above: navigation, a rectangle with the card radius, never a pill, never a count. There is no chip row on Home; Starred is the personal list.
+`#/quick` (`views/quick.rs`) opens the Tools landing page. It starts with the `Tools` heading and links for Attack routine, Spellcasting and Fractional bonuses, then four rule groups, each an `h2.sub-head` over a `.jump-list` of `.jump` chips: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. The groups are one Rust constant (`GROUPS`): a label, an entry id and, for a few chips, a `sec-` heading anchor inside the entry. The page copies no rules text. A chip opens the entry (and scrolls to the anchor when it has one), so the rule is read where it is maintained. A chip whose id is not in the library is not drawn, and a group with no chip left is not drawn. Chips follow the chip roles above: navigation, a rectangle with the card radius, never a pill, never a count. There is no chip row on Home; Starred is the personal list.
 
 ### Attack routine
 
