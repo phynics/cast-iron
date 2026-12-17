@@ -30,6 +30,7 @@ pub mod diagnostics;
 pub mod discovery;
 pub mod fmt;
 pub mod focus_guard;
+mod fractional_bonuses;
 pub mod graph;
 pub mod gunzip;
 pub mod install;

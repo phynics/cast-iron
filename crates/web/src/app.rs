@@ -386,6 +386,7 @@ fn Reader(library: Library) -> impl IntoView {
     let quick = QuickSearch::provide();
     views::spellcasting::Session::provide();
     AttackRoutineSession::provide();
+    views::fractional_bonuses::Session::provide();
 
     // After each route change: scroll to the anchor or the top, and move focus to <main>
     // so that screen readers announce the new page. Search edits its own route while the user
@@ -586,7 +587,9 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
-        Route::Quick | Route::Spellcasting | Route::AttackRoutine => "Tools",
+        Route::Quick | Route::Spellcasting | Route::AttackRoutine | Route::FractionalBonuses => {
+            "Tools"
+        }
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -777,6 +780,9 @@ fn RouteView() -> impl IntoView {
         Route::Quick => view! { <Quick /> }.into_fresh(),
         Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
         Route::AttackRoutine => view! { <AttackRoutine /> }.into_fresh(),
+        Route::FractionalBonuses => {
+            view! { <views::fractional_bonuses::FractionalBonuses /> }.into_fresh()
+        }
         Route::Settings => view! { <Settings /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
@@ -917,6 +923,7 @@ mod tests {
         assert_eq!(tab(&Route::Quick), Some("Tools"));
         assert_eq!(tab(&Route::AttackRoutine), Some("Tools"));
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
+        assert_eq!(tab(&Route::FractionalBonuses), Some("Tools"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

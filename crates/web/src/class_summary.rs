@@ -533,17 +533,20 @@ pub fn read(fields: &TypedFields, body: &[Block]) -> Read {
         consumed.insert(index);
     }
 
-    if let Some(split) = body.iter().find_map(|block| match block {
-        Block::Table(table) => progression::split(table),
-        _ => None,
-    }) {
-        let (attack, saves) = rates(&split.core);
-        summary.attack = attack;
-        summary.good_saves = saves;
-    }
+    (summary.attack, summary.good_saves) = progression_rates(body);
     let prestige = matches!(fields, TypedFields::Class(class) if class.class_type.as_deref() == Some("prestige"));
     summary.casting = casting(body, prestige);
     Read { summary, consumed }
+}
+
+/// Interpret the printed BAB and save progressions only when the table is unambiguous.
+pub(crate) fn progression_rates(body: &[Block]) -> (Option<Rate>, Option<Vec<&'static str>>) {
+    body.iter()
+        .find_map(|block| match block {
+            Block::Table(table) => progression::split(table),
+            _ => None,
+        })
+        .map_or((None, None), |split| rates(&split.core))
 }
 
 const SAVES: [(&str, &str); 3] = [("fort", "Fortitude"), ("ref", "Reflex"), ("will", "Will")];
