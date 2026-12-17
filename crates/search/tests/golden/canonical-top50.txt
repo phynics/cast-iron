@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 1b1d8cf6fb2a862740b5a2465b9f134ec45c28cd
-# tag v0.1.76
-# content v631fb27ad45a5bc2
+# corpus baa47a28d336c97793f48cdcf27b832a74bb701b
+# tag v0.1.77
+# content v6d02df06fb9c3a90
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -292,11 +292,11 @@ ref/feat/mobility
 ref/trait/expert-duelist-organized-play-4-3
 ref/trait/defender-of-the-society
 ref/trait/expert-duelist-guild-guide-8-0
-ref/druiddomain/serpent
 ref/feat/pinpoint-targeting
 ref/feat/scale-and-skin
 ref/feat/smashing-dent
 ref/arc-summoner/synthesist
+ref/druiddomain/serpent
 ref/feat/lightning-rager
 ref/pclass/duelist
 ref/feat/open-up
@@ -319,8 +319,8 @@ ref/feat/blazing-channel
 ref/arcaneschool/necromancy
 ref/magic-armor/elysian-shield
 ref/rule/high-rp-types
-ref/feat/cleansing-burst
 ref/arc-inquisitor/expulsionist
+ref/feat/cleansing-burst
 ref/druiddomain/arctic
 ref/feat/versatile-channeler
 ref/magic-weapon/blade-of-the-rising-sun
@@ -853,9 +853,9 @@ ref/magic-wondrous/discretion-charm
 ref/magic-wondrous/fortunate-charm
 ref/magic-wondrous/halflight-charm-greater
 ref/spell/detect-charm
-ref/arcanedisc/infectious-charms
 ref/spell/charm-person-mass
 ref/spell/charm-monster-mass
+ref/arcanedisc/infectious-charms
 ref/magic-weapon/arrow-of-charming
 ref/magic-wondrous/eyes-of-charming
 ref/npc/diabolical-charmer
@@ -868,9 +868,9 @@ book-section/core-rulebook/16-2
 ref/magic-wondrous/saints-protection-charm
 ref/magic-wondrous/harp-of-charming
 ref/magic-wondrous/snake-charmers-flute
+ref/inquisition/conversion
 ref/class/swashbuckler
 ref/arc-vigilante/serial-killer
-ref/arc-magus/puppetmaster
 query: weapon focus
 ref/feat/weapon-focus/teitr
 ref/feat/weapon-focus
@@ -1828,6 +1828,7 @@ book-section/mythic-adventures/5-2-268
 ref/arc-summoner/morphic-savant
 ref/arc-unchained-summoner/morphic-savant
 ref/arc-paladin/iomedaen-enforcer
+ref/inquisition/order
 ref/rule/alignment
 ref/arc-warpriest/fist-of-the-godclaw
 ref/ability/domains
@@ -1839,7 +1840,6 @@ ref/spelldef/chaotic
 ref/magic-staff/lawful-staff
 ref/rule/limbo
 ref/magic-staff/chaotic-staff
-ref/inquisition/order
 query: cleric
 ref/carried/npc-codex/rules/core-class-npcs/cleric
 ref/carried/ultimate-combat/rules/class-archetypes/cleric
@@ -1960,7 +1960,6 @@ ref/ninjatrick/combat-trick
 ref/talent/combat-trick
 ref/feat/combat-patrol
 ref/rule/combat-statistics
-ref/talent/combat-swipe
 ref/misc/combat-maneuver
 ref/vigtalent/combat-skill
 ref/eq-misc/combat-scabbard
@@ -1986,6 +1985,7 @@ ref/feat/combat-medic
 ref/rule/combat-modifiers
 ref/feat/combat-rhythm
 ref/carried/bestiary/rules/monster-roles/combat-role
+ref/talent/combat-swipe
 ref/feat/combat-vigor
 ref/feat/combat-reflexes/stamina
 ref/feat/combat-style-master/stamina
