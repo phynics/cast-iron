@@ -603,3 +603,128 @@ fn damage_scaling_can_be_overridden_independently_for_each_use() {
         Some(2)
     );
 }
+
+#[test]
+fn rapid_shot_stays_ranged_when_an_explicit_projectile_profile_is_edited() {
+    let (mut sheet, _) = armed();
+    sheet.weapons[0].1.set_family(Family::Bow);
+    let second = sheet.add_weapon(weapon("Second", Family::Bow));
+    sheet.combat.rapid = true;
+    sheet.combat.power = true;
+    sheet.roles_mut().pick(Source::Rapid, Some(second));
+    sheet
+        .roles_mut()
+        .set_use(Source::Rapid, second, Use::Projectile);
+    sheet.weapons[1].1.set_family(Family::Ordinary);
+    let sequence = sheet.sequence();
+    let rapid = sequence
+        .rows
+        .iter()
+        .find(|r| r.source == Source::Rapid)
+        .unwrap();
+    assert_eq!(rapid.use_, Use::Thrown);
+    assert!(rapid.improvised);
+    assert_eq!(damage(math(&sequence, Source::Rapid), "Power Attack"), None);
+    assert!(
+        sequence
+            .copy_text()
+            .contains("Second [Thrown, Improvised −4]")
+    );
+}
+
+#[test]
+fn combat_expertise_starts_at_zero_bab_without_enabling_power_attack() {
+    let (mut sheet, _) = armed();
+    sheet.bab = 0;
+    sheet.combat.expertise = true;
+    sheet.combat.power = true;
+    let sequence = sheet.sequence();
+    assert_eq!(sequence.dodge, 1);
+    assert_eq!(bonuses(&sequence), [3]);
+    assert_eq!(sequence.follow_up.math.unwrap().bonus(), 3);
+    sheet.weapons[0].1.set_family(Family::Monk);
+    sheet.choose_routine(Routine::Original);
+    sheet.monk_level = 1;
+    assert_eq!(sheet.sequence().follow_up.math.unwrap().bonus(), 3);
+}
+
+#[test]
+fn off_hand_penalties_use_each_assigned_profile_including_unarmed_strikes() {
+    let (mut sheet, heavy) = armed();
+    sheet.bab = 11;
+    sheet.strength = 0;
+    sheet.roles_mut().grip = Grip::Pair;
+    sheet.fighting = Fighting::Improved;
+    let light = sheet.add_weapon(Weapon {
+        handling: Handling::Light,
+        ..weapon("Light", Family::Ordinary)
+    });
+    let unarmed = sheet.add_weapon(Weapon {
+        unarmed: true,
+        ..weapon("Unarmed", Family::Ordinary)
+    });
+    sheet.roles_mut().off = Some(light);
+    sheet.roles_mut().pick(Source::Off(1), Some(heavy));
+    let sequence = sheet.sequence();
+    assert_eq!(math(&sequence, Source::Off(0)).bonus(), 9);
+    assert_eq!(math(&sequence, Source::Off(1)).bonus(), 2);
+    sheet.roles_mut().off = Some(heavy);
+    sheet.roles_mut().pick(Source::Off(1), Some(unarmed));
+    let sequence = sheet.sequence();
+    assert_eq!(math(&sequence, Source::Off(0)).bonus(), 7);
+    assert_eq!(math(&sequence, Source::Off(1)).bonus(), 4);
+    sheet.roles_mut().off = Some(unarmed);
+    let sequence = sheet.sequence();
+    assert_eq!(math(&sequence, Source::Primary(0)).bonus(), 9);
+    assert_eq!(math(&sequence, Source::Off(0)).bonus(), 9);
+}
+
+#[test]
+fn deadly_aim_uses_flurry_bab_and_normal_bab_on_the_separate_attack() {
+    let (mut sheet, _) = armed();
+    sheet.choose_routine(Routine::Original);
+    sheet.monk_level = 4;
+    sheet.combat.aim = true;
+    let profile = &mut sheet.weapons[0].1;
+    profile.set_family(Family::Thrown);
+    profile.monk = true;
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [3, 3]);
+    assert_eq!(
+        damage(math(&sequence, Source::Flurry(0)), "Deadly Aim"),
+        Some(4)
+    );
+    sheet.weapons[0].1.set_family(Family::Bow);
+    let sequence = sheet.sequence();
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(0)), "Deadly Aim"),
+        Some(4)
+    );
+    let follow_up = sequence.follow_up.math.unwrap();
+    assert_eq!(damage(&follow_up, "Deadly Aim"), Some(2));
+    assert_eq!(follow_up.bonus(), 5);
+}
+
+#[test]
+fn conditional_damage_keeps_its_name_in_the_breakdown_and_copy() {
+    let (mut sheet, _) = armed();
+    let source = Source::Primary(0);
+    sheet.modifiers.push((
+        1,
+        Modifier {
+            scope: Scope::Roll(Routine::Full, source),
+            name: "On first hit".into(),
+            attack: 0,
+            damage: 0,
+            extra: ExtraDamage {
+                expression: "2d6".into(),
+                timing: Timing::Conditional,
+            },
+        },
+    ));
+    let sequence = sheet.sequence();
+    let text = math(&sequence, source).damage_text();
+    assert!(text.contains("On first hit") && text.contains("2d6") && text.contains("conditional"));
+    assert!(sequence.copy_text().contains(&text));
+    assert_eq!(sequence.copy_text().matches("On first hit").count(), 1);
+}

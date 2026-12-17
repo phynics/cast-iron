@@ -141,21 +141,14 @@ fn CombatOptions() -> impl IntoView {
         })
     });
     let expertise = Signal::derive(move || {
-        if sheet.with(Worksheet::sequence_bab) < 1 || !sequence.with(|s| s.melee) {
-            "Requires a melee roll and BAB +1."
+        if !sequence.with(|s| s.melee) {
+            "Requires a melee roll."
         } else {
             ""
         }
     });
-    let power = Signal::derive(move || {
+    let requires_bab = Signal::derive(move || {
         if sheet.with(Worksheet::sequence_bab) < 1 {
-            "Requires BAB +1."
-        } else {
-            ""
-        }
-    });
-    let aim = Signal::derive(move || {
-        if sheet.with(Worksheet::normal_bab) < 1 {
             "Requires BAB +1."
         } else {
             ""
@@ -168,10 +161,10 @@ fn CombatOptions() -> impl IntoView {
                 <output aria-label="Dodge AC bonus">{move || sequence.with(|s| format!("{:+} dodge AC", s.dodge))}</output>
             </div>
             <div class="attack-grid">
-                {check!(sheet, "Power Attack", combat.power, power)}
+                {check!(sheet, "Power Attack", combat.power, requires_bab)}
                 {check!(sheet, "Combat Expertise", combat.expertise, expertise)}
                 {check!(sheet, "Fight defensively", combat.defensive)}
-                {check!(sheet, "Deadly Aim", combat.aim, aim)}
+                {check!(sheet, "Deadly Aim", combat.aim, requires_bab)}
                 {check!(sheet, "Rapid Shot", combat.rapid, rapid)}
                 {check!(sheet, "Manyshot", combat.many, many)}
             </div>
@@ -226,19 +219,7 @@ fn RollRow(source: Source) -> impl IntoView {
     let weapon = move || row().and_then(|(_, roll)| roll.weapon);
     let possible = move || {
         weapon()
-            .and_then(|id| {
-                sheet.with(|s| {
-                    s.weapon(id).map(|w| {
-                        if source.forced_use().is_some() {
-                            &Use::ALL[..1]
-                        } else if source == Source::Rapid {
-                            &w.uses()[1..]
-                        } else {
-                            w.uses()
-                        }
-                    })
-                })
-            })
+            .and_then(|id| sheet.with(|s| s.weapon(id).map(|weapon| source.allowed_uses(weapon))))
             .unwrap_or_default()
     };
     let use_label = move || {

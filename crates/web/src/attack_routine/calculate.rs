@@ -119,7 +119,7 @@ struct Effects {
     many: Option<Source>,
     expertise: i32,
     spell_combat: bool,
-    off_light: bool,
+    first_off_light: bool,
 }
 
 fn term(terms: &mut Vec<(String, i32)>, label: &str, value: i32) {
@@ -128,7 +128,11 @@ fn term(terms: &mut Vec<(String, i32)>, label: &str, value: i32) {
     }
 }
 
-fn step(bab: i32) -> i32 {
+fn expertise_step(bab: i32) -> i32 {
+    1 + bab / 4
+}
+
+fn damage_feat_step(bab: i32) -> i32 {
     if bab >= 1 { 1 + bab / 4 } else { 0 }
 }
 
@@ -170,22 +174,16 @@ impl Worksheet {
                 } else {
                     default
                 };
-                let current = source
-                    .forced_use()
-                    .or(custom)
+                let allowed = source.allowed_uses(weapon);
+                custom
                     .or(default)
-                    .unwrap_or(weapon.default_use);
-                Some(if source == Source::Rapid && current == Use::Melee {
-                    if weapon.family.projectile() {
-                        Use::Projectile
-                    } else {
-                        Use::Thrown
-                    }
-                } else if weapon.uses().contains(&current) {
-                    current
-                } else {
-                    weapon.default_use
-                })
+                    .filter(|use_| allowed.contains(use_))
+                    .or_else(|| {
+                        allowed
+                            .contains(&weapon.default_use)
+                            .then_some(weapon.default_use)
+                    })
+                    .or_else(|| allowed.first().copied())
             })
             .unwrap_or_default();
         Slot {
@@ -350,7 +348,7 @@ impl Worksheet {
             .iter()
             .any(|slot| slot.use_ == Use::Melee && self.has_weapon(slot));
         let expertise = if melee && self.combat.expertise {
-            step(self.sequence_bab())
+            expertise_step(self.sequence_bab())
         } else {
             0
         };
@@ -359,12 +357,12 @@ impl Worksheet {
             many: many.filter(|_| self.combat.many),
             expertise,
             spell_combat: self.spell_combat(),
-            off_light: slots
+            first_off_light: slots
                 .iter()
                 .find(|slot| slot.source == Source::Off(0))
                 .and_then(|slot| slot.weapon)
                 .and_then(|id| self.weapon(id))
-                .is_some_and(|weapon| weapon.handling == Handling::Light),
+                .is_some_and(Weapon::light),
         };
         let follow_up = self
             .roles()
@@ -474,10 +472,7 @@ impl Worksheet {
         let melee = slot.use_ == Use::Melee;
         let secondary = matches!(slot.source, Source::Secondary(_));
         let off = slot.hand == Hand::Off && !self.routine.flurry() && !secondary;
-        let two_handed = !off
-            && !secondary
-            && self.roles().grip == Grip::Two
-            && weapon.handling != Handling::Light;
+        let two_handed = !off && !secondary && self.roles().grip == Grip::Two && !weapon.light();
         let flurry = !follow_up && self.routine.flurry();
         let bab = if follow_up {
             self.normal_bab()
@@ -571,11 +566,18 @@ impl Worksheet {
                         .attack
                         .push(("Shield Master removes TWF penalty".into(), 0));
                 } else {
+                    // Primary attacks use the opening off-hand profile. An off-hand
+                    // override affects only the roll that uses it.
+                    let light = if off {
+                        weapon.light()
+                    } else {
+                        effects.first_off_light
+                    };
                     let penalty = match (self.fighting, off) {
                         (Fighting::None, true) => -10,
                         (Fighting::None, false) => -6,
                         _ => -4,
-                    } + if effects.off_light { 2 } else { 0 };
+                    } + if light { 2 } else { 0 };
                     term(&mut result.attack, "Two-Weapon Fighting", penalty);
                 }
             }
@@ -595,12 +597,7 @@ impl Worksheet {
             }
         }
         if melee && effects.expertise != 0 {
-            let penalty = if follow_up {
-                step(self.normal_bab())
-            } else {
-                effects.expertise
-            };
-            term(&mut result.attack, "Combat Expertise", -penalty);
+            term(&mut result.attack, "Combat Expertise", -expertise_step(bab));
         }
         if self.combat.defensive {
             term(&mut result.attack, "Fight defensively", -4);
@@ -659,7 +656,7 @@ impl Worksheet {
         term(&mut result.damage, "Turn adjustment", self.combat.damage);
 
         if melee && self.combat.power {
-            let step = step(bab);
+            let step = damage_feat_step(bab);
             term(&mut result.attack, "Power Attack", -step);
             let multiplier = if off || secondary {
                 1
@@ -677,7 +674,7 @@ impl Worksheet {
             }
         }
         if !melee && self.combat.aim {
-            let step = step(self.normal_bab());
+            let step = damage_feat_step(bab);
             term(&mut result.attack, "Deadly Aim", -step);
             if weapon.deadly_aim_excluded {
                 result
@@ -705,7 +702,15 @@ impl Worksheet {
                 };
                 term(&mut result.attack, label, modifier.attack);
                 term(&mut result.damage, label, modifier.damage);
-                result.extra.push(modifier.extra.clone());
+                let expression = modifier.extra.expression.trim();
+                if !expression.is_empty() {
+                    let name = modifier.name.trim();
+                    let mut extra = modifier.extra.clone();
+                    if !name.is_empty() {
+                        extra.expression = format!("{expression} {name}");
+                    }
+                    result.extra.push(extra);
+                }
             }
         }
         result

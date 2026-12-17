@@ -125,6 +125,10 @@ impl Weapon {
         self.family == Family::Thrown || self.throwable
     }
 
+    fn light(&self) -> bool {
+        self.unarmed || self.handling == Handling::Light
+    }
+
     fn monk(&self) -> bool {
         self.family == Family::Monk || self.monk || self.unarmed
     }
@@ -185,8 +189,14 @@ impl Source {
         }
     }
 
-    pub(crate) fn forced_use(self) -> Option<Use> {
-        matches!(self, Self::Secondary(_) | Self::Spellstrike).then_some(Use::Melee)
+    /// The first choice is the fallback if an edit invalidates both the override and default.
+    pub(crate) fn allowed_uses(self, weapon: &Weapon) -> &'static [Use] {
+        match self {
+            Self::Secondary(_) | Self::Spellstrike => &[Use::Melee],
+            Self::Rapid if weapon.family.projectile() => &[Use::Projectile, Use::Thrown],
+            Self::Rapid => &[Use::Thrown],
+            _ => weapon.uses(),
+        }
     }
 }
 

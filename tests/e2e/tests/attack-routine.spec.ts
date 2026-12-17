@@ -80,8 +80,14 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await page.getByRole("link", { name: "Tools ›", exact: true }).click();
   await expect(page).toHaveURL(/#\/quick$/);
   await page.getByRole("link", { name: "Attack routine", exact: true }).click();
-  await setup(page, "6", "4", "3");
+  await setup(page, "0", "4", "3");
   await add(page, "Axe", "Ordinary", "Primary weapon");
+  const expertise = byLabel(page, "Combat Expertise");
+  await expertise.check();
+  await expect(page.getByLabel("Dodge AC bonus")).toContainText("+1 dodge AC");
+  await expect(page.locator(".attack-follow-up")).toContainText("+3 · 1d6 +4");
+  await expertise.uncheck();
+  await byLabel(page, "Base attack bonus (BAB)").fill("6");
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).nth(0)).toContainText("+10 · 1d6 +4");
   await button(page, "Roll 2 use, Melee").click();
@@ -310,4 +316,15 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await button(page, "Save changes").click();
   await expect(manyshot).toBeChecked();
   await expect(rows(page).first()).toContainText("2 ×");
+
+  // An explicit projectile choice can outlive an edit to the assigned profile.
+  await rapid.getByLabel(/^Roll \d weapon$/).selectOption({ label: "Crossbow · 1d6 · Crossbow" });
+  await rapid.getByRole("button", { name: /use, Projectile/ }).click();
+  await rapid.getByRole("button", { name: /use, Thrown/ }).click();
+  await rapid.locator(".attack-calculation > summary").click();
+  await rapid.getByRole("button", { name: "Edit weapon", exact: true }).click();
+  await editor(page).getByLabel("Weapon type").selectOption({ label: "Ordinary" });
+  await button(page, "Save changes").click();
+  await expect(rapid.getByRole("button", { name: /use, Thrown · Improvised −4/ })).toBeDisabled();
+  await expect(copied(page)).toContainText("Crossbow [Thrown, Improvised −4]");
 });
