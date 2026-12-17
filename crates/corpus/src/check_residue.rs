@@ -13,7 +13,7 @@
 //! | `spell-order` | a run of `Spells:` and `Cantrips:` rows whose stated levels are not ascending |
 //! | `key-tilde` | a `**Key:** ~` row: the import's line-break marker |
 //! | `misplaced-title` | a `Title:` row directly after a `Details:` row |
-//! | `bonus-feats-glue` | a bonus-feat `Details:` row, followed by a `Title:` row, whose feat links have no separator |
+//! | `bonus-feats-glue` | a bonus-feat `Details:` row, followed by a `Title:` row, with adjacent feat links or an import tilde between them |
 //! | `import-key` | an `Id:`, `From:` or `Save: domain` row: a renderer instruction of the upstream |
 //! | `glued-modifier` | a `Usage:` row such as `Charisma3 modifier times/day` |
 //!
@@ -58,26 +58,48 @@ fn row_level(row: &Row<'_>) -> Option<u32> {
     }
 }
 
-/// `Charisma3 modifier`: letters, then one digit, then ` modifier` (the upstream `useMod`).
+/// `Charisma3 modifier`: an ability name with one glued digit, then the word `modifier`.
 fn has_glued_modifier(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let needle = " modifier";
-    let mut from = 0;
-    while let Some(found) = text[from..].find(needle) {
-        let at = from + found;
-        if at >= 2 && bytes[at - 1].is_ascii_digit() && bytes[at - 2].is_ascii_alphabetic() {
-            return true;
+    const ABILITIES: [&str; 6] = [
+        "Strength",
+        "Dexterity",
+        "Constitution",
+        "Intelligence",
+        "Wisdom",
+        "Charisma",
+    ];
+    let word_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+    text.match_indices(" modifier").any(|(at, keyword)| {
+        if text[at + keyword.len()..].starts_with(word_char) {
+            return false;
         }
-        from = at + needle.len();
-    }
-    false
+        let token = text[..at]
+            .rsplit(|ch| !word_char(ch))
+            .next()
+            .unwrap_or_default();
+        token
+            .strip_suffix(|ch: char| ch.is_ascii_digit())
+            .is_some_and(|name| {
+                ABILITIES
+                    .iter()
+                    .any(|ability| ability.eq_ignore_ascii_case(name))
+            })
+    })
 }
 
-/// Two links with nothing between them: `)[` in the source.
-fn has_glued_links(content: &[Inline]) -> bool {
+/// Two feat links with no separator or with a lone import tilde between them.
+fn has_glued_feat_links(corpus: &Corpus, content: &[Inline]) -> bool {
+    let is_feat_link = |inline: &Inline| {
+        matches!(inline, Inline::Link { target, .. }
+            if corpus.entries.get(target.as_str()).is_some_and(|stored| stored.entry.kind == EntryKind::Feat))
+    };
     content
         .windows(2)
-        .any(|pair| matches!(pair, [Inline::Link { .. }, Inline::Link { .. }]))
+        .any(|pair| is_feat_link(&pair[0]) && is_feat_link(&pair[1]))
+        || content.windows(3).any(|triple| {
+            matches!(triple, [left, Inline::Text { v }, right]
+                if v.trim() == "~" && is_feat_link(left) && is_feat_link(right))
+        })
 }
 
 /// The row of a top-level block, when it is one.
@@ -178,12 +200,12 @@ pub(crate) fn check_class_option_residue(corpus: &Corpus, report: &mut Report) {
                 ),
                 "Details"
                     if next.is_some_and(|after| after.label == "Title")
-                        && (has_glued_links(row.content) || value.contains('~')) =>
+                        && has_glued_feat_links(corpus, row.content) =>
                 {
                     problem(
                         index,
                         "bonus-feats-glue",
-                        "a `Details:` row has feat links with no separator".into(),
+                        "a `Details:` row needs a printed separator between feat links".into(),
                     )
                 }
                 _ => {}
@@ -218,12 +240,12 @@ pub(crate) fn check_class_option_residue(corpus: &Corpus, report: &mut Report) {
                 .map(|row| row.as_ref().and_then(row_level))
                 .collect();
             if let Some(levels) = levels
-                && levels.windows(2).any(|pair| pair[0] > pair[1])
+                && let Some(inverted) = levels.windows(2).position(|pair| pair[0] > pair[1])
             {
                 report.problems.push(format!(
                     "{}:{}: [residue] entry `{}`: the bonus spells are not in ascending level order [spell-order]",
                     stored.path.display(),
-                    block_line(stored, at),
+                    block_line(stored, at + inverted + 1),
                     entry.id,
                 ));
             }
@@ -235,8 +257,8 @@ pub(crate) fn check_class_option_residue(corpus: &Corpus, report: &mut Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{corpus, paragraph, rule};
-    use cast_iron_schema::{ClassOptionFields, EntryId, TypedFields};
+    use crate::testkit::{corpus, link, paragraph, rule};
+    use cast_iron_schema::{ClassOptionFields, FeatFields, TypedFields};
 
     fn strong(text: &str) -> Inline {
         Inline::Strong {
@@ -249,14 +271,6 @@ mod tests {
             strong(&format!("{label}:")),
             Inline::text(format!(" {value}")),
         ])
-    }
-
-    fn link(text: &str) -> Inline {
-        Inline::Link {
-            target: EntryId::parse("ref/feat/toughness").expect("an id"),
-            anchor: None,
-            c: vec![Inline::text(text)],
-        }
     }
 
     fn option(kind: EntryKind, body: Vec<Block>) -> cast_iron_schema::RuleEntry {
@@ -334,19 +348,39 @@ mod tests {
     fn spells_out_of_numeric_order_are_an_error() {
         let body = vec![row("Spells", "A (11th)"), row("Spells", "B (3rd)")];
         only(body, "spell-order");
-        // The text-sorted order of the upstream keys, with levels: 11, 13, 3.
-        let body = vec![
-            row("Spells", "A (11th)"),
-            row("Spells", "B (13th)"),
-            row("Spells", "C (3rd)"),
-        ];
-        only(body, "spell-order");
         let sorted = vec![
             row("Cantrips", "Light"),
             row("Spells", "B (3rd)"),
             row("Spells", "A (11th)"),
         ];
         assert!(problems(EntryKind::ClassOption, sorted).is_empty());
+    }
+
+    #[test]
+    fn spell_order_points_to_the_second_row_of_the_first_inverted_pair() {
+        let body = vec![
+            row("Spells", "A (1st)"),
+            row("Spells", "B (5th)"),
+            row("Spells", "C (3rd)"),
+            row("Spells", "D (2nd)"),
+        ];
+        let corpus = corpus(vec![option(EntryKind::ClassOption, body)]);
+        let stored = &corpus.entries["ref/sorcbloodline/example"];
+        let line = stored
+            .text
+            .lines()
+            .position(|line| line == "**Spells:** C (3rd)")
+            .expect("the third spell row")
+            + 1;
+        let mut report = Report::default();
+        check_class_option_residue(&corpus, &mut report);
+        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+        let problem = &report.problems[0];
+        assert!(
+            problem.starts_with(&format!("{}:{line}:", stored.path.display())),
+            "{problem}"
+        );
+        assert!(problem.ends_with("[spell-order]"), "{problem}");
     }
 
     #[test]
@@ -377,43 +411,77 @@ mod tests {
         assert!(problems(EntryKind::ClassOption, apart).is_empty());
     }
 
+    fn feat_list_problems(mut details: Vec<Inline>) -> Vec<String> {
+        let feat = |id| {
+            let mut entry = rule(id, vec![]);
+            entry.kind = EntryKind::Feat;
+            entry.fields = TypedFields::Feat(FeatFields::default());
+            entry
+        };
+        details.insert(0, strong("Details:"));
+        let corpus = corpus(vec![
+            option(
+                EntryKind::ClassOption,
+                vec![paragraph(details), row("Title", "Bonus Feats")],
+            ),
+            feat("ref/feat/toughness"),
+            feat("ref/feat/endurance"),
+            rule("ref/rule/temporary-hit-points", vec![]),
+        ]);
+        let mut report = Report::default();
+        check_class_option_residue(&corpus, &mut report);
+        // The misplaced title remains a separate error for all these fixtures.
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|p| p.ends_with("[misplaced-title]"))
+        );
+        report.problems
+    }
+
     #[test]
     fn glued_bonus_feat_links_are_an_error() {
-        let glued = paragraph(vec![
-            strong("Details:"),
-            Inline::text(" "),
-            link("Toughness"),
-            link("Endurance"),
-        ]);
-        let found = problems(
-            EntryKind::ClassOption,
-            vec![glued, row("Title", "Bonus Feats")],
-        );
-        assert!(
-            found.iter().any(|p| p.contains("[bonus-feats-glue]")),
-            "{found:?}"
-        );
-        // The misplaced title is reported too: it is a separate defect.
-        assert!(
-            found.iter().any(|p| p.contains("[misplaced-title]")),
-            "{found:?}"
-        );
-        // Links with a separator are fine, and so are glued links when no `Title:` row follows.
-        let spaced = paragraph(vec![
-            strong("Details:"),
-            Inline::text(" "),
-            link("Toughness"),
-            Inline::text(", "),
-            link("Endurance"),
-        ]);
-        assert!(
-            problems(
-                EntryKind::ClassOption,
-                vec![spaced, row("Title", "Bonus Feats")]
+        for separator in [None, Some(" ~ ")] {
+            let mut details = vec![link("ref/feat/toughness", None, "Toughness")];
+            details.extend(separator.map(Inline::text));
+            details.push(link("ref/feat/endurance", None, "Endurance"));
+            let found = feat_list_problems(details);
+            assert!(
+                found.iter().any(|p| p.ends_with("[bonus-feats-glue]")),
+                "{separator:?}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn bonus_feat_glue_ignores_prose_and_non_feat_links() {
+        let toughness = || link("ref/feat/toughness", None, "Toughness");
+        let endurance = || link("ref/feat/endurance", None, "Endurance");
+        let rule_link = || {
+            link(
+                "ref/rule/temporary-hit-points",
+                None,
+                "Temporary Hit Points",
             )
-            .iter()
-            .all(|p| !p.contains("[bonus-feats-glue]"))
-        );
+        };
+        for details in [
+            vec![Inline::text("Use ~ to mark a note.")],
+            vec![toughness(), Inline::text(", "), endurance()],
+            vec![
+                toughness(),
+                Inline::text(" or ~ for a note, then "),
+                endurance(),
+            ],
+            vec![toughness(), rule_link()],
+            vec![toughness(), Inline::text(" ~ "), rule_link()],
+        ] {
+            let found = feat_list_problems(details);
+            assert!(
+                found.iter().all(|p| !p.ends_with("[bonus-feats-glue]")),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
@@ -444,6 +512,21 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn glued_modifier_ignores_dice_and_partial_words() {
+        for text in [
+            "Apply the 2d6 modifier.",
+            "Use SuperCharisma3 modifier.",
+            "Charisma3 modifiers are possible.",
+            "The Charisma30 modifier is separate.",
+        ] {
+            assert!(
+                problems(EntryKind::ClassOption, vec![row("Usage", text)]).is_empty(),
+                "{text}"
+            );
+        }
     }
 
     #[test]
