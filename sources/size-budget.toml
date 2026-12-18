@@ -31,4 +31,8 @@ largest_file_bytes = 30970000
 # picker, slot management and transfer. The integrated build measured 3,201,317 bytes.
 # Fractional base bonuses (#865) adds the class picker, progression controls and calculator.
 # The integrated build measured 3,490,808 bytes.
-wasm_bytes = 3500000
+# Tools batch (#866, #868, #870, #871, #872): reorganized Tools landing cards, spellcasting
+# slot-level/active-book/lower-level filtering, corrupt-storage recovery, RemoveLevel/ExpendPool,
+# attack-routine natural attacks/focus/keyed extras, and fractional-bonuses active-book/summary/focus
+# added 27,634 bytes over 326cd45f. The integrated build measured 3,518,442 bytes.
+wasm_bytes = 3530000
