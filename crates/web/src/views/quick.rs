@@ -1,16 +1,70 @@
-//! Quick reference (#437, `#/quick`): the Tools tab. Chips to the rules that a table looks up
-//! in the middle of play. The page holds ids, anchors and chip labels only; every word of a
-//! rule stays in its entry, so nothing here copies text (DESIGN.md, "Tools").
+//! Tools landing page (`#/quick`): the Tools tab. Interactive tools sit in their own section
+//! above the Quick reference chips for rules looked up mid-play. Quick reference holds ids,
+//! anchors and chip labels only; every word of a rule stays in its entry, so nothing here copies
+//! rules text (DESIGN.md, "Tools").
 //!
 //! A chip whose entry the library does not hold is not drawn, and a group with no chip left is
-//! not drawn. The list is one constant so that its order is the page's order and a test can
-//! check it.
+//! not drawn. Both lists are constants so that their order is the page's order and tests can
+//! check them.
 
 use crate::library::use_library;
 use crate::route::Route;
+use crate::views::icons;
 use crate::views::util::set_title;
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
+
+/// An interactive tool listed on the Tools landing page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InteractiveTool {
+    pub slug: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    target: ToolTarget,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolTarget {
+    AttackRoutine,
+    Spellcasting,
+    FractionalBonuses,
+}
+
+impl InteractiveTool {
+    pub fn route(self) -> Route {
+        match self.target {
+            ToolTarget::AttackRoutine => Route::AttackRoutine,
+            ToolTarget::Spellcasting => Route::Spellcasting,
+            ToolTarget::FractionalBonuses => Route::FractionalBonuses,
+        }
+    }
+
+    fn uses_table_link(self) -> bool {
+        matches!(self.target, ToolTarget::Spellcasting)
+    }
+}
+
+/// Interactive tools, in page order.
+pub const TOOLS: &[InteractiveTool] = &[
+    InteractiveTool {
+        slug: "attack-routine",
+        name: "Attack routine",
+        description: "Build full-attack rolls, weapon profiles, and combat options.",
+        target: ToolTarget::AttackRoutine,
+    },
+    InteractiveTool {
+        slug: "spellcasting",
+        name: "Spellcasting",
+        description: "Prepare spells, track daily slots, and check spells in play.",
+        target: ToolTarget::Spellcasting,
+    },
+    InteractiveTool {
+        slug: "fractional-bonuses",
+        name: "Fractional bonuses",
+        description: "Combine multiclass BAB and base saves using fractional progressions.",
+        target: ToolTarget::FractionalBonuses,
+    },
+];
 
 /// One chip: the words on it, the entry it opens, and a heading anchor inside that entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +221,35 @@ fn chip_route(chip: &Chip) -> Option<Route> {
 pub fn Quick() -> impl IntoView {
     set_title("Tools");
     let library = use_library();
-    let groups = GROUPS
+    let tool_cards = TOOLS
+        .iter()
+        .map(|tool| {
+            let desc_id = format!("tool-desc-{}", tool.slug);
+            let described_by = desc_id.clone();
+            let target = tool.route();
+            let href = target.href();
+            let uses_table_link = tool.uses_table_link();
+            view! {
+                <li>
+                    <a
+                        class="tool-card"
+                        href=href
+                        aria-describedby=described_by
+                        on:click=move |ev| {
+                            if uses_table_link {
+                                super::spellcasting::handle_table_link(&ev, &target);
+                            }
+                        }
+                    >
+                        <span class="tool-name">{tool.name}</span>
+                        <span class="tool-chevron" aria-hidden="true">{icons::chevron_right_large()}</span>
+                        <span class="tool-desc" id=desc_id aria-hidden="true">{tool.description}</span>
+                    </a>
+                </li>
+            }
+        })
+        .collect_view();
+    let groups: Vec<_> = GROUPS
         .iter()
         .filter_map(|group| {
             let chips: Vec<(&'static str, String)> = group
@@ -196,22 +278,30 @@ pub fn Quick() -> impl IntoView {
             let labelled_by = heading_id.clone();
             Some(view! {
                 <section aria-labelledby=labelled_by>
-                    <h2 id=heading_id class="sub-head">{group.heading}</h2>
+                    <h3 id=heading_id class="sub-head">{group.heading}</h3>
                     <ul class="jump-list">{items}</ul>
                 </section>
             })
         })
-        .collect_view();
+        .collect();
+    let quick_reference = (!groups.is_empty()).then(|| {
+        view! {
+            <section class="tools-section tools-reference" aria-labelledby="tools-reference">
+                <h2 id="tools-reference">"Quick reference"</h2>
+                <p class="muted tools-note">"Rules from your installed library."</p>
+                {groups}
+            </section>
+        }
+    });
     view! {
-        <div class="worksheet-heading">
+        <div class="wide tools-page">
             <h1>"Tools"</h1>
-            <div class="worksheet-heading">
-                <a class="worksheet-link" href=Route::AttackRoutine.href()>"Attack routine"</a>
-                {super::spellcasting::table_link(Route::Spellcasting, "Spellcasting ›")}
-                <a class="worksheet-link" href=Route::FractionalBonuses.href()>"Fractional bonuses"</a>
-            </div>
+            <section class="tools-section tools-interactive" aria-labelledby="tools-interactive">
+                <h2 id="tools-interactive">"Interactive tools"</h2>
+                <ul class="tools-list">{tool_cards}</ul>
+            </section>
+            {quick_reference}
         </div>
-        {groups}
     }
 }
 
@@ -315,6 +405,31 @@ mod tests {
                 ),
             }
         }
+    }
+
+    #[test]
+    fn interactive_tools_keep_order_descriptions_and_routes() {
+        let names: Vec<_> = TOOLS.iter().map(|tool| tool.name).collect();
+        assert_eq!(
+            names,
+            ["Attack routine", "Spellcasting", "Fractional bonuses"]
+        );
+        let mut slugs = HashSet::new();
+        for tool in TOOLS {
+            assert!(!tool.slug.is_empty());
+            assert!(slugs.insert(tool.slug), "duplicate slug {}", tool.slug);
+            assert!(
+                !tool.description.trim().is_empty(),
+                "{} has no description",
+                tool.name
+            );
+            let route = tool.route();
+            assert_eq!(Route::parse(&route.href()), route, "{}", tool.name);
+        }
+        assert_eq!(TOOLS[0].route().href(), "#/quick/attack-routine");
+        assert_eq!(TOOLS[1].route().href(), "#/quick/spellcasting");
+        assert_eq!(TOOLS[2].route().href(), "#/quick/fractional-bonuses");
+        assert!(TOOLS[1].uses_table_link());
     }
 
     #[test]

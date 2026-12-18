@@ -47,7 +47,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await page.emulateMedia({ colorScheme: "dark" });
   if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 810 });
   await page.goto("#/quick");
-  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools" })).toHaveAttribute("aria-current", "page");
   await setup(page);
   await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
@@ -135,7 +135,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(slot(page, 2)).toContainText(sanctuary.title);
 
   await page.getByRole("link", { name: "Tools ›" }).click();
-  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();
   await slot(page, 2).getByRole("button", { name: /^Sanctuary ·/ }).click();

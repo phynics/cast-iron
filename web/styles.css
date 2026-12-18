@@ -6773,3 +6773,105 @@ label.choice-row {
 .fractional-rates input {
   accent-color: var(--accent);
 }
+
+/* Tools landing page (#866) */
+.tools-interactive > h2 {
+  margin: var(--space-4) 0 var(--space-3);
+}
+
+.tools-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3);
+}
+
+.tools-list > li {
+  min-width: 0;
+}
+
+.tool-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  height: 100%;
+  min-height: 4.5rem;
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.tool-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.tool-card:hover .tool-name {
+  color: var(--accent);
+}
+
+.tool-name {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  overflow-wrap: break-word;
+}
+
+.tool-chevron {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 0.15rem;
+  color: var(--accent);
+}
+
+.tool-chevron svg {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+.tool-desc {
+  grid-column: 1 / -1;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.tools-reference {
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: var(--border);
+}
+
+.tools-reference > h2 {
+  margin: 0 0 var(--space-1);
+}
+
+.tools-note {
+  margin: 0 0 var(--space-3);
+  font-size: var(--step--1);
+}
+
+.tools-reference > section:first-of-type > .sub-head {
+  margin-top: var(--space-3);
+}
+
+.tools-page .jump-list > li {
+  max-width: 100%;
+}
+
+.tools-page .jump {
+  max-width: 100%;
+  padding-block: var(--space-1);
+  overflow-wrap: break-word;
+}

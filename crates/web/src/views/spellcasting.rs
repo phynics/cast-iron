@@ -53,18 +53,23 @@ fn plain_click(event: &web_sys::MouseEvent) -> bool {
         && !event.alt_key()
 }
 
+/// Navigates a Tools/Spellcasting cross-link so Back returns to the visit that opened it.
+pub fn handle_table_link(ev: &web_sys::MouseEvent, target: &Route) {
+    if plain_click(ev) {
+        ev.prevent_default();
+        if route::current_entry_has_flag(TABLE_LINK) {
+            route::go_back();
+        } else {
+            route::push_flagged(target, TABLE_LINK);
+        }
+    }
+}
+
 /// The cross-link and Back return to the visit that opened the other Tools page.
 pub fn table_link(target: Route, label: &'static str) -> impl IntoView {
     view! {
         <a class="worksheet-link" href=target.href() on:click=move |ev| {
-            if plain_click(&ev) {
-                ev.prevent_default();
-                if route::current_entry_has_flag(TABLE_LINK) {
-                    route::go_back();
-                } else {
-                    route::push_flagged(&target, TABLE_LINK);
-                }
-            }
+            handle_table_link(&ev, &target);
         }>{label}</a>
     }
 }
