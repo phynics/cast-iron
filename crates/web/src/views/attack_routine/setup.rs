@@ -28,7 +28,9 @@ pub(super) fn Setup() -> impl IntoView {
     view! {
         <div class="attack-grid">
             {select!(sheet, "Routine", Routine, |s: &Worksheet| s.routine, Worksheet::choose_routine)}
-            {select!(sheet, "Grip", Grip, |s: &Worksheet| s.roles().grip, |s: &mut Worksheet, value| s.roles_mut().grip = value)}
+            <div hidden=move || sheet.with(|s| s.routine == Routine::Natural)>
+                {select!(sheet, "Grip", Grip, |s: &Worksheet| s.roles().grip, |s: &mut Worksheet, value| s.roles_mut().grip = value)}
+            </div>
         </div>
         <div class="attack-hands" class:attack-pair=pair>
             <HandPicker hand=Hand::Primary />
@@ -51,6 +53,9 @@ pub(super) fn Setup() -> impl IntoView {
                 {check!(sheet, "Double Slice", double_slice)}
                 {check!(sheet, "Shield Master", shield_master)}
             </div>
+        </div>
+        <div hidden=move || sheet.with(|s| s.routine != Routine::Natural)>
+            <p class="subtle">"Natural attacks roll without BAB iteratives. Add extra primary attacks as named attacks, and secondary attacks under Exceptions."</p>
         </div>
         <div hidden=move || !flurry()>
             <p class="subtle">"Flurry uses monk level plus other BAB. The off-hand chain and automatic secondary attacks are suspended."</p>
@@ -148,13 +153,27 @@ pub(super) fn Exceptions() -> impl IntoView {
                         } />
                 </ul>
             </details>
-            <div hidden=move || sheet.with(|s| s.routine != Routine::Full)>
+            <div hidden=move || !sheet.with(Worksheet::allows_secondary)>
                 {check!(sheet, "Multiattack", multiattack)}
                 <For each=move || sheet.with(|s| s.roles().secondary.iter().map(|(id, _)| *id).collect::<Vec<_>>())
                     key=|id| *id children=move |id| {
+                        let index = move || {
+                            sheet.with(|s| {
+                                s.roles()
+                                    .secondary
+                                    .iter()
+                                    .position(|(key, _)| *key == id)
+                                    .map(|i| i + 1)
+                            })
+                        };
                         view! {
                             <div class="attack-actions">
-                                <WeaponPicker label=Signal::derive(|| "Secondary natural weapon".into())
+                                <WeaponPicker label=Signal::derive(move || {
+                                        index().map_or_else(
+                                            || "Secondary natural weapon".into(),
+                                            |i| format!("Secondary natural weapon {i}"),
+                                        )
+                                    })
                                     value=read(sheet, move |s| s.roles().secondary.iter()
                                         .find(|(key, _)| *key == id).and_then(|(_, weapon)| *weapon))
                                     set=write(sheet, move |s, weapon| {
@@ -162,16 +181,37 @@ pub(super) fn Exceptions() -> impl IntoView {
                                             *current = weapon;
                                         }
                                     }) />
-                                <button type="button" class="btn" on:click=move |_| sheet.update(|s| {
-                                    s.roles_mut().secondary.retain(|(key, _)| *key != id);
-                                    s.roles_mut().restore(Source::Secondary(id));
-                                    let routine = s.routine;
-                                    s.modifiers.retain(|(_, m)| m.scope != Scope::Roll(routine, Source::Secondary(id)));
-                                })>"Remove secondary attack"</button>
+                                <button type="button" class="btn"
+                                    id=format!("attack-secondary-remove-{id}")
+                                    aria-label=move || {
+                                        index().map_or_else(
+                                            || "Remove secondary attack".into(),
+                                            |i| format!("Remove secondary attack {i}"),
+                                        )
+                                    }
+                                    on:click=move |_| {
+                                        let target = sheet.with_untracked(|s| {
+                                            let list = &s.roles().secondary;
+                                            let pos = list.iter().position(|(key, _)| *key == id);
+                                            pos.and_then(|pos| {
+                                                list.get(pos + 1)
+                                                    .or_else(|| pos.checked_sub(1).and_then(|p| list.get(p)))
+                                                    .map(|(key, _)| format!("attack-secondary-remove-{key}"))
+                                            })
+                                            .unwrap_or_else(|| "attack-add-secondary".into())
+                                        });
+                                        focus_after_render(target);
+                                        sheet.update(|s| {
+                                            s.roles_mut().secondary.retain(|(key, _)| *key != id);
+                                            s.roles_mut().restore(Source::Secondary(id));
+                                            let routine = s.routine;
+                                            s.modifiers.retain(|(_, m)| m.scope != Scope::Roll(routine, Source::Secondary(id)));
+                                        });
+                                    }>"Remove secondary attack"</button>
                             </div>
                         }
                     } />
-                <button type="button" class="btn" on:click=move |_| sheet.update(|s| {
+                <button type="button" class="btn" id="attack-add-secondary" on:click=move |_| sheet.update(|s| {
                     let id = s.id();
                     s.roles_mut().secondary.push((id, None));
                 })>"Add secondary natural attack"</button>
@@ -179,13 +219,13 @@ pub(super) fn Exceptions() -> impl IntoView {
             <div>
                 <For each=move || sheet.with(|s| s.roles().manual.iter().map(|extra| extra.id).collect::<Vec<_>>())
                     key=|id| *id children=move |id| view! { <ManualAttack id=id /> } />
-                <button type="button" class="btn" on:click=move |_| sheet.update(|s| {
+                <button type="button" class="btn" id="attack-add-named" on:click=move |_| sheet.update(|s| {
                     let id = s.id();
                     s.roles_mut().manual.push(Additional { id, ..Additional::default() });
                 })>"Add named attack"</button>
             </div>
             <div class="attack-actions">
-                <button type="button" class="btn" on:click=move |_| add_modifier(page, Scope::Primary)>
+                <button type="button" class="btn" id=add_modifier_id(None) on:click=move |_| add_modifier(page, Scope::Primary)>
                     "Add hand or weapon modifier"
                 </button>
             </div>
@@ -197,6 +237,15 @@ pub(super) fn Exceptions() -> impl IntoView {
 #[component]
 fn ManualAttack(id: u32) -> impl IntoView {
     let sheet = expect_context::<Page>().session.sheet;
+    let index = move || {
+        sheet.with(|s| {
+            s.roles()
+                .manual
+                .iter()
+                .position(|item| item.id == id)
+                .map(|i| i + 1)
+        })
+    };
     let item = move || {
         sheet.with(|s| {
             s.roles()
@@ -215,7 +264,7 @@ fn ManualAttack(id: u32) -> impl IntoView {
     // A single manual attack is a role; its roll can still have a temporary override.
     view! {
         <fieldset class="attack-extra">
-            <legend>"Named attack"</legend>
+            <legend>{move || index().map_or_else(|| "Named attack".into(), |i| format!("Named attack {i}"))}</legend>
             <Text label="Attack name" value=Signal::derive(move || item().name)
                 set=write(sheet, move |s, value: String| edit(s, &|entry| entry.name = value.clone())) />
             <div class="attack-grid">
@@ -225,14 +274,40 @@ fn ManualAttack(id: u32) -> impl IntoView {
                     value=Signal::derive(move || item().hand as usize)
                     set=write(sheet, move |s, value| edit(s, &|entry| entry.hand = if value == 0 { Hand::Primary } else { Hand::Off })) />
             </div>
-            <WeaponPicker label=Signal::derive(|| "Named attack weapon".into())
+            <WeaponPicker label=Signal::derive(move || {
+                    index().map_or_else(
+                        || "Named attack weapon".into(),
+                        |i| format!("Named attack {i} weapon"),
+                    )
+                })
                 value=Signal::derive(move || item().weapon) set=write(sheet, move |s, value| edit(s, &|entry| entry.weapon = value)) />
-            <button type="button" class="btn" on:click=move |_| sheet.update(|s| {
-                s.roles_mut().manual.retain(|entry| entry.id != id);
-                s.roles_mut().restore(Source::Manual(id));
-                let routine = s.routine;
-                s.modifiers.retain(|(_, m)| m.scope != Scope::Roll(routine, Source::Manual(id)));
-            })>"Remove named attack"</button>
+            <button type="button" class="btn"
+                id=format!("attack-named-remove-{id}")
+                aria-label=move || {
+                    index().map_or_else(
+                        || "Remove named attack".into(),
+                        |i| format!("Remove named attack {i}"),
+                    )
+                }
+                on:click=move |_| {
+                    let target = sheet.with_untracked(|s| {
+                        let list = &s.roles().manual;
+                        let pos = list.iter().position(|entry| entry.id == id);
+                        pos.and_then(|pos| {
+                            list.get(pos + 1)
+                                .or_else(|| pos.checked_sub(1).and_then(|p| list.get(p)))
+                                .map(|entry| format!("attack-named-remove-{}", entry.id))
+                        })
+                        .unwrap_or_else(|| "attack-add-named".into())
+                    });
+                    focus_after_render(target);
+                    sheet.update(|s| {
+                        s.roles_mut().manual.retain(|entry| entry.id != id);
+                        s.roles_mut().restore(Source::Manual(id));
+                        let routine = s.routine;
+                        s.modifiers.retain(|(_, m)| m.scope != Scope::Roll(routine, Source::Manual(id)));
+                    });
+                }>"Remove named attack"</button>
         </fieldset>
     }
 }
@@ -264,13 +339,29 @@ pub(super) fn Modifiers(source: Option<Source>) -> impl IntoView {
             };
             visible.then_some(*id)
         }).collect::<Vec<_>>())
-            key=|id| *id children=move |id| view! { <ModifierFields id=id roll=source.is_some() /> } />
+            key=|id| *id children=move |id| view! { <ModifierFields id=id source=source /> } />
     }
 }
 
 #[component]
-fn ModifierFields(id: u32, roll: bool) -> impl IntoView {
+fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
     let sheet = expect_context::<Page>().session.sheet;
+    let roll = source.is_some();
+    let index = move || {
+        sheet.with(|s| {
+            s.modifiers
+                .iter()
+                .filter(|(_, modifier)| {
+                    if let Some(src) = source {
+                        modifier.scope == Scope::Roll(s.routine, src)
+                    } else {
+                        !matches!(modifier.scope, Scope::Roll(..))
+                    }
+                })
+                .position(|(key, _)| *key == id)
+                .map(|i| i + 1)
+        })
+    };
     let scope = Signal::derive(move || {
         sheet.with(|s| {
             s.modifiers
@@ -294,7 +385,10 @@ fn ModifierFields(id: u32, roll: bool) -> impl IntoView {
     };
     view! {
         <fieldset class="attack-extra">
-            <legend>{if roll { "Roll modifier" } else { "Scoped modifier" }}</legend>
+            <legend>{move || {
+                let base = if roll { "Roll modifier" } else { "Scoped modifier" };
+                index().map_or_else(|| base.into(), |i| format!("{base} {i}"))
+            }}</legend>
             <Text label="Modifier name" placeholder="Weapon training, range, Furious Focus…"
                 value=Signal::derive(move || read().map_or(String::new(), |m| m.name))
                 set=write(sheet, move |s, value: String| edit(s, &|m| m.name = value.clone())) />
@@ -331,7 +425,38 @@ fn ModifierFields(id: u32, roll: bool) -> impl IntoView {
                 <editor::TimingField value=Signal::derive(move || read().map_or(Timing::Hit, |m| m.extra.timing))
                     set=write(sheet, move |s, timing| edit(s, &|m| m.extra.timing = timing)) />
             </div>
-            <button type="button" class="btn" on:click=move |_| sheet.update(|s| s.modifiers.retain(|(key, _)| *key != id))>
+            <button type="button" class="btn"
+                id=format!("attack-modifier-remove-{id}")
+                aria-label=move || {
+                    let base = if roll { "Remove roll modifier" } else { "Remove scoped modifier" };
+                    index().map_or_else(|| base.into(), |i| format!("{base} {i}"))
+                }
+                on:click=move |_| {
+                    let target = sheet.with_untracked(|s| {
+                        let visible: Vec<u32> = s
+                            .modifiers
+                            .iter()
+                            .filter_map(|(key, modifier)| {
+                                let matches = if let Some(src) = source {
+                                    modifier.scope == Scope::Roll(s.routine, src)
+                                } else {
+                                    !matches!(modifier.scope, Scope::Roll(..))
+                                };
+                                matches.then_some(*key)
+                            })
+                            .collect();
+                        let pos = visible.iter().position(|key| *key == id);
+                        pos.and_then(|pos| {
+                            visible
+                                .get(pos + 1)
+                                .or_else(|| pos.checked_sub(1).and_then(|p| visible.get(p)))
+                                .map(|key| format!("attack-modifier-remove-{key}"))
+                        })
+                        .unwrap_or_else(|| add_modifier_id(source))
+                    });
+                    focus_after_render(target);
+                    sheet.update(|s| s.modifiers.retain(|(key, _)| *key != id));
+                }>
                 "Remove modifier"
             </button>
         </fieldset>
@@ -343,11 +468,14 @@ pub(super) fn Reset() -> impl IntoView {
     let page = expect_context::<Page>();
     let confirm = RwSignal::new(false);
     view! {
-        <button type="button" class="btn" aria-expanded=move || confirm.get().to_string()
+        <button type="button" class="btn" id="attack-reset-worksheet"
+            aria-controls="attack-reset-confirm"
+            aria-expanded=move || confirm.get().to_string()
             on:click=move |_| confirm.update(|open| *open = !*open)>"Reset worksheet"</button>
-        <div class="notice" hidden=move || !confirm.get()>
+        <div class="notice" id="attack-reset-confirm" hidden=move || !confirm.get()>
             <p>"Clear the worksheet and all weapon profiles?"</p>
             <button type="button" class="btn" on:click=move |_| {
+                focus_after_render("attack-reset-worksheet".into());
                 page.session.sheet.set(Worksheet::default());
                 page.session.expanded.set(Vec::new());
                 confirm.set(false);

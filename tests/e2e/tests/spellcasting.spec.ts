@@ -6,21 +6,27 @@ const sanctuary = corpusEntry("spell", "Sanctuary");
 const light = corpusEntry("spell", "Light");
 const command = corpusEntry("spell", "Command");
 const antHaul = corpusEntry("spell", "Ant Haul");
+const magicMissile = corpusEntry("spell", "Magic Missile");
+const alchemicalTinkering = corpusEntry("spell", "Alchemical Tinkering");
+const hideousLaughter = corpusEntry("spell", "Hideous Laughter");
+const invisibility = corpusEntry("spell", "Invisibility");
+const fireball = corpusEntry("spell", "Fireball");
 const spellcasting = "#/quick/spellcasting";
 
 const dialog = (page: Page) => page.getByRole("dialog");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const modalButton = (page: Page, name: string) => dialog(page).getByRole("button", { name, exact: true });
 const level = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const slot = (page: Page, number: number) => level(page, "1st level").locator("[data-slot]").nth(number - 1);
+const slotAt = (page: Page, name: string, number: number) => level(page, name).locator("[data-slot]").nth(number - 1);
+const slot = (page: Page, number: number) => slotAt(page, "1st level", number);
 
-async function setup(page: Page, style = "Individual slots", count = "2", book = false) {
+async function setup(page: Page, style = "Individual slots", count = "2", book = false, list = "Cleric") {
   await button(page, "Set up worksheet").click();
   await dialog(page).getByRole("radio", { name: new RegExp(style) }).check();
   await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
   if (book) await dialog(page).getByRole("checkbox", { name: "Track a spellbook" }).check();
   await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
-  await modalButton(page, "Cleric").click();
+  await modalButton(page, list).click();
   await modalButton(page, "Create worksheet").click();
   await expect(button(page, "Prepare")).toHaveAttribute("aria-pressed", "true");
 }
@@ -48,7 +54,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await page.emulateMedia({ colorScheme: "dark" });
   if (info.project.name === "mobile-chromium") await page.setViewportSize({ width: 320, height: 810 });
   await page.goto("#/quick");
-  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools" })).toHaveAttribute("aria-current", "page");
   await setup(page);
   await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
@@ -140,7 +146,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(slot(page, 2)).toContainText(sanctuary.title);
 
   await page.getByRole("link", { name: "Tools ›" }).click();
-  await page.getByRole("link", { name: "Spellcasting ›" }).click();
+  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();
   await slot(page, 2).getByRole("button", { name: /^Sanctuary ·/ }).click();
@@ -168,7 +174,7 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   await expect(level(page, "Spellbook").getByRole("button", { name: bless.title, exact: true })).toBeVisible();
   await button(page, "Prepare").click();
   await button(page, "Prepare a spell").click();
-  await expect(modalButton(page, "Spell list · My spellbook")).toBeVisible();
+  await expect(modalButton(page, "Spell list · My spellbook · 1st level")).toBeVisible();
   await candidate(page, bless.title);
   await modalButton(page, "Add spell").click();
   await expect(slot(page, 1)).toContainText(bless.title);
@@ -525,7 +531,7 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
   await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(antHaul.title);
   await expect(modalButton(page, antHaul.title)).toHaveCount(0);
   await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
-  await modalButton(page, "My spellbook").click();
+  await modalButton(page, "My spellbook · 1st level").click();
   await expect(modalButton(page, antHaul.title)).toBeVisible();
   await modalButton(page, "Close").click();
 
@@ -580,4 +586,84 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
   await expect(level(page, "1st level")).toContainText("0 of 2 slots available");
   await expect(button(page, "Expend one")).toBeDisabled();
   await expect(button(page, "Restore one")).toBeFocused();
+});
+
+test("level-1 slot picker excludes higher-level spells for the selected caster while preserving explicit overrides", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page, "Individual slots", "2", true, "Wizard");
+
+  for (const [levelName, count] of [["2nd level", "1"], ["3rd level", "1"]] as const) {
+    await button(page, "Add a level").click();
+    await dialog(page).getByRole("button", { name: /^Spell level ·/ }).click();
+    await modalButton(page, levelName).click();
+    await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
+    await modalButton(page, "Add level").click();
+    await expect(level(page, levelName)).toBeVisible();
+  }
+
+  await button(page, "Spellbook").click();
+  for (const spell of [magicMissile, alchemicalTinkering, hideousLaughter, invisibility, fireball]) {
+    await button(page, "Record a spell").click();
+    await candidate(page, spell.title);
+    await modalButton(page, "Record spell").click();
+    await expect(level(page, "Spellbook").getByRole("button", { name: spell.title, exact: true })).toBeVisible();
+  }
+
+  await button(page, "Prepare").click();
+  for (const [levelName, spell] of [["2nd level", invisibility], ["3rd level", fireball]] as const) {
+    await slotAt(page, levelName, 1).getByRole("button", { name: /^Prepare / }).click();
+    await candidate(page, spell.title);
+    await modalButton(page, "Prepare spell").click();
+    await expect(slotAt(page, levelName, 1)).toContainText(spell.title);
+  }
+
+  // Default 1st-level picker uses the spellbook scoped to Wizard 1st level.
+  await slot(page, 1).getByRole("button", { name: /^Prepare / }).click();
+  await expect(dialog(page).locator(".worksheet-context")).toContainText("1st level · Slot 1");
+  await expect(modalButton(page, "Spell list · My spellbook · 1st level")).toBeVisible();
+  await expect(modalButton(page, magicMissile.title)).toBeVisible();
+  await expect(modalButton(page, alchemicalTinkering.title)).toBeVisible();
+  for (const higher of [hideousLaughter, invisibility, fireball]) {
+    await expect(modalButton(page, higher.title)).toHaveCount(0);
+  }
+
+  // Class-list scope at 1st level uses Wizard's level (includes Wizard 1 / Cleric 2, excludes Wizard 2 / Bard 1 and Wizard 3).
+  await modalButton(page, "Spell list · My spellbook · 1st level").click();
+  await modalButton(page, "Wizard · 1st level").click();
+  await expect(modalButton(page, "Spell list · Wizard · 1st level")).toBeVisible();
+  await expect(dialog(page).locator(".worksheet-context")).toContainText("1st level · Slot 1");
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(alchemicalTinkering.title);
+  await expect(modalButton(page, alchemicalTinkering.title)).toBeVisible();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(hideousLaughter.title);
+  await expect(modalButton(page, hideousLaughter.title)).toHaveCount(0);
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(fireball.title);
+  await expect(modalButton(page, fireball.title)).toHaveCount(0);
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill("");
+
+  // Explicit unfiltered overrides keep the chosen slot level visible and surface higher-level spells.
+  await modalButton(page, "Spell list · Wizard · 1st level").click();
+  await modalButton(page, "My spellbook · All levels").click();
+  await expect(modalButton(page, "Spell list · My spellbook · All levels")).toBeVisible();
+  await expect(dialog(page).locator(".worksheet-context")).toContainText("1st level · Slot 1");
+  await expect(modalButton(page, invisibility.title)).toBeVisible();
+  await expect(modalButton(page, fireball.title)).toBeVisible();
+
+  await modalButton(page, "Spell list · My spellbook · All levels").click();
+  await modalButton(page, "All spells").click();
+  await expect(modalButton(page, "Spell list · All spells")).toBeVisible();
+  await expect(dialog(page).locator(".worksheet-context")).toContainText("1st level · Slot 1");
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(fireball.title);
+  await expect(modalButton(page, fireball.title)).toBeVisible();
+
+  // Switch back to the default 1st-level spellbook scope and prepare into slot 1 only.
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill("");
+  await modalButton(page, "Spell list · All spells").click();
+  await modalButton(page, "My spellbook · 1st level").click();
+  await candidate(page, alchemicalTinkering.title);
+  await modalButton(page, "Prepare spell").click();
+
+  await expect(slot(page, 1)).toContainText(alchemicalTinkering.title);
+  await expect(slot(page, 2)).toContainText("Open slot");
+  await expect(slotAt(page, "2nd level", 1)).toContainText(invisibility.title);
+  await expect(slotAt(page, "3rd level", 1)).toContainText(fireball.title);
 });

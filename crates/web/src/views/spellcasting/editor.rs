@@ -301,7 +301,18 @@ pub(super) fn spell_list_options(
 ) -> Vec<(String, String)> {
     let mut options = vec![(String::new(), "All spells".into())];
     if book {
-        options.push((super::reader::BOOK.into(), "My spellbook".into()));
+        if let Some(level) = level {
+            options.push((
+                super::reader::BOOK.into(),
+                format!("My spellbook · {}", level_name(level)),
+            ));
+            options.push((
+                super::reader::BOOK_ALL.into(),
+                "My spellbook · All levels".into(),
+            ));
+        } else {
+            options.push((super::reader::BOOK.into(), "My spellbook".into()));
+        }
     }
     if let Some(lists) = lists {
         for class in &lists.classes {
@@ -360,8 +371,14 @@ pub(super) fn ChoiceMenu(
                 on:click=move |_| open.update(|open| *open = !*open)>
                 {move || {
                     let selected = selected.get();
-                    options.with(|options| options.iter().find(|(key, _)| *key == selected)
-                        .or_else(|| options.first()).map_or_else(|| label.into(), |(_, value)| format!("{label} · {value}")))
+                    let trimmed = selected.trim();
+                    options.with(|options| options.iter().find(|(key, _)| key.eq_ignore_ascii_case(trimmed))
+                        .map(|(_, value)| format!("{label} · {value}"))
+                        .unwrap_or_else(|| if trimmed.is_empty() {
+                            options.first().map_or_else(|| label.into(), |(_, value)| format!("{label} · {value}"))
+                        } else {
+                            format!("{label} · {trimmed}")
+                        }))
                 }}
             </button>
             <Show when=move || open.get()>
@@ -370,7 +387,7 @@ pub(super) fn ChoiceMenu(
                         let pressed = key.clone();
                         view! {
                             <button type="button" class="quick-search-row worksheet-result"
-                                aria-pressed=move || selected.with(|value| (*value == pressed).to_string())
+                                aria-pressed=move || selected.with(|value| pressed.eq_ignore_ascii_case(value.trim()).to_string())
                                 on:click=move |_| {
                                     choose.run(key.clone());
                                     dismiss();
@@ -756,9 +773,8 @@ mod tests {
     use super::*;
     use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};
 
-    #[test]
-    fn spell_list_options_include_lower_level_choices_only_for_leveled_slots() {
-        let lists = SpellLists {
+    fn sample_lists() -> SpellLists {
+        SpellLists {
             spells: vec![SpellListSpell(
                 EntryId::parse("ref/spell/bless").unwrap(),
                 "Bless".into(),
@@ -772,7 +788,31 @@ mod tests {
                 }],
             }],
             details: Vec::new(),
-        };
+        }
+    }
+
+    #[test]
+    fn spell_list_options_label_spellbook_overrides_and_lower_level_choices() {
+        let lists = sample_lists();
+        assert_eq!(
+            spell_list_options(Some(&lists), true, Some(1)),
+            vec![
+                (String::new(), "All spells".into()),
+                (
+                    super::super::reader::BOOK.into(),
+                    "My spellbook · 1st level".into()
+                ),
+                (
+                    super::super::reader::BOOK_ALL.into(),
+                    "My spellbook · All levels".into()
+                ),
+                ("Cleric".into(), "Cleric · 1st level".into()),
+                (
+                    format!("{}Cleric", super::super::reader::LOWER),
+                    "Cleric · 1st level or lower".into(),
+                ),
+            ]
+        );
         assert_eq!(
             spell_list_options(Some(&lists), false, Some(2)),
             vec![
@@ -785,9 +825,17 @@ mod tests {
             ]
         );
         assert_eq!(
-            spell_list_options(Some(&lists), false, Some(0)),
+            spell_list_options(Some(&lists), true, Some(0)),
             vec![
                 (String::new(), "All spells".into()),
+                (
+                    super::super::reader::BOOK.into(),
+                    "My spellbook · Cantrips".into()
+                ),
+                (
+                    super::super::reader::BOOK_ALL.into(),
+                    "My spellbook · All levels".into()
+                ),
                 ("Cleric".into(), "Cleric · Cantrips".into()),
             ]
         );

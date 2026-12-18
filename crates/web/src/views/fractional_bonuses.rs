@@ -1,10 +1,11 @@
 use crate::class_summary::{Rate, progression_rates};
+use crate::focus_guard::{FocusTicket, Verdict};
 use crate::fractional_bonuses::{
-    ATTACK_RATES, Bonuses, Class, SAVE_NAMES, fraction, integer, total,
+    ATTACK_RATES, Bonuses, Class, SAVE_NAMES, Summary, fraction, integer, summarize,
 };
 use crate::library::use_library;
 use crate::route::Route;
-use crate::views::util::set_title;
+use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast;
@@ -15,6 +16,7 @@ const BONUS_NAMES: [&str; 4] = ["BAB", SAVE_NAMES[0], SAVE_NAMES[1], SAVE_NAMES[
 #[derive(Clone)]
 struct Draft {
     key: u32,
+    entry: Option<EntryId>,
     title: Option<String>,
     loading: bool,
     levels: String,
@@ -26,6 +28,7 @@ impl Draft {
     fn new(key: u32) -> Self {
         Self {
             key,
+            entry: None,
             title: None,
             loading: false,
             levels: "1".into(),
@@ -79,19 +82,43 @@ impl Session {
         key
     }
 
-    fn combined(self) -> Option<Bonuses> {
+    fn remove(self, key: u32) -> Option<u32> {
+        let mut next_focus = None;
+        self.rows.update(|rows| {
+            if let Some(pos) = rows.iter().position(|row| row.key == key) {
+                rows.remove(pos);
+                next_focus = rows.get(pos).or_else(|| rows.last()).map(|row| row.key);
+            }
+        });
+        next_focus
+    }
+
+    fn position(self, key: u32) -> Option<usize> {
+        self.rows
+            .with(|rows| rows.iter().position(|row| row.key == key).map(|i| i + 1))
+    }
+
+    fn combined(self) -> Option<Summary> {
         self.rows.with(|rows| {
             if rows.is_empty() {
                 return None;
             }
             let classes = rows.iter().map(Draft::class).collect::<Option<Vec<_>>>()?;
-            Some(total(classes))
+            Some(summarize(classes))
         })
     }
 }
 
+fn dom_id(prefix: &str, key: u32) -> String {
+    format!("{prefix}-{key}")
+}
+
 fn focus_after_render(id: String) {
+    let ticket = FocusTicket::take();
     request_animation_frame(move || {
+        if ticket.verdict() != Verdict::Proceed {
+            return;
+        }
         let element = web_sys::window()
             .and_then(|window| window.document())
             .and_then(|document| document.get_element_by_id(&id))
@@ -106,6 +133,39 @@ struct ClassChoice {
     id: EntryId,
     title: String,
     search: String,
+    detail: String,
+}
+
+fn class_choices(library: &crate::library::Library) -> Vec<ClassChoice> {
+    let mut choices: Vec<ClassChoice> = library
+        .catalog()
+        .entries
+        .iter()
+        .filter(|entry| {
+            matches!(entry.kind, EntryKind::Class | EntryKind::PrestigeClass)
+                && library.is_stub_active(entry)
+        })
+        .map(|entry| {
+            let kind = kind_name(entry.kind);
+            let book = library
+                .source(library.row_book(entry))
+                .map(|source| source.title.as_str());
+            let detail = match book {
+                Some(book) => format!("{kind} · {book}"),
+                None => kind.to_string(),
+            };
+            ClassChoice {
+                id: entry.id.clone(),
+                search: entry.title.to_lowercase(),
+                title: entry.title.clone(),
+                detail,
+            }
+        })
+        .collect();
+    cast_iron_sort::sort_by(&mut choices, |a, b| {
+        a.search.cmp(&b.search).then_with(|| a.id.cmp(&b.id))
+    });
+    choices
 }
 
 #[component]
@@ -116,29 +176,8 @@ pub fn FractionalBonuses() -> impl IntoView {
     let rule = EntryId::parse(RULE)
         .ok()
         .filter(|id| library.stub(id).is_some())
-        .map(|id| {
-            Route::Entry {
-                id,
-                anchor: None,
-                book: None,
-                section: None,
-                arch: Default::default(),
-            }
-            .href()
-        });
-    let mut choices: Vec<ClassChoice> = library
-        .catalog()
-        .entries
-        .iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Class | EntryKind::PrestigeClass))
-        .map(|entry| ClassChoice {
-            id: entry.id.clone(),
-            search: entry.title.to_lowercase(),
-            title: entry.title.clone(),
-        })
-        .collect();
-    cast_iron_sort::sort_by(&mut choices, |a, b| a.search.cmp(&b.search));
-    let choices = StoredValue::new(choices);
+        .map(|id| Route::entry(id).href());
+    let choices = StoredValue::new(class_choices(&library));
     let combined = Memo::new(move |_| session.combined());
     view! {
         <div class="fractional-bonuses">
@@ -152,7 +191,13 @@ pub fn FractionalBonuses() -> impl IntoView {
             <section class="fractional-total" aria-labelledby="fractional-total">
                 <h2 id="fractional-total">"Combined base bonuses"</h2>
                 <div aria-live="polite">
-                    <BonusValues values=Signal::derive(move || combined.get()) rounded=true />
+                    <p class="subtle fractional-total-level">{move || {
+                        combined
+                            .get()
+                            .map(|summary| format!("Total level: {}", summary.total_levels))
+                            .unwrap_or_default()
+                    }}</p>
+                    <BonusValues summary=combined rounded=true />
                     <Show when=move || combined.get().is_none()>
                         <p class="subtle">"Enter levels and progressions for each class to see the totals."</p>
                     </Show>
@@ -162,7 +207,7 @@ pub fn FractionalBonuses() -> impl IntoView {
                 <h2>"Classes"</h2>
                 <button type="button" class="btn" id="fractional-add" on:click=move |_| {
                     let key = session.add();
-                    focus_after_render(format!("fractional-levels-{key}"));
+                    focus_after_render(dom_id("fractional-choose", key));
                 }>"Add class"</button>
             </div>
             <For each=move || session.rows.with(|rows| rows.iter().map(|row| row.key).collect::<Vec<_>>())
@@ -172,9 +217,30 @@ pub fn FractionalBonuses() -> impl IntoView {
     }
 }
 
+fn bonus_detail(values: Bonuses, index: usize, summary: Option<Summary>) -> String {
+    let base = fraction(values[index]);
+    if let Some((save, summary)) = index.checked_sub(1).zip(summary)
+        && summary.good_save_bonus[save]
+    {
+        return format!("{base} · Includes +2 once");
+    }
+    base
+}
+
+fn read_bonuses(
+    values: Option<Memo<Option<Bonuses>>>,
+    summary: Option<Memo<Option<Summary>>>,
+) -> Option<Bonuses> {
+    summary.map_or_else(
+        || values.and_then(|v| v.get()),
+        |s| s.get().map(|s| s.bonuses),
+    )
+}
+
 #[component]
 fn BonusValues(
-    values: Signal<Option<Bonuses>>,
+    #[prop(optional)] values: Option<Memo<Option<Bonuses>>>,
+    #[prop(optional)] summary: Option<Memo<Option<Summary>>>,
     #[prop(default = false)] rounded: bool,
 ) -> impl IntoView {
     view! {
@@ -182,18 +248,31 @@ fn BonusValues(
             {BONUS_NAMES.into_iter().enumerate().map(move |(index, name)| view! {
                 <div>
                     <dt>{name}</dt>
-                    <dd>{move || match values.get() {
+                    <dd>{move || match read_bonuses(values, summary) {
                         Some(values) if rounded => format!("+{}", integer(values[index])),
                         Some(values) => fraction(values[index]),
                         None => "—".into(),
                     }}</dd>
                     {rounded.then(|| view! {
-                        <dd class="subtle">{move || values.get().map(|values| fraction(values[index]))}</dd>
+                        <dd class="subtle">{move || {
+                            read_bonuses(values, summary)
+                                .map(|values| bonus_detail(values, index, summary.and_then(|s| s.get())))
+                        }}</dd>
                     })}
                 </div>
             }).collect_view()}
         </dl>
     }
+}
+
+fn row_name(session: Session, key: u32) -> String {
+    session
+        .read(key, |row| row.title.clone())
+        .flatten()
+        .unwrap_or_else(|| {
+            let pos = session.position(key).unwrap_or(1);
+            format!("Class {pos}")
+        })
 }
 
 #[component]
@@ -211,36 +290,76 @@ fn ClassRow(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) 
             })
             .unwrap_or(false)
     };
+    let heading_id = dom_id("fractional-heading", key);
+    let heading_id_for_section = heading_id.clone();
+    let error_id = dom_id("fractional-levels-error", key);
+    let error_id_for_input = error_id.clone();
     view! {
-        <section class="fractional-row" aria-label=format!("Class {key}")>
+        <section class="fractional-row" aria-labelledby=heading_id_for_section>
             <div class="worksheet-heading">
-                <h3>{move || session.read(key, |row| row.title.clone())
-                    .flatten().unwrap_or_else(|| format!("Class {key}"))}</h3>
-                <button type="button" class="btn" on:click=move |_| {
-                    session.rows.update(|rows| rows.retain(|row| row.key != key));
-                    focus_after_render("fractional-add".into());
-                }>"Remove class"</button>
+                <h3 id=heading_id>{move || row_name(session, key)}</h3>
+                <button type="button" class="btn"
+                    aria-label=move || format!("Remove {}", row_name(session, key))
+                    on:click=move |_| {
+                        let target = session
+                            .remove(key)
+                            .map_or_else(|| "fractional-add".into(), |next| dom_id("fractional-choose", next));
+                        focus_after_render(target);
+                    }>"Remove class"</button>
             </div>
             <ClassPicker session key choices />
             <label class="fractional-level">
                 "Levels"
                 <input type="number" min="1" max="65535" step="1" inputmode="numeric"
-                    id=format!("fractional-levels-{key}")
+                    id=dom_id("fractional-levels", key)
                     aria-invalid=move || invalid_levels().to_string()
+                    aria-describedby=move || invalid_levels().then(|| error_id_for_input.clone())
                     prop:value=move || session.read(key, |row| row.levels.clone()).unwrap_or_default()
                     on:input=move |event| session.edit(key, |row| row.levels = event_target_value(&event)) />
             </label>
             <Show when=invalid_levels>
-                <p class="error">"Enter a whole number of levels between 1 and 65,535."</p>
+                <p class="error" id=error_id.clone() role="alert">"Enter a whole number of levels between 1 and 65,535."</p>
             </Show>
             <div class="fractional-rates">
                 <RateChoice session key field=Field::Attack />
                 {(0..3).map(move |index| view! { <RateChoice session key field=Field::Save(index) /> }).collect_view()}
             </div>
             <h4>"Class contribution"</h4>
-            <BonusValues values=Signal::derive(move || contribution.get()) />
+            <BonusValues values=contribution />
         </section>
     }
+}
+
+fn select_class(
+    library: StoredValue<crate::library::Library, LocalStorage>,
+    session: Session,
+    key: u32,
+    id: EntryId,
+    title: String,
+) {
+    session.edit(key, |row| {
+        row.entry = Some(id.clone());
+        row.title = Some(title);
+        row.attack = None;
+        row.saves = [None; 3];
+        row.loading = true;
+    });
+    let library = library.get_value();
+    spawn_local(async move {
+        let (attack, saves) = library
+            .entry(&id)
+            .await
+            .map(|entry| progression_rates(&entry.body))
+            .unwrap_or_default();
+        session.edit(key, |row| {
+            if row.entry.as_ref() == Some(&id) {
+                row.attack = attack;
+                row.saves =
+                    SAVE_NAMES.map(|name| saves.as_ref().map(|saves| saves.contains(&name)));
+                row.loading = false;
+            }
+        });
+    });
 }
 
 #[component]
@@ -249,40 +368,42 @@ fn ClassPicker(
     key: u32,
     choices: StoredValue<Vec<ClassChoice>>,
 ) -> impl IntoView {
-    let library = use_library();
+    let library = StoredValue::new_local(use_library());
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
     let trigger = NodeRef::<leptos::html::Button>::new();
+    let find_id = dom_id("fractional-find", key);
+    let find_id_on_click = find_id.clone();
     let close = move || {
         open.set(false);
+        query.set(String::new());
         if let Some(trigger) = trigger.get_untracked() {
             let _ = trigger.focus();
         }
     };
     let loading = move || session.read(key, |row| row.loading).unwrap_or(false);
-    let select = Callback::new(move |(id, title): (EntryId, String)| {
-        session.edit(key, |row| {
-            row.title = Some(title);
-            row.attack = None;
-            row.saves = [None; 3];
-            row.loading = true;
-        });
-        close();
-        let library = library.clone();
-        spawn_local(async move {
-            let (attack, saves) = library
-                .entry(&id)
-                .await
-                .map(|entry| progression_rates(&entry.body))
-                .unwrap_or_default();
-            session.edit(key, |row| {
-                row.attack = attack;
-                row.saves =
-                    SAVE_NAMES.map(|name| saves.as_ref().map(|saves| saves.contains(&name)));
-                row.loading = false;
-            });
-        });
-    });
+    let has_class = move || {
+        session
+            .read(key, |row| row.title.is_some())
+            .unwrap_or(false)
+    };
+    let class_href = move || {
+        session
+            .read(key, |row| row.entry.clone())
+            .flatten()
+            .map(|id| Route::entry(id).href())
+    };
+    let class_link_label = move || {
+        session
+            .read(key, |row| {
+                row.entry
+                    .as_ref()
+                    .and(row.title.as_ref())
+                    .map(|title| format!("Open {title} rules"))
+            })
+            .flatten()
+            .unwrap_or_default()
+    };
     view! {
         <div class="fractional-picker" on:keydown=move |event: web_sys::KeyboardEvent| {
             if event.key() == "Escape" && open.get_untracked() {
@@ -290,15 +411,29 @@ fn ClassPicker(
                 close();
             }
         }>
-            <button type="button" class="btn" node_ref=trigger aria-expanded=move || open.get().to_string()
-                aria-disabled=move || loading().to_string()
-                on:click=move |_| {
-                    if !loading() { open.update(|open| *open = !*open); }
-                }>"Choose a class"</button>
+            <div class="fractional-picker-actions">
+                <button type="button" class="btn" id=dom_id("fractional-choose", key)
+                    node_ref=trigger aria-expanded=move || open.get().to_string()
+                    aria-disabled=move || loading().to_string()
+                    on:click=move |_| {
+                        if !loading() {
+                            if open.get_untracked() {
+                                open.set(false);
+                                query.set(String::new());
+                            } else {
+                                open.set(true);
+                                focus_after_render(find_id_on_click.clone());
+                            }
+                        }
+                    }>
+                    {move || if has_class() { "Change class" } else { "Choose a class" }}
+                </button>
+                <a class="fractional-class-link" href=class_href>{class_link_label}</a>
+            </div>
             <Show when=move || open.get()>
                 <div class="fractional-picker-panel">
                     <label>"Find a class"
-                        <input type="search" prop:value=move || query.get()
+                        <input type="search" id=find_id.clone() prop:value=move || query.get()
                             on:input=move |event| query.set(event_target_value(&event)) />
                     </label>
                     <div class="worksheet-choice-list" role="group" aria-label="Matching classes">
@@ -310,8 +445,17 @@ fn ClassPicker(
                                         let id = class.id.clone();
                                         let title = class.title.clone();
                                         let label = title.clone();
-                                        view! { <button type="button" class="quick-search-row worksheet-result"
-                                            on:click=move |_| select.run((id.clone(), title.clone()))>{label}</button> }
+                                        let detail = class.detail.clone();
+                                        view! {
+                                            <button type="button" class="quick-search-row worksheet-result"
+                                                on:click=move |_| {
+                                                    select_class(library, session, key, id.clone(), title.clone());
+                                                    close();
+                                                }>
+                                                <span class="quick-search-name">{label}</span>
+                                                <span class="quick-search-meta">{detail}</span>
+                                            </button>
+                                        }
                                     }).collect::<Vec<_>>();
                                 if matches.is_empty() {
                                     view! { <p>"No matching classes."</p> }.into_any()

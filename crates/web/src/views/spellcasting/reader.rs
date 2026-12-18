@@ -35,6 +35,7 @@ pub(super) struct Pick {
 }
 
 pub(super) const BOOK: &str = "#book";
+pub(super) const BOOK_ALL: &str = "#book-all";
 pub(super) const LOWER: &str = "#lower:";
 const PAGE_SIZE: usize = 40;
 const RESULT_ID: &str = "worksheet-result-";
@@ -208,58 +209,132 @@ fn body_scroll() -> Option<web_sys::Element> {
         .get_element_by_id("worksheet-dialog-body")
 }
 
+fn push_all_spells(
+    lists: &SpellLists,
+    book: Option<&BTreeSet<EntryId>>,
+    push: &mut impl FnMut(&EntryId, &str),
+) {
+    for spell in &lists.spells {
+        if book.is_none_or(|book| book.contains(&spell.0)) {
+            push(&spell.0, &spell.1);
+        }
+    }
+}
+
+fn push_class_spells(
+    lists: &SpellLists,
+    class: &cast_iron_schema::SpellListClass,
+    level: Option<u8>,
+    or_lower: bool,
+    book: Option<&BTreeSet<EntryId>>,
+    push: &mut impl FnMut(&EntryId, &str),
+) {
+    for list in class.levels.iter().filter(|list| {
+        level.is_none_or(|wanted| {
+            if or_lower {
+                list.level <= wanted
+            } else {
+                list.level == wanted
+            }
+        })
+    }) {
+        for &index in &list.spells {
+            if let Some(spell) = lists.spells.get(index as usize)
+                && book.is_none_or(|book| book.contains(&spell.0))
+            {
+                push(&spell.0, &spell.1);
+            }
+        }
+    }
+}
+
+/// Filters candidate spells for the worksheet picker.
+///
+/// - `scope == ""` ("All spells") and `scope == BOOK_ALL` ("My spellbook · All levels") are
+///   explicit unfiltered overrides across all spell levels and classes.
+/// - `scope == BOOK` restricts to `book` and, when `level` is `Some(slot_level)`, keeps only
+///   spells at `slot_level` on `default_list` (or on any class list if `default_list` is empty).
+/// - `scope` prefixed with `LOWER` (`#lower:<Class>`) keeps spells at or below `level` on that
+///   class list.
+/// - Any other non-empty `scope` is a class list name and keeps only spells on that list (at
+///   `level`, when given). An unknown class name yields no spells rather than falling back to all
+///   spells.
+/// - Non-spellbook scopes filter candidates through `is_active`; spellbook scopes keep recorded
+///   spells even if their book was later turned off.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn filter_picker_spells(
     lists: Option<&SpellLists>,
     fallback: impl FnOnce() -> Vec<(EntryId, String)>,
     is_active: impl Fn(&EntryId) -> bool,
     scope: &str,
+    default_list: &str,
     level: Option<u8>,
     book: &BTreeSet<EntryId>,
     excluded: &BTreeSet<EntryId>,
     query: &str,
 ) -> Vec<(EntryId, String)> {
     let needle = query.trim().to_lowercase();
+    let scope = scope.trim();
+    let book_scope = scope == BOOK || scope == BOOK_ALL;
     let mut out = Vec::new();
-    let mut add = |id: &EntryId, title: &str| {
-        if (scope == BOOK && book.contains(id) || scope != BOOK && is_active(id))
+    let mut push = |id: &EntryId, title: &str| {
+        if (book_scope || is_active(id))
             && !excluded.contains(id)
-            && title.to_lowercase().contains(&needle)
+            && (needle.is_empty() || title.to_lowercase().contains(&needle))
         {
             out.push((id.clone(), title.to_owned()));
         }
     };
-    let (class_name, or_lower) = match scope.strip_prefix(LOWER) {
-        Some(name) => (name, true),
-        None => (scope, false),
-    };
+
     match lists {
         Some(lists) => {
-            if let Some(class) = lists.classes.iter().find(|class| class.name == class_name) {
-                for list in class.levels.iter().filter(|list| {
-                    level.is_none_or(|wanted| {
-                        if or_lower {
-                            list.level <= wanted
-                        } else {
-                            list.level == wanted
+            if scope.is_empty() {
+                push_all_spells(lists, None, &mut push);
+            } else if scope == BOOK_ALL {
+                push_all_spells(lists, Some(book), &mut push);
+            } else if scope == BOOK {
+                match level {
+                    None => push_all_spells(lists, Some(book), &mut push),
+                    Some(slot_level) if default_list.trim().is_empty() => {
+                        for class in &lists.classes {
+                            push_class_spells(
+                                lists,
+                                class,
+                                Some(slot_level),
+                                false,
+                                Some(book),
+                                &mut push,
+                            );
                         }
-                    })
-                }) {
-                    for &index in &list.spells {
-                        if let Some(spell) = lists.spells.get(index as usize) {
-                            add(&spell.0, &spell.1);
+                    }
+                    Some(slot_level) => {
+                        if let Some(class) = crate::graph::find_list(lists, default_list) {
+                            push_class_spells(
+                                lists,
+                                class,
+                                Some(slot_level),
+                                false,
+                                Some(book),
+                                &mut push,
+                            );
                         }
                     }
                 }
             } else {
-                for spell in &lists.spells {
-                    add(&spell.0, &spell.1);
+                let (class_name, or_lower) = match scope.strip_prefix(LOWER) {
+                    Some(name) => (name, true),
+                    None => (scope, false),
+                };
+                if let Some(class) = crate::graph::find_list(lists, class_name) {
+                    push_class_spells(lists, class, level, or_lower, None, &mut push);
                 }
             }
         }
         None => {
             for (id, title) in fallback() {
-                add(&id, &title);
+                if !book_scope || book.contains(&id) {
+                    push(&id, &title);
+                }
             }
         }
     }
@@ -308,16 +383,23 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 .sheet
                 .with(|sheet| sheet.as_ref().is_some_and(|sheet| sheet.show_book))
     };
+    let lists_loading = move || {
+        page.lists.with(Option::is_none)
+            && page.library.with_value(|library| library.has_spell_lists())
+    };
     let matches = Memo::new(move |_| {
         let _revision = page
             .library
             .with_value(|library| library.selection_revision().get());
+        if lists_loading() {
+            return Vec::new();
+        }
         let query = query.get();
         let scope = scope.get();
         let purpose = pick.get_value().purpose;
-        let (book, excluded) = page.sheet.with(|s| {
+        let (default_list, book, excluded) = page.sheet.with(|s| {
             let Some(s) = s else {
-                return (BTreeSet::new(), BTreeSet::new());
+                return (String::new(), BTreeSet::new(), BTreeSet::new());
             };
             let mut book = BTreeSet::new();
             book.extend(s.book.iter().map(|id| page.canonical(id)));
@@ -338,7 +420,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 }
                 _ => {}
             }
-            (book, excluded)
+            (s.list.clone(), book, excluded)
         });
         page.lists.with(|lists| {
             filter_picker_spells(
@@ -356,6 +438,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                         .with_value(|library| library.is_entry_active(id))
                 },
                 &scope,
+                &default_list,
                 level,
                 &book,
                 &excluded,
@@ -399,7 +482,13 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 }
             }>"Leave slot open"</button>
         </Show>
-        <p class="worksheet-muted" role="status">{move || matches.with(|matches| format!("{} spells", matches.len()))}</p>
+        <p class="worksheet-muted" role="status">{move || {
+            if lists_loading() {
+                "Loading spell lists…".to_owned()
+            } else {
+                matches.with(|matches| format!("{} spells", matches.len()))
+            }
+        }}</p>
         <ul class="worksheet-rows">
             <For each=move || matches.with(|rows| rows.iter().take(limit.get()).cloned().collect::<Vec<_>>())
                 key=|(id, _)| id.clone()
@@ -594,6 +683,7 @@ fn spell_statistics(entry: &RuleEntry) -> (Vec<Block>, String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spellcasting::Style;
     use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};
 
     fn spell_id(slug: &str) -> EntryId {
@@ -601,40 +691,171 @@ mod tests {
     }
 
     fn sample_lists() -> SpellLists {
+        // 0: Bless (Cleric 1, Paladin 1)
+        // 1: Command (Cleric 1)
+        // 2: Dispel Magic (Cleric 3, Paladin 3, Wizard 3)
+        // 3: Fireball (Wizard 3)
+        // 4: Hold Person (Cleric 2, Wizard 3)
+        // 5: Invisibility (Wizard 2)
+        // 6: Lesser Restoration (Cleric 2, Paladin 1)
+        // 7: Magic Missile (Wizard 1)
+        // 8: Light (Cleric 0, Wizard 0)
         SpellLists {
             spells: vec![
                 SpellListSpell(spell_id("bless"), "Bless".into()),
-                SpellListSpell(
-                    spell_id("cure-moderate-wounds"),
-                    "Cure Moderate Wounds".into(),
-                ),
-                SpellListSpell(spell_id("light"), "Light".into()),
+                SpellListSpell(spell_id("command"), "Command".into()),
+                SpellListSpell(spell_id("dispel-magic"), "Dispel Magic".into()),
                 SpellListSpell(spell_id("fireball"), "Fireball".into()),
+                SpellListSpell(spell_id("hold-person"), "Hold Person".into()),
+                SpellListSpell(spell_id("invisibility"), "Invisibility".into()),
+                SpellListSpell(spell_id("lesser-restoration"), "Lesser Restoration".into()),
+                SpellListSpell(spell_id("magic-missile"), "Magic Missile".into()),
+                SpellListSpell(spell_id("light"), "Light".into()),
             ],
-            classes: vec![SpellListClass {
-                name: "Cleric".into(),
-                class: None,
-                levels: vec![
-                    SpellListLevel {
-                        level: 0,
-                        spells: vec![2],
-                    },
-                    SpellListLevel {
-                        level: 1,
-                        spells: vec![0],
-                    },
-                    SpellListLevel {
-                        level: 2,
-                        spells: vec![1],
-                    },
-                ],
-            }],
+            classes: vec![
+                SpellListClass {
+                    name: "Cleric".into(),
+                    class: None,
+                    levels: vec![
+                        SpellListLevel {
+                            level: 0,
+                            spells: vec![8],
+                        },
+                        SpellListLevel {
+                            level: 1,
+                            spells: vec![0, 1],
+                        },
+                        SpellListLevel {
+                            level: 2,
+                            spells: vec![4, 6],
+                        },
+                        SpellListLevel {
+                            level: 3,
+                            spells: vec![2],
+                        },
+                    ],
+                },
+                SpellListClass {
+                    name: "Paladin".into(),
+                    class: None,
+                    levels: vec![
+                        SpellListLevel {
+                            level: 1,
+                            spells: vec![0, 6],
+                        },
+                        SpellListLevel {
+                            level: 3,
+                            spells: vec![2],
+                        },
+                    ],
+                },
+                SpellListClass {
+                    name: "Wizard".into(),
+                    class: None,
+                    levels: vec![
+                        SpellListLevel {
+                            level: 0,
+                            spells: vec![8],
+                        },
+                        SpellListLevel {
+                            level: 1,
+                            spells: vec![7],
+                        },
+                        SpellListLevel {
+                            level: 2,
+                            spells: vec![5],
+                        },
+                        SpellListLevel {
+                            level: 3,
+                            spells: vec![2, 3, 4],
+                        },
+                    ],
+                },
+            ],
             details: Vec::new(),
         }
     }
 
     fn titles(items: Vec<(EntryId, String)>) -> Vec<String> {
         items.into_iter().map(|(_, title)| title).collect()
+    }
+
+    #[test]
+    fn class_scope_filters_by_slot_level_and_uses_selected_caster_level() {
+        let lists = sample_lists();
+        let cleric = Worksheet::new(Style::Individual, "Cleric".into(), false, 1, 2, false)
+            .unwrap()
+            .apply(Change::AddLevel(2, 1))
+            .unwrap()
+            .apply(Change::AddLevel(3, 1))
+            .unwrap();
+        let pick_l1 = Pick::new(
+            Purpose::Row {
+                number: 1,
+                row: Some(1),
+            },
+            &cleric,
+        );
+        assert_eq!(pick_l1.scope, "Cleric");
+        // Lesser Restoration is Paladin 1 / Cleric 2, so Cleric 1st-level picker excludes it.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                &pick_l1.scope,
+                &cleric.list,
+                Some(1),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless", "Command"]
+        );
+        // On a Paladin worksheet, Lesser Restoration IS 1st-level.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "Paladin",
+                "Paladin",
+                Some(1),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless", "Lesser Restoration"]
+        );
+        // Level 2 and level 3 pickers stay isolated to their levels.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "Cleric",
+                &cleric.list,
+                Some(2),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Hold Person", "Lesser Restoration"]
+        );
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "Cleric",
+                &cleric.list,
+                Some(3),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Dispel Magic"]
+        );
     }
 
     #[test]
@@ -648,26 +869,21 @@ mod tests {
                 Vec::new,
                 active,
                 "",
-                Some(2),
-                &BTreeSet::new(),
-                &BTreeSet::new(),
-                "",
-            )),
-            vec!["Cure Moderate Wounds", "Light"]
-        );
-        // Exact class level keeps only 2nd-level Cleric spells.
-        assert_eq!(
-            titles(filter_picker_spells(
-                Some(&lists),
-                Vec::new,
-                |_| true,
                 "Cleric",
                 Some(2),
                 &BTreeSet::new(),
                 &BTreeSet::new(),
                 "",
             )),
-            vec!["Cure Moderate Wounds"]
+            vec![
+                "Command",
+                "Dispel Magic",
+                "Hold Person",
+                "Invisibility",
+                "Lesser Restoration",
+                "Light",
+                "Magic Missile",
+            ]
         );
         // Lower-level class scope keeps Cleric 0..=2 while still filtering inactive books.
         assert_eq!(
@@ -676,12 +892,13 @@ mod tests {
                 Vec::new,
                 active,
                 &format!("{LOWER}Cleric"),
+                "Cleric",
                 Some(2),
                 &BTreeSet::new(),
                 &BTreeSet::new(),
                 "",
             )),
-            vec!["Cure Moderate Wounds", "Light"]
+            vec!["Command", "Hold Person", "Lesser Restoration", "Light"]
         );
         // Spellbook scope preserves recorded spells even if their book is inactive.
         let mut book = BTreeSet::new();
@@ -692,12 +909,190 @@ mod tests {
                 Vec::new,
                 active,
                 BOOK,
+                "Cleric",
                 Some(1),
                 &book,
                 &BTreeSet::new(),
                 "",
             )),
             vec!["Bless"]
+        );
+    }
+
+    #[test]
+    fn spellbook_default_scope_filters_by_slot_level_and_caster_list() {
+        let lists = sample_lists();
+        let mut wizard = Worksheet::new(Style::Individual, "Wizard".into(), true, 1, 2, false)
+            .unwrap()
+            .apply(Change::AddLevel(2, 1))
+            .unwrap()
+            .apply(Change::AddLevel(3, 1))
+            .unwrap();
+        for slug in [
+            "bless",
+            "lesser-restoration",
+            "magic-missile",
+            "invisibility",
+            "fireball",
+        ] {
+            wizard = wizard.apply(Change::Record(spell_id(slug))).unwrap();
+        }
+        let mut book = BTreeSet::new();
+        book.extend(wizard.book.iter().cloned());
+
+        let pick_l1 = Pick::new(
+            Purpose::Row {
+                number: 1,
+                row: Some(1),
+            },
+            &wizard,
+        );
+        assert_eq!(pick_l1.scope, BOOK);
+        // Only Wizard 1st-level spells in the spellbook appear (excludes Invisibility/Fireball
+        // and excludes Bless/Lesser Restoration which are 1st-level only for other classes).
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                &pick_l1.scope,
+                &wizard.list,
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Magic Missile"]
+        );
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                BOOK,
+                &wizard.list,
+                Some(2),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Invisibility"]
+        );
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                BOOK,
+                &wizard.list,
+                Some(3),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Fireball"]
+        );
+        // With no default class list selected, My spellbook · 1st level keeps spells at level 1
+        // on at least one class list and excludes 2nd/3rd-level-only spells.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                BOOK,
+                "",
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless", "Lesser Restoration", "Magic Missile"]
+        );
+    }
+
+    #[test]
+    fn explicit_broader_overrides_return_higher_level_spells_and_unknown_lists_stay_empty() {
+        let lists = sample_lists();
+        let mut book = BTreeSet::new();
+        for slug in ["magic-missile", "invisibility", "fireball", "bless"] {
+            book.insert(spell_id(slug));
+        }
+
+        // Explicit "My spellbook · All levels" returns every spell in the book.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                BOOK_ALL,
+                "Wizard",
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless", "Fireball", "Invisibility", "Magic Missile"]
+        );
+
+        // Explicit "All spells" returns every spell across classes and levels.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "",
+                "Wizard",
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            ))
+            .len(),
+            lists.spells.len()
+        );
+
+        // Case-insensitive matching works, while an unknown class returns nothing.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "cleric",
+                "cleric",
+                Some(1),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless", "Command"]
+        );
+        assert!(
+            filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "UnknownClass",
+                "UnknownClass",
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )
+            .is_empty()
+        );
+        assert!(
+            filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                BOOK,
+                "UnknownClass",
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )
+            .is_empty()
         );
     }
 }
