@@ -8,6 +8,15 @@ pub const SAVE_NAMES: [&str; 3] = ["Fortitude", "Reflex", "Will"];
 /// The BAB and each save's contribution, measured in exact twelfths.
 pub type Bonuses = [u64; 4];
 
+/// Combined totals for a set of classes, along with which saves received the
+/// one-time +2 good-save bonus and the sum of class levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Summary {
+    pub bonuses: Bonuses,
+    pub good_save_bonus: [bool; 3],
+    pub total_levels: u64,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Class {
     pub levels: NonZeroU16,
@@ -28,23 +37,29 @@ impl Class {
     }
 }
 
-pub fn total(classes: impl IntoIterator<Item = Class>) -> Bonuses {
-    let mut sum = [0; 4];
-    let mut good_saves = [false; 3];
+pub fn summarize(classes: impl IntoIterator<Item = Class>) -> Summary {
+    let mut bonuses = [0; 4];
+    let mut good_save_bonus = [false; 3];
+    let mut total_levels = 0;
     for class in classes {
-        for (total, contribution) in sum.iter_mut().zip(class.contribution()) {
+        total_levels += u64::from(class.levels.get());
+        for (total, contribution) in bonuses.iter_mut().zip(class.contribution()) {
             *total += contribution;
         }
-        for (total, good) in good_saves.iter_mut().zip(class.good_saves) {
+        for (total, good) in good_save_bonus.iter_mut().zip(class.good_saves) {
             *total |= good;
         }
     }
-    for (total, good) in sum[1..].iter_mut().zip(good_saves) {
+    for (total, good) in bonuses[1..].iter_mut().zip(good_save_bonus) {
         if good {
             *total += 24;
         }
     }
-    sum
+    Summary {
+        bonuses,
+        good_save_bonus,
+        total_levels,
+    }
 }
 
 pub fn integer(twelfths: u64) -> u64 {
@@ -78,6 +93,10 @@ mod tests {
         }
     }
 
+    fn total(classes: impl IntoIterator<Item = Class>) -> Bonuses {
+        summarize(classes).bonuses
+    }
+
     #[test]
     fn the_book_examples_round_once_after_addition() {
         let wizard = class(1, Rate::Poor, [false, false, true]);
@@ -108,5 +127,75 @@ mod tests {
         assert_eq!(total([class; 3]).map(integer), [1, 1, 1, 1]);
         assert_eq!(fraction(8), "2/3");
         assert_eq!(fraction(0), "0");
+    }
+
+    #[test]
+    fn empty_input_returns_zero_summary() {
+        assert_eq!(
+            summarize([]),
+            Summary {
+                bonuses: [0; 4],
+                good_save_bonus: [false; 3],
+                total_levels: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn summary_tracks_levels_and_one_time_good_save_bonus() {
+        let all_poor = [
+            class(2, Rate::Poor, [false; 3]),
+            class(3, Rate::Medium, [false; 3]),
+        ];
+        assert_eq!(
+            summarize(all_poor),
+            Summary {
+                bonuses: [39, 20, 20, 20],
+                good_save_bonus: [false, false, false],
+                total_levels: 5,
+            }
+        );
+
+        let all_good = [
+            class(1, Rate::Good, [true; 3]),
+            class(2, Rate::Good, [true; 3]),
+        ];
+        assert_eq!(
+            summarize(all_good),
+            Summary {
+                bonuses: [36, 42, 42, 42],
+                good_save_bonus: [true, true, true],
+                total_levels: 3,
+            }
+        );
+
+        let mixed = [
+            class(1, Rate::Poor, [true, false, false]),
+            class(2, Rate::Medium, [false, false, true]),
+        ];
+        assert_eq!(
+            summarize(mixed),
+            Summary {
+                bonuses: [24, 38, 12, 40],
+                good_save_bonus: [true, false, true],
+                total_levels: 3,
+            }
+        );
+    }
+
+    #[test]
+    fn fraction_formats_all_twelve_remainders() {
+        let expected = [
+            "0", "1/12", "1/6", "1/4", "1/3", "5/12", "1/2", "7/12", "2/3", "3/4", "5/6", "11/12",
+        ];
+        for (twelfths, want) in expected.iter().enumerate() {
+            assert_eq!(fraction(twelfths as u64), *want);
+            let with_whole = if twelfths == 0 {
+                "1".to_string()
+            } else {
+                format!("1 {want}")
+            };
+            assert_eq!(fraction(12 + twelfths as u64), with_whole);
+        }
     }
 }
