@@ -270,7 +270,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         {move || preview.get().notes.into_iter().map(|note| view! { <small>{note}</small> }).collect_view()}
                     </div>
                     <details class="attack-editor-section">
-                        <summary>"Weapon traits"</summary>
+                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon traits"</span></summary>
                         <div class="attack-grid">
                             {select!(draft, "Profile handedness", Handling, |d: &Draft| d.weapon.handling, |d: &mut Draft, value| d.weapon.handling = value)}
                             <div hidden=move || draft.with(|d| d.weapon.family == Family::Thrown)>
@@ -285,7 +285,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         </div>
                     </details>
                     <details class="attack-editor-section">
-                        <summary><span>"Ability modifiers"</span><small>{ability_summary}</small></summary>
+                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"Ability modifiers"</span><small>{ability_summary}</small></summary>
                         <div class="attack-grid">
                             {select!(draft, "Attack uses", Ability, |d: &Draft| d.weapon.attack, |d: &mut Draft, value| d.weapon.attack = value)}
                             {select!(draft, "Damage uses", Ability, |d: &Draft| d.weapon.damage, |d: &mut Draft, value| d.weapon.damage = value)}
@@ -294,7 +294,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         <p class="subtle">"Scaling applies to the selected default use."</p>
                     </details>
                     <details class="attack-editor-section">
-                        <summary><span>"Other bonuses"</span><small>{other_summary}</small></summary>
+                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"Other bonuses"</span><small>{other_summary}</small></summary>
                         <div class="attack-grid">
                             {number!(draft, "Other attack", weapon.other_attack)}
                             {number!(draft, "Other damage", weapon.other_damage)}

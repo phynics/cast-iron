@@ -24,7 +24,7 @@
   --error: #9f1a1a;
   --error-bg: #f8e4df;
   --ok: #2c6a38;
-  --mark-bg: #f2d675;
+  --mark-bg: #f5dfa0;
   --mark-ink: #2a2521;
   --stat-bg: #efe8da;
   --shadow-edge: rgba(42, 37, 33, 0.22);
@@ -71,7 +71,7 @@
     --surface-2: #332d27;
     --ink: #e9e2d8;
     --ink-muted: #b4a99c;
-    --ink-dim: #968b7f;
+    --ink-dim: #a09589;
     --line: #4b433b;
     /* Dark #857a6e against bg #14110f 4.48, surface #221e1b 3.94, surface-2 #332d27 3.24, stat-bg #2b2623 3.57. */
     --control-edge: #857a6e;
@@ -99,7 +99,7 @@
   --surface-2: #332d27;
   --ink: #e9e2d8;
   --ink-muted: #b4a99c;
-  --ink-dim: #968b7f;
+  --ink-dim: #a09589;
   --line: #4b433b;
   --control-edge: #857a6e;
   --accent: #e5864f;
@@ -242,8 +242,12 @@ main:focus {
 .app {
   min-height: 100vh;
   min-height: 100dvh;
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.app > main {
+  flex: 1 0 auto;
 }
 
 .app-loading {
@@ -427,16 +431,14 @@ main {
 .app-footer .report-problem {
   display: inline-flex;
   align-items: center;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
   color: var(--accent);
-  font-weight: 600;
-  text-decoration: none;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .app-footer .report-problem:hover {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-decoration-thickness: 2px;
 }
 
 @media (pointer: coarse) {
@@ -496,14 +498,22 @@ input[type="text"] {
 }
 
 .choice {
+  background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
-  padding: var(--space-2) var(--space-4) var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 
 .choice legend {
-  padding: 0 var(--space-2);
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: var(--space-2);
   font-weight: 600;
+}
+
+.choice legend + * {
+  clear: both;
 }
 
 .choice-item {
@@ -974,8 +984,8 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
 mark {
   background: var(--mark-bg);
   color: var(--mark-ink);
-  border-radius: 2px;
-  padding: 0 0.1em;
+  border-radius: 3px;
+  padding: 0 0.18em;
 }
 
 /* Chip roles (see DESIGN.md): labels, navigation, filters and metadata each keep one form. */
@@ -1608,6 +1618,7 @@ mark {
 .scope-choice {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
 }
 
 /* Only the visible pill shows the ring; the hidden input would draw a second, square one. */
@@ -3159,8 +3170,9 @@ main,
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
+  align-content: start;
   column-gap: var(--space-3);
-  row-gap: 0.15rem;
+  row-gap: var(--space-1);
   height: 100%;
   min-height: 4.25rem;
   padding: var(--space-3) var(--space-4);
@@ -4716,7 +4728,7 @@ input::placeholder {
   gap: var(--space-3);
   width: 100%;
   min-height: var(--touch);
-  padding: 0;
+  padding: 0 var(--space-2);
   border: 0;
   background: none;
   color: var(--ink);
@@ -4726,6 +4738,10 @@ input::placeholder {
 }
 .preset-row:hover {
   background: var(--surface-2);
+}
+.preset-row[aria-pressed="true"] {
+  background: var(--surface-2);
+  font-weight: 600;
 }
 .preset-name {
   flex: 1;
@@ -4755,6 +4771,11 @@ input::placeholder {
   font-size: var(--step--1);
 }
 /* The line takes no room until a change shows in it, so no empty band sits between the presets and the share section. */
+.text-btn[hidden],
+.undo-line:not(.has-status) {
+  display: none;
+}
+
 .undo-line.has-status {
   min-height: var(--touch);
 }
@@ -5105,9 +5126,10 @@ input::placeholder {
 }
 .hit-group > .source-variants > summary {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
-  padding: 1rem;
+  padding: var(--space-3) 0;
 }
 .hit-group > .source-variants > summary .hit-text {
   flex: 1;
@@ -5390,18 +5412,7 @@ html:has(.quick-search[open]) {
 
 .quick-search-cancel {
   flex: none;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.quick-search-cancel:hover {
-  text-decoration: underline;
+  padding: 0 var(--space-3);
 }
 
 .quick-search-body {
@@ -5568,8 +5579,8 @@ html:has(.quick-search[open]) {
 }
 
 .quick-search-status {
-  padding: var(--space-2) var(--space-3);
-  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-1);
   font-size: var(--step--1);
 }
 
@@ -6921,4 +6932,354 @@ label.choice-row {
   max-width: 100%;
   padding-block: var(--space-1);
   overflow-wrap: break-word;
+}
+
+/* ==== UI/UX review polish ================================================================= */
+
+/* Home: clearer h1/h2 hierarchy on phones, compact spacing. */
+@media (max-width: 47.99rem) {
+  .home-page > h1 {
+    font-size: var(--step-2);
+    margin: var(--space-3) 0 var(--space-4);
+  }
+  .home-page section {
+    margin-block: var(--space-4);
+  }
+  .home-page h2 {
+    font-size: var(--step-1);
+  }
+}
+
+/* Search sidebar: replace vertical publication pill wall with compact checkbox rows. */
+.publication-groups .chips {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.publication-groups .chip {
+  display: flex;
+  width: 100%;
+}
+
+.publication-groups .chip span {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-size: var(--step--1);
+  line-height: 1.35;
+}
+
+.publication-groups .chip:hover span {
+  background: var(--surface-2);
+}
+
+.publication-groups .chip span::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 1rem;
+  height: 1rem;
+  border: 1.5px solid var(--control-edge);
+  border-radius: 3px;
+  background: var(--surface);
+  box-sizing: border-box;
+}
+
+.publication-groups .chip input:checked + span {
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.publication-groups .chip input:checked + span::before {
+  width: 1rem;
+  height: 1rem;
+  margin-inline: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--surface);
+  transform: none;
+}
+
+.publication-groups .chip .chip-count {
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+@media (pointer: fine) {
+  .publication-groups .chip span {
+    min-height: 2.1rem;
+    padding: 0.3rem var(--space-2);
+  }
+}
+
+/* Kind lists: stack muted source left-aligned under title, remove default link underlines. */
+.list-page .entry-list li {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.1rem;
+  padding-block: var(--space-2);
+}
+
+.list-page .entry-list li > a {
+  flex: none;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  text-decoration: none;
+}
+
+.list-page .entry-list li > a:hover,
+.list-page .entry-list li > a:focus-visible {
+  text-decoration: underline;
+}
+
+.list-page .entry-list .row-source {
+  margin-inline-start: 0;
+  text-align: start;
+  line-height: 1.3;
+}
+
+@media (pointer: coarse) {
+  .list-page .entry-list li {
+    min-height: var(--touch);
+  }
+}
+
+/* Single-row sticky A-Z bar on desktop fine pointers. */
+@media (min-width: 48rem) and (pointer: fine) {
+  .letter-nav ul {
+    flex-wrap: nowrap;
+    gap: 0.125rem;
+  }
+  .letter-nav li {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .letter-btn {
+    width: 100%;
+    min-width: 1.75rem;
+    min-height: 2.25rem;
+    padding: 0;
+    font-size: var(--step--1);
+  }
+}
+
+.chain-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--step--1);
+}
+
+.chain-legend[hidden] {
+  display: none;
+}
+
+/* Entry & Class pages: align desktop star with reading column, calm class section switcher,
+   widen mobile stat-row term column. */
+.entry-title-row {
+  max-width: var(--measure);
+}
+
+.section-switcher ul {
+  border-bottom: 1px solid var(--line);
+  gap: var(--space-1);
+  padding-bottom: 0;
+}
+
+.section-switcher a {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--ink-muted);
+  margin-bottom: -1px;
+}
+
+.section-switcher a:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.section-switcher a[aria-current="true"] {
+  background: transparent;
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 30rem) {
+  .stat-row dt {
+    flex-basis: 7.75rem;
+  }
+}
+
+/* Book TOC: tighter desktop row rhythm on fine pointers. */
+@media (pointer: fine) {
+  .toc-row > a,
+  .toc-row > span {
+    min-height: 2.15rem;
+    padding-block: 0.25rem;
+  }
+}
+
+/* Manage books: keep PRESETS section and hairline inside --book-column. */
+.active-books > section {
+  max-width: var(--book-column);
+}
+
+/* Tools: persistence cue on interactive cards & calm multi-column quick reference list. */
+.tool-persistence {
+  grid-column: 1 / -1;
+  margin-top: var(--space-1);
+  font-size: var(--step--2);
+  color: var(--ink-dim);
+}
+
+.tools-page .jump-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+  gap: 0 var(--space-4);
+}
+
+.tools-page .jump {
+  width: 100%;
+  justify-content: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.tools-page .jump:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+@media (pointer: fine) {
+  .tools-page .jump {
+    min-height: 2.25rem;
+  }
+}
+
+/* Attack routine: shared SVG chevrons, styled top-aligned checkboxes, dimmed disabled labels. */
+.attack-calculation > summary,
+.attack-editor-section > summary,
+.attack-rules > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  list-style: none;
+}
+
+.attack-calculation > summary::-webkit-details-marker,
+.attack-editor-section > summary::-webkit-details-marker,
+.attack-rules > summary::-webkit-details-marker {
+  display: none;
+}
+
+.attack-calculation > summary > strong,
+.attack-editor-section > summary > small {
+  padding-inline-start: 0;
+  margin-inline-start: auto;
+}
+
+.attack-check {
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.attack-check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.15rem;
+}
+
+.attack-check:has(input:disabled) {
+  color: var(--ink-muted);
+}
+
+.attack-empty {
+  margin-block: var(--space-3);
+}
+
+/* Spellcasting: full-width stacked empty-state actions on narrow mobile screens. */
+.worksheet-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 36rem) {
+  .worksheet-empty-actions {
+    flex-direction: column;
+  }
+  .worksheet-empty-actions .btn {
+    width: 100%;
+  }
+}
+
+/* Settings: compact mobile Version & updates, semantic up-to-date tint. */
+.update-status-ok {
+  color: var(--ok);
+  font-weight: 500;
+}
+
+@media (max-width: 47.99rem) {
+  .update-row {
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+  }
+  .update-row p:not(:empty),
+  .update-row .btn,
+  .update-row progress {
+    margin-top: var(--space-1);
+  }
+}
+
+/* Installer: collapsed On iPhone? disclosure. */
+.install-ios-note {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+}
+
+.install-ios-note > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  font-weight: 600;
+  color: var(--ink-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.install-ios-note > summary::-webkit-details-marker {
+  display: none;
+}
+
+.install-ios-note > .install-guidance {
+  margin: var(--space-1) 0 0;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
 }

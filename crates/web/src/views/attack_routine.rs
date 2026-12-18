@@ -7,6 +7,8 @@ use wasm_bindgen::JsCast;
 use crate::attack_routine::*;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::route::Route;
+use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::icons;
 use crate::views::util::set_title;
 
 mod editor;
@@ -107,6 +109,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     provide_context(page);
     view! {
         <div class="attack-worksheet">
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1>"Attack routine"</h1>
             <p class="subtle">"This worksheet clears on reload."</p>
             <WeaponEditor />
@@ -114,15 +117,15 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
             <div class="attack-layout">
                 <section aria-label="Worksheet">
                     <setup::Setup />
+                    <setup::BaseValues />
                     <CombatOptions />
                     <div class="attack-grid">
                         {number!(sheet, "Attack adjustment", combat.attack)}
                         {number!(sheet, "Damage adjustment", combat.damage)}
                     </div>
-                    <setup::BaseValues />
                     <setup::Exceptions />
                     <div class="attack-actions">
-                        <button type="button" class="btn" on:click=move |_| {
+                        <button type="button" class="btn btn-quiet" on:click=move |_| {
                             sheet.update(Worksheet::clear_turn);
                             page.status.set("Turn cleared.".into());
                         }>"Clear turn"</button>
@@ -132,12 +135,17 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                 <section aria-labelledby="attack-sequence">
                     <div class="attack-actions attack-heading">
                         <h2 class="sub-head" id="attack-sequence">"Attack sequence"</h2>
-                        <button type="button" class="btn" on:click=move |_| {
-                            sheet.update(|sheet| sheet.roles_mut().restore_all());
-                            page.status.set("Roll assignments restored.".into());
-                        }>"Restore assignments"</button>
+                        <button type="button" class="btn"
+                            disabled=move || !sheet.with(|s| s.roles().has_overrides())
+                            on:click=move |_| {
+                                sheet.update(|sheet| sheet.roles_mut().restore_all());
+                                page.status.set("Roll assignments restored.".into());
+                            }>"Restore assignments"</button>
                     </div>
-                    <ol class="attack-rolls">
+                    <p class="empty attack-empty" hidden=move || !sheet.with(|s| s.weapons.is_empty())>
+                        "Add a weapon on the left, then set your base attack bonus and combat options to build your attack sequence."
+                    </p>
+                    <ol class="attack-rolls" hidden=move || sheet.with(|s| s.weapons.is_empty())>
                         <For each=move || page.sequence.with(|sequence| sequence.rows.iter().map(|roll| roll.source).collect::<Vec<_>>())
                             key=|source| *source children=move |source| view! { <RollRow source=source /> } />
                     </ol>
@@ -190,7 +198,7 @@ fn CombatOptions() -> impl IntoView {
         <section class="attack-options" aria-labelledby="attack-options">
             <div class="attack-actions attack-heading">
                 <h2 class="sub-head" id="attack-options">"Combat options"</h2>
-                <output aria-label="Dodge AC bonus">{move || sequence.with(|s| format!("{:+} dodge AC", s.dodge))}</output>
+                <output aria-label="Dodge AC bonus" hidden=move || sequence.with(|s| s.dodge == 0)>{move || sequence.with(|s| format!("{:+} dodge AC", s.dodge))}</output>
             </div>
             <div class="attack-grid">
                 {check!(sheet, "Power Attack", combat.power, requires_bab)}
@@ -302,6 +310,7 @@ fn RollRow(source: Source) -> impl IntoView {
                     });
                 }>
                 <summary>
+                    {icons::chevron_right("disclosure-chevron")}
                     <span>{move || row().map(|(i, roll)| format!("{i}. {}", roll.name)).unwrap_or_default()}</span>
                     <strong>{move || row().and_then(|(_, roll)| roll.math).map(math_summary).unwrap_or_default()}</strong>
                 </summary>

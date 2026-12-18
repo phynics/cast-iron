@@ -315,6 +315,10 @@ impl Assignments {
         self.overrides.clear();
     }
 
+    pub(crate) fn has_overrides(&self) -> bool {
+        !self.overrides.is_empty()
+    }
+
     pub(crate) fn explicit_weapon(&self, source: Source) -> Option<WeaponId> {
         self.assignment(source).and_then(|item| item.weapon)
     }
