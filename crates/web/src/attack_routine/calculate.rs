@@ -199,14 +199,18 @@ impl Worksheet {
         self.slot(source, Hand::Primary, step, self.roles().primary, None)
     }
 
-    fn spell_combat(&self) -> bool {
+    pub(crate) fn spell_combat(&self) -> bool {
         self.routine == Routine::SpellCombat && self.roles().grip == Grip::One
+    }
+
+    pub(crate) fn allows_secondary(&self) -> bool {
+        matches!(self.routine, Routine::Full | Routine::Natural) || self.spell_combat()
     }
 
     fn slots(&self) -> Vec<Slot> {
         let roles = self.roles();
         let mut slots = vec![self.primary(Source::Primary(0), 0)];
-        if self.routine.full() {
+        if self.routine.iteratives() {
             let iteratives = ((self.sequence_bab() - 1) / 5).clamp(0, 3) as u8;
             for index in 1..=iteratives {
                 slots.push(self.primary(Source::Primary(index), -5 * i32::from(index)));
@@ -261,10 +265,7 @@ impl Worksheet {
                 slots.push(self.slot(Source::Ki, Hand::Primary, 0, fallback, None));
             }
         }
-        if self.routine.full()
-            && self.combat.extra
-            && (self.routine != Routine::SpellCombat || self.spell_combat())
-        {
+        if self.routine.full() && self.combat.extra {
             slots.push(self.primary(Source::Extra, 0));
         }
         for extra in &roles.manual {
@@ -276,7 +277,7 @@ impl Worksheet {
                 None,
             ));
         }
-        if self.routine == Routine::Full {
+        if self.allows_secondary() {
             for (id, weapon) in &roles.secondary {
                 slots.push(self.slot(
                     Source::Secondary(*id),
@@ -472,7 +473,12 @@ impl Worksheet {
         let melee = slot.use_ == Use::Melee;
         let secondary = matches!(slot.source, Source::Secondary(_));
         let off = slot.hand == Hand::Off && !self.routine.flurry() && !secondary;
-        let two_handed = !off && !secondary && self.roles().grip == Grip::Two && !weapon.light();
+        let two_handed = melee
+            && !off
+            && !secondary
+            && self.routine != Routine::Natural
+            && self.roles().grip == Grip::Two
+            && !weapon.light();
         let flurry = !follow_up && self.routine.flurry();
         let bab = if follow_up {
             self.normal_bab()
@@ -591,7 +597,7 @@ impl Worksheet {
                     "Defensive casting",
                     -self.combat.casting_penalty,
                 );
-                if !melee || weapon.handling == Handling::Two {
+                if !secondary && (!melee || weapon.handling == Handling::Two) {
                     result.notes.push("Spell Combat calls for a light or one-handed melee weapon and a free hand.");
                 }
             }
@@ -625,14 +631,12 @@ impl Worksheet {
                 }
             }
             let scaling = match weapon.scaling[slot.use_ as usize] {
-                Scaling::Auto if damage == Ability::Dexterity || slot.use_ == Use::Projectile => {
-                    Scaling::Full
-                }
+                Scaling::Auto if slot.use_ == Use::Projectile => Scaling::Full,
                 Scaling::Auto if flurry && (self.routine == Routine::Original || weapon.monk()) => {
                     Scaling::Full
                 }
                 Scaling::Auto if secondary || (off && !self.double_slice) => Scaling::Half,
-                Scaling::Auto if two_handed || (!off && weapon.natural_power) => {
+                Scaling::Auto if two_handed || (melee && !off && weapon.natural_power) => {
                     Scaling::OneAndHalf
                 }
                 Scaling::Auto => Scaling::Full,

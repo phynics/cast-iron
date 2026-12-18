@@ -27,6 +27,7 @@ macro_rules! choices {
 
 choices!(Routine {
     Full => "Full attack",
+    Natural => "Full attack · Natural attacks",
     Single => "Single attack",
     Original => "Flurry · Original monk",
     Unchained => "Flurry · Unchained monk",
@@ -59,6 +60,10 @@ impl Routine {
     pub(crate) fn full(self) -> bool {
         self != Self::Single
     }
+
+    pub(crate) fn iteratives(self) -> bool {
+        self.full() && self != Self::Natural
+    }
 }
 
 impl Family {
@@ -79,6 +84,7 @@ pub(crate) struct WeaponId(pub(crate) u32);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ExtraDamage {
+    pub(crate) id: u32,
     pub(crate) expression: String,
     pub(crate) timing: Timing,
 }
@@ -330,7 +336,7 @@ pub(crate) struct Worksheet {
     pub(crate) combat: Combat,
     pub(crate) modifiers: Vec<(u32, Modifier)>,
     pub(crate) weapons: Vec<(WeaponId, Weapon)>,
-    assignments: [Assignments; 5],
+    assignments: [Assignments; Routine::ALL.len()],
     next_id: u32,
 }
 

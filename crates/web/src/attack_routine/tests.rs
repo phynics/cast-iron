@@ -363,14 +363,17 @@ fn rapid_shot_and_manyshot_use_separate_roll_and_hit_counts() {
             ExtraDamage {
                 expression: "1d6 fire".into(),
                 timing: Timing::Hit,
+                ..ExtraDamage::default()
             },
             ExtraDamage {
                 expression: "2d6 sneak attack".into(),
                 timing: Timing::Roll,
+                ..ExtraDamage::default()
             },
             ExtraDamage {
                 expression: "2 on first hit".into(),
                 timing: Timing::Conditional,
+                ..ExtraDamage::default()
             },
         ],
         ..weapon("Bow", Family::Bow)
@@ -719,6 +722,7 @@ fn conditional_damage_keeps_its_name_in_the_breakdown_and_copy() {
             extra: ExtraDamage {
                 expression: "2d6".into(),
                 timing: Timing::Conditional,
+                ..ExtraDamage::default()
             },
         },
     ));
@@ -727,4 +731,153 @@ fn conditional_damage_keeps_its_name_in_the_breakdown_and_copy() {
     assert!(text.contains("On first hit") && text.contains("2d6") && text.contains("conditional"));
     assert!(sequence.copy_text().contains(&text));
     assert_eq!(sequence.copy_text().matches("On first hit").count(), 1);
+}
+
+#[test]
+fn thrown_weapons_never_get_one_and_half_str_from_two_handed_grip_or_natural_power() {
+    let (mut sheet, spear) = armed();
+    sheet.strength = 4;
+    let profile = &mut sheet.weapons[0].1;
+    profile.set_family(Family::Thrown);
+    profile.natural_power = true;
+    sheet.roles_mut().grip = Grip::Two;
+    let sequence = sheet.sequence();
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "STR"), Some(4));
+
+    sheet
+        .roles_mut()
+        .set_use(Source::Primary(0), spear, Use::Melee);
+    let melee_seq = sheet.sequence();
+    assert_eq!(
+        damage(math(&melee_seq, Source::Primary(0)), "1½ × STR"),
+        Some(6)
+    );
+}
+
+#[test]
+fn dex_to_damage_follows_standard_scaling_except_projectile() {
+    let (mut sheet, primary_id) = armed();
+    sheet.bab = 6;
+    sheet.strength = 1;
+    sheet.dexterity = 6;
+    sheet.weapons[0].1.damage = Ability::Dexterity;
+    sheet.roles_mut().grip = Grip::Two;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "1½ × DEX"),
+        Some(9)
+    );
+
+    sheet.roles_mut().grip = Grip::Pair;
+    let off = sheet.add_weapon(Weapon {
+        handling: Handling::Light,
+        damage: Ability::Dexterity,
+        ..weapon("Shortsword", Family::Ordinary)
+    });
+    sheet.roles_mut().off = Some(off);
+    let claw = sheet.add_weapon(Weapon {
+        damage: Ability::Dexterity,
+        ..weapon("Claw", Family::Ordinary)
+    });
+    sheet.roles_mut().secondary = vec![(1, Some(claw))];
+    let sequence = sheet.sequence();
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "DEX"), Some(6));
+    assert_eq!(damage(math(&sequence, Source::Off(0)), "Half DEX"), Some(3));
+    assert_eq!(
+        damage(math(&sequence, Source::Secondary(1)), "Half DEX"),
+        Some(3)
+    );
+
+    sheet.double_slice = true;
+    let sequence = sheet.sequence();
+    assert_eq!(damage(math(&sequence, Source::Off(0)), "DEX"), Some(6));
+    assert_eq!(
+        damage(math(&sequence, Source::Secondary(1)), "Half DEX"),
+        Some(3)
+    );
+
+    sheet.weapons[0].1.set_family(Family::Bow);
+    sheet.weapons[0].1.damage = Ability::Dexterity;
+    assert_eq!(
+        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        Some(6)
+    );
+    let _ = primary_id;
+}
+
+#[test]
+fn natural_routine_omits_bab_iteratives_and_supports_haste_and_secondary() {
+    let (mut sheet, _) = armed();
+    sheet.bab = 16;
+    sheet.strength = 4;
+    sheet.weapons[0].1.natural_power = true;
+    let claw = sheet.add_weapon(weapon("Claw", Family::Ordinary));
+    let wing = sheet.add_weapon(weapon("Wing", Family::Ordinary));
+    sheet.choose_routine(Routine::Natural);
+    sheet.roles_mut().grip = Grip::Two;
+    sheet.roles_mut().manual.push(Additional {
+        id: 1,
+        name: "Claw".into(),
+        weapon: Some(claw),
+        hand: Hand::Primary,
+        step: 0,
+    });
+    sheet.roles_mut().secondary = vec![(2, Some(wing))];
+    sheet.combat.extra = true;
+    let sequence = sheet.sequence();
+    let sources: Vec<Source> = sequence.rows.iter().map(|r| r.source).collect();
+    assert_eq!(
+        sources,
+        vec![
+            Source::Primary(0),
+            Source::Extra,
+            Source::Manual(1),
+            Source::Secondary(2),
+        ]
+    );
+    assert_eq!(bonuses(&sequence), [20, 20, 20, 15]);
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(0)), "1½ × STR"),
+        Some(6)
+    );
+    assert_eq!(damage(math(&sequence, Source::Manual(1)), "STR"), Some(4));
+    assert_eq!(
+        damage(math(&sequence, Source::Secondary(2)), "Half STR"),
+        Some(2)
+    );
+}
+
+#[test]
+fn spell_combat_allows_secondary_naturals_and_keeps_extra_attack_in_sync() {
+    let (mut sheet, _) = armed();
+    sheet.bab = 6;
+    sheet.strength = 4;
+    let bite = sheet.add_weapon(weapon("Bite", Family::Ordinary));
+    sheet.choose_routine(Routine::SpellCombat);
+    sheet.roles_mut().secondary = vec![(1, Some(bite))];
+    sheet.combat.extra = true;
+
+    let active = sheet.sequence();
+    assert!(sheet.allows_secondary());
+    assert_eq!(
+        active.rows.iter().map(|r| r.source).collect::<Vec<_>>(),
+        vec![
+            Source::Primary(0),
+            Source::Extra,
+            Source::Primary(1),
+            Source::Secondary(1),
+        ]
+    );
+    assert_eq!(bonuses(&active), [8, 8, 3, 3]);
+    let secondary = math(&active, Source::Secondary(1));
+    assert_eq!(damage(secondary, "Half STR"), Some(2));
+    assert!(secondary.notes.is_empty());
+
+    sheet.roles_mut().grip = Grip::Two;
+    let inactive = sheet.sequence();
+    assert!(!sheet.allows_secondary());
+    assert_eq!(
+        inactive.rows.iter().map(|r| r.source).collect::<Vec<_>>(),
+        vec![Source::Primary(0), Source::Extra, Source::Primary(1)]
+    );
+    assert_eq!(bonuses(&inactive), [10, 10, 5]);
 }

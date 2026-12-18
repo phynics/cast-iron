@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::attack_routine::*;
+use crate::focus_guard::{FocusTicket, Verdict};
 use crate::route::Route;
 use crate::views::util::set_title;
 
@@ -14,6 +15,37 @@ mod setup;
 
 use editor::{Draft, WeaponEditor};
 use fields::*;
+
+fn focus_after_render(id: String) {
+    let ticket = FocusTicket::take();
+    request_animation_frame(move || {
+        if ticket.verdict() != Verdict::Proceed {
+            return;
+        }
+        if let Some(element) = web_sys::window()
+            .and_then(|window| window.document())
+            .and_then(|doc| doc.get_element_by_id(&id))
+            .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = element.focus();
+        }
+    });
+}
+
+fn add_modifier_id(source: Option<Source>) -> String {
+    match source {
+        None => "attack-add-scoped-modifier".into(),
+        Some(Source::Primary(index)) => format!("attack-add-mod-primary-{index}"),
+        Some(Source::Off(index)) => format!("attack-add-mod-off-{index}"),
+        Some(Source::Flurry(index)) => format!("attack-add-mod-flurry-{index}"),
+        Some(Source::Secondary(id)) => format!("attack-add-mod-secondary-{id}"),
+        Some(Source::Extra) => "attack-add-mod-extra".into(),
+        Some(Source::Rapid) => "attack-add-mod-rapid".into(),
+        Some(Source::Ki) => "attack-add-mod-ki".into(),
+        Some(Source::Spellstrike) => "attack-add-mod-spellstrike".into(),
+        Some(Source::Manual(id)) => format!("attack-add-mod-manual-{id}"),
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Session {
@@ -283,7 +315,8 @@ fn RollRow(source: Source) -> impl IntoView {
                             sheet.update(|s| s.roles_mut().restore(source));
                             page.status.set("Roll assignment restored.".into());
                         }>"Restore this roll"</button>
-                    <button type="button" class="btn" on:click=move |_| setup::add_modifier(page, Scope::Roll(routine(), source))>
+                    <button type="button" class="btn" id=add_modifier_id(Some(source))
+                        on:click=move |_| setup::add_modifier(page, Scope::Roll(routine(), source))>
                         "Add roll modifier"
                     </button>
                 </div>
@@ -345,6 +378,7 @@ fn RuleLinks(source: Source, #[prop(default = false)] follow_up: bool) -> impl I
         let routine = routine.get();
         let mut rules = RULES.to_vec();
         rules.push(match routine {
+            Routine::Natural => ("Natural attacks", "ref/umr/natural-attacks"),
             Routine::Original => ("Original monk", "ref/class/monk"),
             Routine::Unchained => ("Unchained monk", "ref/class/unchained-monk"),
             Routine::SpellCombat => ("Magus", "ref/class/magus"),
