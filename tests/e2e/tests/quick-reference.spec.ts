@@ -46,20 +46,184 @@ test.beforeEach(async ({ page, context }) => {
   await context.setOffline(true);
 });
 
+const interactiveTools = [
+  {
+    name: "Attack routine",
+    description: "Build full-attack rolls, weapon profiles, and combat options.",
+    href: "#/quick/attack-routine",
+    heading: "Attack routine",
+  },
+  {
+    name: "Spellcasting",
+    description: "Prepare spells, track daily slots, and check spells in play.",
+    href: "#/quick/spellcasting",
+    heading: "Spellcasting",
+  },
+  {
+    name: "Fractional bonuses",
+    description: "Combine multiclass BAB and base saves using fractional progressions.",
+    href: "#/quick/fractional-bonuses",
+    heading: "Fractional bonuses",
+  },
+] as const;
+
 test("Tools lists its rule groups in order with chips from the source constant", async ({ page }) => {
   expect(chips.length).toBe(groupSizes.reduce((a, b) => a + b, 0));
   await page.goto("#/quick");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
   await expect(page).toHaveTitle(/^Tools · Cast Iron$/);
-  await expect(page.locator("main h2.sub-head")).toHaveText(groupNames);
+  await expect(page.locator("main h2")).toHaveText(["Interactive tools", "Quick reference"]);
+  const reference = page.getByRole("region", { name: "Quick reference", exact: true });
+  await expect(reference.locator("h3.sub-head")).toHaveText(groupNames);
   for (const [i, name] of groupNames.entries()) {
-    const section = page.locator("main section", { has: page.getByRole("heading", { name, level: 2, exact: true }) });
+    const section = reference.locator("section", { has: page.getByRole("heading", { name, level: 3, exact: true }) });
     const list = section.locator("ul.jump-list");
     await expect(list.locator("a.jump")).toHaveCount(groupSizes[i]);
     await expect(list.locator("a.jump")).toHaveText(chips.filter((c) => c.group === name).map((c) => c.label));
   }
   // A page of links: it copies no rule text.
   expect(await page.locator("main").innerText()).not.toMatch(/penalty|DC \d/i);
+});
+
+test("Tools gives interactive tools a dedicated section with descriptions and opens each offline", async ({ page }) => {
+  await page.goto("#/quick");
+  const toolsSection = page.getByRole("region", { name: "Interactive tools", exact: true });
+  const referenceSection = page.getByRole("region", { name: "Quick reference", exact: true });
+  await expect(toolsSection).toBeVisible();
+  await expect(referenceSection).toBeVisible();
+
+  // Interactive tools sit in their own section above Quick reference, visually distinct from rule chips.
+  const toolsBox = (await toolsSection.boundingBox())!;
+  const refBox = (await referenceSection.boundingBox())!;
+  expect(toolsBox.y + toolsBox.height).toBeLessThanOrEqual(refBox.y + 1);
+  await expect(toolsSection.locator("a.tool-card")).toHaveCount(interactiveTools.length);
+  await expect(toolsSection.locator("a.jump")).toHaveCount(0);
+  await expect(referenceSection.locator("a.tool-card")).toHaveCount(0);
+
+  for (const tool of interactiveTools) {
+    await page.goto("#/quick");
+    const card = toolsSection.getByRole("link", { name: tool.name, exact: true });
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute("href", tool.href);
+    await expect(card).toHaveAccessibleDescription(tool.description);
+    await expect(card.locator(".tool-name")).toHaveText(tool.name);
+    await expect(card.locator(".tool-desc")).toHaveText(tool.description);
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`${tool.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    await expect(page.getByRole("heading", { name: tool.heading, level: 1 })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true }))
+      .toHaveAttribute("aria-current", "page");
+  }
+
+  // Spellcasting's cross-link round-trip returns to Tools and back to Spellcasting offline.
+  await page.goto("#/quick/spellcasting");
+  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Tools ›", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick$/);
+  await toolsSection.getByRole("link", { name: "Spellcasting", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
+  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
+});
+
+test("Keyboard focus on Tools follows the visible order across interactive tools and quick reference", async ({ page }) => {
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+  await page.locator("main").focus();
+
+  const expectedOrder = [
+    ...interactiveTools.map((tool) => tool.name),
+    ...chips.slice(0, 5).map((chip) => chip.label),
+  ];
+  const positions: { name: string; x: number; y: number }[] = [];
+
+  for (const expected of expectedOrder) {
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return null;
+      const nameEl = el.querySelector(".tool-name");
+      const r = el.getBoundingClientRect();
+      return {
+        tag: el.tagName,
+        name: ((nameEl ?? el).textContent ?? "").trim(),
+        x: r.left + window.scrollX,
+        y: r.top + window.scrollY,
+      };
+    });
+    expect(focused).not.toBeNull();
+    expect(focused!.tag).toBe("A");
+    expect(focused!.name).toBe(expected);
+    positions.push({ name: focused!.name, x: focused!.x, y: focused!.y });
+  }
+
+  // Every step advances in visible reading order (same row left-to-right, or lower row).
+  for (let i = 1; i < positions.length; i++) {
+    const prev = positions[i - 1];
+    const curr = positions[i];
+    const sameRow = Math.abs(curr.y - prev.y) < 12;
+    if (sameRow) {
+      expect(curr.x, `${curr.name} sits to the right of ${prev.name}`).toBeGreaterThan(prev.x);
+    } else {
+      expect(curr.y, `${curr.name} sits below ${prev.name}`).toBeGreaterThan(prev.y);
+    }
+  }
+});
+
+test("Tools has no horizontal overflow or clipped controls at enlarged text on desktop and phone", async ({ page }, info) => {
+  const sizes =
+    info.project.name === "mobile-chromium"
+      ? [
+          { width: 390, height: 844, fontSize: "150%" },
+          { width: 390, height: 844, fontSize: "200%" },
+          { width: 320, height: 844, fontSize: "200%" },
+        ]
+      : [
+          { width: 1280, height: 800, fontSize: "150%" },
+          { width: 1280, height: 800, fontSize: "200%" },
+        ];
+
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+
+  for (const { width, height, fontSize } of sizes) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, fontSize);
+
+    const check = await page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const overflow = document.documentElement.scrollWidth - vw;
+      const problems: string[] = [];
+      const controls = [...document.querySelectorAll<HTMLElement>("main a.tool-card, main a.jump")];
+      for (const el of controls) {
+        const label = (el.querySelector(".tool-name")?.textContent ?? el.textContent ?? "").trim();
+        const r = el.getBoundingClientRect();
+        if (r.height < 44) problems.push(`${label}: height ${r.height.toFixed(1)} < 44`);
+        if (r.left < -1) problems.push(`${label}: left ${r.left.toFixed(1)} < 0`);
+        if (r.right > vw + 1) problems.push(`${label}: right ${r.right.toFixed(1)} > ${vw}`);
+        if (el.scrollWidth > el.clientWidth + 1) {
+          problems.push(`${label}: scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth}`);
+        }
+        if (el.classList.contains("tool-card")) {
+          for (const part of el.querySelectorAll<HTMLElement>(".tool-name, .tool-desc")) {
+            const pr = part.getBoundingClientRect();
+            if (pr.right > r.right + 1 || pr.bottom > r.bottom + 1) {
+              problems.push(`${label} (${part.className}): extends past card`);
+            }
+            if (part.scrollWidth > part.clientWidth + 1) {
+              problems.push(`${label} (${part.className}): clipped horizontally`);
+            }
+          }
+        }
+      }
+      return { overflow, count: controls.length, problems };
+    });
+
+    expect(check.count, `${width}px @ ${fontSize}`).toBe(interactiveTools.length + chips.length);
+    expect(check.overflow, `horizontal overflow at ${width}px @ ${fontSize}`).toBeLessThanOrEqual(0);
+    expect(check.problems, `control checks at ${width}px @ ${fontSize}`).toEqual([]);
+  }
 });
 
 test("Every chip opens its entry, and its anchor where it has one, offline", async ({ page }) => {
