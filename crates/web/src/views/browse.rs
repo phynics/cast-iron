@@ -29,8 +29,8 @@ use crate::views::scope::{FilterPill, Scope};
 use crate::views::search::{facet_label, sort_facet_pairs};
 use crate::views::source_variants::{Parent, SourceVariant, SourceVariants, group_variants};
 use crate::views::util::{
-    ACTIVE_BOOKS_SCOPE, Shared, active_count_line, addon_name, group_letter, kind_name,
-    local_resource, set_title, sort_key,
+    Shared, active_count_line, addon_name, group_letter, kind_name, local_resource, set_title,
+    sort_key,
 };
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, RelationLabel, SeriesKind};
 use leptos::prelude::*;
@@ -317,14 +317,31 @@ pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
                 </section>
             }
         });
+        let scope_note = note.then(|| {
+            let sources = library.sources();
+            let total = sources.len();
+            let active = sources
+                .iter()
+                .filter(|source| library.book_active(&source.id))
+                .count();
+            let count = crate::book_presets::count_line(active, total, None);
+            view! {
+                <p id="by-kind-scope" class="muted cats-note">
+                    {count}
+                    " · "
+                    <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
+                </p>
+            }
+            .into_any()
+        });
         view! {
             <section aria-labelledby="by-kind">
                 <h2 id="by-kind">"Categories"</h2>
-                {note.then(|| view! { <p id="by-kind-scope" class="muted cats-note">{ACTIVE_BOOKS_SCOPE}"."</p> })}
+                {scope_note}
                 <ul class="cats" aria-describedby=note.then_some("by-kind-scope")>{primary}</ul>
             </section>
-            {more_section}
             {shortcuts}
+            {more_section}
         }
     };
     view! { {directory} }
@@ -1516,14 +1533,6 @@ pub fn kind_count_line(kind: EntryKind, n: usize) -> String {
     format!("{} {noun}", fmt::count(n))
 }
 
-fn entry_count(n: usize) -> String {
-    if n == 1 {
-        "1 entry".to_string()
-    } else {
-        format!("{} entries", fmt::count(n))
-    }
-}
-
 /// The jump bar for a long kind. It is one wrapping row on desktop and one horizontally
 /// scrolling row on phones, where a wrapped sticky bar would cover too much of the viewport.
 #[component]
@@ -1788,7 +1797,7 @@ fn AzList(
         .iter()
         .map(|(group_letter, indices)| {
             let n = indices.len();
-            let count = entry_count(n);
+            let count = kind_count_line(kind, n);
             let label = group_letter.to_string();
             let dom_id = letter_id(*group_letter);
             let is_selected = Some(*group_letter) == selected;
@@ -2541,6 +2550,10 @@ fn BrowseList(
         {class_pill}
         <p class="muted list-count" role="status" aria-live="polite">{count_line}{show_all}</p>
         <Lenses kind applied=applied.clone() source=source.clone() focus=focus_menu />
+        <p class="muted chain-legend" hidden=!(kind == EntryKind::Feat && count > 0)>
+            {icons::chain_mark("Feat chain")}
+            <span>" Marks feats that lead to more than 5 other feats."</span>
+        </p>
         {jump}
         {(!sectioned).then(|| view! { <h2 class="sr-only">"All, A to Z"</h2> })}
         {body}

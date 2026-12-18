@@ -177,7 +177,7 @@ impl Find {
                 <input
                     id=FIELD_ID
                     type="search"
-                    placeholder="Find a book"
+                    placeholder="Title or series"
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"

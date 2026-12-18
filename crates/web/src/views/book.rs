@@ -95,7 +95,7 @@ pub fn chapter_rows(book: &BookTree, hide: Hide<'_>) -> Vec<ChapterRow> {
 /// The one line under `Contents`. Every book's order is a draft until its evidence is complete
 /// (PRODUCT.md), so a book with review items says so, quietly; the long notes stay in
 /// `docs/research/book-order-evidence.md`.
-pub const REVIEW_LINE: &str = "Chapter order not yet checked against the printed book";
+pub const REVIEW_LINE: &str = "Section order not yet fully checked against the printed book";
 
 /// The review line for a book, or `None` when the compiler recorded no open question.
 pub fn review_line(review: &[String]) -> Option<&'static str> {
@@ -943,7 +943,7 @@ fn TocNode(
         <li class=class>
             <div class="toc-row">
                 {row}
-                <span class="toc-count" aria-label=fmt::pluralize(under, "entry", "entries")>{fmt::count(under)}</span>
+                <span class="toc-count">{fmt::pluralize(under, "entry", "entries")}</span>
             </div>
             {children.map(|children| view! { <ol class="toc-list">{children}</ol> })}
         </li>
@@ -1260,7 +1260,7 @@ mod tests {
     fn the_review_line_is_shown_for_a_book_with_open_questions() {
         assert_eq!(
             review_line(&["The Classes tree is incomplete.".to_string()]),
-            Some("Chapter order not yet checked against the printed book")
+            Some("Section order not yet fully checked against the printed book")
         );
         assert_eq!(review_line(&[]), None);
     }

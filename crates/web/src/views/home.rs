@@ -142,8 +142,10 @@ pub fn Home() -> impl IntoView {
     }
     let star_error = RwSignal::new(None::<String>);
     let unstarring = RwSignal::new(false);
+    let last_unstarred = RwSignal::new(None::<Bookmark>);
     let expanded = RwSignal::new(false);
     let starred_library = library.clone();
+    let undo_library = library.clone();
     let title_ref = NodeRef::<leptos::html::H1>::new();
     // The load that turns third-party books off for an existing profile queues this once
     // (#189). Showing it retires the flag, so a reload does not repeat it.
@@ -205,6 +207,12 @@ pub fn Home() -> impl IntoView {
                         let take = if expanded.get() { usize::MAX } else { STARRED_PREVIEW };
                         rows.iter().take(take).enumerate().map(|(index, row)| {
                             let id = row.id.clone();
+                            let bookmark_snapshot = Bookmark {
+                                entry_id: row.id.clone(),
+                                title_snapshot: row.title.clone(),
+                                kind: row.kind.unwrap_or(EntryKind::Rule),
+                                added_at: js_sys::Date::now(),
+                            };
                             let star_name = format!("Star {}", row.title);
                             let library = library.clone();
                             let button = view! {
@@ -212,6 +220,7 @@ pub fn Home() -> impl IntoView {
                                     if unstarring.get_untracked() { return; }
                                     unstarring.set(true);
                                     let id = id.clone();
+                                    let snapshot = bookmark_snapshot.clone();
                                     let library = library.clone();
                                     spawn_local(async move {
                                         // Every row that resolves to this item goes, so a
@@ -220,6 +229,7 @@ pub fn Home() -> impl IntoView {
                                         match store::delete_bookmarks_matching(matches).await {
                                             Ok(_) => {
                                                 star_error.set(None);
+                                                last_unstarred.set(Some(snapshot));
                                                 let list = store::list_bookmarks().await.map_err(|e| e.to_string());
                                                 // The section goes with the last star; keep focus on the page.
                                                 let emptied = matches!(&list, Ok(items) if items.is_empty());
@@ -263,6 +273,27 @@ pub fn Home() -> impl IntoView {
                     }.into_any()
                 }
             }}
+            // Undo line for an accidental unstar on Home.
+            <p class="undo-line" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
+                {move || last_unstarred.with(|item| item.as_ref().map(|b| format!("Removed “{}” from Starred.", b.title_snapshot)).unwrap_or_default())}
+                <button type="button" class="text-btn" hidden=move || last_unstarred.with(Option::is_none) on:click=move |_| {
+                    let Some(removed) = last_unstarred.get_untracked() else { return; };
+                    let library = undo_library.clone();
+                    spawn_local(async move {
+                        let target = removed.entry_id.clone();
+                        let matches = |stored: &EntryId| library.resolves_to(stored, &target);
+                        match store::put_bookmark_unless_matching(&removed, matches).await {
+                            Ok(_) => {
+                                last_unstarred.set(None);
+                                star_error.set(None);
+                                let list = store::list_bookmarks().await.map_err(|e| e.to_string());
+                                bookmarks.set(Some(list));
+                            }
+                            Err(error) => star_error.set(Some(format!("Could not restore star: {error}"))),
+                        }
+                    });
+                }>"Undo"</button>
+            </p>
             // Teaches the star until the first one exists.
             <Show when=move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())>
                 <p class="muted home-hint">"Tap "{icons::star()}<span class="sr-only">"the star"</span>" on an entry to keep it here."</p>

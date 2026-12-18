@@ -1850,13 +1850,14 @@ pub fn Search() -> impl IntoView {
             Some(chip_count(counts, total, |c| c.kind(&slug)))
         });
         view! {
-            <div class="filter-group filter-menu-group">
+            <fieldset class="filter-group filter-menu-group">
+                <legend>"Kind"</legend>
                 <div class="filter-menu">
                     <FilterMenuButton spec state=menu text=button_text narrowed focus=false />
                 </div>
                 <MultiFilterMenuPanel spec state=menu options chosen all_href
                     count_noun=("entry", "entries") on_change count_of />
-            </div>
+            </fieldset>
         }
     };
     let quick_scopes = [
@@ -2368,11 +2369,11 @@ pub fn Search() -> impl IntoView {
                     });
                     view! { <li class="hit hit-group" class:inactive-hit=inactive><details class="source-variants">
                         <summary>
-                            {icons::chevron_right("disclosure-chevron")}
                             <span class="hit-text">
                                 <span class="hit-title">{title}</span>
                                 <span class="hit-meta">{format!("{summary_kind} · {}", fmt::pluralize(count, "publication entry", "publication entries"))}{inactive.then_some(" · Inactive")}</span>
                             </span>
+                            {icons::chevron_right("disclosure-chevron")}
                         </summary>
                         <ul>{variants}</ul>
                     </details></li> }.into_any()
@@ -2540,6 +2541,11 @@ pub fn Search() -> impl IntoView {
             let text = match page_scope.get() {
                 Some(scope) => scope.results_line(&text),
                 None => text,
+            };
+            let text = if n > limit {
+                format!("{text} · more below")
+            } else {
+                text
             };
             if total == groups {
                 text
