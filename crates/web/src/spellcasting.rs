@@ -614,4 +614,31 @@ mod tests {
         let raw = serde_json::to_string(&saved).unwrap();
         assert_eq!(serde_json::from_str::<Saved>(&raw).unwrap(), saved);
     }
+
+    #[test]
+    fn preparing_a_slot_changes_only_the_selected_slot_across_levels() {
+        let before = Worksheet::new(Style::Individual, "Wizard".into(), true, 1, 2, false)
+            .unwrap()
+            .apply(Change::AddLevel(2, 2))
+            .unwrap()
+            .apply(Change::AddLevel(3, 1))
+            .unwrap()
+            .apply(Change::Assign(2, 3, spell("invisibility")))
+            .unwrap()
+            .apply(Change::Assign(3, 5, spell("fireball")))
+            .unwrap();
+        let after = before
+            .apply(Change::Assign(1, 1, spell("magic-missile")))
+            .unwrap();
+        assert_eq!(
+            after.level(1).unwrap().rows[0].spell,
+            Some(spell("magic-missile"))
+        );
+        assert_eq!(
+            after.level(1).unwrap().rows[1],
+            before.level(1).unwrap().rows[1]
+        );
+        assert_eq!(after.level(2), before.level(2));
+        assert_eq!(after.level(3), before.level(3));
+    }
 }

@@ -4,7 +4,7 @@ use crate::spellcasting::{
     Change, Conversion, MAX_COUNT, MAX_TRANSFER_BYTES, SlotNotes, Style, Transfer, Worksheet,
 };
 use crate::views::{fresh::IntoFresh, quick_search::wrap_tab_focus};
-use cast_iron_schema::{EntryId, EntryKind};
+use cast_iron_schema::{EntryId, EntryKind, SpellLists};
 use leptos::prelude::*;
 
 #[derive(Clone)]
@@ -259,22 +259,40 @@ fn Setup(page: Page) -> impl IntoView {
     }
 }
 
-pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(String, String)> {
+pub(super) fn spell_list_options(
+    lists: Option<&SpellLists>,
+    book: bool,
+    level: Option<u8>,
+) -> Vec<(String, String)> {
     let mut options = vec![(String::new(), "All spells".into())];
     if book {
-        options.push((super::reader::BOOK.into(), "My spellbook".into()));
-    }
-    page.lists.with(|lists| {
-        if let Some(lists) = lists {
-            options.extend(lists.classes.iter().map(|class| {
-                let name = class.name.clone();
-                let label =
-                    level.map_or_else(|| name.clone(), |n| format!("{name} · {}", level_name(n)));
-                (name, label)
-            }));
+        if let Some(level) = level {
+            options.push((
+                super::reader::BOOK.into(),
+                format!("My spellbook · {}", level_name(level)),
+            ));
+            options.push((
+                super::reader::BOOK_ALL.into(),
+                "My spellbook · All levels".into(),
+            ));
+        } else {
+            options.push((super::reader::BOOK.into(), "My spellbook".into()));
         }
-    });
+    }
+    if let Some(lists) = lists {
+        options.extend(lists.classes.iter().map(|class| {
+            let name = class.name.clone();
+            let label =
+                level.map_or_else(|| name.clone(), |n| format!("{name} · {}", level_name(n)));
+            (name, label)
+        }));
+    }
     options
+}
+
+pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(String, String)> {
+    page.lists
+        .with(|lists| spell_list_options(lists.as_deref(), book, level))
 }
 
 /// An in-flow choice list, like the app's directory filters. Creating a native select
@@ -306,8 +324,14 @@ pub(super) fn ChoiceMenu(
                 on:click=move |_| open.update(|open| *open = !*open)>
                 {move || {
                     let selected = selected.get();
-                    options.with(|options| options.iter().find(|(key, _)| *key == selected)
-                        .or_else(|| options.first()).map_or_else(|| label.into(), |(_, value)| format!("{label} · {value}")))
+                    let trimmed = selected.trim();
+                    options.with(|options| options.iter().find(|(key, _)| key.eq_ignore_ascii_case(trimmed))
+                        .map(|(_, value)| format!("{label} · {value}"))
+                        .unwrap_or_else(|| if trimmed.is_empty() {
+                            options.first().map_or_else(|| label.into(), |(_, value)| format!("{label} · {value}"))
+                        } else {
+                            format!("{label} · {trimmed}")
+                        }))
                 }}
             </button>
             <Show when=move || open.get()>
@@ -316,7 +340,7 @@ pub(super) fn ChoiceMenu(
                         let pressed = key.clone();
                         view! {
                             <button type="button" class="quick-search-row worksheet-result"
-                                aria-pressed=move || selected.with(|value| (*value == pressed).to_string())
+                                aria-pressed=move || selected.with(|value| pressed.eq_ignore_ascii_case(value.trim()).to_string())
                                 on:click=move |_| {
                                     choose.run(key.clone());
                                     dismiss();
@@ -652,5 +676,79 @@ fn TransferView(page: Page) -> impl IntoView {
                 label: "Restore previous worksheet", action: Accept::UndoImport,
             }))>"Undo import"</button>
         </Show>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};
+
+    fn sample_lists() -> SpellLists {
+        SpellLists {
+            spells: vec![SpellListSpell(
+                EntryId::parse("ref/spell/bless").unwrap(),
+                "Bless".into(),
+            )],
+            classes: vec![SpellListClass {
+                name: "Cleric".into(),
+                class: None,
+                levels: vec![SpellListLevel {
+                    level: 1,
+                    spells: vec![0],
+                }],
+            }],
+            details: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn spell_list_options_label_spellbook_and_overrides_clearly() {
+        let lists = sample_lists();
+        assert_eq!(
+            spell_list_options(Some(&lists), true, Some(1)),
+            vec![
+                (String::new(), "All spells".into()),
+                (
+                    super::super::reader::BOOK.into(),
+                    "My spellbook · 1st level".into()
+                ),
+                (
+                    super::super::reader::BOOK_ALL.into(),
+                    "My spellbook · All levels".into()
+                ),
+                ("Cleric".into(), "Cleric · 1st level".into()),
+            ]
+        );
+        assert_eq!(
+            spell_list_options(Some(&lists), true, Some(0)),
+            vec![
+                (String::new(), "All spells".into()),
+                (
+                    super::super::reader::BOOK.into(),
+                    "My spellbook · Cantrips".into()
+                ),
+                (
+                    super::super::reader::BOOK_ALL.into(),
+                    "My spellbook · All levels".into()
+                ),
+                ("Cleric".into(), "Cleric · Cantrips".into()),
+            ]
+        );
+        assert_eq!(
+            spell_list_options(Some(&lists), true, None),
+            vec![
+                (String::new(), "All spells".into()),
+                (super::super::reader::BOOK.into(), "My spellbook".into()),
+                ("Cleric".into(), "Cleric".into()),
+            ]
+        );
+        assert_eq!(
+            spell_list_options(Some(&lists), false, Some(1)),
+            vec![
+                (String::new(), "All spells".into()),
+                ("Cleric".into(), "Cleric · 1st level".into()),
+            ]
+        );
     }
 }
