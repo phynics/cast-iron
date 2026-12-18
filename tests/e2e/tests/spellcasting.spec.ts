@@ -5,6 +5,7 @@ const bless = corpusEntry("spell", "Bless");
 const sanctuary = corpusEntry("spell", "Sanctuary");
 const light = corpusEntry("spell", "Light");
 const command = corpusEntry("spell", "Command");
+const antHaul = corpusEntry("spell", "Ant Haul");
 const spellcasting = "#/quick/spellcasting";
 
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -71,6 +72,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await modalButton(page, "Cleric cure").click();
   const conversions = level(page, "Conversions");
   await expect(conversions.getByRole("button", { name: "Cure Light Wounds", exact: true })).toBeVisible();
+  await expect(conversions.getByRole("button", { name: "Cure Critical Wounds", exact: true })).toHaveCount(0);
   await button(page, "Add a conversion").click();
   await candidate(page, command.title);
   await modalButton(page, "Use for conversion").click();
@@ -79,6 +81,9 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await modalButton(page, "Save conversion").click();
   await expect(conversions).toContainText("Evangelist");
   await button(page, "In play").click();
+  const firstLevelBox = await level(page, "1st level").boundingBox();
+  const conversionsBox = await conversions.boundingBox();
+  expect(firstLevelBox!.y).toBeLessThan(conversionsBox!.y);
   await conversions.getByRole("button", { name: "Command", exact: true }).click();
   await expect(dialog(page)).toContainText("Evangelist");
   await dialog(page).getByRole("link", { name: "Open spell page ›" }).click();
@@ -282,8 +287,13 @@ test("validation offers no retry and a conflicting tab cannot carry Undo across 
   await candidate(page, command.title);
   await modalButton(page, "Use for conversion").click();
   await dialog(page).getByRole("textbox", { name: "Source" }).fill("   ");
+  await dialog(page).getByRole("textbox", { name: "Conditions" }).fill("Preserved condition text");
   await modalButton(page, "Save conversion").click();
-  await expect(page.getByRole("alert")).toHaveText("Invalid conversion reference.");
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Invalid conversion reference.");
+  await expect(dialog(page).getByRole("textbox", { name: "Source" })).toHaveValue("   ");
+  await expect(dialog(page).getByRole("textbox", { name: "Conditions" })).toHaveValue("Preserved condition text");
+  await modalButton(page, "Close").click();
   await expect(button(page, "Retry")).toHaveCount(0);
 
   await button(page, "Undo last change").click();
@@ -431,4 +441,143 @@ test("a pending first import blocks blank actions and long spell context scrolls
   await expect(button(page, "Prepare")).toBeFocused();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(button(page, "Prepare")).toBeFocused();
+});
+
+async function writeWorksheetMeta(page: Page, raw: string) {
+  await page.evaluate(async (value) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("cast-iron");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("meta", "readwrite");
+      tx.objectStore("meta").put(value, "spellcasting_worksheet");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, raw);
+}
+
+test("corrupt and future-version IndexedDB records recover cleanly", async ({ page }) => {
+  await page.goto(spellcasting);
+  await expect(button(page, "Set up worksheet")).toBeVisible();
+
+  for (const [label, raw, snippet] of [
+    ["malformed JSON", "{not-json", "{not-json"],
+    [
+      "version 2",
+      JSON.stringify({
+        current: {
+          version: 2,
+          worksheet: {
+            style: "individual",
+            list: "Cleric",
+            show_book: false,
+            levels: [{ number: 1, capacity: 0, used: 0, rows: [] }],
+            book: [],
+            conversions: [],
+            next_key: 1,
+          },
+        },
+      }),
+      '"version":2',
+    ],
+  ] as const) {
+    await writeWorksheetMeta(page, raw);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Your saved worksheet can't be read" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("couldn't read your saved spellcasting worksheet");
+    await page.locator("details.recovery-details summary").click();
+    await expect(page.locator("details.recovery-details")).toContainText(snippet);
+    if (label === "version 2") {
+      await expect(page.locator("details.recovery-details")).toContainText("Unsupported worksheet version.");
+    }
+    await button(page, "Reset worksheet").click();
+    await modalButton(page, "Reset worksheet").click();
+    await expect(button(page, "Set up worksheet")).toBeVisible();
+  }
+
+  await setup(page);
+  await page.reload();
+  await expect(level(page, "1st level")).toBeVisible();
+});
+
+test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and setup reset work", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page, "Individual slots", "2", true);
+  await assign(page, 1, antHaul.title);
+  await button(page, "Spellbook").click();
+  await button(page, "Record a spell").click();
+  await candidate(page, antHaul.title);
+  await modalButton(page, "Record spell").click();
+
+  // Turning off Advanced Player's Guide hides its spells from Picker (except My spellbook) while keeping saved slots.
+  await page.goto("#/books/manage");
+  await page.getByRole("checkbox", { name: "Active Advanced Player's Guide" }).uncheck();
+  await page.goto(spellcasting);
+  await expect(slot(page, 1)).toContainText(antHaul.title);
+  await button(page, "Prepare").click();
+  await slot(page, 2).getByRole("button", { name: /^Prepare / }).click();
+  await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
+  await modalButton(page, "All spells").click();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(antHaul.title);
+  await expect(modalButton(page, antHaul.title)).toHaveCount(0);
+  await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
+  await modalButton(page, "My spellbook").click();
+  await expect(modalButton(page, antHaul.title)).toBeVisible();
+  await modalButton(page, "Close").click();
+
+  // Add 2nd level and prepare a 1st-level Cleric spell using "Cleric · 2nd level or lower".
+  await button(page, "Add a level").click();
+  await dialog(page).getByRole("button", { name: /^Spell level ·/ }).click();
+  await modalButton(page, "2nd level").click();
+  await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill("1");
+  await modalButton(page, "Add level").click();
+  await expect(level(page, "2nd level")).toBeVisible();
+
+  await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Prepare / }).click();
+  await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
+  await modalButton(page, "Cleric · 2nd level").click();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(bless.title);
+  await expect(modalButton(page, bless.title)).toHaveCount(0);
+  await dialog(page).getByRole("button", { name: /^Spell list ·/ }).click();
+  await modalButton(page, "Cleric · 2nd level or lower").click();
+  await modalButton(page, bless.title).click();
+  await modalButton(page, "Prepare spell").click();
+  await expect(level(page, "2nd level")).toContainText(bless.title);
+
+  // RemoveLevel is blocked while spent, succeeds once restored, supports Undo, and protects the last leveled slot.
+  await button(page, "In play").click();
+  await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Expend / }).click();
+  await button(page, "Prepare").click();
+  await expect(level(page, "2nd level").getByRole("button", { name: "Remove level" })).toBeDisabled();
+  await button(page, "In play").click();
+  await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Restore / }).click();
+  await button(page, "Prepare").click();
+  await level(page, "2nd level").getByRole("button", { name: "Remove level" }).click();
+  await modalButton(page, "Remove level").click();
+  await expect(level(page, "2nd level")).toHaveCount(0);
+  await expect(level(page, "1st level").getByRole("button", { name: "Remove level" })).toBeDisabled();
+  await button(page, "Undo last change").click();
+  await expect(level(page, "2nd level")).toBeVisible();
+
+  // Confirmed Reset worksheet in Casting setup resets cleanly while keeping backup available.
+  await button(page, "Casting setup").click();
+  await modalButton(page, "Reset worksheet").click();
+  await modalButton(page, "Reset worksheet").click();
+  await expect(button(page, "Set up worksheet")).toBeVisible();
+  await expect(button(page, "Transfer worksheet")).toBeVisible();
+
+  // Shared-pool Expend one beside Restore one works for Known spells even with an empty repertoire.
+  await setup(page, "Known spells", "2", false);
+  await button(page, "In play").click();
+  await button(page, "Expend one").click();
+  await expect(level(page, "1st level")).toContainText("1 of 2 slots available");
+  await expect(button(page, "Expend one")).toBeFocused();
+  await button(page, "Expend one").click();
+  await expect(level(page, "1st level")).toContainText("0 of 2 slots available");
+  await expect(button(page, "Expend one")).toBeDisabled();
+  await expect(button(page, "Restore one")).toBeFocused();
 });

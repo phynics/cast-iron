@@ -28,6 +28,7 @@ struct Undo {
 enum Failure {
     Validation(String),
     Retryable(String),
+    Corrupt { message: String, raw: String },
 }
 
 #[derive(Clone, Copy)]
@@ -102,7 +103,27 @@ impl Session {
             Some(Failure::Validation(message) | Failure::Retryable(message)) => {
                 Some(message.clone())
             }
-            None => None,
+            Some(Failure::Corrupt { .. }) | None => None,
+        })
+    }
+
+    pub fn corrupt(self) -> Option<(String, String)> {
+        self.failure.with(|failure| match failure {
+            Some(Failure::Corrupt { message, raw }) => Some((message.clone(), raw.clone())),
+            _ => None,
+        })
+    }
+
+    pub fn validate_change(self, change: &Change) -> Result<(), &'static str> {
+        if self.busy.get_untracked() {
+            return Err("Saving another change. Try again in a moment.");
+        }
+        self.snapshot.with_untracked(|snapshot| {
+            let current = snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.saved.current.as_ref())
+                .ok_or("Set up the worksheet first.")?;
+            current.worksheet.apply(change.clone()).map(|_| ())
         })
     }
 
@@ -142,14 +163,9 @@ impl Session {
                 let raw = store::get_meta::<String>(KEY).await.map_err(|error| {
                     Failure::Retryable(format!("Could not read the saved worksheet. {error}"))
                 })?;
-                let saved: Saved = match &raw {
-                    Some(raw) => serde_json::from_str(raw).map_err(|_| {
-                        Failure::Validation("The saved worksheet is invalid.".into())
-                    })?,
-                    None => Saved::default(),
-                };
-                saved.validate().map_err(|error| {
-                    Failure::Validation(format!("The saved worksheet is invalid. {error}"))
+                let saved = Saved::parse(raw.as_deref()).map_err(|message| Failure::Corrupt {
+                    message,
+                    raw: raw.clone().unwrap_or_default(),
                 })?;
                 Ok::<_, Failure>(Snapshot { raw, saved })
             }
@@ -167,7 +183,7 @@ impl Session {
                     self.snapshot.set(Some(snapshot));
                 }
                 Err(failure) => {
-                    if matches!(failure, Failure::Validation(_)) {
+                    if matches!(failure, Failure::Validation(_) | Failure::Corrupt { .. }) {
                         self.clear_edit_state();
                         self.snapshot.set(None);
                     }
@@ -274,6 +290,50 @@ impl Session {
             Some("worksheet-heading".into()),
             false,
         );
+    }
+
+    pub fn reset(self, backup: bool) {
+        if backup {
+            self.submit(
+                |saved| {
+                    let current = saved.current.take().ok_or("Set up the worksheet first.")?;
+                    saved.before_import = Some(ImportBackup {
+                        worksheet: Some(current),
+                    });
+                    Ok(())
+                },
+                "Worksheet reset.".into(),
+                Some("worksheet-heading".into()),
+                false,
+            );
+            return;
+        }
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.pending.set(None);
+        self.failure.set(None);
+        self.status.set(String::new());
+        spawn_local(async move {
+            match store::remove_meta(KEY).await {
+                Ok(()) => {
+                    self.clear_edit_state();
+                    self.snapshot.set(Some(Snapshot {
+                        raw: None,
+                        saved: Saved::default(),
+                    }));
+                    self.status.set("Worksheet reset.".into());
+                    self.focus.set(Some("worksheet-heading".into()));
+                }
+                Err(error) => {
+                    self.failure.set(Some(Failure::Retryable(format!(
+                        "Could not reset the saved worksheet. {error}"
+                    ))));
+                }
+            }
+            self.busy.set(false);
+        });
     }
 
     pub fn undo(self) {

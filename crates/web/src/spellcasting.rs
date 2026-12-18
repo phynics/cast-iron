@@ -149,6 +149,18 @@ pub struct ImportBackup {
 }
 
 impl Saved {
+    pub fn parse(raw: Option<&str>) -> Result<Self, String> {
+        let Some(raw) = raw else {
+            return Ok(Self::default());
+        };
+        let saved: Self =
+            serde_json::from_str(raw).map_err(|_| "The saved worksheet is invalid.".to_owned())?;
+        saved
+            .validate()
+            .map_err(|error| format!("The saved worksheet is invalid. {error}"))?;
+        Ok(saved)
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         for transfer in [
             self.current.as_ref(),
@@ -169,6 +181,7 @@ impl Saved {
 pub enum Change {
     Settings { list: String, show_book: bool },
     AddLevel(u8, u8),
+    RemoveLevel(u8),
     AddRow(u8, Option<EntryId>),
     Assign(u8, u32, EntryId),
     LeaveOpen(u8, u32),
@@ -176,6 +189,7 @@ pub enum Change {
     Remove(u8, u32),
     Capacity(u8, u8),
     Expend(u8, u32),
+    ExpendPool(u8),
     Restore(u8, u32),
     RestoreAll,
     Record(EntryId),
@@ -379,6 +393,26 @@ impl Worksheet {
                 next.show_book = show_book;
             }
             Change::AddLevel(number, capacity) => next.add_level(number, capacity)?,
+            Change::RemoveLevel(number) => {
+                let index = next
+                    .levels
+                    .iter()
+                    .position(|level| level.number == number)
+                    .ok_or("Level is missing.")?;
+                check(
+                    next.levels[index].spent() == 0,
+                    "Restore all slots in this level before removing it.",
+                )?;
+                check(
+                    number == 0
+                        || next
+                            .levels
+                            .iter()
+                            .any(|level| level.number > 0 && level.number != number),
+                    "Keep at least one leveled spell slot.",
+                )?;
+                next.levels.remove(index);
+            }
             Change::AddRow(number, id) => next.add_row(number, id)?,
             Change::Assign(number, key, id) => next.row_mut(number, key)?.spell = Some(id),
             Change::LeaveOpen(number, key) => {
@@ -416,13 +450,13 @@ impl Worksheet {
                 if individual {
                     row.spent = true;
                 } else {
-                    let level = next.level_mut(number)?;
-                    check(
-                        level.used < level.capacity,
-                        "No shared slots are available.",
-                    )?;
-                    level.used += 1;
+                    next.expend_shared(number)?;
                 }
+            }
+            Change::ExpendPool(number) => {
+                check(number > 0, "Reusable cantrips do not spend slots.")?;
+                check(!next.individual(number), "Choose a shared slot pool.")?;
+                next.expend_shared(number)?;
             }
             Change::Restore(number, key) => {
                 check(number > 0, "Reusable cantrips have no slots to restore.")?;
@@ -461,6 +495,16 @@ impl Worksheet {
         }
         next.validate()?;
         Ok(next)
+    }
+
+    fn expend_shared(&mut self, number: u8) -> Result<(), &'static str> {
+        let level = self.level_mut(number)?;
+        check(
+            level.used < level.capacity,
+            "No shared slots are available.",
+        )?;
+        level.used += 1;
+        Ok(())
     }
 
     fn add_conversion(&mut self, mut reference: Conversion) -> Result<(), &'static str> {
@@ -613,5 +657,73 @@ mod tests {
         };
         let raw = serde_json::to_string(&saved).unwrap();
         assert_eq!(serde_json::from_str::<Saved>(&raw).unwrap(), saved);
+    }
+
+    #[test]
+    fn remove_level_requires_unspent_slots_and_another_leveled_slot() {
+        let worksheet = new(Style::Individual)
+            .apply(Change::AddLevel(2, 1))
+            .unwrap()
+            .apply(Change::Assign(2, 3, spell("aid")))
+            .unwrap()
+            .apply(Change::Expend(2, 3))
+            .unwrap();
+        assert!(worksheet.apply(Change::RemoveLevel(2)).is_err());
+        let restored = worksheet.apply(Change::Restore(2, 3)).unwrap();
+        let removed_two = restored.apply(Change::RemoveLevel(2)).unwrap();
+        assert!(removed_two.level(2).is_none());
+        assert!(removed_two.apply(Change::RemoveLevel(1)).is_err());
+        let without_cantrips = removed_two.apply(Change::RemoveLevel(0)).unwrap();
+        assert!(without_cantrips.level(0).is_none());
+        assert!(without_cantrips.apply(Change::RemoveLevel(1)).is_err());
+        assert!(without_cantrips.apply(Change::RemoveLevel(9)).is_err());
+    }
+
+    #[test]
+    fn expend_pool_spends_shared_slots_without_rows_and_checks_limits() {
+        for style in [Style::Known, Style::Hybrid] {
+            let worksheet = new(style).apply(Change::AddLevel(2, 2)).unwrap();
+            assert_eq!(worksheet.level(2).unwrap().rows.len(), 0);
+            let once = worksheet.apply(Change::ExpendPool(2)).unwrap();
+            let twice = once.apply(Change::ExpendPool(2)).unwrap();
+            assert_eq!(twice.level(2).unwrap().used, 2);
+            assert!(twice.apply(Change::ExpendPool(2)).is_err());
+            assert!(twice.apply(Change::ExpendPool(0)).is_err());
+        }
+        assert!(new(Style::Individual).apply(Change::ExpendPool(1)).is_err());
+    }
+
+    #[test]
+    fn saved_parse_handles_blank_corrupt_and_unsupported_records() {
+        assert_eq!(Saved::parse(None), Ok(Saved::default()));
+        assert!(Saved::parse(Some("{not json")).is_err());
+        let saved = Saved {
+            current: Some(Transfer::new(new(Style::Individual))),
+            before_import: None,
+        };
+        let raw = serde_json::to_string(&saved).unwrap();
+        assert_eq!(Saved::parse(Some(&raw)), Ok(saved));
+        let future = raw.replace("\"version\":1", "\"version\":2");
+        assert!(
+            Saved::parse(Some(&future))
+                .unwrap_err()
+                .contains("Unsupported worksheet version.")
+        );
+    }
+
+    #[test]
+    fn conversion_validation_rejects_blank_source() {
+        let worksheet = new(Style::Individual);
+        assert!(
+            worksheet
+                .apply(Change::Conversion(Conversion {
+                    key: 0,
+                    spell: spell("bless"),
+                    minimum: 1,
+                    source: "   ".into(),
+                    conditions: String::new(),
+                }))
+                .is_err()
+        );
     }
 }

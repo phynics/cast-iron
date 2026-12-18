@@ -35,6 +35,7 @@ pub(super) struct Pick {
 }
 
 pub(super) const BOOK: &str = "#book";
+pub(super) const LOWER: &str = "#lower:";
 const PAGE_SIZE: usize = 40;
 const RESULT_ID: &str = "worksheet-result-";
 
@@ -207,6 +208,67 @@ fn body_scroll() -> Option<web_sys::Element> {
         .get_element_by_id("worksheet-dialog-body")
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn filter_picker_spells(
+    lists: Option<&SpellLists>,
+    fallback: impl FnOnce() -> Vec<(EntryId, String)>,
+    is_active: impl Fn(&EntryId) -> bool,
+    scope: &str,
+    level: Option<u8>,
+    book: &BTreeSet<EntryId>,
+    excluded: &BTreeSet<EntryId>,
+    query: &str,
+) -> Vec<(EntryId, String)> {
+    let needle = query.trim().to_lowercase();
+    let mut out = Vec::new();
+    let mut add = |id: &EntryId, title: &str| {
+        if (scope == BOOK && book.contains(id) || scope != BOOK && is_active(id))
+            && !excluded.contains(id)
+            && title.to_lowercase().contains(&needle)
+        {
+            out.push((id.clone(), title.to_owned()));
+        }
+    };
+    let (class_name, or_lower) = match scope.strip_prefix(LOWER) {
+        Some(name) => (name, true),
+        None => (scope, false),
+    };
+    match lists {
+        Some(lists) => {
+            if let Some(class) = lists.classes.iter().find(|class| class.name == class_name) {
+                for list in class.levels.iter().filter(|list| {
+                    level.is_none_or(|wanted| {
+                        if or_lower {
+                            list.level <= wanted
+                        } else {
+                            list.level == wanted
+                        }
+                    })
+                }) {
+                    for &index in &list.spells {
+                        if let Some(spell) = lists.spells.get(index as usize) {
+                            add(&spell.0, &spell.1);
+                        }
+                    }
+                }
+            } else {
+                for spell in &lists.spells {
+                    add(&spell.0, &spell.1);
+                }
+            }
+        }
+        None => {
+            for (id, title) in fallback() {
+                add(&id, &title);
+            }
+        }
+    }
+    cast_iron_sort::sort_by(&mut out, |a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    let mut seen = BTreeSet::new();
+    out.retain(|(id, _)| seen.insert(id.clone()));
+    out
+}
+
 #[component]
 pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
     let query = RwSignal::new(pick.query.clone());
@@ -247,7 +309,10 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 .with(|sheet| sheet.as_ref().is_some_and(|sheet| sheet.show_book))
     };
     let matches = Memo::new(move |_| {
-        let query = query.with(|value| value.trim().to_lowercase());
+        let _revision = page
+            .library
+            .with_value(|library| library.selection_revision().get());
+        let query = query.get();
         let scope = scope.get();
         let purpose = pick.get_value().purpose;
         let (book, excluded) = page.sheet.with(|s| {
@@ -275,45 +340,28 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             }
             (book, excluded)
         });
-        let mut out = Vec::new();
-        let mut add = |id: &EntryId, title: &str| {
-            if (scope != BOOK || book.contains(id))
-                && !excluded.contains(id)
-                && title.to_lowercase().contains(&query)
-            {
-                out.push((id.clone(), title.to_owned()));
-            }
-        };
-        page.lists.with(|lists| match lists.as_deref() {
-            Some(lists) => {
-                if let Some(class) = lists.classes.iter().find(|class| class.name == scope) {
-                    for list in class
-                        .levels
-                        .iter()
-                        .filter(|list| level.is_none_or(|level| list.level == level))
-                    {
-                        for &index in &list.spells {
-                            if let Some(spell) = lists.spells.get(index as usize) {
-                                add(&spell.0, &spell.1);
-                            }
-                        }
-                    }
-                } else {
-                    for spell in &lists.spells {
-                        add(&spell.0, &spell.1);
-                    }
-                }
-            }
-            None => page.library.with_value(|library| {
-                for stub in library.entries_of_kind(EntryKind::Spell) {
-                    add(&stub.id, &stub.title);
-                }
-            }),
-        });
-        cast_iron_sort::sort_by(&mut out, |a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        let mut seen = BTreeSet::new();
-        out.retain(|(id, _)| seen.insert(id.clone()));
-        out
+        page.lists.with(|lists| {
+            filter_picker_spells(
+                lists.as_deref(),
+                || {
+                    page.library.with_value(|library| {
+                        library
+                            .entries_of_kind(EntryKind::Spell)
+                            .map(|stub| (stub.id.clone(), stub.title.clone()))
+                            .collect()
+                    })
+                },
+                |id| {
+                    page.library
+                        .with_value(|library| library.is_entry_active(id))
+                },
+                &scope,
+                level,
+                &book,
+                &excluded,
+                &query,
+            )
+        })
     });
     let current_row = move || match pick.get_value().purpose {
         Purpose::Row {
@@ -345,7 +393,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             <p class="notice">"Swapping keeps this slot expended."</p>
         </Show>
         <Show when=move || current_row().is_some_and(|(_, individual, row)| individual && !row.spent && row.spell.is_some())>
-            <button class="btn" on:click=move |_| {
+            <button class="btn" disabled=page.session.busy.read_only() on:click=move |_| {
                 if let Some((level, _, row)) = current_row() {
                     page.change(Change::LeaveOpen(level, row.key), "Slot left open.", Some(super::act_id(row.key)), true);
                 }
@@ -541,4 +589,115 @@ fn spell_statistics(entry: &RuleEntry) -> (Vec<Block>, String, String) {
         .collect::<Vec<_>>()
         .join(", ");
     (vec![Block::StatBlock { title: None, rows }], school, ranks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};
+
+    fn spell_id(slug: &str) -> EntryId {
+        EntryId::parse(format!("ref/spell/{slug}")).unwrap()
+    }
+
+    fn sample_lists() -> SpellLists {
+        SpellLists {
+            spells: vec![
+                SpellListSpell(spell_id("bless"), "Bless".into()),
+                SpellListSpell(
+                    spell_id("cure-moderate-wounds"),
+                    "Cure Moderate Wounds".into(),
+                ),
+                SpellListSpell(spell_id("light"), "Light".into()),
+                SpellListSpell(spell_id("fireball"), "Fireball".into()),
+            ],
+            classes: vec![SpellListClass {
+                name: "Cleric".into(),
+                class: None,
+                levels: vec![
+                    SpellListLevel {
+                        level: 0,
+                        spells: vec![2],
+                    },
+                    SpellListLevel {
+                        level: 1,
+                        spells: vec![0],
+                    },
+                    SpellListLevel {
+                        level: 2,
+                        spells: vec![1],
+                    },
+                ],
+            }],
+            details: Vec::new(),
+        }
+    }
+
+    fn titles(items: Vec<(EntryId, String)>) -> Vec<String> {
+        items.into_iter().map(|(_, title)| title).collect()
+    }
+
+    #[test]
+    fn picker_filters_active_books_and_allows_class_lower_levels() {
+        let lists = sample_lists();
+        let active = |id: &EntryId| *id != spell_id("fireball") && *id != spell_id("bless");
+        // All spells skips inactive entries (Fireball, Bless).
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                active,
+                "",
+                Some(2),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Cure Moderate Wounds", "Light"]
+        );
+        // Exact class level keeps only 2nd-level Cleric spells.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                |_| true,
+                "Cleric",
+                Some(2),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Cure Moderate Wounds"]
+        );
+        // Lower-level class scope keeps Cleric 0..=2 while still filtering inactive books.
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                active,
+                &format!("{LOWER}Cleric"),
+                Some(2),
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Cure Moderate Wounds", "Light"]
+        );
+        // Spellbook scope preserves recorded spells even if their book is inactive.
+        let mut book = BTreeSet::new();
+        book.insert(spell_id("bless"));
+        assert_eq!(
+            titles(filter_picker_spells(
+                Some(&lists),
+                Vec::new,
+                active,
+                BOOK,
+                Some(1),
+                &book,
+                &BTreeSet::new(),
+                "",
+            )),
+            vec!["Bless"]
+        );
+    }
 }

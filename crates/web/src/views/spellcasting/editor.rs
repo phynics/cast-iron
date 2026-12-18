@@ -4,7 +4,7 @@ use crate::spellcasting::{
     Change, Conversion, MAX_COUNT, MAX_TRANSFER_BYTES, SlotNotes, Style, Transfer, Worksheet,
 };
 use crate::views::{fresh::IntoFresh, quick_search::wrap_tab_focus};
-use cast_iron_schema::{EntryId, EntryKind};
+use cast_iron_schema::{EntryId, EntryKind, SpellLists};
 use leptos::prelude::*;
 
 #[derive(Clone)]
@@ -40,6 +40,7 @@ enum Accept {
     },
     Import(Transfer),
     UndoImport,
+    Reset(bool),
 }
 
 impl Confirm {
@@ -77,6 +78,19 @@ impl Confirm {
         )
     }
 
+    pub fn reset(backup: bool) -> Self {
+        Self {
+            heading: "Reset worksheet?",
+            detail: if backup {
+                "This clears the current worksheet so you can set up a new one. A copy is kept in Transfer worksheet.".into()
+            } else {
+                "This removes the unreadable saved worksheet so you can start fresh.".into()
+            },
+            label: "Reset worksheet",
+            action: Accept::Reset(backup),
+        }
+    }
+
     fn accept(&self, page: Page) {
         match &self.action {
             Accept::Change {
@@ -94,6 +108,11 @@ impl Confirm {
                 page.close();
                 page.set_mode(Mode::Play);
                 page.session.undo_import();
+            }
+            Accept::Reset(backup) => {
+                page.close();
+                page.set_mode(Mode::Play);
+                page.session.reset(*backup);
             }
         }
     }
@@ -160,6 +179,7 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                     let context = s.heading(page).1;
                     (!context.is_empty()).then(|| view! { <p class="worksheet-context worksheet-muted">{context}</p> })
                 }))}
+                <p role="alert" class="error" hidden=move || page.error.with(String::is_empty)>{move || page.error.get()}</p>
                 {move || {
                     if let Some(body) = web_sys::window().and_then(|w| w.document())
                         .and_then(|doc| doc.get_element_by_id("worksheet-dialog-body")) {
@@ -178,7 +198,7 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                         Some(Screen::Transfer) => view! { <TransferView page /> }.into_fresh(),
                         Some(Screen::Confirm(confirm)) => view! {
                             <p>{confirm.detail.clone()}</p>
-                            <button class="btn btn-primary" disabled=move || page.session.busy.get() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
+                            <button class="btn btn-primary" disabled=page.session.busy.read_only() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
                         }.into_fresh(),
                         None => ().into_fresh(),
                     }
@@ -202,6 +222,7 @@ fn Setup(page: Page) -> impl IntoView {
     let cantrips = RwSignal::new(true);
     let level = RwSignal::new(1);
     let count = RwSignal::new(3);
+    let busy = page.session.busy.read_only();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
@@ -211,14 +232,22 @@ fn Setup(page: Page) -> impl IntoView {
             let list = list.get_untracked();
             let show_book = book.get_untracked();
             if blank {
-                if let Ok(worksheet) = Worksheet::new(style.get_untracked(), list, show_book, level.get_untracked(),
+                match Worksheet::new(style.get_untracked(), list, show_book, level.get_untracked(),
                     count.get_untracked(), cantrips.get_untracked()) {
-                    page.set_mode(Mode::Prepare);
-                    page.close();
-                    page.session.create(worksheet);
+                    Ok(worksheet) => {
+                        page.set_mode(Mode::Prepare);
+                        page.close();
+                        page.session.create(worksheet);
+                    }
+                    Err(message) => page.error.set(message.into()),
                 }
             } else {
-                page.change(Change::Settings { list, show_book }, "Casting setup saved.", None, false);
+                let _ = page.try_change(
+                    Change::Settings { list, show_book },
+                    "Casting setup saved.",
+                    None,
+                    false,
+                );
             }
         }>
             {if blank {
@@ -256,25 +285,50 @@ fn Setup(page: Page) -> impl IntoView {
                 {if blank { "Create worksheet" } else { "Save" }}
             </button>
         </form>
+        {(!blank).then(|| view! {
+            <div class="worksheet-tools">
+                <button type="button" class="btn" disabled=busy
+                    on:click=move |_| page.open(Screen::Confirm(Confirm::reset(true)))>"Reset worksheet"</button>
+            </div>
+        })}
     }
 }
 
-pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(String, String)> {
+pub(super) fn spell_list_options(
+    lists: Option<&SpellLists>,
+    book: bool,
+    level: Option<u8>,
+) -> Vec<(String, String)> {
     let mut options = vec![(String::new(), "All spells".into())];
     if book {
         options.push((super::reader::BOOK.into(), "My spellbook".into()));
     }
-    page.lists.with(|lists| {
-        if let Some(lists) = lists {
-            options.extend(lists.classes.iter().map(|class| {
-                let name = class.name.clone();
-                let label =
-                    level.map_or_else(|| name.clone(), |n| format!("{name} · {}", level_name(n)));
-                (name, label)
-            }));
+    if let Some(lists) = lists {
+        for class in &lists.classes {
+            let name = class.name.clone();
+            match level {
+                Some(n) if n > 0 => {
+                    let level_text = level_name(n);
+                    options.push((name.clone(), format!("{name} · {level_text}")));
+                    options.push((
+                        format!("{}{name}", super::reader::LOWER),
+                        format!("{name} · {level_text} or lower"),
+                    ));
+                }
+                Some(n) => {
+                    let label = format!("{name} · {}", level_name(n));
+                    options.push((name, label));
+                }
+                None => options.push((name.clone(), name)),
+            }
         }
-    });
+    }
     options
+}
+
+pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(String, String)> {
+    page.lists
+        .with(|lists| spell_list_options(lists.as_deref(), book, level))
 }
 
 /// An in-flow choice list, like the app's directory filters. Creating a native select
@@ -377,6 +431,7 @@ fn AddLevel(page: Page) -> impl IntoView {
     });
     let level = RwSignal::new(choices.first().copied().unwrap_or_default());
     let count = RwSignal::new(3);
+    let busy = page.session.busy.read_only();
     let label = page.sheet.with_untracked(|s| {
         if s.as_ref().is_some_and(|s| s.style == Style::Individual) {
             "Slots"
@@ -388,13 +443,18 @@ fn AddLevel(page: Page) -> impl IntoView {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
             let number = level.get_untracked();
-            page.change(Change::AddLevel(number, count.get_untracked()), "Level added.", Some(level_id(number)), false);
+            let _ = page.try_change(
+                Change::AddLevel(number, count.get_untracked()),
+                "Level added.",
+                Some(level_id(number)),
+                false,
+            );
         }>
             <LevelSelect choices value=level label="Spell level" />
             <Show when=move || level.get() != 0>
                 <Count value=count min=1 label=Signal::derive(move || label) />
             </Show>
-            <button type="submit" class="btn btn-primary">"Add level"</button>
+            <button type="submit" class="btn btn-primary" disabled=busy>"Add level"</button>
         </form>
     }
 }
@@ -407,14 +467,20 @@ fn Capacity(page: Page, level: u8) -> impl IntoView {
             .map_or((0, 0), |l| (l.capacity, l.used))
     });
     let count = RwSignal::new(total);
+    let busy = page.session.busy.read_only();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            page.change(Change::Capacity(level, count.get_untracked()), "Pool size saved.", None, false);
+            let _ = page.try_change(
+                Change::Capacity(level, count.get_untracked()),
+                "Pool size saved.",
+                None,
+                false,
+            );
         }>
             <Count value=count min=used label=Signal::derive(|| "Shared slots") />
             <p>"Keep at least as many slots as you have spent."</p>
-            <button type="submit" class="btn btn-primary">"Save pool size"</button>
+            <button type="submit" class="btn btn-primary" disabled=busy>"Save pool size"</button>
         </form>
     }
 }
@@ -436,6 +502,7 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
     };
     let label = RwSignal::new(row.notes.label);
     let lock = RwSignal::new(row.notes.nonconvertible);
+    let busy = page.session.busy.read_only();
     let spent = row.spent;
     let assigned = row.spell.is_some();
     let title = row
@@ -451,20 +518,23 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
         <p>{title}</p>
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            page.change(Change::Notes(level, row_key, SlotNotes {
+            let _ = page.try_change(Change::Notes(level, row_key, SlotNotes {
                 label: label.with_untracked(|s| s.trim().to_owned()), nonconvertible: lock.get_untracked(),
             }), "Row updated.", Some(act_id(row_key)), false);
         }>
-            <label>"Slot label"<input type="text" value=label.get_untracked() maxlength="100" on:input=move |event| label.set(event_target_value(&event)) /></label>
+            <label>"Slot label"<input type="text" value=label.get_untracked() maxlength="100"
+                on:input=move |event| label.set(event_target_value(&event)) /></label>
             {individual.then(|| view! { <Check value=lock label="Mark as nonconvertible" /> })}
-            <button type="submit" class="btn btn-primary">"Save row"</button>
+            <button type="submit" class="btn btn-primary" disabled=busy>"Save row"</button>
         </form>
         <div class="worksheet-tools">
             {(individual && assigned && !spent).then(|| view! {
-                <button class="btn" on:click=move |_| page.change(Change::LeaveOpen(level, row_key),
+                <button class="btn" disabled=busy
+                    on:click=move |_| page.change(Change::LeaveOpen(level, row_key),
                     "Slot left open.", Some(act_id(row_key)), true)>"Leave slot open"</button>
             })}
-            <button class="btn" disabled=spent on:click=move |_| page.open(Screen::Confirm(Confirm::change(
+            <button class="btn" disabled=move || spent || busy.get()
+                on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                 if individual { "Remove this slot?" } else { "Remove this spell?" },
                 if individual { "This reduces the level’s capacity by one slot.".into() }
                     else { "This removes the spell from this level.".into() },
@@ -480,11 +550,12 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
     let minimum = RwSignal::new(item.minimum);
     let source = RwSignal::new(item.source.clone());
     let conditions = RwSignal::new(item.conditions.clone());
+    let busy = page.session.busy.read_only();
     let key = item.key;
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            page.change(Change::Conversion(Conversion {
+            let _ = page.try_change(Change::Conversion(Conversion {
                 key, spell: item.spell.clone(), minimum: minimum.get_untracked(),
                 source: source.with_untracked(|s| s.trim().to_owned()),
                 conditions: conditions.with_untracked(|s| s.trim().to_owned()),
@@ -493,15 +564,20 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
             <LevelSelect choices=(1..=9).collect() value=minimum label="Minimum slot level" />
             <label>"Source"<input type="text" required maxlength="100" value=source.get_untracked()
                 placeholder="For example, Preferred Spell"
-                on:input=move |event| source.set(event_target_value(&event)) /></label>
+                on:input=move |event| {
+                    source.set(event_target_value(&event));
+                    page.error.update(|e| if !e.is_empty() { e.clear(); });
+                } /></label>
             <label>"Conditions"<textarea maxlength="500" rows="3" prop:value=conditions.get_untracked()
                 on:input=move |event| conditions.set(event_target_value(&event)) /></label>
-            <button class="btn btn-primary" type="submit">"Save conversion"</button>
+            <button class="btn btn-primary" type="submit" disabled=busy>"Save conversion"</button>
         </form>
         {(key > 0).then(|| view! {
             <div class="worksheet-tools">
-                <button class="btn" on:click=move |_| page.pick(Purpose::Conversion(Some(key)))>"Change spell"</button>
-                <button class="btn" on:click=move |_| page.open(Screen::Confirm(Confirm::change(
+                <button class="btn" disabled=busy
+                    on:click=move |_| page.pick(Purpose::Conversion(Some(key)))>"Change spell"</button>
+                <button class="btn" disabled=busy
+                    on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                     "Remove conversion?", "This removes the reference.".into(), "Remove conversion",
                     Change::RemoveConversion(key), "Conversion removed.", None,
                 )))>"Remove conversion"</button>
@@ -542,12 +618,22 @@ const SUMMON: &[&str] = &[
     "summon-natures-ally-9",
 ];
 
-fn starting_list(page: Page, source: &str, slugs: &[&str], condition: &str) -> Vec<Conversion> {
+fn starting_list(
+    page: Page,
+    source: &str,
+    slugs: &[&str],
+    condition: &str,
+    max_level: u8,
+) -> Vec<Conversion> {
     page.library.with_value(|library| {
         slugs
             .iter()
             .enumerate()
             .filter_map(|(index, slug)| {
+                let minimum = (index + 1) as u8;
+                if minimum > max_level {
+                    return None;
+                }
                 let spell = EntryId::parse(format!("ref/spell/{slug}")).ok()?;
                 if library
                     .stub(&spell)
@@ -558,7 +644,7 @@ fn starting_list(page: Page, source: &str, slugs: &[&str], condition: &str) -> V
                 Some(Conversion {
                     key: 0,
                     spell,
-                    minimum: (index + 1) as u8,
+                    minimum,
                     source: source.into(),
                     conditions: condition.into(),
                 })
@@ -569,20 +655,28 @@ fn starting_list(page: Page, source: &str, slugs: &[&str], condition: &str) -> V
 
 #[component]
 fn StartingLists(page: Page) -> impl IntoView {
+    let max_level = page.sheet.with_untracked(|s| {
+        s.as_ref()
+            .and_then(|s| s.levels.iter().map(|l| l.number).filter(|&n| n > 0).max())
+            .unwrap_or(9)
+    });
+    let busy = page.session.busy.read_only();
     view! {
-        <p>"Add editable references from your installed library. Existing conversions stay on the worksheet."</p>
+        <p>"Add editable references from your installed library up to your highest active spell level. Existing conversions stay on the worksheet."</p>
         <div class="worksheet-tools">
             {[
                 ("Cleric cure", CURE, "Use a slot eligible for cure conversion."),
                 ("Cleric inflict", INFLICT, "Use a slot eligible for inflict conversion."),
                 ("Druid summon", SUMMON, "Use a slot eligible for summon nature’s ally."),
             ].into_iter().map(|(source, slugs, conditions)| {
-                let items = starting_list(page, source, slugs, conditions);
+                let items = starting_list(page, source, slugs, conditions, max_level);
                 let message = format!("{source} references added.");
+                let empty = items.is_empty();
                 view! {
-                    <button class="btn" disabled=items.is_empty() on:click=move |_| {
-                        page.change(Change::AddConversions(items.clone()), message.clone(), None, true);
-                    }>{source}</button>
+                    <button class="btn" disabled=move || busy.get() || empty
+                        on:click=move |_| {
+                            page.change(Change::AddConversions(items.clone()), message.clone(), None, true);
+                        }>{source}</button>
                 }
             }).collect_view()}
         </div>
@@ -610,7 +704,6 @@ fn TransferView(page: Page) -> impl IntoView {
         .get_untracked()
         .and_then(|s| serde_json::to_string(&Transfer::new(s)).ok());
     let input = RwSignal::new(String::new());
-    let error = RwSignal::new(String::new());
     view! {
         {data.map(|data| view! {
             <label class="worksheet-form">"Export worksheet"
@@ -635,22 +728,76 @@ fn TransferView(page: Page) -> impl IntoView {
                         action: Accept::Import(transfer),
                     }));
                 }
-                Err(message) => error.set(message.into()),
+                Err(message) => page.error.set(message.into()),
             }
         }>
             <label>"Import worksheet data"
                 <textarea spellcheck="false" rows="5" required maxlength=MAX_TRANSFER_BYTES.to_string()
-                    on:input=move |event| { input.set(event_target_value(&event)); error.set(String::new()); } />
+                    on:input=move |event| {
+                        input.set(event_target_value(&event));
+                        page.error.update(|e| if !e.is_empty() { e.clear(); });
+                    } />
             </label>
-            <p role="alert" class="error">{move || error.get()}</p>
-            <button type="submit" class="btn btn-primary">"Review import"</button>
+            <button type="submit" class="btn btn-primary" disabled=page.session.busy.read_only()>"Review import"</button>
         </form>
         <Show when=move || page.session.has_backup()>
-            <button class="btn" on:click=move |_| page.open(Screen::Confirm(Confirm {
+            <button class="btn" disabled=page.session.busy.read_only()
+                on:click=move |_| page.open(Screen::Confirm(Confirm {
                 heading: "Restore the pre-import worksheet?",
                 detail: "This replaces the current worksheet with the copy saved before the latest import.".into(),
                 label: "Restore previous worksheet", action: Accept::UndoImport,
             }))>"Undo import"</button>
         </Show>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};
+
+    #[test]
+    fn spell_list_options_include_lower_level_choices_only_for_leveled_slots() {
+        let lists = SpellLists {
+            spells: vec![SpellListSpell(
+                EntryId::parse("ref/spell/bless").unwrap(),
+                "Bless".into(),
+            )],
+            classes: vec![SpellListClass {
+                name: "Cleric".into(),
+                class: None,
+                levels: vec![SpellListLevel {
+                    level: 1,
+                    spells: vec![0],
+                }],
+            }],
+            details: Vec::new(),
+        };
+        assert_eq!(
+            spell_list_options(Some(&lists), false, Some(2)),
+            vec![
+                (String::new(), "All spells".into()),
+                ("Cleric".into(), "Cleric · 2nd level".into()),
+                (
+                    format!("{}Cleric", super::super::reader::LOWER),
+                    "Cleric · 2nd level or lower".into(),
+                ),
+            ]
+        );
+        assert_eq!(
+            spell_list_options(Some(&lists), false, Some(0)),
+            vec![
+                (String::new(), "All spells".into()),
+                ("Cleric".into(), "Cleric · Cantrips".into()),
+            ]
+        );
+        assert_eq!(
+            spell_list_options(Some(&lists), true, None),
+            vec![
+                (String::new(), "All spells".into()),
+                (super::super::reader::BOOK.into(), "My spellbook".into()),
+                ("Cleric".into(), "Cleric".into()),
+            ]
+        );
     }
 }
