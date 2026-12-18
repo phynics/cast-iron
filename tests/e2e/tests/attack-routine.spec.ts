@@ -2,6 +2,7 @@ import { installedTest as test, expect, type Page } from "./fixtures";
 import { installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const byLabel = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+const selectBox = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const rows = (page: Page) => page.locator(".attack-rolls > li");
 const copied = (page: Page) => page.getByLabel("Summary to copy");
@@ -251,6 +252,7 @@ test("Weapon editor keeps a protected draft with keyboard focus and two hands si
   await expect(copied(page)).toContainText("Shared axe [Thrown]");
   await edit.click();
   await button(page, "Remove weapon").click();
+  await expect(button(page, "Remove and leave gaps")).toBeFocused();
   await button(page, "Remove and leave gaps").click();
   await expect(off).toHaveValue("removed");
   await expect(copied(page)).toContainText("Choose a weapon");
@@ -327,4 +329,88 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await button(page, "Save changes").click();
   await expect(rapid.getByRole("button", { name: /use, Thrown · Improvised −4/ })).toBeDisabled();
   await expect(copied(page)).toContainText("Crossbow [Thrown, Improvised −4]");
+});
+
+test("Extra damage rows, natural attacks, focus preservation, and 200% mobile layout", async ({ page }) => {
+  await setup(page, "11", "4", "3");
+  await add(page, "Bite", "Ordinary", "Primary weapon");
+  await add(page, "Wing", "Ordinary", "Keep current assignments");
+
+  // Extra damage add/remove keeps stable IDs, wraps in fieldsets, and moves focus without panicking.
+  await button(page, "Edit primary weapon").click();
+  await editor(page).locator(details("Other bonuses")).click();
+  await button(page, "Add extra damage").click();
+  await button(page, "Add extra damage").click();
+  const extraGroup1 = editor(page).getByRole("group", { name: "Extra damage 1" });
+  const extraGroup2 = editor(page).getByRole("group", { name: "Extra damage 2" });
+  await extraGroup1.getByLabel("Extra damage", { exact: true }).fill("1d6 fire");
+  await extraGroup2.getByLabel("Extra damage", { exact: true }).fill("1d6 acid");
+  await button(page, "Remove extra damage 1").click();
+  await expect(editor(page).getByRole("group", { name: /^Extra damage \d+$/ })).toHaveCount(1);
+  await expect(extraGroup1.getByLabel("Extra damage", { exact: true })).toHaveValue("1d6 acid");
+  await expect(button(page, "Remove extra damage 1")).toBeFocused();
+  await button(page, "Remove extra damage 1").click();
+  await expect(button(page, "Add extra damage")).toBeFocused();
+  await button(page, "Save changes").click();
+
+  // Natural attacks full routine omits forced BAB iteratives, and secondary naturals work.
+  await selectBox(page, "Routine").selectOption({ label: "Full attack · Natural attacks" });
+  await expect(rows(page)).toHaveCount(1);
+  const exceptions = page.locator(details("Exceptions and weapon profiles"));
+  await exceptions.click();
+  await button(page, "Add secondary natural attack").click();
+  await button(page, "Add secondary natural attack").click();
+  await selectBox(page, "Secondary natural weapon 1").selectOption({ label: "Wing · 1d6 · Ordinary" });
+  await selectBox(page, "Secondary natural weapon 2").selectOption({ label: "Wing · 1d6 · Ordinary" });
+  await expect(rows(page)).toHaveCount(3);
+  await button(page, "Remove secondary attack 1").click();
+  await expect(button(page, "Remove secondary attack 1")).toBeFocused();
+  await button(page, "Remove secondary attack 1").click();
+  await expect(button(page, "Add secondary natural attack")).toBeFocused();
+
+  // Named attack & scoped modifier disambiguation and focus preservation.
+  await button(page, "Add named attack").click();
+  await button(page, "Add named attack").click();
+  await expect(page.getByRole("group", { name: "Named attack 2" })).toBeVisible();
+  await button(page, "Remove named attack 1").click();
+  await expect(button(page, "Remove named attack 1")).toBeFocused();
+  await button(page, "Remove named attack 1").click();
+  await expect(button(page, "Add named attack")).toBeFocused();
+
+  await button(page, "Add hand or weapon modifier").click();
+  await button(page, "Add hand or weapon modifier").click();
+  await expect(page.getByRole("group", { name: "Scoped modifier 2" })).toBeVisible();
+  await button(page, "Remove scoped modifier 1").click();
+  await expect(button(page, "Remove scoped modifier 1")).toBeFocused();
+  await button(page, "Remove scoped modifier 1").click();
+  await expect(button(page, "Add hand or weapon modifier")).toBeFocused();
+
+  // Spell Combat allows secondary natural attacks when active.
+  await selectBox(page, "Routine").selectOption({ label: "Spell Combat" });
+  await button(page, "Add secondary natural attack").click();
+  await selectBox(page, "Secondary natural weapon 1").selectOption({ label: "Wing · 1d6 · Ordinary" });
+  await expect(rows(page)).toHaveCount(4);
+
+  // Mobile 320px and 390px at 200% text enlargement have no horizontal overflow.
+  await selectBox(page, "Routine").selectOption({ label: "Full attack" });
+  await selectBox(page, "Grip").selectOption({ label: "Two weapons" });
+  await rows(page).first().locator(".attack-calculation > summary").click();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth, `overflow at ${width}px @ 200%`).toBeLessThanOrEqual(overflow.clientWidth);
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+  // Reset worksheet links confirmation with aria-controls and restores focus after confirm.
+  const reset = button(page, "Reset worksheet");
+  await expect(reset).toHaveAttribute("aria-controls", "attack-reset-confirm");
+  await reset.click();
+  await button(page, "Clear worksheet and profiles").click();
+  await expect(reset).toBeFocused();
+  await expect(copied(page)).toContainText("Choose a weapon");
 });

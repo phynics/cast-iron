@@ -15,20 +15,26 @@ pub(super) struct Draft {
     weapon: Weapon,
     assignment: Assignment,
     from_off_hand: bool,
+    next_extra_id: u32,
 }
 
 impl Draft {
     pub(super) fn open(profile: Option<(WeaponId, Weapon)>, from_off_hand: bool) -> Self {
-        let (id, weapon) = profile.map_or_else(
+        let (id, mut weapon) = profile.map_or_else(
             || (None, Weapon::default()),
             |(id, weapon)| (Some(id), weapon),
         );
+        for (index, item) in weapon.extra.iter_mut().enumerate() {
+            item.id = index as u32 + 1;
+        }
+        let next_extra_id = weapon.extra.len() as u32 + 1;
         Self {
             open: true,
             id,
             weapon,
             from_off_hand,
             assignment: Assignment::Keep,
+            next_extra_id,
         }
     }
 }
@@ -299,12 +305,15 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         <p class="subtle">"For Manyshot, mark precision damage once per roll."</p>
                     </details>
                     <div hidden=move || !existing()>
-                        <button type="button" class="btn" hidden=move || confirming.get() on:click=move |_| confirming.set(true)>
+                        <button type="button" class="btn" hidden=move || confirming.get() on:click=move |_| {
+                            focus_after_render("attack-confirm-remove-weapon".into());
+                            confirming.set(true);
+                        }>
                             "Remove weapon"
                         </button>
                         <div hidden=move || !confirming.get()>
                             <p>"Assigned rolls will show a gap until you choose a replacement."</p>
-                            <button type="button" class="btn" on:click=move |_| {
+                            <button type="button" class="btn" id="attack-confirm-remove-weapon" on:click=move |_| {
                                 if let Some(id) = draft.with_untracked(|d| d.id) {
                                     sheet.update(|s| s.weapons.retain(|(key, _)| *key != id));
                                     page.opener.set_value(None);
@@ -330,27 +339,72 @@ pub(super) fn WeaponEditor() -> impl IntoView {
 fn ExtraFields() -> impl IntoView {
     let draft = expect_context::<Page>().draft;
     view! {
-        <For each=move || draft.with(|d| (0..d.weapon.extra.len()).collect::<Vec<_>>())
-            key=|index| *index children=move |index| {
-                let extra = move || draft.with(|d| d.weapon.extra.get(index).cloned().unwrap_or_default());
+        <For each=move || draft.with(|d| d.weapon.extra.iter().map(|e| e.id).collect::<Vec<_>>())
+            key=|id| *id children=move |id| {
+                let extra = move || {
+                    draft.with(|d| {
+                        d.weapon
+                            .extra
+                            .iter()
+                            .find(|e| e.id == id)
+                            .cloned()
+                            .unwrap_or_default()
+                    })
+                };
+                let index = move || {
+                    draft.with(|d| {
+                        d.weapon
+                            .extra
+                            .iter()
+                            .position(|e| e.id == id)
+                            .map(|i| i + 1)
+                    })
+                };
                 view! {
-                    <div class="attack-grid">
-                        <Text label="Extra damage" placeholder="1d6 fire or 2 on first hit"
-                            value=Signal::derive(move || extra().expression)
-                            set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.get_mut(index) {
-                                extra.expression = value;
-                            }) />
-                        <TimingField value=Signal::derive(move || extra().timing)
-                            set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.get_mut(index) {
-                                extra.timing = value;
-                            }) />
-                        <button type="button" class="btn" on:click=move |_| draft.update(|d| {
-                            d.weapon.extra.remove(index);
-                        })>"Remove extra damage"</button>
-                    </div>
+                    <fieldset class="attack-extra">
+                        <legend>{move || index().map_or_else(|| "Extra damage".into(), |i| format!("Extra damage {i}"))}</legend>
+                        <div class="attack-grid">
+                            <Text label="Extra damage" placeholder="1d6 fire or 2 on first hit"
+                                value=Signal::derive(move || extra().expression)
+                                set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
+                                    extra.expression = value;
+                                }) />
+                            <TimingField value=Signal::derive(move || extra().timing)
+                                set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
+                                    extra.timing = value;
+                                }) />
+                        </div>
+                        <button type="button" class="btn"
+                            id=format!("attack-extra-remove-{id}")
+                            aria-label=move || {
+                                index().map_or_else(
+                                    || "Remove extra damage".into(),
+                                    |i| format!("Remove extra damage {i}"),
+                                )
+                            }
+                            on:click=move |_| {
+                                let target = draft.with_untracked(|d| {
+                                    let list = &d.weapon.extra;
+                                    let pos = list.iter().position(|e| e.id == id);
+                                    pos.and_then(|pos| {
+                                        list.get(pos + 1)
+                                            .or_else(|| pos.checked_sub(1).and_then(|p| list.get(p)))
+                                            .map(|e| format!("attack-extra-remove-{}", e.id))
+                                    })
+                                    .unwrap_or_else(|| "attack-add-extra-damage".into())
+                                });
+                                focus_after_render(target);
+                                draft.update(|d| d.weapon.extra.retain(|e| e.id != id));
+                            }>"Remove extra damage"</button>
+                    </fieldset>
                 }
             } />
-        <button type="button" class="btn" on:click=move |_| draft.update(|d| d.weapon.extra.push(ExtraDamage::default()))>
+        <button type="button" class="btn" id="attack-add-extra-damage"
+            on:click=move |_| draft.update(|d| {
+                let id = d.next_extra_id;
+                d.next_extra_id += 1;
+                d.weapon.extra.push(ExtraDamage { id, ..ExtraDamage::default() });
+            })>
             "Add extra damage"
         </button>
     }
