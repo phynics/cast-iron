@@ -38,4 +38,6 @@ largest_file_bytes = 30970000
 # UI/UX design review polish (#884, #885): Home unstar Undo and active-book count, Quick search
 # subtitle highlighting and inactive match count, Attack routine empty state and override guard,
 # Installer release date and collapsible iPhone note added 11,752 bytes. Measured 3,530,194 bytes.
-wasm_bytes = 3550000
+# Spellcasting multiclass, class progression fill-in with overrides, ability bonus slots,
+# domain/school slot kinds, and v1->v2 migration added 177,998 bytes. Measured 3,708,192 bytes.
+wasm_bytes = 3730000

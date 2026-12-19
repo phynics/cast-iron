@@ -1,7 +1,7 @@
 use super::editor::{ChoiceMenu, Screen, spell_lists};
 use super::{Origin, Page, level_name, plain_click, read_id};
 use crate::route::Route;
-use crate::spellcasting::{Change, Conversion, Worksheet};
+use crate::spellcasting::{Change, Conversion, SlotKind, Worksheet};
 use crate::views::{fresh::IntoFresh, rich, sources, util};
 use cast_iron_schema::{
     Block, EntryId, EntryKind, Inline, RuleEntry, SpellLists, StatRow, TypedFields,
@@ -19,7 +19,11 @@ pub(super) struct Read {
 
 #[derive(Clone, Copy)]
 pub(super) enum Purpose {
-    Row { number: u8, row: Option<u32> },
+    Row {
+        class_id: u32,
+        number: u8,
+        row: Option<u32>,
+    },
     Book,
     Conversion(Option<u32>),
 }
@@ -43,8 +47,16 @@ const RESULT_ID: &str = "worksheet-result-";
 impl Pick {
     pub fn new(purpose: Purpose, worksheet: &Worksheet) -> Self {
         let scope = match purpose {
-            Purpose::Row { .. } if worksheet.show_book && !worksheet.book.is_empty() => BOOK.into(),
-            Purpose::Row { .. } => worksheet.list.clone(),
+            Purpose::Row { class_id, .. } => {
+                let class = worksheet
+                    .class(class_id)
+                    .unwrap_or_else(|| worksheet.primary_class());
+                if class.show_book && !worksheet.book.is_empty() {
+                    BOOK.into()
+                } else {
+                    class.list.clone()
+                }
+            }
             Purpose::Book | Purpose::Conversion(_) => String::new(),
         };
         Self {
@@ -62,7 +74,11 @@ impl Pick {
             Purpose::Book => ("Record a spell".into(), "Spellbook".into()),
             Purpose::Conversion(None) => ("Add a conversion".into(), String::new()),
             Purpose::Conversion(Some(_)) => ("Change conversion spell".into(), String::new()),
-            Purpose::Row { number, row } => page.sheet.with_untracked(|sheet| {
+            Purpose::Row {
+                class_id,
+                number,
+                row,
+            } => page.sheet.with_untracked(|sheet| {
                 let existing = sheet
                     .as_ref()
                     .and_then(|sheet| sheet.level(number))
@@ -74,9 +90,21 @@ impl Pick {
                             .find(|(_, r)| Some(r.key) == row)
                     });
                 let mut subtitle = level_name(number);
+                if let Some(sheet) = sheet.as_ref()
+                    && sheet.is_multiclass()
+                    && let Some(class) = sheet.class(class_id)
+                {
+                    subtitle.push_str(&format!(" · {}", class.name));
+                }
                 if let Some((index, slot)) = existing {
-                    if sheet.as_ref().is_some_and(|s| s.individual(number)) {
+                    if sheet
+                        .as_ref()
+                        .is_some_and(|s| s.class_is_individual(slot.class_id, number))
+                    {
                         subtitle.push_str(&format!(" · Slot {}", index + 1));
+                    }
+                    if let Some(badge) = slot.notes.kind.badge() {
+                        subtitle.push_str(&format!(" · {badge}"));
                     }
                     if !slot.notes.label.is_empty() {
                         subtitle.push_str(&format!(" · {}", slot.notes.label));
@@ -381,7 +409,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         !matches!(pick.get_value().purpose, Purpose::Book)
             && page
                 .sheet
-                .with(|sheet| sheet.as_ref().is_some_and(|sheet| sheet.show_book))
+                .with(|sheet| sheet.as_ref().is_some_and(Worksheet::show_book))
     };
     let lists_loading = move || {
         page.lists.with(Option::is_none)
@@ -404,23 +432,36 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             let mut book = BTreeSet::new();
             book.extend(s.book.iter().map(|id| page.canonical(id)));
             let mut excluded = BTreeSet::new();
-            match purpose {
-                Purpose::Book => excluded.extend(book.iter().cloned()),
-                Purpose::Row { number, row } if !s.individual(number) => {
-                    if let Some(level) = s.level(number) {
+            let default_list = match purpose {
+                Purpose::Book => {
+                    excluded.extend(book.iter().cloned());
+                    s.primary_class().list.clone()
+                }
+                Purpose::Row {
+                    class_id,
+                    number,
+                    row,
+                } => {
+                    if !s.class_is_individual(class_id, number)
+                        && let Some(level) = s.level(number)
+                    {
                         excluded.extend(
                             level
                                 .rows
                                 .iter()
-                                .filter(|r| Some(r.key) != row)
+                                .filter(|r| r.class_id == class_id && Some(r.key) != row)
                                 .filter_map(|r| r.spell.as_ref())
                                 .map(|id| page.canonical(id)),
                         );
                     }
+                    s.class(class_id)
+                        .unwrap_or_else(|| s.primary_class())
+                        .list
+                        .clone()
                 }
-                _ => {}
-            }
-            (s.list.clone(), book, excluded)
+                Purpose::Conversion(_) => s.primary_class().list.clone(),
+            };
+            (default_list, book, excluded)
         });
         page.lists.with(|lists| {
             filter_picker_spells(
@@ -450,6 +491,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         Purpose::Row {
             number,
             row: Some(key),
+            ..
         } => page.sheet.with(|sheet| {
             let worksheet = sheet.as_ref()?;
             let row = worksheet
@@ -458,7 +500,11 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 .iter()
                 .find(|r| r.key == key)?
                 .clone();
-            Some((number, worksheet.individual(number), row))
+            Some((
+                number,
+                worksheet.class_is_individual(row.class_id, number),
+                row,
+            ))
         }),
         _ => None,
     };
@@ -525,15 +571,25 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
             false,
         ),
         Purpose::Conversion(_) => ("Use for conversion", None, false, false),
-        Purpose::Row { number, row: None } => (
+        Purpose::Row {
+            class_id,
+            number,
+            row: None,
+        } => (
             "Add spell",
-            Some(Change::AddRow(number, Some(spell.clone()))),
+            Some(Change::AddRow {
+                class_id,
+                number,
+                spell: Some(spell.clone()),
+                kind: SlotKind::Standard,
+            }),
             false,
             false,
         ),
         Purpose::Row {
             number,
             row: Some(key),
+            ..
         } => {
             let current = page.sheet.with_untracked(|sheet| {
                 sheet
@@ -783,16 +839,31 @@ mod tests {
     #[test]
     fn class_scope_filters_by_slot_level_and_uses_selected_caster_level() {
         let lists = sample_lists();
-        let cleric = Worksheet::new(Style::Individual, "Cleric".into(), false, 1, 2, false)
+        let cleric =
+            Worksheet::new_simple(Style::Individual, "Cleric".into(), false, 1, 2, false).unwrap();
+        let cid = cleric.primary_class().id;
+        let cleric = cleric
+            .apply(Change::AddLevel {
+                class_id: cid,
+                number: 2,
+                capacity: 1,
+                bonus: 0,
+                specialty: None,
+            })
             .unwrap()
-            .apply(Change::AddLevel(2, 1))
-            .unwrap()
-            .apply(Change::AddLevel(3, 1))
+            .apply(Change::AddLevel {
+                class_id: cid,
+                number: 3,
+                capacity: 1,
+                bonus: 0,
+                specialty: None,
+            })
             .unwrap();
         let pick_l1 = Pick::new(
             Purpose::Row {
+                class_id: cid,
                 number: 1,
-                row: Some(1),
+                row: Some(cleric.level(1).unwrap().rows[0].key),
             },
             &cleric,
         );
@@ -804,7 +875,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 &pick_l1.scope,
-                &cleric.list,
+                &cleric.primary_class().list,
                 Some(1),
                 &BTreeSet::new(),
                 &BTreeSet::new(),
@@ -834,7 +905,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 "Cleric",
-                &cleric.list,
+                &cleric.primary_class().list,
                 Some(2),
                 &BTreeSet::new(),
                 &BTreeSet::new(),
@@ -848,7 +919,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 "Cleric",
-                &cleric.list,
+                &cleric.primary_class().list,
                 Some(3),
                 &BTreeSet::new(),
                 &BTreeSet::new(),
@@ -922,11 +993,25 @@ mod tests {
     #[test]
     fn spellbook_default_scope_filters_by_slot_level_and_caster_list() {
         let lists = sample_lists();
-        let mut wizard = Worksheet::new(Style::Individual, "Wizard".into(), true, 1, 2, false)
+        let wizard =
+            Worksheet::new_simple(Style::Individual, "Wizard".into(), true, 1, 2, false).unwrap();
+        let wid = wizard.primary_class().id;
+        let mut wizard = wizard
+            .apply(Change::AddLevel {
+                class_id: wid,
+                number: 2,
+                capacity: 1,
+                bonus: 0,
+                specialty: None,
+            })
             .unwrap()
-            .apply(Change::AddLevel(2, 1))
-            .unwrap()
-            .apply(Change::AddLevel(3, 1))
+            .apply(Change::AddLevel {
+                class_id: wid,
+                number: 3,
+                capacity: 1,
+                bonus: 0,
+                specialty: None,
+            })
             .unwrap();
         for slug in [
             "bless",
@@ -942,8 +1027,9 @@ mod tests {
 
         let pick_l1 = Pick::new(
             Purpose::Row {
+                class_id: wid,
                 number: 1,
-                row: Some(1),
+                row: Some(wizard.level(1).unwrap().rows[0].key),
             },
             &wizard,
         );
@@ -956,7 +1042,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 &pick_l1.scope,
-                &wizard.list,
+                &wizard.primary_class().list,
                 Some(1),
                 &book,
                 &BTreeSet::new(),
@@ -970,7 +1056,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 BOOK,
-                &wizard.list,
+                &wizard.primary_class().list,
                 Some(2),
                 &book,
                 &BTreeSet::new(),
@@ -984,7 +1070,7 @@ mod tests {
                 Vec::new,
                 |_| true,
                 BOOK,
-                &wizard.list,
+                &wizard.primary_class().list,
                 Some(3),
                 &book,
                 &BTreeSet::new(),

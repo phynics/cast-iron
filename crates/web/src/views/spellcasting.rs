@@ -4,7 +4,9 @@ mod session;
 
 use crate::library::{Library, use_library};
 use crate::route::{self, Route};
-use crate::spellcasting::{Change, Conversion, Level, MAX_COUNT, Style, Worksheet};
+use crate::spellcasting::{
+    Change, Conversion, Level, MAX_CLASSES, MAX_COUNT, SlotKind, Style, Worksheet,
+};
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
@@ -131,6 +133,14 @@ fn act_id(key: u32) -> String {
     format!("worksheet-action-{key}")
 }
 
+fn pool_expend_id(class_id: u32, level: u8) -> String {
+    format!("worksheet-pool-expend-{class_id}-{level}")
+}
+
+fn pool_restore_id(class_id: u32, level: u8) -> String {
+    format!("worksheet-pool-{class_id}-{level}")
+}
+
 fn level_name(level: u8) -> String {
     match level {
         0 => "Cantrips".into(),
@@ -157,6 +167,20 @@ struct Page {
 }
 
 impl Page {
+    fn is_multiclass(self) -> bool {
+        self.sheet
+            .with(|s| s.as_ref().is_some_and(Worksheet::is_multiclass))
+    }
+
+    fn class_name(self, class_id: u32) -> String {
+        self.sheet.with(|s| {
+            s.as_ref()
+                .and_then(|s| s.class(class_id))
+                .map(|c| c.name.clone())
+                .unwrap_or_default()
+        })
+    }
+
     fn set_mode(self, mode: Mode) {
         self.mode.set(mode);
         VISITS.with_borrow_mut(|visits| {
@@ -314,14 +338,24 @@ pub fn Spellcasting() -> impl IntoView {
     reader::load_summaries(page);
     let configured = move || page.sheet.with(Option::is_some);
     let busy = session.busy.read_only();
+    let roster = move || {
+        page.sheet.with(|s| {
+            s.as_ref()
+                .map(Worksheet::roster_summary)
+                .unwrap_or_default()
+        })
+    };
     view! {
         <div class="worksheet">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <header class="worksheet-heading">
+            <header class="worksheet-heading worksheet-page-head">
                 <h1 id="worksheet-heading" tabindex="-1">"Spellcasting"</h1>
+                <Show when=move || !roster().is_empty()>
+                    <p class="worksheet-roster worksheet-muted">{roster}</p>
+                </Show>
             </header>
-            <div class="worksheet-tools">
-                <p role="status" class="status">{move || session.status.get()}</p>
+            <div class="worksheet-status-bar">
+                <p role="status" class="status worksheet-status">{move || session.status.get()}</p>
                 <Show when=move || session.global_undo()>
                     <button class="btn" disabled=busy on:click=move |_| session.undo()>"Undo last change"</button>
                 </Show>
@@ -360,7 +394,7 @@ pub fn Spellcasting() -> impl IntoView {
                     view! {
                         <section class="worksheet-empty">
                             <h2>"Track your daily slots"</h2>
-                            <p>"Choose how you spend slots and set your first level. Add more levels as you prepare."</p>
+                            <p>"Fill slots from your class table or enter them manually. Add multiple classes as you multiclass."</p>
                             <p class="muted">"Saved offline on this device."</p>
                             <div class="actions worksheet-empty-actions">
                                 <button class="btn btn-primary" disabled=move || !session.can_configure(true)
@@ -389,33 +423,40 @@ pub fn Spellcasting() -> impl IntoView {
 fn WorksheetBody(page: Page) -> impl IntoView {
     let book = move || {
         page.sheet
-            .with(|sheet| sheet.as_ref().is_some_and(|sheet| sheet.show_book))
+            .with(|sheet| sheet.as_ref().is_some_and(Worksheet::show_book))
     };
     let spent = move || {
         page.sheet
             .with(|sheet| sheet.as_ref().map_or(0, Worksheet::spent))
     };
+    let can_add_class = move || {
+        !page.session.busy.get()
+            && page
+                .sheet
+                .with(|s| s.as_ref().is_some_and(|s| s.classes.len() < MAX_CLASSES))
+    };
     let busy = page.session.busy.read_only();
     view! {
-        <div class="worksheet-tools worksheet-modes" role="group" aria-label="Worksheet mode">
-            <button id="worksheet-play" class="btn" aria-pressed=move || (page.mode.get() == Mode::Play).to_string()
-                on:click=move |_| page.set_mode(Mode::Play)>"In play"</button>
-            <button id="worksheet-prepare" class="btn" aria-pressed=move || (page.mode.get() == Mode::Prepare).to_string()
-                on:click=move |_| page.set_mode(Mode::Prepare)>"Prepare"</button>
-            <Show when=book>
-                <button class="btn" aria-pressed=move || (page.mode.get() == Mode::Book).to_string()
-                    on:click=move |_| page.set_mode(Mode::Book)>"Spellbook"</button>
-            </Show>
-        </div>
-        <div class="worksheet-tools">
-            <button class="btn" disabled=move || spent() == 0 || busy.get()
+        <div class="worksheet-modes">
+            <div class="worksheet-mode-tabs" role="group" aria-label="Worksheet mode">
+                <button id="worksheet-play" class="worksheet-tab" aria-pressed=move || (page.mode.get() == Mode::Play).to_string()
+                    on:click=move |_| page.set_mode(Mode::Play)>"In play"</button>
+                <button id="worksheet-prepare" class="worksheet-tab" aria-pressed=move || (page.mode.get() == Mode::Prepare).to_string()
+                    on:click=move |_| page.set_mode(Mode::Prepare)>"Prepare"</button>
+                <Show when=book>
+                    <button class="worksheet-tab" aria-pressed=move || (page.mode.get() == Mode::Book).to_string()
+                        on:click=move |_| page.set_mode(Mode::Book)>"Spellbook"</button>
+                </Show>
+            </div>
+            <button class="btn worksheet-restore-btn" disabled=move || spent() == 0 || busy.get()
                 on:click=move |_| page.open(Screen::Confirm(Confirm::restore(spent())))>"Restore all"</button>
         </div>
         <Show when=move || page.mode.get() == Mode::Prepare>
-            <div class="worksheet-tools">
-                <p>{move || page.sheet.with(|sheet| sheet.as_ref().map(|sheet| sheet.style.label()))}</p>
+            <div class="worksheet-tools worksheet-prep-bar">
                 <button class="btn" disabled=busy
-                    on:click=move |_| page.open(Screen::Setup)>"Casting setup"</button>
+                    on:click=move |_| page.open(Screen::Classes)>"Casting setup"</button>
+                <button class="btn" disabled=move || !can_add_class()
+                    on:click=move |_| page.open(Screen::AddClass)>"Add class"</button>
             </div>
         </Show>
         <Show when=move || page.mode.get() != Mode::Book || !book()>
@@ -431,7 +472,7 @@ fn WorksheetBody(page: Page) -> impl IntoView {
             <Show when=move || page.mode.get() == Mode::Prepare>
                 <div class="worksheet-tools">
                     <button class="btn" disabled=move || page.session.busy.get()
-                        || page.sheet.with(|s| s.as_ref().is_some_and(|s| s.levels.len() == 10))
+                        || page.sheet.with(|s| s.as_ref().is_some_and(|s| s.levels.len() == 10 && !s.is_multiclass()))
                         on:click=move |_| page.open(Screen::AddLevel)>"Add a level"</button>
                 </div>
             </Show>
@@ -449,38 +490,75 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
         page.sheet
             .with(|sheet| sheet.as_ref()?.level(number).cloned())
     });
-    let style = move || {
-        page.sheet
-            .with(|sheet| sheet.as_ref().map_or(Style::Individual, |s| s.style))
+    let has_individual = move || {
+        number > 0
+            && page.sheet.with(|s| {
+                s.as_ref()
+                    .is_some_and(|s| s.classes.iter().any(|c| c.style == Style::Individual))
+            })
     };
-    let shared = move || number > 0 && style() != Style::Individual;
-    let new_label = move || match (number, style()) {
-        (0, _) => "Add cantrip",
-        (_, Style::Individual) => "Add open slot",
-        (_, Style::Known) => "Add known spell",
-        (_, Style::Hybrid) => "Prepare a spell",
+    let shared_classes = move || {
+        if number == 0 {
+            return Vec::new();
+        }
+        page.sheet.with(|s| {
+            s.as_ref()
+                .map(|s| {
+                    s.classes
+                        .iter()
+                        .filter(|c| c.style != Style::Individual)
+                        .map(|c| (c.id, c.name.clone(), c.style))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
     };
     let busy = page.session.busy.read_only();
     view! {
         <section class="worksheet-level" aria-labelledby=level_id(number)>
             <header class="worksheet-heading">
                 <h2 id=level_id(number) tabindex="-1">{level_name(number)}</h2>
-                <span class="worksheet-muted">{move || level.with(|l| l.as_ref().map(|l| l.balance(style())))}</span>
+                <span class="worksheet-muted worksheet-balance">{move || {
+                    page.sheet.with(|sheet| {
+                        let sheet = sheet.as_ref()?;
+                        Some(sheet.level(number)?.balance(sheet))
+                    })
+                }}</span>
             </header>
-            <Show when=shared>
-                <div class="worksheet-tools">
-                    <button id=format!("worksheet-pool-expend-{number}") class="btn"
-                        disabled=move || busy.get() || level.with(|l| l.as_ref().is_none_or(|l| l.used >= l.capacity))
-                        on:click=move |_| pool_change(page, number, true)>"Expend one"</button>
-                    <button id=format!("worksheet-pool-{number}") class="btn"
-                        disabled=move || busy.get() || level.with(|l| l.as_ref().is_none_or(|l| l.used == 0))
-                        on:click=move |_| pool_change(page, number, false)>"Restore one"</button>
-                    <Show when=move || page.mode.get() == Mode::Prepare>
-                        <button class="btn" disabled=busy
-                            on:click=move |_| page.open(Screen::Capacity(number))>"Edit pool size"</button>
-                    </Show>
-                </div>
-            </Show>
+            <For
+                each=move || level.with(|l| l.iter().flat_map(|l| l.pools.iter().map(|p| p.class_id)).collect::<Vec<_>>())
+                key=|cid| *cid
+                children=move |class_id| {
+                    let pool = move || level.with(|l| l.as_ref().and_then(|l| l.pool(class_id).cloned()));
+                    let show_label = move || {
+                        page.is_multiclass()
+                            || level.with(|l| l.as_ref().is_some_and(|l| {
+                                l.rows.iter().any(|r| page.sheet.with(|s| s.as_ref().is_some_and(|s| s.class_is_individual(r.class_id, number))))
+                            }))
+                    };
+                    view! {
+                        <div class="worksheet-pool-bar">
+                            <Show when=show_label>
+                                <span class="worksheet-muted worksheet-pool-label">{move || {
+                                    pool().map(|p| format!("{} · {}", page.class_name(class_id), p.balance()))
+                                }}</span>
+                            </Show>
+                            <div class="worksheet-tools worksheet-pool-actions">
+                                <button id=pool_expend_id(class_id, number) class="btn"
+                                    disabled=move || busy.get() || pool().is_none_or(|p| p.used >= p.capacity)
+                                    on:click=move |_| pool_change(page, class_id, number, true)>"Expend one"</button>
+                                <button id=pool_restore_id(class_id, number) class="btn"
+                                    disabled=move || busy.get() || pool().is_none_or(|p| p.used == 0)
+                                    on:click=move |_| pool_change(page, class_id, number, false)>"Restore one"</button>
+                                <Show when=move || page.mode.get() == Mode::Prepare>
+                                    <button class="btn" disabled=busy
+                                        on:click=move |_| page.open(Screen::Capacity(class_id, number))>"Edit pool size"</button>
+                                </Show>
+                            </div>
+                        </div>
+                    }
+                }
+            />
             <ul class="worksheet-rows">
                 <For
                     each=move || level.with(|level| {
@@ -492,15 +570,48 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
             </ul>
             <Show when=move || page.mode.get() == Mode::Prepare>
                 <div class="worksheet-tools">
-                    <button class="btn" disabled=move || busy.get()
-                        || level.with(|level| level.as_ref().is_none_or(|level| level.rows.len() >= usize::from(MAX_COUNT)))
-                        on:click=move |_| {
-                            if new_label() == "Add open slot" {
-                                page.change(Change::AddRow(number, None), "Open slot added.", None, false);
+                    <Show when=move || number == 0>
+                        <button class="btn" disabled=move || busy.get()
+                            || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
+                            on:click=move |_| {
+                                let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
+                                page.pick(Purpose::Row { class_id: cid, number: 0, row: None });
+                            }>"Add cantrip"</button>
+                    </Show>
+                    <Show when=has_individual>
+                        <button class="btn" disabled=move || busy.get()
+                            || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
+                            on:click=move |_| {
+                                if page.is_multiclass() {
+                                    page.open(Screen::AddSlot(number));
+                                } else {
+                                    let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
+                                    page.change(
+                                        Change::AddRow { class_id: cid, number, spell: None, kind: SlotKind::Standard },
+                                        "Open slot added.",
+                                        None,
+                                        false,
+                                    );
+                                }
+                            }>"Add open slot"</button>
+                    </Show>
+                    <For
+                        each=shared_classes
+                        key=|(id, _, _)| *id
+                        children=move |(cid, cname, style)| {
+                            let base_label = if style == Style::Hybrid { "Prepare a spell" } else { "Add known spell" };
+                            let label = if page.is_multiclass() {
+                                format!("{base_label} ({cname})")
                             } else {
-                                page.pick(Purpose::Row { number, row: None });
+                                base_label.into()
+                            };
+                            view! {
+                                <button class="btn" disabled=move || busy.get()
+                                    || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
+                                    on:click=move |_| page.pick(Purpose::Row { class_id: cid, number, row: None })>{label}</button>
                             }
-                        }>{new_label}</button>
+                        }
+                    />
                     <button class="btn"
                         disabled=move || !can_remove_level(page, number)
                         on:click=move |_| page.open(Screen::Confirm(Confirm::change(
@@ -527,36 +638,48 @@ fn can_remove_level(page: Page, number: u8) -> bool {
         })
 }
 
-fn pool_change(page: Page, number: u8, expend: bool) {
+fn pool_change(page: Page, class_id: u32, number: u8, expend: bool) {
     let (change, message, focus) = if expend {
-        let focus = page.sheet.with_untracked(|s| {
+        let exhausted = page.sheet.with_untracked(|s| {
             s.as_ref()
                 .and_then(|s| s.level(number))
-                .is_some_and(|l| l.used + 1 >= l.capacity)
+                .and_then(|l| l.pool(class_id))
+                .is_some_and(|p| p.used + 1 >= p.capacity)
         });
         (
-            Change::ExpendPool(number),
+            Change::ExpendPool { class_id, number },
             "Slot expended.",
-            Some(if focus {
-                format!("worksheet-pool-{number}")
+            Some(if exhausted {
+                pool_restore_id(class_id, number)
             } else {
-                format!("worksheet-pool-expend-{number}")
+                pool_expend_id(class_id, number)
             }),
         )
     } else {
         let focus = page
             .sheet
             .with_untracked(|s| {
-                s.as_ref().and_then(|s| s.level(number)).and_then(|l| {
-                    if l.used > 1 {
-                        Some(format!("worksheet-pool-{number}"))
-                    } else {
-                        l.rows.first().map(|r| act_id(r.key))
-                    }
-                })
+                let lvl = s.as_ref()?.level(number)?;
+                let pool = lvl.pool(class_id)?;
+                if pool.used > 1 {
+                    Some(pool_restore_id(class_id, number))
+                } else {
+                    lvl.rows
+                        .iter()
+                        .find(|r| r.class_id == class_id)
+                        .map(|r| act_id(r.key))
+                }
             })
             .or_else(|| Some(level_id(number)));
-        (Change::Restore(number, 0), "Slot restored.", focus)
+        (
+            Change::Restore {
+                class_id: Some(class_id),
+                number,
+                key: 0,
+            },
+            "Slot restored.",
+            focus,
+        )
     };
     let note = balance_after(page, number, change.clone(), message);
     page.change(change, note, focus, false);
@@ -572,7 +695,7 @@ fn balance_after(page: Page, number: u8, change: Change, message: &str) -> Strin
                     Some(format!(
                         "{message} {}. {}.",
                         level_name(number),
-                        sheet.level(number)?.balance(sheet.style)
+                        sheet.level(number)?.balance(&sheet)
                     ))
                 })
         })
@@ -591,6 +714,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                 .cloned()
         })
     });
+    let class_id = move || row.with(|r| r.as_ref().map_or(0, |r| r.class_id));
     let position = move || {
         level.with(|level| {
             level
@@ -600,8 +724,11 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
         })
     };
     let individual = move || {
-        page.sheet
-            .with(|s| s.as_ref().is_some_and(|s| s.individual(number)))
+        let cid = class_id();
+        page.sheet.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.class_is_individual(cid, number))
+        })
     };
     let title = move || {
         row.with(|r| {
@@ -613,10 +740,6 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
     let has_spell = move || row.with(|r| r.as_ref().is_some_and(|r| r.spell.is_some()));
     let spent = move || row.with(|r| r.as_ref().is_some_and(|r| r.spent));
     let preparing = move || page.mode.get() == Mode::Prepare;
-    let purpose = Purpose::Row {
-        number,
-        row: Some(row_key),
-    };
     let summary = Memo::new(move |_| row.with(|row| row.as_ref()?.spell.clone()));
     let action = move || {
         if !has_spell() {
@@ -629,11 +752,12 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
             "Expend"
         }
     };
+    let slot_kind = move || row.with(|r| r.as_ref().map_or(SlotKind::Standard, |r| r.notes.kind));
     let busy = page.session.busy.read_only();
     view! {
         <li class="worksheet-row" class:worksheet-spent=spent data-slot=row_key>
             <div class="worksheet-spell">
-                <Show when=has_spell fallback=move || view! { <strong>"Open slot"</strong> }>
+                <Show when=has_spell fallback=move || view! { <strong class="worksheet-open-label">"Open slot"</strong> }>
                     <button class="worksheet-name" id=read_id(row_key)
                         aria-label=move || format!("{} · {}, {} {}", title(), level_name(number),
                             if individual() { "slot" } else { "spell" }, position())
@@ -641,6 +765,12 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                             if let Some(row) = row.get_untracked() && let Some(spell) = row.spell {
                                 let mut subtitle = format!("{} · {}", level_name(number),
                                     if individual() { format!("Slot {}", position()) } else { "Repertoire".into() });
+                                if page.is_multiclass() {
+                                    subtitle.push_str(&format!(" · {}", page.class_name(row.class_id)));
+                                }
+                                if let Some(badge) = row.notes.kind.badge() {
+                                    subtitle.push_str(&format!(" · {badge}"));
+                                }
                                 if row.spent { subtitle.push_str(" · Expended"); }
                                 if !row.notes.label.is_empty() { subtitle.push_str(&format!(" · {}", row.notes.label)); }
                                 page.read(spell, subtitle, read_id(row_key), Some(number));
@@ -648,34 +778,83 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                         }>{title}</button>
                     <reader::Summary page spell=summary />
                 </Show>
-                <span class="worksheet-muted worksheet-note">{move || row.with(|r| r.as_ref().map(|r| {
-                    let mut notes = Vec::new();
-                    if r.spent { notes.push("Expended"); }
-                    if !r.notes.label.is_empty() { notes.push(&r.notes.label); }
-                    if r.notes.nonconvertible { notes.push("No conversion"); }
-                    notes.join(" · ")
-                }))}</span>
+                <span class="worksheet-muted worksheet-note">
+                    {move || {
+                        let cid = class_id();
+                        let kind = slot_kind();
+                        let class_label = page.is_multiclass().then(|| page.class_name(cid));
+                        let extra = row.with(|r| {
+                            r.as_ref().map(|r| {
+                                let mut notes = Vec::new();
+                                if r.spent { notes.push("Expended"); }
+                                if !r.notes.label.is_empty() { notes.push(&r.notes.label); }
+                                if r.notes.nonconvertible { notes.push("No conversion"); }
+                                notes.join(" · ")
+                            }).unwrap_or_default()
+                        });
+                        let badge = kind.badge();
+                        let mut parts: Vec<String> = Vec::new();
+                        if let Some(cls) = class_label && !cls.is_empty() {
+                            parts.push(cls);
+                        }
+                        if let Some(b) = badge {
+                            parts.push(b.to_owned());
+                        }
+                        if !extra.is_empty() {
+                            parts.push(extra);
+                        }
+                        let is_specialty = matches!(kind, SlotKind::Domain | SlotKind::School);
+                        let is_bonus = kind == SlotKind::Bonus;
+                        let text = parts.join(" · ");
+                        if text.is_empty() {
+                            ().into_any()
+                        } else if is_specialty {
+                            view! { <span class="worksheet-kind-specialty">{text}</span> }.into_any()
+                        } else if is_bonus {
+                            view! { <span class="worksheet-kind-bonus">{text}</span> }.into_any()
+                        } else {
+                            view! { {text} }.into_any()
+                        }
+                    }}
+                </span>
             </div>
             <div class="worksheet-row-actions">
                 <Show when=move || number != 0 || preparing()>
                     <button class="btn" id=act_id(row_key)
                         disabled=move || busy.get() || (action() == "Expend" && !individual()
-                            && level.with(|l| l.as_ref().is_none_or(|l| l.used >= l.capacity)))
+                            && level.with(|l| l.as_ref().and_then(|l| l.pool(class_id())).is_none_or(|p| p.used >= p.capacity)))
                         aria-label=move || format!("{} {} · {}, {} {}", action(), title(), level_name(number),
                             if individual() { "slot" } else { "spell" }, position())
                         on:click=move |_| match action() {
-                            "Prepare" | "Swap" => page.pick(purpose),
+                            "Prepare" | "Swap" => page.pick(Purpose::Row {
+                                class_id: class_id(),
+                                number,
+                                row: Some(row_key),
+                            }),
                             "Restore" => {
-                                let change = Change::Restore(number, row_key);
+                                let change = Change::Restore {
+                                    class_id: None,
+                                    number,
+                                    key: row_key,
+                                };
                                 let message = balance_after(page, number, change.clone(), "Slot restored.");
                                 page.change(change, message, Some(act_id(row_key)), false);
                             }
                             _ => {
+                                let cid = class_id();
                                 let change = Change::Expend(number, row_key);
                                 let message = balance_after(page, number, change.clone(), "Slot expended.");
-                                let focus = if !individual() && level.with_untracked(|l| l.as_ref().is_some_and(|l| l.used + 1 == l.capacity)) {
-                                    format!("worksheet-pool-{number}")
-                                } else { act_id(row_key) };
+                                let focus = if !individual()
+                                    && level.with_untracked(|l| {
+                                        l.as_ref()
+                                            .and_then(|l| l.pool(cid))
+                                            .is_some_and(|p| p.used + 1 == p.capacity)
+                                    })
+                                {
+                                    pool_restore_id(cid, number)
+                                } else {
+                                    act_id(row_key)
+                                };
                                 page.change(change, message, Some(focus), false);
                             }
                         }>{action}</button>

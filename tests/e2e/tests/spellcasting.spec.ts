@@ -20,7 +20,7 @@ const level = (page: Page, name: string) => page.getByRole("region", { name, exa
 const slotAt = (page: Page, name: string, number: number) => level(page, name).locator("[data-slot]").nth(number - 1);
 const slot = (page: Page, number: number) => slotAt(page, "1st level", number);
 
-async function setup(page: Page, style = "Individual slots", count = "2", book = false, list = "Cleric") {
+async function setup(page: Page, style = "Prepared", count = "2", book = false, list = "Cleric") {
   await button(page, "Set up worksheet").click();
   await dialog(page).getByRole("radio", { name: new RegExp(style) }).check();
   await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
@@ -166,7 +166,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
 test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(spellcasting);
-  await setup(page, "Prepared spells with shared slots", "1", true);
+  await setup(page, "Hybrid", "1", true);
   await button(page, "Spellbook").click();
   await button(page, "Record a spell").click();
   await candidate(page, bless.title);
@@ -198,15 +198,15 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
   const original = await exportField.inputValue();
   const edited = JSON.parse(original);
   edited.worksheet.levels[0].rows[0].spell = "core-rulebook/spells/bless";
-  edited.worksheet.style = "known";
-  edited.worksheet.levels[0].used = 0;
+  edited.worksheet.classes[0].style = "known";
+  edited.worksheet.levels[0].pools[0].used = 0;
   const importField = dialog(page).getByRole("textbox", { name: "Import worksheet data" });
-  await importField.fill(original.replace('"version":1', '"version":2'));
+  await importField.fill(original.replace('"version":2', '"version":3'));
   await modalButton(page, "Review import").click();
   await expect(dialog(page).getByRole("alert")).toContainText("Unsupported");
   await importField.fill(JSON.stringify(edited));
   await modalButton(page, "Review import").click();
-  await expect(dialog(page)).toContainText("Known spells");
+  await expect(dialog(page)).toContainText("Spontaneous");
   await modalButton(page, "Close").click();
   await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
 
@@ -473,22 +473,20 @@ test("corrupt and future-version IndexedDB records recover cleanly", async ({ pa
   for (const [label, raw, snippet] of [
     ["malformed JSON", "{not-json", "{not-json"],
     [
-      "version 2",
+      "version 3",
       JSON.stringify({
         current: {
-          version: 2,
+          version: 3,
           worksheet: {
-            style: "individual",
-            list: "Cleric",
-            show_book: false,
-            levels: [{ number: 1, capacity: 0, used: 0, rows: [] }],
+            classes: [],
+            levels: [],
             book: [],
             conversions: [],
             next_key: 1,
           },
         },
       }),
-      '"version":2',
+      '"version":3',
     ],
   ] as const) {
     await writeWorksheetMeta(page, raw);
@@ -497,7 +495,7 @@ test("corrupt and future-version IndexedDB records recover cleanly", async ({ pa
     await expect(page.getByRole("alert")).toContainText("couldn't read your saved spellcasting worksheet");
     await page.locator("details.recovery-details summary").click();
     await expect(page.locator("details.recovery-details")).toContainText(snippet);
-    if (label === "version 2") {
+    if (label === "version 3") {
       await expect(page.locator("details.recovery-details")).toContainText("Unsupported worksheet version.");
     }
     await button(page, "Reset worksheet").click();
@@ -512,7 +510,7 @@ test("corrupt and future-version IndexedDB records recover cleanly", async ({ pa
 
 test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and setup reset work", async ({ page }) => {
   await page.goto(spellcasting);
-  await setup(page, "Individual slots", "2", true);
+  await setup(page, "Prepared", "2", true);
   await assign(page, 1, antHaul.title);
   await button(page, "Spellbook").click();
   await button(page, "Record a spell").click();
@@ -577,7 +575,7 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
   await expect(button(page, "Transfer worksheet")).toBeVisible();
 
   // Shared-pool Expend one beside Restore one works for Known spells even with an empty repertoire.
-  await setup(page, "Known spells", "2", false);
+  await setup(page, "Spontaneous", "2", false);
   await button(page, "In play").click();
   await button(page, "Expend one").click();
   await expect(level(page, "1st level")).toContainText("1 of 2 slots available");
@@ -590,7 +588,7 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
 
 test("level-1 slot picker excludes higher-level spells for the selected caster while preserving explicit overrides", async ({ page }) => {
   await page.goto(spellcasting);
-  await setup(page, "Individual slots", "2", true, "Wizard");
+  await setup(page, "Prepared", "2", true, "Wizard");
 
   for (const [levelName, count] of [["2nd level", "1"], ["3rd level", "1"]] as const) {
     await button(page, "Add a level").click();
@@ -666,4 +664,53 @@ test("level-1 slot picker excludes higher-level spells for the selected caster w
   await expect(slot(page, 2)).toContainText("Open slot");
   await expect(slotAt(page, "2nd level", 1)).toContainText(invisibility.title);
   await expect(slotAt(page, "3rd level", 1)).toContainText(fireball.title);
+});
+
+test("multiclass class fill-in shows ability bonus, domain and school slots with overrides", async ({ page }) => {
+  await page.goto(spellcasting);
+  await button(page, "Set up worksheet").click();
+  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await modalButton(page, "Cleric").click();
+  await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
+  await dialog(page).getByRole("spinbutton", { name: "Class level" }).fill("3");
+  await dialog(page).getByRole("spinbutton", { name: /Wisdom score|Ability score/i }).fill("18");
+  await expect(dialog(page).getByRole("spinbutton", { name: "1st level base slots" })).toHaveValue("2");
+  await expect(dialog(page).getByRole("spinbutton", { name: "1st level bonus slots" })).toHaveValue("1");
+  await expect(dialog(page).getByRole("spinbutton", { name: "2nd level base slots" })).toHaveValue("1");
+  // Override 1st-level base slots from 2 to 3.
+  await dialog(page).getByRole("spinbutton", { name: "1st level base slots" }).fill("3");
+  await modalButton(page, "Create worksheet").click();
+
+  // 1st level has 3 base + 1 bonus + 1 domain = 5 open slots; 2nd level has 1 base + 1 bonus + 1 domain = 3.
+  await expect(level(page, "1st level").locator("[data-slot]")).toHaveCount(5);
+  await expect(level(page, "1st level")).toContainText("Bonus");
+  await expect(level(page, "1st level")).toContainText("Domain · No conversion");
+  await expect(level(page, "2nd level").locator("[data-slot]")).toHaveCount(3);
+
+  // Add Wizard 1 as a second casting class with Int 16 (+1 1st-level bonus) and School slot.
+  await button(page, "Add class").click();
+  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await modalButton(page, "Wizard").click();
+  await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
+  await dialog(page).getByRole("spinbutton", { name: /Intelligence score|Ability score/i }).fill("16");
+  await modalButton(page, "Add class").click();
+
+  await expect(page.locator(".worksheet-roster")).toContainText("Cleric 3 · Wizard 1");
+  await expect(level(page, "1st level")).toContainText("Wizard · Bonus");
+  await expect(level(page, "1st level")).toContainText("Wizard · School");
+  await expect(level(page, "1st level")).toContainText("Cleric · Domain · No conversion");
+
+  // Manual setup at 5th level also creates 1st through 5th level.
+  await button(page, "Casting setup").click();
+  await modalButton(page, "Reset worksheet").click();
+  await modalButton(page, "Reset worksheet").click();
+  await button(page, "Set up worksheet").click();
+  await dialog(page).getByRole("button", { name: /^Highest spell level ·/ }).click();
+  await modalButton(page, "5th level").click();
+  await expect(dialog(page)).toContainText("Includes 1st through 5th level.");
+  await dialog(page).getByRole("spinbutton", { name: /^Slots$/ }).fill("1");
+  await modalButton(page, "Create worksheet").click();
+  for (const name of ["1st level", "2nd level", "3rd level", "4th level", "5th level"]) {
+    await expect(level(page, name)).toBeVisible();
+  }
 });
