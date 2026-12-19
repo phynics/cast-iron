@@ -12,6 +12,7 @@ struct Snapshot {
 
 #[derive(Clone)]
 struct Proposal {
+    expected: Option<String>,
     saved: Saved,
     message: String,
     focus: Option<String>,
@@ -27,6 +28,7 @@ struct Undo {
 #[derive(Clone)]
 enum Failure {
     Validation(String),
+    Read(String),
     Retryable(String),
     Corrupt { message: String, raw: String },
 }
@@ -56,6 +58,9 @@ impl Session {
     }
 
     pub fn current(self) -> Option<Worksheet> {
+        if self.read_failed() {
+            return None;
+        }
         self.snapshot.with(|snapshot| {
             snapshot
                 .as_ref()?
@@ -67,20 +72,43 @@ impl Session {
     }
 
     pub fn ready(self) -> bool {
-        self.snapshot.with(Option::is_some)
+        !self.read_failed() && self.snapshot.with(Option::is_some)
     }
 
-    pub fn load_if_needed(self) {
-        if self.snapshot.with_untracked(Option::is_none) {
+    fn read_failed(self) -> bool {
+        self.failure
+            .with(|failure| matches!(failure, Some(Failure::Read(_))))
+    }
+
+    pub fn refresh_on_mount(self) {
+        self.status.set(String::new());
+        self.focus.set(None);
+        if self.busy.get_untracked() {
+            let mut waiting = true;
+            crate::views::util::effect(move || {
+                if waiting && !self.busy.get() {
+                    waiting = false;
+                    self.refresh();
+                }
+            });
+        } else {
+            self.refresh();
+        }
+    }
+
+    fn refresh(self) {
+        // A failed save must retry against the original snapshot.
+        if !untrack(|| self.can_retry()) {
             self.load();
         }
     }
 
     pub fn global_undo(self) -> bool {
-        self.undo.with(|undo| {
-            undo.as_ref()
-                .is_some_and(|undo| row_focus(undo.focus.as_deref()).is_none())
-        })
+        self.ready()
+            && self.undo.with(|undo| {
+                undo.as_ref()
+                    .is_some_and(|undo| row_focus(undo.focus.as_deref()).is_none())
+            })
     }
 
     pub fn row_undo(self, key: u32) -> bool {
@@ -100,9 +128,9 @@ impl Session {
 
     pub fn error(self) -> Option<String> {
         self.failure.with(|failure| match failure {
-            Some(Failure::Validation(message) | Failure::Retryable(message)) => {
-                Some(message.clone())
-            }
+            Some(
+                Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
+            ) => Some(message.clone()),
             Some(Failure::Corrupt { .. }) | None => None,
         })
     }
@@ -114,26 +142,14 @@ impl Session {
         })
     }
 
-    pub fn validate_change(self, change: &Change) -> Result<(), &'static str> {
-        if self.busy.get_untracked() {
-            return Err("Saving another change. Try again in a moment.");
-        }
-        self.snapshot.with_untracked(|snapshot| {
-            let current = snapshot
-                .as_ref()
-                .and_then(|snapshot| snapshot.saved.current.as_ref())
-                .ok_or("Set up the worksheet first.")?;
-            current.worksheet.apply(change.clone()).map(|_| ())
-        })
-    }
-
     pub fn can_retry(self) -> bool {
         self.failure
-            .with(|failure| matches!(failure, Some(Failure::Retryable(_))))
+            .with(|failure| matches!(failure, Some(Failure::Read(_) | Failure::Retryable(_))))
     }
 
     pub fn can_configure(self, blank: bool) -> bool {
         !self.busy.get()
+            && self.ready()
             && self.snapshot.with(|state| {
                 state
                     .as_ref()
@@ -159,46 +175,45 @@ impl Session {
         self.busy.set(true);
         self.failure.set(None);
         spawn_local(async move {
-            let result = async {
-                let raw = store::get_meta::<String>(KEY).await.map_err(|error| {
-                    Failure::Retryable(format!("Could not read the saved worksheet. {error}"))
-                })?;
-                let saved = Saved::parse(raw.as_deref()).map_err(|message| Failure::Corrupt {
-                    message,
-                    raw: raw.clone().unwrap_or_default(),
-                })?;
-                Ok::<_, Failure>(Snapshot { raw, saved })
-            }
-            .await;
-            match result {
-                Ok(snapshot) => {
-                    let changed = self.snapshot.with_untracked(|current| {
-                        current
-                            .as_ref()
-                            .is_none_or(|current| current.raw != snapshot.raw)
-                    });
-                    if changed {
-                        self.clear_edit_state();
-                    }
-                    self.snapshot.set(Some(snapshot));
-                }
-                Err(failure) => {
-                    if matches!(failure, Failure::Validation(_) | Failure::Corrupt { .. }) {
-                        self.clear_edit_state();
-                        self.snapshot.set(None);
-                    }
-                    self.failure.set(Some(failure));
+            match store::get_meta::<String>(KEY).await {
+                Ok(raw) => self.accept_saved(raw),
+                Err(error) => {
+                    self.failure.try_set(Some(Failure::Read(format!(
+                        "Could not read the saved worksheet. {error}"
+                    ))));
                 }
             }
-            self.busy.set(false);
+            self.busy.try_set(false);
         });
     }
 
+    fn accept_saved(self, raw: Option<String>) {
+        let changed = self.snapshot.try_with_untracked(|current| {
+            current.as_ref().is_none_or(|current| current.raw != raw)
+        });
+        if changed != Some(true) {
+            return;
+        }
+        self.clear_edit_state();
+        match Saved::parse(raw.as_deref()) {
+            Ok(saved) => {
+                self.snapshot.try_set(Some(Snapshot { raw, saved }));
+            }
+            Err(message) => {
+                self.snapshot.try_set(None);
+                self.failure.try_set(Some(Failure::Corrupt {
+                    message,
+                    raw: raw.unwrap_or_default(),
+                }));
+            }
+        }
+    }
+
     fn clear_edit_state(self) {
-        self.pending.set(None);
-        self.undo.set(None);
-        self.focus.set(None);
-        self.status.set(String::new());
+        self.pending.try_set(None);
+        self.undo.try_set(None);
+        self.focus.try_set(None);
+        self.status.try_set(String::new());
     }
 
     fn submit(
@@ -208,7 +223,7 @@ impl Session {
         focus: Option<String>,
         undo: bool,
     ) {
-        if self.busy.get_untracked() {
+        if self.busy.get_untracked() || !untrack(|| self.ready()) {
             return;
         }
         let Some(mut snapshot) = self.snapshot.get_untracked() else {
@@ -218,6 +233,7 @@ impl Session {
         self.pending.set(None);
         match build(&mut snapshot.saved) {
             Ok(()) => self.save(Proposal {
+                expected: snapshot.raw,
                 saved: snapshot.saved,
                 message,
                 focus,
@@ -230,24 +246,48 @@ impl Session {
     pub fn change(
         self,
         change: Change,
-        message: impl Into<String>,
+        message: impl FnOnce(&Worksheet) -> String,
         focus: Option<String>,
         undo: bool,
-    ) {
-        self.submit(
-            move |saved| {
-                let current = saved
-                    .current
-                    .as_ref()
-                    .ok_or("Set up the worksheet first.")?;
-                let worksheet = current.worksheet.apply(change)?;
-                saved.current = Some(Transfer::new(worksheet));
-                Ok(())
+    ) -> Result<(), &'static str> {
+        if self.busy.get_untracked() {
+            return Err("Saving another change. Try again in a moment.");
+        }
+        if untrack(|| self.read_failed()) {
+            return Err("Retry reading the worksheet before editing.");
+        }
+        let (worksheet, before_import, expected) = self.snapshot.with_untracked(|snapshot| {
+            let snapshot = snapshot.as_ref().ok_or("Set up the worksheet first.")?;
+            let saved = &snapshot.saved;
+            let current = saved
+                .current
+                .as_ref()
+                .ok_or("Set up the worksheet first.")?;
+            Ok::<_, &'static str>((
+                current.worksheet.apply(change)?,
+                saved.before_import.clone(),
+                snapshot.raw.clone(),
+            ))
+        })?;
+        let message = message(&worksheet);
+        self.save(Proposal {
+            expected,
+            saved: Saved {
+                current: Some(Transfer::new(worksheet)),
+                before_import,
             },
-            message.into(),
+            message,
             focus,
             undo,
-        );
+        });
+        Ok(())
+    }
+
+    pub fn report_validation(self, result: Result<(), &'static str>) {
+        if let Err(error) = result {
+            self.pending.set(None);
+            self.failure.set(Some(Failure::Validation(error.into())));
+        }
     }
 
     pub fn create(self, worksheet: Worksheet) {
@@ -308,32 +348,15 @@ impl Session {
             );
             return;
         }
-        if self.busy.get_untracked() {
-            return;
+        if let Some((_, raw)) = untrack(|| self.corrupt()) {
+            self.save(Proposal {
+                expected: Some(raw),
+                saved: Saved::default(),
+                message: "Worksheet reset.".into(),
+                focus: Some("worksheet-heading".into()),
+                undo: false,
+            });
         }
-        self.busy.set(true);
-        self.pending.set(None);
-        self.failure.set(None);
-        self.status.set(String::new());
-        spawn_local(async move {
-            match store::remove_meta(KEY).await {
-                Ok(()) => {
-                    self.clear_edit_state();
-                    self.snapshot.set(Some(Snapshot {
-                        raw: None,
-                        saved: Saved::default(),
-                    }));
-                    self.status.set("Worksheet reset.".into());
-                    self.focus.set(Some("worksheet-heading".into()));
-                }
-                Err(error) => {
-                    self.failure.set(Some(Failure::Retryable(format!(
-                        "Could not reset the saved worksheet. {error}"
-                    ))));
-                }
-            }
-            self.busy.set(false);
-        });
     }
 
     pub fn undo(self) {
@@ -363,8 +386,16 @@ impl Session {
         if self.busy.get_untracked() {
             return;
         }
-        let Some(snapshot) = self.snapshot.get_untracked() else {
-            return;
+        let undo = if proposal.undo {
+            self.snapshot.with_untracked(|snapshot| {
+                let transfer = snapshot.as_ref()?.saved.current.clone()?;
+                Some(Undo {
+                    transfer,
+                    focus: proposal.focus.clone(),
+                })
+            })
+        } else {
+            None
         };
         self.busy.set(true);
         self.pending.set(None);
@@ -375,7 +406,7 @@ impl Session {
                 let raw = serde_json::to_string(&proposal.saved).map_err(|error| {
                     Failure::Validation(format!("Could not encode the worksheet. {error}"))
                 })?;
-                let matches = store::compare_meta(KEY, snapshot.raw.as_deref(), &raw)
+                let matches = store::compare_meta(KEY, proposal.expected.as_deref(), &raw)
                     .await
                     .map_err(|error| {
                         Failure::Retryable(format!("Could not save the worksheet. {error}"))
@@ -385,41 +416,30 @@ impl Session {
             .await;
             match result {
                 Ok(Some(raw)) => {
-                    self.pending.set(None);
-                    self.undo
-                        .set(
-                            snapshot
-                                .saved
-                                .current
-                                .filter(|_| proposal.undo)
-                                .map(|transfer| Undo {
-                                    transfer,
-                                    focus: proposal.focus.clone(),
-                                }),
-                        );
-                    self.snapshot.set(Some(Snapshot {
+                    self.undo.try_set(undo);
+                    self.snapshot.try_set(Some(Snapshot {
                         raw: Some(raw),
                         saved: proposal.saved,
                     }));
-                    self.status.set(proposal.message);
-                    self.focus.set(proposal.focus);
+                    self.status.try_set(proposal.message);
+                    self.focus.try_set(proposal.focus);
                 }
                 Ok(None) => {
                     self.clear_edit_state();
                     // Block stale edits until Retry loads the latest saved worksheet.
-                    self.snapshot.set(None);
-                    self.failure.set(Some(Failure::Retryable(
+                    self.snapshot.try_set(None);
+                    self.failure.try_set(Some(Failure::Retryable(
                         "The worksheet changed in another tab. Retry to load it.".into(),
                     )));
                 }
                 Err(failure) => {
                     if matches!(failure, Failure::Retryable(_)) {
-                        self.pending.set(Some(proposal));
+                        self.pending.try_set(Some(proposal));
                     }
-                    self.failure.set(Some(failure));
+                    self.failure.try_set(Some(failure));
                 }
             }
-            self.busy.set(false);
+            self.busy.try_set(false);
         });
     }
 }
@@ -430,4 +450,52 @@ fn row_focus(id: Option<&str>) -> Option<u32> {
         .or_else(|| id.strip_prefix("worksheet-action-"))?
         .parse()
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spellcasting::Style;
+
+    #[test]
+    fn saved_snapshot_keeps_undo_until_the_record_changes() {
+        Owner::new().with(|| {
+            Session::provide();
+            let session = expect_context::<Session>();
+            let transfer = Transfer::new(
+                Worksheet::new_simple(Style::Individual, "Wizard".into(), true, 1, 2, false)
+                    .unwrap(),
+            );
+            let raw = serde_json::to_string(&Saved {
+                current: Some(transfer.clone()),
+                before_import: None,
+            })
+            .unwrap();
+            session.accept_saved(Some(raw.clone()));
+            session.undo.set(Some(Undo {
+                transfer,
+                focus: None,
+            }));
+            session.accept_saved(Some(raw));
+            assert!(session.global_undo());
+            assert!(session.current().is_some());
+
+            session.accept_saved(None);
+            assert!(!session.global_undo());
+            assert!(session.ready());
+            assert!(session.current().is_none());
+        });
+    }
+
+    #[test]
+    fn accepting_a_finished_read_after_disposal_is_safe() {
+        let owner = Owner::new();
+        let session = owner.with(|| {
+            Session::provide();
+            expect_context::<Session>()
+        });
+        owner.cleanup();
+        session.accept_saved(Some("{invalid".into()));
+        assert!(session.snapshot.try_get_untracked().is_none());
+    }
 }

@@ -44,6 +44,11 @@ async function assign(page: Page, number: number, name: string, action = "Prepar
   await expect(slot(page, number)).toContainText(name);
 }
 
+async function leaveWorksheet(page: Page) {
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+}
+
 test.beforeEach(async ({ page, context }) => {
   await installLibrary(page);
   await waitControlled(page);
@@ -252,6 +257,9 @@ test("the worksheet survives failed writes, a conflicting tab and library replac
   await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
   await expect(page.getByRole("alert")).toContainText("Could not save the worksheet");
   await expect(slot(page, 1)).not.toContainText("Expended");
+  await leaveWorksheet(page);
+  await page.goBack();
+  await expect(page.getByRole("alert")).toContainText("Could not save the worksheet");
   await button(page, "Retry").click();
   await expect(slot(page, 1)).toContainText("Expended");
   await slot(second, 1).getByRole("button", { name: /^Expend / }).click();
@@ -276,6 +284,101 @@ test("the worksheet survives failed writes, a conflicting tab and library replac
   } finally {
     replacement.cleanup();
   }
+});
+
+test("returning reads the saved worksheet and keeps Undo only while it is current", async ({ page, context }) => {
+  await page.goto(spellcasting);
+  await setup(page);
+  await assign(page, 1, bless.title);
+  await expect(button(page, "Undo last change")).toBeVisible();
+
+  await leaveWorksheet(page);
+  await page.goBack();
+  await expect(button(page, "Undo last change")).toBeEnabled();
+  await expect(page.getByRole("status").filter({ hasText: "Bless saved." })).toHaveCount(0);
+
+  await leaveWorksheet(page);
+  const second = await context.newPage();
+  await second.goto(spellcasting);
+  await slot(second, 1).getByRole("button", { name: /^Expend / }).click();
+  await expect(slot(second, 1)).toContainText("Expended");
+  await second.close();
+
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey | IDBKeyRange) {
+      if (this.name === "meta" && key === "spellcasting_worksheet") {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+  });
+  await page.goBack();
+  await expect(page.getByRole("alert")).toContainText("Could not read the saved worksheet");
+  await expect(slot(page, 1)).toHaveCount(0);
+  await button(page, "Retry").click();
+  await expect(slot(page, 1)).toContainText("Expended");
+  await expect(button(page, "Undo last change")).toHaveCount(0);
+});
+
+test("a failed spell summary is retried when the set of prepared spells changes", async ({ page }) => {
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: { version: 1, worksheet: {
+      style: "individual", list: "Cleric", show_book: false,
+      levels: [{ number: 1, capacity: 0, used: 0, rows: [
+        { key: 1, spell: bless.id, spent: false, notes: { label: "", nonconvertible: false } },
+        { key: 2, spell: null, spent: false, notes: { label: "", nonconvertible: false } },
+      ] }],
+      book: [], conversions: [], next_key: 3,
+    } },
+    before_import: null,
+  }));
+  await page.evaluate(() => {
+    const match = Cache.prototype.match;
+    let failed = 0;
+    Cache.prototype.match = function (request, options) {
+      if (typeof request === "string" && request.includes("/entries/spell-")) {
+        document.documentElement.dataset.summaryFailures = String(++failed);
+        if (failed === 2) Cache.prototype.match = match;
+        return Promise.resolve(undefined);
+      }
+      return match.call(this, request, options);
+    };
+  });
+  await page.goto(spellcasting);
+  await expect(page.locator("html")).toHaveAttribute("data-summary-failures", "2");
+  await expect(slot(page, 1).locator(".worksheet-target")).toBeEmpty();
+  await button(page, "Prepare").click();
+  await assign(page, 2, sanctuary.title);
+  await expect(slot(page, 1).locator(".worksheet-target")).toContainText("all allies within a 50-ft. burst");
+});
+
+test("conversion review uses the spell level and keeps an edited draft through a spell change", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "2", true, "Wizard");
+  await button(page, "Add a conversion").click();
+  await candidate(page, fireball.title);
+  await modalButton(page, "Use for conversion").click();
+  await expect(modalButton(page, "Minimum slot level · 3rd level")).toBeVisible();
+  await dialog(page).getByRole("textbox", { name: "Source" }).fill("Initial source");
+  await modalButton(page, "Save conversion").click();
+  await level(page, "Conversions").getByRole("button", { name: "Edit conversion" }).click();
+  await dialog(page).getByRole("textbox", { name: "Source" }).fill("  Draft source  ");
+  await dialog(page).getByRole("textbox", { name: "Conditions" }).fill("Draft conditions");
+  await modalButton(page, "Minimum slot level · 3rd level").click();
+  await modalButton(page, "2nd level").click();
+  await modalButton(page, "Change spell").click();
+  await candidate(page, magicMissile.title);
+  await modalButton(page, "Back to results").click();
+  await candidate(page, magicMissile.title);
+  await modalButton(page, "Use for conversion").click();
+  await expect(dialog(page).getByRole("textbox", { name: "Source" })).toHaveValue("  Draft source  ");
+  await expect(dialog(page).getByRole("textbox", { name: "Conditions" })).toHaveValue("Draft conditions");
+  await expect(modalButton(page, "Minimum slot level · 2nd level")).toBeVisible();
+  await modalButton(page, "Save conversion").click();
+  await expect(level(page, "Conversions")).toContainText(magicMissile.title);
+  await expect(level(page, "Conversions")).toContainText("Draft source");
 });
 
 test("validation offers no retry and a conflicting tab cannot carry Undo across reload", async ({ page, context }) => {
@@ -371,6 +474,9 @@ test("a pending first import blocks blank actions and long spell context scrolls
       await button(page, name).dispatchEvent("click");
     }
     await expect(dialog(page)).toBeHidden();
+    await leaveWorksheet(page);
+    await page.goBack();
+    await expect(button(page, "Set up worksheet")).toBeDisabled();
     await expect(slot(page, 1)).toHaveCount(0);
   } finally {
     await page.evaluate(() => document.dispatchEvent(new Event("release-worksheet-commit")));
@@ -499,7 +605,14 @@ test("corrupt and future-version IndexedDB records recover cleanly", async ({ pa
       await expect(page.locator("details.recovery-details")).toContainText("Unsupported worksheet version.");
     }
     await button(page, "Reset worksheet").click();
+    if (label === "version 3") {
+      await writeWorksheetMeta(page, JSON.stringify({ current: null, before_import: null }));
+    }
     await modalButton(page, "Reset worksheet").click();
+    if (label === "version 3") {
+      await expect(page.getByRole("alert")).toContainText("changed in another tab");
+      await button(page, "Retry").click();
+    }
     await expect(button(page, "Set up worksheet")).toBeVisible();
   }
 
@@ -666,7 +779,7 @@ test("level-1 slot picker excludes higher-level spells for the selected caster w
   await expect(slotAt(page, "3rd level", 1)).toContainText(fireball.title);
 });
 
-test("multiclass class fill-in shows ability bonus, domain and school slots with overrides", async ({ page }) => {
+test("multiclass class fill-in shows ability bonus, domain and school slots with overrides", async ({ page, context }) => {
   await page.goto(spellcasting);
   await button(page, "Set up worksheet").click();
   await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
@@ -700,7 +813,28 @@ test("multiclass class fill-in shows ability bonus, domain and school slots with
   await expect(level(page, "1st level")).toContainText("Wizard · School");
   await expect(level(page, "1st level")).toContainText("Cleric · Domain · No conversion");
 
+  await button(page, "Add a starting list").click();
+  await modalButton(page, "Cleric cure").click();
+  await expect(level(page, "Conversions")).toContainText("Cure Light Wounds");
+  await button(page, "Spellbook").click();
+  await expect(button(page, "Spellbook")).toHaveAttribute("aria-pressed", "true");
+  await leaveWorksheet(page);
+  const second = await context.newPage();
+  await second.goto(spellcasting);
+  await button(second, "Prepare").click();
+  await button(second, "Casting setup").click();
+  await dialog(second).locator("li").filter({ hasText: "Wizard" }).getByRole("button", { name: "Edit", exact: true }).click();
+  await modalButton(second, "Remove class").click();
+  await modalButton(second, "Remove class").click();
+  await expect(button(second, "Spellbook")).toHaveCount(0);
+  await second.close();
+  await page.goBack();
+  await expect(button(page, "In play")).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "Spellbook")).toHaveCount(0);
+  await expect(level(page, "Conversions")).toContainText("Cure Light Wounds");
+
   // Manual setup at 5th level also creates 1st through 5th level.
+  await button(page, "Prepare").click();
   await button(page, "Casting setup").click();
   await modalButton(page, "Reset worksheet").click();
   await modalButton(page, "Reset worksheet").click();
@@ -709,6 +843,14 @@ test("multiclass class fill-in shows ability bonus, domain and school slots with
   await modalButton(page, "5th level").click();
   await expect(dialog(page)).toContainText("Includes 1st through 5th level.");
   await dialog(page).getByRole("spinbutton", { name: /^Slots$/ }).fill("1");
+  const label = dialog(page).getByRole("textbox", { name: "Class label" });
+  await label.evaluate((input: HTMLInputElement) => {
+    input.value = "X".repeat(61);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await modalButton(page, "Create worksheet").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("Invalid class configuration.");
+  await label.fill("Custom caster");
   await modalButton(page, "Create worksheet").click();
   for (const name of ["1st level", "2nd level", "3rd level", "4th level", "5th level"]) {
     await expect(level(page, name)).toBeVisible();

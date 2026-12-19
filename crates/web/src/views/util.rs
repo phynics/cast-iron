@@ -51,7 +51,9 @@ pub fn local_resource<T: 'static>(
     future: impl Future<Output = T> + 'static,
 ) -> ReadSignal<Option<T>, LocalStorage> {
     let (read, write) = signal_local(None::<T>);
-    spawn_local(async move { write.set(Some(future.await)) });
+    spawn_local(async move {
+        write.try_set(Some(future.await));
+    });
     read
 }
 

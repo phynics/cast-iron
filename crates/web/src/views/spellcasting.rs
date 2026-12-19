@@ -220,7 +220,29 @@ impl Page {
 
     fn change(self, change: Change, message: impl Into<String>, focus: Option<String>, undo: bool) {
         self.close();
-        self.session.change(change, message, focus, undo);
+        let result = self.session.change(change, |_| message.into(), focus, undo);
+        self.session.report_validation(result);
+    }
+
+    fn change_with_balance(self, change: Change, number: u8, message: &str, focus: Option<String>) {
+        let result = self.session.change(
+            change,
+            |sheet| {
+                sheet.level(number).map_or_else(
+                    || message.into(),
+                    |level| {
+                        format!(
+                            "{message} {}. {}.",
+                            level_name(number),
+                            level.balance(sheet)
+                        )
+                    },
+                )
+            },
+            focus,
+            false,
+        );
+        self.session.report_validation(result);
     }
 
     fn try_change(
@@ -230,11 +252,11 @@ impl Page {
         focus: Option<String>,
         undo: bool,
     ) -> Result<(), &'static str> {
-        if let Err(error) = self.session.validate_change(&change) {
+        if let Err(error) = self.session.change(change, |_| message.into(), focus, undo) {
             self.error.set(error.into());
             return Err(error);
         }
-        self.change(change, message, focus, undo);
+        self.close();
         Ok(())
     }
 
@@ -309,7 +331,7 @@ pub fn Spellcasting() -> impl IntoView {
         error: RwSignal::new(String::new()),
         dialog: NodeRef::new(),
     };
-    session.load_if_needed();
+    session.refresh_on_mount();
     spawn_local(async move {
         let _ = library.ensure_aliases().await;
         page.aliases_ready.try_set(true);
@@ -321,7 +343,8 @@ pub fn Spellcasting() -> impl IntoView {
     if let Some(origin) = memory.origin {
         let pending = StoredValue::new(Some(origin));
         effect(move || {
-            if session.ready()
+            if !session.busy.get()
+                && session.ready()
                 && let Some(origin) = pending.get_value()
             {
                 pending.set_value(None);
@@ -333,6 +356,17 @@ pub fn Spellcasting() -> impl IntoView {
         if let Some(id) = session.focus.get() {
             session.focus.set(None);
             focus_after_render(id, None);
+        }
+    });
+    effect(move || {
+        if !session.busy.get()
+            && session.ready()
+            && page
+                .sheet
+                .with(|sheet| !sheet.as_ref().is_some_and(Worksheet::show_book))
+            && page.mode.get_untracked() == Mode::Book
+        {
+            page.set_mode(Mode::Play);
         }
     });
     reader::load_summaries(page);
@@ -681,25 +715,7 @@ fn pool_change(page: Page, class_id: u32, number: u8, expend: bool) {
             focus,
         )
     };
-    let note = balance_after(page, number, change.clone(), message);
-    page.change(change, note, focus, false);
-}
-
-fn balance_after(page: Page, number: u8, change: Change, message: &str) -> String {
-    page.sheet
-        .with_untracked(|sheet| {
-            sheet
-                .as_ref()
-                .and_then(|sheet| sheet.apply(change).ok())
-                .and_then(|sheet| {
-                    Some(format!(
-                        "{message} {}. {}.",
-                        level_name(number),
-                        sheet.level(number)?.balance(&sheet)
-                    ))
-                })
-        })
-        .unwrap_or_else(|| message.into())
+    page.change_with_balance(change, number, message, focus);
 }
 
 #[component]
@@ -837,13 +853,11 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                                     number,
                                     key: row_key,
                                 };
-                                let message = balance_after(page, number, change.clone(), "Slot restored.");
-                                page.change(change, message, Some(act_id(row_key)), false);
+                                page.change_with_balance(change, number, "Slot restored.", Some(act_id(row_key)));
                             }
                             _ => {
                                 let cid = class_id();
                                 let change = Change::Expend(number, row_key);
-                                let message = balance_after(page, number, change.clone(), "Slot expended.");
                                 let focus = if !individual()
                                     && level.with_untracked(|l| {
                                         l.as_ref()
@@ -855,7 +869,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                                 } else {
                                     act_id(row_key)
                                 };
-                                page.change(change, message, Some(focus), false);
+                                page.change_with_balance(change, number, "Slot expended.", Some(focus));
                             }
                         }>{action}</button>
                 </Show>

@@ -262,7 +262,9 @@ fn load_progression(
             .await
             .ok()
             .and_then(|entry| parse_class_progression(&entry));
-        out.try_set(parsed.clone());
+        if out.try_set(parsed.clone()).is_some() {
+            return;
+        }
         loading.try_set(false);
         on_loaded(parsed.as_ref());
     });
@@ -1366,6 +1368,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
     let conditions = RwSignal::new(item.conditions.clone());
     let busy = page.session.busy.read_only();
     let key = item.key;
+    let current_spell = item.spell.clone();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
@@ -1389,7 +1392,13 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
         {(key > 0).then(|| view! {
             <div class="worksheet-tools">
                 <button class="btn" disabled=busy
-                    on:click=move |_| page.pick(Purpose::Conversion(Some(key)))>"Change spell"</button>
+                    on:click=move |_| page.pick(Purpose::Conversion(Some(Conversion {
+                        key,
+                        spell: current_spell.clone(),
+                        minimum: minimum.get_untracked(),
+                        source: source.get_untracked(),
+                        conditions: conditions.get_untracked(),
+                    })))>"Change spell"</button>
                 <button class="btn" disabled=busy
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                     "Remove conversion?", "This removes the reference.".into(), "Remove conversion",
@@ -1498,17 +1507,20 @@ fn StartingLists(page: Page) -> impl IntoView {
 }
 
 fn review_transfer(page: Page, input: &str) -> Result<Transfer, &'static str> {
-    let transfer = Transfer::parse(input)?;
-    let valid = page.library.with_value(|library| {
-        transfer.worksheet.spell_ids().all(|id| {
-            library
-                .stub(&library.canonical_target(id))
-                .is_none_or(|stub| stub.kind == EntryKind::Spell)
+    let mut transfer = Transfer::parse(input)?;
+    page.library.with_value(|library| {
+        transfer.canonicalize_spells(|id| {
+            let spell = library.canonical_target(id);
+            if library
+                .stub(&spell)
+                .is_some_and(|stub| stub.kind != EntryKind::Spell)
+            {
+                return Err("A worksheet reference points to an entry that is not a spell.");
+            }
+            Ok(spell)
         })
-    });
-    valid
-        .then_some(transfer)
-        .ok_or("A worksheet reference points to an entry that is not a spell.")
+    })?;
+    Ok(transfer)
 }
 
 #[component]
@@ -1559,7 +1571,7 @@ fn TransferView(page: Page) -> impl IntoView {
                         page.error.update(|e| if !e.is_empty() { e.clear(); });
                     } />
             </label>
-            <button type="submit" class="btn btn-primary" disabled=page.session.busy.read_only()>"Review import"</button>
+            <button type="submit" class="btn btn-primary" disabled=move || page.session.busy.get() || !page.aliases_ready.get()>"Review import"</button>
         </form>
         <Show when=move || page.session.has_backup()>
             <button class="btn" disabled=page.session.busy.read_only()
