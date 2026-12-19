@@ -141,7 +141,7 @@ pub fn InstallPanel(
                     InstallMode::Fresh => view! {
                         <p>"The library is saved on this device for offline use."</p>
                         <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download"</button>
-                        <details class="install-ios-note">
+                        <details class="recovery-details install-ios-note">
                             <summary>
                                 {icons::chevron_right("disclosure-chevron")}
                                 <span>"On iPhone?"</span>

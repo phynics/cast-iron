@@ -85,28 +85,6 @@ pub struct QuickSearch {
     scope: RwSignal<Option<Scope>>,
 }
 
-/// Highlights ASCII case-insensitive query words inside a suggestion's muted subtitle.
-fn subtitle_match_ranges(detail: &str, query: &str) -> Vec<(usize, usize)> {
-    let lower_query = query.to_ascii_lowercase();
-    let lower = detail.to_ascii_lowercase();
-    if lower.len() != detail.len() {
-        return Vec::new();
-    }
-    let mut ranges = Vec::new();
-    for term in lower_query.split_whitespace().filter(|w| w.len() >= 2) {
-        if let Some(pos) = lower.find(term) {
-            let end = pos + term.len();
-            if detail.is_char_boundary(pos) && detail.is_char_boundary(end) {
-                ranges.push((pos, end));
-            }
-        }
-    }
-    if ranges.len() > 1 {
-        cast_iron_sort::sort_by(&mut ranges, |a, b| a.0.cmp(&b.0));
-    }
-    ranges
-}
-
 pub fn use_quick_search() -> QuickSearch {
     expect_context::<QuickSearch>()
 }
@@ -702,15 +680,21 @@ fn watch_suggestions(quick: QuickSearch) {
                         .source(source_id)
                         .map_or(source_id, |source| source.title.as_str());
                     let inactive = !discovery.is_eligible(&hit.id);
+                    let detail = format!(
+                        "{kind_label} · {book}{}",
+                        if inactive { " · Inactive" } else { "" }
+                    );
+                    let detail_matches = index
+                        .as_ref()
+                        .zip(highlighter.as_ref())
+                        .map_or_else(Vec::new, |(idx, hl)| idx.snippet_for(hl, &detail).matches);
                     Some(Suggestion {
                         inactive,
                         id,
                         title: hit.title,
                         title_matches: hit.title_matches,
-                        detail: format!(
-                            "{kind_label} · {book}{}",
-                            if inactive { " · Inactive" } else { "" }
-                        ),
+                        detail,
+                        detail_matches,
                     })
                 })
                 .collect();
@@ -1082,18 +1066,14 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                     _ => None,
                                 };
                                 let body = match &row {
-                                    Row::Entry(suggestion) => {
-                                        let query_text = quick.text.get_untracked();
-                                        let detail_spans = subtitle_match_ranges(&suggestion.detail, &query_text);
-                                        view! {
-                                            <span class="quick-search-name">
-                                                {super::search::marked(&suggestion.title, &suggestion.title_matches)}
-                                            </span>
-                                            <span class="quick-search-meta">
-                                                {super::search::marked(&suggestion.detail, &detail_spans)}
-                                            </span>
-                                        }.into_any()
-                                    }
+                                    Row::Entry(suggestion) => view! {
+                                        <span class="quick-search-name">
+                                            {super::search::marked(&suggestion.title, &suggestion.title_matches)}
+                                        </span>
+                                        <span class="quick-search-meta">
+                                            {super::search::marked(&suggestion.detail, &suggestion.detail_matches)}
+                                        </span>
+                                    }.into_any(),
                                     Row::Continue(viewed) | Row::Viewed(viewed) => view! {
                                         <span class="quick-search-name">{viewed.title.clone()}</span>
                                         <span class="quick-search-meta">{viewed.detail.clone()}</span>

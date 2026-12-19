@@ -1878,6 +1878,7 @@ mark {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   column-gap: var(--space-2);
+  max-width: var(--measure);
 }
 
 .entry-head h1 {
@@ -2553,7 +2554,7 @@ mark {
   }
 
   .stat-row dt {
-    min-width: min(6.5rem, 100%);
+    min-width: min(7.75rem, 100%);
   }
 }
 
@@ -2912,6 +2913,7 @@ mark {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-bottom: 1px solid var(--line);
 }
 
 .section-switcher li {
@@ -2933,26 +2935,29 @@ mark {
   justify-content: center;
   min-height: var(--touch);
   padding: 0 var(--space-2);
-  color: var(--ink);
+  margin-bottom: -1px;
+  color: var(--ink-muted);
   font-size: var(--step--1);
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
-  background: var(--surface);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
 }
 
 .section-switcher a:hover {
-  border-color: var(--accent);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 .section-switcher a[aria-current="true"] {
-  color: var(--accent-ink);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--accent);
+  background: transparent;
+  border-bottom-color: var(--accent);
 }
 
 @media (max-width: 23.99rem) {
@@ -6574,8 +6579,24 @@ label.choice-row {
 }
 .attack-worksheet :disabled { opacity: 0.7; }
 .attack-field { display: grid; align-content: start; gap: 0.15rem; min-inline-size: 0; }
-.attack-check { display: flex; align-items: center; gap: 0.35em; min-block-size: 44px; min-inline-size: 0; }
-.attack-check input { accent-color: var(--accent); flex: none; }
+.attack-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  min-inline-size: 0;
+  padding-block: var(--space-1);
+}
+.attack-check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.15rem;
+  accent-color: var(--accent);
+  flex: none;
+}
+.attack-check:has(input:disabled) {
+  color: var(--ink-muted);
+}
 .attack-check span { min-inline-size: 0; overflow-wrap: break-word; }
 .attack-worksheet small { display: block; color: var(--ink-muted); line-height: 1.35; }
 .attack-worksheet small:empty { display: none; }
@@ -6605,17 +6626,28 @@ label.choice-row {
 }
 .attack-role { display: block; color: var(--ink-muted); font-size: var(--step--1); }
 .attack-calculation > summary, .attack-editor-section > summary, .attack-rules > summary {
-  min-block-size: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-block-size: var(--touch);
   cursor: pointer;
-  align-content: center;
   padding-block: 0.2rem;
   overflow-wrap: break-word;
+  list-style: none;
 }
-.attack-calculation > summary > strong { display: block; padding-inline-start: 1.15em; }
-.attack-calculation > summary > small, .attack-calculation > summary small { padding-inline-start: 1.15em; }
-.attack-roll .attack-calculation { margin-block-start: 0.35rem; }
-.attack-editor-section { margin-block: 0.3rem; border-block-start: 1px solid var(--line); }
-.attack-editor-section > summary > small { padding-inline-start: 1.15em; }
+.attack-calculation > summary::-webkit-details-marker,
+.attack-editor-section > summary::-webkit-details-marker,
+.attack-rules > summary::-webkit-details-marker {
+  display: none;
+}
+.attack-calculation > summary > strong,
+.attack-editor-section > summary > small {
+  margin-inline-start: auto;
+}
+.attack-empty {
+  margin-block: var(--space-3);
+}
 .attack-terms h3 { font-size: inherit; margin-block: 0.35em; }
 .attack-terms dl { margin: 0; }
 .attack-terms dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4em; }
@@ -6924,17 +6956,45 @@ label.choice-row {
   margin-top: var(--space-3);
 }
 
+.tools-page .jump-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+  gap: 0 var(--space-4);
+}
+
 .tools-page .jump-list > li {
   max-width: 100%;
 }
 
 .tools-page .jump {
+  width: 100%;
   max-width: 100%;
-  padding-block: var(--space-1);
+  justify-content: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
   overflow-wrap: break-word;
 }
 
-/* ==== UI/UX review polish ================================================================= */
+.tools-page .jump:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+@media (pointer: fine) {
+  .tools-page .jump {
+    min-height: 2.25rem;
+  }
+}
+
+.tool-persistence {
+  grid-column: 1 / -1;
+  margin-top: var(--space-1);
+  font-size: var(--step--2);
+  color: var(--ink-dim);
+}
 
 /* Home: clearer h1/h2 hierarchy on phones, compact spacing. */
 @media (max-width: 47.99rem) {
@@ -6948,11 +7008,19 @@ label.choice-row {
   .home-page h2 {
     font-size: var(--step-1);
   }
+  .update-row {
+    padding: var(--space-3);
+    margin-bottom: var(--space-2);
+  }
+  .update-row p:not(:empty),
+  .update-row .btn,
+  .update-row progress {
+    margin-top: var(--space-1);
+  }
 }
 
-/* Search sidebar: replace vertical publication pill wall with compact checkbox rows. */
+/* Search sidebar: reuse native accent checkboxes in compact choice-row layout. */
 .publication-groups .chips {
-  display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
   gap: 0;
@@ -6960,55 +7028,61 @@ label.choice-row {
 
 .publication-groups .chip {
   display: flex;
+  align-items: center;
+  gap: var(--space-2);
   width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.publication-groups .chip:hover,
+.publication-groups .chip:has(input:checked) {
+  background: var(--surface-2);
+}
+
+.publication-groups .chip input {
+  position: static;
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  opacity: 1;
+  accent-color: var(--accent);
+}
+
+.publication-groups .chip input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.publication-groups .chip input:focus-visible + span {
+  outline: none;
 }
 
 .publication-groups .chip span {
   display: flex;
-  align-items: baseline;
-  width: 100%;
-  min-height: var(--touch);
-  padding: var(--space-1) var(--space-2);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   gap: var(--space-2);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--line);
   border-radius: 0;
+  color: var(--ink);
   font-size: var(--step--1);
   line-height: 1.35;
 }
 
-.publication-groups .chip:hover span {
-  background: var(--surface-2);
-}
-
-.publication-groups .chip span::before {
-  content: "";
-  flex: none;
-  align-self: center;
-  width: 1rem;
-  height: 1rem;
-  border: 1.5px solid var(--control-edge);
-  border-radius: 3px;
-  background: var(--surface);
-  box-sizing: border-box;
-}
-
 .publication-groups .chip input:checked + span {
-  background: var(--surface-2);
+  background: transparent;
   color: var(--ink);
   font-weight: 600;
 }
 
 .publication-groups .chip input:checked + span::before {
-  width: 1rem;
-  height: 1rem;
-  margin-inline: 0;
-  border: 1.5px solid var(--accent);
-  border-radius: 3px;
-  background: var(--accent);
-  box-shadow: inset 0 0 0 2px var(--surface);
-  transform: none;
+  display: none;
 }
 
 .publication-groups .chip .chip-count {
@@ -7019,9 +7093,14 @@ label.choice-row {
 }
 
 @media (pointer: fine) {
-  .publication-groups .chip span {
+  .publication-groups .chip {
     min-height: 2.1rem;
     padding: 0.3rem var(--space-2);
+  }
+  .toc-row > a,
+  .toc-row > span {
+    min-height: 2.15rem;
+    padding-block: 0.25rem;
   }
 }
 
@@ -7059,7 +7138,6 @@ label.choice-row {
   }
 }
 
-/* Single-row sticky A-Z bar on desktop fine pointers. */
 @media (min-width: 48rem) and (pointer: fine) {
   .letter-nav ul {
     flex-wrap: nowrap;
@@ -7090,138 +7168,10 @@ label.choice-row {
   display: none;
 }
 
-/* Entry & Class pages: align desktop star with reading column, calm class section switcher,
-   widen mobile stat-row term column. */
-.entry-title-row {
-  max-width: var(--measure);
-}
-
-.section-switcher ul {
-  border-bottom: 1px solid var(--line);
-  gap: var(--space-1);
-  padding-bottom: 0;
-}
-
-.section-switcher a {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: transparent;
-  color: var(--ink-muted);
-  margin-bottom: -1px;
-}
-
-.section-switcher a:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-
-.section-switcher a[aria-current="true"] {
-  background: transparent;
-  border-bottom-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-@media (max-width: 30rem) {
-  .stat-row dt {
-    flex-basis: 7.75rem;
-  }
-}
-
-/* Book TOC: tighter desktop row rhythm on fine pointers. */
-@media (pointer: fine) {
-  .toc-row > a,
-  .toc-row > span {
-    min-height: 2.15rem;
-    padding-block: 0.25rem;
-  }
-}
-
-/* Manage books: keep PRESETS section and hairline inside --book-column. */
 .active-books > section {
   max-width: var(--book-column);
 }
 
-/* Tools: persistence cue on interactive cards & calm multi-column quick reference list. */
-.tool-persistence {
-  grid-column: 1 / -1;
-  margin-top: var(--space-1);
-  font-size: var(--step--2);
-  color: var(--ink-dim);
-}
-
-.tools-page .jump-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
-  gap: 0 var(--space-4);
-}
-
-.tools-page .jump {
-  width: 100%;
-  justify-content: flex-start;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.tools-page .jump:hover {
-  background: var(--surface-2);
-  border-color: var(--line);
-}
-
-@media (pointer: fine) {
-  .tools-page .jump {
-    min-height: 2.25rem;
-  }
-}
-
-/* Attack routine: shared SVG chevrons, styled top-aligned checkboxes, dimmed disabled labels. */
-.attack-calculation > summary,
-.attack-editor-section > summary,
-.attack-rules > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  list-style: none;
-}
-
-.attack-calculation > summary::-webkit-details-marker,
-.attack-editor-section > summary::-webkit-details-marker,
-.attack-rules > summary::-webkit-details-marker {
-  display: none;
-}
-
-.attack-calculation > summary > strong,
-.attack-editor-section > summary > small {
-  padding-inline-start: 0;
-  margin-inline-start: auto;
-}
-
-.attack-check {
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding-block: var(--space-1);
-}
-
-.attack-check input {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin-top: 0.15rem;
-}
-
-.attack-check:has(input:disabled) {
-  color: var(--ink-muted);
-}
-
-.attack-empty {
-  margin-block: var(--space-3);
-}
-
-/* Spellcasting: full-width stacked empty-state actions on narrow mobile screens. */
 .worksheet-empty-actions {
   display: flex;
   flex-wrap: wrap;
@@ -7238,48 +7188,12 @@ label.choice-row {
   }
 }
 
-/* Settings: compact mobile Version & updates, semantic up-to-date tint. */
-.update-status-ok {
-  color: var(--ok);
-  font-weight: 500;
-}
-
-@media (max-width: 47.99rem) {
-  .update-row {
-    padding: var(--space-3);
-    margin-bottom: var(--space-2);
-  }
-  .update-row p:not(:empty),
-  .update-row .btn,
-  .update-row progress {
-    margin-top: var(--space-1);
-  }
-}
-
-/* Installer: collapsed On iPhone? disclosure. */
 .install-ios-note {
   margin-top: var(--space-3);
   border-top: 1px solid var(--line);
   padding-top: var(--space-2);
 }
 
-.install-ios-note > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  font-weight: 600;
-  color: var(--ink-muted);
-  cursor: pointer;
-  list-style: none;
-}
-
-.install-ios-note > summary::-webkit-details-marker {
-  display: none;
-}
-
 .install-ios-note > .install-guidance {
   margin: var(--space-1) 0 0;
-  font-size: var(--step--1);
-  color: var(--ink-muted);
 }

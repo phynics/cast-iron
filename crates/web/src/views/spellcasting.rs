@@ -5,6 +5,7 @@ mod session;
 use crate::library::{Library, use_library};
 use crate::route::{self, Route};
 use crate::spellcasting::{Change, Conversion, Level, MAX_COUNT, Style, Worksheet};
+use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
 use leptos::{prelude::*, task::spawn_local};
@@ -315,15 +316,7 @@ pub fn Spellcasting() -> impl IntoView {
     let busy = session.busy.read_only();
     view! {
         <div class="worksheet">
-            <nav class="crumbs" aria-label="Breadcrumb">
-                <ol>
-                    <li>
-                        <a href=Route::Quick.href() on:click=move |ev| {
-                            handle_table_link(&ev, &Route::Quick);
-                        }>"Tools"</a>
-                    </li>
-                </ol>
-            </nav>
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <header class="worksheet-heading">
                 <h1 id="worksheet-heading" tabindex="-1">"Spellcasting"</h1>
             </header>
@@ -369,7 +362,7 @@ pub fn Spellcasting() -> impl IntoView {
                             <h2>"Track your daily slots"</h2>
                             <p>"Choose how you spend slots and set your first level. Add more levels as you prepare."</p>
                             <p class="muted">"Saved offline on this device."</p>
-                            <div class="worksheet-empty-actions">
+                            <div class="actions worksheet-empty-actions">
                                 <button class="btn btn-primary" disabled=move || !session.can_configure(true)
                                     on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
                                 <button class="btn" hidden=move || session.has_backup()

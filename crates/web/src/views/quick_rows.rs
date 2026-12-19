@@ -22,6 +22,8 @@ pub struct Suggestion {
     pub title_matches: Vec<(usize, usize)>,
     /// The muted line: the kind (and optional matched alias), then the book.
     pub detail: String,
+    /// Byte ranges of query matches in `detail` for `<mark>` highlights.
+    pub detail_matches: Vec<(usize, usize)>,
 }
 
 /// One recently viewed entry, resolved for display.
@@ -349,6 +351,7 @@ mod tests {
             title: title.to_owned(),
             title_matches: Vec::new(),
             detail: "Spell · Core".to_owned(),
+            detail_matches: Vec::new(),
         }
     }
 
