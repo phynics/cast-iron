@@ -78,7 +78,7 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
   await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true })).toHaveAttribute("aria-current", "page");
-  await page.getByRole("link", { name: "Tools ›", exact: true }).click();
+  await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
   await expect(page).toHaveURL(/#\/quick$/);
   await page.getByRole("link", { name: "Attack routine", exact: true }).click();
   await setup(page, "0", "4", "3");

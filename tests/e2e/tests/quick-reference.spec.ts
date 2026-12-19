@@ -118,7 +118,7 @@ test("Tools gives interactive tools a dedicated section with descriptions and op
   // Spellcasting's cross-link round-trip returns to Tools and back to Spellcasting offline.
   await page.goto("#/quick/spellcasting");
   await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
-  await page.getByRole("link", { name: "Tools", exact: true }).click();
+  await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
   await expect(page).toHaveURL(/#\/quick$/);
   await toolsSection.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
