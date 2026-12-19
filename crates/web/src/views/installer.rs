@@ -6,6 +6,7 @@ use crate::install::{
     self,
     plan::{FailureKind, Phase, Progress},
 };
+use crate::views::icons;
 use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -130,6 +131,9 @@ pub fn InstallPanel(
                     <div><dt>"Library version"</dt><dd data-testid="install-version">{
                         fmt::corpus_label(m.corpus_tag.as_deref(), &m.content_version)
                     }</dd></div>
+                    {m.corpus_date.as_deref().and_then(fmt::day_month_year).map(|date| view! {
+                        <div><dt>"Released"</dt><dd>{date}</dd></div>
+                    })}
                     <div><dt>"Download size"</dt><dd data-testid="download-size">{fmt::bytes(m.total_bytes)}</dd></div>
                     <div><dt>"Entries"</dt><dd>{fmt::count(m.entry_count)}</dd></div>
                 </dl>
@@ -138,12 +142,18 @@ pub fn InstallPanel(
                 Phase::Checking => view! { <p class="status" role="status">"Checking the library…"</p> }.into_any(),
                 Phase::Offer => match mode {
                     InstallMode::Fresh => view! {
-                        <p class="install-guidance">
-                            <strong>"On iPhone?"</strong> " In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. "
-                            "The Home Screen app may need its own library download, and stars saved in Safari may not carry over."
-                        </p>
                         <p>"The library is saved on this device for offline use."</p>
                         <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download"</button>
+                        <details class="recovery-details install-ios-note">
+                            <summary>
+                                {icons::chevron_right("disclosure-chevron")}
+                                <span>"On iPhone?"</span>
+                            </summary>
+                            <p class="install-guidance">
+                                "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. "
+                                "The Home Screen app may need its own library download, and stars saved in Safari may not carry over."
+                            </p>
+                        </details>
                     }.into_any(),
                     // Settings keeps the guidance visible when the button becomes progress.
                     InstallMode::Update => view! {

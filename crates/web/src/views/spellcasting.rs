@@ -5,6 +5,7 @@ mod session;
 use crate::library::{Library, use_library};
 use crate::route::{self, Route};
 use crate::spellcasting::{Change, Conversion, Level, MAX_COUNT, Style, Worksheet};
+use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
 use leptos::{prelude::*, task::spawn_local};
@@ -62,15 +63,6 @@ pub fn handle_table_link(ev: &web_sys::MouseEvent, target: &Route) {
         } else {
             route::push_flagged(target, TABLE_LINK);
         }
-    }
-}
-
-/// The cross-link and Back return to the visit that opened the other Tools page.
-pub fn table_link(target: Route, label: &'static str) -> impl IntoView {
-    view! {
-        <a class="worksheet-link" href=target.href() on:click=move |ev| {
-            handle_table_link(&ev, &target);
-        }>{label}</a>
     }
 }
 
@@ -324,9 +316,9 @@ pub fn Spellcasting() -> impl IntoView {
     let busy = session.busy.read_only();
     view! {
         <div class="worksheet">
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <header class="worksheet-heading">
                 <h1 id="worksheet-heading" tabindex="-1">"Spellcasting"</h1>
-                {table_link(Route::Quick, "Tools ›")}
             </header>
             <div class="worksheet-tools">
                 <p role="status" class="status">{move || session.status.get()}</p>
@@ -366,27 +358,26 @@ pub fn Spellcasting() -> impl IntoView {
                     }
                 } else if !configured() {
                     view! {
-                        <section>
-                            <h2>"Set up spellcasting"</h2>
+                        <section class="worksheet-empty">
+                            <h2>"Track your daily slots"</h2>
                             <p>"Choose how you spend slots and set your first level. Add more levels as you prepare."</p>
-                            <button class="btn btn-primary" disabled=move || !session.can_configure(true)
-                                on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
+                            <p class="muted">"Saved offline on this device."</p>
+                            <div class="actions worksheet-empty-actions">
+                                <button class="btn btn-primary" disabled=move || !session.can_configure(true)
+                                    on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
+                                <button class="btn" hidden=move || session.has_backup()
+                                    disabled=move || !session.can_configure(true)
+                                    on:click=move |_| page.open(Screen::Transfer)>"Import worksheet"</button>
+                            </div>
                         </section>
                     }.into_any()
                 } else {
                     view! { <WorksheetBody page /> }.into_any()
                 }
             }}
-            {move || session.ready().then(|| view! {
+            {move || (session.ready() && (configured() || session.has_backup())).then(|| view! {
                 <footer class="worksheet-tools">
-                    {if configured() || session.has_backup() {
-                        view! { <button class="btn" disabled=busy on:click=move |_| page.open(Screen::Transfer)>"Transfer worksheet"</button> }.into_any()
-                    } else {
-                        view! {
-                            <button class="btn" disabled=move || !session.can_configure(true)
-                                on:click=move |_| page.open(Screen::Transfer)>"Import worksheet"</button>
-                        }.into_any()
-                    }}
+                    <button class="btn" disabled=busy on:click=move |_| page.open(Screen::Transfer)>"Transfer worksheet"</button>
                 </footer>
             })}
             <editor::Dialog page />

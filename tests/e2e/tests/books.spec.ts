@@ -353,7 +353,7 @@ installedTest("A book page opens with its title, a meta line and the contents, w
   await expect(page.getByText(/Book contents still need review|How this list was made|Position unverified|check order|New entries \(page order\)/)).toHaveCount(0);
   // One quiet line under Contents says the order is a draft.
   const review = page.locator(".review-line");
-  await expect(review).toHaveText("Chapter order not yet checked against the printed book");
+  await expect(review).toHaveText("Section order not yet fully checked against the printed book");
   expect(await review.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
 });
 
@@ -872,7 +872,7 @@ installedTest("A top-level chapter collapses only when the corpus marks it", asy
   if (hub.collapse) {
     // The data corpus marks it: one row, the count, and the hub entry that lists the rules.
     await expect(row).toHaveClass(/toc-hub/);
-    await expect(row.locator(".toc-count")).toHaveText(grouped(count(hub)));
+    await expect(row.locator(".toc-count")).toHaveText(`${grouped(count(hub))} ${count(hub) === 1 ? "entry" : "entries"}`);
     await expect(row.locator(".toc-list")).toHaveCount(0);
     const link = row.locator(":scope > .toc-row a");
     await expect(link).toHaveAttribute("href", new RegExp(`^#/entry/${escape(hub.entry)}(\\?|$)`));

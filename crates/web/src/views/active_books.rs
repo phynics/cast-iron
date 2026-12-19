@@ -479,6 +479,7 @@ pub fn ActiveBooks() -> impl IntoView {
                 <button type="button" class="text-btn" on:click=move |_| done()>"Done"</button>
             </div>
             <p class="muted books-count" aria-live="polite">{line}</p>
+            <p class="muted books-save-note">"Changes save automatically."</p>
             {move || (empty() == 0).then(|| view! {
                 <p class="muted">"No books are active. Turn some on below."</p>
             })}

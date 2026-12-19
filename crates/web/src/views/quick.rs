@@ -20,6 +20,7 @@ pub struct InteractiveTool {
     pub slug: &'static str,
     pub name: &'static str,
     pub description: &'static str,
+    pub persistence: &'static str,
     target: ToolTarget,
 }
 
@@ -50,18 +51,21 @@ pub const TOOLS: &[InteractiveTool] = &[
         slug: "attack-routine",
         name: "Attack routine",
         description: "Build full-attack rolls, weapon profiles, and combat options.",
+        persistence: "Clears on reload",
         target: ToolTarget::AttackRoutine,
     },
     InteractiveTool {
         slug: "spellcasting",
         name: "Spellcasting",
         description: "Prepare spells, track daily slots, and check spells in play.",
+        persistence: "Saved on this device",
         target: ToolTarget::Spellcasting,
     },
     InteractiveTool {
         slug: "fractional-bonuses",
         name: "Fractional bonuses",
         description: "Combine multiclass BAB and base saves using fractional progressions.",
+        persistence: "Clears on reload",
         target: ToolTarget::FractionalBonuses,
     },
 ];
@@ -244,6 +248,7 @@ pub fn Quick() -> impl IntoView {
                         <span class="tool-name">{tool.name}</span>
                         <span class="tool-chevron" aria-hidden="true">{icons::chevron_right_large()}</span>
                         <span class="tool-desc" id=desc_id aria-hidden="true">{tool.description}</span>
+                        <span class="tool-persistence" aria-hidden="true">{tool.persistence}</span>
                     </a>
                 </li>
             }

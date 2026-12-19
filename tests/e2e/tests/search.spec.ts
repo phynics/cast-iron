@@ -1897,7 +1897,7 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   const layer = await openQuickSearch(page, { keyboard: true });
   const field = quickField(page);
   await field.fill("ancient red dragon");
-  const show = layer.getByRole("button", { name: "Show matches from inactive books" });
+  const show = layer.getByRole("button", { name: /^Show [\d,]+ match(es)? from inactive books$/ });
   await show.press("Enter");
   const option = layer.getByRole("option").filter({ hasText: dragon.title });
   await expect(option).toContainText(`${book.title} · Inactive`);
@@ -2391,7 +2391,7 @@ async function checkInactiveResults(page: Page, width: number) {
   await page.goto("#/");
   const layer = await openQuickSearch(page, { keyboard: true });
   await quickField(page).fill("Domino Effect");
-  await layer.getByRole("button", { name: "Show matches from inactive books" }).click();
+  await layer.getByRole("button", { name: /^Show [\d,]+ match(es)? from inactive books$/ }).click();
   await layer.locator(".quick-search-row.inactive-hit").filter({ hasText: "Domino Effect" }).click();
   await checkNotice();
 }

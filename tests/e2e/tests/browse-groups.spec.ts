@@ -386,7 +386,7 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect(typeButton(page)).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
-  const total = heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) entries/)?.[1]), 0);
+  const total = heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) feats?/)?.[1]), 0);
   expect(total).toBe(featsInCombat);
 
   // A letter keeps the filter, and the filtered state is a history entry.
@@ -570,7 +570,7 @@ test("A modifier title sits after its base under the base's letter, and the lett
   for (const letter of letters.filter((l) => l !== "G")) {
     const n = sizes.get(letter)!;
     await expect(page.locator(`#${letterId(letter)} .letter-head-link`)).toHaveAccessibleName(
-      `${letter}, ${count(n)} ${n === 1 ? "entry" : "entries"}`,
+      `${letter}, ${count(n)} ${n === 1 ? "feat" : "feats"}`,
     );
   }
 });
@@ -631,7 +631,7 @@ test("The item category menu finds one of many categories, filters in place, and
   await expect(categoryButton(page)).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
-  expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) (?:entries|entry)/)?.[1]), 0)).toBe(rods);
+  expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) items?/)?.[1]), 0)).toBe(rods);
 
   // Back returns to all items, Forward to the category, and Show all clears it.
   await page.goBack();

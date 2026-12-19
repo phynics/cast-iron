@@ -541,7 +541,7 @@ fn VersionSection() -> impl IntoView {
                 <span>"Check for updates automatically"</span>
             </label>
             <p class="muted">
-                "Once a day when online, Cast Iron checks only the rules library. Downloads always wait for you."
+                "Once a day when online, Cast Iron checks only the rules library. Downloads always wait for\u{00a0}you."
             </p>
         </section>
     }

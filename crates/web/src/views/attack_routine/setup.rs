@@ -37,7 +37,7 @@ pub(super) fn Setup() -> impl IntoView {
             <div hidden=move || !pair()><HandPicker hand=Hand::Off /></div>
         </div>
         <div class="attack-actions">
-            <button type="button" class="btn" id="attack-add-weapon" on:click=move |ev| page.open(ev, None, false)>
+            <button type="button" class="btn" class:btn-primary=move || sheet.with(|s| s.weapons.is_empty()) id="attack-add-weapon" on:click=move |ev| page.open(ev, None, false)>
                 "Add weapon"
             </button>
             <button type="button" class="btn" hidden=move || !pair()
@@ -111,7 +111,7 @@ pub(super) fn BaseValues() -> impl IntoView {
     let sheet = expect_context::<Page>().session.sheet;
     view! {
         <details class="attack-editor-section">
-            <summary><span>"Base values"</span><small>{move || sheet.with(|s| {
+            <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
                 format!("BAB {:+} · STR {:+} · DEX {:+} · Size {:+}", s.normal_bab(), s.strength, s.dexterity, s.size)
             })}</small></summary>
             <div class="attack-grid">
@@ -138,9 +138,9 @@ pub(super) fn Exceptions() -> impl IntoView {
     let sheet = page.session.sheet;
     view! {
         <details class="attack-editor-section">
-            <summary>"Exceptions and weapon profiles"</summary>
+            <summary>{icons::chevron_right("disclosure-chevron")}<span>"Exceptions and weapon profiles"</span></summary>
             <details class="attack-editor-section">
-                <summary>"Weapon profiles"</summary>
+                <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon profiles"</span></summary>
                 <ul class="attack-profiles">
                     <For each=move || sheet.with(|s| s.weapons.iter().map(|(id, _)| *id).collect::<Vec<_>>())
                         key=|id| *id children=move |id| view! {
