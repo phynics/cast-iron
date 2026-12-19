@@ -28,7 +28,8 @@ test("Home with no stars has no Starred section and one teaching line, and no Re
   await expect(page.locator(".home-page .tiles")).toHaveCount(0);
   await expect(page.locator(".home-books")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Browse by category" })).toHaveCount(0);
-  await expect(page.locator(".cats-note")).toHaveText("Entries in your active books.");
+  await expect(page.locator(".cats-note")).toHaveText(/[\d,]+ of [\d,]+ books active · Manage books/);
+  await expect(page.locator(".cats-note").getByRole("link", { name: "Manage books" })).toHaveAttribute("href", "#/books/manage");
 });
 
 test("Home with nothing recent and no stars shows only the teaching line", async ({ page }) => {

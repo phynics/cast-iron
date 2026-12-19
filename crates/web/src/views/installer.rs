@@ -129,8 +129,11 @@ pub fn InstallPanel(
             {move || (mode == InstallMode::Fresh).then(|| manifest.get()).flatten().map(|m| view! {
                 <dl class="facts">
                     <div><dt>"Library version"</dt><dd data-testid="install-version">{
-                        fmt::library_release(&m)
+                        fmt::corpus_label(m.corpus_tag.as_deref(), &m.content_version)
                     }</dd></div>
+                    {m.corpus_date.as_deref().and_then(fmt::day_month_year).map(|date| view! {
+                        <div><dt>"Released"</dt><dd>{date}</dd></div>
+                    })}
                     <div><dt>"Download size"</dt><dd data-testid="download-size">{fmt::bytes(m.total_bytes)}</dd></div>
                     <div><dt>"Entries"</dt><dd>{fmt::count(m.entry_count)}</dd></div>
                 </dl>

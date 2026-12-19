@@ -4695,6 +4695,11 @@ input::placeholder {
   margin: 0 0 var(--space-3);
   font-variant-numeric: tabular-nums;
 }
+.books-save-note {
+  max-width: var(--book-column);
+  margin: calc(var(--space-2) * -1) 0 var(--space-3);
+  font-size: var(--text-sm);
+}
 .text-btn {
   display: inline-flex;
   align-items: center;
