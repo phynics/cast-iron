@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { installedTest as test, expect, loadCorpus, ROOT, type Page } from "./fixtures";
-import { installLibrary, openQuickSearch, quickAllOptions, quickField, quickSearch, waitControlled, closeQuickSearch } from "./helpers";
+import { installedTest as test, distManifest, expect, loadCorpus, ROOT, type Page } from "./fixtures";
+import {
+  buildLibraryWithEntryPatch, closeQuickSearch, findLibraryFile, inlineText, installLibrary,
+  openQuickSearch, quickAllOptions, quickField, quickSearch, waitControlled,
+} from "./helpers";
 
 const corpus = loadCorpus();
 
@@ -515,7 +518,7 @@ const fractionalRow = (page: Page, index: number) => page.locator(".fractional-r
 const fractionalTotal = (page: Page, name: string) => page.getByRole("region", { name: "Combined base bonuses" })
   .locator(".fractional-values > div").filter({ has: page.locator("dt", { hasText: name }) });
 
-async function chooseClass(page: Page, index: number, title: string) {
+async function chooseClass(page: Page, index: number, title: string, waitForTable = true) {
   const row = fractionalRow(page, index);
   const picker = row.locator(".fractional-picker > .fractional-picker-actions > button");
   await picker.click();
@@ -527,9 +530,132 @@ async function chooseClass(page: Page, index: number, title: string) {
     .first()
     .click();
   await expect(picker).toHaveText("Change class");
-  await expect(picker).toHaveAttribute("aria-disabled", "false");
   await expect(row.getByRole("heading", { name: title })).toBeVisible();
+  if (waitForTable) await expect(row.locator(".fractional-status")).not.toHaveText("Reading the class table…");
 }
+
+function classShard(id: string) {
+  const entry = corpus.catalog.entries.find((entry) => entry.id === id);
+  if (!entry) throw new Error(`Missing class fixture: ${id}`);
+  return findLibraryFile(distManifest(), entry.shard).path;
+}
+
+interface ClassRead {
+  path: string;
+  finish: (missing: boolean) => Promise<void>;
+}
+
+type ClassReadWindow = Window & { classReads: ClassRead[] };
+
+test("Fractional bonuses preserves manual edits and ignores stale and removed class reads", async ({ page }) => {
+  const wizard = classShard("ref/class/wizard");
+  const knight = classShard("ref/pclass/eldritch-knight");
+  await page.goto("#/quick/fractional-bonuses");
+  await page.evaluate((shards) => {
+    const reads: ClassRead[] = [];
+    (window as ClassReadWindow).classReads = reads;
+    const match = Cache.prototype.match;
+    Cache.prototype.match = function (request, options) {
+      const path = typeof request === "string" ? request : request.url;
+      if (!shards.some((shard) => path.endsWith(`/content/${shard}`) || path === `content/${shard}`)) {
+        return match.call(this, request, options);
+      }
+      return new Promise((resolve) => {
+        const finish = async (missing: boolean) => resolve(missing ? undefined : await match.call(this, request, options));
+        reads.push({ path, finish });
+      });
+    };
+  }, [wizard, knight]);
+  async function waitForRead(index: number, shard: string) {
+    await expect.poll(() => page.evaluate((index) => (window as ClassReadWindow).classReads[index]?.path ?? "", index))
+      .toMatch(new RegExp(`${escapeRegExp(shard)}$`));
+  }
+  async function finishRead(index: number, missing: boolean) {
+    await page.evaluate(async ({ index, missing }) => {
+      await (window as ClassReadWindow).classReads[index].finish(missing);
+      // Allow the released promise and any resulting render to settle before testing stale reads.
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, { index, missing });
+  }
+  const row = fractionalRow(page, 1);
+  const status = row.locator(".fractional-status");
+  await chooseClass(page, 1, "Wizard", false);
+  await waitForRead(0, wizard);
+  await chooseClass(page, 1, "Eldritch Knight", false);
+  await waitForRead(1, knight);
+  await chooseClass(page, 1, "Wizard", false);
+  await waitForRead(2, wizard);
+  await finishRead(1, true);
+  await expect(status).toHaveText("Reading the class table…");
+
+  await row.getByRole("spinbutton", { name: "Levels" }).fill("3");
+  await row.getByRole("radio", { name: "Three-quarter", exact: true }).check();
+  await row.getByRole("group", { name: "Will", exact: true }).getByRole("radio", { name: "Poor" }).check();
+  await finishRead(2, false);
+  const bab = fractionalTotal(page, "BAB").locator("dd");
+  await expect(bab).toHaveText(["+2", "2 1/4"]);
+  await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+1", "1"]);
+  await finishRead(0, true);
+  await expect(status).toBeEmpty();
+  await expect(bab).toHaveText(["+2", "2 1/4"]);
+
+  await page.getByRole("button", { name: "Add class" }).click();
+  const second = fractionalRow(page, 2);
+  await chooseClass(page, 2, "Eldritch Knight", false);
+  await waitForRead(3, knight);
+  const attack = second.getByRole("radio", { name: "Full", exact: true });
+  await attack.check();
+  await finishRead(3, true);
+  await expect(second.getByRole("status")).toContainText("Couldn’t read the class table.");
+  await expect(attack).toBeChecked();
+
+  await chooseClass(page, 2, "Eldritch Knight", false);
+  await waitForRead(4, knight);
+  await expect(second.getByRole("status")).toHaveText("Reading the class table…");
+  await second.getByRole("button", { name: "Remove Eldritch Knight" }).click();
+  await page.getByRole("button", { name: "Add class" }).click();
+  await finishRead(4, false);
+  await expect(second.getByRole("heading", { name: "Class 2", exact: true })).toBeVisible();
+  await expect(second.locator("input[type=radio]:checked")).toHaveCount(0);
+  await expect(second.locator(".fractional-status")).toBeEmpty();
+});
+
+test("Fractional bonuses keeps two known saves when one progression is unknown", async ({ page }) => {
+  const id = "ref/class/wizard";
+  const shard = classShard(id);
+  const variant = buildLibraryWithEntryPatch("ambiguous-save", [id], (entry) => {
+    const table = entry.body.find((block: any) => block.t === "table" &&
+      block.head?.[0]?.cells.some((cell: any) => inlineText(cell.content) === "Base Attack Bonus"));
+    expect(table, "Wizard progression table").toBeDefined();
+    const reflex = table.head[0].cells.findIndex((cell: any) => inlineText(cell.content) === "Ref Save");
+    expect(reflex, "Wizard Reflex column").toBeGreaterThanOrEqual(0);
+    table.body[0].cells[reflex].content = [{ t: "text", v: "+9" }];
+  });
+  try {
+    const version = corpus.version;
+    const manifest = fs.readFileSync(path.join(variant.dir, "content/manifest.json"), "utf8");
+    const bytes = fs.readFileSync(path.join(variant.dir, "content", shard)).toString("base64");
+    // Replace the class fixture and its manifest together in this test's offline profile.
+    await page.evaluate(async ({ shard, version, manifest, bytes }) => {
+      const cache = await caches.open(`cast-iron-content-${version}`);
+      await cache.put(`content/${shard}`, new Response(Uint8Array.from(atob(bytes), (byte) => byte.charCodeAt(0))));
+      await cache.put(`content/${version}/manifest.json`, new Response(manifest));
+    }, { shard, version, manifest, bytes });
+    await page.reload();
+    await page.goto("#/quick/fractional-bonuses");
+    await chooseClass(page, 1, "Wizard");
+    const row = fractionalRow(page, 1);
+    const save = (name: string) => row.getByRole("group", { name, exact: true });
+    await expect(row.getByRole("status")).toHaveText("Choose the remaining progressions from the class rules.");
+    await expect(save("Fortitude").getByRole("radio", { name: "Poor" })).toBeChecked();
+    await expect(save("Will").getByRole("radio", { name: "Good" })).toBeChecked();
+    await expect(save("Reflex").locator("input:checked")).toHaveCount(0);
+    await save("Reflex").getByRole("radio", { name: "Poor" }).check();
+    await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+2", "2 1/2 · Includes +2 once"]);
+  } finally {
+    variant.cleanup();
+  }
+});
 
 test("Fractional bonuses combines class defaults exactly, with edits and rule navigation offline", async ({ page, context }, info) => {
   await installLibrary(page);

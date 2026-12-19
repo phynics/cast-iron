@@ -578,7 +578,7 @@ export function buildLibraryWithImportBodies(bodies: Record<string, any[]>) {
  * Rewrites the shards of the named entries with `patch`, and the manifest hashes with them.
  * With `patchTrades`, `trades.json` is rewritten too.
  */
-function buildLibraryWithEntryPatch(
+export function buildLibraryWithEntryPatch(
   label: string,
   ids: string[],
   patch: (entry: any) => void,

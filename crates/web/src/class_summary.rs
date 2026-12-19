@@ -533,23 +533,32 @@ pub fn read(fields: &TypedFields, body: &[Block]) -> Read {
         consumed.insert(index);
     }
 
-    (summary.attack, summary.good_saves) = progression_rates(body);
+    let (attack, saves) = progression_rates(body);
+    summary.attack = attack;
+    summary.good_saves = saves.iter().all(Option::is_some).then(|| {
+        SAVE_NAMES
+            .into_iter()
+            .zip(saves)
+            .filter_map(|(name, good)| (good == Some(true)).then_some(name))
+            .collect()
+    });
     let prestige = matches!(fields, TypedFields::Class(class) if class.class_type.as_deref() == Some("prestige"));
     summary.casting = casting(body, prestige);
     Read { summary, consumed }
 }
 
-/// Interpret the printed BAB and save progressions only when the table is unambiguous.
-pub(crate) fn progression_rates(body: &[Block]) -> (Option<Rate>, Option<Vec<&'static str>>) {
+pub(crate) const SAVE_NAMES: [&str; 3] = ["Fortitude", "Reflex", "Will"];
+pub(crate) type ProgressionRates = (Option<Rate>, [Option<bool>; 3]);
+
+/// Read each unambiguous progression independently, with saves in `SAVE_NAMES` order.
+pub(crate) fn progression_rates(body: &[Block]) -> ProgressionRates {
     body.iter()
         .find_map(|block| match block {
             Block::Table(table) => progression::split(table),
             _ => None,
         })
-        .map_or((None, None), |split| rates(&split.core))
+        .map_or((None, [None; 3]), |split| rates(&split.core))
 }
-
-const SAVES: [(&str, &str); 3] = [("fort", "Fortitude"), ("ref", "Reflex"), ("will", "Will")];
 
 /// A level cell such as `1st` or `20th`.
 fn level_of(text: &str) -> Option<u32> {
@@ -572,9 +581,9 @@ fn bonus_of(text: &str) -> Option<u32> {
 const GOOD_SAVE: [fn(u32) -> u32; 2] = [|l| 2 + l / 2, |l| l.div_ceil(2)];
 const POOR_SAVE: [fn(u32) -> u32; 2] = [|l| l / 3, |l| (l + 1) / 3];
 
-fn rates(core: &Table) -> (Option<Rate>, Option<Vec<&'static str>>) {
+fn rates(core: &Table) -> ProgressionRates {
     let Some(head) = core.head.first() else {
-        return (None, None);
+        return (None, [None; 3]);
     };
     let names: Vec<String> = head
         .cells
@@ -607,24 +616,20 @@ fn rates(core: &Table) -> (Option<Rate>, Option<Vec<&'static str>>) {
             }
         });
 
-    let mut good = Vec::new();
-    let mut complete = true;
-    for (prefix, name) in SAVES {
-        let rows = column(&|header| header.starts_with(prefix)).and_then(cells);
+    let saves = ["fort", "ref", "will"].map(|prefix| {
+        let rows = column(&|header| header.starts_with(prefix)).and_then(cells)?;
         let matches = |formulas: &[fn(u32) -> u32; 2]| {
-            rows.as_ref().is_some_and(|rows| {
-                formulas
-                    .iter()
-                    .any(|f| rows.iter().all(|(level, bonus)| *bonus == f(*level)))
-            })
+            formulas
+                .iter()
+                .any(|f| rows.iter().all(|(level, bonus)| *bonus == f(*level)))
         };
         if matches(&GOOD_SAVE) {
-            good.push(name);
-        } else if !matches(&POOR_SAVE) {
-            complete = false;
+            Some(true)
+        } else {
+            matches(&POOR_SAVE).then_some(false)
         }
-    }
-    (attack, complete.then_some(good))
+    });
+    (attack, saves)
 }
 
 #[cfg(test)]
@@ -865,6 +870,16 @@ mod tests {
         let read = read(&class(None, None), &body);
         assert_eq!(read.summary.attack, None);
         assert_eq!(read.summary.good_saves, None);
+    }
+
+    #[test]
+    fn the_worksheet_keeps_known_rates_when_one_save_is_ambiguous() {
+        let body = vec![table(|l| l, [|l| 2 + l / 2, |_| 9, |l| l / 3], 10)];
+        assert_eq!(
+            progression_rates(&body),
+            (Some(Rate::Good), [Some(true), None, Some(false)])
+        );
+        assert_eq!(read(&class(None, None), &body).summary.good_saves, None);
     }
 
     #[test]

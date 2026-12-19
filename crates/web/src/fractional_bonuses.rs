@@ -3,7 +3,6 @@ use crate::class_summary::Rate;
 use std::num::NonZeroU16;
 
 pub const ATTACK_RATES: [Rate; 3] = [Rate::Good, Rate::Medium, Rate::Poor];
-pub const SAVE_NAMES: [&str; 3] = ["Fortitude", "Reflex", "Will"];
 
 /// The BAB and each save's contribution, measured in exact twelfths.
 pub type Bonuses = [u64; 4];
