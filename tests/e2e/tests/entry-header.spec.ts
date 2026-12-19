@@ -98,22 +98,17 @@ test("Chips keep one form per role", async ({ page }) => {
   expect(await recent.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("0px");
   await closeQuickSearch(page);
 
-  // Filters: the only pill; a selected one is filled and carries a check, and keeps its count.
+  // Filters: Publication uses compact checkbox rows with tabular counts, highlighted when checked.
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
-  // The Kind group is a menu (#579), so a Publication chip is the pill sample.
   const chip = page.locator('.filters .filter-group:has(legend:text-is("Publication")) .chip').first();
-  const pill = chip.locator("span").first();
-  expect(await pill.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("999px");
-  expect(await pill.evaluate((el) => getComputedStyle(el, "::before").content)).toBe("none");
+  const checkbox = chip.locator('input[type="checkbox"]');
+  await expect(checkbox).not.toBeChecked();
   await chip.click();
+  await expect(checkbox).toBeChecked();
   await expect(chip.locator(".chip-count")).toHaveText(/^[\d,]+$/);
-  expect(await pill.evaluate((el) => getComputedStyle(el, "::before").content)).toBe('""');
-  const selected = await pill.evaluate((el) => {
-    const s = getComputedStyle(el);
-    return { background: s.backgroundColor, accent: getComputedStyle(document.documentElement).getPropertyValue("--accent") };
-  });
-  expect(selected.background).not.toBe("rgba(0, 0, 0, 0)");
+  const selectedBg = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(selectedBg).not.toBe("rgba(0, 0, 0, 0)");
 
   // A list page filters through a menu button, not a pill: 6 px corners and the page flow.
   await page.goto("#/browse/kind/creature");

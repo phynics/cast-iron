@@ -1850,14 +1850,13 @@ pub fn Search() -> impl IntoView {
             Some(chip_count(counts, total, |c| c.kind(&slug)))
         });
         view! {
-            <fieldset class="filter-group filter-menu-group">
-                <legend>"Kind"</legend>
+            <div class="filter-group filter-menu-group">
                 <div class="filter-menu">
                     <FilterMenuButton spec state=menu text=button_text narrowed focus=false />
                 </div>
                 <MultiFilterMenuPanel spec state=menu options chosen all_href
                     count_noun=("entry", "entries") on_change count_of />
-            </fieldset>
+            </div>
         }
     };
     let quick_scopes = [

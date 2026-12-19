@@ -145,7 +145,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await slot(page, 2).getByRole("button", { name: "Undo last change" }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
 
-  await page.getByRole("link", { name: "Tools", exact: true }).click();
+  await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
   await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();

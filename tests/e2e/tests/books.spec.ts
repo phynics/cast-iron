@@ -942,7 +942,7 @@ installedTest("A nested hub whose own page lists its children is one Contents ro
   await expect(tree).toBeVisible();
   const row = tree.locator(".toc-hub").filter({ has: page.getByText("Using Skills", { exact: true }) });
   await expect(row).toHaveCount(1);
-  await expect(row.locator(".toc-count")).toHaveText(grouped(count(hub)));
+  await expect(row.locator(".toc-count")).toHaveText(`${grouped(count(hub))} ${count(hub) === 1 ? "entry" : "entries"}`);
   await expect(row.locator(".toc-list")).toHaveCount(0);
 
   // The row links to the hub entry, which already lists the sections below it.
@@ -1248,7 +1248,7 @@ installedTest("Books has a labelled Find a book field beside the Manage books li
   await expect(field).toBeVisible();
   // The label is on screen, the placeholder says it again, and the field is a 44 px target.
   await expect(page.locator("label[for='book-find']")).toHaveText("Find a book");
-  await expect(field).toHaveAttribute("placeholder", "Find a book");
+  await expect(field).toHaveAttribute("placeholder", "Title or series");
   await expect(field).toHaveAttribute("autocomplete", "off");
   expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // It sits under the count line, left of the link, in the filter row.

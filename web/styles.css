@@ -431,6 +431,7 @@ main {
 .app-footer .report-problem {
   display: inline-flex;
   align-items: center;
+  min-height: var(--touch);
   color: var(--accent);
   font-weight: 400;
   text-decoration: underline;
@@ -2935,7 +2936,6 @@ mark {
   justify-content: center;
   min-height: var(--touch);
   padding: 0 var(--space-2);
-  margin-bottom: -1px;
   color: var(--ink-muted);
   font-size: var(--step--1);
   font-weight: 600;
@@ -7140,24 +7140,6 @@ label.choice-row {
 @media (pointer: coarse) {
   .list-page .entry-list li {
     min-height: var(--touch);
-  }
-}
-
-@media (min-width: 48rem) and (pointer: fine) {
-  .letter-nav ul {
-    flex-wrap: nowrap;
-    gap: 0.125rem;
-  }
-  .letter-nav li {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .letter-btn {
-    width: 100%;
-    min-width: 1.75rem;
-    min-height: 2.25rem;
-    padding: 0;
-    font-size: var(--step--1);
   }
 }
 

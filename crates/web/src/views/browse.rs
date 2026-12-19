@@ -328,8 +328,10 @@ pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
             view! {
                 <p id="by-kind-scope" class="muted cats-note">
                     {count}
-                    " · "
-                    <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
+                    {(active > 0).then(|| view! {
+                        " · "
+                        <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
+                    })}
                 </p>
             }
             .into_any()

@@ -206,7 +206,7 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   const targetGroup = spells.filter((stub) => sectionOf.get(stub.id) === targetLetter);
   const collapsed = page.locator(`#${targetId} .letter-head-link`);
   await expect(collapsed).toHaveCount(1);
-  await expect(collapsed).toHaveAccessibleName(new RegExp(`^${targetLetter}, ${targetGroup.length} entr`));
+  await expect(collapsed).toHaveAccessibleName(new RegExp(`^${targetLetter}, ${targetGroup.length} spell`));
   await jump.getByRole("link", { name: `Jump to ${targetLetter}`, exact: true }).click();
   await expect.poll(() => new URL(page.url()).hash).toContain(`l=${encodeURIComponent(targetLetter)}`);
   await expect(page.locator(`#${targetId} .letter-head`)).toBeInViewport();
