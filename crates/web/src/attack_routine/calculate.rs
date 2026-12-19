@@ -472,7 +472,9 @@ impl Worksheet {
         };
         let melee = slot.use_ == Use::Melee;
         let secondary = matches!(slot.source, Source::Secondary(_));
-        let off = slot.hand == Hand::Off && !self.routine.flurry() && !secondary;
+        // Flurry uses its own damage rules. A named roll still has a hand for scoped modifiers.
+        let off_hand = slot.hand == Hand::Off && !secondary;
+        let off = off_hand && !self.routine.flurry();
         let two_handed = melee
             && !off
             && !secondary
@@ -610,26 +612,15 @@ impl Worksheet {
         }
 
         if damage != Ability::None {
-            let mut value = self.ability(damage);
-            let mut label = damage.label();
-            if weapon.damage == Ability::Auto && slot.use_ == Use::Projectile {
-                match weapon.family {
-                    Family::Bow => {
-                        value = value.min(0);
-                        label = "Bow STR (penalty only)";
-                    }
-                    Family::Composite => {
-                        if value > weapon.rating {
-                            result
-                                .notes
-                                .push("Composite bow caps STR damage at its rating.");
-                        }
-                        value = value.min(weapon.rating);
-                        label = "Composite STR (rating cap)";
-                    }
-                    _ => {}
+            let (label, cap) = match (slot.use_, damage, weapon.family) {
+                (Use::Projectile, Ability::Strength, Family::Bow) => ("Bow STR (penalty only)", 0),
+                (Use::Projectile, Ability::Strength, Family::Composite) => {
+                    ("Composite STR (rating cap)", weapon.rating)
                 }
-            }
+                _ => (damage.label(), i32::MAX),
+            };
+            let modifier = self.ability(damage);
+            let value = modifier.min(cap);
             let scaling = match weapon.scaling[slot.use_ as usize] {
                 Scaling::Auto if slot.use_ == Use::Projectile => Scaling::Full,
                 Scaling::Auto if flurry && (self.routine == Routine::Original || weapon.monk()) => {
@@ -642,18 +633,18 @@ impl Worksheet {
                 Scaling::Auto => Scaling::Full,
                 explicit => explicit,
             };
-            let label = match (scaling, value > 0) {
-                (Scaling::Half, true) => {
-                    value /= 2;
-                    format!("Half {label}")
-                }
-                (Scaling::OneAndHalf, true) => {
-                    value = value * 3 / 2;
-                    format!("1½ × {label}")
-                }
-                _ => label.into(),
+            let (label, scaled) = match (scaling, value > 0) {
+                (Scaling::Half, true) => (format!("Half {label}"), value / 2),
+                (Scaling::OneAndHalf, true) => (format!("1½ × {label}"), value * 3 / 2),
+                _ => (label.into(), value),
             };
-            result.damage.push((label, value));
+            // The printed rating is the ceiling even with an explicit scaling override.
+            if weapon.family == Family::Composite && modifier.max(scaled) > cap {
+                result
+                    .notes
+                    .push("Composite bow caps STR damage at its rating.");
+            }
+            result.damage.push((label, scaled.min(cap)));
         }
         term(&mut result.damage, "Enhancement", weapon.enhancement);
         term(&mut result.damage, "Other damage", weapon.other_damage);
@@ -692,7 +683,7 @@ impl Worksheet {
         for (_, modifier) in &self.modifiers {
             let applies = match modifier.scope {
                 Scope::Primary => slot.hand == Hand::Primary,
-                Scope::Off => off,
+                Scope::Off => off_hand,
                 Scope::Weapon(id) => slot.weapon == Some(id),
                 Scope::Roll(routine, source) => {
                     !follow_up && routine == self.routine && source == slot.source
