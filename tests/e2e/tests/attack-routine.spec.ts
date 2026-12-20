@@ -19,12 +19,14 @@ async function captureWorksheet(page: Page, name: string, colorScheme: "light" |
 }
 
 async function setup(page: Page, bab: string, str: string, dex: string) {
-  if (!await byLabel(page, "Base attack bonus (BAB)").isVisible()) {
-    await page.locator(details("Base values")).click();
-  }
-  await byLabel(page, "Base attack bonus (BAB)").fill(bab);
-  await byLabel(page, "STR modifier").fill(str);
-  await byLabel(page, "DEX modifier").fill(dex);
+  await expect(page).toHaveURL(/#\/quick\/attack-routine$/);
+  const worksheet = page.getByRole("region", { name: "Worksheet", exact: true });
+  await expect(worksheet).toBeVisible();
+  const baseValues = worksheet.locator("details").filter({ has: page.locator(details("Base values")) });
+  await expect(baseValues).toHaveJSProperty("open", true);
+  await baseValues.getByLabel("Base attack bonus (BAB)", { exact: true }).fill(bab);
+  await baseValues.getByLabel("STR modifier", { exact: true }).fill(str);
+  await baseValues.getByLabel("DEX modifier", { exact: true }).fill(dex);
 }
 
 async function add(page: Page, name: string, type: string, assignment: string) {
