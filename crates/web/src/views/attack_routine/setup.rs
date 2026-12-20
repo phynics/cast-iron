@@ -29,7 +29,7 @@ pub(super) fn Setup() -> impl IntoView {
         <div class="attack-grid">
             {select!(sheet, "Routine", Routine, |s: &Worksheet| s.routine, move |s: &mut Worksheet, routine: Routine| {
                 if s.routine != routine && routine.flurry() {
-                    page.base_open.set(true);
+                    page.open_base_values();
                 }
                 s.choose_routine(routine);
             })}
@@ -115,10 +115,11 @@ fn HandPicker(hand: Hand) -> impl IntoView {
 pub(super) fn BaseValues() -> impl IntoView {
     let page = expect_context::<Page>();
     let sheet = page.session.sheet;
-    let open = page.base_open;
+    let open = sheet.with_untracked(|s| {
+        s.sequence_bab() == 0 && s.strength == 0 && s.dexterity == 0 && s.size == 0
+    });
     view! {
-        <details class="attack-editor-section" open=move || open.get()
-            on:toggle=move |ev| open.set(disclosure_open(&ev))>
+        <details class="attack-editor-section" node_ref=page.base_values open=open>
             <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
                 format!("BAB {:+} · STR {:+} · DEX {:+} · Size {:+}", s.normal_bab(), s.strength, s.dexterity, s.size)
             })}</small></summary>
@@ -491,7 +492,7 @@ pub(super) fn Reset() -> impl IntoView {
                 page.session.sheet.set(Worksheet::default());
                 page.session.expanded.set(Vec::new());
                 page.session.follow_up_open.set(false);
-                page.base_open.set(true);
+                page.open_base_values();
                 confirm.set(false);
                 page.status.set("Worksheet reset.".into());
             }>"Clear worksheet and profiles"</button>
