@@ -131,7 +131,8 @@ impl Session {
             Some(
                 Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
             ) => Some(message.clone()),
-            Some(Failure::Corrupt { .. }) | None => None,
+            Some(Failure::Corrupt { .. }) => Some("Cast Iron couldn't read your saved spellcasting worksheet. It may be damaged or from a newer version.".into()),
+            None => None,
         })
     }
 

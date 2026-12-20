@@ -5,9 +5,10 @@ mod session;
 use crate::library::{Library, use_library};
 use crate::route::{self, Route};
 use crate::spellcasting::{
-    Change, Conversion, Level, MAX_CLASSES, MAX_COUNT, SlotKind, Style, Worksheet,
+    Change, Conversion, Level, MAX_CLASSES, MAX_COUNT, MAX_REFERENCES, SlotKind, Style, Worksheet,
 };
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
@@ -35,6 +36,14 @@ enum Mode {
 struct Visit {
     mode: Mode,
     origin: Option<Origin>,
+    book: BookFilter,
+}
+
+#[derive(Clone, Default)]
+struct BookFilter {
+    title: String,
+    class: String,
+    level: String,
 }
 
 #[derive(Clone)]
@@ -87,12 +96,13 @@ pub fn back_link() -> impl IntoView {
 }
 
 /// The worksheet's arrival restores its row instead of focusing the main landmark.
-pub fn restores_row_focus() -> bool {
+pub fn consume_row_focus() -> bool {
     route::current_entry_mark(VISIT).is_some_and(|visit| {
         VISITS.with_borrow_mut(|visits| {
-            visits
-                .get(&visit)
-                .is_some_and(|visit| visit.origin.is_some())
+            let mut memory = visits.get(&visit).unwrap_or_default();
+            let restore = memory.origin.take().is_some();
+            visits.insert(visit, memory);
+            restore
         })
     })
 }
@@ -109,7 +119,17 @@ fn focus_after_render(id: String, level: Option<u8>, reveal: bool) {
             };
             let target = doc
                 .get_element_by_id(&id)
+                .filter(|element| !element.has_attribute("disabled"))
+                .or_else(|| {
+                    let key = id.strip_prefix("worksheet-read-")?.parse().ok()?;
+                    doc.get_element_by_id(&act_id(key))
+                })
                 .or_else(|| level.and_then(|level| doc.get_element_by_id(&level_id(level))))
+                .or_else(|| {
+                    (id == "worksheet-record-spell")
+                        .then(|| doc.get_element_by_id("worksheet-book"))
+                        .flatten()
+                })
                 .or_else(|| doc.get_element_by_id("worksheet-heading"));
             if let Some(element) =
                 target.and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
@@ -164,6 +184,7 @@ struct Page {
     session: Session,
     visit: u32,
     mode: RwSignal<Mode>,
+    book_filter: RwSignal<BookFilter>,
     sheet: Memo<Option<Worksheet>>,
     library: StoredValue<Library, LocalStorage>,
     lists: RwSignal<Option<Rc<SpellLists>>, LocalStorage>,
@@ -172,6 +193,7 @@ struct Page {
     screen: RwSignal<Option<Screen>, LocalStorage>,
     error: RwSignal<String>,
     dialog: NodeRef<leptos::html::Dialog>,
+    opener: StoredValue<Option<web_sys::HtmlElement>, LocalStorage>,
 }
 
 impl Page {
@@ -200,8 +222,14 @@ impl Page {
     }
 
     fn close(self) {
-        if let Some(dialog) = self.dialog.get_untracked() {
+        if let Some(dialog) = self.dialog.get_untracked()
+            && dialog.open()
+        {
             dialog.close();
+            if let Some(opener) = self.opener.get_value() {
+                let _ = opener.focus();
+            }
+            self.opener.set_value(None);
         }
         self.error.set(String::new());
         self.screen.set(None);
@@ -213,17 +241,33 @@ impl Page {
         }
         self.error.set(String::new());
         self.screen.set(Some(screen));
-        if let Some(dialog) = self.dialog.get_untracked() {
-            if dialog.open() {
-                if let Ok(Some(close)) = dialog.query_selector("#worksheet-dialog-close")
-                    && let Some(close) = close.dyn_ref::<web_sys::HtmlElement>()
-                {
-                    let _ = close.focus();
-                }
-            } else {
-                let _ = dialog.show_modal();
+        request_animation_frame(move || {
+            if self.screen.try_with_untracked(Option::is_some) != Some(true) {
+                return;
             }
+            if let Some(dialog) = self.dialog.get_untracked() {
+                if !dialog.open() {
+                    let _ = dialog.show_modal();
+                }
+                if let Ok(Some(title)) = dialog.query_selector("#worksheet-dialog-title")
+                    && let Some(title) = title.dyn_ref::<web_sys::HtmlElement>()
+                {
+                    let _ = title.focus();
+                }
+            }
+        });
+    }
+
+    fn open_from(self, event: web_sys::MouseEvent, screen: Screen) {
+        if self.screen.with_untracked(Option::is_none) {
+            let opener = event
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .and_then(|target| target.closest("button").ok().flatten())
+                .and_then(|button| button.dyn_into::<web_sys::HtmlElement>().ok());
+            self.opener.set_value(opener);
         }
+        self.open(screen);
     }
 
     fn change(self, change: Change, message: impl Into<String>, focus: Option<String>, undo: bool) {
@@ -286,12 +330,22 @@ impl Page {
             .unwrap_or_else(|| format!("Unavailable spell ({id})"))
     }
 
-    fn read(self, spell: EntryId, subtitle: String, control: String, level: Option<u8>) {
-        self.open(Screen::Read(Read {
-            spell,
-            subtitle,
-            origin: Origin { control, level },
-        }));
+    fn read(
+        self,
+        event: web_sys::MouseEvent,
+        spell: EntryId,
+        subtitle: String,
+        control: String,
+        level: Option<u8>,
+    ) {
+        self.open_from(
+            event,
+            Screen::Read(Read {
+                spell,
+                subtitle,
+                origin: Origin { control, level },
+            }),
+        );
     }
 
     fn open_entry(self, spell: EntryId, origin: Origin) {
@@ -301,6 +355,7 @@ impl Page {
                 Visit {
                     mode: self.mode.get_untracked(),
                     origin: Some(origin),
+                    book: self.book_filter.get_untracked(),
                 },
             );
         });
@@ -309,11 +364,11 @@ impl Page {
         route::push_flagged(&Route::entry(spell), FROM_WORKSHEET);
     }
 
-    fn pick(self, purpose: Purpose) {
+    fn pick(self, event: web_sys::MouseEvent, purpose: Purpose) {
         let Some(sheet) = self.sheet.get_untracked() else {
             return;
         };
-        self.open(Screen::Pick(Pick::new(purpose, &sheet)));
+        self.open_from(event, Screen::Pick(Pick::new(purpose, &sheet)));
     }
 }
 
@@ -330,6 +385,7 @@ pub fn Spellcasting() -> impl IntoView {
         session,
         visit,
         mode: RwSignal::new(memory.mode),
+        book_filter: RwSignal::new(memory.book),
         sheet: Memo::new(move |_| session.current()),
         library: StoredValue::new_local(library.clone()),
         lists: RwSignal::new_local(None),
@@ -338,6 +394,7 @@ pub fn Spellcasting() -> impl IntoView {
         screen: RwSignal::new_local(None),
         error: RwSignal::new(String::new()),
         dialog: NodeRef::new(),
+        opener: StoredValue::new_local(None),
     };
     session.refresh_on_mount();
     spawn_local(async move {
@@ -402,26 +459,19 @@ pub fn Spellcasting() -> impl IntoView {
                     <button class="text-btn" aria-label="Undo last change" disabled=busy on:click=move |_| session.undo()>"Undo"</button>
                 </Show>
             </div>
-            <Show when=move || session.error().is_some()>
-                <div class="notice error">
-                    <p role="alert">{move || session.error()}</p>
-                    <Show when=move || session.can_retry()>
-                        <button class="btn" disabled=busy on:click=move |_| session.retry()>"Retry"</button>
-                    </Show>
-                </div>
+            <p class="error worksheet-alert" role="alert">{move || session.error()}</p>
+            <Show when=move || session.can_retry()>
+                <button class="btn" disabled=busy on:click=move |_| session.retry()>"Retry"</button>
             </Show>
             {move || {
                 if let Some((message, raw)) = session.corrupt() {
                     view! {
                         <section class="recovery-main">
                             <h2>"Your saved worksheet can't be read"</h2>
-                            <p class="error" role="alert">
-                                "Cast Iron couldn't read your saved spellcasting worksheet. It may be damaged or from a newer version."
-                            </p>
                             <p>"Copy the saved data below if you want to keep a copy, then reset the worksheet to start fresh."</p>
                             <div class="actions">
                                 <button class="btn" disabled=busy
-                                    on:click=move |_| page.open(Screen::Confirm(Confirm::reset(false)))>"Reset worksheet"</button>
+                                    on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::reset(false)))>"Reset worksheet"</button>
                             </div>
                             {crate::views::util::recovery_details(format!("{message}\n{raw}"))}
                         </section>
@@ -440,10 +490,10 @@ pub fn Spellcasting() -> impl IntoView {
                             <p class="muted">"Saved offline on this device."</p>
                             <div class="actions worksheet-empty-actions">
                                 <button class="btn btn-primary" disabled=move || !session.can_configure(true)
-                                    on:click=move |_| page.open(Screen::Setup)>"Set up worksheet"</button>
+                                    on:click=move |event| page.open_from(event, Screen::Setup)>"Set up worksheet"</button>
                                 <button class="btn" hidden=move || session.has_backup()
                                     disabled=move || !session.can_configure(true)
-                                    on:click=move |_| page.open(Screen::Transfer)>"Import worksheet"</button>
+                                    on:click=move |event| page.open_from(event, Screen::Transfer)>"Import worksheet"</button>
                             </div>
                         </section>
                     }.into_any()
@@ -453,7 +503,7 @@ pub fn Spellcasting() -> impl IntoView {
             }}
             {move || (session.ready() && (configured() || session.has_backup())).then(|| view! {
                 <footer class="worksheet-tools">
-                    <button class="btn btn-quiet" disabled=busy on:click=move |_| page.open(Screen::Transfer)>"Transfer worksheet"</button>
+                    <button class="btn btn-quiet" disabled=busy on:click=move |event| page.open_from(event, Screen::Transfer)>"Transfer worksheet"</button>
                 </footer>
             })}
             <editor::Dialog page />
@@ -490,32 +540,32 @@ fn WorksheetBody(page: Page) -> impl IntoView {
                         on:click=move |_| page.set_mode(Mode::Book)>"Spellbook"</button>
                 </Show>
             </div>
-            <button class="btn btn-quiet worksheet-restore-btn" disabled=move || spent() == 0 || busy.get()
-                on:click=move |_| page.open(Screen::Confirm(Confirm::restore(spent())))>"Restore all"</button>
+            <button class="btn btn-quiet worksheet-restore-btn" hidden=move || page.mode.get() == Mode::Book
+                disabled=move || spent() == 0 || busy.get()
+                on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::restore(spent())))>"Restore all"</button>
         </div>
         <Show when=move || page.mode.get() == Mode::Prepare>
             <div class="worksheet-tools worksheet-prep-bar">
                 <button class="btn" disabled=busy
-                    on:click=move |_| page.open(Screen::Classes)>"Casting setup"</button>
+                    on:click=move |event| page.open_from(event, Screen::Classes)>"Casting setup"</button>
                 <button class="btn" disabled=move || !can_add_class()
-                    on:click=move |_| page.open(Screen::AddClass)>"Add class"</button>
+                    on:click=move |event| page.open_from(event, Screen::AddClass)>"Add class"</button>
             </div>
         </Show>
         <Show when=move || page.mode.get() != Mode::Book || !book()>
-            <For
-                each=move || page.sheet.with(|sheet| {
-                    let mut levels: Vec<_> = sheet.iter().flat_map(|sheet| sheet.levels.iter().map(|level| level.number)).collect();
+            <KeyedControls keys=Signal::derive(move || page.sheet.with(|sheet| {
+                    let mut levels: Vec<_> = sheet.iter()
+                        .flat_map(|sheet| sheet.levels.iter().map(|level| u32::from(level.number))).collect();
                     cast_iron_sort::sort_by(&mut levels, |&a, &b| (a == 0, a).cmp(&(b == 0, b)));
                     levels
-                })
-                key=|number| *number
-                children=move |number| view! { <LevelView page number /> }
+                }))
+                render=Callback::new(move |level| view! { <LevelView page number=level as u8 /> }.into_fresh())
             />
             <Show when=move || page.mode.get() == Mode::Prepare>
                 <div class="worksheet-tools">
                     <button class="btn" disabled=move || page.session.busy.get()
                         || page.sheet.with(|s| s.as_ref().is_some_and(|s| s.levels.len() == 10 && !s.is_multiclass()))
-                        on:click=move |_| page.open(Screen::AddLevel)>"Add a level"</button>
+                        on:click=move |event| page.open_from(event, Screen::AddLevel)>"Add a level"</button>
                 </div>
             </Show>
             <Conversions page />
@@ -524,6 +574,12 @@ fn WorksheetBody(page: Page) -> impl IntoView {
             <Book page />
         </Show>
     }
+}
+
+// Worksheet rows are built once per key. Their child signals patch the controls in place.
+#[component]
+fn KeyedControls(keys: Signal<Vec<u32>>, render: Callback<u32, AnyView>) -> impl IntoView {
+    view! { <For each=move || keys.get() key=|key| *key children=move |key| render.run(key) /> }
 }
 
 #[component]
@@ -549,7 +605,7 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                     s.classes
                         .iter()
                         .filter(|c| c.style != Style::Individual)
-                        .map(|c| (c.id, c.name.clone(), c.style))
+                        .map(|c| c.id)
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default()
@@ -567,10 +623,9 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                     })
                 }}</span>
             </header>
-            <For
-                each=move || level.with(|l| l.iter().flat_map(|l| l.pools.iter().map(|p| p.class_id)).collect::<Vec<_>>())
-                key=|cid| *cid
-                children=move |class_id| {
+            <KeyedControls
+                keys=Signal::derive(move || level.with(|l| l.iter().flat_map(|l| l.pools.iter().map(|p| p.class_id)).collect()))
+                render=Callback::new(move |class_id| {
                     let pool = move || level.with(|l| l.as_ref().and_then(|l| l.pool(class_id).cloned()));
                     let show_label = move || {
                         page.is_multiclass()
@@ -594,20 +649,19 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                                     on:click=move |_| pool_change(page, class_id, number, false)>"Restore one"</button>
                                 <Show when=move || page.mode.get() == Mode::Prepare>
                                     <button class="btn" disabled=busy
-                                        on:click=move |_| page.open(Screen::Capacity(class_id, number))>"Edit pool size"</button>
+                                        on:click=move |event| page.open_from(event, Screen::Capacity(class_id, number))>"Edit pool size"</button>
                                 </Show>
                             </div>
                         </div>
-                    }
-                }
+                    }.into_fresh()
+                })
             />
             <ul class="worksheet-rows">
-                <For
-                    each=move || level.with(|level| {
-                        level.iter().flat_map(|l| l.rows.iter().map(|row| row.key)).collect::<Vec<_>>()
-                    })
-                    key=|key| *key
-                    children=move |key| view! { <Slot page number row_key=key level /> }
+                <KeyedControls
+                    keys=Signal::derive(move || level.with(|level| {
+                        level.iter().flat_map(|l| l.rows.iter().map(|row| row.key)).collect()
+                    }))
+                    render=Callback::new(move |key| view! { <Slot page number row_key=key level /> }.into_fresh())
                 />
             </ul>
             <Show when=move || page.mode.get() == Mode::Prepare>
@@ -615,17 +669,17 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                     <Show when=move || number == 0>
                         <button class="btn" disabled=move || busy.get()
                             || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
-                            on:click=move |_| {
+                            on:click=move |event| {
                                 let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
-                                page.pick(Purpose::Row { class_id: cid, number: 0, row: None });
+                                page.pick(event, Purpose::Row { class_id: cid, number: 0, row: None });
                             }>"Add cantrip"</button>
                     </Show>
                     <Show when=has_individual>
                         <button class="btn" disabled=move || busy.get()
                             || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
-                            on:click=move |_| {
+                            on:click=move |event| {
                                 if page.is_multiclass() {
-                                    page.open(Screen::AddSlot(number));
+                                    page.open_from(event, Screen::AddSlot(number));
                                 } else {
                                     let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
                                     page.change(
@@ -637,26 +691,24 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                                 }
                             }>"Add open slot"</button>
                     </Show>
-                    <For
-                        each=shared_classes
-                        key=|(id, _, _)| *id
-                        children=move |(cid, cname, style)| {
-                            let base_label = if style == Style::Hybrid { "Prepare a spell" } else { "Add known spell" };
-                            let label = if page.is_multiclass() {
-                                format!("{base_label} ({cname})")
-                            } else {
-                                base_label.into()
-                            };
+                    <KeyedControls keys=Signal::derive(shared_classes)
+                        render=Callback::new(move |cid| {
+                            let label = move || page.sheet.with(|sheet| {
+                                let sheet = sheet.as_ref()?;
+                                let class = sheet.class(cid)?;
+                                let base = if class.style == Style::Hybrid { "Prepare a spell" } else { "Add known spell" };
+                                Some(if sheet.is_multiclass() { format!("{base} ({})", class.name) } else { base.into() })
+                            });
                             view! {
                                 <button class="btn" disabled=move || busy.get()
                                     || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
-                                    on:click=move |_| page.pick(Purpose::Row { class_id: cid, number, row: None })>{label}</button>
-                            }
-                        }
+                                    on:click=move |event| page.pick(event, Purpose::Row { class_id: cid, number, row: None })>{label}</button>
+                            }.into_fresh()
+                        })
                     />
                     <button class="btn btn-quiet"
                         disabled=move || !can_remove_level(page, number)
-                        on:click=move |_| page.open(Screen::Confirm(Confirm::change(
+                        on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::change(
                             "Remove this level?",
                             format!("Remove {} and its slots from the worksheet.", level_name(number)),
                             "Remove level",
@@ -786,7 +838,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                         <button class="worksheet-name" id=read_id(row_key)
                             aria-label=move || format!("{} · {}, {} {}", title(), level_name(number),
                                 if individual() { "slot" } else { "spell" }, position())
-                            on:click=move |_| {
+                            on:click=move |event| {
                                 if let Some(row) = row.get_untracked() && let Some(spell) = row.spell {
                                     let mut subtitle = format!("{} · {}", level_name(number),
                                         if individual() { format!("Slot {}", position()) } else { "Repertoire".into() });
@@ -798,7 +850,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                                     }
                                     if row.spent { subtitle.push_str(" · Expended"); }
                                     if !row.notes.label.is_empty() { subtitle.push_str(&format!(" · {}", row.notes.label)); }
-                                    page.read(spell, subtitle, read_id(row_key), Some(number));
+                                    page.read(event, spell, subtitle, read_id(row_key), Some(number));
                                 }
                             }>{title}</button>
                     </reader::Summary>
@@ -850,8 +902,8 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                             && level.with(|l| l.as_ref().and_then(|l| l.pool(class_id())).is_none_or(|p| p.used >= p.capacity)))
                         aria-label=move || format!("{} {} · {}, {} {}", action(), title(), level_name(number),
                             if individual() { "slot" } else { "spell" }, position())
-                        on:click=move |_| match action() {
-                            "Prepare" | "Swap" => page.pick(Purpose::Row {
+                        on:click=move |event| match action() {
+                            "Prepare" | "Swap" => page.pick(event, Purpose::Row {
                                 class_id: class_id(),
                                 number,
                                 row: Some(row_key),
@@ -886,7 +938,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                     <button class="btn btn-quiet" disabled=busy
                         aria-label=move || format!("Edit {} · {}, {} {}", title(), level_name(number),
                             if individual() { "slot" } else { "spell" }, position())
-                        on:click=move |_| page.open(Screen::Notes(number, row_key))>"Edit"</button>
+                        on:click=move |event| page.open_from(event, Screen::Notes(number, row_key))>"Edit"</button>
                 </Show>
             </div>
             <Show when=move || page.session.row_undo(row_key)>
@@ -918,43 +970,45 @@ fn Conversions(page: Page) -> impl IntoView {
                 <Show when=move || page.mode.get() == Mode::Prepare>
                     <div class="worksheet-tools">
                         <button class="btn" disabled=busy
-                            on:click=move |_| page.pick(Purpose::Conversion(None))>"Add a conversion"</button>
+                            on:click=move |event| page.pick(event, Purpose::Conversion(None))>"Add a conversion"</button>
                         <button class="btn" disabled=busy
-                            on:click=move |_| page.open(Screen::StartingLists)>"Add a starting list"</button>
+                            on:click=move |event| page.open_from(event, Screen::StartingLists)>"Add a starting list"</button>
                     </div>
                     <p class="worksheet-muted">"Record each source and its conditions, then use the slot’s Expend action during play."</p>
                 </Show>
                 <ul class="worksheet-rows">
-                    <For each=move || references.with(|items| {
+                    <KeyedControls keys=Signal::derive(move || references.with(|items| {
                         let mut items: Vec<_> = items.iter().map(|item| (item.minimum, item.key)).collect();
                         cast_iron_sort::sort_by(&mut items, Ord::cmp);
-                        items
-                    })
-                    key=|(_, key)| *key
-                    children=move |(_, key)| {
+                        items.into_iter().map(|(_, key)| key).collect()
+                    }))
+                    render=Callback::new(move |key| {
                         let reference = move || references.with(|items| items.iter().find(|item| item.key == key).cloned());
                         view! {
                             <li class="worksheet-row">
                                 <div>
-                                    <button class="worksheet-name" id=read_id(key) on:click=move |_| {
+                                    <button class="worksheet-name" id=read_id(key) on:click=move |event| {
                                         if let Some(item) = reference() {
                                             let context = format!("Conversion · {} · {}", item.source, conversion_note(&item));
-                                            page.read(item.spell, context, read_id(key), None);
+                                            page.read(event, item.spell, context, read_id(key), None);
                                         }
                                     }>{move || reference().map(|item| page.title(&item.spell))}</button>
                                     <div class="worksheet-muted worksheet-note">{move || reference().map(|item|
                                         format!("{} · {}", item.source, conversion_note(&item)))}</div>
                                 </div>
                                 <Show when=move || page.mode.get() == Mode::Prepare>
-                                    <button class="btn btn-quiet" disabled=busy on:click=move |_| {
+                                    <button class="btn btn-quiet" disabled=busy
+                                        aria-label=move || reference().map(|item|
+                                            format!("Edit conversion for {} · {}", page.title(&item.spell), item.source))
+                                        on:click=move |event| {
                                         if let Some(item) = reference() {
-                                            page.open(Screen::Conversion(item));
+                                            page.open_from(event, Screen::Conversion(item));
                                         }
                                     }>"Edit conversion"</button>
                                 </Show>
                             </li>
-                        }
-                    }
+                        }.into_fresh()
+                    })
                     />
                 </ul>
             </section>
@@ -973,34 +1027,170 @@ fn conversion_note(item: &Conversion) -> String {
 
 #[component]
 fn Book(page: Page) -> impl IntoView {
+    let book_size = Memo::new(move |_| page.sheet.with(|s| s.as_ref().map_or(0, |s| s.book.len())));
+    let full = move || book_size.get() >= MAX_REFERENCES;
+    let filter = page.book_filter;
+    let class_options = Memo::new(move |_| {
+        page.sheet.with(|sheet| {
+            let mut options = vec![(String::new(), "All classes".into())];
+            if let Some(sheet) = sheet.as_ref() {
+                for class in &sheet.classes {
+                    let list = class.list.trim();
+                    if !list.is_empty()
+                        && !options
+                            .iter()
+                            .any(|(key, _)| key.eq_ignore_ascii_case(list))
+                    {
+                        options.push((list.to_owned(), list.to_owned()));
+                    }
+                }
+            }
+            options
+        })
+    });
+    let class_choice = Memo::new(move |_| {
+        filter.with(|filter| {
+            if class_options.with(|options| options.iter().any(|(key, _)| *key == filter.class)) {
+                filter.class.clone()
+            } else {
+                String::new()
+            }
+        })
+    });
+    let rows = Memo::new(move |_| {
+        let class = class_choice.get();
+        page.sheet.with(|sheet| {
+            let Some(sheet) = sheet.as_ref() else {
+                return Vec::new();
+            };
+            page.lists.with(|lists| {
+                let lists = lists.as_deref();
+                let classes = class_options.with(|options| {
+                    options
+                        .iter()
+                        .filter(|(key, _)| !key.is_empty())
+                        .filter_map(|(key, _)| crate::graph::find_list(lists?, key))
+                        .collect::<Vec<_>>()
+                });
+                let selected = lists.and_then(|lists| crate::graph::find_list(lists, &class));
+                let mut rows = Vec::new();
+                for id in &sheet.book {
+                    let spell = page.canonical(id);
+                    let level = lists.and_then(|lists| {
+                        let index = reader::spell_index(lists, &spell)?;
+                        if let Some(class) = selected {
+                            reader::class_spell_level(class, index)
+                        } else {
+                            let level = |class| reader::class_spell_level(class, index);
+                            if classes.is_empty() {
+                                lists.classes.iter().filter_map(level).min()
+                            } else {
+                                classes.iter().copied().filter_map(level).min()
+                            }
+                        }
+                    });
+                    if selected.is_none() || level.is_some() {
+                        rows.push((id.clone(), level, page.title(&spell).to_lowercase()));
+                    }
+                }
+                cast_iron_sort::sort_by(&mut rows, |a, b| {
+                    a.1.unwrap_or(u8::MAX)
+                        .cmp(&b.1.unwrap_or(u8::MAX))
+                        .then_with(|| a.2.cmp(&b.2))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
+                rows
+            })
+        })
+    });
+    let matches = Memo::new(move |_| {
+        let (title, level) =
+            filter.with(|f| (f.title.trim().to_lowercase(), f.level.parse::<u8>().ok()));
+        rows.with(|rows| {
+            rows.iter()
+                .filter(|(_, number, name)| {
+                    name.contains(&title) && level.is_none_or(|n| Some(n) == *number)
+                })
+                .map(|(id, _, _)| id.clone())
+                .collect::<Vec<_>>()
+        })
+    });
+    let level_options = Signal::derive(|| {
+        std::iter::once((String::new(), "All levels".into()))
+            .chain((0..=9).map(|n| (n.to_string(), level_name(n))))
+            .collect()
+    });
     let busy = page.session.busy.read_only();
     view! {
         <section class="worksheet-level" aria-labelledby="worksheet-book">
-            <h2 id="worksheet-book">"Spellbook"</h2>
-            <button class="btn" disabled=busy
-                on:click=move |_| page.pick(Purpose::Book)>"Record a spell"</button>
+            <h2 id="worksheet-book" tabindex="-1">"Spellbook"</h2>
+            <button class="btn" id="worksheet-record-spell" disabled=move || busy.get() || full()
+                aria-describedby=move || full().then_some("worksheet-book-limit")
+                on:click=move |event| page.pick(event, Purpose::Book)>"Record a spell"</button>
+            <Show when=full>
+                <p id="worksheet-book-limit" class="worksheet-muted">
+                    {format!("The spellbook holds up to {MAX_REFERENCES} spells. Remove a spell before recording another.")}
+                </p>
+            </Show>
+            <Show when=move || book_size.get() == 0>
+                <p class="worksheet-muted">"Your spellbook is empty. Record a spell to use it when preparing slots."</p>
+            </Show>
+            <Show when=move || book_size.get() != 0>
+                <div class="worksheet-picker worksheet-book-filters">
+                    <editor::FilterField label="Find in spellbook"
+                        value=Signal::derive(move || filter.with(|f| f.title.clone()))
+                        change=Callback::new(move |title| filter.update(|f| f.title = title)) />
+                    <Show when=move || class_options.with(|options| options.len() > 1)>
+                        <editor::ChoiceMenu label="Class" options=Signal::derive(move || class_options.get())
+                            selected=Signal::derive(move || class_choice.get())
+                            choose=Callback::new(move |class| filter.update(|f| f.class = class)) />
+                    </Show>
+                    <editor::ChoiceMenu label="Spell level" options=level_options
+                        selected=Signal::derive(move || filter.with(|f| f.level.clone()))
+                        choose=Callback::new(move |level| filter.update(|f| f.level = level)) />
+                </div>
+                <p class="worksheet-muted" role="status">{move || matches.with(|rows| {
+                    if rows.is_empty() {
+                        "No spells match. Try another name, class, or level.".to_owned()
+                    } else {
+                        crate::fmt::pluralize(rows.len(), "spell", "spells")
+                    }
+                })}</p>
+            </Show>
             <ul class="worksheet-rows">
-                <For each=move || page.sheet.with(|s| s.as_ref().map(|s| s.book.clone()).unwrap_or_default())
-                    key=|id| id.clone()
-                    children=move |spell| {
+                <reader::SpellRows rows=Signal::derive(move || matches.get())
+                    render=Callback::new(move |spell: EntryId| {
                         let id = format!("worksheet-book-{spell}");
+                        let facts_id = format!("{id}-facts");
+                        let description = facts_id.clone();
                         let open = spell.clone();
                         let read_control = id.clone();
                         let title_spell = spell.clone();
+                        let remove_spell = spell.clone();
+                        let open_for_remove = spell.clone();
+                        let facts = Memo::new(move |_| page.lists.with(|lists| {
+                            let id = page.canonical(&spell);
+                            let number = rows.with(|rows| rows.iter().find(|row| row.0 == spell).and_then(|row| row.1));
+                            lists.as_deref().map(|lists| reader::spell_meta(lists, &id, number)).unwrap_or_default()
+                        }));
                         view! {
                             <li class="worksheet-row">
-                                <button class="worksheet-name" id=id
-                                    on:click=move |_| page.read(open.clone(), "Spellbook".into(), read_control.clone(), None)>
-                                    {move || page.title(&title_spell)}
-                                </button>
+                                <div class="worksheet-spell">
+                                    <button class="worksheet-name" id=id aria-describedby=description
+                                        on:click=move |event| page.read(event, open.clone(), "Spellbook".into(), read_control.clone(), None)>
+                                        {move || page.title(&title_spell)}
+                                    </button>
+                                    <reader::SpellFacts id=facts_id facts />
+                                </div>
                                 <button class="btn btn-quiet" disabled=busy
-                                    on:click=move |_| page.open(Screen::Confirm(Confirm::change(
-                                        "Remove from spellbook?", format!("Remove {} from the book. Preparations will be kept.", page.title(&spell)),
-                                        "Remove", Change::Forget(spell.clone()), "Spell removed from the book.", None,
+                                    aria-label=move || format!("Remove {} from spellbook", page.title(&remove_spell))
+                                    on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::change(
+                                        "Remove from spellbook?", format!("Remove {} from the book. Preparations will be kept.", page.title(&open_for_remove)),
+                                        "Remove", Change::Forget(open_for_remove.clone()), "Spell removed from the book.", Some("worksheet-record-spell".into()),
                                     )))>"Remove"</button>
                             </li>
-                        }
-                    }
+                        }.into_fresh()
+                    })
                 />
             </ul>
         </section>

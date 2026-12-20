@@ -21,7 +21,7 @@ use leptos::task::spawn_local;
 
 /// The classes that most players look for, in the order that the picker lists them. Names
 /// compare without regard to case.
-const COMMON_CLASSES: [&str; 7] = [
+pub(super) const COMMON_CLASSES: [&str; 7] = [
     "wizard", "sorcerer", "cleric", "druid", "bard", "ranger", "paladin",
 ];
 
