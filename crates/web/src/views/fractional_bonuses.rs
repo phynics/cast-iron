@@ -1,14 +1,14 @@
 use crate::class_summary::{ProgressionRates, Rate, SAVE_NAMES, progression_rates};
 use crate::focus_guard::{FocusTicket, Verdict};
-use crate::fractional_bonuses::{
-    ATTACK_RATES, Bonuses, Class, Summary, fraction, integer, summarize,
-};
+use crate::fractional_bonuses::{ATTACK_RATES, Class, Summary, fraction, integer, summarize};
 use crate::library::{LibraryError, use_library};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::fresh::IntoFresh;
 use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
 use leptos::{prelude::*, task::spawn_local};
+use std::num::NonZeroU16;
 use wasm_bindgen::JsCast;
 
 const RULE: &str = "ref/rule/fractional-base-bonuses";
@@ -19,6 +19,7 @@ struct Draft {
     key: u32,
     entry: Option<EntryId>,
     title: Option<String>,
+    label: String,
     loading: bool,
     load_seq: u32,
     load_error: bool,
@@ -33,6 +34,7 @@ impl Draft {
             key,
             entry: None,
             title: None,
+            label: String::new(),
             loading: false,
             load_seq: 0,
             load_error: false,
@@ -100,31 +102,53 @@ impl Session {
 
     fn edit<T>(self, key: u32, change: impl FnOnce(&mut Draft) -> T) -> Option<T> {
         self.rows
-            .try_update(|rows| rows.iter_mut().find(|row| row.key == key).map(change))
+            .try_maybe_update(|rows| {
+                let result = rows.iter_mut().find(|row| row.key == key).map(change);
+                (result.is_some(), result)
+            })
             .flatten()
     }
 
-    fn add(self) -> u32 {
+    fn add_row(self, reset: bool) -> u32 {
         let key = self.next.get_value();
         self.next.set_value(key + 1);
-        self.rows.update(|rows| rows.push(Draft::new(key)));
+        self.rows.update(|rows| {
+            if reset {
+                // Pending reads belong to the discarded keys.
+                rows.clear();
+            }
+            rows.push(Draft::new(key));
+        });
         key
     }
 
     fn remove(self, key: u32) -> Option<u32> {
-        let mut next_focus = None;
-        self.rows.update(|rows| {
-            if let Some(pos) = rows.iter().position(|row| row.key == key) {
+        let pos = self
+            .rows
+            .with_untracked(|rows| rows.iter().position(|row| row.key == key))?;
+        self.rows
+            .try_update(|rows| {
                 rows.remove(pos);
-                next_focus = rows.get(pos).or_else(|| rows.last()).map(|row| row.key);
-            }
-        });
-        next_focus
+                rows.get(pos).or_else(|| rows.last()).map(|row| row.key)
+            })
+            .flatten()
     }
 
-    fn position(self, key: u32) -> Option<usize> {
-        self.rows
-            .with(|rows| rows.iter().position(|row| row.key == key).map(|i| i + 1))
+    fn row_name(self, key: u32) -> String {
+        self.rows.with(|rows| {
+            let Some((position, row)) = rows.iter().enumerate().find(|(_, row)| row.key == key)
+            else {
+                return String::new();
+            };
+            let label = row.label.trim();
+            if label.is_empty() {
+                row.title
+                    .clone()
+                    .unwrap_or_else(|| format!("Class {}", position + 1))
+            } else {
+                label.into()
+            }
+        })
     }
 
     fn combined(self) -> Option<Summary> {
@@ -197,6 +221,14 @@ fn class_choices(library: &crate::library::Library) -> Vec<ClassChoice> {
     choices
 }
 
+// Both lists use the same keyed renderer. Each child is built once for as long as its key is present.
+#[inline(never)]
+fn keyed_rows(keys: Signal<Vec<u32>>, row: Callback<u32, AnyView>) -> impl IntoView {
+    view! {
+        <For each=move || keys.get() key=|key| *key children=move |key| row.run(key) />
+    }
+}
+
 #[component]
 pub fn FractionalBonuses() -> impl IntoView {
     set_title("Fractional bonuses");
@@ -208,6 +240,18 @@ pub fn FractionalBonuses() -> impl IntoView {
         .map(|id| Route::entry(id).href());
     let choices = StoredValue::new(class_choices(&library));
     let combined = Memo::new(move |_| session.combined());
+    let keys = Memo::new(move |_| {
+        session
+            .rows
+            .with(|rows| rows.iter().map(|row| row.key).collect::<Vec<_>>())
+    });
+    let guidance = move || {
+        if keys.with(Vec::is_empty) {
+            "No classes yet. Add a class to get started."
+        } else {
+            "Enter levels and progressions for each class to see the totals."
+        }
+    };
     view! {
         <div class="fractional-bonuses">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
@@ -217,108 +261,121 @@ pub fn FractionalBonuses() -> impl IntoView {
                 "Add the fractions before rounding down. Each good save gets its +2 bonus once."
                 {rule.map(|href| view! { " " <a href=href>"Read the rule"</a> })}
             </p>
+            <p class="subtle">"This worksheet clears on reload."</p>
             <section class="fractional-total" aria-labelledby="fractional-total">
                 <h2 id="fractional-total">"Combined base bonuses"</h2>
-                <div aria-live="polite">
-                    <p class="subtle fractional-total-level">{move || {
-                        combined
-                            .get()
-                            .map(|summary| format!("Total level: {}", summary.total_levels))
-                            .unwrap_or_default()
-                    }}</p>
-                    <BonusValues summary=combined rounded=true />
-                    <Show when=move || combined.get().is_none()>
-                        <p class="subtle">"Enter levels and progressions for each class to see the totals."</p>
-                    </Show>
-                </div>
+                <p class="sr-only" role="status">{move || {
+                    let Some(summary) = combined.get() else {
+                        return guidance().into();
+                    };
+                    let level = summary.total_levels;
+                    let [bab, fortitude, reflex, will] = summary.bonuses.map(integer);
+                    format!("Level {level}. Base attack +{bab}, Fortitude +{fortitude}, Reflex +{reflex}, Will +{will}.")
+                }}</p>
+                <p class="subtle fractional-total-level">{move || {
+                    combined
+                        .get()
+                        .map(|summary| format!("Total level: {}", summary.total_levels))
+                        .unwrap_or_default()
+                }}</p>
+                {bonus_values(combined, true)}
+                <p class="subtle fractional-status">
+                    {move || combined.with(Option::is_none).then(guidance)}
+                </p>
             </section>
             <div class="worksheet-heading">
                 <h2>"Classes"</h2>
-                <button type="button" class="btn" id="fractional-add" on:click=move |_| {
-                    let key = session.add();
-                    focus_after_render(dom_id("fractional-choose", key));
-                }>"Add class"</button>
+                <div class="worksheet-row-actions">
+                    {[
+                        ("Add class", "btn", Some("fractional-add"), false),
+                        ("Reset", "btn btn-quiet", None, true),
+                    ].map(move |(label, style, id, reset)| view! {
+                        <button type="button" class=style id=id on:click=move |_| {
+                            let key = session.add_row(reset);
+                            focus_after_render(dom_id("fractional-choose", key));
+                        }>{label}</button>
+                    })}
+                </div>
             </div>
-            <For each=move || session.rows.with(|rows| rows.iter().map(|row| row.key).collect::<Vec<_>>())
-                key=|key| *key
-                children=move |key| view! { <ClassRow session key choices /> } />
+            {keyed_rows(keys.into(), Callback::new(move |key| {
+                class_row(session, key, choices).into_fresh()
+            }))}
         </div>
     }
 }
 
-fn bonus_detail(values: Bonuses, index: usize, summary: Option<Summary>) -> String {
-    let base = fraction(values[index]);
-    if let Some((save, summary)) = index.checked_sub(1).zip(summary)
-        && summary.good_save_bonus[save]
-    {
-        return format!("{base} · Includes +2 once");
-    }
-    base
-}
-
-fn read_bonuses(
-    values: Option<Memo<Option<Bonuses>>>,
-    summary: Option<Memo<Option<Summary>>>,
-) -> Option<Bonuses> {
-    summary.map_or_else(
-        || values.and_then(|v| v.get()),
-        |s| s.get().map(|s| s.bonuses),
-    )
-}
-
-#[component]
-fn BonusValues(
-    #[prop(optional)] values: Option<Memo<Option<Bonuses>>>,
-    #[prop(optional)] summary: Option<Memo<Option<Summary>>>,
-    #[prop(default = false)] rounded: bool,
-) -> impl IntoView {
+fn bonus_values(summary: Memo<Option<Summary>>, rounded: bool) -> impl IntoView {
     view! {
         <dl class="fractional-values">
-            {BONUS_NAMES.into_iter().enumerate().map(move |(index, name)| view! {
-                <div>
-                    <dt>{name}</dt>
-                    <dd>{move || match read_bonuses(values, summary) {
-                        Some(values) if rounded => format!("+{}", integer(values[index])),
-                        Some(values) => fraction(values[index]),
+            {move || {
+                let summary = summary.get();
+                BONUS_NAMES.into_iter().enumerate().map(|(index, name)| {
+                    let value = match summary {
+                        Some(total) if rounded => format!("+{}", integer(total.bonuses[index])),
+                        Some(total) => fraction(total.bonuses[index]),
                         None => "—".into(),
-                    }}</dd>
-                    {rounded.then(|| view! {
-                        <dd class="subtle">{move || {
-                            read_bonuses(values, summary)
-                                .map(|values| bonus_detail(values, index, summary.and_then(|s| s.get())))
-                        }}</dd>
-                    })}
-                </div>
-            }).collect_view()}
+                    };
+                    let detail = rounded.then(|| view! {
+                        <dd class="subtle">{summary.map(|total| {
+                            let exact = fraction(total.bonuses[index]);
+                            let note = if index > 0 && total.good_save_bonus[index - 1] {
+                                " · Includes +2 once"
+                            } else {
+                                ""
+                            };
+                            format!("Exact {exact}{note}")
+                        })}</dd>
+                    });
+                    view! {
+                        <div>
+                            <dt>{name}</dt>
+                            <dd>{value}</dd>
+                            {detail}
+                        </div>
+                    }
+                }).collect_view()
+            }}
         </dl>
     }
 }
 
-fn row_name(session: Session, key: u32) -> String {
-    session
-        .read(key, |row| row.title.clone())
-        .flatten()
-        .unwrap_or_else(|| {
-            let pos = session.position(key).unwrap_or(1);
-            format!("Class {pos}")
-        })
-}
-
-#[component]
-fn ClassRow(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) -> impl IntoView {
+fn class_row(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) -> impl IntoView {
+    // Edits come from the fields themselves. Returning from a rule builds the inputs again
+    // from the draft, and Reset builds a row with a new key.
+    let (label, levels) = session.rows.with_untracked(|rows| {
+        rows.iter()
+            .find(|row| row.key == key)
+            .map(|row| (row.label.clone(), row.levels.clone()))
+            .unwrap_or_default()
+    });
     let contribution = Memo::new(move |_| {
         session
             .read(key, Draft::class)
             .flatten()
-            .map(Class::contribution)
+            .map(|class| Summary {
+                bonuses: class.contribution(),
+                good_save_bonus: [false; 3],
+                total_levels: u64::from(class.levels.get()),
+            })
     });
-    let invalid_levels = move || {
+    let editing_levels = RwSignal::new(false);
+    let level_hint = Signal::derive(move || {
         session
             .read(key, |row| {
-                row.levels.parse::<std::num::NonZeroU16>().is_err()
+                if row.levels.is_empty() && editing_levels.get() {
+                    return None;
+                }
+                match row.levels.parse::<NonZeroU16>() {
+                    Ok(_) => None,
+                    Err(error) if *error.kind() == std::num::IntErrorKind::PosOverflow => {
+                        Some("That’s too many levels. Enter a smaller number.")
+                    }
+                    Err(_) => Some("Enter a whole number of levels (1 or more)."),
+                }
             })
-            .unwrap_or(false)
-    };
+            .flatten()
+    });
+    let name = move || session.row_name(key);
     let heading_id = dom_id("fractional-heading", key);
     let heading_id_for_section = heading_id.clone();
     let error_id = dom_id("fractional-levels-error", key);
@@ -326,9 +383,9 @@ fn ClassRow(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) 
     view! {
         <section class="fractional-row" aria-labelledby=heading_id_for_section>
             <div class="worksheet-heading">
-                <h3 id=heading_id>{move || row_name(session, key)}</h3>
+                <h3 id=heading_id>{name}</h3>
                 <button type="button" class="btn"
-                    aria-label=move || format!("Remove {}", row_name(session, key))
+                    aria-label=move || format!("Remove {}", name())
                     on:click=move |_| {
                         let target = session
                             .remove(key)
@@ -336,27 +393,35 @@ fn ClassRow(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) 
                         focus_after_render(target);
                     }>"Remove class"</button>
             </div>
-            <ClassPicker session key choices />
-            <label class="fractional-level">
-                "Levels"
-                <input type="number" min="1" max="65535" step="1" inputmode="numeric"
-                    id=dom_id("fractional-levels", key)
-                    aria-invalid=move || invalid_levels().to_string()
-                    aria-describedby=move || invalid_levels().then(|| error_id_for_input.clone())
-                    prop:value=move || session.read(key, |row| row.levels.clone()).unwrap_or_default()
-                    on:input=move |event| {
-                        session.edit(key, |row| row.levels = event_target_value(&event));
-                    } />
-            </label>
-            <Show when=invalid_levels>
-                <p class="error" id=error_id.clone() role="alert">"Enter a whole number of levels between 1 and 65,535."</p>
-            </Show>
+            {class_picker(session, key, choices)}
+            <div class="fractional-fields">
+                <label>
+                    "Label (optional)"
+                    <input type="text" prop:value=label
+                        on:input=move |event| {
+                            session.edit(key, |row| row.label = event_target_value(&event));
+                        } />
+                </label>
+                <label class="fractional-level">
+                    "Levels"
+                    <input type="number" min="1" max="65535" step="1" inputmode="numeric"
+                        aria-invalid=move || if level_hint.with(Option::is_some) { "true" } else { "false" }
+                        aria-describedby=move || level_hint.with(Option::is_some).then(|| error_id_for_input.clone())
+                        prop:value=levels
+                        on:focus=move |_| editing_levels.set(true)
+                        on:blur=move |_| editing_levels.set(false)
+                        on:input=move |event| {
+                            session.edit(key, |row| row.levels = event_target_value(&event));
+                        } />
+                </label>
+            </div>
+            <p class="hint fractional-level-hint" id=error_id>{move || level_hint.get()}</p>
             <div class="fractional-rates">
-                <RateChoice session key field=Field::Attack />
-                {(0..3).map(move |index| view! { <RateChoice session key field=Field::Save(index) /> }).collect_view()}
+                {rate_choice(session, key, Field::Attack)}
+                {(0..3).map(move |index| rate_choice(session, key, Field::Save(index))).collect_view()}
             </div>
             <h4>"Class contribution"</h4>
-            <BonusValues values=contribution />
+            {bonus_values(contribution, false)}
         </section>
     }
 }
@@ -381,8 +446,7 @@ fn select_class(
     });
 }
 
-#[component]
-fn ClassPicker(
+fn class_picker(
     session: Session,
     key: u32,
     choices: StoredValue<Vec<ClassChoice>>,
@@ -390,15 +454,23 @@ fn ClassPicker(
     let library = StoredValue::new_local(use_library());
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
-    let trigger = NodeRef::<leptos::html::Button>::new();
+    let matches = Memo::new(move |_| {
+        let needle = query.with(|query| query.trim().to_lowercase());
+        choices.with_value(|choices| {
+            choices
+                .iter()
+                .enumerate()
+                .filter(|(_, class)| class.search.contains(&needle))
+                .map(|(index, _)| index as u32)
+                .collect::<Vec<_>>()
+        })
+    });
     let find_id = dom_id("fractional-find", key);
     let find_id_on_click = find_id.clone();
     let close = move || {
         open.set(false);
         query.set(String::new());
-        if let Some(trigger) = trigger.get_untracked() {
-            let _ = trigger.focus();
-        }
+        focus_after_render(dom_id("fractional-choose", key));
     };
     let has_class = move || {
         session
@@ -431,11 +503,10 @@ fn ClassPicker(
         }>
             <div class="fractional-picker-actions">
                 <button type="button" class="btn" id=dom_id("fractional-choose", key)
-                    node_ref=trigger aria-expanded=move || open.get().to_string()
+                    aria-expanded=move || if open.get() { "true" } else { "false" }
                     on:click=move |_| {
                         if open.get_untracked() {
-                            open.set(false);
-                            query.set(String::new());
+                            close();
                         } else {
                             open.set(true);
                             focus_after_render(find_id_on_click.clone());
@@ -446,41 +517,40 @@ fn ClassPicker(
                 <a class="fractional-class-link" href=class_href>{class_link_label}</a>
             </div>
             <Show when=move || open.get()>
-                <div class="fractional-picker-panel">
+                {view! { <div class="fractional-picker-panel">
                     <label>"Find a class"
-                        <input type="search" id=find_id.clone() prop:value=move || query.get()
+                        <input type="search" id=find_id.clone() autocomplete="off"
                             on:input=move |event| query.set(event_target_value(&event)) />
                     </label>
-                    <div class="worksheet-choice-list" role="group" aria-label="Matching classes">
-                        {move || {
-                            let needle = query.with(|query| query.trim().to_lowercase());
-                            choices.with_value(|choices| {
-                                let matches = choices.iter().filter(|class| class.search.contains(&needle))
-                                    .map(|class| {
-                                        let id = class.id.clone();
-                                        let title = class.title.clone();
-                                        let label = title.clone();
-                                        let detail = class.detail.clone();
-                                        view! {
-                                            <button type="button" class="quick-search-row worksheet-result"
-                                                on:click=move |_| {
-                                                    select_class(library, session, key, id.clone(), title.clone());
-                                                    close();
-                                                }>
-                                                <span class="quick-search-name">{label}</span>
-                                                <span class="quick-search-meta">{detail}</span>
-                                            </button>
-                                        }
-                                    }).collect::<Vec<_>>();
-                                if matches.is_empty() {
-                                    view! { <p>"No matching classes."</p> }.into_any()
-                                } else {
-                                    matches.into_iter().collect_view().into_any()
-                                }
-                            })
-                        }}
+                    <p class="hint" role="status">{move || {
+                        match matches.with(Vec::len) {
+                            0 => "No matching classes.".into(),
+                            1 => "1 matching class".into(),
+                            count => format!("{} matching classes", crate::fmt::count(count)),
+                        }
+                    }}</p>
+                    <div class="worksheet-choice-list" role="group" aria-label="Matching classes"
+                        hidden=move || matches.with(Vec::is_empty)>
+                        {keyed_rows(matches.into(), Callback::new(move |index: u32| {
+                            let index = index as usize;
+                            let (id, title, detail) = choices.with_value(|choices| {
+                                let class = &choices[index];
+                                (class.id.clone(), class.title.clone(), class.detail.clone())
+                            });
+                            let label = title.clone();
+                            view! {
+                                <button type="button" class="quick-search-row worksheet-result"
+                                    on:click=move |_| {
+                                        select_class(library, session, key, id.clone(), title.clone());
+                                        close();
+                                    }>
+                                    <span class="quick-search-name">{label}</span>" "
+                                    <span class="quick-search-meta">{detail}</span>
+                                </button>
+                            }.into_fresh()
+                        }))}
                     </div>
-                </div>
+                </div> }.into_fresh()}
             </Show>
             <p class="subtle fractional-status" role="status">{move || {
                 session.read(key, |row| {
@@ -530,8 +600,7 @@ impl Field {
     }
 }
 
-#[component]
-fn RateChoice(session: Session, key: u32, field: Field) -> impl IntoView {
+fn rate_choice(session: Session, key: u32, field: Field) -> impl IntoView {
     let choices: &[&str] = match field {
         Field::Attack => &["Full", "Three-quarter", "Half"],
         Field::Save(_) => &["Good", "Poor"],
@@ -616,7 +685,7 @@ mod tests {
                 .edit(1, |row| row.start_load(wizard(), "Wizard".into()))
                 .unwrap();
             session.remove(1);
-            let replacement = session.add();
+            let replacement = session.add_row(false);
             assert_eq!(
                 session.edit(1, |row| row
                     .finish_load(seq, Ok((Some(Rate::Poor), [Some(false); 3])))),
