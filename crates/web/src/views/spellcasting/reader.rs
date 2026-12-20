@@ -2,7 +2,7 @@ use super::editor::{ChoiceMenu, Screen, spell_lists};
 use super::{Origin, Page, level_name, plain_click, read_id};
 use crate::route::Route;
 use crate::spellcasting::{Change, Conversion, SlotKind, Worksheet};
-use crate::views::{fresh::IntoFresh, rich, sources, util};
+use crate::views::{fresh::IntoFresh, icons, rich, sources, util};
 use cast_iron_schema::{
     Block, EntryId, EntryKind, Inline, RuleEntry, SpellLists, StatRow, TypedFields,
 };
@@ -705,7 +705,7 @@ pub(super) fn ReadSpell(page: Page, request: Read) -> impl IntoView {
                     event.prevent_default();
                     page.open_entry(spell.clone(), request.origin.clone());
                 }
-            }>"Open spell page ›"</a>
+            }><span>"Open spell page"</span>{icons::chevron_right("worksheet-link-icon")}</a>
         })}
     }
 }
@@ -730,7 +730,10 @@ fn SpellDetails(page: Page, spell: EntryId) -> impl IntoView {
                     {sources::source_line(&entry.sources, &library, entry.source_ids.first().map(String::as_str))}
                     {gist.map(|gist| view! { <p>{gist}</p> })}
                     <div class="rich">{rich::blocks(&statistics)}{rich::blocks(&body)}</div>
-                    <details><summary>"School and spell lists"</summary><p>{school}</p><p>{ranks}</p></details>
+                    <details class="worksheet-spell-lists">
+                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"School and spell lists"</span></summary>
+                        <p>{school}</p><p>{ranks}</p>
+                    </details>
                 }.into_fresh()
             }
         })}

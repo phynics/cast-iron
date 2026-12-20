@@ -97,7 +97,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   expect(firstLevelBox!.y).toBeLessThan(conversionsBox!.y);
   await conversions.getByRole("button", { name: "Command", exact: true }).click();
   await expect(dialog(page)).toContainText("Evangelist");
-  await dialog(page).getByRole("link", { name: "Open spell page ›" }).click();
+  await dialog(page).getByRole("link", { name: "Open spell page", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(command.id + "$"));
   await page.goBack();
   await expect(conversions.getByRole("button", { name: "Command", exact: true })).toBeFocused();
@@ -109,15 +109,15 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await second.click();
   await expect(dialog(page)).toContainText("Slot 2");
   const worksheetScroll = await page.evaluate(() => window.scrollY);
-  const openPage = dialog(page).getByRole("link", { name: "Open spell page ›" });
+  const openPage = dialog(page).getByRole("link", { name: "Open spell page", exact: true });
   const href = await openPage.getAttribute("href");
   const other = await context.newPage();
   await other.goto(href!);
   await expect(other.getByRole("heading", { level: 1, name: bless.title })).toBeVisible();
-  await expect(other.getByRole("link", { name: "← Back to Spellcasting" })).toHaveCount(0);
+  await expect(other.getByRole("link", { name: "Back to Spellcasting", exact: true })).toHaveCount(0);
   await other.close();
   await openPage.click();
-  const back = page.getByRole("link", { name: "← Back to Spellcasting" });
+  const back = page.getByRole("link", { name: "Back to Spellcasting", exact: true });
   await expect(back).toBeVisible();
   await back.click();
   await expect(second).toBeFocused();
@@ -155,7 +155,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();
   await slot(page, 2).getByRole("button", { name: /^Sanctuary ·/ }).click();
-  await dialog(page).getByRole("link", { name: "Open spell page ›" }).click();
+  await dialog(page).getByRole("link", { name: "Open spell page", exact: true }).click();
   await expect(back).toBeVisible();
   await page.goBack();
   await slot(page, 2).getByRole("button", { name: /^Edit / }).click();
@@ -523,7 +523,7 @@ test("a pending first import blocks blank actions and long spell context scrolls
   const duration = body.getByText("Duration", { exact: true });
   await duration.scrollIntoViewIfNeeded();
   await expect(duration).toBeInViewport();
-  const openPage = body.getByRole("link", { name: "Open spell page ›" });
+  const openPage = body.getByRole("link", { name: "Open spell page", exact: true });
   await openPage.scrollIntoViewIfNeeded();
   await expect(openPage).toBeInViewport();
   await expect(modalButton(page, "Close")).toBeInViewport();

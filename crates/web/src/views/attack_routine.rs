@@ -458,7 +458,7 @@ fn RuleLinks(source: Source, #[prop(optional)] opportunity: Option<Signal<bool>>
     let open = RwSignal::new(false);
     view! {
         <details class="attack-rules" on:toggle=move |ev| open.set(disclosure_open(&ev))>
-            <summary>"Rules"</summary>
+            <summary>{icons::chevron_right("disclosure-chevron")}<span>"Rules"</span></summary>
             {move || open.get().then(|| {
                 let rules = rule_groups(routine.get(), source, opportunity.is_some_and(|value| value.get()));
                 let links = rules.into_iter().flatten().filter_map(|&(label, id)| {

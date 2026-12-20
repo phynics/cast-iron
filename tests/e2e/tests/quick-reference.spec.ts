@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Locator } from "@playwright/test";
 import { installedTest as test, distManifest, expect, loadCorpus, ROOT, type Page } from "./fixtures";
 import {
   buildLibraryWithEntryPatch, closeQuickSearch, findLibraryFile, inlineText, installLibrary,
@@ -102,6 +103,8 @@ test("Tools gives interactive tools a dedicated section with descriptions and op
   await expect(toolsSection.locator("a.tool-card")).toHaveCount(interactiveTools.length);
   await expect(toolsSection.locator("a.jump")).toHaveCount(0);
   await expect(referenceSection.locator("a.tool-card")).toHaveCount(0);
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
+  await expect(breadcrumb).toHaveCount(0);
 
   for (const tool of interactiveTools) {
     await page.goto("#/quick");
@@ -116,16 +119,85 @@ test("Tools gives interactive tools a dedicated section with descriptions and op
     await expect(page.getByRole("heading", { name: tool.heading, level: 1 })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true }))
       .toHaveAttribute("aria-current", "page");
+    await expect(page.locator("main")).toBeFocused();
+    await expect(breadcrumb.getByRole("link")).toHaveText(["Tools"]);
+    const toolsCrumb = breadcrumb.getByRole("link", { name: "Tools", exact: true });
+    await expect(toolsCrumb).toHaveAttribute("href", "#/quick");
+    await toolsCrumb.click();
+    await expect(page).toHaveURL(/#\/quick$/);
+    await expect(breadcrumb).toHaveCount(0);
   }
+});
 
-  // Spellcasting's cross-link round-trip returns to Tools and back to Spellcasting offline.
+async function checkDisclosure(summary: Locator, content: Locator) {
+  const chevron = summary.locator("svg.disclosure-chevron");
+  await expect(chevron).toHaveAttribute("aria-hidden", "true");
+  await expect(summary).toHaveCSS("list-style-type", "none");
+  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(content).toBeHidden();
+  await summary.focus();
+  await summary.press("Enter");
+  await expect(content).toBeVisible();
+  await expect(summary).toBeFocused();
+  await summary.press("Space");
+  await expect(content).toBeHidden();
+  await expect(summary).toBeFocused();
+}
+
+test("Attack routine uses the shared Rules disclosure and weapon editor backdrop offline", async ({ page }) => {
+  await page.goto("#/quick/attack-routine");
+  const addWeapon = page.getByRole("button", { name: "Add weapon", exact: true });
+  await addWeapon.click();
+  const editor = page.getByRole("dialog");
+  expect(await editor.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
+    .toBe("rgba(0, 0, 0, 0.45)");
+  await editor.getByLabel("Weapon name").fill("Dagger");
+  await editor.getByLabel("Base damage").fill("1d4");
+  await editor.getByLabel("Assign on save").selectOption({ label: "Primary weapon" });
+  await editor.getByRole("button", { name: "Save weapon", exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  const roll = page.locator(".attack-roll").first();
+  await roll.locator(".attack-calculation > summary").click();
+  const rules = roll.locator(".attack-rules");
+  await checkDisclosure(
+    rules.locator("summary", { hasText: /^Rules$/ }),
+    rules.getByRole("link", { name: "Full attack", exact: true }),
+  );
+});
+
+test("Spell review offers a keyboard disclosure and keeps focus on return from the spell page offline", async ({ page }) => {
   await page.goto("#/quick/spellcasting");
-  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
-  await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
-  await expect(page).toHaveURL(/#\/quick$/);
-  await toolsSection.getByRole("link", { name: "Spellcasting", exact: true }).click();
-  await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
-  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
+  await dialog.getByRole("radio", { name: /^Prepared/ }).check();
+  await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
+  await dialog.getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
+
+  const level = page.getByRole("region", { name: "1st level", exact: true });
+  await level.getByRole("button", { name: /^Prepare / }).click();
+  await dialog.getByRole("searchbox", { name: "Find a spell" }).fill("Bless");
+  await dialog.getByRole("button", { name: "Bless", exact: true }).click();
+  await dialog.getByRole("button", { name: "Prepare spell", exact: true }).click();
+  await page.getByRole("button", { name: "In play", exact: true }).click();
+  const spell = level.getByRole("button", { name: /^Bless ·/ });
+  await spell.click();
+  const lists = dialog.locator(".worksheet-spell-lists");
+  await checkDisclosure(
+    lists.locator("summary", { hasText: /^School and spell lists$/ }),
+    lists.locator("p").first(),
+  );
+
+  const openSpell = dialog.getByRole("link", { name: "Open spell page", exact: true });
+  await expect(openSpell.locator("svg")).toHaveAttribute("aria-hidden", "true");
+  await openSpell.press("Enter");
+  await expect(page.getByRole("heading", { name: "Bless", level: 1, exact: true })).toBeVisible();
+  const back = page.getByRole("link", { name: "Back to Spellcasting", exact: true });
+  await expect(back.locator("svg")).toHaveAttribute("aria-hidden", "true");
+  await back.press("Enter");
+  await expect(spell).toBeFocused();
 });
 
 test("Keyboard focus on Tools follows the visible order across interactive tools and quick reference", async ({ page }) => {
@@ -442,9 +514,10 @@ test("An empty unscoped Quick search leads with the Tools row, which typing and 
 
   // Empty and unscoped: the first option, with the muted line, in the existing row form.
   const first = quickAllOptions(page).first();
-  await expect(first).toHaveText("ToolsAttack routine · Spellcasting · Quick reference");
+  await expect(first).toHaveText("ToolsAttack routine · Spellcasting · Fractional bonuses · Quick reference");
   await expect(first.locator(".quick-search-name")).toHaveText("Tools");
-  await expect(first.locator(".quick-search-meta")).toHaveText("Attack routine · Spellcasting · Quick reference");
+  await expect(first.locator(".quick-search-meta"))
+    .toHaveText("Attack routine · Spellcasting · Fractional bonuses · Quick reference");
   await expect(referenceRow(page)).toHaveCount(1);
   // Nothing else is highlighted until a key moves the highlight.
   await expect(quickAllOptions(page).locator("xpath=self::*[@aria-selected='true']")).toHaveCount(0);

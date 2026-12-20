@@ -5,6 +5,7 @@ use crate::fractional_bonuses::{
 };
 use crate::library::{LibraryError, use_library};
 use crate::route::Route;
+use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
 use leptos::{prelude::*, task::spawn_local};
@@ -209,7 +210,7 @@ pub fn FractionalBonuses() -> impl IntoView {
     let combined = Memo::new(move |_| session.combined());
     view! {
         <div class="fractional-bonuses">
-            <a class="worksheet-link" href=Route::Quick.href()>"‹ Tools"</a>
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1>"Fractional bonuses"</h1>
             <p>
                 "Combine class levels using the optional Pathfinder Unchained rule. "

@@ -6347,8 +6347,10 @@ label.choice-row {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
-  white-space: nowrap;
+  gap: var(--space-1);
 }
+
+.worksheet-link-icon { flex: none; }
 
 .worksheet-tools {
   margin-block: var(--space-2);
@@ -6748,10 +6750,6 @@ label.choice-row {
   overflow-wrap: anywhere;
 }
 
-.worksheet-dialog .worksheet-link {
-  white-space: normal;
-}
-
 .worksheet-context {
   overflow-wrap: anywhere;
 }
@@ -6921,7 +6919,10 @@ label.choice-row {
 .attack-follow-up > h2 { margin-block: 0; }
 .attack-roll-controls { margin-block-start: var(--space-1); }
 .attack-calculation > summary > :is(span, strong) { min-inline-size: 0; overflow-wrap: anywhere; }
-.attack-calculation > summary, .attack-editor-section > summary, .attack-rules > summary {
+.attack-calculation > summary,
+.attack-editor-section > summary,
+.attack-rules > summary,
+.worksheet-spell-lists > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6934,7 +6935,8 @@ label.choice-row {
 }
 .attack-calculation > summary::-webkit-details-marker,
 .attack-editor-section > summary::-webkit-details-marker,
-.attack-rules > summary::-webkit-details-marker {
+.attack-rules > summary::-webkit-details-marker,
+.worksheet-spell-lists > summary::-webkit-details-marker {
   display: none;
 }
 .attack-calculation > summary > strong,
@@ -6979,7 +6981,7 @@ label.choice-row {
   padding: 0;
   overflow: hidden;
 }
-.attack-dialog::backdrop { background: rgb(0 0 0 / 0.62); }
+.attack-dialog::backdrop { background: var(--backdrop); }
 .attack-dialog form {
   display: flex;
   flex-direction: column;
