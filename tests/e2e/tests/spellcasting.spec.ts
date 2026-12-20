@@ -1,4 +1,4 @@
-import { expect, installedTest as test, type Page } from "./fixtures";
+import { expect, installedTest as test, loadCorpus, type Page } from "./fixtures";
 import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, waitControlled } from "./helpers";
 
 const bless = corpusEntry("spell", "Bless");
@@ -126,7 +126,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await page.goForward();
   await expect(back).toBeVisible();
   await page.goBack();
-  await expect(second).toBeFocused();
+  await expect(page.locator("main#main")).toBeFocused();
 
   const spend = slot(page, 2).getByRole("button", { name: /^Expend / });
   expect((await spend.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -165,7 +165,7 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await page.goForward();
   await expect(back).toBeVisible();
   await page.goBack();
-  await expect(level(page, "1st level").getByRole("heading", { name: "1st level" })).toBeFocused();
+  await expect(page.locator("main#main")).toBeFocused();
 });
 
 test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }, info) => {
@@ -363,7 +363,7 @@ test("conversion review uses the spell level and keeps an edited draft through a
   await expect(modalButton(page, "Minimum slot level · 3rd level")).toBeVisible();
   await dialog(page).getByRole("textbox", { name: "Source" }).fill("Initial source");
   await modalButton(page, "Save conversion").click();
-  await level(page, "Conversions").getByRole("button", { name: "Edit conversion" }).click();
+  await level(page, "Conversions").getByRole("button", { name: "Edit conversion for Fireball · Initial source", exact: true }).click();
   await dialog(page).getByRole("textbox", { name: "Source" }).fill("  Draft source  ");
   await dialog(page).getByRole("textbox", { name: "Conditions" }).fill("Draft conditions");
   await modalButton(page, "Minimum slot level · 3rd level").click();
@@ -905,22 +905,200 @@ test("spell details wrap and the saved slot keeps Undo and focus clear of naviga
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   };
   await checkLayout();
+  if (info.project.name !== "webkit") {
+    await info.attach("worksheet-inline-undo", { body: await page.screenshot(), contentType: "image/png" });
+  }
   if (mobile) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const first = slot(page, 1).getByRole("button", { name: /^Burning Disarm ·/ });
     await first.focus();
     const modes = (await page.locator(".worksheet-modes").boundingBox())!;
     expect((await first.boundingBox())!.y).toBeGreaterThanOrEqual(modes.y + modes.height);
+    await page.emulateMedia({ colorScheme: "light" });
+    await checkLayout();
     await page.setViewportSize({ width: 320, height: 700 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await checkLayout();
     const last = slot(page, 5).getByRole("button", { name: /^Prepare / });
-    await last.focus();
-    const box = (await last.boundingBox())!;
-    const nav = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await checkLayout();
+      await last.focus();
+      const box = (await last.boundingBox())!;
+      const nav = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+    }
   }
   await undo.press("Enter");
   await expect(saved).toContainText("Open slot");
+  await expect(saved.getByRole("button", { name: /^Prepare Open slot/ })).toBeFocused();
   await expect(undo).toHaveCount(0);
+});
+
+test("keyboard choices and multiclass spellbook filters keep their context offline", async ({ page, context, browserName }, info) => {
+  if (info.project.name === "chromium") await page.setViewportSize({ width: 1280, height: 900 });
+  const haste = corpusEntry("spell", "Haste");
+  const grease = corpusEntry("spell", "Grease");
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "2", true, "Wizard");
+
+  const addClass = button(page, "Add class");
+  await addClass.press("Enter");
+  await expect(dialog(page).getByRole("heading", { name: "Add a casting class" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(addClass).toBeFocused();
+  await addClass.click();
+  const trigger = dialog(page).getByRole("button", { name: /^Default spell list ·/ });
+  await trigger.press("ArrowDown");
+  await expect(modalButton(page, "All spells")).toBeFocused();
+  await expect(dialog(page).getByText("Common classes", { exact: true })).toBeVisible();
+  await expect(dialog(page).getByText("Other classes", { exact: true })).toBeVisible();
+  const classFilter = dialog(page).getByRole("searchbox", { name: "Filter Default spell list" });
+  await classFilter.fill("nothing matches this");
+  await expect(dialog(page).getByText("No matching choices.")).toBeVisible();
+  await classFilter.fill("sUmMoNeR");
+  const summoner = modalButton(page, "Summoner");
+  await classFilter.press("ArrowDown");
+  await expect(summoner).toBeFocused();
+  await summoner.press("Enter");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveText(/Summoner/);
+  await trigger.click();
+  await classFilter.fill("Summoner");
+  await expect(summoner).toHaveAttribute("aria-pressed", "true");
+  await expect(summoner.locator(".choice-check")).toBeVisible();
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect(summoner).toHaveCSS("outline-style", "solid");
+  await classFilter.press("Escape");
+  await expect(trigger).toBeFocused();
+  await page.emulateMedia({ forcedColors: "none" });
+  await dialog(page).getByRole("radio", { name: /Spontaneous/ }).check();
+  await modalButton(page, "Add class").click();
+  await expect(page.locator(".worksheet-roster")).toContainText(/Wizard.*Summoner/);
+
+  await button(page, "Spellbook").click();
+  const book = level(page, "Spellbook");
+  const record = button(page, "Record a spell");
+  await expect(button(page, "Restore all")).toHaveCount(0);
+  await expect(book).toContainText("Your spellbook is empty");
+  for (const entry of [haste, invisibility, magicMissile, light]) {
+    await record.click();
+    await expect(dialog(page).getByRole("heading", { name: "Record a spell" })).toBeFocused();
+    const search = dialog(page).getByRole("searchbox", { name: "Find a spell" });
+    await search.fill("No spell has this name");
+    await expect(dialog(page).getByText(/No matching spells/)).toBeVisible();
+    await search.fill(entry.title);
+    const result = modalButton(page, entry.title);
+    await expect(result.locator(".worksheet-school")).not.toBeEmpty();
+    await expect(result.locator(".worksheet-gist")).not.toBeEmpty();
+    if (entry === haste && browserName === "chromium") {
+      await info.attach("multiclass-spell-picker", { body: await page.screenshot(), contentType: "image/png" });
+    }
+    await result.click();
+    await expect(dialog(page).getByRole("heading", { name: entry.title, exact: true })).toBeFocused();
+    await modalButton(page, "Record spell").click();
+    await expect(book.getByRole("button", { name: entry.title, exact: true })).toBeVisible();
+    await expect(record).toBeFocused();
+  }
+  const names = book.locator(".worksheet-name");
+  await expect(names).toHaveText([light.title, magicMissile.title, haste.title, invisibility.title]);
+  const hasteRow = book.getByRole("listitem").filter({ has: button(page, haste.title) });
+  await expect(hasteRow.locator(".worksheet-school")).toContainText("2nd level");
+  await button(page, "Class · All classes").click();
+  await book.getByRole("button", { name: "Wizard", exact: true }).click();
+  await expect(names).toHaveText([light.title, magicMissile.title, invisibility.title, haste.title]);
+  await expect(hasteRow.locator(".worksheet-school")).toContainText("3rd level");
+
+  const bookFind = book.getByRole("searchbox", { name: "Find in spellbook" });
+  await bookFind.fill("hAsTe");
+  await expect(book.getByRole("status")).toHaveText("1 spell");
+  await button(page, "Spell level · All levels").click();
+  await book.getByRole("button", { name: "2nd level", exact: true }).click();
+  await expect(book.getByRole("status")).toContainText("No spells match");
+  await button(page, "Spell level · 2nd level").click();
+  await book.getByRole("button", { name: "3rd level", exact: true }).click();
+  const readHaste = book.getByRole("button", { name: haste.title, exact: true });
+  await readHaste.click();
+  await dialog(page).getByRole("link", { name: "Open spell page", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(haste.id + "$"));
+  await page.goBack();
+  await expect(readHaste).toBeFocused();
+  await expect(bookFind).toHaveValue("hAsTe");
+
+  const remove = book.getByRole("button", { name: "Remove Haste from spellbook", exact: true });
+  await remove.click();
+  await expect(dialog(page).getByRole("heading", { name: "Remove from spellbook?" })).toBeFocused();
+  await modalButton(page, "Close").click();
+  await expect(remove).toBeFocused();
+  await bookFind.fill("");
+  await button(page, "Spell level · 3rd level").click();
+  await book.getByRole("button", { name: "All levels", exact: true }).click();
+  if (browserName === "chromium") {
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await book.getByRole("heading").scrollIntoViewIfNeeded();
+      await info.attach("multiclass-spellbook-" + theme, { body: await page.screenshot(), contentType: "image/png" });
+    }
+  }
+
+  await button(page, "Prepare").click();
+  const wizard = level(page, "1st level").locator("[data-slot]").filter({ hasText: "Wizard" }).first();
+  await wizard.getByRole("button", { name: /^Prepare / }).click();
+  await expect(modalButton(page, "Spell list · My spellbook · 1st level")).toBeVisible();
+  await candidate(page, magicMissile.title);
+  await modalButton(page, "Prepare spell").click();
+  await wizard.getByRole("button", { name: /^Swap / }).click();
+  await candidate(page, magicMissile.title);
+  await expect(modalButton(page, "Swap spell")).toBeDisabled();
+  await expect(modalButton(page, "Swap spell")).toHaveAccessibleDescription(/already in this slot/);
+  await modalButton(page, "Close").click();
+
+  await button(page, "Add known spell (Summoner)").click();
+  await expect(modalButton(page, "Spell list · Summoner · 1st level")).toBeVisible();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(magicMissile.title);
+  await expect(dialog(page).getByText("0 spells", { exact: true })).toBeVisible();
+  await candidate(page, grease.title);
+  await modalButton(page, "Add spell").click();
+  const shared = level(page, "1st level").locator("[data-slot]").filter({ hasText: grease.title });
+  await shared.getByRole("button", { name: /^Edit / }).click();
+  await dialog(page).getByRole("textbox", { name: "Spell note" }).fill("Summoner repertoire");
+  await modalButton(page, "Save row").click();
+  await button(page, "In play").click();
+  await shared.getByRole("button", { name: /^Expend / }).click();
+  await expect(level(page, "1st level").locator(".worksheet-pool-bar").filter({ hasText: "Summoner" })
+    .getByRole("button", { name: "Restore one" })).toBeEnabled();
+  await expect(level(page, "1st level")).toContainText("Summoner repertoire");
+  await expect(wizard).toContainText(magicMissile.title);
+  await expect(wizard).not.toContainText("Expended");
+
+  await button(page, "Transfer worksheet").click();
+  const exportField = dialog(page).getByRole("textbox", { name: "Export worksheet" });
+  if (browserName === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await modalButton(page, "Copy").click();
+    await expect(dialog(page).getByRole("status")).toHaveText("Worksheet copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await exportField.inputValue());
+  }
+});
+
+test("spellbook explains the record limit and allows removal from a full book", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "1", true, "Wizard");
+  await button(page, "Transfer worksheet").click();
+  const transfer = JSON.parse(await dialog(page).getByRole("textbox", { name: "Export worksheet" }).inputValue());
+  transfer.worksheet.book = [...loadCorpus().entries.values()]
+    .filter(entry => entry.kind === "spell" && entry.id !== magicMissile.id)
+    .slice(0, 511).map(entry => entry.id).concat(magicMissile.id);
+  expect(transfer.worksheet.book).toHaveLength(512);
+  await dialog(page).getByRole("textbox", { name: "Import worksheet data" }).fill(JSON.stringify(transfer));
+  await modalButton(page, "Review import").click();
+  await modalButton(page, "Replace worksheet").click();
+  await button(page, "Spellbook").click();
+  const record = button(page, "Record a spell");
+  await expect(record).toBeDisabled();
+  await expect(record).toHaveAccessibleDescription(/up to 512 spells/);
+  await level(page, "Spellbook").getByRole("searchbox", { name: "Find in spellbook" }).fill(magicMissile.title);
+  await button(page, "Remove Magic Missile from spellbook").click();
+  await modalButton(page, "Remove").click();
+  await expect(record).toBeEnabled();
+  await expect(record).toBeFocused();
 });

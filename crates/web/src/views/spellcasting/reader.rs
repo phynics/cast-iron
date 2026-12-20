@@ -1,4 +1,4 @@
-use super::editor::{ChoiceMenu, Screen, spell_lists};
+use super::editor::{ChoiceMenu, FilterField, Screen, spell_lists};
 use super::{Origin, Page, level_name, plain_click, read_id};
 use crate::route::Route;
 use crate::spellcasting::{Change, Conversion, SlotKind, Worksheet};
@@ -128,7 +128,7 @@ impl Pick {
     }
 }
 
-fn detail<'a>(
+pub(super) fn detail<'a>(
     lists: &'a SpellLists,
     id: &EntryId,
 ) -> Option<&'a cast_iron_schema::SpellListDetail> {
@@ -139,7 +139,7 @@ fn detail<'a>(
     lists.details.get(index)
 }
 
-fn school_short(school: &str) -> &str {
+pub(super) fn school_short(school: &str) -> &str {
     match school {
         "abjuration" => "Abj.",
         "conjuration" => "Conj.",
@@ -216,28 +216,60 @@ pub(super) fn load_summaries(page: Page) {
     });
 }
 
+pub(super) fn spell_index(lists: &SpellLists, spell: &EntryId) -> Option<u32> {
+    lists
+        .spells
+        .binary_search_by(|entry| entry.0.cmp(spell))
+        .ok()
+        .map(|index| index as u32)
+}
+
+pub(super) fn class_spell_level(
+    class: &cast_iron_schema::SpellListClass,
+    index: u32,
+) -> Option<u8> {
+    class
+        .levels
+        .iter()
+        .find(|level| level.spells.contains(&index))
+        .map(|level| level.level)
+}
+
 fn conversion_minimum<'a>(
     lists: &SpellLists,
     spell: &EntryId,
     class_names: impl IntoIterator<Item = &'a str>,
 ) -> u8 {
-    let Some(index) = lists.spells.iter().position(|entry| &entry.0 == spell) else {
+    let Some(index) = spell_index(lists, spell) else {
         return 1;
-    };
-    let level = |class: &cast_iron_schema::SpellListClass| {
-        class
-            .levels
-            .iter()
-            .filter(|level| level.spells.contains(&(index as u32)))
-            .map(|level| level.level)
-            .min()
     };
     class_names
         .into_iter()
-        .find_map(|name| crate::graph::find_list(lists, name).and_then(level))
-        .or_else(|| lists.classes.iter().filter_map(level).min())
+        .find_map(|name| class_spell_level(crate::graph::find_list(lists, name)?, index))
+        .or_else(|| {
+            lists
+                .classes
+                .iter()
+                .filter_map(|class| class_spell_level(class, index))
+                .min()
+        })
         .unwrap_or(1)
         .clamp(1, 9)
+}
+
+pub(super) fn spell_meta(lists: &SpellLists, id: &EntryId, level: Option<u8>) -> (String, String) {
+    let mut meta = level.map(level_name).unwrap_or_default();
+    let mut gist = String::new();
+    if let Some(detail) = detail(lists, id) {
+        if !detail.school.is_empty() {
+            if !meta.is_empty() {
+                meta.push_str(" · ");
+            }
+            meta.push_str(school_short(&detail.school));
+        }
+        gist.clone_from(&detail.gist);
+    }
+    (meta, gist)
 }
 
 #[component]
@@ -262,6 +294,25 @@ pub(super) fn Summary(
         // As in the reader, leave sentence fragments to the full spell text.
         <span class="worksheet-gist">{move || facts.with(|facts| facts.as_ref()
             .filter(|d| !d.gist.ends_with('…')).map(|d| d.gist.clone()))}</span>
+    }
+}
+
+/// Both spell lists keep the DOM identity of a visible spell when the filter or order changes.
+#[component]
+pub(super) fn SpellRows(
+    rows: Signal<Vec<EntryId>>,
+    render: Callback<EntryId, AnyView>,
+) -> impl IntoView {
+    view! { <For each=move || rows.get() key=|id| id.clone() children=move |id| render.run(id) /> }
+}
+
+#[component]
+pub(super) fn SpellFacts(id: String, facts: Memo<(String, String)>) -> impl IntoView {
+    view! {
+        <span class="worksheet-result-meta" id=id>
+            <span class="worksheet-school">{move || facts.with(|(meta, _)| meta.clone())}</span>
+            <span class="worksheet-gist">{move || facts.with(|(_, gist)| gist.clone())}</span>
+        </span>
     }
 }
 
@@ -310,7 +361,15 @@ fn push_class_spells(
     }
 }
 
-/// Filters candidate spells for the worksheet picker.
+#[derive(Clone, PartialEq, Eq)]
+struct Candidate {
+    id: EntryId,
+    #[cfg(test)]
+    title: String,
+    folded: String,
+}
+
+/// Builds and sorts the scope of candidate spells for the worksheet picker.
 ///
 /// - `scope == ""` ("All spells") and `scope == BOOK_ALL` ("My spellbook · All levels") are
 ///   explicit unfiltered overrides across all spell levels and classes.
@@ -324,7 +383,7 @@ fn push_class_spells(
 /// - Non-spellbook scopes filter candidates through `is_active`; spellbook scopes keep recorded
 ///   spells even if their book was later turned off.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn filter_picker_spells(
+fn scoped_spells(
     lists: Option<&SpellLists>,
     fallback: impl FnOnce() -> Vec<(EntryId, String)>,
     is_active: impl Fn(&EntryId) -> bool,
@@ -333,18 +392,18 @@ pub(super) fn filter_picker_spells(
     level: Option<u8>,
     book: &BTreeSet<EntryId>,
     excluded: &BTreeSet<EntryId>,
-    query: &str,
-) -> Vec<(EntryId, String)> {
-    let needle = query.trim().to_lowercase();
+) -> Vec<Candidate> {
     let scope = scope.trim();
     let book_scope = scope == BOOK || scope == BOOK_ALL;
     let mut out = Vec::new();
     let mut push = |id: &EntryId, title: &str| {
-        if (book_scope || is_active(id))
-            && !excluded.contains(id)
-            && (needle.is_empty() || title.to_lowercase().contains(&needle))
-        {
-            out.push((id.clone(), title.to_owned()));
+        if (book_scope || is_active(id)) && !excluded.contains(id) {
+            out.push(Candidate {
+                id: id.clone(),
+                #[cfg(test)]
+                title: title.to_owned(),
+                folded: title.to_lowercase(),
+            });
         }
     };
 
@@ -400,9 +459,11 @@ pub(super) fn filter_picker_spells(
             }
         }
     }
-    cast_iron_sort::sort_by(&mut out, |a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    cast_iron_sort::sort_by(&mut out, |a, b| {
+        a.folded.cmp(&b.folded).then_with(|| a.id.cmp(&b.id))
+    });
     let mut seen = BTreeSet::new();
-    out.retain(|(id, _)| seen.insert(id.clone()));
+    out.retain(|row| seen.insert(row.id.clone()));
     out
 }
 
@@ -416,29 +477,26 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         Purpose::Row { number, .. } => Some(number),
         _ => None,
     };
-    let field = NodeRef::<leptos::html::Input>::new();
-    util::effect(move || {
-        if let Some(field) = field.get() {
-            let pick = pick.get_value();
-            request_animation_frame(move || {
+    if let Some(id) = pick.with_value(|pick| pick.focus.clone()) {
+        let scroll = pick.with_value(|pick| pick.scroll);
+        let ticket = crate::focus_guard::FocusTicket::take();
+        request_animation_frame(move || {
+            if ticket.verdict() == crate::focus_guard::Verdict::Stale {
+                return;
+            }
+            if let Some(body) = body_scroll()
+                && let Some(target) = body
+                    .owner_document()
+                    .and_then(|doc| doc.get_element_by_id(&format!("{RESULT_ID}{id}")))
+                    .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+            {
+                body.set_scroll_top(scroll);
                 let options = web_sys::FocusOptions::new();
                 options.set_prevent_scroll(true);
-                let doc = web_sys::window().and_then(|window| window.document());
-                if let Some(target) = pick
-                    .focus
-                    .and_then(|id| doc?.get_element_by_id(&format!("{RESULT_ID}{id}")))
-                    .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-                {
-                    if let Some(body) = body_scroll() {
-                        body.set_scroll_top(pick.scroll);
-                    }
-                    let _ = target.focus_with_options(&options);
-                } else {
-                    let _ = field.focus_with_options(&options);
-                }
-            });
-        }
-    });
+                let _ = target.focus_with_options(&options);
+            }
+        });
+    }
     let book_available = move || {
         !matches!(pick.get_value().purpose, Purpose::Book)
             && page
@@ -449,14 +507,13 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         page.lists.with(Option::is_none)
             && page.library.with_value(|library| library.has_spell_lists())
     };
-    let matches = Memo::new(move |_| {
+    let scoped = Memo::new(move |_| {
         let _revision = page
             .library
             .with_value(|library| library.selection_revision().get());
         if lists_loading() {
             return Vec::new();
         }
-        let query = query.get();
         let scope = scope.get();
         let purpose = pick.get_value().purpose;
         let (default_list, book, excluded) = page.sheet.with(|s| {
@@ -498,7 +555,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             (default_list, book, excluded)
         });
         page.lists.with(|lists| {
-            filter_picker_spells(
+            scoped_spells(
                 lists.as_deref(),
                 || {
                     page.library.with_value(|library| {
@@ -517,10 +574,64 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 level,
                 &book,
                 &excluded,
-                &query,
             )
         })
     });
+    let matches = Memo::new(move |_| {
+        let needle = query.with(|query| query.trim().to_lowercase());
+        scoped.with(|rows| {
+            rows.iter()
+                .enumerate()
+                .filter(|(_, row)| row.folded.contains(&needle))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>()
+        })
+    });
+    let metadata = move |id: &EntryId| {
+        page.lists.with(|lists| {
+            let Some(lists) = lists.as_deref() else {
+                return (String::new(), String::new());
+            };
+            let level = spell_index(lists, id).and_then(|index| {
+                let selected = scope.get();
+                let class = selected.strip_prefix(LOWER).unwrap_or(&selected);
+                if let Some(class) = crate::graph::find_list(lists, class) {
+                    return class_spell_level(class, index);
+                }
+                let class_level = page.sheet.with(|sheet| {
+                    let sheet = sheet.as_ref()?;
+                    let class_id = match pick.with_value(|pick| pick.purpose.clone()) {
+                        Purpose::Row { class_id, .. } => Some(class_id),
+                        _ => None,
+                    };
+                    let selected = class_id
+                        .and_then(|id| sheet.class(id))
+                        .and_then(|class| crate::graph::find_list(lists, &class.list))
+                        .and_then(|class| class_spell_level(class, index));
+                    selected.or_else(|| {
+                        sheet
+                            .classes
+                            .iter()
+                            .filter_map(|class| crate::graph::find_list(lists, &class.list))
+                            .filter_map(|class| class_spell_level(class, index))
+                            .min()
+                    })
+                });
+                if selected == BOOK && level.is_some() {
+                    level
+                } else {
+                    class_level.or_else(|| {
+                        lists
+                            .classes
+                            .iter()
+                            .filter_map(|class| class_spell_level(class, index))
+                            .min()
+                    })
+                }
+            });
+            spell_meta(lists, id, level)
+        })
+    };
     let current_row = move || match pick.get_value().purpose {
         Purpose::Row {
             number,
@@ -544,10 +655,9 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
     };
     view! {
         <div class="worksheet-picker">
-            <input aria-label="Find a spell" placeholder="Find a spell" type="search" autocomplete="off"
-                node_ref=field prop:value=move || query.get()
-                on:input=move |event| { query.set(event_target_value(&event)); limit.set(PAGE_SIZE); } />
-            <ChoiceMenu label="Spell list" options=Signal::derive(move || spell_lists(page, book_available(), level))
+            <FilterField label="Find a spell" value=Signal::derive(move || query.get())
+                change=Callback::new(move |value| { query.set(value); limit.set(PAGE_SIZE); }) />
+            <ChoiceMenu group_classes=true label="Spell list" options=Signal::derive(move || spell_lists(page, book_available(), level))
                 selected=Signal::derive(move || scope.get())
                 choose=Callback::new(move |value| { scope.set(value); limit.set(PAGE_SIZE); }) />
 
@@ -566,16 +676,29 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             if lists_loading() {
                 "Loading spell lists…".to_owned()
             } else {
-                matches.with(|matches| format!("{} spells", matches.len()))
+                matches.with(|matches| crate::fmt::pluralize(matches.len(), "spell", "spells"))
             }
         }}</p>
+        <Show when=move || !lists_loading() && matches.with(Vec::is_empty)>
+            <p class="worksheet-muted">"No matching spells. Try another name or spell list."</p>
+        </Show>
         <ul class="worksheet-rows">
-            <For each=move || matches.with(|rows| rows.iter().take(limit.get()).cloned().collect::<Vec<_>>())
-                key=|(id, _)| id.clone()
-                children=move |(spell, title)| {
+            <SpellRows rows=Signal::derive(move || matches.with(|indices| scoped.with(|rows| {
+                indices.iter().take(limit.get()).filter_map(|&index| rows.get(index))
+                    .map(|row| row.id.clone()).collect::<Vec<_>>()
+            })))
+                render=Callback::new(move |spell: EntryId| {
+                    let title = page.title(&spell);
+                    let name = title.clone();
                     let dom_id = format!("{RESULT_ID}{spell}");
+                    let facts_id = format!("{dom_id}-facts");
+                    let description = facts_id.clone();
+                    let facts = Memo::new({
+                        let spell = spell.clone();
+                        move |_| metadata(&spell)
+                    });
                     view! {
-                        <li><button class="quick-search-row worksheet-result" id=dom_id type="button"
+                        <li><button class="quick-search-row worksheet-result" id=dom_id type="button" aria-label=name aria-describedby=description
                             on:click=move |_| {
                                 let mut pick = pick.get_value();
                                 pick.query = query.get_untracked();
@@ -584,9 +707,12 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                                 pick.limit = limit.get_untracked();
                                 pick.scroll = body_scroll().map_or(0, |body| body.scroll_top());
                                 page.open(Screen::Review(pick, spell.clone()));
-                            }>{title}</button></li>
-                    }
-                }
+                            }>{title}
+                                <SpellFacts id=facts_id facts />
+                            </button>
+                        </li>
+                    }.into_fresh()
+                })
             />
         </ul>
         <Show when=move || matches.with(|rows| rows.len() > limit.get())>
@@ -651,13 +777,16 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
     let back = pick.clone();
     let focus = match pick.purpose {
         Purpose::Row { row: Some(key), .. } => Some(read_id(key)),
+        Purpose::Book => Some("worksheet-record-spell".into()),
         _ => None,
     };
     view! {
         {spent.then(|| view! { <p class="notice">"This slot will stay expended."</p> })}
+        {same.then(|| view! { <p id="worksheet-swap-reason" class="worksheet-muted">"This spell is already in this slot. Choose a different spell to swap."</p> })}
         <div class="worksheet-tools">
             <button class="btn" on:click=move |_| page.open(Screen::Pick(back.clone()))>"Back to results"</button>
-            <button class="btn btn-primary" disabled=move || same || page.session.busy.get() on:click=move |_| {
+            <button class="btn btn-primary" disabled=move || same || page.session.busy.get()
+                aria-describedby=same.then_some("worksheet-swap-reason") on:click=move |_| {
                 if let Some(change) = &change {
                     let undo = matches!(change, Change::Assign(..));
                     let _ = page.try_change(change.clone(), format!("{} saved.", page.title(&spell_for_commit)), focus.clone(), undo);
@@ -784,6 +913,35 @@ fn spell_statistics(entry: &RuleEntry) -> (Vec<Block>, String, String) {
 
 #[cfg(test)]
 mod tests {
+    #[allow(clippy::too_many_arguments)]
+    fn filter_picker_spells(
+        lists: Option<&SpellLists>,
+        fallback: impl FnOnce() -> Vec<(EntryId, String)>,
+        active: impl Fn(&EntryId) -> bool,
+        scope: &str,
+        default_list: &str,
+        level: Option<u8>,
+        book: &BTreeSet<EntryId>,
+        excluded: &BTreeSet<EntryId>,
+        query: &str,
+    ) -> Vec<(EntryId, String)> {
+        let needle = query.trim().to_lowercase();
+        scoped_spells(
+            lists,
+            fallback,
+            active,
+            scope,
+            default_list,
+            level,
+            book,
+            excluded,
+        )
+        .into_iter()
+        .filter(|row| row.folded.contains(&needle))
+        .map(|row| (row.id, row.title))
+        .collect()
+    }
+
     use super::*;
     use crate::spellcasting::Style;
     use cast_iron_schema::{SpellListClass, SpellListLevel, SpellListSpell};

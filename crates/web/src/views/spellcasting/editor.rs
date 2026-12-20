@@ -1,12 +1,13 @@
 use super::reader::{Pick, Picker, Purpose, Read, ReadSpell, Review};
-use super::{Mode, Page, act_id, level_id, level_name};
+use super::{KeyedControls, Mode, Page, act_id, level_id, level_name};
 use crate::spellcasting::{
     Change, ClassProgression, Conversion, LevelTemplate, MAX_CLASSES, MAX_COUNT,
     MAX_TRANSFER_BYTES, SlotKind, SlotNotes, Style, Transfer, Worksheet, parse_class_progression,
 };
-use crate::views::{fresh::IntoFresh, quick_search::wrap_tab_focus, util};
+use crate::views::{fresh::IntoFresh, icons, quick_search::wrap_tab_focus, spells, util};
 use cast_iron_schema::{EntryId, EntryKind, SpellLists};
 use leptos::{prelude::*, task::spawn_local};
+use wasm_bindgen::JsCast;
 
 #[derive(Clone)]
 pub(super) enum Screen {
@@ -49,6 +50,10 @@ enum Accept {
     Reset(bool),
 }
 
+fn spent_slots(count: usize) -> String {
+    crate::fmt::pluralize(count, "spent slot", "spent slots")
+}
+
 impl Confirm {
     pub fn change(
         heading: &'static str,
@@ -75,7 +80,8 @@ impl Confirm {
         Self::change(
             "Restore all slots?",
             format!(
-                "Restore {spent} spent slots. Prepared and known spells stay on the worksheet."
+                "Restore {}. Prepared and known spells stay on the worksheet.",
+                spent_slots(spent)
             ),
             "Restore all",
             Change::RestoreAll,
@@ -198,12 +204,12 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                 <button class="quick-search-cancel" id="worksheet-dialog-close" on:click=move |_| page.close()>"Close"</button>
             </header>
             <div class="quick-search-body" id="worksheet-dialog-body">
-                <h2 id="worksheet-dialog-title">{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
+                <h2 id="worksheet-dialog-title" tabindex="-1" autofocus>{move || page.screen.with(|s| s.as_ref().map(|s| s.heading(page).0))}</h2>
                 {move || page.screen.with(|s| s.as_ref().and_then(|s| {
                     let context = s.heading(page).1;
                     (!context.is_empty()).then(|| view! { <p class="worksheet-context worksheet-muted">{context}</p> })
                 }))}
-                <p role="alert" class="error" hidden=move || page.error.with(String::is_empty)>{move || page.error.get()}</p>
+                <p role="alert" class="error worksheet-alert">{move || page.error.get()}</p>
                 {move || {
                     if let Some(body) = web_sys::window().and_then(|w| w.document())
                         .and_then(|doc| doc.get_element_by_id("worksheet-dialog-body")) {
@@ -324,10 +330,9 @@ fn TemplateEditor(
             <div class="worksheet-template-list">
                 <p class="worksheet-muted">"Slots per level (editable overrides):"</p>
                 {move || score_warning().map(|msg| view! { <p class="worksheet-muted">{msg}</p> })}
-                <For
-                    each=move || rows.with(|items| items.iter().map(|t| t.level).collect::<Vec<_>>())
-                    key=|lvl| *lvl
-                    children=move |lvl| {
+                <KeyedControls keys=Signal::derive(move || rows.with(|items| items.iter().map(|t| u32::from(t.level)).collect()))
+                    render=Callback::new(move |key| {
+                        let lvl = key as u8;
                         let current = move || rows.with(|items| items.iter().find(|t| t.level == lvl).cloned());
                         view! {
                             <div class="worksheet-template-row">
@@ -379,8 +384,8 @@ fn TemplateEditor(
                                     </label>
                                 </Show>
                             </div>
-                        }
-                    }
+                        }.into_fresh()
+                    })
                 />
             </div>
         </Show>
@@ -589,7 +594,7 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                 );
             }
         }>
-            <ChoiceMenu label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
+            <ChoiceMenu group_classes=true label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
                 selected=Signal::derive(move || list.get()) choose=Callback::new(on_pick_list) />
             <label>"Class label"
                 <input type="text" maxlength="60" placeholder="For example, Cleric or Wizard"
@@ -686,18 +691,22 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
 #[component]
 fn ClassesView(page: Page) -> impl IntoView {
     let busy = page.session.busy.read_only();
-    let classes = move || {
-        page.sheet
-            .with(|s| s.as_ref().map(|s| s.classes.clone()).unwrap_or_default())
-    };
-    let can_add = move || classes().len() < MAX_CLASSES && !busy.get();
+    let classes = Signal::derive(move || {
+        page.sheet.with(|sheet| {
+            sheet
+                .iter()
+                .flat_map(|sheet| sheet.classes.iter().map(|class| class.id))
+                .collect::<Vec<_>>()
+        })
+    });
+    let can_add = move || classes.with(|classes| classes.len() < MAX_CLASSES) && !busy.get();
     view! {
         <ul class="worksheet-rows">
-            <For
-                each=classes
-                key=|c| c.id
-                children=move |class| {
-                    let id = class.id;
+            <KeyedControls keys=classes
+                render=Callback::new(move |id| {
+                    let Some(class) = page.sheet.with_untracked(|sheet| sheet.as_ref()?.class(id).cloned()) else {
+                        return ().into_fresh();
+                    };
                     let summary = format!(
                         "{} · {}",
                         class.summary_label(),
@@ -729,8 +738,8 @@ fn ClassesView(page: Page) -> impl IntoView {
                                     on:click=move |_| page.open(Screen::EditClass(id))>"Edit"</button>
                             </div>
                         </li>
-                    }
-                }
+                    }.into_fresh()
+                })
             />
         </ul>
         <div class="worksheet-tools">
@@ -787,7 +796,7 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev)) />
             </label>
-            <ChoiceMenu label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
+            <ChoiceMenu group_classes=true label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
                 selected=Signal::derive(move || list.get()) choose=Callback::new(move |v| list.set(v)) />
             <Check value=book label="Track a spellbook" />
             <button type="submit" class="btn btn-primary" disabled=busy>"Save"</button>
@@ -958,7 +967,8 @@ pub(super) fn spell_list_options(
         }
     }
     if let Some(lists) = lists {
-        for class in &lists.classes {
+        let (common, other) = spells::picker_groups(lists);
+        for class in common.into_iter().chain(other) {
             let name = class.name.clone();
             match level {
                 Some(n) if n > 0 => {
@@ -985,6 +995,49 @@ pub(super) fn spell_lists(page: Page, book: bool, level: Option<u8>) -> Vec<(Str
         .with(|lists| spell_list_options(lists.as_deref(), book, level))
 }
 
+#[component]
+pub(super) fn FilterField(
+    #[prop(into)] label: String,
+    value: Signal<String>,
+    change: Callback<String>,
+) -> impl IntoView {
+    let placeholder = label.clone();
+    view! {
+        <input type="search" aria-label=label placeholder=placeholder autocomplete="off"
+            prop:value=move || value.get()
+            on:input=move |event| change.run(event_target_value(&event)) />
+    }
+}
+
+fn move_choice(list: &web_sys::Element, origin: Option<&web_sys::Element>, key: &str) {
+    let Ok(buttons) = list.query_selector_all("button") else {
+        return;
+    };
+    let count = buttons.length();
+    if count == 0 {
+        return;
+    }
+    let current = origin.and_then(|origin| {
+        (0..count).find(|&index| {
+            buttons
+                .item(index)
+                .is_some_and(|button| button.is_same_node(Some(origin)))
+        })
+    });
+    let index = match key {
+        "Home" => 0,
+        "End" => count - 1,
+        "ArrowUp" => (current.unwrap_or(0) + count - 1) % count,
+        _ => current.map_or(0, |index| (index + 1) % count),
+    };
+    if let Some(button) = buttons
+        .item(index)
+        .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = button.focus();
+    }
+}
+
 /// An in-flow choice list, like the app's directory filters. Creating a native select
 /// dynamically makes WebKit try to apply an inline style inside the control under our CSP.
 #[component]
@@ -993,25 +1046,84 @@ pub(super) fn ChoiceMenu(
     options: Signal<Vec<(String, String)>>,
     selected: Signal<String>,
     choose: Callback<String>,
+    #[prop(optional)] group_classes: bool,
 ) -> impl IntoView {
+    let options = Memo::new(move |_| options.get());
     let open = RwSignal::new(false);
+    let query = RwSignal::new(String::new());
     let trigger = NodeRef::<leptos::html::Button>::new();
+    let list = NodeRef::<leptos::html::Div>::new();
     let dismiss = move || {
         open.set(false);
+        query.set(String::new());
         if let Some(trigger) = trigger.get_untracked() {
             let _ = trigger.focus();
         }
     };
+    let open_menu = move |arrow: Option<String>| {
+        open.set(true);
+        request_animation_frame(move || {
+            if open.try_get_untracked() != Some(true) {
+                return;
+            }
+            if let Some(list) = list.try_get_untracked().flatten() {
+                if let Some(key) = arrow {
+                    move_choice(&list, None, &key);
+                } else if let Some(target) = list
+                    .parent_element()
+                    .and_then(|parent| {
+                        parent
+                            .query_selector("input, .worksheet-choice-list [aria-pressed=true]")
+                            .ok()
+                            .flatten()
+                    })
+                    .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = target.focus();
+                } else {
+                    move_choice(&list, None, "ArrowDown");
+                }
+            }
+        });
+    };
+    let filtered = Memo::new(move |_| {
+        let needle = query.with(|query| query.trim().to_lowercase());
+        options.with(|options| {
+            options
+                .iter()
+                .filter(|(_, title)| needle.is_empty() || title.to_lowercase().contains(&needle))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
     view! {
         <div class="worksheet-choice" on:keydown=move |event: web_sys::KeyboardEvent| {
-            if event.key() == "Escape" && open.get_untracked() {
+            let key = event.key();
+            if key == "Escape" && open.get_untracked() {
                 event.stop_propagation();
                 event.prevent_default();
                 dismiss();
+            } else if matches!(key.as_str(), "ArrowDown" | "ArrowUp" | "Home" | "End" | "Enter") {
+                let origin = event.target().and_then(|el| el.dyn_into::<web_sys::Element>().ok());
+                let matches = |selector| origin.as_ref().is_some_and(|el| el.matches(selector).unwrap_or(false));
+                if (matches!(key.as_str(), "Home" | "End") && !matches(".worksheet-choice-list button"))
+                    || (key == "Enter" && !matches("input")) {
+                    return;
+                }
+                event.prevent_default();
+                if open.get_untracked() {
+                    if let Some(list) = list.get_untracked() {
+                        move_choice(&list, origin.as_ref(), &key);
+                    }
+                } else {
+                    open_menu(Some(key));
+                }
             }
         }>
-            <button type="button" class="btn" node_ref=trigger aria-expanded=move || open.get().to_string()
-                on:click=move |_| open.update(|open| *open = !*open)>
+            <button type="button" class="btn worksheet-choice-trigger" node_ref=trigger aria-expanded=move || open.get().to_string()
+                on:click=move |_| {
+                    if open.get_untracked() { dismiss(); } else { open_menu(None); }
+                }>
                 {move || {
                     let selected = selected.get();
                     let trimmed = selected.trim();
@@ -1023,20 +1135,44 @@ pub(super) fn ChoiceMenu(
                             format!("{label} · {trimmed}")
                         }))
                 }}
+                {icons::chevron_down("worksheet-choice-chevron")}
             </button>
             <Show when=move || open.get()>
-                <div class="worksheet-choice-list" role="group" aria-label=label>
-                    {move || options.get().into_iter().map(|(key, name)| {
-                        let pressed = key.clone();
-                        view! {
-                            <button type="button" class="quick-search-row worksheet-result"
-                                aria-pressed=move || selected.with(|value| pressed.eq_ignore_ascii_case(value.trim()).to_string())
-                                on:click=move |_| {
-                                    choose.run(key.clone());
-                                    dismiss();
-                                }>{name}</button>
-                        }
-                    }).collect_view()}
+                <Show when=move || options.with(|options| options.len() > 10)>
+                    <FilterField label=format!("Filter {label}") value=Signal::derive(move || query.get())
+                        change=Callback::new(move |value| query.set(value)) />
+                    <p role="status" class="sr-only">{move || filtered.with(|rows|
+                        crate::fmt::pluralize(rows.len(), "choice", "choices"))}</p>
+                </Show>
+                <div class="worksheet-choice-list" role="group" aria-label=label node_ref=list>
+                    <Show when=move || filtered.with(Vec::is_empty)>
+                        <p class="worksheet-muted">"No matching choices."</p>
+                    </Show>
+                    {move || {
+                        let mut previous = None;
+                        filtered.get().into_iter().map(|(key, name)| {
+                            let class = key.strip_prefix(super::reader::LOWER).unwrap_or(&key);
+                            let group = if !group_classes || key.is_empty() || class.starts_with('#') {
+                                None
+                            } else if spells::COMMON_CLASSES.iter().any(|name| class.eq_ignore_ascii_case(name)) {
+                                Some("Common classes")
+                            } else {
+                                Some("Other classes")
+                            };
+                            let heading = if group != previous { group } else { None };
+                            previous = group;
+                            let pressed = key.clone();
+                            view! {
+                                {heading.map(|heading| view! { <p class="worksheet-choice-group">{heading}</p> })}
+                                <button type="button" class="quick-search-row worksheet-result"
+                                    aria-pressed=move || selected.with(|value| pressed.eq_ignore_ascii_case(value.trim()).to_string())
+                                    on:click=move |_| {
+                                        choose.run(key.clone());
+                                        dismiss();
+                                    }>{name}{icons::choice_check()}</button>
+                            }
+                        }).collect_view()
+                    }}
                 </div>
             </Show>
         </div>
@@ -1338,7 +1474,7 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
                     })
                 />
             })}
-            <label>"Slot label"<input type="text" value=label.get_untracked() maxlength="100"
+            <label>{if individual { "Slot label" } else { "Spell note" }}<input type="text" value=label.get_untracked() maxlength="100"
                 on:input=move |event| label.set(event_target_value(&event)) /></label>
             {individual.then(|| view! { <Check value=lock label="Mark as nonconvertible" /> })}
             <button type="submit" class="btn btn-primary" disabled=busy>"Save row"</button>
@@ -1392,7 +1528,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
         {(key > 0).then(|| view! {
             <div class="worksheet-tools">
                 <button class="btn" disabled=busy
-                    on:click=move |_| page.pick(Purpose::Conversion(Some(Conversion {
+                    on:click=move |event| page.pick(event, Purpose::Conversion(Some(Conversion {
                         key,
                         spell: current_spell.clone(),
                         minimum: minimum.get_untracked(),
@@ -1530,16 +1666,31 @@ fn TransferView(page: Page) -> impl IntoView {
         .get_untracked()
         .and_then(|s| serde_json::to_string(&Transfer::new(s)).ok());
     let input = RwSignal::new(String::new());
+    let copied = RwSignal::new("");
     view! {
-        {data.map(|data| view! {
+        {data.map(|data| {
+            let export = StoredValue::new(data.clone());
+            view! {
             <label class="worksheet-form">"Export worksheet"
                 <textarea readonly rows="4" prop:value=data on:focus=move |event| {
                     let element: web_sys::HtmlTextAreaElement = event_target(&event);
                     element.select();
                 } />
             </label>
-            <p class="worksheet-muted">"Select the export text and use your device’s Copy command."</p>
-        })}
+            <button class="btn" on:click=move |_| {
+                let data = export.get_value();
+                copied.set("");
+                spawn_local(async move {
+                    let message = if crate::js::copy_text(&data).await.is_ok() {
+                        "Worksheet copied."
+                    } else {
+                        "Could not copy. Select the export text and use your device’s Copy command."
+                    };
+                    copied.try_set(message);
+                });
+            }>"Copy"</button>
+            <p class="worksheet-muted worksheet-alert" role="status">{copied}</p>
+        }})}
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
             match input.with_untracked(|input| review_transfer(page, input)) {
@@ -1556,7 +1707,8 @@ fn TransferView(page: Page) -> impl IntoView {
                         .join(", ");
                     page.open(Screen::Confirm(Confirm {
                         heading: "Replace this worksheet?",
-                        detail: format!("The import ({classes} · {styles}) has {count} levels and {spent} spent slots. The current worksheet will be kept for recovery."),
+                        detail: format!("The import ({classes} · {styles}) has {} and {}. The current worksheet will be kept for recovery.",
+                            crate::fmt::pluralize(count, "level", "levels"), spent_slots(spent)),
                         label: "Replace worksheet",
                         action: Accept::Import(transfer),
                     }));

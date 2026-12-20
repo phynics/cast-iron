@@ -444,6 +444,8 @@ fn Reader(library: Library) -> impl IntoView {
                 return;
             }
             let moves_focus = verdict == Verdict::Proceed;
+            let worksheet_focus =
+                route == Route::Spellcasting && views::spellcasting::consume_row_focus();
             match (route.anchor(), route.section(), restore) {
                 (Some(anchor), _, _) => {
                     route::scroll_to_anchor(&anchor);
@@ -458,12 +460,7 @@ fn Reader(library: Library) -> impl IntoView {
                 (None, None, None) => route::scroll_to_top(),
             }
             route::activate_arrival_scroll();
-            if moves_focus
-                && !first
-                && !to_search
-                && !section_jump
-                && !(route == Route::Spellcasting && views::spellcasting::restores_row_focus())
-            {
+            if moves_focus && !first && !to_search && !section_jump && !worksheet_focus {
                 focus_main();
             }
         });

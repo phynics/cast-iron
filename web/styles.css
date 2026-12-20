@@ -6360,9 +6360,18 @@ label.choice-row {
 .worksheet-target:empty,
 .worksheet-gist:empty,
 .worksheet-school:empty,
-.worksheet-status:empty,
-.worksheet-form .error:empty {
+.worksheet-status:empty {
   display: none;
+}
+
+.worksheet-alert:empty {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.worksheet-alert:empty::before {
+  content: none;
 }
 
 .worksheet-modes {
@@ -6422,6 +6431,14 @@ label.choice-row {
   overflow-wrap: break-word;
 }
 
+.worksheet-result-meta :is(.worksheet-school, .worksheet-gist):not(:empty) {
+  display: block;
+}
+
+.worksheet-row .worksheet-result-meta {
+  grid-column: 1 / -1;
+}
+
 .worksheet-level button {
   scroll-margin-bottom: var(--space-2);
 }
@@ -6444,6 +6461,10 @@ label.choice-row {
 .worksheet-name:is(:hover, :active),
 .worksheet-result:active {
   background: var(--surface-2);
+}
+
+.worksheet-restore-btn[hidden] {
+  display: none;
 }
 
 .worksheet-restore-btn {
@@ -6473,9 +6494,9 @@ label.choice-row {
       z-index: 2;
     }
 
-    .worksheet-level :is(button, h2),
+    .worksheet-level :is(button, input, h2, .worksheet-row),
     .worksheet > .worksheet-tools button {
-      scroll-margin-top: var(--touch);
+      scroll-margin-top: calc(var(--touch) + var(--space-2));
     }
   }
 }
@@ -6747,11 +6768,11 @@ label.choice-row {
 }
 
 #worksheet-dialog-title {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .worksheet-context {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .worksheet-dialog .quick-search-body > :first-child {
@@ -6772,7 +6793,8 @@ label.choice-row {
 }
 
 .worksheet-form :is(textarea, input),
-.worksheet-picker input {
+.worksheet-picker input,
+.worksheet-choice input {
   min-width: 0;
   max-width: 100%;
   min-height: var(--touch);
@@ -6796,9 +6818,37 @@ label.choice-row {
   min-height: var(--touch);
 }
 
-.worksheet-picker .worksheet-choice > .btn {
+.worksheet-picker .worksheet-choice-trigger,
+.worksheet-choice input {
   width: 100%;
+}
+
+.worksheet-choice .btn.worksheet-choice-trigger:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-2);
   text-align: start;
+}
+
+.worksheet-choice-chevron {
+  flex: none;
+}
+
+.worksheet-choice-trigger[aria-expanded="true"] .worksheet-choice-chevron {
+  transform: rotate(180deg);
+}
+
+.worksheet-choice input,
+.worksheet-book-filters {
+  margin-block: var(--space-2);
+}
+
+@container worksheet (min-width: 38rem) {
+  .worksheet-book-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+  }
 }
 
 .worksheet-result {
@@ -6825,8 +6875,42 @@ label.choice-row {
   border-radius: var(--radius);
 }
 
+.worksheet-choice-list .worksheet-result {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.worksheet-choice-group {
+  margin: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  font-weight: 650;
+}
+
 .worksheet-choice-list button[aria-pressed="true"] {
   background: var(--surface-2);
+}
+
+.worksheet-choice-list button[aria-pressed="false"] .choice-check {
+  visibility: hidden;
+}
+
+@media (forced-colors: active) {
+  .worksheet-tools [aria-pressed="true"],
+  .worksheet-tab[aria-pressed="true"],
+  .worksheet-choice-list [aria-pressed="true"] {
+    outline: 1px solid SelectedItem;
+    outline-offset: -2px;
+  }
+
+  .worksheet-tab[aria-pressed="true"]:focus-visible,
+  .worksheet-choice-list [aria-pressed="true"]:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
 }
 
 /* Attack routine worksheet */
