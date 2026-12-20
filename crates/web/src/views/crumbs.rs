@@ -1,9 +1,8 @@
-//! The breadcrumb (#571): the linked pages between a tab's destination and the current page.
+//! The breadcrumb (#571): the linked ancestors of the current page.
 //!
-//! A trail never names the tab's own destination (Home, Books, Tools, Settings) and never names
-//! the page the reader is on. A page with nothing between the two has no trail at all, and
-//! [`Crumbs`] then renders no `<nav>`. Every screen builds a `Vec<Crumb>` and hands it here, so
-//! the markup, the separator and the empty case live in one place.
+//! A trail omits the current page and usually omits the tab destination. The interactive tools
+//! include a link back to Tools. [`Crumbs`] renders no `<nav>` for an empty trail. Every screen
+//! hands it a `Vec<Crumb>`, so the markup and separator live in one place.
 
 use crate::library::Library;
 use crate::route::Route;

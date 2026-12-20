@@ -8,6 +8,7 @@ use crate::spellcasting::{
     Change, Conversion, Level, MAX_CLASSES, MAX_COUNT, SlotKind, Style, Worksheet,
 };
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::icons;
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
 use leptos::{prelude::*, task::spawn_local};
@@ -80,7 +81,7 @@ pub fn back_link() -> impl IntoView {
                     ev.prevent_default();
                     route::go_back();
                 }
-            }>"← Back to Spellcasting"</a>
+            }>{icons::arrow_left("worksheet-link-icon")}<span>"Back to Spellcasting"</span></a>
         </Show>
     }
 }
