@@ -389,11 +389,13 @@ test("a pending first import blocks blank actions and long spell context scrolls
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   // At large text the mode bar wraps. A real pointer must reach the row between
   // the header and navigation, even when the remaining screen is very short.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const readBless = slot(page, 1).getByRole("button", { name: /^Bless ·/ });
   if (info.project.name === "mobile-chromium") await readBless.tap();
   else await readBless.click();
   const body = dialog(page).locator(".quick-search-body");
   await expect(body.locator(".worksheet-context")).toContainText(label);
+  expect((await modalButton(page, "Close").boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await modalButton(page, "Close").click();
 
   const unavailable = "Unavailable spell (" + missing + ")";
@@ -713,4 +715,70 @@ test("multiclass class fill-in shows ability bonus, domain and school slots with
   for (const name of ["1st level", "2nd level", "3rd level", "4th level", "5th level"]) {
     await expect(level(page, name)).toBeVisible();
   }
+});
+
+test("spell details wrap and the saved slot keeps Undo and focus clear of navigation", async ({ page }, info) => {
+  const mobile = info.project.name === "mobile-chromium";
+  await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" });
+  await page.goto(spellcasting);
+  await expect(button(page, "Set up worksheet")).toBeVisible();
+  const burning = corpusEntry("spell", "Burning Disarm");
+  const peril = corpusEntry("spell", "Anticipate Peril");
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: {
+      version: 2,
+      worksheet: {
+        classes: [{ id: 1, name: "Elementalist Wizard", style: "individual", list: "Wizard", show_book: false }],
+        levels: [{
+          number: 1, pools: [],
+          rows: [2, 3, 4, 5, 6].map(key => ({
+            key, class_id: 1, spell: key === 2 ? burning.id : null, spent: false,
+            notes: { label: "", nonconvertible: false, kind: key === 5 ? "bonus" : "standard" },
+          })),
+        }],
+        book: [], conversions: [], next_key: 7,
+      },
+    },
+  }));
+  await page.reload();
+  await assign(page, 2, peril.title);
+  const saved = slot(page, 2);
+  const undo = saved.getByRole("button", { name: "Undo last change" });
+  await expect(saved.getByRole("button", { name: /^Anticipate Peril ·/ })).toBeFocused();
+  await expect(saved).toContainText("Anticipate Peril saved.");
+  await expect(undo).toBeVisible();
+  await expect(slot(page, 1).locator(".worksheet-target")).toContainText("unattended metal");
+  await expect(slot(page, 1).locator(".worksheet-gist")).toContainText("instantly become red hot");
+  await expect(slot(page, 2)).not.toContainText("…");
+  const rows = level(page, "1st level");
+  const checkLayout = async () => {
+    const problems = await rows.locator(".worksheet-target, .worksheet-gist, button").evaluateAll(elements =>
+      elements.filter(el => {
+        const { width, height } = el.getBoundingClientRect();
+        if (!width && !height) return false;
+        return el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight ||
+          (el.matches("button") && (height < 44 || width < 44));
+      }).map(el => el.textContent));
+    expect(problems).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  };
+  await checkLayout();
+  if (mobile) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const first = slot(page, 1).getByRole("button", { name: /^Burning Disarm ·/ });
+    await first.focus();
+    const modes = (await page.locator(".worksheet-modes").boundingBox())!;
+    expect((await first.boundingBox())!.y).toBeGreaterThanOrEqual(modes.y + modes.height);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await checkLayout();
+    const last = slot(page, 5).getByRole("button", { name: /^Prepare / });
+    await last.focus();
+    const box = (await last.boundingBox())!;
+    const nav = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+  }
+  await undo.press("Enter");
+  await expect(saved).toContainText("Open slot");
+  await expect(undo).toHaveCount(0);
 });

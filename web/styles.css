@@ -854,7 +854,9 @@ progress {
 
 /* ==== Reference screens ==================================================================== */
 
-.sr-only {
+/* Keep the worksheet's live region mounted while its visible message accompanies Undo. */
+.sr-only,
+.worksheet:has(.worksheet-row-undo) > .worksheet-status-bar {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -4700,7 +4702,8 @@ input::placeholder {
   margin: calc(var(--space-2) * -1) 0 var(--space-3);
   font-size: var(--text-sm);
 }
-.text-btn {
+.text-btn,
+.worksheet-dialog .quick-search-cancel {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -4712,7 +4715,8 @@ input::placeholder {
   font-weight: 600;
   cursor: pointer;
 }
-.text-btn:hover {
+.text-btn:hover,
+.worksheet-dialog .quick-search-cancel:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -6286,51 +6290,63 @@ label.choice-row {
   align-items: baseline;
 }
 
-.worksheet-page-head {
-  margin-bottom: var(--space-1);
+.worksheet-heading > * {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
-.worksheet-roster {
+.worksheet-level h2 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+
+.worksheet-level > h2 + .btn {
+  margin-top: var(--space-2);
+}
+
+.worksheet-roster,
+.worksheet-balance,
+.worksheet-pool-label {
   margin: 0;
   font-size: var(--step--1);
   font-variant-numeric: tabular-nums;
 }
 
-.worksheet-balance {
+.worksheet-level > p.worksheet-muted {
   font-size: var(--step--1);
-  font-variant-numeric: tabular-nums;
 }
 
 .worksheet-heading h1,
-.worksheet-heading h2,
 .worksheet-status-bar .status {
   margin: 0;
 }
 
-.worksheet-status-bar {
+.worksheet-status-bar,
+.worksheet-row-undo {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 0 var(--space-2);
+  font-size: var(--step--1);
+  color: var(--ink-muted);
 }
 
-.worksheet-status-bar:not(:has(.btn)):has(.worksheet-status:empty) {
+.worksheet-row-undo {
+  grid-column: 1 / -1;
+}
+
+.worksheet-status-bar:not(:has(button)):has(.worksheet-status:empty) {
   display: none;
 }
 
-.worksheet-status-bar:has(.btn),
-.worksheet-status-bar:has(.worksheet-status:not(:empty)) {
-  margin-block: var(--space-2);
-}
-
-.worksheet-link,
-.worksheet-name {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
+.worksheet-status-bar {
+  margin-top: var(--space-1);
 }
 
 .worksheet-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
   white-space: nowrap;
 }
 
@@ -6348,16 +6364,12 @@ label.choice-row {
 }
 
 .worksheet-modes {
-  position: sticky;
-  top: var(--header-h);
-  z-index: 2;
   display: flex;
   align-items: stretch;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-block: var(--space-2);
-  padding-top: var(--space-1);
+  gap: var(--space-1);
+  margin-block: var(--space-2) var(--space-4);
   background: var(--bg);
   border-bottom: var(--border);
 }
@@ -6394,8 +6406,78 @@ label.choice-row {
   border-bottom-color: var(--accent);
 }
 
-/* A wrapped mode bar can cover the last usable strip between the app header
-   and bottom navigation. Let both top bars scroll away on short worksheets. */
+.worksheet {
+  container: worksheet / inline-size;
+  overflow-wrap: break-word;
+}
+
+/* Anonymous flex items keep a long ID or class name at its intrinsic
+   width. These buttons contain text only, so let the text wrap directly. */
+.worksheet .btn:not([hidden]),
+.worksheet-name,
+.worksheet-result {
+  display: inline-block;
+  overflow-wrap: break-word;
+}
+
+.worksheet-level button {
+  scroll-margin-bottom: var(--space-2);
+}
+
+.worksheet .btn:not(.btn-primary),
+.worksheet .text-btn {
+  max-width: 100%;
+  min-width: min(var(--touch), 100%);
+  padding-inline: var(--space-2);
+  font-size: var(--step--1);
+  line-height: 1.35;
+}
+
+.worksheet .btn:not(.btn-primary, .btn-quiet) {
+  border-color: var(--control-edge);
+}
+
+.worksheet .btn:active:not(:disabled, .btn-primary, .worksheet-action),
+.worksheet-action:enabled:is(:hover, :active)::before,
+.worksheet-name:is(:hover, :active),
+.worksheet-result:active {
+  background: var(--surface-2);
+}
+
+.worksheet-restore-btn {
+  align-self: center;
+  margin-inline-start: auto;
+}
+
+@container worksheet (max-width: 23rem) {
+  .worksheet-mode-tabs {
+    gap: 0;
+  }
+
+  .worksheet-tab,
+  .worksheet .btn.worksheet-restore-btn {
+    padding-inline: var(--space-1);
+    font-size: var(--step--1);
+  }
+}
+
+/* Only pin a single line. Container units follow the reader's actual text
+   size, including Dynamic Type. Reserve space on the focus targets themselves. */
+@media (min-height: 36.01rem) {
+  @container worksheet (min-width: 19rem) {
+    .worksheet-modes {
+      position: sticky;
+      top: var(--header-h);
+      z-index: 2;
+    }
+
+    .worksheet-level :is(button, h2),
+    .worksheet > .worksheet-tools button {
+      scroll-margin-top: var(--touch);
+    }
+  }
+}
+
 @media (max-height: 36rem) {
   html:has(.worksheet) {
     scroll-padding-top: var(--space-2);
@@ -6405,37 +6487,17 @@ label.choice-row {
     padding-top: 0;
   }
 
-  .app:has(.worksheet) > .app-header,
-  .worksheet-modes {
+  .app:has(.worksheet) > .app-header {
     position: static;
   }
-
-  .worksheet .worksheet-row {
-    scroll-margin-top: 0;
-  }
-}
-
-.worksheet-restore-btn {
-  align-self: center;
-  margin-inline-start: auto;
-  margin-bottom: var(--space-1);
-  padding-inline: var(--space-2);
-}
-
-.worksheet-row {
-  scroll-margin-top: calc(2 * var(--touch) + var(--space-2));
 }
 
 .worksheet-level {
-  margin-block: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: var(--border);
+  margin-block: var(--space-5) var(--space-3);
 }
 
 .worksheet-level:first-of-type {
-  margin-top: var(--space-2);
-  padding-top: 0;
-  border-top: 0;
+  margin-top: 0;
 }
 
 .worksheet-pool-bar {
@@ -6443,18 +6505,18 @@ label.choice-row {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   margin-block: var(--space-2);
   padding-block: var(--space-1);
-}
-
-.worksheet-pool-label {
-  font-size: var(--step--1);
-  font-variant-numeric: tabular-nums;
+  border-block: var(--border);
 }
 
 .worksheet-pool-actions {
   margin-block: 0;
+}
+
+.worksheet-pool-label {
+  min-width: 0;
 }
 
 .worksheet-rows {
@@ -6465,47 +6527,88 @@ label.choice-row {
 
 .worksheet-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-2);
-  padding-block: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
   border-bottom: var(--border);
-  overflow-wrap: anywhere;
 }
 
-.worksheet-spell {
+.worksheet-row > *,
+.worksheet-title > *,
+.worksheet-row-undo > * {
   min-width: 0;
 }
 
-.worksheet-row-actions {
-  justify-content: end;
+.worksheet-spell,
+.worksheet-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
 }
 
-.worksheet {
-  container: worksheet / inline-size;
+/* Keep the name and action on the same baseline. Details use the full
+   measure below both so a second action never squeezes the target. */
+.worksheet-spell:has(.worksheet-title),
+.worksheet-row > div:has(> .worksheet-name) {
+  display: contents;
 }
 
-@container worksheet (max-width: 18rem) {
+.worksheet-row-actions:empty {
+  display: none;
+}
+
+.worksheet-row > .btn {
+  justify-self: start;
+}
+
+/* Align Swap, Expend, Restore and Prepare in one column. Inset the visible
+   edge so repeated actions read more quietly, keeping the entire target. */
+.worksheet .btn.worksheet-action {
+  position: relative;
+  isolation: isolate;
+  min-width: 5rem;
+  font-weight: 500;
+  border: 0;
+  background: transparent;
+}
+
+.worksheet-action::before {
+  content: "";
+  position: absolute;
+  inset: var(--space-1) 0;
+  z-index: -1;
+  background: var(--surface);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+}
+
+.worksheet-row:has(.worksheet-target:not(:empty), .worksheet-gist:not(:empty), div.worksheet-note) {
+  padding-bottom: var(--space-3);
+}
+
+.worksheet-row:has(.worksheet-row-undo) {
+  padding-bottom: var(--space-1);
+}
+
+@container worksheet (min-width: 18rem) {
   .worksheet-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .worksheet-modes {
-    position: static;
+  .worksheet-row-actions,
+  .worksheet-row > .btn {
+    grid-area: 1 / 2;
+    align-self: start;
+    justify-self: end;
   }
-
-  .worksheet-row-actions {
-    justify-content: start;
-  }
-}
-
-.worksheet-row .btn {
-  padding-inline: var(--space-2);
 }
 
 .worksheet-name {
   max-width: 100%;
-  min-height: 2rem;
+  min-width: var(--touch);
+  min-height: var(--touch);
   padding: 0;
   border: 0;
   background: transparent;
@@ -6520,61 +6623,49 @@ label.choice-row {
 }
 
 .worksheet-open-label {
-  display: inline-block;
-  line-height: 1.35;
+  font-weight: 500;
 }
 
 .worksheet-muted,
 .worksheet-school,
-.worksheet-spent .worksheet-name {
+.worksheet-spent .worksheet-name,
+.worksheet-gist {
   color: var(--ink-muted);
 }
 
 .worksheet-school {
-  margin-inline-start: var(--space-2);
   font-size: var(--step--2);
 }
 
 .worksheet-target,
-.worksheet-gist {
-  display: block;
+.worksheet-gist,
+.worksheet-note {
+  grid-column: 1 / -1;
   font-size: var(--step--1);
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.worksheet-target {
-  font-weight: 550;
-  color: var(--ink);
-}
-
-.worksheet-gist {
-  color: var(--ink-muted);
+  line-height: 1.4;
 }
 
 .worksheet-note {
   display: block;
-  margin-top: 2px;
-  font-size: var(--step--2);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
-.worksheet-kind-specialty {
-  color: var(--accent);
-  font-weight: 600;
-}
-
+.worksheet-kind-specialty,
 .worksheet-kind-bonus {
-  color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
+}
+
+/* In Prepare two actions can leave less than half a line for a class and
+   its slot restrictions. Give those notes the same measure as spell facts. */
+@container worksheet (max-width: 21rem) {
+  .worksheet-row:has(.worksheet-row-actions .btn-quiet) .worksheet-spell {
+    display: contents;
+  }
 }
 
 .worksheet-inline-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
   gap: var(--space-2);
 }
 
@@ -6637,9 +6728,20 @@ label.choice-row {
 }
 
 .worksheet-dialog .quick-search-bar .worksheet-muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--step--1);
+}
+
+.worksheet-dialog .quick-search-cancel {
+  min-width: var(--touch);
+  justify-content: center;
+  padding-inline: var(--space-1);
+  font-size: var(--step--1);
+}
+
+@container worksheet (max-width: 12rem) {
+  .worksheet-dialog .quick-search-bar .worksheet-muted {
+    font-size: var(--step--2);
+  }
 }
 
 #worksheet-dialog-title {
@@ -6661,6 +6763,7 @@ label.choice-row {
 .worksheet-picker,
 .worksheet-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin-block: var(--space-2);
 }
@@ -6673,6 +6776,7 @@ label.choice-row {
 .worksheet-form :is(textarea, input),
 .worksheet-picker input {
   min-width: 0;
+  max-width: 100%;
   min-height: var(--touch);
   font: inherit;
   color: var(--ink);
@@ -6694,6 +6798,11 @@ label.choice-row {
   min-height: var(--touch);
 }
 
+.worksheet-picker .worksheet-choice > .btn {
+  width: 100%;
+  text-align: start;
+}
+
 .worksheet-result {
   width: 100%;
   min-height: var(--touch);
@@ -6702,28 +6811,12 @@ label.choice-row {
   background: transparent;
   font: inherit;
   text-align: start;
-  align-items: start;
 }
 
 .worksheet-dialog summary {
   cursor: pointer;
   min-height: var(--touch);
   align-content: center;
-}
-
-@media (max-width: 24rem) {
-  .worksheet-school {
-    display: none;
-  }
-
-  .worksheet-row-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
-.worksheet-row-undo {
-  grid-column: 1 / -1;
 }
 
 .worksheet-choice-list {
