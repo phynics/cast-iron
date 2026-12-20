@@ -335,6 +335,19 @@ test("Keyboard and touch readers keep the tab bar and stat values usable at 200 
       expect(await overflow(), `${viewport.width} px at ${percent} %: home scrolls sideways: ${await offenders()}`).toBeLessThanOrEqual(0);
     }
     expect(await labelWidth(), `${viewport.width} px at 200 %: the labels are hidden, the icons stay`).toBeLessThanOrEqual(1);
+
+    const skip = page.getByRole("link", { name: "Skip to content", exact: true });
+    expect(await skip.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+    const homeUrl = page.url();
+    await skip.focus();
+    const skipBox = (await skip.boundingBox())!;
+    expect(skipBox.y).toBeGreaterThanOrEqual(0);
+    expect(skipBox.x + skipBox.width).toBeLessThanOrEqual(viewport.width);
+    expect(skipBox.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#main")).toBeFocused();
+    expect(page.url()).toBe(homeUrl);
+
     for (const { name, route } of pages) {
       await page.goto(route);
       await expect(page.locator("h1")).toBeVisible();
