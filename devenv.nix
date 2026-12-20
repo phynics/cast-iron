@@ -6,7 +6,7 @@
 # - Node 24 and Playwright browsers built by Nix. The browser version must match
 #   @playwright/test in tests/e2e/package-lock.json.
 # - python3 for scripts/, perl for the CSP stamp hook.
-{ pkgs, lib, ... }:
+{ pkgs, lib, inputs, ... }:
 
 let
   trunkVersion = "0.22.1";
@@ -25,6 +25,10 @@ let
   };
   playwrightLock = builtins.fromJSON (builtins.readFile ./tests/e2e/package-lock.json);
   playwrightVersion = playwrightLock.packages."node_modules/@playwright/test".version;
+  # Update the browser bundle independently of the Rust and WASM build tools.
+  playwright = (import inputs.playwright-nixpkgs {
+    inherit (pkgs.stdenv.hostPlatform) system;
+  }).playwright-driver;
 in
 {
   languages.rust = {
@@ -47,7 +51,7 @@ in
   ];
 
   env = {
-    PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers}";
+    PLAYWRIGHT_BROWSERS_PATH = "${playwright.browsers}";
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";
     PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS = "true";
   };
@@ -59,8 +63,8 @@ in
       message = "devenv.nix supports x86_64-linux only: Trunk is the x86_64-unknown-linux-gnu release binary. On other platforms, install Trunk with `cargo install trunk --locked` and use the README prerequisites.";
     }
     {
-      assertion = pkgs.playwright-driver.version == playwrightVersion;
-      message = "nixpkgs Playwright ${pkgs.playwright-driver.version} does not match @playwright/test ${playwrightVersion} in tests/e2e/package-lock.json. Update devenv.lock or the npm lock so they match.";
+      assertion = playwright.version == playwrightVersion;
+      message = "nixpkgs Playwright ${playwright.version} does not match @playwright/test ${playwrightVersion} in tests/e2e/package-lock.json. Update the playwright-nixpkgs input or the npm lock so they match.";
     }
   ];
 

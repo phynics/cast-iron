@@ -1,0 +1,231 @@
+{
+  "issue": 899,
+  "build": {
+    "commit": "2c6a6a3dad4170da82a1a24eae0cbc64ff3134d9",
+    "source_dirty": false,
+    "shell_version": "90a0d74efe0d064f",
+    "content_version": "v6d02df06fb9c3a90",
+    "schema_version": 9,
+    "corpus_tag": "v0.1.77",
+    "entry_count": 31772
+  },
+  "browser": {
+    "engine": "chromium",
+    "version": "159.0.8154.6",
+    "playwright": "1.65.2"
+  },
+  "captures": [
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "light",
+      "touch_emulation": true,
+      "offline_requests": 0,
+      "csp_events": 0,
+      "console_errors": 0,
+      "page_width": 390,
+      "frames": [
+        {
+          "view": "worksheet",
+          "file": "new-chromium-390-light-worksheet.png",
+          "settled": {
+            "ready_selector": ".attack-worksheet h1",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": true
+        },
+        {
+          "view": "weapon-editor",
+          "file": "new-chromium-390-light-weapon-editor.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        },
+        {
+          "view": "assignment",
+          "file": "new-chromium-390-light-assignment.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        }
+      ]
+    },
+    {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "dark",
+      "touch_emulation": true,
+      "offline_requests": 0,
+      "csp_events": 0,
+      "console_errors": 0,
+      "page_width": 390,
+      "frames": [
+        {
+          "view": "worksheet",
+          "file": "new-chromium-390-dark-worksheet.png",
+          "settled": {
+            "ready_selector": ".attack-worksheet h1",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": true
+        },
+        {
+          "view": "weapon-editor",
+          "file": "new-chromium-390-dark-weapon-editor.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        },
+        {
+          "view": "assignment",
+          "file": "new-chromium-390-dark-assignment.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        }
+      ]
+    },
+    {
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "theme": "light",
+      "touch_emulation": false,
+      "offline_requests": 0,
+      "csp_events": 0,
+      "console_errors": 0,
+      "page_width": 1280,
+      "frames": [
+        {
+          "view": "worksheet",
+          "file": "new-chromium-1280-light-worksheet.png",
+          "settled": {
+            "ready_selector": ".attack-worksheet h1",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": true
+        },
+        {
+          "view": "weapon-editor",
+          "file": "new-chromium-1280-light-weapon-editor.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        },
+        {
+          "view": "assignment",
+          "file": "new-chromium-1280-light-assignment.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        }
+      ]
+    },
+    {
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "theme": "dark",
+      "touch_emulation": false,
+      "offline_requests": 0,
+      "csp_events": 0,
+      "console_errors": 0,
+      "page_width": 1280,
+      "frames": [
+        {
+          "view": "worksheet",
+          "file": "new-chromium-1280-dark-worksheet.png",
+          "settled": {
+            "ready_selector": ".attack-worksheet h1",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": true
+        },
+        {
+          "view": "weapon-editor",
+          "file": "new-chromium-1280-dark-weapon-editor.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        },
+        {
+          "view": "assignment",
+          "file": "new-chromium-1280-dark-assignment.png",
+          "settled": {
+            "ready_selector": "dialog[open]",
+            "fonts": "loaded",
+            "running_animations": 0,
+            "url_hash": "#/quick/attack-routine",
+            "title": "Attack routine"
+          },
+          "scroll_y": 0,
+          "masthead_in_frame": false
+        }
+      ]
+    }
+  ]
+}

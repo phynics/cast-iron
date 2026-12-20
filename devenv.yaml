@@ -1,6 +1,9 @@
 inputs:
   nixpkgs:
     url: github:cachix/devenv-nixpkgs/rolling
+  playwright-nixpkgs:
+    url: github:NixOS/nixpkgs/nixpkgs-unstable
+    flake: false
   rust-overlay:
     url: github:oxalica/rust-overlay
     inputs:

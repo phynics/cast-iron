@@ -246,7 +246,7 @@ jobs:
     # 45139208462, and a slow runner adds about 40 %. Four shards put the longest
     # job at about 10 minutes. The limit only cuts a hang.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
     timeout-minutes: 20
     strategy:
       # Let every shard finish, so the merged report shows all failures.
@@ -302,7 +302,7 @@ jobs:
     # Same container as the Chromium jobs: the image carries the browser and its
     # system libraries, which removes the apt step that used to stall.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
     # The suite has grown to about 38 runner minutes of WebKit tests (run 44555076541:
     # 2300 s over 372 tests, against 1800 s over 358 in run 44508434885), and WebKit runs
     # the same tests 2 to 4 times slower than Chromium. Four shards keep each at about
