@@ -1,9 +1,9 @@
-use crate::class_summary::{Rate, progression_rates};
+use crate::class_summary::{ProgressionRates, Rate, SAVE_NAMES, progression_rates};
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::fractional_bonuses::{
-    ATTACK_RATES, Bonuses, Class, SAVE_NAMES, Summary, fraction, integer, summarize,
+    ATTACK_RATES, Bonuses, Class, Summary, fraction, integer, summarize,
 };
-use crate::library::use_library;
+use crate::library::{LibraryError, use_library};
 use crate::route::Route;
 use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
@@ -19,6 +19,8 @@ struct Draft {
     entry: Option<EntryId>,
     title: Option<String>,
     loading: bool,
+    load_seq: u32,
+    load_error: bool,
     levels: String,
     attack: Option<Rate>,
     saves: [Option<bool>; 3],
@@ -31,9 +33,37 @@ impl Draft {
             entry: None,
             title: None,
             loading: false,
+            load_seq: 0,
+            load_error: false,
             levels: "1".into(),
             attack: None,
             saves: [None; 3],
+        }
+    }
+
+    fn start_load(&mut self, id: EntryId, title: String) -> u32 {
+        self.entry = Some(id);
+        self.title = Some(title);
+        self.attack = None;
+        self.saves = [None; 3];
+        self.loading = true;
+        self.load_error = false;
+        self.load_seq += 1;
+        self.load_seq
+    }
+
+    fn finish_load(&mut self, seq: u32, result: Result<ProgressionRates, LibraryError>) {
+        if self.load_seq != seq {
+            return;
+        }
+        self.loading = false;
+        self.load_error = result.is_err();
+        if let Ok((attack, saves)) = result {
+            // Only fill fields the reader has left unset since selecting this class.
+            self.attack = self.attack.or(attack);
+            for (current, default) in self.saves.iter_mut().zip(saves) {
+                *current = current.or(default);
+            }
         }
     }
 
@@ -67,12 +97,10 @@ impl Session {
             .with(|rows| rows.iter().find(|row| row.key == key).map(read))
     }
 
-    fn edit(self, key: u32, change: impl FnOnce(&mut Draft)) {
-        self.rows.try_update(|rows| {
-            if let Some(row) = rows.iter_mut().find(|row| row.key == key) {
-                change(row);
-            }
-        });
+    fn edit<T>(self, key: u32, change: impl FnOnce(&mut Draft) -> T) -> Option<T> {
+        self.rows
+            .try_update(|rows| rows.iter_mut().find(|row| row.key == key).map(change))
+            .flatten()
     }
 
     fn add(self) -> u32 {
@@ -315,7 +343,9 @@ fn ClassRow(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) 
                     aria-invalid=move || invalid_levels().to_string()
                     aria-describedby=move || invalid_levels().then(|| error_id_for_input.clone())
                     prop:value=move || session.read(key, |row| row.levels.clone()).unwrap_or_default()
-                    on:input=move |event| session.edit(key, |row| row.levels = event_target_value(&event)) />
+                    on:input=move |event| {
+                        session.edit(key, |row| row.levels = event_target_value(&event));
+                    } />
             </label>
             <Show when=invalid_levels>
                 <p class="error" id=error_id.clone() role="alert">"Enter a whole number of levels between 1 and 65,535."</p>
@@ -337,28 +367,16 @@ fn select_class(
     id: EntryId,
     title: String,
 ) {
-    session.edit(key, |row| {
-        row.entry = Some(id.clone());
-        row.title = Some(title);
-        row.attack = None;
-        row.saves = [None; 3];
-        row.loading = true;
-    });
+    let Some(seq) = session.edit(key, |row| row.start_load(id.clone(), title)) else {
+        return;
+    };
     let library = library.get_value();
     spawn_local(async move {
-        let (attack, saves) = library
+        let result = library
             .entry(&id)
             .await
-            .map(|entry| progression_rates(&entry.body))
-            .unwrap_or_default();
-        session.edit(key, |row| {
-            if row.entry.as_ref() == Some(&id) {
-                row.attack = attack;
-                row.saves =
-                    SAVE_NAMES.map(|name| saves.as_ref().map(|saves| saves.contains(&name)));
-                row.loading = false;
-            }
-        });
+            .map(|entry| progression_rates(&entry.body));
+        session.edit(key, |row| row.finish_load(seq, result));
     });
 }
 
@@ -381,7 +399,6 @@ fn ClassPicker(
             let _ = trigger.focus();
         }
     };
-    let loading = move || session.read(key, |row| row.loading).unwrap_or(false);
     let has_class = move || {
         session
             .read(key, |row| row.title.is_some())
@@ -414,16 +431,13 @@ fn ClassPicker(
             <div class="fractional-picker-actions">
                 <button type="button" class="btn" id=dom_id("fractional-choose", key)
                     node_ref=trigger aria-expanded=move || open.get().to_string()
-                    aria-disabled=move || loading().to_string()
                     on:click=move |_| {
-                        if !loading() {
-                            if open.get_untracked() {
-                                open.set(false);
-                                query.set(String::new());
-                            } else {
-                                open.set(true);
-                                focus_after_render(find_id_on_click.clone());
-                            }
+                        if open.get_untracked() {
+                            open.set(false);
+                            query.set(String::new());
+                        } else {
+                            open.set(true);
+                            focus_after_render(find_id_on_click.clone());
                         }
                     }>
                     {move || if has_class() { "Change class" } else { "Choose a class" }}
@@ -471,6 +485,8 @@ fn ClassPicker(
                 session.read(key, |row| {
                     if row.loading {
                         "Reading the class table…"
+                    } else if row.load_error {
+                        "Couldn’t read the class table. Enter progressions manually or select the class again."
                     } else if row.title.is_some() && (row.attack.is_none() || row.saves.contains(&None)) {
                         "Choose the remaining progressions from the class rules."
                     } else {
@@ -521,16 +537,91 @@ fn RateChoice(session: Session, key: u32, field: Field) -> impl IntoView {
     };
     let name = format!("fractional-{key}-{}", field.label());
     view! {
-        <fieldset disabled=move || session.read(key, |row| row.loading).unwrap_or(false)>
+        <fieldset>
             <legend>{field.label()}</legend>
             {choices.iter().enumerate().map(|(index, label)| view! {
                 <label>
                     <input type="radio" name=name.clone()
                         prop:checked=move || session.read(key, |row| field.choice(row)) == Some(Some(index))
-                        on:change=move |_| session.edit(key, |row| field.set(row, index)) />
+                        on:change=move |_| {
+                            session.edit(key, |row| field.set(row, index));
+                        } />
                     {*label}
                 </label>
             }).collect_view()}
         </fieldset>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wizard() -> EntryId {
+        EntryId::parse("ref/class/wizard").unwrap()
+    }
+
+    #[test]
+    fn only_the_latest_selection_can_finish_an_a_b_a_load() {
+        let mut row = Draft::new(1);
+        let first = row.start_load(wizard(), "Wizard".into());
+        let other = row.start_load(EntryId::parse("ref/class/rogue").unwrap(), "Rogue".into());
+        let latest = row.start_load(wizard(), "Wizard".into());
+
+        row.finish_load(other, Ok((Some(Rate::Medium), [Some(false); 3])));
+        assert!(row.loading);
+        assert_eq!(row.attack, None);
+        row.finish_load(
+            latest,
+            Ok((Some(Rate::Poor), [None, Some(false), Some(true)])),
+        );
+        row.finish_load(first, Err(LibraryError::Missing("wizard shard".into())));
+
+        assert!(!row.loading);
+        assert!(!row.load_error);
+        assert_eq!(row.attack, Some(Rate::Poor));
+        assert_eq!(row.saves, [None, Some(false), Some(true)]);
+    }
+
+    #[test]
+    fn manual_edits_survive_a_failed_read_and_a_successful_read_fills_only_blanks() {
+        let mut row = Draft::new(1);
+        let first = row.start_load(wizard(), "Wizard".into());
+        Field::Attack.set(&mut row, 0);
+        row.finish_load(first, Err(LibraryError::Missing("wizard shard".into())));
+        assert!(row.load_error);
+        assert!(!row.loading);
+        assert_eq!(row.attack, Some(Rate::Good));
+
+        let retry = row.start_load(wizard(), "Wizard".into());
+        assert!(!row.load_error);
+        row.levels = "3".into();
+        Field::Attack.set(&mut row, 1);
+        Field::Save(2).set(&mut row, 1);
+        row.finish_load(
+            retry,
+            Ok((Some(Rate::Poor), [Some(false), Some(false), Some(true)])),
+        );
+        assert!(!row.loading);
+        assert_eq!(row.class().unwrap().contribution(), [27, 12, 12, 12]);
+    }
+
+    #[test]
+    fn a_completion_for_a_removed_row_cannot_edit_its_replacement() {
+        Owner::new().with(|| {
+            Session::provide();
+            let session = expect_context::<Session>();
+            let seq = session
+                .edit(1, |row| row.start_load(wizard(), "Wizard".into()))
+                .unwrap();
+            session.remove(1);
+            let replacement = session.add();
+            assert_eq!(
+                session.edit(1, |row| row
+                    .finish_load(seq, Ok((Some(Rate::Poor), [Some(false); 3])))),
+                None
+            );
+            assert_eq!(session.read(replacement, |row| row.attack), Some(None));
+        });
     }
 }
