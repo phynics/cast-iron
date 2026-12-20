@@ -200,7 +200,7 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await expect(layer.getByRole("listbox", { name: "Tools", exact: true })).toBeVisible();
   await expect(shortcut.locator(".quick-search-name")).toHaveText("Tools");
   await expect(shortcut.locator(".quick-search-meta"))
-    .toHaveText("Attack routine · Spellcasting · Fractional bonuses · Quick reference");
+    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Quick reference");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#\/quick$/);

@@ -584,9 +584,11 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
-        Route::Quick | Route::Spellcasting | Route::AttackRoutine | Route::FractionalBonuses => {
-            "Tools"
-        }
+        Route::Quick
+        | Route::Spellcasting
+        | Route::AttackRoutine
+        | Route::Dice
+        | Route::FractionalBonuses => "Tools",
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -777,6 +779,7 @@ fn RouteView() -> impl IntoView {
         Route::Quick => view! { <Quick /> }.into_fresh(),
         Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
         Route::AttackRoutine => view! { <AttackRoutine /> }.into_fresh(),
+        Route::Dice => view! { <views::dice::Dice /> }.into_fresh(),
         Route::FractionalBonuses => {
             view! { <views::fractional_bonuses::FractionalBonuses /> }.into_fresh()
         }
@@ -916,9 +919,10 @@ mod tests {
         for settings in [Route::Settings, Route::Diagnostics, Route::Legal] {
             assert_eq!(tab(&settings), Some("Settings"), "{settings:?}");
         }
-        // Tools holds the quick rule links and both worksheets.
+        // Tools holds the quick rule links and interactive tool pages.
         assert_eq!(tab(&Route::Quick), Some("Tools"));
         assert_eq!(tab(&Route::AttackRoutine), Some("Tools"));
+        assert_eq!(tab(&Route::Dice), Some("Tools"));
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
         assert_eq!(tab(&Route::FractionalBonuses), Some("Tools"));
         assert_eq!(tab(&Route::search("fire")), None);

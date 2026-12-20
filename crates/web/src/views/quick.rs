@@ -27,6 +27,7 @@ pub struct InteractiveTool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolTarget {
     AttackRoutine,
+    Dice,
     Spellcasting,
     FractionalBonuses,
 }
@@ -35,6 +36,7 @@ impl InteractiveTool {
     pub fn route(self) -> Route {
         match self.target {
             ToolTarget::AttackRoutine => Route::AttackRoutine,
+            ToolTarget::Dice => Route::Dice,
             ToolTarget::Spellcasting => Route::Spellcasting,
             ToolTarget::FractionalBonuses => Route::FractionalBonuses,
         }
@@ -53,6 +55,13 @@ pub const TOOLS: &[InteractiveTool] = &[
         description: "Build full-attack rolls, weapon profiles, and combat options.",
         persistence: "Clears on reload",
         target: ToolTarget::AttackRoutine,
+    },
+    InteractiveTool {
+        slug: "dice",
+        name: "Dice",
+        description: "Roll individual dice or a pool.",
+        persistence: "Clears on reload",
+        target: ToolTarget::Dice,
     },
     InteractiveTool {
         slug: "spellcasting",
@@ -417,7 +426,12 @@ mod tests {
         let names: Vec<_> = TOOLS.iter().map(|tool| tool.name).collect();
         assert_eq!(
             names,
-            ["Attack routine", "Spellcasting", "Fractional bonuses"]
+            [
+                "Attack routine",
+                "Dice",
+                "Spellcasting",
+                "Fractional bonuses"
+            ]
         );
         let mut slugs = HashSet::new();
         for tool in TOOLS {
@@ -432,9 +446,10 @@ mod tests {
             assert_eq!(Route::parse(&route.href()), route, "{}", tool.name);
         }
         assert_eq!(TOOLS[0].route().href(), "#/quick/attack-routine");
-        assert_eq!(TOOLS[1].route().href(), "#/quick/spellcasting");
-        assert_eq!(TOOLS[2].route().href(), "#/quick/fractional-bonuses");
-        assert!(TOOLS[1].uses_table_link());
+        assert_eq!(TOOLS[1].route().href(), "#/quick/dice");
+        assert_eq!(TOOLS[2].route().href(), "#/quick/spellcasting");
+        assert_eq!(TOOLS[3].route().href(), "#/quick/fractional-bonuses");
+        assert!(TOOLS[2].uses_table_link());
     }
 
     #[test]

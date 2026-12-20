@@ -6,6 +6,7 @@
 //! The star reuses the path already drawn on an entry and in the Home list. The chevrons match
 //! the filter menu and the book rows.
 
+use crate::dice::Die;
 use leptos::prelude::*;
 
 /// An outlined star: nothing is bookmarked.
@@ -252,6 +253,27 @@ pub fn offline() -> impl IntoView {
             <path d="m4 4 16 16"/><path d="M8.5 15.5a5 5 0 0 1 3-1.4"/>
             <path d="M4.5 10.5a10 10 0 0 1 3.4-2.1M14 8.1a10 10 0 0 1 5.5 2.4"/>
             <path d="M12 19h.01"/>
+        </svg>
+    }
+}
+
+/// The outline behind a rolled face.
+pub fn die(die: Die) -> impl IntoView {
+    let outline = match die {
+        Die::D4 => "M12 2.5 22 20.5H2z",
+        Die::D6 => {
+            "M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5z"
+        }
+        Die::D8 => "M12 2 21 12l-9 10-9-10z",
+        Die::D10 => "M12 2 22 9.5l-3.5 7L12 22l-6.5-5.5L2 9.5z",
+        Die::D12 => "M12 2 22 9.5 18 21H6L2 9.5z",
+        Die::D20 => "M12 2 21 7v10l-9 5-9-5V7z",
+        Die::D100 => "M7 3.5h10L22 12l-5 8.5H7L2 12z",
+    };
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d=outline vector-effect="non-scaling-stroke"/>
         </svg>
     }
 }
