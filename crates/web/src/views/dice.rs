@@ -1,47 +1,137 @@
-use super::{fresh::IntoFresh, icons, util::set_title};
+use super::{
+    icons,
+    util::{effect, set_title},
+};
 use crate::dice::{Die, POOL_LIMIT, POOL_SEPARATOR, Pool, Roll, roll, uniform_below};
-use leptos::prelude::*;
-use std::time::Duration;
-use wasm_bindgen::JsCast;
+use leptos::{
+    html,
+    prelude::*,
+    tachys::{
+        renderer::Rndr,
+        view::{Mountable, Render},
+    },
+};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+use wasm_bindgen::{JsCast, closure::Closure};
+use web_sys::{Element, Event, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent};
 
 const HOLD: Duration = Duration::from_millis(500);
+const EVENTS: &[&str] = &[
+    "click",
+    "contextmenu",
+    "keydown",
+    "pointerdown",
+    "pointermove",
+    "pointerout",
+    "pointerup",
+    "pointercancel",
+];
 
-#[derive(Default)]
-struct LastRoll {
-    serial: u32,
-    outcome: Option<Result<Roll, ()>>,
-}
-
-type ResultSignal = RwSignal<LastRoll>;
-
-fn browser_roll(pool: Pool, result: ResultSignal) {
-    let outcome = (|| {
-        let crypto = window().crypto().ok()?;
-        let mut failed = false;
-        let rolled = roll(&pool, &mut |sides| {
-            uniform_below(sides, || {
-                let mut bytes = [0; 4];
-                crypto.get_random_values_with_u8_array(&mut bytes).ok()?;
-                Some(u32::from_le_bytes(bytes))
-            })
-            .unwrap_or_else(|| {
-                failed = true;
-                0
-            })
-        });
-        (!failed).then_some(rolled)
-    })();
-    result.update(|result| {
-        result.serial = result.serial.wrapping_add(1);
-        result.outcome = Some(outcome.ok_or(()));
+fn browser_roll(pool: Pool) -> Option<Roll> {
+    let crypto = window().crypto().ok()?;
+    let mut failed = false;
+    let result = roll(&pool, &mut |sides| {
+        uniform_below(sides, || {
+            let mut bytes = [0; 4];
+            crypto.get_random_values_with_u8_array(&mut bytes).ok()?;
+            Some(u32::from_le_bytes(bytes))
+        })
+        .unwrap_or_else(|| {
+            failed = true;
+            0
+        })
     });
+    // Publish a roll only when every draw succeeded.
+    (!failed).then_some(result)
 }
 
-#[derive(Default)]
+fn append(parent: &Element, tag: &str, class: &str) -> Element {
+    let element = Rndr::create_element(tag, None);
+    element.set_class_name(class);
+    let _ = parent.append_child(&element);
+    element
+}
+
+fn attr(node: &Element, name: &str, value: &str) {
+    let _ = node.set_attribute(name, value);
+}
+
+fn toggle(node: &Element, name: &str, on: bool) {
+    let _ = node.toggle_attribute_with_force(name, on);
+}
+
+fn focus(node: &Element) {
+    if let Some(element) = node.dyn_ref::<HtmlElement>() {
+        let _ = element.focus();
+    }
+}
+
+struct DieControls {
+    die: Die,
+    add: Element,
+    badge: Element,
+    term: Element,
+    plus: Element,
+    remove: Element,
+    term_label: Element,
+}
+
+impl DieControls {
+    fn new(die: Die, pool: &Element) -> Self {
+        let add = Rndr::create_element("button", None);
+        add.set_class_name("btn");
+        add.set_text_content(Some(die.label()));
+        attr(&add, "type", "button");
+        attr(&add, "aria-label", die.label());
+        attr(&add, "aria-keyshortcuts", "Shift+Enter Shift+Space");
+        let badge = append(&add, "span", "dice-count");
+        attr(&badge, "aria-hidden", "true");
+
+        let term = append(pool, "span", "dice-term");
+        let plus = append(&term, "span", "");
+        attr(&plus, "aria-hidden", "true");
+        plus.set_text_content(Some(POOL_SEPARATOR));
+        let remove = append(&term, "button", "btn");
+        let term_label = append(&remove, "span", "");
+        let term_id = format!("dice-term-{}", die.label());
+        attr(&remove, "type", "button");
+        attr(&remove, "aria-label", &format!("Remove {}", die.label()));
+        attr(&remove, "aria-describedby", &term_id);
+        attr(&term_label, "id", &term_id);
+        Self {
+            die,
+            add,
+            badge,
+            term,
+            plus,
+            remove,
+            term_label,
+        }
+    }
+
+    fn sync(&self, count: u8, first: bool, at_limit: bool) {
+        attr(
+            &self.add,
+            "aria-disabled",
+            if at_limit { "true" } else { "false" },
+        );
+        toggle(&self.term, "hidden", count == 0);
+        toggle(&self.badge, "hidden", count == 0);
+        toggle(&self.plus, "hidden", first);
+        if count > 0 {
+            self.badge.set_text_content(Some(&count.to_string()));
+            self.term_label
+                .set_text_content(Some(&self.die.term(count)));
+        }
+    }
+}
+
 struct Press {
+    die: Die,
+    pointer_id: i32,
+    origin: (i32, i32),
     timer: Option<TimeoutHandle>,
     rolled: bool,
-    origin: (i32, i32),
 }
 
 impl Press {
@@ -52,188 +142,264 @@ impl Press {
     }
 }
 
-fn die_button(die: Die, pool: RwSignal<Pool>, result: ResultSignal) -> impl IntoView {
-    let press = StoredValue::new(Press::default());
-    let cancel = move || {
-        press.try_update_value(Press::cancel_timer);
+struct DicePage {
+    pool: Pool,
+    controls: [DieControls; Die::DESCENDING.len()],
+    result: Element,
+    clear: Element,
+    roll: Element,
+    press: Option<Press>,
+}
+
+impl DicePage {
+    fn new(root: &Element) -> Self {
+        let find = |selector| {
+            root.query_selector(selector)
+                .expect("Dice selector")
+                .expect("Dice control")
+        };
+        let terms = find(".dice-terms");
+        let picker = find(".dice-picker");
+        let controls = Die::DESCENDING.map(|die| DieControls::new(die, &terms));
+        for control in controls.iter().rev() {
+            let _ = picker.append_child(&control.add);
+        }
+        let page = Self {
+            pool: Pool::default(),
+            controls,
+            result: find(".dice-result"),
+            clear: find(".dice-clear"),
+            roll: find(".dice-roll"),
+            press: None,
+        };
+        page.sync_pool();
+        page
+    }
+
+    fn sync_pool(&self) {
+        let size = self.pool.len();
+        let first = self.pool.groups().next().map(|(die, _)| die);
+        for control in &self.controls {
+            control.sync(
+                self.pool.count(control.die),
+                Some(control.die) == first,
+                size == POOL_LIMIT,
+            );
+        }
+        toggle(&self.clear, "disabled", size == 0);
+        toggle(&self.roll, "disabled", size == 0);
+    }
+
+    fn show_roll(&self, pool: Pool) {
+        let outcome = browser_roll(pool);
+        // Fresh tiles and a fresh text node also handle a repeat of the same roll.
+        self.result.set_text_content(None);
+        let Some(outcome) = outcome else {
+            append(&self.result, "span", "error").set_text_content(Some("Couldn't roll the dice."));
+            return;
+        };
+        let body = append(&self.result, "div", "dice-outcome");
+        append(&body, "span", "sr-only").set_text_content(Some(&outcome.announcement()));
+        let visual = append(&body, "div", "");
+        attr(&visual, "aria-hidden", "true");
+        if outcome.faces.len() > 1 {
+            append(&visual, "div", "dice-total").set_text_content(Some(&outcome.total.to_string()));
+        }
+        let faces = append(&visual, "div", "dice-faces");
+        for (die, face) in outcome.faces {
+            let tile = append(&faces, "span", "dice-face");
+            icons::die(die).build().mount(&tile, None);
+            append(&tile, "span", "").set_text_content(Some(&face.to_string()));
+        }
+    }
+
+    fn click(&mut self, button: &Element, event: &Event) {
+        if button == &self.roll {
+            if self.pool.len() > 0 {
+                self.show_roll(self.pool);
+            }
+            return;
+        }
+        if button == &self.clear {
+            focus(&self.controls[Die::D4 as usize].add);
+            self.pool = Pool::default();
+        } else if let Some(control) = self
+            .controls
+            .iter()
+            .find(|control| &control.remove == button)
+        {
+            if self.pool.count(control.die) == 1 {
+                focus(&control.add);
+            }
+            self.pool.remove(control.die);
+        } else if let Some(control) = self.controls.iter().find(|control| &control.add == button) {
+            // Keyboard and assistive activations have no pointer click count.
+            let pointer_click = event
+                .dyn_ref::<MouseEvent>()
+                .is_some_and(|event| event.detail() > 0);
+            if pointer_click
+                && self
+                    .press
+                    .as_ref()
+                    .is_some_and(|press| press.die == control.die && press.rolled)
+            {
+                return;
+            }
+            self.pool.add(control.die);
+        }
+        self.sync_pool();
+    }
+}
+
+fn handle(state: &Rc<RefCell<DicePage>>, event: &Event) {
+    let kind = event.type_();
+    let mut page = state.borrow_mut();
+    if matches!(
+        kind.as_str(),
+        "pointermove" | "pointerup" | "pointerout" | "pointercancel"
+    ) {
+        if let Some(pointer) = event.dyn_ref::<PointerEvent>()
+            && let Some(press) = &mut page.press
+            && pointer.pointer_id() == press.pointer_id
+            && (kind != "pointermove"
+                || press.origin.0.abs_diff(pointer.client_x()) > 12
+                || press.origin.1.abs_diff(pointer.client_y()) > 12)
+        {
+            press.cancel_timer();
+        }
+        return;
+    }
+    let Some(button) = event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|element| element.closest("button").ok().flatten())
+    else {
+        return;
     };
-    on_cleanup(cancel);
-    let quick_roll = move || browser_roll(Pool::one(die), result);
-    let at_limit = move || pool.with(|pool| pool.len() == POOL_LIMIT);
-    let count = move || pool.with(|pool| pool.count(die));
 
-    view! {
-        <button
-            type="button"
-            class="btn"
-            id=die.label()
-            aria-label=die.label()
-            aria-keyshortcuts="Shift+Enter Shift+Space"
-            aria-disabled=move || if at_limit() { "true" } else { "false" }
-            on:pointerdown=move |event| {
-                if event.is_primary() && event.button() == 0 {
-                    cancel();
-                    let timer = set_timeout_with_handle(move || {
-                        if press.try_update_value(|press| {
-                            press.timer = None;
-                            press.rolled = true;
-                        }).is_some() {
-                            quick_roll();
-                        }
-                    }, HOLD);
-                    press.update_value(|press| {
-                        press.rolled = false;
-                        press.timer = timer.ok();
-                        press.origin = (event.client_x(), event.client_y());
-                    });
-                }
-            }
-            on:pointermove=move |event| {
-                if event.is_primary() {
-                    press.update_value(|press| {
-                        let (x, y) = press.origin;
-                        if x.abs_diff(event.client_x()) > 12 || y.abs_diff(event.client_y()) > 12 {
-                            press.cancel_timer();
-                        }
-                    });
-                }
-            }
-            on:pointerup=move |event| { if event.is_primary() { cancel(); } }
-            on:pointerleave=move |event| { if event.is_primary() { cancel(); } }
-            on:pointercancel=move |event| { if event.is_primary() { cancel(); } }
-            on:contextmenu=move |event| event.prevent_default()
-            on:keydown=move |event| {
-                if event.shift_key() && matches!(event.key().as_str(), "Enter" | " ") {
-                    event.prevent_default();
-                    if !event.repeat() {
-                        quick_roll();
-                    }
-                }
-            }
-            on:click=move |event| {
-                // Keyboard and assistive activations have no pointer click count.
-                if event.detail() == 0 || !press.with_value(|press| press.rolled) {
-                    pool.update(|pool| pool.add(die));
-                }
-            }
-        >
-            {die.label()}
-            <span class="dice-count" aria-hidden="true" hidden=move || count() == 0>{count}</span>
-        </button>
+    if kind == "click" {
+        page.click(&button, event);
+        return;
     }
-}
-
-fn focus_die(die: Die) {
-    if let Some(button) = document()
-        .get_element_by_id(die.label())
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = button.focus();
-    }
-}
-
-fn pool_term(die: Die, pool: RwSignal<Pool>) -> impl IntoView {
-    let count = move || pool.with(|pool| pool.count(die));
-    let term_id = format!("dice-term-{}", die.label());
-    let described_by = term_id.clone();
-    view! {
-        <span class="dice-term" hidden=move || count() == 0>
-            <span aria-hidden="true" hidden=move || pool.with(|pool| {
-                pool.groups().next().is_none_or(|(first, _)| first == die)
-            })>{POOL_SEPARATOR}</span>
-            <button
-                type="button"
-                class="btn"
-                aria-label=format!("Remove {}", die.label())
-                aria-describedby=described_by
-                on:click=move |_| {
-                    if count() == 1 {
-                        focus_die(die);
-                    }
-                    pool.update(|pool| pool.remove(die));
-                }
-            ><span id=term_id>{move || die.term(count())}</span></button>
-        </span>
-    }
-}
-
-fn rolled_faces(outcome: &Roll) -> impl IntoView + use<> {
-    let total = (outcome.faces.len() > 1).then_some(outcome.total);
-    let faces = outcome
-        .faces
+    let Some(die) = page
+        .controls
         .iter()
-        .map(|&(die, face)| {
-            view! {
-                <span class="dice-face">
-                    {icons::die(die)}
-                    <span>{face}</span>
-                </span>
+        .find(|control| control.add == button)
+        .map(|control| control.die)
+    else {
+        return;
+    };
+    match kind.as_str() {
+        "contextmenu" => event.prevent_default(),
+        "keydown" => {
+            if let Some(key) = event.dyn_ref::<KeyboardEvent>()
+                && key.shift_key()
+                && matches!(key.key().as_str(), "Enter" | " ")
+            {
+                event.prevent_default();
+                if !key.repeat() {
+                    page.show_roll(Pool::one(die));
+                }
             }
-        })
-        .collect_view();
-    view! {
-        <div class="dice-outcome">
-            <span class="sr-only">{outcome.announcement()}</span>
-            <div aria-hidden="true">
-                {total.map(|total| view! { <div class="dice-total">{total}</div> })}
-                <div class="dice-faces">{faces}</div>
-            </div>
-        </div>
+        }
+        "pointerdown" => {
+            if let Some(pointer) = event.dyn_ref::<PointerEvent>()
+                && pointer.is_primary()
+                && pointer.button() == 0
+            {
+                if let Some(mut previous) = page.press.take() {
+                    previous.cancel_timer();
+                }
+                let weak = Rc::downgrade(state);
+                let timer = set_timeout_with_handle(
+                    move || {
+                        if let Some(state) = weak.upgrade() {
+                            let mut page = state.borrow_mut();
+                            if let Some(press) = &mut page.press {
+                                press.timer = None;
+                                press.rolled = true;
+                                page.show_roll(Pool::one(die));
+                            }
+                        }
+                    },
+                    HOLD,
+                )
+                .ok();
+                page.press = Some(Press {
+                    die,
+                    pointer_id: pointer.pointer_id(),
+                    origin: (pointer.client_x(), pointer.client_y()),
+                    timer,
+                    rolled: false,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+// A single instance owns the listeners and the typed pool for the life of the page.
+struct MountedDice {
+    root: Element,
+    listener: Closure<dyn FnMut(Event)>,
+    page: Rc<RefCell<DicePage>>,
+}
+
+impl MountedDice {
+    fn new(root: Element) -> Self {
+        let page = Rc::new(RefCell::new(DicePage::new(&root)));
+        let state = Rc::clone(&page);
+        let listener = Closure::new(move |event: Event| handle(&state, &event));
+        for &kind in EVENTS {
+            let _ = root.add_event_listener_with_callback(kind, listener.as_ref().unchecked_ref());
+        }
+        Self {
+            root,
+            listener,
+            page,
+        }
+    }
+}
+
+impl Drop for MountedDice {
+    fn drop(&mut self) {
+        for &kind in EVENTS {
+            let _ = self
+                .root
+                .remove_event_listener_with_callback(kind, self.listener.as_ref().unchecked_ref());
+        }
+        if let Some(mut press) = self.page.borrow_mut().press.take() {
+            press.cancel_timer();
+        }
     }
 }
 
 #[component]
 pub fn Dice() -> impl IntoView {
     set_title("Dice");
-    let pool = RwSignal::new(Pool::default());
-    let result = RwSignal::new(LastRoll::default());
-    let empty = move || pool.with(|pool| pool.len() == 0);
-    let terms = Die::DESCENDING
-        .into_iter()
-        .map(|die| pool_term(die, pool))
-        .collect_view();
-    let picker = Die::DESCENDING
-        .into_iter()
-        .rev()
-        .map(|die| die_button(die, pool, result))
-        .collect_view();
+    let root = NodeRef::<html::Div>::new();
+    let mounted = StoredValue::new_local(None::<MountedDice>);
+    effect(move || {
+        if let Some(root) = root.get() {
+            mounted.set_value(Some(MountedDice::new(root.into())));
+        }
+    });
+    on_cleanup(move || {
+        mounted.try_update_value(|page| drop(page.take()));
+    });
 
     view! {
-        <div class="dice-page">
+        <div class="dice-page" node_ref=root>
             <h1>"Dice"</h1>
-            <div class="dice-result" role="status" aria-live="polite" aria-atomic="true">
-                // A new key replaces the result even when the same faces come up.
-                <For
-                    each=move || result.with(|last| last.outcome.as_ref().map(|_| last.serial))
-                    key=|serial| *serial
-                    children=move |_| result.with_untracked(|last| {
-                        last.outcome.as_ref().map(|outcome| match outcome {
-                            Ok(rolled) => rolled_faces(rolled).into_fresh(),
-                            Err(()) => view! { <span class="error">"Couldn't roll the dice."</span> }.into_fresh(),
-                        })
-                    })
-                />
-            </div>
+            <div class="dice-result" role="status" aria-live="polite" aria-atomic="true"></div>
             <div class="dice-pool">
-                <div class="dice-terms" role="group" aria-label="Dice pool">{terms}</div>
-                <button
-                    type="button" class="btn" aria-label="Clear pool" disabled=empty
-                    on:click=move |_| {
-                        focus_die(Die::D4);
-                        pool.set(Pool::default());
-                    }
-                >{icons::close()}</button>
+                <div class="dice-terms" role="group" aria-label="Dice pool"></div>
+                <button type="button" class="btn dice-clear" aria-label="Clear pool" disabled>
+                    {icons::close()}
+                </button>
             </div>
-            <div class="dice-picker" role="group" aria-label="Add dice">{picker}</div>
-            <button
-                type="button" class="btn btn-primary dice-roll" disabled=empty
-                on:click=move |_| {
-                    let current = pool.get_untracked();
-                    if current.len() > 0 {
-                        browser_roll(current, result);
-                    }
-                }
-            >"Roll"</button>
+            <div class="dice-picker" role="group" aria-label="Add dice"></div>
+            <button type="button" class="btn btn-primary dice-roll" disabled>"Roll"</button>
         </div>
     }
 }
