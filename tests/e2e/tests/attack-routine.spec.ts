@@ -421,9 +421,11 @@ test("Named off-hand rolls receive off-hand modifiers in both Flurry routines", 
     await byLabel(page, "Power Attack").check();
     await button(page, "Add named attack").click();
     const named = page.getByRole("group", { name: "Named attack 1" });
+    const hand = named.getByRole("combobox", { name: "Hand", exact: true });
     await named.getByLabel("Attack name").fill("Named strike");
     await named.getByLabel("Named attack 1 weapon").selectOption({ label: "Staff · 1d6 · Monk weapon" });
-    await named.getByLabel("Hand", { exact: true }).selectOption({ label: "Off hand" });
+    await expect(hand).toBeVisible();
+    await hand.selectOption({ label: "Off hand" });
 
     const roll = rows(page).filter({ hasText: "Additional attack" });
     await expect(rows(page).first().locator("summary strong").first()).toHaveText(`${primary} · 1d6 +9`);
@@ -433,7 +435,7 @@ test("Named off-hand rolls receive off-hand modifiers in both Flurry routines", 
     await expect(roll.locator("dt").filter({ hasText: /^Primary training$/ })).toHaveCount(0);
     await expect(copied(page)).toContainText(`Named strike · Staff [Melee] ${off} (1d6 +12)`);
 
-    await named.getByLabel("Hand", { exact: true }).selectOption({ label: "Primary" });
+    await hand.selectOption({ label: "Primary" });
     await expect(roll.locator("summary strong").first()).toHaveText(`${primary} · 1d6 +9`);
     await expect(roll.locator("dt").filter({ hasText: /^Primary training$/ })).toHaveCount(2);
   }
