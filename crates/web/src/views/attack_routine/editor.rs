@@ -19,7 +19,11 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    pub(super) fn open(profile: Option<(WeaponId, Weapon)>, from_off_hand: bool) -> Self {
+    pub(super) fn open(
+        profile: Option<(WeaponId, Weapon)>,
+        from_off_hand: bool,
+        first_weapon: bool,
+    ) -> Self {
         let (id, mut weapon) = profile.map_or_else(
             || (None, Weapon::default()),
             |(id, weapon)| (Some(id), weapon),
@@ -33,7 +37,11 @@ impl Draft {
             id,
             weapon,
             from_off_hand,
-            assignment: Assignment::Keep,
+            assignment: if first_weapon {
+                Assignment::Primary
+            } else {
+                Assignment::Keep
+            },
             next_extra_id,
         }
     }
@@ -45,22 +53,32 @@ pub(super) fn WeaponEditor() -> impl IntoView {
     let sheet = page.session.sheet;
     let draft = page.draft;
     let dialog = NodeRef::<leptos::html::Dialog>::new();
-    let focus_name = move || {
+    let focus_field = move |selector| {
         if let Some(element) = dialog
             .get_untracked()
-            .and_then(|element| element.query_selector("input[autofocus]").ok().flatten())
+            .and_then(|element| element.query_selector(selector).ok().flatten())
             .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
         {
             let _ = element.focus();
         }
     };
     let confirming = RwSignal::new(false);
+    let submitted = RwSignal::new(false);
+    let name_error = Signal::derive(move || {
+        (submitted.get() && draft.with(|d| d.weapon.name.trim().is_empty()))
+            .then_some("attack-weapon-name-error")
+    });
+    let damage_error = Signal::derive(move || {
+        (submitted.get() && draft.with(|d| d.weapon.base.trim().is_empty()))
+            .then_some("attack-weapon-damage-error")
+    });
 
     crate::views::util::effect(move || {
         let open = draft.with(|draft| draft.open);
         if let Some(dialog) = dialog.get() {
             if open && !dialog.open() {
                 confirming.set(false);
+                submitted.set(false);
                 if dialog.show_modal().is_ok() {
                     let details = dialog.query_selector_all("details").ok();
                     if let Some(details) = details {
@@ -72,7 +90,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             }
                         }
                     }
-                    focus_name();
+                    focus_field("input[autofocus]");
                 }
             } else if !open && dialog.open() {
                 dialog.close();
@@ -102,7 +120,14 @@ pub(super) fn WeaponEditor() -> impl IntoView {
         let mut transaction = draft.get_untracked();
         transaction.weapon.name = transaction.weapon.name.trim().into();
         transaction.weapon.base = transaction.weapon.base.trim().into();
+        transaction.weapon.crit = transaction.weapon.crit.trim().into();
         if transaction.weapon.name.is_empty() || transaction.weapon.base.is_empty() {
+            submitted.set(true);
+            focus_field(if transaction.weapon.name.is_empty() {
+                "input[autofocus]"
+            } else {
+                "input[required]:not([autofocus])"
+            });
             return;
         }
         transaction
@@ -154,31 +179,25 @@ pub(super) fn WeaponEditor() -> impl IntoView {
     };
     let ability_summary = move || {
         draft.with(|d| {
-            let math = preview.get();
-            let attack = math
-                .attack
-                .iter()
-                .find(|(label, _)| label == "STR" || label == "DEX")
-                .map(|(label, value)| format!("{label} {value:+}"))
-                .unwrap_or_else(|| "None".into());
-            let damage = math
-                .damage
-                .iter()
-                .find(|(label, _)| label.contains("STR") || label.contains("DEX"))
-                .map(|(label, value)| format!("{label} {value:+}"))
-                .unwrap_or_else(|| "None".into());
-            let choice = |ability: Ability, term| {
-                if ability == Ability::Auto {
-                    format!("Auto · {term}")
-                } else {
-                    term
-                }
-            };
-            format!(
-                "Attack {} / Damage {}",
-                choice(d.weapon.attack, attack),
-                choice(d.weapon.damage, damage)
-            )
+            preview.with(|math| {
+                let [attack, damage] = math.ability_terms();
+                let choice = |ability, term: Option<&(String, i32)>| {
+                    let term = term.map_or_else(
+                        || "None".into(),
+                        |(label, value)| format!("{label} {value:+}"),
+                    );
+                    if ability == Ability::Auto {
+                        format!("Auto · {term}")
+                    } else {
+                        term
+                    }
+                };
+                format!(
+                    "Attack {} / Damage {}",
+                    choice(d.weapon.attack, attack),
+                    choice(d.weapon.damage, damage)
+                )
+            })
         })
     };
     let other_summary = move || {
@@ -209,7 +228,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 event.prevent_default();
                 cancel();
             }>
-            <form on:submit=save>
+            <form novalidate on:submit=save>
                 <div class="attack-dialog-head attack-actions attack-heading">
                     <h2 class="sub-head" id="weapon-editor-title">{move || if existing() { "Edit weapon" } else { "Add weapon" }}</h2>
                     <button type="button" class="btn" hidden=move || !existing()
@@ -220,15 +239,20 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                                 d.weapon.name.push_str(" (copy)");
                             });
                             confirming.set(false);
-                            focus_name();
+                            focus_field("input[autofocus]");
                         }>"Duplicate"</button>
                 </div>
                 <div class="attack-dialog-body">
                     <p class="subtle" hidden=move || !existing()>{affected}</p>
-                    {text_field!(draft, "Weapon name", weapon.name, required=true, autofocus=true)}
+                    {text_field!(draft, "Weapon name", weapon.name, required=true, autofocus=true, error=name_error)}
+                    <small id="attack-weapon-name-error" role="alert">{move || name_error.get().map(|_| "Enter a weapon name.")}</small>
                     <div class="attack-grid">
                         {select!(draft, "Weapon type", Family, |d: &Draft| d.weapon.family, |d: &mut Draft, family| d.weapon.set_family(family))}
-                        {text_field!(draft, "Base damage", weapon.base, required=true, placeholder="1d6")}
+                        <div>
+                            {text_field!(draft, "Base damage", weapon.base, required=true, placeholder="1d6", error=damage_error)}
+                            <small id="attack-weapon-damage-error" role="alert">{move || damage_error.get().map(|_| "Enter base damage.")}</small>
+                        </div>
+                        {text_field!(draft, "Critical range and multiplier (optional)", weapon.crit, placeholder="19–20/×2")}
                         {number!(draft, "Enhancement", weapon.enhancement, 0, 99)}
                         <div class="attack-field">
                             <span>"Default use"</span>
@@ -249,16 +273,19 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                     </div>
                     <label class="attack-field" hidden=existing>
                         "Assign on save"
-                        <select on:change=move |ev| draft.update(|d| {
+                        <select prop:value=move || draft.with(|d| match d.assignment {
+                            Assignment::Keep => "",
+                            Assignment::Primary => "primary",
+                            Assignment::Off => "off",
+                        }) on:change=move |ev| draft.update(|d| {
                             d.assignment = match event_target_value(&ev).as_str() {
                                 "primary" => Assignment::Primary, "off" => Assignment::Off, _ => Assignment::Keep,
                             };
                         })>
-                            <option value="" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Keep))>"Keep current assignments"</option>
-                            <option value="primary" prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Primary))>"Primary weapon"</option>
+                            <option value="">"Keep current assignments"</option>
+                            <option value="primary">"Primary weapon"</option>
                             <option value="off" hidden=move || !sheet.with(Worksheet::twf)
-                                disabled=move || !sheet.with(Worksheet::twf)
-                                prop:selected=move || draft.with(|d| matches!(d.assignment, Assignment::Off))>"Off hand"</option>
+                                disabled=move || !sheet.with(Worksheet::twf)>"Off hand"</option>
                         </select>
                     </label>
                     <div class="attack-preview">
@@ -266,8 +293,8 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         <small hidden=move || !draft.with(|d| d.from_off_hand)>
                             "This edit opened from the off hand."
                         </small>
-                        <output aria-label="Weapon preview">{move || math_summary(preview.get())}</output>
-                        {move || preview.get().notes.into_iter().map(|note| view! { <small>{note}</small> }).collect_view()}
+                        <output aria-label="Weapon preview">{move || preview.with(math_summary)}</output>
+                        {move || preview.with(|math| math.notes.iter().map(|note| view! { <small>{*note}</small> }).collect_view())}
                     </div>
                     <details class="attack-editor-section">
                         <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon traits"</span></summary>
@@ -325,8 +352,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 </div>
                 <div class="attack-dialog-foot attack-actions">
                     <button type="button" class="btn" on:click=move |_| cancel()>"Cancel"</button>
-                    <button type="submit" class="btn btn-primary"
-                        disabled=move || draft.with(|d| d.weapon.name.trim().is_empty() || d.weapon.base.trim().is_empty())>
+                    <button type="submit" class="btn btn-primary">
                         {move || if existing() { "Save changes" } else { "Save weapon" }}
                     </button>
                 </div>
@@ -339,8 +365,8 @@ pub(super) fn WeaponEditor() -> impl IntoView {
 fn ExtraFields() -> impl IntoView {
     let draft = expect_context::<Page>().draft;
     view! {
-        <For each=move || draft.with(|d| d.weapon.extra.iter().map(|e| e.id).collect::<Vec<_>>())
-            key=|id| *id children=move |id| {
+        <KeyedRows ids=read(draft, |d| d.weapon.extra.iter().map(|e| e.id).collect())
+            row=Callback::new(move |id| {
                 let extra = move || {
                     draft.with(|d| {
                         d.weapon
@@ -397,8 +423,8 @@ fn ExtraFields() -> impl IntoView {
                                 draft.update(|d| d.weapon.extra.retain(|e| e.id != id));
                             }>"Remove extra damage"</button>
                     </fieldset>
-                }
-            } />
+                }.into_fresh()
+            }) />
         <button type="button" class="btn" id="attack-add-extra-damage"
             on:click=move |_| draft.update(|d| {
                 let id = d.next_extra_id;

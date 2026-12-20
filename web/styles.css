@@ -6885,8 +6885,14 @@ label.choice-row {
   color: var(--ink-muted);
 }
 .attack-check span { min-inline-size: 0; overflow-wrap: break-word; }
+.attack-check:has(+ .attack-check-reason:not(:empty)) {
+  min-block-size: 0;
+  padding-block-end: 0;
+}
+.attack-check-reason { margin-inline-start: calc(1.2rem + var(--space-2)); }
 .attack-worksheet small { display: block; color: var(--ink-muted); line-height: 1.35; }
 .attack-worksheet small:empty { display: none; }
+.attack-dialog small[role="alert"] { color: var(--error); }
 .attack-actions {
   display: flex;
   align-items: center;
@@ -6912,6 +6918,9 @@ label.choice-row {
   border-radius: var(--radius);
 }
 .attack-role { display: block; color: var(--ink-muted); font-size: var(--step--1); }
+.attack-follow-up > h2 { margin-block: 0; }
+.attack-roll-controls { margin-block-start: var(--space-1); }
+.attack-calculation > summary > :is(span, strong) { min-inline-size: 0; overflow-wrap: anywhere; }
 .attack-calculation > summary, .attack-editor-section > summary, .attack-rules > summary {
   display: flex;
   flex-wrap: wrap;

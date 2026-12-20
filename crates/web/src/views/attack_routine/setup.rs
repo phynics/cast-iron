@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn Setup() -> impl IntoView {
     let page = expect_context::<Page>();
     let sheet = page.session.sheet;
-    let pair = move || sheet.with(|s| s.roles().grip == Grip::Pair);
+    let pair = move || sheet.with(Worksheet::twf);
     let flurry = move || sheet.with(|s| s.routine.flurry());
     let casting = move || sheet.with(|s| s.routine == Routine::SpellCombat);
     let extra = Signal::derive(move || {
@@ -27,7 +27,12 @@ pub(super) fn Setup() -> impl IntoView {
     });
     view! {
         <div class="attack-grid">
-            {select!(sheet, "Routine", Routine, |s: &Worksheet| s.routine, Worksheet::choose_routine)}
+            {select!(sheet, "Routine", Routine, |s: &Worksheet| s.routine, move |s: &mut Worksheet, routine: Routine| {
+                if s.routine != routine && routine.flurry() {
+                    page.base_open.set(true);
+                }
+                s.choose_routine(routine);
+            })}
             <div hidden=move || sheet.with(|s| s.routine == Routine::Natural)>
                 {select!(sheet, "Grip", Grip, |s: &Worksheet| s.roles().grip, |s: &mut Worksheet, value| s.roles_mut().grip = value)}
             </div>
@@ -45,7 +50,7 @@ pub(super) fn Setup() -> impl IntoView {
                     let roles = s.roles_mut();
                     std::mem::swap(&mut roles.primary, &mut roles.off);
                 })>"Swap hands"</button>
-            {check!(sheet, "Extra attack", combat.extra, extra)}
+            {check!(sheet, "Extra attack", combat.extra, "attack-extra-help", extra)}
         </div>
         <div hidden=move || !sheet.with(Worksheet::twf)>
             {select!(sheet, "Two-weapon feats", Fighting, |s: &Worksheet| s.fighting, |s: &mut Worksheet, value| s.fighting = value)}
@@ -59,7 +64,7 @@ pub(super) fn Setup() -> impl IntoView {
         </div>
         <div hidden=move || !flurry()>
             <p class="subtle">"Flurry uses monk level plus other BAB. The off-hand chain and automatic secondary attacks are suspended."</p>
-            {check!(sheet, "Ki extra attack", combat.ki, ki)}
+            {check!(sheet, "Ki extra attack", combat.ki, "attack-ki-help", ki)}
         </div>
         <div hidden=move || !casting()>
             <p class="subtle">{move || if page.sequence.with(|s| s.spell_combat) {
@@ -108,9 +113,12 @@ fn HandPicker(hand: Hand) -> impl IntoView {
 
 #[component]
 pub(super) fn BaseValues() -> impl IntoView {
-    let sheet = expect_context::<Page>().session.sheet;
+    let page = expect_context::<Page>();
+    let sheet = page.session.sheet;
+    let open = page.base_open;
     view! {
-        <details class="attack-editor-section">
+        <details class="attack-editor-section" open=move || open.get()
+            on:toggle=move |ev| open.set(disclosure_open(&ev))>
             <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
                 format!("BAB {:+} · STR {:+} · DEX {:+} · Size {:+}", s.normal_bab(), s.strength, s.dexterity, s.size)
             })}</small></summary>
@@ -142,21 +150,24 @@ pub(super) fn Exceptions() -> impl IntoView {
             <details class="attack-editor-section">
                 <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon profiles"</span></summary>
                 <ul class="attack-profiles">
-                    <For each=move || sheet.with(|s| s.weapons.iter().map(|(id, _)| *id).collect::<Vec<_>>())
-                        key=|id| *id children=move |id| view! {
+                    <KeyedRows ids=read(sheet, |s| s.weapons.iter().map(|(id, _)| id.0).collect())
+                        row=Callback::new(move |id| {
+                            let id = WeaponId(id);
+                            view! {
                             <li class="attack-actions attack-heading">
                                 <span>{move || sheet.with(|s| s.weapon(id).map(Weapon::choice).unwrap_or_default())}</span>
                                 <button type="button" class="btn"
                                     aria-label=move || sheet.with(|s| s.weapon(id).map(|w| format!("Edit {}", w.name)).unwrap_or_default())
                                     on:click=move |ev| page.open(ev, Some(id), false)>"Edit"</button>
                             </li>
-                        } />
+                            }.into_fresh()
+                        }) />
                 </ul>
             </details>
             <div hidden=move || !sheet.with(Worksheet::allows_secondary)>
                 {check!(sheet, "Multiattack", multiattack)}
-                <For each=move || sheet.with(|s| s.roles().secondary.iter().map(|(id, _)| *id).collect::<Vec<_>>())
-                    key=|id| *id children=move |id| {
+                <KeyedRows ids=read(sheet, |s| s.roles().secondary.iter().map(|(id, _)| *id).collect())
+                    row=Callback::new(move |id| {
                         let index = move || {
                             sheet.with(|s| {
                                 s.roles()
@@ -201,6 +212,7 @@ pub(super) fn Exceptions() -> impl IntoView {
                                             .unwrap_or_else(|| "attack-add-secondary".into())
                                         });
                                         focus_after_render(target);
+                                        page.session.forget_roll(Source::Secondary(id));
                                         sheet.update(|s| {
                                             s.roles_mut().secondary.retain(|(key, _)| *key != id);
                                             s.roles_mut().restore(Source::Secondary(id));
@@ -209,16 +221,16 @@ pub(super) fn Exceptions() -> impl IntoView {
                                         });
                                     }>"Remove secondary attack"</button>
                             </div>
-                        }
-                    } />
+                        }.into_fresh()
+                    }) />
                 <button type="button" class="btn" id="attack-add-secondary" on:click=move |_| sheet.update(|s| {
                     let id = s.id();
                     s.roles_mut().secondary.push((id, None));
                 })>"Add secondary natural attack"</button>
             </div>
             <div>
-                <For each=move || sheet.with(|s| s.roles().manual.iter().map(|extra| extra.id).collect::<Vec<_>>())
-                    key=|id| *id children=move |id| view! { <ManualAttack id=id /> } />
+                <KeyedRows ids=read(sheet, |s| s.roles().manual.iter().map(|extra| extra.id).collect())
+                    row=Callback::new(move |id| view! { <ManualAttack id=id /> }.into_fresh()) />
                 <button type="button" class="btn" id="attack-add-named" on:click=move |_| sheet.update(|s| {
                     let id = s.id();
                     s.roles_mut().manual.push(Additional { id, ..Additional::default() });
@@ -236,7 +248,8 @@ pub(super) fn Exceptions() -> impl IntoView {
 
 #[component]
 fn ManualAttack(id: u32) -> impl IntoView {
-    let sheet = expect_context::<Page>().session.sheet;
+    let session = expect_context::<Page>().session;
+    let sheet = session.sheet;
     let index = move || {
         sheet.with(|s| {
             s.roles()
@@ -301,6 +314,7 @@ fn ManualAttack(id: u32) -> impl IntoView {
                         .unwrap_or_else(|| "attack-add-named".into())
                     });
                     focus_after_render(target);
+                    session.forget_roll(Source::Manual(id));
                     sheet.update(|s| {
                         s.roles_mut().manual.retain(|entry| entry.id != id);
                         s.roles_mut().restore(Source::Manual(id));
@@ -333,13 +347,13 @@ pub(super) fn add_modifier(page: Page, scope: Scope) {
 pub(super) fn Modifiers(source: Option<Source>) -> impl IntoView {
     let sheet = expect_context::<Page>().session.sheet;
     view! {
-        <For each=move || sheet.with(|s| s.modifiers.iter().filter_map(|(id, modifier)| {
+        <KeyedRows ids=read(sheet, move |s| s.modifiers.iter().filter_map(|(id, modifier)| {
             let visible = if let Some(source) = source { modifier.scope == Scope::Roll(s.routine, source) } else {
                 !matches!(modifier.scope, Scope::Roll(..))
             };
             visible.then_some(*id)
-        }).collect::<Vec<_>>())
-            key=|id| *id children=move |id| view! { <ModifierFields id=id source=source /> } />
+        }).collect())
+            row=Callback::new(move |id| view! { <ModifierFields id=id source=source /> }.into_fresh()) />
     }
 }
 
@@ -389,12 +403,16 @@ fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
                 let base = if roll { "Roll modifier" } else { "Scoped modifier" };
                 index().map_or_else(|| base.into(), |i| format!("{base} {i}"))
             }}</legend>
-            <Text label="Modifier name" placeholder="Weapon training, range, Furious Focus…"
+            <Text label="Modifier name" placeholder="Bless, charging, cover…"
                 value=Signal::derive(move || read().map_or(String::new(), |m| m.name))
                 set=write(sheet, move |s, value: String| edit(s, &|m| m.name = value.clone())) />
             <label class="attack-field" hidden=roll>
                 "Applies to"
-                <select on:change=move |ev| {
+                <select prop:value=move || match scope.get() {
+                    Scope::Off => "off".into(),
+                    Scope::Weapon(id) => weapon_value(sheet, Some(id)),
+                    _ => "primary".into(),
+                } on:change=move |ev| {
                     let value = event_target_value(&ev);
                     let scope = match value.as_str() {
                         "off" => Scope::Off,
@@ -402,16 +420,10 @@ fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
                     };
                     sheet.update(|s| edit(s, &|m| m.scope = scope));
                 }>
-                    <option value="primary" prop:selected=move || scope.get() == Scope::Primary>"Primary hand"</option>
-                    <option value="off" prop:selected=move || scope.get() == Scope::Off>"Off hand"</option>
-                    <option value="removed" prop:selected=move || matches!(scope.get(), Scope::Weapon(id) if sheet.with(|s| s.weapon(id).is_none()))
-                        hidden>"Removed weapon"</option>
-                    <For each=move || sheet.with(|s| s.weapons.iter().map(|(id, _)| *id).collect::<Vec<_>>())
-                        key=|id| *id children=move |id| view! {
-                            <option value=id.0 prop:selected=move || scope.get() == Scope::Weapon(id)>
-                                {move || sheet.with(|s| s.weapon(id).map(Weapon::choice).unwrap_or_default())}
-                            </option>
-                        } />
+                    <option value="primary">"Primary hand"</option>
+                    <option value="off">"Off hand"</option>
+                    <option value="removed" hidden>"Removed weapon"</option>
+                    <WeaponOptions />
                 </select>
             </label>
             <div class="attack-grid">
@@ -419,7 +431,7 @@ fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
                     set=write(sheet, move |s, value| edit(s, &|m| m.attack = value)) />
                 <Number label="Modifier damage" value=Signal::derive(move || read().map_or(0, |m| m.damage))
                     set=write(sheet, move |s, value| edit(s, &|m| m.damage = value)) />
-                <Text label="Extra damage" placeholder="2d6 sneak attack"
+                <Text label="Extra damage" placeholder="2d6"
                     value=Signal::derive(move || read().map_or(String::new(), |m| m.extra.expression))
                     set=write(sheet, move |s, value: String| edit(s, &|m| m.extra.expression = value.clone())) />
                 <editor::TimingField value=Signal::derive(move || read().map_or(Timing::Hit, |m| m.extra.timing))
@@ -478,6 +490,8 @@ pub(super) fn Reset() -> impl IntoView {
                 focus_after_render("attack-reset-worksheet".into());
                 page.session.sheet.set(Worksheet::default());
                 page.session.expanded.set(Vec::new());
+                page.session.follow_up_open.set(false);
+                page.base_open.set(true);
                 confirm.set(false);
                 page.status.set("Worksheet reset.".into());
             }>"Clear worksheet and profiles"</button>

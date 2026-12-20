@@ -7,12 +7,22 @@ pub(crate) struct Breakdown {
     pub(crate) extra: Vec<ExtraDamage>,
     pub(crate) notes: Vec<&'static str>,
     pub(crate) base: String,
+    crit: String,
     pub(crate) arrows: bool,
+    attack_ability: Option<usize>,
+    damage_ability: Option<usize>,
 }
 
 impl Breakdown {
     pub(crate) fn bonus(&self) -> i32 {
         self.attack.iter().map(|(_, value)| value).sum()
+    }
+
+    pub(crate) fn ability_terms(&self) -> [Option<&(String, i32)>; 2] {
+        [
+            self.attack_ability.map(|index| &self.attack[index]),
+            self.damage_ability.map(|index| &self.damage[index]),
+        ]
     }
 
     pub(crate) fn damage_text(&self) -> String {
@@ -45,11 +55,17 @@ impl Breakdown {
                 Timing::Hit => {}
             }
         }
-        if self.arrows {
+        let mut damage = if self.arrows {
             format!("2 × ({per_hit}){once}{conditional}")
         } else {
             format!("{per_hit}{once}{conditional}")
+        };
+        let crit = self.crit.trim();
+        if !crit.is_empty() {
+            damage.push_str(" · ");
+            damage.push_str(crit);
         }
+        damage
     }
 }
 
@@ -466,6 +482,7 @@ impl Worksheet {
     ) -> Breakdown {
         let mut result = Breakdown {
             base: weapon.base.clone(),
+            crit: weapon.crit.clone(),
             arrows: !follow_up && effects.many == Some(slot.source),
             extra: weapon.extra.clone(),
             ..Breakdown::default()
@@ -527,6 +544,7 @@ impl Worksheet {
             slot.step,
         );
         if attack != Ability::None {
+            result.attack_ability = Some(result.attack.len());
             result
                 .attack
                 .push((attack.label().into(), self.ability(attack)));
@@ -612,6 +630,7 @@ impl Worksheet {
         }
 
         if damage != Ability::None {
+            result.damage_ability = Some(result.damage.len());
             let (label, cap) = match (slot.use_, damage, weapon.family) {
                 (Use::Projectile, Ability::Strength, Family::Bow) => ("Bow STR (penalty only)", 0),
                 (Use::Projectile, Ability::Strength, Family::Composite) => {
@@ -701,7 +720,7 @@ impl Worksheet {
                 if !expression.is_empty() {
                     let name = modifier.name.trim();
                     let mut extra = modifier.extra.clone();
-                    if !name.is_empty() {
+                    if !name.is_empty() && !has_damage_label(expression, name) {
                         extra.expression = format!("{expression} {name}");
                     }
                     result.extra.push(extra);
@@ -718,4 +737,15 @@ impl Worksheet {
             _ => 0,
         }
     }
+}
+
+fn has_damage_label(expression: &str, label: &str) -> bool {
+    expression
+        .len()
+        .checked_sub(label.len())
+        .and_then(|start| expression.split_at_checked(start))
+        .is_some_and(|(prefix, suffix)| {
+            suffix.eq_ignore_ascii_case(label)
+                && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
+        })
 }

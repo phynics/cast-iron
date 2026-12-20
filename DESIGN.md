@@ -343,7 +343,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Attack routine
 
-`#/quick/attack-routine` opens from Tools. Setup comes before the sequence on small screens and sits beside it on wide screens. With Two weapons, Primary weapon and Off hand share a row at phone widths. Each numbered roll keeps its weapon and use controls next to its bonus and damage disclosure. The independent primary attack comes just before the copyable routine summary. The worksheet lives in memory while a reader follows rule links and clears on reload.
+`#/quick/attack-routine` opens from Tools. Setup comes before the sequence on small screens and sits beside it on wide screens. The first weapon defaults to the primary slot. Base values starts open when the relevant values are zero and opens on a switch to Flurry. During a full attack with Two weapons, Primary weapon and Off hand share a row at phone widths. Each numbered roll shows its bonus and damage disclosure before the weapon and use controls. A profile can supply critical range and multiplier text, which follows damage in the roll and copied summary. The independent primary attack has its own heading and comes just before the copyable routine summary. The worksheet lives in memory while a reader follows rule links and clears on reload.
 
 ### Entry page
 

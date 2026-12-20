@@ -5,7 +5,7 @@ pub(crate) use calculate::{Breakdown, Sequence};
 
 macro_rules! choices {
     ($name:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
-        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
         pub(crate) enum $name {
             #[default]
             $first,
@@ -93,6 +93,7 @@ pub(crate) struct ExtraDamage {
 pub(crate) struct Weapon {
     pub(crate) name: String,
     pub(crate) base: String,
+    pub(crate) crit: String,
     pub(crate) family: Family,
     pub(crate) default_use: Use,
     pub(crate) handling: Handling,
