@@ -624,7 +624,7 @@ test("Fractional bonuses preserves manual edits and ignores stale and removed cl
   const wizard = classShard("ref/class/wizard");
   const knight = classShard("ref/pclass/eldritch-knight");
   await page.goto("#/quick/fractional-bonuses");
-  await page.evaluate((shards) => {
+  const delayClassReads = (shards: string[]) => {
     const reads: ClassRead[] = [];
     (window as ClassReadWindow).classReads = reads;
     const match = Cache.prototype.match;
@@ -638,7 +638,8 @@ test("Fractional bonuses preserves manual edits and ignores stale and removed cl
         reads.push({ path, finish });
       });
     };
-  }, [wizard, knight]);
+  };
+  await page.evaluate(delayClassReads, [wizard, knight]);
   async function waitForRead(index: number, shard: string) {
     await expect.poll(() => page.evaluate((index) => (window as ClassReadWindow).classReads[index]?.path ?? "", index))
       .toMatch(new RegExp(`${escapeRegExp(shard)}$`));
@@ -666,11 +667,11 @@ test("Fractional bonuses preserves manual edits and ignores stale and removed cl
   await row.getByRole("group", { name: "Will", exact: true }).getByRole("radio", { name: "Poor" }).check();
   await finishRead(2, false);
   const bab = fractionalTotal(page, "BAB").locator("dd");
-  await expect(bab).toHaveText(["+2", "2 1/4"]);
-  await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+1", "1"]);
+  await expect(bab).toHaveText(["+2", "Exact 2 1/4"]);
+  await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+1", "Exact 1"]);
   await finishRead(0, true);
   await expect(status).toBeEmpty();
-  await expect(bab).toHaveText(["+2", "2 1/4"]);
+  await expect(bab).toHaveText(["+2", "Exact 2 1/4"]);
 
   await page.getByRole("button", { name: "Add class" }).click();
   const second = fractionalRow(page, 2);
@@ -691,6 +692,21 @@ test("Fractional bonuses preserves manual edits and ignores stale and removed cl
   await expect(second.getByRole("heading", { name: "Class 2", exact: true })).toBeVisible();
   await expect(second.locator("input[type=radio]:checked")).toHaveCount(0);
   await expect(second.locator(".fractional-status")).toBeEmpty();
+
+  // Start with an uncached class and the worksheet's original row key.
+  await page.reload();
+  await page.evaluate(delayClassReads, [knight]);
+  await chooseClass(page, 1, "Eldritch Knight", false);
+  await waitForRead(0, knight);
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator(".fractional-row")).toHaveCount(1);
+  await chooseClass(page, 1, "Eldritch Knight", false);
+  await waitForRead(1, knight);
+  await finishRead(0, true);
+  await expect(status).toHaveText("Reading the class table…");
+  await finishRead(1, false);
+  await expect(status).toBeEmpty();
+  await expect(bab).toHaveText(["+1", "Exact 1"]);
 });
 
 test("Fractional bonuses keeps two known saves when one progression is unknown", async ({ page }) => {
@@ -724,16 +740,13 @@ test("Fractional bonuses keeps two known saves when one progression is unknown",
     await expect(save("Will").getByRole("radio", { name: "Good" })).toBeChecked();
     await expect(save("Reflex").locator("input:checked")).toHaveCount(0);
     await save("Reflex").getByRole("radio", { name: "Poor" }).check();
-    await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+2", "2 1/2 · Includes +2 once"]);
+    await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+2", "Exact 2 1/2 · Includes +2 once"]);
   } finally {
     variant.cleanup();
   }
 });
 
-test("Fractional bonuses combines class defaults exactly, with edits and rule navigation offline", async ({ page, context }, info) => {
-  await installLibrary(page);
-  await waitControlled(page);
-  await context.setOffline(true);
+test("Fractional bonuses combines class defaults exactly, with edits and rule navigation offline", async ({ page }, info) => {
   await page.goto("#/quick");
   await page.getByRole("link", { name: "Fractional bonuses", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Fractional bonuses", level: 1 })).toBeVisible();
@@ -748,7 +761,7 @@ test("Fractional bonuses combines class defaults exactly, with edits and rule na
   const wizardLink = fractionalRow(page, 1).getByRole("link", { name: "Open Wizard rules", exact: true });
   await expect(wizardLink).toHaveAttribute("href", "#/entry/ref/class/wizard");
   await expect(page.locator(".fractional-total-level")).toHaveText("Total level: 1");
-  await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+2", "2 1/2 · Includes +2 once"]);
+  await expect(fractionalTotal(page, "Will").locator("dd")).toHaveText(["+2", "Exact 2 1/2 · Includes +2 once"]);
 
   await page.getByRole("button", { name: "Add class" }).click();
   await expect(page.getByRole("region", { name: "Class 2", exact: true })).toBeVisible();
@@ -756,26 +769,29 @@ test("Fractional bonuses combines class defaults exactly, with edits and rule na
   await chooseClass(page, 2, "Rogue");
   await expect(page.locator(".fractional-total-level")).toHaveText("Total level: 2");
   const bab = fractionalTotal(page, "BAB").locator("dd");
-  await expect(bab).toHaveText(["+1", "1 1/4"]);
-  await expect(fractionalTotal(page, "Fortitude").locator("dd")).toHaveText(["+0", "2/3"]);
-  await expect(fractionalTotal(page, "Reflex").locator("dd")).toHaveText(["+2", "2 5/6 · Includes +2 once"]);
+  await expect(bab).toHaveText(["+1", "Exact 1 1/4"]);
+  await expect(fractionalTotal(page, "Fortitude").locator("dd")).toHaveText(["+0", "Exact 2/3"]);
+  await expect(fractionalTotal(page, "Reflex").locator("dd")).toHaveText(["+2", "Exact 2 5/6 · Includes +2 once"]);
+  const totals = page.getByRole("region", { name: "Combined base bonuses", exact: true });
+  await expect(totals.getByRole("status")).toHaveText("Level 2. Base attack +1, Fortitude +0, Reflex +2, Will +2.");
+  await expect(totals.locator("[aria-live]")).toHaveCount(0);
 
   await wizardLink.click();
   await expect(page.getByRole("heading", { name: "Wizard", level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.locator(".fractional-total-level")).toHaveText("Total level: 2");
-  await expect(bab).toHaveText(["+1", "1 1/4"]);
+  await expect(bab).toHaveText(["+1", "Exact 1 1/4"]);
 
   const rule = page.getByRole("link", { name: "Read the rule" });
   await rule.click();
   await expect(page.getByRole("heading", { name: "Fractional Base Bonuses", level: 1 })).toBeVisible();
   await page.goBack();
-  await expect(bab).toHaveText(["+1", "1 1/4"]);
+  await expect(bab).toHaveText(["+1", "Exact 1 1/4"]);
 
   await fractionalRow(page, 2).getByRole("button", { name: "Remove Rogue", exact: true }).click();
   await expect(fractionalRow(page, 1).getByRole("button", { name: "Change class", exact: true })).toBeFocused();
   await expect(page.locator(".fractional-total-level")).toHaveText("Total level: 1");
-  await expect(bab).toHaveText(["+0", "1/2"]);
+  await expect(bab).toHaveText(["+0", "Exact 1/2"]);
   await chooseClass(page, 1, "Barbarian");
   await page.getByRole("button", { name: "Add class" }).click();
   // Position-based fallback numbering reuses "Class 2" even though the internal key incremented.
@@ -783,7 +799,7 @@ test("Fractional bonuses combines class defaults exactly, with edits and rule na
   await expect(fractionalRow(page, 2).getByRole("button", { name: "Choose a class", exact: true })).toBeFocused();
   await chooseClass(page, 2, "Fighter");
   const fortitude = fractionalTotal(page, "Fortitude").locator("dd");
-  await expect(fortitude).toHaveText(["+3", "3 · Includes +2 once"]);
+  await expect(fortitude).toHaveText(["+3", "Exact 3 · Includes +2 once"]);
 
   await chooseClass(page, 1, "Cleric");
   await fractionalRow(page, 1).getByRole("spinbutton", { name: "Levels" }).fill("5");
@@ -811,10 +827,7 @@ test("Fractional bonuses combines class defaults exactly, with edits and rule na
   }
 });
 
-test("Fractional bonuses handles a prestige class and manual progressions without assuming a missing rate", async ({ page, context }) => {
-  await installLibrary(page);
-  await waitControlled(page);
-  await context.setOffline(true);
+test("Fractional bonuses handles a prestige class and manual progressions without assuming a missing rate", async ({ page }) => {
   await page.goto("#/quick/fractional-bonuses");
   const row = fractionalRow(page, 1);
   const fortitude = fractionalTotal(page, "Fortitude").locator("dd");
@@ -824,29 +837,93 @@ test("Fractional bonuses handles a prestige class and manual progressions withou
   await expect(row.getByRole("radio", { name: "Full", exact: true })).toBeChecked();
   const fortitudeRate = row.getByRole("group", { name: "Fortitude", exact: true });
   await expect(fortitudeRate.getByRole("radio", { name: "Good" })).toBeChecked();
-  await expect(fortitude).toHaveText(["+2", "2 1/2 · Includes +2 once"]);
+  await expect(fortitude).toHaveText(["+2", "Exact 2 1/2 · Includes +2 once"]);
   await fortitudeRate.getByRole("radio", { name: "Poor" }).check();
-  await expect(fortitude).toHaveText(["+0", "1/3"]);
+  await expect(fortitude).toHaveText(["+0", "Exact 1/3"]);
 
   const levels = row.getByRole("spinbutton", { name: "Levels" });
+  const hint = row.getByText("Enter a whole number of levels (1 or more).", { exact: true });
+  await levels.fill("");
+  await expect(levels).toHaveValue("");
+  await expect(levels).toHaveAttribute("aria-invalid", "false");
+  await expect(hint).toBeHidden();
+  await expect(fortitude.first()).toHaveText("—");
+  await levels.press("Tab");
+  await expect(hint).toBeVisible();
+  await expect(levels).toHaveAttribute("aria-invalid", "true");
+
   await levels.fill("0");
   await expect(levels).toHaveAttribute("aria-invalid", "true");
-  const error = row.getByRole("alert");
-  await expect(error).toHaveText("Enter a whole number of levels between 1 and 65,535.");
-  const errorId = await error.getAttribute("id");
-  expect(errorId).toBeTruthy();
-  await expect(levels).toHaveAttribute("aria-describedby", errorId!);
+  await expect(levels).toHaveAccessibleDescription("Enter a whole number of levels (1 or more).");
+  await expect(row.getByRole("alert")).toHaveCount(0);
+  await levels.fill("65536");
+  await expect(levels).toHaveAccessibleDescription("That’s too many levels. Enter a smaller number.");
   await expect(fortitude.first()).toHaveText("—");
   await levels.fill("3");
   await expect(levels).toHaveAttribute("aria-invalid", "false");
   await expect(levels).not.toHaveAttribute("aria-describedby");
-  await expect(fortitude).toHaveText(["+1", "1"]);
+  await expect(fortitude).toHaveText(["+1", "Exact 1"]);
 });
 
-test("Fractional bonuses filters inactive books, shows Kind · Book, and handles Escape and query clearing", async ({ page, context }) => {
-  await installLibrary(page);
-  await waitControlled(page);
-  await context.setOffline(true);
+test("Fractional bonuses keeps custom labels until Reset or reload and restores focus after the last removal", async ({ page }) => {
+  await page.goto("#/quick/fractional-bonuses");
+  await expect(page.getByText("This worksheet clears on reload.")).toBeVisible();
+  const row = fractionalRow(page, 1);
+  const label = row.getByRole("textbox", { name: "Label (optional)" });
+  const levels = row.getByRole("spinbutton", { name: "Levels" });
+  const choose = row.getByRole("button", { name: "Choose a class", exact: true });
+  const add = page.getByRole("button", { name: "Add class", exact: true });
+  await label.fill("  Racial HD  ");
+  await expect(row.getByRole("heading", { name: "Racial HD", exact: true })).toBeVisible();
+  await levels.fill("4");
+  await row.getByRole("radio", { name: "Half", exact: true }).check();
+  for (const save of ["Fortitude", "Reflex", "Will"]) {
+    await row.getByRole("group", { name: save, exact: true }).getByRole("radio", { name: "Poor" }).check();
+  }
+  const bab = fractionalTotal(page, "BAB").locator("dd");
+  await expect(bab).toHaveText(["+2", "Exact 2"]);
+
+  await page.getByRole("link", { name: "Read the rule", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Fractional Base Bonuses", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(label).toHaveValue("  Racial HD  ");
+  await expect(bab).toHaveText(["+2", "Exact 2"]);
+
+  await row.getByRole("button", { name: "Remove Racial HD", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(add).toBeFocused();
+  await expect(page.locator(".fractional-total p.subtle").filter({ hasText: "No classes yet. Add a class to get started." })).toBeVisible();
+  await expect(bab.first()).toHaveText("—");
+
+  await add.click();
+  await expect(choose).toBeFocused();
+  await chooseClass(page, 1, "Fighter");
+  await label.fill("Homebrew fighter");
+  await expect(row.getByRole("heading", { name: "Homebrew fighter", exact: true })).toBeVisible();
+  await expect(row.getByRole("link", { name: "Open Fighter rules", exact: true })).toBeVisible();
+  await label.fill("");
+  await expect(row.getByRole("heading", { name: "Fighter", exact: true })).toBeVisible();
+  await label.fill("Homebrew fighter");
+  await levels.fill("5");
+  await add.click();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator(".fractional-row")).toHaveCount(1);
+  await expect(row.getByRole("heading", { name: "Class 1", exact: true })).toBeVisible();
+  await expect(choose).toBeFocused();
+  await expect(label).toHaveValue("");
+  await expect(levels).toHaveValue("1");
+  await expect(row.locator("input[type=radio]:checked")).toHaveCount(0);
+  await expect(bab.first()).toHaveText("—");
+
+  await label.fill("Session only");
+  await add.click();
+  await page.reload();
+  await expect(page.locator(".fractional-row")).toHaveCount(1);
+  await expect(label).toHaveValue("");
+  await expect(levels).toHaveValue("1");
+});
+
+test("Fractional bonuses filters inactive books, shows Kind · Book, and handles Escape and query clearing", async ({ page }) => {
   await page.goto("#/quick/fractional-bonuses");
 
   const row = fractionalRow(page, 1);
@@ -854,18 +931,26 @@ test("Fractional bonuses filters inactive books, shows Kind · Book, and handles
   await choose.click();
   const search = row.getByRole("searchbox", { name: "Find a class" });
   await expect(search).toBeFocused();
+  await expect(search).toHaveAttribute("autocomplete", "off");
+  const matchCount = row.locator(".fractional-picker-panel").getByRole("status");
+  await expect(matchCount).toHaveText(/^[\d,]+ matching classes$/);
 
   await search.fill("Wizard");
   const wizardChoice = row.locator(".worksheet-choice-list button")
     .filter({ has: page.locator(".quick-search-name", { hasText: /^Wizard$/ }) })
     .first();
   await expect(wizardChoice.locator(".quick-search-meta")).toHaveText("Class · Core Rulebook");
+  const wizardButton = await wizardChoice.elementHandle();
+  await search.fill("Wizar");
+  await expect(wizardChoice).toBeVisible();
+  expect(await wizardButton.evaluate((button) => button.isConnected)).toBe(true);
 
   await search.fill("Eldritch Knight");
   const ekChoice = row.locator(".worksheet-choice-list button")
     .filter({ has: page.locator(".quick-search-name", { hasText: /^Eldritch Knight$/ }) })
     .first();
   await expect(ekChoice.locator(".quick-search-meta")).toHaveText("Prestige class · Core Rulebook");
+  await expect(matchCount).toHaveText("1 matching class");
 
   await search.fill("Arclord of Nex");
   await expect(row.locator(".worksheet-choice-list button")
@@ -888,7 +973,8 @@ test("Fractional bonuses filters inactive books, shows Kind · Book, and handles
   const filteredSearch = filteredRow.getByRole("searchbox", { name: "Find a class" });
   await expect(filteredSearch).toBeFocused();
   await filteredSearch.fill("Arclord of Nex");
-  await expect(filteredRow.locator(".worksheet-choice-list")).toHaveText("No matching classes.");
+  await expect(filteredRow.locator(".fractional-picker-panel").getByRole("status")).toHaveText("No matching classes.");
+  await expect(filteredRow.locator(".worksheet-choice-list button")).toHaveCount(0);
   await filteredSearch.fill("Wizard");
   await expect(filteredRow.locator(".worksheet-choice-list button")
     .filter({ has: page.locator(".quick-search-name", { hasText: /^Wizard$/ }) })
