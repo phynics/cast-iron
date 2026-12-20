@@ -1,0 +1,206 @@
+import type { Locator, Request } from "@playwright/test";
+import { installedTest as test, expect, type Page } from "./fixtures";
+import { installLibrary, waitControlled } from "./helpers";
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const status = (page: Page) => page.getByRole("status").and(page.locator(".dice-result"));
+const pool = (page: Page) => page.getByRole("group", { name: "Dice pool" });
+const faces = (page: Page) => page.locator(".dice-face");
+
+async function activate(control: Locator, isMobile: boolean, force = false) {
+  if (isMobile) await control.tap({ force });
+  else await control.click({ force });
+}
+
+async function hold(control: Locator, isMobile: boolean, whileDown: () => Promise<void>) {
+  await control.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await control.boundingBox())!;
+  const point = { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+  const page = control.page();
+  if (isMobile) {
+    // Playwright's touchscreen API only taps. CDP keeps a real touch down across the timer.
+    const session = await page.context().newCDPSession(page);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    try {
+      await whileDown();
+    } finally {
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await session.detach();
+    }
+  } else {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    try {
+      await whileDown();
+    } finally {
+      await page.mouse.up();
+    }
+  }
+}
+
+test.beforeEach(async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  const requests: string[] = [];
+  const record = (request: Request) => requests.push(request.url());
+  page.on("request", record);
+  const tools = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true });
+  await tools.click();
+  await page.getByRole("link", { name: "Dice", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick\/dice$/);
+  await expect(page.getByRole("heading", { name: "Dice", exact: true, level: 1 })).toBeVisible();
+  await expect(tools).toHaveAttribute("aria-current", "page");
+  expect(requests).toEqual([]);
+  page.off("request", record);
+});
+
+test("Dice rolls and repeats a mixed pool offline, then removes and clears dice", async ({ page, isMobile }, info) => {
+  if (!isMobile) await page.setViewportSize({ width: 1280, height: 900 });
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+
+  const roll = button(page, "Roll");
+  const clear = button(page, "Clear pool");
+  const d20 = button(page, "d20");
+  const d8 = button(page, "d8");
+  await expect(roll).toBeDisabled();
+  await expect(clear).toBeDisabled();
+  await expect(status(page)).toHaveAttribute("aria-live", "polite");
+  await expect(status(page)).toHaveAttribute("aria-atomic", "true");
+  await expect(status(page)).toBeEmpty();
+  await expect(page.locator("main a")).toHaveCount(0);
+
+  const picker = page.getByRole("group", { name: "Add dice" });
+  const dieNames = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
+  await expect(picker.getByRole("button")).toHaveCount(dieNames.length);
+  for (const [index, die] of dieNames.entries()) {
+    await expect(picker.getByRole("button").nth(index)).toHaveAccessibleName(die);
+  }
+  await activate(d20, isMobile);
+  await activate(d20, isMobile);
+  await activate(d8, isMobile);
+  await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
+  await expect(d20.locator(".dice-count")).toHaveText("2");
+  await expect(d8.locator(".dice-count")).toHaveText("1");
+  await expect(clear).toBeEnabled();
+  await expect(roll).toBeEnabled();
+
+  const checkMixedRoll = async () => {
+    await expect(faces(page)).toHaveCount(3);
+    const values = (await faces(page).allTextContents()).map(Number);
+    values.forEach((face, index) => {
+      expect(face).toBeGreaterThanOrEqual(1);
+      expect(face).toBeLessThanOrEqual(index < 2 ? 20 : 8);
+    });
+    const total = values.reduce((sum, face) => sum + face, 0);
+    await expect(page.locator(".dice-total")).toHaveText(String(total));
+    await expect(status(page).locator(".sr-only")).toHaveText(`2d20 + d8: ${values.join(", ")}, total ${total}`);
+    await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
+  };
+
+  await activate(roll, isMobile);
+  await checkMixedRoll();
+  await expect(faces(page).first()).toHaveCSS("animation-duration", "0.15s");
+  const firstTile = (await faces(page).first().elementHandle())!;
+  await activate(roll, isMobile);
+  await checkMixedRoll();
+  expect(await firstTile.evaluate((tile) => tile.isConnected)).toBe(false);
+  await firstTile.dispose();
+
+  for (const control of await page.locator(".dice-page").getByRole("button").all()) {
+    const box = (await control.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+  const screenshots = process.env.CAST_IRON_DICE_SCREENSHOTS;
+  if (screenshots) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({
+        path: `${screenshots}/${info.project.name}-${colorScheme}.png`,
+        animations: "disabled",
+      });
+    }
+  }
+
+  await hold(d8, isMobile, async () => {
+    await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
+    await expect(faces(page)).toHaveCount(1);
+    expect(await d8.evaluate((el) => el.dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true, cancelable: true,
+    })))).toBe(false);
+  });
+  await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
+  await expect(page.locator(".dice-total")).toHaveCount(0);
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+
+  const removeD20 = button(page, "Remove d20");
+  await expect(removeD20).toHaveAccessibleDescription("2d20");
+  await activate(removeD20, isMobile);
+  await expect(pool(page)).toHaveText("d20 + d8", { useInnerText: true });
+  await removeD20.press("Enter");
+  await expect(d20).toBeFocused();
+  await expect(pool(page)).toHaveText("d8", { useInnerText: true });
+  await activate(roll, isMobile);
+  await expect(faces(page)).toHaveCount(1);
+  await expect(page.locator(".dice-total")).toHaveCount(0);
+  await activate(clear, isMobile);
+  await expect(pool(page).getByRole("button")).toHaveCount(0);
+  await expect(roll).toBeDisabled();
+  await expect(clear).toBeDisabled();
+  await expect(d8.locator(".dice-count")).toBeHidden();
+  expect(requests).toEqual([]);
+
+  await d8.press("Space");
+  await expect(pool(page)).toHaveText("d8", { useInnerText: true });
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Dice", exact: true, level: 1 })).toBeVisible();
+  await expect(pool(page).getByRole("button")).toHaveCount(0);
+  await expect(status(page)).toBeEmpty();
+  await expect(roll).toBeDisabled();
+});
+
+test("Dice supports touch and keyboard quick rolls at the cap with reduced motion", async ({ page, isMobile }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const d20 = button(page, "d20");
+  const d8 = button(page, "d8");
+  for (let i = 0; i < 20; i++) await activate(d20, isMobile);
+  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+  await expect(d20).toHaveAttribute("aria-disabled", "true");
+  await expect(d8).toHaveAttribute("aria-disabled", "true");
+  await activate(d8, isMobile, true);
+  await expect(status(page)).toBeEmpty();
+  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+
+  await hold(d8, isMobile, async () => {
+    await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
+  });
+  await expect(faces(page)).toHaveCount(1);
+  await expect(faces(page)).toHaveCSS("animation-name", "none");
+  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+
+  const d4 = button(page, "d4");
+  await d4.press("Shift+Enter");
+  await expect(d4).toBeFocused();
+  await expect(status(page).locator(".sr-only")).toHaveText(/^d4: [1-4]$/);
+  const d100 = button(page, "d100");
+  await d100.press("Shift+Space");
+  await expect(d100).toBeFocused();
+  await expect(status(page).locator(".sr-only")).toHaveText(/^d100: (?:[1-9]\d?|100)$/);
+  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+  await expect(page.locator(".dice-total")).toHaveCount(0);
+
+  await button(page, "Remove d20").press("Space");
+  await expect(d8).toHaveAttribute("aria-disabled", "false");
+  // The keyboard shortcut must suppress the ordinary Space click below the cap as well.
+  await d8.press("Shift+Space");
+  await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
+  await expect(pool(page)).toHaveText("19d20", { useInnerText: true });
+  await d8.press("Enter");
+  await expect(pool(page)).toHaveText("19d20 + d8", { useInnerText: true });
+  await activate(button(page, "Roll"), isMobile);
+  await expect(faces(page)).toHaveCount(20);
+});

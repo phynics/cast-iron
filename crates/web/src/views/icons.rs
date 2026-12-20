@@ -6,6 +6,7 @@
 //! The star reuses the path already drawn on an entry and in the Home list. The chevrons match
 //! the filter menu and the book rows.
 
+use crate::dice::Die;
 use leptos::prelude::*;
 
 /// An outlined star: nothing is bookmarked.
@@ -254,6 +255,40 @@ pub fn offline() -> impl IntoView {
             <path d="M12 19h.01"/>
         </svg>
     }
+}
+
+/// The outline behind a rolled face.
+pub fn die(die: Die) -> web_sys::Element {
+    let outline = match die {
+        Die::D4 => "M12 2.5 22 20.5H2z",
+        Die::D6 => {
+            "M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5z"
+        }
+        Die::D8 => "M12 2 21 12l-9 10-9-10z",
+        Die::D10 => "M12 2 22 9.5l-3.5 7L12 22l-6.5-5.5L2 9.5z",
+        Die::D12 => "M12 2 22 9.5 18 21H6L2 9.5z",
+        Die::D20 => "M12 2 21 7v10l-9 5-9-5V7z",
+        Die::D100 => "M7 3.5h10L22 12l-5 8.5H7L2 12z",
+    };
+    use leptos::tachys::renderer::Rndr;
+    const SVG: &str = "http://www.w3.org/2000/svg";
+    let svg = Rndr::create_element("svg", Some(SVG));
+    for (name, value) in [
+        ("viewBox", "0 0 24 24"),
+        ("fill", "none"),
+        ("stroke", "currentColor"),
+        ("stroke-width", "1.8"),
+        ("stroke-linecap", "round"),
+        ("stroke-linejoin", "round"),
+        ("aria-hidden", "true"),
+    ] {
+        let _ = svg.set_attribute(name, value);
+    }
+    let path = Rndr::create_element("path", Some(SVG));
+    let _ = path.set_attribute("d", outline);
+    let _ = path.set_attribute("vector-effect", "non-scaling-stroke");
+    let _ = svg.append_child(&path);
+    svg
 }
 
 /// The shell navigation icon for `label`.

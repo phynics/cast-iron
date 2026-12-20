@@ -7253,6 +7253,137 @@ label.choice-row {
   accent-color: var(--accent);
 }
 
+/* Dice (#883) */
+.dice-page {
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.dice-result {
+  display: grid;
+  place-items: center;
+  min-block-size: 7rem;
+  padding: var(--space-3);
+  text-align: center;
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--radius);
+}
+
+.dice-total {
+  font: 700 2.5rem / var(--leading-tight) var(--font-display);
+}
+
+.dice-faces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.dice-face {
+  display: grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  font-weight: 700;
+}
+
+.dice-face > * {
+  grid-area: 1 / 1;
+}
+
+.dice-face svg {
+  width: 100%;
+  height: 100%;
+  color: var(--control-edge);
+}
+
+.dice-face span {
+  font-size: var(--step-1);
+}
+
+.dice-face:only-child span {
+  font-size: var(--step-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dice-face {
+    animation: dice-appear 150ms ease-out;
+  }
+}
+
+@keyframes dice-appear {
+  from { opacity: 0; }
+}
+
+.dice-pool {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.dice-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.dice-term {
+  white-space: nowrap;
+}
+
+.dice-pool .btn,
+.dice-picker .btn {
+  min-inline-size: var(--touch);
+  padding-inline: var(--space-1);
+}
+
+.dice-pool > .btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.dice-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-1);
+}
+
+.dice-picker .btn {
+  flex: 1 0 auto;
+  position: relative;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.dice-picker [aria-disabled="true"] {
+  color: var(--ink-muted);
+  background: var(--surface-2);
+}
+
+.dice-count {
+  position: absolute;
+  pointer-events: none;
+  inset-block-start: -0.4rem;
+  inset-inline-end: 0.1rem;
+  padding-inline: var(--space-1);
+  border-radius: var(--radius);
+  color: var(--accent-ink);
+  background: var(--accent);
+  font-size: var(--step--2);
+  line-height: 1.25;
+}
+
+.dice-roll {
+  inline-size: 100%;
+  margin-block-start: var(--space-3);
+}
+
 /* Tools landing page (#866) */
 .tools-interactive > h2 {
   margin: var(--space-4) 0 var(--space-3);

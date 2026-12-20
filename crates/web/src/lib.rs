@@ -27,6 +27,7 @@ pub mod class_summary;
 pub mod content_cache;
 pub mod density;
 pub mod diagnostics;
+mod dice;
 pub mod discovery;
 pub mod fmt;
 pub mod focus_guard;

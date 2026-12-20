@@ -58,6 +58,12 @@ const interactiveTools = [
     heading: "Attack routine",
   },
   {
+    name: "Dice",
+    description: "Roll individual dice or a pool.",
+    href: "#/quick/dice",
+    heading: "Dice",
+  },
+  {
     name: "Spellcasting",
     description: "Prepare spells, track daily slots, and check spells in play.",
     href: "#/quick/spellcasting",
@@ -120,6 +126,10 @@ test("Tools gives interactive tools a dedicated section with descriptions and op
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true }))
       .toHaveAttribute("aria-current", "page");
     await expect(page.locator("main")).toBeFocused();
+    if (tool.name === "Dice") {
+      await expect(breadcrumb).toHaveCount(0);
+      continue;
+    }
     await expect(breadcrumb.getByRole("link")).toHaveText(["Tools"]);
     const toolsCrumb = breadcrumb.getByRole("link", { name: "Tools", exact: true });
     await expect(toolsCrumb).toHaveAttribute("href", "#/quick");
@@ -514,10 +524,10 @@ test("An empty unscoped Quick search leads with the Tools row, which typing and 
 
   // Empty and unscoped: the first option, with the muted line, in the existing row form.
   const first = quickAllOptions(page).first();
-  await expect(first).toHaveText("ToolsAttack routine · Spellcasting · Fractional bonuses · Quick reference");
+  await expect(first).toHaveText("ToolsAttack routine · Dice · Spellcasting · Fractional bonuses · Quick reference");
   await expect(first.locator(".quick-search-name")).toHaveText("Tools");
   await expect(first.locator(".quick-search-meta"))
-    .toHaveText("Attack routine · Spellcasting · Fractional bonuses · Quick reference");
+    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Quick reference");
   await expect(referenceRow(page)).toHaveCount(1);
   // Nothing else is highlighted until a key moves the highlight.
   await expect(quickAllOptions(page).locator("xpath=self::*[@aria-selected='true']")).toHaveCount(0);
