@@ -597,6 +597,40 @@ impl Transfer {
         check(self.version == VERSION, "Unsupported worksheet version.")?;
         self.worksheet.validate()
     }
+
+    pub fn canonicalize_spells(
+        &mut self,
+        mut resolve: impl FnMut(&EntryId) -> Result<EntryId, &'static str>,
+    ) -> Result<(), &'static str> {
+        let sheet = &mut self.worksheet;
+        for spell in sheet.spell_ids_mut() {
+            *spell = resolve(spell)?;
+        }
+        let mut seen = BTreeSet::new();
+        sheet.book.retain(|spell| seen.insert(spell.clone()));
+        for level in &mut sheet.levels {
+            let mut seen = BTreeSet::new();
+            level.rows.retain(|row| {
+                row.spell.as_ref().is_none_or(|spell| {
+                    (level.number > 0
+                        && sheet.classes.iter().any(|class| {
+                            class.id == row.class_id && class.style == Style::Individual
+                        }))
+                        || seen.insert((row.class_id, spell.clone()))
+                })
+            });
+        }
+        let mut seen = BTreeSet::new();
+        sheet.conversions.retain(|item| {
+            seen.insert((
+                item.spell.clone(),
+                item.minimum,
+                item.source.clone(),
+                item.conditions.clone(),
+            ))
+        });
+        self.validate()
+    }
 }
 
 /// One record commits the replacement and its recovery copy together.
@@ -995,12 +1029,16 @@ impl Worksheet {
         Ok(())
     }
 
-    pub fn spell_ids(&self) -> impl Iterator<Item = &EntryId> {
+    fn spell_ids_mut(&mut self) -> impl Iterator<Item = &mut EntryId> {
         self.levels
-            .iter()
-            .flat_map(|level| level.rows.iter().filter_map(|row| row.spell.as_ref()))
-            .chain(self.book.iter())
-            .chain(self.conversions.iter().map(|reference| &reference.spell))
+            .iter_mut()
+            .flat_map(|level| level.rows.iter_mut().filter_map(|row| row.spell.as_mut()))
+            .chain(&mut self.book)
+            .chain(
+                self.conversions
+                    .iter_mut()
+                    .map(|reference| &mut reference.spell),
+            )
     }
 
     pub fn level(&self, number: u8) -> Option<&Level> {
@@ -1696,6 +1734,23 @@ mod tests {
             Some(spell("bless"))
         );
         assert_eq!(leveled.level(2).unwrap().rows.len(), 3);
+
+        let spent = leveled
+            .apply(Change::Expend(1, l1.rows[0].key))
+            .unwrap()
+            .apply(Change::ExpendPool {
+                class_id: sorc_id,
+                number: 1,
+            })
+            .unwrap();
+        let transfer = Transfer::new(spent);
+        let raw = serde_json::to_string(&transfer).unwrap();
+        let restored = Transfer::parse(&raw).unwrap();
+        assert_eq!(restored, transfer);
+        let mixed = restored.worksheet.level(1).unwrap();
+        assert!(mixed.rows[0].spent);
+        assert_eq!(mixed.pool(sorc_id).unwrap().used, 1);
+        assert_eq!(mixed.pool(sorc_id).unwrap().bonus, 1);
     }
 
     #[test]
@@ -1714,6 +1769,136 @@ mod tests {
                 .notes
                 .nonconvertible
         );
+        let saved = Saved::parse(Some(&format!(
+            r#"{{"current":{v1_json},"before_import":{{"worksheet":{v1_json}}}}}"#
+        )))
+        .unwrap();
+        assert_eq!(saved.current.as_ref(), Some(&parsed));
+        assert_eq!(saved.before_import.unwrap().worksheet, Some(parsed));
+    }
+
+    #[test]
+    fn transfer_alias_collisions_keep_prepared_rows_and_shared_pools() {
+        let mut sheet = new(Style::Individual);
+        let prepared = sheet.primary_class().id;
+        let first = sheet.level(1).unwrap().rows[0].key;
+        let second = sheet.level(1).unwrap().rows[1].key;
+        let canonical = spell("bless");
+        let alias = spell("old-bless");
+        let missing = spell("missing");
+        for change in [
+            Change::Assign(1, first, canonical.clone()),
+            Change::Assign(1, second, alias.clone()),
+            Change::Expend(1, second),
+            Change::AddClass {
+                name: "Oracle".into(),
+                style: Style::Known,
+                list: "Oracle".into(),
+                show_book: false,
+                class_level: None,
+                ability_score: None,
+                specialty: None,
+                templates: vec![LevelTemplate {
+                    level: 1,
+                    base: 2,
+                    bonus: 0,
+                    specialty: None,
+                }],
+                cantrips: true,
+            },
+            Change::Record(alias.clone()),
+            Change::Record(canonical.clone()),
+            Change::Record(missing.clone()),
+        ] {
+            sheet = sheet.apply(change).unwrap();
+        }
+        let shared = sheet.classes[1].id;
+        let light = spell("light");
+        let old_light = spell("old-light");
+        for (class_id, number, spell) in [
+            (prepared, 0, old_light.clone()),
+            (prepared, 0, light.clone()),
+            (shared, 0, light.clone()),
+            (shared, 1, alias.clone()),
+            (shared, 1, canonical.clone()),
+        ] {
+            sheet = sheet
+                .apply(Change::AddRow {
+                    class_id,
+                    number,
+                    spell: Some(spell),
+                    kind: SlotKind::Standard,
+                })
+                .unwrap();
+        }
+        sheet = sheet
+            .apply(Change::ExpendPool {
+                class_id: shared,
+                number: 1,
+            })
+            .unwrap();
+        for (spell, conditions) in [
+            (alias.clone(), "A"),
+            (canonical.clone(), "A"),
+            (canonical.clone(), "B"),
+        ] {
+            sheet = sheet
+                .apply(Change::Conversion(Conversion {
+                    key: 0,
+                    spell,
+                    minimum: 1,
+                    source: "Rule".into(),
+                    conditions: conditions.into(),
+                }))
+                .unwrap();
+        }
+        let next_key = sheet.next_key;
+        let first_shared = sheet.level(1).unwrap().rows[2].key;
+        let mut transfer = Transfer::new(sheet);
+        transfer
+            .canonicalize_spells(|id| {
+                Ok(if *id == alias {
+                    canonical.clone()
+                } else if *id == old_light {
+                    light.clone()
+                } else {
+                    id.clone()
+                })
+            })
+            .unwrap();
+        let sheet = transfer.worksheet;
+        assert_eq!(sheet.book, vec![canonical.clone(), missing]);
+        let l1 = sheet.level(1).unwrap();
+        assert_eq!(
+            l1.rows.iter().map(|row| row.key).collect::<Vec<_>>(),
+            [first, second, first_shared]
+        );
+        assert!(
+            l1.rows
+                .iter()
+                .all(|row| row.spell.as_ref() == Some(&canonical))
+        );
+        assert!(l1.rows[1].spent);
+        assert_eq!(l1.pool(shared).unwrap().used, 1);
+        assert_eq!(
+            sheet
+                .level(0)
+                .unwrap()
+                .rows
+                .iter()
+                .map(|row| row.class_id)
+                .collect::<Vec<_>>(),
+            [prepared, shared]
+        );
+        assert_eq!(
+            sheet
+                .conversions
+                .iter()
+                .map(|item| item.conditions.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "B"]
+        );
+        assert_eq!(sheet.next_key, next_key);
     }
 
     #[test]

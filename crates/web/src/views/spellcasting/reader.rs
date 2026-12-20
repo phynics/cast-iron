@@ -17,7 +17,7 @@ pub(super) struct Read {
     pub origin: Origin,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Purpose {
     Row {
         class_id: u32,
@@ -25,7 +25,7 @@ pub(super) enum Purpose {
         row: Option<u32>,
     },
     Book,
-    Conversion(Option<u32>),
+    Conversion(Option<Conversion>),
 }
 
 #[derive(Clone)]
@@ -155,35 +155,36 @@ fn school_short(school: &str) -> &str {
 }
 
 pub(super) fn load_summaries(page: Page) {
-    let requested = StoredValue::new_local(BTreeSet::new());
-    util::effect(move || {
-        let ids = page.sheet.with(|sheet| {
-            let mut ids = Vec::new();
-            if let Some(sheet) = sheet {
-                for spell in sheet
-                    .levels
+    let spells = Memo::new(move |_| {
+        page.sheet.with(|sheet| {
+            let mut ids = BTreeSet::new();
+            ids.extend(
+                sheet
                     .iter()
+                    .flat_map(|sheet| &sheet.levels)
                     .flat_map(|level| level.rows.iter().filter_map(|row| row.spell.as_ref()))
-                {
-                    ids.push(page.canonical(spell));
-                }
-            }
+                    .map(|id| page.canonical(id)),
+            );
             ids
-        });
+        })
+    });
+    util::effect(move || {
         let Some(library) = page.library.try_get_value() else {
             return;
         };
-        let ids: Vec<_> = ids
-            .into_iter()
-            .filter(|id| {
-                let mut inserted = false;
-                requested.update_value(|requested| inserted = requested.insert(id.clone()));
-                inserted
-                    && library
-                        .stub(id)
-                        .is_some_and(|stub| stub.kind == EntryKind::Spell)
+        let ids: Vec<_> = spells.with(|ids| {
+            page.summaries.with_untracked(|summaries| {
+                ids.iter()
+                    .filter(|id| {
+                        !summaries.contains_key(*id)
+                            && library
+                                .stub(id)
+                                .is_some_and(|stub| stub.kind == EntryKind::Spell)
+                    })
+                    .cloned()
+                    .collect()
             })
-            .collect();
+        });
         if ids.is_empty() {
             return;
         }
@@ -213,6 +214,30 @@ pub(super) fn load_summaries(page: Page) {
             }
         });
     });
+}
+
+fn conversion_minimum<'a>(
+    lists: &SpellLists,
+    spell: &EntryId,
+    class_names: impl IntoIterator<Item = &'a str>,
+) -> u8 {
+    let Some(index) = lists.spells.iter().position(|entry| &entry.0 == spell) else {
+        return 1;
+    };
+    let level = |class: &cast_iron_schema::SpellListClass| {
+        class
+            .levels
+            .iter()
+            .filter(|level| level.spells.contains(&(index as u32)))
+            .map(|level| level.level)
+            .min()
+    };
+    class_names
+        .into_iter()
+        .find_map(|name| crate::graph::find_list(lists, name).and_then(level))
+        .or_else(|| lists.classes.iter().filter_map(level).min())
+        .unwrap_or(1)
+        .clamp(1, 9)
 }
 
 #[component]
@@ -635,15 +660,24 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
             <button class="btn btn-primary" disabled=move || same || page.session.busy.get() on:click=move |_| {
                 if let Some(change) = &change {
                     let undo = matches!(change, Change::Assign(..));
-                    page.change(change.clone(), format!("{} saved.", page.title(&spell_for_commit)), focus.clone(), undo);
-                } else if let Purpose::Conversion(key) = pick.purpose {
-                    let existing = page.sheet.with_untracked(|s| {
-                        s.as_ref()?.conversions.iter().find(|item| Some(item.key) == key).cloned()
-                    });
+                    let _ = page.try_change(change.clone(), format!("{} saved.", page.title(&spell_for_commit)), focus.clone(), undo);
+                } else if let Purpose::Conversion(draft) = &pick.purpose {
                     page.open(Screen::Conversion(Conversion {
                         spell: spell_for_commit.clone(),
-                        ..existing.unwrap_or_else(|| Conversion {
-                            key: 0, minimum: 1, source: String::new(), conditions: String::new(), spell: spell_for_commit.clone()
+                        ..draft.clone().unwrap_or_else(|| Conversion {
+                            key: 0,
+                            minimum: page.lists.with_untracked(|lists| {
+                                let Some(lists) = lists.as_deref() else { return 1; };
+                                page.sheet.with_untracked(|sheet| conversion_minimum(
+                                    lists,
+                                    &spell_for_commit,
+                                    std::iter::once(pick.scope.as_str())
+                                        .chain(sheet.iter().flat_map(|sheet| sheet.classes.iter().map(|class| class.list.as_str()))),
+                                ))
+                            }),
+                            source: String::new(),
+                            conditions: String::new(),
+                            spell: spell_for_commit.clone(),
                         })
                     }));
                 }
@@ -753,6 +787,26 @@ mod tests {
 
     fn spell_id(slug: &str) -> EntryId {
         EntryId::parse(format!("ref/spell/{slug}")).unwrap()
+    }
+
+    #[test]
+    fn conversion_minimum_uses_class_rank_and_supports_overrides() {
+        let lists = sample_lists();
+        let spell = spell_id("lesser-restoration");
+        assert_eq!(conversion_minimum(&lists, &spell, ["Cleric", "Paladin"]), 2);
+        assert_eq!(conversion_minimum(&lists, &spell, ["Paladin", "Cleric"]), 1);
+        assert_eq!(
+            conversion_minimum(&lists, &spell_id("fireball"), ["Cleric"]),
+            3
+        );
+        assert_eq!(
+            conversion_minimum(&lists, &spell_id("light"), ["Cleric"]),
+            1
+        );
+        assert_eq!(
+            conversion_minimum(&lists, &spell_id("missing"), ["Cleric"]),
+            1
+        );
     }
 
     fn sample_lists() -> SpellLists {
