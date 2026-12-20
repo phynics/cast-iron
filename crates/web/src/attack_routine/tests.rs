@@ -294,47 +294,87 @@ fn secondary_roles_and_scoped_modifiers_keep_identity() {
 }
 
 #[test]
-fn projectile_families_caps_and_explicit_choices() {
-    let (mut sheet, _) = armed();
+fn bow_strength_limits_match_in_preview_breakdown_and_copy() {
+    use Family::{Bow, Composite};
+    use Scaling::{Auto, Half, OneAndHalf};
+
+    const BOW: &str = "Bow STR (penalty only)";
+    const COMPOSITE: &str = "Composite STR (rating cap)";
+    const HALF: &str = "Half Composite STR (rating cap)";
+    const ONE_AND_HALF: &str = "1½ × Composite STR (rating cap)";
+    let (mut sheet, id) = armed();
+    for (family, strength, rating, scaling, bonus, label, expected, capped) in [
+        (Bow, 4, 0, Auto, 9, BOW, 0, false),
+        (Bow, -3, 0, Half, 9, BOW, -3, false),
+        (Composite, 4, 2, Auto, 9, COMPOSITE, 2, true),
+        (Composite, 2, 2, Auto, 9, COMPOSITE, 2, false),
+        (Composite, 1, 2, Auto, 7, COMPOSITE, 1, false),
+        (Composite, -3, 2, Half, 7, COMPOSITE, -3, false),
+        (Composite, 4, 0, Auto, 9, COMPOSITE, 0, true),
+        (Composite, 4, 2, Half, 9, HALF, 1, true),
+        (Composite, 2, 2, OneAndHalf, 9, ONE_AND_HALF, 2, true),
+    ] {
+        sheet.strength = strength;
+        for ability in [Ability::Auto, Ability::Strength] {
+            let mut bow = weapon("Bow", family);
+            bow.rating = rating;
+            bow.damage = ability;
+            bow.scaling[Use::Projectile as usize] = scaling;
+            let preview = sheet.preview(&bow, Some(id));
+            sheet.weapons[0].1 = bow;
+            let sequence = sheet.sequence();
+            let roll = math(&sequence, Source::Primary(0));
+            assert_eq!(&preview, roll);
+            assert_eq!(roll.bonus(), bonus);
+            assert_eq!(damage(roll, label), Some(expected));
+            assert_eq!(
+                roll.attack
+                    .iter()
+                    .any(|(label, value)| label == "Below composite STR rating" && *value == -2),
+                bonus == 7
+            );
+            assert_eq!(
+                roll.notes
+                    .contains(&"Composite bow caps STR damage at its rating."),
+                capped
+            );
+            let dice = if expected == 0 {
+                "1d6".into()
+            } else {
+                format!("1d6 {expected:+}")
+            };
+            assert_eq!(roll.damage_text(), dice);
+            assert_eq!(
+                sequence.copy_text().lines().next().unwrap(),
+                format!("1. Bow [Projectile] {bonus:+} ({dice}) · Primary")
+            );
+        }
+    }
+
+    sheet.strength = -3;
     let primary = &mut sheet.weapons[0].1;
-    primary.set_family(Family::Composite);
-    primary.rating = 2;
-    assert_eq!(
-        damage(
-            math(&sheet.sequence(), Source::Primary(0)),
-            "Composite STR (rating cap)"
-        ),
-        Some(2)
-    );
-    sheet.strength = 1;
+    primary.damage = Ability::Dexterity;
+    primary.scaling[Use::Projectile as usize] = Scaling::Auto;
     assert_eq!(bonuses(&sheet.sequence()), [7, 2]);
     assert_eq!(
-        damage(
-            math(&sheet.sequence(), Source::Primary(0)),
-            "Composite STR (rating cap)"
-        ),
-        Some(1)
+        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        Some(3)
     );
-    sheet.strength = -3;
+    sheet.weapons[0].1.default_use = Use::Melee;
+    sheet.weapons[0].1.damage = Ability::Strength;
     assert_eq!(
-        damage(
-            math(&sheet.sequence(), Source::Primary(0)),
-            "Composite STR (rating cap)"
-        ),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
         Some(-3)
     );
+}
+
+#[test]
+fn other_projectile_families_and_explicit_choices() {
+    let (mut sheet, _) = armed();
+    sheet.strength = -3;
     sheet.weapons[0].1.set_family(Family::Crossbow);
-    assert_eq!(sheet.weapons[0].1.rating, 0);
     assert_eq!(bonuses(&sheet.sequence()), [9, 4]);
     assert!(!sheet.sequence().many_available);
-    sheet.weapons[0].1.set_family(Family::Bow);
-    assert_eq!(
-        damage(
-            math(&sheet.sequence(), Source::Primary(0)),
-            "Bow STR (penalty only)"
-        ),
-        Some(-3)
-    );
     sheet.weapons[0].1.damage = Ability::Dexterity;
     assert_eq!(
         damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
@@ -504,6 +544,64 @@ fn both_flurry_progressions_and_ki_thresholds() {
 }
 
 #[test]
+fn named_flurry_rolls_use_the_chosen_hand_for_scoped_modifiers() {
+    let (mut sheet, id) = armed();
+    sheet.weapons[0].1.set_family(Family::Monk);
+    sheet.monk_level = 3;
+    sheet.combat.power = true;
+    for (scope, name, attack, damage) in [
+        (Scope::Primary, "Primary training", 1, 2),
+        (Scope::Off, "Off-hand training", 3, 5),
+    ] {
+        let id = sheet.id();
+        sheet.modifiers.push((
+            id,
+            Modifier {
+                scope,
+                name: name.into(),
+                attack,
+                damage,
+                extra: ExtraDamage::default(),
+            },
+        ));
+    }
+    for (routine, primary_bonus, off_bonus) in
+        [(Routine::Original, 5, 7), (Routine::Unchained, 7, 9)]
+    {
+        sheet.choose_routine(routine);
+        sheet.roles_mut().grip = Grip::Two;
+        let manual = sheet.id();
+        sheet.roles_mut().manual.push(Additional {
+            id: manual,
+            name: "Named strike".into(),
+            weapon: Some(id),
+            hand: Hand::Off,
+            ..Additional::default()
+        });
+        let sequence = sheet.sequence();
+        let primary = math(&sequence, Source::Primary(0));
+        assert_eq!(sheet.preview(sheet.weapon(id).unwrap(), Some(id)), *primary);
+        assert_eq!(primary.bonus(), primary_bonus);
+        assert_eq!(damage(primary, "Primary training"), Some(2));
+        assert_eq!(
+            damage(math(&sequence, Source::Flurry(0)), "Off-hand training"),
+            None
+        );
+        let off = math(&sequence, Source::Manual(manual));
+        assert_eq!(off.bonus(), off_bonus);
+        assert_eq!(damage(off, "Primary training"), None);
+        assert_eq!(damage(off, "Off-hand training"), Some(5));
+        assert_eq!(damage(off, "STR"), Some(4));
+        assert_eq!(damage(off, "Power Attack"), Some(3));
+        assert!(sequence.copy_text().contains(&format!(
+            "Named strike · Axe [Melee] {off_bonus:+} (1d6 +12)"
+        )));
+        sheet.roles_mut().manual[0].hand = Hand::Primary;
+        assert_eq!(math(&sheet.sequence(), Source::Manual(manual)), primary);
+    }
+}
+
+#[test]
 fn spell_combat_has_no_implicit_attack_and_spellstrike_keeps_the_penalty() {
     let (mut sheet, _) = armed();
     sheet.strength = 0;
@@ -605,6 +703,24 @@ fn damage_scaling_can_be_overridden_independently_for_each_use() {
         damage(math(&sequence, Source::Primary(1)), "Half STR"),
         Some(2)
     );
+}
+
+#[test]
+fn changing_weapon_family_clears_every_scaling_override() {
+    let mut bow = weapon("Bow", Family::Composite);
+    bow.rating = 2;
+    let overrides = [Scaling::Half, Scaling::Full, Scaling::OneAndHalf];
+    bow.scaling = overrides;
+    bow.set_family(Family::Composite);
+    assert_eq!(bow.scaling, overrides);
+    assert_eq!(bow.rating, 2);
+    bow.set_family(Family::Thrown);
+    assert_eq!(bow.scaling, [Scaling::Auto; 3]);
+    assert_eq!(bow.rating, 0);
+    assert_eq!(bow.default_use, Use::Thrown);
+    bow.set_family(Family::Composite);
+    assert_eq!(bow.scaling, [Scaling::Auto; 3]);
+    assert_eq!(bow.default_use, Use::Projectile);
 }
 
 #[test]

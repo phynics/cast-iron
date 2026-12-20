@@ -117,7 +117,7 @@ impl Weapon {
     pub(crate) fn set_family(&mut self, family: Family) {
         if self.family != family {
             self.rating = 0;
-            self.scaling[Use::Projectile as usize] = Scaling::Auto;
+            self.scaling.fill(Scaling::Auto);
             self.default_use = match family {
                 family if family.projectile() => Use::Projectile,
                 Family::Thrown => Use::Thrown,

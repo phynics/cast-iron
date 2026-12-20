@@ -331,6 +331,116 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await expect(copied(page)).toContainText("Crossbow [Thrown, Improvised −4]");
 });
 
+test("Bow STR limits agree in the editor preview, roll breakdown, and copy", async ({ page }) => {
+  await setup(page, "6", "4", "3");
+  await add(page, "Bow", "Bow", "Primary weapon");
+  const first = rows(page).first();
+  const calculation = first.locator(".attack-calculation");
+  await calculation.locator("summary").first().click();
+
+  for (const [type, ability, str, attack, damage, dice] of [
+    ["Bow", "Auto", "4", "+9", "+0", "1d6"],
+    ["Bow", "STR", "4", "+9", "+0", "1d6"],
+    ["Bow", "STR", "-3", "+9", "-3", "1d6 -3"],
+    ["Composite bow", "Auto", "4", "+9", "+2", "1d6 +2"],
+    ["Composite bow", "STR", "4", "+9", "+2", "1d6 +2"],
+    ["Composite bow", "STR", "1", "+7", "+1", "1d6 +1"],
+    ["Composite bow", "STR", "-3", "+7", "-3", "1d6 -3"],
+  ] as const) {
+    await byLabel(page, "STR modifier").fill(str);
+    await button(page, "Edit primary weapon").click();
+    await editor(page).getByLabel("Weapon type").selectOption({ label: type });
+    if (type === "Composite bow") await editor(page).getByLabel("STR dmg cap").fill("2");
+    await editor(page).locator(details("Ability modifiers")).click();
+    await editor(page).getByLabel("Damage uses").selectOption({ label: ability });
+    const headline = `${attack} · ${dice}`;
+    await expect(editor(page).getByLabel("Weapon preview")).toHaveText(headline);
+    await button(page, "Save changes").click();
+
+    await expect(calculation.locator("summary strong").first()).toHaveText(headline);
+    const term = type === "Bow" ? "Bow STR (penalty only)" : "Composite STR (rating cap)";
+    await expect(first.getByText(term, { exact: true }).locator("..").locator("dd")).toHaveText(damage);
+    if (attack === "+7") {
+      await expect(first.getByText("Below composite STR rating", { exact: true }).locator("..").locator("dd")).toHaveText("-2");
+    }
+    await expect(copied(page)).toContainText(`1. Bow [Projectile] ${attack} (${dice}) · Primary`);
+  }
+});
+
+test("Changing weapon family resets scaling for every use", async ({ page }) => {
+  await setup(page, "6", "4", "3");
+  await add(page, "Bow", "Bow", "Primary weapon");
+  await button(page, "Edit primary weapon").click();
+  const dialog = editor(page);
+  await dialog.locator(details("Ability modifiers")).click();
+  const scaling = dialog.getByLabel("Damage scaling");
+  await scaling.selectOption({ label: "Half" });
+  await button(page, "Default use, Projectile").click();
+  await scaling.selectOption({ label: "1½ ×" });
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+10 · 1d6 +6");
+  await button(page, "Default use, Melee").click();
+  await scaling.selectOption({ label: "Half" });
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+5 · 1d6 +2");
+
+  await dialog.getByLabel("Weapon type").selectOption({ label: "Composite bow" });
+  await dialog.getByLabel("STR dmg cap").fill("2");
+  await expect(scaling.locator("option:checked")).toHaveText("Auto");
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+9 · 1d6 +2");
+  await button(page, "Default use, Projectile").click();
+  await expect(scaling.locator("option:checked")).toHaveText("Auto");
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+10 · 1d6 +4");
+  await button(page, "Default use, Melee").click();
+  await expect(scaling.locator("option:checked")).toHaveText("Auto");
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+5 · 1d6 +4");
+  await button(page, "Save changes").click();
+  await expect(copied(page)).toContainText("1. Bow [Thrown, Improvised −4] +5 (1d6 +4)");
+});
+
+test("Named off-hand rolls receive off-hand modifiers in both Flurry routines", async ({ page }) => {
+  await setup(page, "6", "4", "3");
+  await add(page, "Staff", "Monk weapon", "Primary weapon");
+  await page.locator(details("Exceptions and weapon profiles")).click();
+  for (const [index, hand, name, attack, damage] of [
+    [1, "Primary hand", "Primary training", "1", "2"],
+    [2, "Off hand", "Off-hand training", "3", "5"],
+  ] as const) {
+    await button(page, "Add hand or weapon modifier").click();
+    const modifier = page.getByRole("group", { name: `Scoped modifier ${index}` });
+    await modifier.getByLabel("Applies to").selectOption({ label: hand });
+    await modifier.getByLabel("Modifier name").fill(name);
+    await modifier.getByLabel("Modifier attack").fill(attack);
+    await modifier.getByLabel("Modifier damage").fill(damage);
+  }
+  for (const [routine, primary, off] of [
+    ["Flurry · Original monk", "+5", "+7"],
+    ["Flurry · Unchained monk", "+7", "+9"],
+  ] as const) {
+    await selectBox(page, "Routine").selectOption({ label: routine });
+    await byLabel(page, "Monk level").fill("3");
+    await selectBox(page, "Grip").selectOption({ label: "Two-handed" });
+    await byLabel(page, "Power Attack").check();
+    await button(page, "Add named attack").click();
+    const named = page.getByRole("group", { name: "Named attack 1" });
+    const hand = named.getByRole("combobox", { name: "Hand", exact: true });
+    await named.getByLabel("Attack name").fill("Named strike");
+    await named.getByLabel("Named attack 1 weapon").selectOption({ label: "Staff · 1d6 · Monk weapon" });
+    await expect(hand).toBeVisible();
+    await hand.selectOption({ label: "Off hand" });
+
+    const roll = rows(page).filter({ hasText: "Additional attack" });
+    await expect(rows(page).first().locator("summary strong").first()).toHaveText(`${primary} · 1d6 +9`);
+    await expect(roll.locator("summary strong").first()).toHaveText(`${off} · 1d6 +12`);
+    await roll.locator(".attack-calculation > summary").click();
+    await expect(roll.locator("dt").filter({ hasText: /^Off-hand training$/ })).toHaveCount(2);
+    await expect(roll.locator("dt").filter({ hasText: /^Primary training$/ })).toHaveCount(0);
+    await expect(copied(page)).toContainText(`Named strike · Staff [Melee] ${off} (1d6 +12)`);
+
+    await hand.selectOption({ label: "Primary" });
+    await expect(roll.locator("summary strong").first()).toHaveText(`${primary} · 1d6 +9`);
+    await expect(roll.locator("dt").filter({ hasText: /^Primary training$/ })).toHaveCount(2);
+  }
+});
+
 test("Extra damage rows, natural attacks, focus preservation, and 200% mobile layout", async ({ page }) => {
   await setup(page, "11", "4", "3");
   await add(page, "Bite", "Ordinary", "Primary weapon");
