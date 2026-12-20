@@ -225,8 +225,10 @@ main:focus {
 
 .skip-link {
   position: absolute;
-  left: var(--space-3);
-  top: -4rem;
+  inset-inline-start: var(--space-3);
+  /* Anchor the bottom edge above the viewport even when enlarged text wraps. */
+  bottom: 100%;
+  max-inline-size: calc(100% - 2 * var(--space-3));
   z-index: 10;
   padding: var(--space-2) var(--space-4);
   background: var(--accent);
@@ -237,6 +239,7 @@ main:focus {
 
 .skip-link:focus {
   top: var(--space-3);
+  bottom: auto;
 }
 
 .app {
@@ -4382,6 +4385,19 @@ details[open] > summary > .disclosure-chevron {
 .home-page h2 {
   margin-bottom: var(--space-1);
 }
+
+/* The anonymous text item in a flex heading keeps its min-content width. Let text use
+   the full column when it needs to wrap, and give the decorative rule the space left. */
+.home-page .sub-head {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 0;
+}
+
+.home-page .sub-head::after {
+  margin-inline-start: min(var(--space-3), 100%);
+}
+
 /* One compact list for Starred and Recently viewed: plain rows, one line each, hairline
    separators. The title truncates; the kind (and, for equal titles, the book) follows it. */
 .home-list {
