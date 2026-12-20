@@ -216,7 +216,11 @@ pub(super) fn load_summaries(page: Page) {
 }
 
 #[component]
-pub(super) fn Summary(page: Page, spell: Memo<Option<EntryId>>) -> impl IntoView {
+pub(super) fn Summary(
+    page: Page,
+    spell: Memo<Option<EntryId>>,
+    children: Children,
+) -> impl IntoView {
     let canonical = Memo::new(move |_| spell.with(|id| id.as_ref().map(|id| page.canonical(id))));
     let facts = Memo::new(move |_| {
         page.lists.with(|lists| {
@@ -224,10 +228,15 @@ pub(super) fn Summary(page: Page, spell: Memo<Option<EntryId>>) -> impl IntoView
         })
     });
     view! {
-        <span class="worksheet-school">{move || facts.with(|facts| facts.as_ref().map(|d| school_short(&d.school).to_owned()))}</span>
-        <strong class="worksheet-target">{move || canonical.with(|id| page.summaries.with(|rows|
-            id.as_ref().and_then(|id| rows.get(id).cloned())))}</strong>
-        <span class="worksheet-gist">{move || facts.with(|facts| facts.as_ref().map(|d| d.gist.clone()))}</span>
+        <div class="worksheet-title">
+            {children()}
+            <span class="worksheet-school">{move || facts.with(|facts| facts.as_ref().map(|d| school_short(&d.school).to_owned()))}</span>
+        </div>
+        <span class="worksheet-target">{move || canonical.with(|id| page.summaries.with(|rows|
+            id.as_ref().and_then(|id| rows.get(id).cloned())))}</span>
+        // As in the reader, leave sentence fragments to the full spell text.
+        <span class="worksheet-gist">{move || facts.with(|facts| facts.as_ref()
+            .filter(|d| !d.gist.ends_with('…')).map(|d| d.gist.clone()))}</span>
     }
 }
 
