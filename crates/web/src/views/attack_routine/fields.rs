@@ -1,5 +1,12 @@
 use leptos::prelude::*;
 
+// Share one keyed renderer for the worksheet's lists. Each row is built once per ID,
+// with its own reactive fields, so it can use IntoFresh without replacing a focused row.
+#[component]
+pub(super) fn KeyedRows(ids: Signal<Vec<u32>>, row: Callback<u32, AnyView>) -> impl IntoView {
+    view! { <For each=move || ids.get() key=|id| *id children=move |id| row.run(id) /> }
+}
+
 pub(super) fn read<T: Send + Sync + 'static, V: Send + Sync + 'static>(
     state: RwSignal<T>,
     get: impl Fn(&T) -> V + Send + Sync + 'static,
@@ -26,7 +33,8 @@ pub(super) fn Number(
     view! {
         <label class="attack-field">
             {label}
-            <input type="number" min=min max=max aria-describedby=described_by prop:value=move || value.get()
+            <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric")
+                aria-describedby=described_by prop:value=move || value.get()
                 on:input=move |ev| {
                     let text = event_target_value(&ev);
                     if let Ok(number) = text.parse::<i32>() {
@@ -52,12 +60,15 @@ pub(super) fn Text(
     #[prop(default = "")] placeholder: &'static str,
     #[prop(default = false)] required: bool,
     #[prop(default = false)] autofocus: bool,
+    #[prop(optional)] error: Option<Signal<Option<&'static str>>>,
 ) -> impl IntoView {
+    let error_id = move || error.and_then(|error| error.get());
     view! {
         <label class="attack-field">
             {label}
             <input type="text" maxlength="80" autocomplete="off" placeholder=placeholder
                 required=required autofocus=autofocus
+                aria-invalid=move || error_id().map(|_| "true") aria-describedby=error_id
                 prop:value=move || value.get() on:input=move |ev| set.run(event_target_value(&ev)) />
         </label>
     }
@@ -68,15 +79,19 @@ pub(super) fn Check(
     label: &'static str,
     value: Signal<bool>,
     set: Callback<bool>,
-    #[prop(optional)] unavailable: Option<Signal<&'static str>>,
+    #[prop(optional)] unavailable: Option<(&'static str, Signal<&'static str>)>,
 ) -> impl IntoView {
-    let reason = move || unavailable.map(|reason| reason.get()).unwrap_or("");
+    let reason = move || unavailable.map_or("", |(_, reason)| reason.get());
     view! {
-        <label class="attack-check">
-            <input type="checkbox" prop:checked=move || value.get() && reason().is_empty()
-                disabled=move || !reason().is_empty() on:change=move |ev| set.run(event_target_checked(&ev)) />
-            <span>{label}<small>{reason}</small></span>
-        </label>
+        <div>
+            <label class="attack-check">
+                <input type="checkbox" prop:checked=move || value.get() && reason().is_empty()
+                    aria-describedby=move || unavailable.filter(|_| !reason().is_empty()).map(|(id, _)| id)
+                    disabled=move || !reason().is_empty() on:change=move |ev| set.run(event_target_checked(&ev)) />
+                <span>{label}</span>
+            </label>
+            {unavailable.map(|(id, _)| view! { <small class="attack-check-reason" id=id>{reason}</small> })}
+        </div>
     }
 }
 
@@ -90,13 +105,13 @@ pub(super) fn Select(
     view! {
         <label class="attack-field">
             {label}
-            <select on:change=move |ev| {
+            <select prop:value=move || value.get().to_string() on:change=move |ev| {
                 if let Ok(index) = event_target_value(&ev).parse() {
                     set.run(index);
                 }
             }>
                 {choices.iter().enumerate().map(|(index, label)| view! {
-                    <option value=index prop:selected=move || value.get() == index>{*label}</option>
+                    <option value=index>{*label}</option>
                 }).collect_view()}
             </select>
         </label>
@@ -118,9 +133,9 @@ macro_rules! text_field {
 }
 
 macro_rules! check {
-    ($state:expr, $label:literal, $($field:ident).+ $(, $reason:expr)?) => {
+    ($state:expr, $label:literal, $($field:ident).+ $(, $id:literal, $reason:expr)?) => {
         view! { <Check label=$label value=read($state, |data| data.$($field).+)
-            set=write($state, |data, value| data.$($field).+ = value) $(unavailable=$reason)? /> }
+            set=write($state, |data, value| data.$($field).+ = value) $(unavailable=($id, $reason))? /> }
     };
 }
 
@@ -137,7 +152,7 @@ macro_rules! select {
         };
         view! { <Select label=$label choices=LABELS
         value=read($state, |data| ($get)(data) as usize)
-        set=write($state, |data, index| {
+        set=write($state, move |data, index| {
             if let Some(value) = $type::ALL.get(index) {
                 ($set)(data, *value);
             }

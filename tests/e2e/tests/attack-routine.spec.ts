@@ -19,7 +19,9 @@ async function captureWorksheet(page: Page, name: string, colorScheme: "light" |
 }
 
 async function setup(page: Page, bab: string, str: string, dex: string) {
-  await page.locator(details("Base values")).click();
+  if (!await byLabel(page, "Base attack bonus (BAB)").isVisible()) {
+    await page.locator(details("Base values")).click();
+  }
   await byLabel(page, "Base attack bonus (BAB)").fill(bab);
   await byLabel(page, "STR modifier").fill(str);
   await byLabel(page, "DEX modifier").fill(dex);
@@ -48,6 +50,133 @@ test.beforeEach(async ({ page, context }) => {
   await page.getByRole("link", { name: "Attack routine", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Attack routine", level: 1 })).toBeVisible();
   await expect(tools).toHaveAttribute("aria-current", "page");
+});
+
+test("Cold setup, critical text, and follow-up rules work at the table", async ({ page }, info) => {
+  const bab = byLabel(page, "Base attack bonus (BAB)");
+  await expect(bab).toBeVisible();
+  await expect(bab).toHaveAttribute("inputmode", "numeric");
+  await expect(bab).toHaveAttribute("step", "1");
+  await bab.fill("6");
+  await button(page, "Add weapon").click();
+  const dialog = editor(page);
+  const name = dialog.getByLabel("Weapon name");
+  const damage = dialog.getByLabel("Base damage");
+  const crit = dialog.getByLabel("Critical range and multiplier (optional)");
+  const save = button(page, "Save weapon");
+  await expect(dialog.getByLabel("Assign on save")).toHaveValue("primary");
+  await name.fill("   ");
+  await damage.fill("1d8");
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription("Enter a weapon name.");
+  await expect(dialog.getByText("Enter a weapon name.")).toBeVisible();
+  await name.fill("Longsword");
+  await damage.fill("   ");
+  await save.click();
+  await expect(damage).toBeFocused();
+  await expect(damage).toHaveAccessibleDescription("Enter base damage.");
+  await damage.fill("1d8");
+  await crit.fill(" 19–20/×2 ");
+  await expect(dialog.getByLabel("Weapon preview")).toHaveText("+6 · 1d8 · 19–20/×2");
+  await save.click();
+  await expect(button(page, "Add weapon")).toBeFocused();
+
+  const first = rows(page).first();
+  const headline = first.locator(".attack-calculation > summary");
+  await expect(headline).toContainText("+6 · 1d8 · 19–20/×2");
+  const [summaryBox, overrideBox] = await Promise.all([
+    headline.boundingBox(),
+    first.getByLabel("Roll 1 weapon").boundingBox(),
+  ]);
+  expect(summaryBox!.y + summaryBox!.height).toBeLessThanOrEqual(overrideBox!.y);
+  await expect(copied(page)).toContainText("Longsword [Melee] +6 (1d8 · 19–20/×2)");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => { document.body.dataset.attackCopy = text; } },
+    });
+  });
+  await button(page, "Copy routine").click();
+  await expect(page.getByText("Routine copied.")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-attack-copy", await copied(page).innerText());
+
+  const routine = selectBox(page, "Routine");
+  await selectBox(page, "Grip").selectOption({ label: "Two weapons" });
+  const off = selectBox(page, "Off hand");
+  await off.selectOption(await selectBox(page, "Primary weapon").inputValue());
+  for (const label of ["Single attack", "Flurry · Original monk", "Flurry · Unchained monk", "Spell Combat"]) {
+    await page.locator(".attack-editor-section[open] > summary").filter({ hasText: "Base values" }).click();
+    await routine.selectOption({ label });
+    await expect(off).toHaveCount(0);
+    await expect(button(page, "Swap hands")).toBeHidden();
+    if (label.startsWith("Flurry")) {
+      await expect(byLabel(page, "Monk level")).toBeVisible();
+    } else {
+      await expect(byLabel(page, "Monk level")).toBeHidden();
+      // Reopen for the next switch so that each Flurry proves it can open Base values itself.
+      await page.locator(details("Base values")).click();
+    }
+  }
+  const rapid = byLabel(page, "Rapid Shot");
+  await expect(rapid).toBeDisabled();
+  await expect(rapid).toHaveAccessibleDescription("Unavailable during Spell Combat.");
+  await routine.selectOption({ label: "Full attack" });
+  await expect(rapid).toHaveAccessibleDescription("Requires a full attack with a ranged roll.");
+  await expect(off).toHaveValue(await selectBox(page, "Primary weapon").inputValue());
+
+  const follow = page.locator(".attack-follow-up");
+  await expect(follow.getByRole("heading", { name: "Attack of opportunity", level: 2 })).toBeVisible();
+  await follow.locator(".attack-calculation > summary").press("Enter");
+  await expect(follow.getByRole("heading", { name: "Damage", level: 3 })).toBeVisible();
+  await expect(follow.getByRole("link", { name: "Attacks of opportunity", includeHidden: true })).toHaveCount(0);
+  await follow.locator(details("Rules")).click();
+  await follow.getByRole("link", { name: "Attacks of opportunity", exact: true }).click();
+  await expect(page).toHaveURL(/#\/entry\/ref\/rule\/attacks-of-opportunity$/);
+  await page.goBack();
+  await expect(follow.getByRole("heading", { name: "Damage", level: 3 })).toBeVisible();
+
+  await page.locator(details("Exceptions and weapon profiles")).click();
+  await button(page, "Add named attack").click();
+  const manual = rows(page).filter({ hasText: "Additional attack" });
+  await manual.locator(".attack-calculation > summary").click();
+  await expect(manual.locator(".attack-calculation")).toHaveAttribute("open", "");
+  await button(page, "Add hand or weapon modifier").click();
+  const modifier = page.getByRole("group", { name: "Scoped modifier 1" });
+  await modifier.getByLabel("Modifier name").fill("Sneak attack");
+  await modifier.getByLabel("Extra damage").fill("2d6 sneak attack");
+  await expect(copied(page)).toContainText("2d6 sneak attack");
+  await expect(copied(page)).not.toContainText("sneak attack Sneak attack");
+  await first.getByLabel("Roll 1 weapon").selectOption({ label: "Longsword · 1d8 · Ordinary" });
+  const clear = button(page, "Clear turn");
+  await expect(clear).toHaveAccessibleDescription(/removes combat options, turn modifiers, and named attacks/);
+  await clear.click();
+  await expect(manual).toHaveCount(0);
+  await expect(modifier).toHaveCount(0);
+  await expect(first.getByLabel("Roll 1 weapon")).toHaveValue(await selectBox(page, "Primary weapon").inputValue());
+  await button(page, "Add named attack").click();
+  await expect(manual.locator(".attack-calculation")).not.toHaveAttribute("open");
+  await button(page, "Remove named attack 1").click();
+
+  await button(page, "Edit primary weapon").click();
+  await dialog.getByLabel("Weapon type").selectOption({ label: "Bow" });
+  await crit.fill("");
+  await button(page, "Save changes").click();
+  await expect(headline).not.toContainText("19–20/×2");
+  await expect(copied(page)).not.toContainText("19–20/×2");
+  await expect(follow.getByRole("heading", { name: "Single attack", level: 2 })).toBeVisible();
+  await follow.locator(details("Rules")).click();
+  await expect(follow.getByRole("link", { name: "Weapons", exact: true })).toBeVisible();
+  await expect(follow.getByRole("link", { name: "Attacks of opportunity", includeHidden: true })).toHaveCount(0);
+
+  if (screenshotDir) {
+    await button(page, "Edit primary weapon").click();
+    await crit.fill("×3");
+    await button(page, "Save changes").click();
+    for (const theme of ["light", "dark"] as const) {
+      await captureWorksheet(page, `${info.project.name}-table-play-${theme}`, theme, true);
+    }
+  }
 });
 
 test("Mixed attack routine stays offline, keeps its role overrides, and survives reading a rule", async ({ page }, info) => {
@@ -133,9 +262,34 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await button(page, "Copy routine").click();
   await expect(page.getByText("Copy the text from the routine summary below.", { exact: true })).toBeVisible();
   await expect(copied(page)).toBeVisible();
+  if (screenshotDir) {
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector(".attack-worksheet h1")) {
+          performance.mark("attack-worksheet-ready");
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    });
+  }
   await page.reload();
   await expect(page.getByRole("heading", { name: "Attack routine", level: 1 })).toBeVisible();
   await expect(copied(page)).toContainText("Choose a weapon");
+  if (screenshotDir) {
+    const initial = await page.locator(".attack-worksheet").evaluate((worksheet: HTMLElement) => {
+      const walker = document.createTreeWalker(worksheet, NodeFilter.SHOW_ALL);
+      let domNodes = 1;
+      while (walker.nextNode()) domNodes += 1;
+      return {
+        width: innerWidth,
+        renderedTextLength: worksheet.innerText.length,
+        domNodes,
+        readyMs: Math.round(performance.getEntriesByName("attack-worksheet-ready")[0].startTime),
+      };
+    });
+    console.log(`Attack routine initial render (${info.project.name}) ${JSON.stringify(initial)}`);
+  }
 });
 
 test("Weapon editor keeps a protected draft with keyboard focus and two hands side by side", async ({ page }, info) => {
