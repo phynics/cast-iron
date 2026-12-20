@@ -3,15 +3,8 @@ use super::{
     util::{effect, set_title},
 };
 use crate::dice::{Die, POOL_LIMIT, POOL_SEPARATOR, Pool, Roll, roll, uniform_below};
-use leptos::{
-    html,
-    prelude::*,
-    tachys::{
-        renderer::Rndr,
-        view::{Mountable, Render},
-    },
-};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use leptos::{html, prelude::*, tachys::renderer::Rndr};
+use std::time::Duration;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Element, Event, HtmlElement, KeyboardEvent, MouseEvent, PointerEvent};
 
@@ -208,7 +201,7 @@ impl DicePage {
         let faces = append(&visual, "div", "dice-faces");
         for (die, face) in outcome.faces {
             let tile = append(&faces, "span", "dice-face");
-            icons::die(die).build().mount(&tile, None);
+            let _ = tile.append_child(&icons::die(die));
             append(&tile, "span", "").set_text_content(Some(&face.to_string()));
         }
     }
@@ -251,9 +244,8 @@ impl DicePage {
     }
 }
 
-fn handle(state: &Rc<RefCell<DicePage>>, event: &Event) {
+fn handle(page: &mut DicePage, mounted: Mounted, event: &Event) {
     let kind = event.type_();
-    let mut page = state.borrow_mut();
     if matches!(
         kind.as_str(),
         "pointermove" | "pointerup" | "pointerout" | "pointercancel"
@@ -310,17 +302,17 @@ fn handle(state: &Rc<RefCell<DicePage>>, event: &Event) {
                 if let Some(mut previous) = page.press.take() {
                     previous.cancel_timer();
                 }
-                let weak = Rc::downgrade(state);
                 let timer = set_timeout_with_handle(
                     move || {
-                        if let Some(state) = weak.upgrade() {
-                            let mut page = state.borrow_mut();
-                            if let Some(press) = &mut page.press {
+                        mounted.try_update_value(|current| {
+                            if let Some(current) = current
+                                && let Some(press) = &mut current.page.press
+                            {
                                 press.timer = None;
                                 press.rolled = true;
-                                page.show_roll(Pool::one(die));
+                                current.page.show_roll(Pool::one(die));
                             }
-                        }
+                        });
                     },
                     HOLD,
                 )
@@ -342,14 +334,21 @@ fn handle(state: &Rc<RefCell<DicePage>>, event: &Event) {
 struct MountedDice {
     root: Element,
     listener: Closure<dyn FnMut(Event)>,
-    page: Rc<RefCell<DicePage>>,
+    page: DicePage,
 }
 
+type Mounted = StoredValue<Option<MountedDice>, LocalStorage>;
+
 impl MountedDice {
-    fn new(root: Element) -> Self {
-        let page = Rc::new(RefCell::new(DicePage::new(&root)));
-        let state = Rc::clone(&page);
-        let listener = Closure::new(move |event: Event| handle(&state, &event));
+    fn new(root: Element, mounted: Mounted) -> Self {
+        let page = DicePage::new(&root);
+        let listener = Closure::new(move |event: Event| {
+            mounted.try_update_value(|current| {
+                if let Some(current) = current {
+                    handle(&mut current.page, mounted, &event);
+                }
+            });
+        });
         for &kind in EVENTS {
             let _ = root.add_event_listener_with_callback(kind, listener.as_ref().unchecked_ref());
         }
@@ -368,7 +367,7 @@ impl Drop for MountedDice {
                 .root
                 .remove_event_listener_with_callback(kind, self.listener.as_ref().unchecked_ref());
         }
-        if let Some(mut press) = self.page.borrow_mut().press.take() {
+        if let Some(mut press) = self.page.press.take() {
             press.cancel_timer();
         }
     }
@@ -381,7 +380,7 @@ pub fn Dice() -> impl IntoView {
     let mounted = StoredValue::new_local(None::<MountedDice>);
     effect(move || {
         if let Some(root) = root.get() {
-            mounted.set_value(Some(MountedDice::new(root.into())));
+            mounted.set_value(Some(MountedDice::new(root.into(), mounted)));
         }
     });
     on_cleanup(move || {

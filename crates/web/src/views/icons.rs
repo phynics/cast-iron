@@ -258,7 +258,7 @@ pub fn offline() -> impl IntoView {
 }
 
 /// The outline behind a rolled face.
-pub fn die(die: Die) -> impl IntoView {
+pub fn die(die: Die) -> web_sys::Element {
     let outline = match die {
         Die::D4 => "M12 2.5 22 20.5H2z",
         Die::D6 => {
@@ -270,12 +270,25 @@ pub fn die(die: Die) -> impl IntoView {
         Die::D20 => "M12 2 21 7v10l-9 5-9-5V7z",
         Die::D100 => "M7 3.5h10L22 12l-5 8.5H7L2 12z",
     };
-    view! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d=outline vector-effect="non-scaling-stroke"/>
-        </svg>
+    use leptos::tachys::renderer::Rndr;
+    const SVG: &str = "http://www.w3.org/2000/svg";
+    let svg = Rndr::create_element("svg", Some(SVG));
+    for (name, value) in [
+        ("viewBox", "0 0 24 24"),
+        ("fill", "none"),
+        ("stroke", "currentColor"),
+        ("stroke-width", "1.8"),
+        ("stroke-linecap", "round"),
+        ("stroke-linejoin", "round"),
+        ("aria-hidden", "true"),
+    ] {
+        let _ = svg.set_attribute(name, value);
     }
+    let path = Rndr::create_element("path", Some(SVG));
+    let _ = path.set_attribute("d", outline);
+    let _ = path.set_attribute("vector-effect", "non-scaling-stroke");
+    let _ = svg.append_child(&path);
+    svg
 }
 
 /// The shell navigation icon for `label`.
