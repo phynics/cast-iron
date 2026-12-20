@@ -81,7 +81,7 @@ impl Session {
 struct Page {
     session: Session,
     routine: Memo<Routine>,
-    base_open: RwSignal<bool>,
+    base_values: NodeRef<leptos::html::Details>,
     sequence: Memo<Sequence>,
     draft: RwSignal<Draft>,
     opener: StoredValue<Option<web_sys::HtmlElement>, LocalStorage>,
@@ -89,6 +89,12 @@ struct Page {
 }
 
 impl Page {
+    fn open_base_values(self) {
+        if let Some(details) = self.base_values.get_untracked() {
+            details.set_open(true);
+        }
+    }
+
     fn open(self, event: web_sys::MouseEvent, id: Option<WeaponId>, off_hand: bool) {
         let (profile, first_weapon) = self.session.sheet.with_untracked(|sheet| {
             let profile = id.and_then(|id| sheet.weapon(id).cloned().map(|weapon| (id, weapon)));
@@ -113,9 +119,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     let page = Page {
         session,
         routine: Memo::new(move |_| sheet.with(|s| s.routine)),
-        base_open: RwSignal::new(sheet.with_untracked(|s| {
-            s.sequence_bab() == 0 && s.strength == 0 && s.dexterity == 0 && s.size == 0
-        })),
+        base_values: NodeRef::new(),
         sequence: Memo::new(move |_| sheet.with(Worksheet::sequence)),
         draft: RwSignal::new(Draft::default()),
         opener: StoredValue::new_local(None),

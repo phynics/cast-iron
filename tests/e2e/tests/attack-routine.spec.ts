@@ -107,17 +107,33 @@ test("Cold setup, critical text, and follow-up rules work at the table", async (
   await selectBox(page, "Grip").selectOption({ label: "Two weapons" });
   const off = selectBox(page, "Off hand");
   await off.selectOption(await selectBox(page, "Primary weapon").inputValue());
+  const baseSummary = page.locator(details("Base values"));
+  const baseValues = baseSummary.locator("..");
   for (const label of ["Single attack", "Flurry · Original monk", "Flurry · Unchained monk", "Spell Combat"]) {
-    await page.locator(".attack-editor-section[open] > summary").filter({ hasText: "Base values" }).click();
-    await routine.selectOption({ label });
+    await expect(baseValues).toHaveJSProperty("open", true);
+    // Close and choose the routine in one browser task, before the queued toggle event.
+    const closedBeforeChange = await routine.evaluate((element, { summary, label }) => {
+      const select = element as HTMLSelectElement;
+      const base = summary.parentElement as HTMLDetailsElement;
+      (summary as HTMLElement).click();
+      const closed = !base.open;
+      select.value = Array.from(select.options).find(option => option.label === label)!.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return closed;
+    }, { summary: (await baseSummary.elementHandle())!, label });
+    expect(closedBeforeChange).toBe(true);
     await expect(off).toHaveCount(0);
     await expect(button(page, "Swap hands")).toBeHidden();
     if (label.startsWith("Flurry")) {
       await expect(byLabel(page, "Monk level")).toBeVisible();
     } else {
+      await expect(baseValues).toHaveJSProperty("open", false);
+      // Let the manual reopen deliver its toggle before the next switch.
+      await baseSummary.evaluate(summary => new Promise<void>(resolve => {
+        summary.parentElement!.addEventListener("toggle", () => resolve(), { once: true });
+        (summary as HTMLElement).click();
+      }));
       await expect(byLabel(page, "Monk level")).toBeHidden();
-      // Reopen for the next switch so that each Flurry proves it can open Base values itself.
-      await page.locator(details("Base values")).click();
     }
   }
   const rapid = byLabel(page, "Rapid Shot");
@@ -674,10 +690,15 @@ test("Extra damage rows, natural attacks, focus preservation, and 200% mobile la
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
 
   // Reset worksheet links confirmation with aria-controls and restores focus after confirm.
+  const baseSummary = page.locator(details("Base values"));
+  const baseValues = baseSummary.locator("..");
+  await baseSummary.click();
+  await expect(baseValues).toHaveJSProperty("open", false);
   const reset = button(page, "Reset worksheet");
   await expect(reset).toHaveAttribute("aria-controls", "attack-reset-confirm");
   await reset.click();
   await button(page, "Clear worksheet and profiles").click();
+  await expect(baseValues).toHaveJSProperty("open", true);
   await expect(reset).toBeFocused();
   await expect(copied(page)).toContainText("Choose a weapon");
 });
