@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/baa47a28d336c97793f48cdcf27b832a74bb701b) |
-| Tag | `v0.1.77` |
-| Commit | `baa47a28d336c97793f48cdcf27b832a74bb701b` |
-| Tree hash | `17741bd650fd54d20866ba63a2d86905847689524d9db29ffbee2c0f4d1fc8dd` |
-| Entries | 31,772 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/4a8c30ad890e545a13bbbe526ad2932439ef91bd) |
+| Tag | `v0.1.78` |
+| Commit | `4a8c30ad890e545a13bbbe526ad2932439ef91bd` |
+| Tree hash | `0aaf88a20b042e9d678c5bd19274d945d293bd54a903b5314e59d4d87f5b2353` |
+| Entries | 31,773 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -22,7 +22,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | affliction | 0 | 462 | 462 |
 | archetype | 1,246 | 54 | 1,300 |
 | class | 49 | 0 | 49 |
-| class_option | 30 | 2,793 | 2,823 |
+| class_option | 30 | 2,794 | 2,824 |
 | creature | 2,193 | 1,469 | 3,662 |
 | feat | 3,442 | 218 | 3,660 |
 | haunt | 0 | 45 | 45 |
@@ -35,7 +35,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | spell | 2,999 | 31 | 3,030 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,483** | **19,289** | **31,772** |
+| **Total** | **12,483** | **19,290** | **31,773** |
 
 ## Publications
 
@@ -71,9 +71,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,289 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,290 data rows.
 
-SHA-256 of the list: `b99f280c81b7aac9aec2de38e95d1f99249c1f28e071df97d0e6550289300e2b`
+SHA-256 of the list: `458e73388302ac539fb29a637d4c55b17c805063b0b7513cf807ba28718941a6`
 
 ## What a missing row means
 

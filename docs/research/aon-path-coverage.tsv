@@ -1171,7 +1171,8 @@ ref/druiddomain/ruins	class_option	Ruins
 ref/druiddomain/serpent	class_option	Serpent
 ref/druiddomain/swamp	class_option	Swamp
 ref/druiddomain/the-uskbond	class_option	The Uskbond
-ref/druiddomain/vermin	class_option	Vermin
+ref/druiddomain/vermin	class_option	Vermin (UW)
+ref/druiddomain/vermin-ismc	class_option	Vermin (ISMC)
 ref/druiddomain/vulture	class_option	Vulture
 ref/druiddomain/wolf	class_option	Wolf
 ref/eidolon/aberrant	class_option	Aberrant
