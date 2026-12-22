@@ -218,7 +218,7 @@ test("App update waits after a failed download that keeps the shell hash, and th
   await waitReady(page);
   await check.click();
   await page.getByTestId("app-update").getByRole("button", { name: "Reload app", exact: true }).click();
-  await expect(shell).toContainText("3 February 2001");
+  await expect(shell).toContainText("3 Feb 2001");
   await expect(shell).toContainText(hash);
   // Cache.put moves a replaced entry to the end, so compare without the order.
   const sorted = (all: Record<string, string[]>) =>
