@@ -857,7 +857,6 @@ pub fn parse_chapter_path(text: &str) -> Option<Vec<usize>> {
     path.filter(|p| !p.is_empty())
 }
 
-/// A letter group selector: one ASCII letter in either case, or `#` for digits and symbols.
 /// The order of a kind list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ListSort {
@@ -946,6 +945,7 @@ impl GroupKey {
     }
 }
 
+/// A letter group selector: one ASCII letter in either case, or `#` for digits and symbols.
 fn parse_letter(value: &str) -> Option<char> {
     let mut chars = value.chars();
     let letter = chars.next()?.to_ascii_uppercase();
