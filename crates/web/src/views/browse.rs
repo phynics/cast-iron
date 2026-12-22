@@ -7,7 +7,7 @@ use crate::class_options;
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::revisions::EffectiveRevisions;
-use crate::route::{GroupKey, Route, navigate, replace, use_route};
+use crate::route::{self, GroupKey, Route, navigate, replace, use_route};
 use crate::row_parents::{self, ParentMap};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
@@ -1858,7 +1858,9 @@ pub(crate) fn AzList(
                     else {
                         return;
                     };
-                    let _ = heading.focus();
+                    let options = web_sys::FocusOptions::new();
+                    options.set_prevent_scroll(route::restores_offset());
+                    let _ = heading.focus_with_options(&options);
                 });
             });
         });

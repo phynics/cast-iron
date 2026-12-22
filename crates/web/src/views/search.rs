@@ -5,7 +5,7 @@
 use crate::fmt;
 use crate::js;
 use crate::library::use_library;
-use crate::route::{Route, navigate, replace, use_route};
+use crate::route::{self, Route, navigate, replace, use_route};
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
@@ -1360,7 +1360,9 @@ pub fn Search() -> impl IntoView {
         if let Some(input) = input_ref.get()
             && pointer_is_fine()
         {
-            let _ = input.focus();
+            let options = web_sys::FocusOptions::new();
+            options.set_prevent_scroll(route::restores_offset());
+            let _ = input.focus_with_options(&options);
             // WebKit puts the caret at the start of a value that was set before the focus, such
             // as the text that Quick search handed over. Typing continues at the end.
             let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
@@ -1639,6 +1641,8 @@ pub fn Search() -> impl IntoView {
                     section_total,
                     correction,
                 });
+                // The page was one line high when Back restored its offset.
+                route::finish_restore();
             });
             previous_value
         });
@@ -1735,6 +1739,7 @@ pub fn Search() -> impl IntoView {
         }
     };
     let schedule = move || {
+        route::forget_restore();
         let id = typing_gen.get_untracked() + 1;
         typing_gen.set(id);
         spawn_local(async move {
@@ -2917,9 +2922,10 @@ async fn ensure_index(
     }
 }
 
-/// Brings the pressed choice of the scope row into view without moving the page.
+/// Brings the pressed choice of the scope row into view. It scrolls the row itself, because
+/// `scrollIntoView` also moves the page when the row is out of view (#949).
 fn reveal_pressed_scope() {
-    if let Some(element) = web_sys::window()
+    let Some(choice) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| {
             document
@@ -2927,12 +2933,20 @@ fn reveal_pressed_scope() {
                 .ok()
                 .flatten()
         })
-    {
-        let options = web_sys::ScrollIntoViewOptions::new();
-        options.set_block(web_sys::ScrollLogicalPosition::Nearest);
-        options.set_inline(web_sys::ScrollLogicalPosition::Nearest);
-        element.scroll_into_view_with_scroll_into_view_options(&options);
-    }
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    let Some(row) = choice
+        .parent_element()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    // Room for the focus ring, as the padding of the row.
+    let left = choice.offset_left() - row.offset_left() - 3;
+    let past = left + choice.offset_width() + 6 - row.client_width();
+    row.set_scroll_left(row.scroll_left().max(past).min(left));
 }
 
 /// A pill reached by keyboard can sit under the Filters button or past the row's edge, where only
