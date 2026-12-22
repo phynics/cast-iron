@@ -859,7 +859,7 @@ progress {
 
 /* Keep the worksheet's live region mounted while its visible message accompanies Undo. */
 .sr-only,
-.worksheet:has(.worksheet-row-undo) > .worksheet-status-bar {
+.worksheet:has(.worksheet-row-undo) .worksheet-status {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -6351,12 +6351,17 @@ label.choice-row {
   grid-column: 1 / -1;
 }
 
-.worksheet-status-bar:not(:has(button)):has(.worksheet-status:empty) {
+.worksheet:not(:has(.worksheet-modes)) > .worksheet-status-bar:not(:has(button)):has(.worksheet-status:empty) {
   display: none;
 }
 
 .worksheet-status-bar {
   margin-top: var(--space-1);
+}
+
+/* Each save clears and replaces the message. Reserve its space so the rows below stay still. */
+.worksheet:has(.worksheet-modes) > .worksheet-status-bar {
+  min-height: var(--touch);
 }
 
 .worksheet-link {
