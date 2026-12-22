@@ -297,6 +297,9 @@ fn validate_entry(
     if entry.kind != EntryKind::Item && entry.weapon.is_some() {
         errors.push(error(id, "weapon is only valid on an item"));
     }
+    if entry.kind != EntryKind::Item && entry.price_cp.is_some() {
+        errors.push(error(id, "price_cp is only valid on an item"));
+    }
     if entry.kind != EntryKind::Item && entry.armor.is_some() {
         errors.push(error(id, "armor is only valid on an item"));
     }
@@ -476,6 +479,7 @@ mod tests {
             trap: None,
             weapon: None,
             armor: None,
+            price_cp: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),

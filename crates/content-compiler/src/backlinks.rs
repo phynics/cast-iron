@@ -128,6 +128,7 @@ mod tests {
             trap: None,
             weapon: None,
             armor: None,
+            price_cp: None,
             links: links
                 .iter()
                 .map(|(target, anchor)| EntryReference {

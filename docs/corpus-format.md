@@ -1411,6 +1411,24 @@ The reader is strict, as for afflictions and traps: a value outside this table i
 
 `Cost`, `Price`, `Weight` and `Usage` are not read here.
 
+## Item price
+
+The corpus states a price as printed text: the `price` field of an item, and the `Price` or `Cost`
+row of its body. The compiler puts the number beside it in the optional key `price_cp` of the
+library entry, in whole copper pieces (#672). The printed text stays.
+
+The price row of the body is a `Price` row of a stat block; an entry without one can have `Cost`
+rows. A `Construction` section does not count: there both words name the cost to make the item. With a `price` field, the first price row must state the
+same amount, or the entry gets no number and one line in `refused-rows.tsv`. Without the field, the
+price rows give a number only when they all print the same text.
+
+An amount is one number with `cp`, `sp`, `gp` or `pp` (`8,000 gp`, `200gp`, `12.5 gp`). These are
+correct text and give no number and no report: a dash, words (`Varies`, `priceless`), bonuses
+(`+1 bonus`), additions to another price (`+50 gp`), rates (`5 cp/mug`, `3 sp per day`), several
+amounts, ranges, an amount with a note in parentheses and formulas. Anything else that holds one
+number or a lone coin is malformed and is reported, such as `80,500`, `gp`, `2 cP` or `3.000 gp`. An
+amount that whole copper pieces cannot hold (`0.5 cp`) is reported too.
+
 ## Drift between fields and body
 
 Some values live twice in an entry: in `[fields]`, and in the body. `corpus-check`

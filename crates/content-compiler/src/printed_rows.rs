@@ -70,7 +70,7 @@ fn is_title(content: &[Inline]) -> bool {
     matches!(content, [Inline::Strong { c }] if !plain_text(c).trim_end().ends_with(':'))
 }
 
-fn value_text(inlines: &[Inline]) -> String {
+pub fn value_text(inlines: &[Inline]) -> String {
     plain_text(inlines)
         .split_whitespace()
         .collect::<Vec<_>>()
