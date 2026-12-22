@@ -5818,6 +5818,79 @@ html:has(.quick-search[open]) {
   max-width: 22rem;
 }
 
+/* A list with many menus (#910). A phone shows the leading menus and puts the rest behind `More
+   filters`; from 48rem they are all in the row. The wrapper has no box of its own, so its menus are
+   items of the row. */
+.filter-row:has(.filter-extra) {
+  row-gap: var(--space-2);
+}
+
+.filter-extra {
+  display: none;
+}
+
+.filter-extra-open {
+  display: contents;
+}
+
+@media (min-width: 48rem) {
+  .filter-more {
+    display: none;
+  }
+
+  .filter-extra {
+    display: contents;
+  }
+}
+
+/* A label and a native select on one line, in the look of a filter button. */
+.select-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.select-field select {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.list-sort {
+  flex: 1 1 10rem;
+  max-width: 22rem;
+}
+
+.filter-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.filter-range .select-field {
+  flex: 1 1 7rem;
+  max-width: 14rem;
+}
+
+/* Why some rows are not in a narrowed list. No box while there is nothing to say. */
+.list-note {
+  margin: var(--space-2) 0;
+  font-size: var(--step--1);
+}
+
+.list-note:empty {
+  display: none;
+}
+
 /* Filter menu role: a rectangle, never a pill. The chevron stays at the right edge. */
 .filter-btn {
   display: flex;
