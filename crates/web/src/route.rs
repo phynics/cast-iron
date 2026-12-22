@@ -1366,6 +1366,12 @@ impl ScrollMemory {
         }
     }
 
+    /// Makes `id` the entry on screen when the page stayed where it is, at the offset `y`.
+    fn stay(&mut self, id: u32, y: f64) {
+        self.reach(id);
+        self.saved.insert(id, y);
+    }
+
     /// Saves the offset `y` for the entry on screen, unless the browser is already on another
     /// history entry. `entry` is the scroll id of the browser's entry, if it has one.
     fn record(&mut self, entry: Option<u32>, y: f64) {
@@ -1429,20 +1435,23 @@ pub fn take_arrival_offset() -> Option<f64> {
 }
 
 fn arrive_at_entry_unrecorded() -> Option<f64> {
-    let history = web_sys::window()?.history().ok()?;
-    let state = history.state().unwrap_or(wasm_bindgen::JsValue::NULL);
-    if let Some(id) = state_field(&state, SCROLL_ID_FIELD).and_then(|value| value.as_f64()) {
-        return SCROLL_MEMORY.with(|memory| {
-            let mut memory = memory.borrow_mut();
-            memory.stage(id as u32);
-            memory.saved.get(&(id as u32)).copied()
-        });
-    }
-    let id = (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
-    let state = state_with(&state, SCROLL_ID_FIELD, &f64::from(id).into());
-    let _ = history.replace_state(&state, "");
-    SCROLL_MEMORY.with(|memory| memory.borrow_mut().stage(id));
-    None
+    let id = mark_current_entry(SCROLL_ID_FIELD);
+    SCROLL_MEMORY.with(|memory| {
+        let mut memory = memory.borrow_mut();
+        memory.stage(id);
+        memory.saved.get(&id).copied()
+    })
+}
+
+/// [`arrive_at_entry`] for a route change that keeps the page on screen, such as a choice in a
+/// filter menu. Nothing scrolls, but the history entry is another one: without its own scroll id,
+/// Back to it from another page would open it at the top (#945).
+pub fn stay_at_entry() {
+    let y = web_sys::window()
+        .and_then(|window| window.scroll_y().ok())
+        .unwrap_or(0.0);
+    let id = mark_current_entry(SCROLL_ID_FIELD);
+    SCROLL_MEMORY.with(|memory| memory.borrow_mut().stay(id, y));
 }
 
 thread_local! {
@@ -2957,6 +2966,23 @@ mod tests {
         memory.activate_pending();
         memory.record(Some(1), 4900.0);
         assert_eq!(memory.saved.get(&1), Some(&4900.0));
+    }
+
+    #[test]
+    fn an_entry_that_keeps_the_page_gets_its_own_offset_at_once() {
+        let mut memory = ScrollMemory::default();
+        memory.reach(1);
+        memory.record(Some(1), 300.0);
+        // A filter choice adds entry 2 and the page stays. Left without a scroll, it has 300.
+        memory.stay(2, 300.0);
+        assert_eq!(memory.saved.get(&2), Some(&300.0));
+        memory.record(Some(2), 3000.0);
+        assert_eq!(memory.saved.get(&1), Some(&300.0));
+        assert_eq!(memory.saved.get(&2), Some(&3000.0));
+        // It also ends an arrival whose frame a choice has cancelled.
+        memory.stage(3);
+        memory.stay(3, 0.0);
+        assert_eq!((memory.current, memory.pending), (Some(3), None));
     }
 
     #[test]

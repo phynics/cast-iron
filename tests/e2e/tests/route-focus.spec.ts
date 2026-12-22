@@ -320,3 +320,44 @@ test("A scroll that the browser makes before the app handles Back or Forward lea
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
   }
 });
+
+// A choice in a filter menu adds a history entry and keeps the page.
+for (const { list, address, menu, choices } of [
+  { list: "Feats", address: "#/browse/kind/feat", menu: /^Type: /, choices: [/^Type Teamwork, /, /^Type General, /] },
+  { list: "a spell list", address: "#/spells/Wizard", menu: /^School: /, choices: [/^School Evocation, /, /^School Conjuration, /] },
+]) {
+  test(`Back to ${list} with a choice returns to the reader's place, and a choice does not move the page (#945)`, async ({ page }) => {
+    await installLibrary(page);
+    await page.goto(address);
+    // The browser's own restore can come after the app's scroll and hide a wrong one.
+    await page.evaluate(() => { history.scrollRestoration = "manual"; });
+    const main = page.locator("main#main");
+    const offset = () => page.evaluate(() => Math.round(window.scrollY));
+    await main.getByRole("button", { name: menu }).click();
+    for (const [i, choice] of choices.entries()) {
+      const row = main.getByRole("checkbox", { name: choice });
+      await row.scrollIntoViewIfNeeded();
+      await frames(page);
+      const before = await offset();
+      await row.click();
+      await expect(row).toBeChecked();
+      await frames(page);
+      expect(await offset()).toBe(before);
+
+      const place = 1500 + 500 * i;
+      await page.evaluate((y) => window.scrollTo(0, y), place);
+      await frames(page);
+      expect(await offset()).toBe(place);
+      const chosen = page.url();
+      await page.evaluate(() => { location.hash = "#/legal"; });
+      await expect(page.getByRole("heading", { level: 1, name: /legal/i })).toBeVisible();
+      await frames(page);
+      await page.goBack();
+      await expect(page).toHaveURL(chosen);
+      await expect(main.getByRole("button", { name: menu })).toBeVisible();
+      await frames(page);
+      await expect.poll(offset).toBe(place);
+      await main.getByRole("button", { name: menu }).click();
+    }
+  });
+}
