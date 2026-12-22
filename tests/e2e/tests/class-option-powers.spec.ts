@@ -8,9 +8,10 @@ import { buildLibraryWithImportBodies, importFormBodies, inlineText, installLibr
 // labeled rows for anything that is not a validated power.
 //
 // The class-option phase of #540 converts every option to printed prose, and a converted option no
-// longer goes through this layout. The one-power tests (Evil Eye, Flight, Auspicious Mark) take
-// their import-form bodies from `tests/e2e/fixtures/import-form-options.json` through an overlay of
-// the served library, so they do not depend on which options are still in that form.
+// longer goes through this layout. Every test of the layout itself (Evil Eye, Flight, Auspicious
+// Mark, the Flame mystery, Natural Spell Combat) takes its import-form bodies from
+// `tests/e2e/fixtures/import-form-options.json` through an overlay of the served library, so it does
+// not depend on which options are still in that form.
 
 const corpus = loadCorpus();
 
@@ -51,44 +52,6 @@ test.describe("from the library as pinned", () => {
     await expect(page.getByRole("heading", { name: "Banishment School", exact: true })).toBeVisible();
   });
 
-  test("A mystery keeps the Prereq row and shows no level where Gained is absent", async ({ page }) => {
-    await open(page, "ref/mystery/flame");
-
-    const firestorm = power(page, "Firestorm (Su)");
-    await expect(firestorm.locator(".power-level")).toHaveCount(0);
-    await expect(firestorm.locator(".power-leader")).toHaveCount(0);
-    expect(await firestorm.locator(".power-meta span:not(.meta-sep):not(.sr-only)").allInnerTexts()).toEqual([
-      "Standard action",
-      "Once per day.",
-    ]);
-    const lines = await paragraphs(firestorm);
-    expect(lines[0]).toBe("You can cause fire to erupt around you."); // Flavor, without its label
-    expect(lines[1]).toMatch(/^You can create one 10-foot cube of fire per oracle level/);
-    // The level of the prerequisite never becomes the level of the power.
-    expect(lines.at(-1)).toBe("Prereq: 11th-level oracle");
-
-    // The base effect, then the upgrades in ascending level, then the other rows.
-    const form = power(page, "Form of Flame (Su)");
-    const formLines = await paragraphs(form);
-    expect(formLines[0]).toMatch(/^You can assume the form of a Small fire elemental/);
-    expect(formLines.slice(1, 4).map((line) => line.slice(0, 14))).toEqual([
-      "At 9th level, ",
-      "At 11th level,",
-      "At 13th level,",
-    ]);
-    // Prereq and the other rows come after the upgrades, with their bold labels.
-    expect(formLines.slice(4).map((line) => line.split(":")[0])).toEqual(["Prereq", "Special"]);
-
-    // Special keeps its bold label and stays after the effect.
-    const burning = power(page, "Burning Magic (Su)");
-    const burningLines = await paragraphs(burning);
-    // The effect's continuation paragraph stays directly after the effect.
-    expect(burningLines[0]).toMatch(/^Whenever a creature fails a saving throw and takes fire damage/);
-    expect(burningLines[1]).toMatch(/^The fire lasts for 1d4 rounds/);
-    expect(burningLines.at(-1)).toMatch(/^Special: Spells that do not grant a save/);
-    await expect(burning.locator(":scope > p").last().locator("strong")).toHaveText("Special:");
-  });
-
   test("A converted domain renders prose and its spell list without power layout", async ({ page }) => {
     await open(page, "ref/domain/fire");
     const resistance = page.getByRole("heading", { name: "Fire Resistance (Ex)", exact: true });
@@ -126,19 +89,6 @@ test.describe("from the library as pinned", () => {
     await expect(rich.locator("p").filter({ hasText: "At 8th level" })).toHaveText(first);
   });
 
-  test("Continuation paragraphs stay with their row, in print order", async ({ page }) => {
-    await open(page, "ref/arcana/natural-spell-combat");
-    const lines = await paragraphs(page.locator(".rich .power"));
-    expect(lines).toHaveLength(5);
-    expect(lines[0]).toMatch(/^The magus can use his spell combat class feature with a natural attack/); // the effect
-    expect(lines[1]).toMatch(/^If the natural attack is made with an appendage/); // the effect's continuation
-    expect(lines[2]).toMatch(/^Special: A magus can select this arcana more than once\./);
-    expect(lines[3]).toMatch(/^Each time he selects this arcana/); // the Special's continuation
-    expect(lines[4]).toMatch(/^This arcana otherwise functions exactly like the spell combat class feature\./);
-    // Only the Special row carries a label.
-    expect(await page.locator(".rich .power > p strong").allInnerTexts()).toEqual(["Special:"]);
-  });
-
   test("A converted divination school renders its printed prose at mobile width", async ({ page }) => {
     await open(page, "ref/arcaneschool/divination", 390);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -149,12 +99,11 @@ test.describe("from the library as pinned", () => {
   });
 
   // phynics/cast-iron-data#165: the printed text of the Linnorm ray names no table, so the corpus
-  // compiles one from the linnorm monsters and says so in a `Compiled table` note before it.
-  test("The Linnorm ray table of the Draconic bloodline carries its Compiled table note and links each linnorm", async ({ page }) => {
+  // compiles one from the linnorm monsters and says so under a heading of its own before it.
+  test("The Linnorm ray table of the Draconic bloodline says that it is compiled and links each linnorm", async ({ page }) => {
     await open(page, "ref/sorcbloodline/draconic");
-    const note = page.locator(".rich strong", { hasText: /^Compiled table:/ });
-    await expect(note).toHaveCount(1);
-    await expect(note.locator("xpath=..")).toContainText("It prints no table");
+    await expect(page.locator(".rich").getByRole("heading", { name: "Compiled Linnorm table", exact: true })).toHaveCount(1);
+    await expect(page.locator(".rich p", { hasText: "It prints no table" })).toHaveCount(1);
     const table = page.locator(".rules-table").filter({ has: page.getByRole("link", { name: "Cairn Linnorm", exact: true }) });
     await expect(table).toHaveCount(1);
     await expect(table.locator("thead th")).toHaveText(["Linnorm", "Energy Type", "Shape", "Printed in"]);
@@ -244,6 +193,79 @@ cleanTest("The facts line carries the action and the uses, and the level of a po
     expect(flight[2]).toMatch(/^At 3rd level, she can cast levitate once per day\./);
     expect(flight[3]).toMatch(/^At 5th level, she can fly/);
     expect(flight[4]).toMatch(/^Special: This hex only affects the witch\./);
+  } finally {
+    await server.overlay(null);
+    variant.cleanup();
+  }
+});
+
+cleanTest("A mystery keeps the Prereq row and shows no level where Gained is absent", async ({ page, server }) => {
+  cleanTest.setTimeout(OVERLAY_TIMEOUT);
+  const bodies = importFormBodies();
+  const variant = buildLibraryWithImportBodies({ "ref/mystery/flame": bodies["ref/mystery/flame"] });
+  try {
+    await server.overlay(variant.dir);
+    await installLibrary(page);
+    await waitControlled(page);
+    await open(page, "ref/mystery/flame");
+
+    const firestorm = power(page, "Firestorm (Su)");
+    await expect(firestorm.locator(".power-level")).toHaveCount(0);
+    await expect(firestorm.locator(".power-leader")).toHaveCount(0);
+    expect(await firestorm.locator(".power-meta span:not(.meta-sep):not(.sr-only)").allInnerTexts()).toEqual([
+      "Standard action",
+      "Once per day.",
+    ]);
+    const lines = await paragraphs(firestorm);
+    expect(lines[0]).toBe("You can cause fire to erupt around you."); // Flavor, without its label
+    expect(lines[1]).toMatch(/^You can create one 10-foot cube of fire per oracle level/);
+    // The level of the prerequisite never becomes the level of the power.
+    expect(lines.at(-1)).toBe("Prereq: 11th-level oracle");
+
+    // The base effect, then the upgrades in ascending level, then the other rows.
+    const form = power(page, "Form of Flame (Su)");
+    const formLines = await paragraphs(form);
+    expect(formLines[0]).toMatch(/^You can assume the form of a Small fire elemental/);
+    expect(formLines.slice(1, 4).map((line) => line.slice(0, 14))).toEqual([
+      "At 9th level, ",
+      "At 11th level,",
+      "At 13th level,",
+    ]);
+    // Prereq and the other rows come after the upgrades, with their bold labels.
+    expect(formLines.slice(4).map((line) => line.split(":")[0])).toEqual(["Prereq", "Special"]);
+
+    // Special keeps its bold label and stays after the effect.
+    const burning = power(page, "Burning Magic (Su)");
+    const burningLines = await paragraphs(burning);
+    // The effect's continuation paragraph stays directly after the effect.
+    expect(burningLines[0]).toMatch(/^Whenever a creature fails a saving throw and takes fire damage/);
+    expect(burningLines[1]).toMatch(/^The fire lasts for 1d4 rounds/);
+    expect(burningLines.at(-1)).toMatch(/^Special: Spells that do not grant a save/);
+    await expect(burning.locator(":scope > p").last().locator("strong")).toHaveText("Special:");
+  } finally {
+    await server.overlay(null);
+    variant.cleanup();
+  }
+});
+
+cleanTest("Continuation paragraphs stay with their row, in print order", async ({ page, server }) => {
+  cleanTest.setTimeout(OVERLAY_TIMEOUT);
+  const bodies = importFormBodies();
+  const variant = buildLibraryWithImportBodies({ "ref/arcana/natural-spell-combat": bodies["ref/arcana/natural-spell-combat"] });
+  try {
+    await server.overlay(variant.dir);
+    await installLibrary(page);
+    await waitControlled(page);
+    await open(page, "ref/arcana/natural-spell-combat");
+    const lines = await paragraphs(page.locator(".rich .power"));
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toMatch(/^The magus can use his spell combat class feature with a natural attack/); // the effect
+    expect(lines[1]).toMatch(/^If the natural attack is made with an appendage/); // the effect's continuation
+    expect(lines[2]).toMatch(/^Special: A magus can select this arcana more than once\./);
+    expect(lines[3]).toMatch(/^Each time he selects this arcana/); // the Special's continuation
+    expect(lines[4]).toMatch(/^This arcana otherwise functions exactly like the spell combat class feature\./);
+    // Only the Special row carries a label.
+    expect(await page.locator(".rich .power > p strong").allInnerTexts()).toEqual(["Special:"]);
   } finally {
     await server.overlay(null);
     variant.cleanup();
