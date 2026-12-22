@@ -102,6 +102,9 @@ pub enum Route {
         letter: Option<char>,
         facets: Vec<(String, String)>,
         source: Option<String>,
+        /// The text of the name field, as typed (`?name=`). Empty is no name filter. Only a list
+        /// that filters in place has the field (`categories::filters_in_place`).
+        name: String,
     },
     /// Kept for old links. A library that has `books.json` shows the book view here.
     BrowseSource(String),
@@ -255,6 +258,7 @@ impl Route {
             letter: None,
             facets: Vec::new(),
             source: None,
+            name: String::new(),
         }
     }
 
@@ -265,6 +269,7 @@ impl Route {
             letter: Some(letter),
             facets: Vec::new(),
             source: None,
+            name: String::new(),
         }
     }
 
@@ -275,6 +280,7 @@ impl Route {
             letter: None,
             facets,
             source: None,
+            name: String::new(),
         }
     }
 
@@ -285,12 +291,14 @@ impl Route {
                 kind,
                 facets,
                 source,
+                name,
                 ..
             } => Route::BrowseKind {
                 kind: *kind,
                 letter: Some(letter),
                 facets: facets.clone(),
                 source: source.clone(),
+                name: name.clone(),
             },
             other => other.clone(),
         }
@@ -304,15 +312,25 @@ impl Route {
                 kind,
                 letter,
                 facets,
+                name,
                 ..
             } => Route::BrowseKind {
                 kind: *kind,
                 letter: *letter,
                 facets: facets.clone(),
                 source,
+                name: name.clone(),
             },
             other => other.clone(),
         }
+    }
+
+    /// The same list with a name filter, keeping the letter group, the facets and the source.
+    pub fn with_name(mut self, text: String) -> Self {
+        if let Route::BrowseKind { name, .. } = &mut self {
+            *name = text;
+        }
+        self
     }
 
     /// Parses `location.hash`, with or without the leading `#`.
@@ -348,6 +366,7 @@ impl Route {
                                 .and_then(|(_, value)| parse_letter(&value)),
                             facets: parse_facets(query),
                             source: parse_source(query),
+                            name: parse_text(query, "name"),
                         }
                     }
                 }),
@@ -534,12 +553,16 @@ impl Route {
                 letter,
                 facets,
                 source,
+                name,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
                 if let Some(source) = source {
                     pairs.push(format!("source={}", percent_encode(source)));
                 }
                 pairs.extend(facets.iter().map(facet_pair));
+                if !name.trim().is_empty() {
+                    pairs.push(format!("name={}", percent_encode(name)));
+                }
                 if let Some(letter) = letter {
                     pairs.push(format!("l={}", percent_encode(&letter.to_string())));
                 }
@@ -1580,6 +1603,7 @@ mod tests {
                         letter,
                         facets,
                         source: source.clone(),
+                        name: String::new(),
                     };
                     round_trip(route);
                 }
@@ -1628,7 +1652,40 @@ mod tests {
                 letter: None,
                 facets: Vec::new(),
                 source: Some("no-such-book".into()),
+                name: String::new(),
             }
+        );
+    }
+
+    #[test]
+    fn a_kind_route_carries_several_values_of_a_field_and_a_name() {
+        let list = Route::browse_kind_facets(
+            EntryKind::Feat,
+            vec![
+                ("feat_type".into(), "Combat".into()),
+                ("feat_type".into(), "Teamwork".into()),
+            ],
+        )
+        .with_name("two-weapon ".into());
+        assert_eq!(
+            list.href(),
+            "#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork&name=two-weapon%20"
+        );
+        assert_eq!(Route::parse(&list.href()), list);
+        let letter = list.with_letter('T');
+        assert_eq!(Route::parse(&letter.href()), letter);
+        let book = letter.with_source(Some("core-rulebook".into()));
+        assert_eq!(Route::parse(&book.href()), book);
+        // A blank name is no filter, and an old link has none.
+        assert_eq!(
+            Route::browse_kind(EntryKind::Feat)
+                .with_name("  ".into())
+                .href(),
+            "#/browse/kind/feat"
+        );
+        assert_eq!(
+            Route::parse("#/browse/kind/feat?facet=feat_type:Combat"),
+            Route::browse_kind_facets(EntryKind::Feat, vec![("feat_type".into(), "Combat".into())])
         );
     }
 
@@ -1662,6 +1719,7 @@ mod tests {
                 letter: Some('B'),
                 facets: vec![("feat_type".into(), "combat".into())],
                 source: None,
+                name: String::new(),
             }
         );
         // Two fields narrow one list together, in the order they were chosen.
@@ -1954,6 +2012,7 @@ mod tests {
                 letter: None,
                 facets: vec![],
                 source: Some("game-mastery-guide".into()),
+                name: String::new(),
             }
         );
         assert_eq!(
@@ -1963,6 +2022,7 @@ mod tests {
                 letter: None,
                 facets: vec![],
                 source: Some("bestiary".into()),
+                name: String::new(),
             }
         );
         let Route::Search { sources, .. } = Route::parse("#/search?q=x&source=prpg-core-rulebook")
