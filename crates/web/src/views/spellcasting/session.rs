@@ -136,6 +136,11 @@ impl Session {
         })
     }
 
+    pub fn is_corrupt(self) -> bool {
+        self.failure
+            .with(|failure| matches!(failure, Some(Failure::Corrupt { .. })))
+    }
+
     pub fn corrupt(self) -> Option<(String, String)> {
         self.failure.with(|failure| match failure {
             Some(Failure::Corrupt { message, raw }) => Some((message.clone(), raw.clone())),
