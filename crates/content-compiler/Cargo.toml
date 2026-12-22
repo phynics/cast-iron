@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 cast-iron-corpus.workspace = true
-cast-iron-schema.workspace = true
+cast-iron-schema = { workspace = true, features = ["affliction-trap-fields"] }
 cast-iron-search.workspace = true
 flate2.workspace = true
 serde.workspace = true

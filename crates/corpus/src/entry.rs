@@ -562,6 +562,8 @@ pub fn read_entry_with_lines(
         fields,
         tags: raw.tags,
         race_group: raw.race_group,
+        affliction: None,
+        trap: None,
         links,
         provenance: raw.provenance,
         license_refs: raw
@@ -1140,6 +1142,8 @@ mod tests {
             }),
             tags: vec!["fog".into()],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "pathfinder-data-1-e".into(),
