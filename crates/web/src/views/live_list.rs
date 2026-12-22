@@ -647,7 +647,7 @@ fn more_filters(
     };
     let text = move || match on.get() {
         0 => "More filters".to_string(),
-        n => format!("More filters: {n} on"),
+        n => format!("More: {n} on"),
     };
     Some(
         view! {
@@ -671,8 +671,8 @@ fn sort_select(sort: Memo<ListSort>, on_change: impl Fn(ListSort) + 'static) -> 
         .map(|order| {
             let label = match order {
                 ListSort::Name => "Name",
-                ListSort::RatingUp => "CR, low to high",
-                ListSort::RatingDown => "CR, high to low",
+                ListSort::RatingUp => "Lowest CR",
+                ListSort::RatingDown => "Highest CR",
             };
             view! {
                 <option value=order.slug().unwrap_or("") selected=move || sort.get() == order>

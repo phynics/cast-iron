@@ -1107,7 +1107,7 @@ test("The creature menus take several values, count under each other, and Back s
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
   // A wide screen has every menu in the row and no button for the rest.
   for (const group of ["Show", "Size", "Alignment", "Subtype"]) await expect(menuButton(page, group)).toBeVisible();
-  await expect(main.getByRole("button", { name: /^More filters/ })).toBeHidden();
+  await expect(main.getByRole("button", { name: /^More( filters|: )/ })).toBeHidden();
 
   // The type menu has a find field, and every label reads as a title, not the index value.
   const typePanel = await openMenu(page, "Type");
@@ -1184,16 +1184,18 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   await page.keyboard.press("Escape");
   await expect(creatureCrButton(page)).toBeFocused();
 
-  await sortField(page).selectOption({ label: "CR, low to high" });
-  await expect(sortField(page)).toBeFocused();
+  await sortField(page).focus();
+  await sortField(page).selectOption({ label: "Lowest CR" });
   const hash = "#/browse/kind/creature?facet=creature_type:undead&facet=size:large&facet=cr:5&facet=cr:6&facet=cr:7&facet=cr:8&sort=cr";
   await expect.poll(() => hashOf(page)).toBe(hash);
+  // The page is not rebuilt, so the focus stays on the control.
+  await expect(sortField(page)).toBeFocused();
 
   const held = [5, 6, 7, 8].filter((cr) => wanted.some((entry) => crsOf(entry).find((own) => own >= 120 && own <= 192) === cr * 24));
   const shows = async () => {
     await expect(listCount(page)).toHaveText(narrowed(wanted.length));
     await expect(creatureCrButton(page)).toHaveText("CR: 5 to 8");
-    await expect(sortField(page).locator("option:checked")).toHaveText("CR, low to high");
+    await expect(sortField(page).locator("option:checked")).toHaveText("Lowest CR");
     await expect.poll(async () => (await main.locator("h2.letter-head, h3.letter-head").allInnerTexts()).map((text) => /^CR (\S+)/.exec(text)?.[1]))
       .toEqual(held.map(String));
     expect(await rowIds(page)).toEqual(wanted.map((entry) => entry.id).sort());
@@ -1223,7 +1225,7 @@ test("The order by CR has CR groups and a jump bar in number order, with the unr
   const labels = () => nav.locator("a").allInnerTexts();
   await expect(nav).toBeVisible();
   expect(await labels()).toEqual([...ascending, "None"]);
-  await sortField(page).selectOption({ label: "CR, high to low" });
+  await sortField(page).selectOption({ label: "Highest CR" });
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?sort=cr-desc");
   await expect.poll(labels).toEqual([...[...ascending].reverse(), "None"]);
 
@@ -1311,8 +1313,8 @@ test("On a narrow screen the first menus and the order stay in view, and the res
   await expect(creatureCrButton(page)).toBeVisible();
   await expect(sortField(page)).toBeVisible();
   // A filter behind the button is counted in it.
-  const more = main.getByRole("button", { name: /^More filters/ });
-  await expect(more).toHaveText("More filters: 1 on");
+  const more = main.getByRole("button", { name: /^More( filters|: )/ });
+  await expect(more).toHaveText("More: 1 on");
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await expect(menuButton(page, "Size")).toBeHidden();
   await more.focus();
