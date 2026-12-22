@@ -69,7 +69,7 @@ enum Hold {
     /// Where the jump left the page. Content that arrives above the section pushes it down, and
     /// the page is scrolled after it a moment later. Between the two the page is still at the same
     /// offset, and afterwards it is as far past the section as before, so neither ends the hold.
-    At(Section, Landing),
+    At(Landing),
 }
 
 /// The state of the mark.
@@ -77,8 +77,6 @@ enum Hold {
 pub struct ScrollMark {
     layout: Layout,
     hold: Hold,
-    /// Counts the choices, so that the time limit of one does not end the next.
-    choices: u32,
 }
 
 impl ScrollMark {
@@ -90,19 +88,12 @@ impl ScrollMark {
                 Some(section) => Hold::Waiting(Some(section)),
                 None => Hold::Free,
             },
-            choices: 0,
         }
     }
 
     /// The reader chose a stop (`None` is Overview), and a jump to it is due.
     pub fn choose(&mut self, stop: Option<Section>) {
         self.hold = Hold::Waiting(stop);
-        self.choices = self.choices.wrapping_add(1);
-    }
-
-    /// Names the last choice for [`Self::expire`].
-    pub fn choice(&self) -> u32 {
-        self.choices
     }
 
     /// The address stopped naming a section, so no section is held. A tap on Overview is the one
@@ -117,13 +108,12 @@ impl ScrollMark {
         self.layout = layout;
     }
 
-    /// The app scrolled the page: to the stop that is waiting, with the landing of that jump, or
-    /// for another reason.
+    /// The app scrolled the page: to a stop, with the landing of that jump, or for another reason.
+    ///
+    /// The landing names the stop, whatever the mark was waiting for. When Back follows a tap at
+    /// once, the two choices and their jumps overlap, and the last jump decides (#953).
     pub fn arrived(&mut self, landing: Option<Landing>) {
-        self.hold = match (self.hold, landing) {
-            (Hold::Waiting(Some(section)), Some(landing)) => Hold::At(section, landing),
-            _ => Hold::Free,
-        };
+        self.hold = landing.map_or(Hold::Free, Hold::At);
     }
 
     /// Whether the marked stop is one that the reader chose, not one that scrolling reached.
@@ -131,19 +121,18 @@ impl ScrollMark {
         self.hold != Hold::Free
     }
 
-    /// The time for the jump of `choice` is over. A choice that caused none (an archetype filter
-    /// writes its section to the address and leaves the page where it is) is not held. A newer
-    /// choice, such as Back a moment after a tap, still waits for its own jump.
-    pub fn expire(&mut self, choice: u32) {
-        if choice == self.choices && matches!(self.hold, Hold::Waiting(_)) {
+    /// The time for the jump is over. A choice that caused none (an archetype filter writes its
+    /// section to the address and leaves the page where it is) is not held.
+    pub fn expire(&mut self) {
+        if matches!(self.hold, Hold::Waiting(_)) {
             self.hold = Hold::Free;
         }
     }
 
     /// Whether the page at `y` is as far past the start of the held section as the jump left it.
-    fn is_at(&self, section: Section, landing: Landing, y: f64) -> bool {
+    fn is_at(&self, landing: Landing, y: f64) -> bool {
         self.layout
-            .top(section)
+            .top(landing.section)
             .is_some_and(|top| (y - top - landing.past).abs() <= NUDGE)
     }
 
@@ -152,9 +141,7 @@ impl ScrollMark {
     /// measures again before [`Self::scrolled`] decides.
     pub fn is_leaving(&self, y: f64) -> bool {
         match self.hold {
-            Hold::At(section, landing) => {
-                !self.is_at(section, landing, y) && (y - landing.y).abs() > NUDGE
-            }
+            Hold::At(landing) => !self.is_at(landing, y) && (y - landing.y).abs() > NUDGE,
             _ => false,
         }
     }
@@ -163,10 +150,10 @@ impl ScrollMark {
     pub fn scrolled(&mut self, y: f64) -> Option<Section> {
         if self.is_leaving(y) {
             self.hold = Hold::Free;
-        } else if let Hold::At(section, landing) = self.hold
-            && self.is_at(section, landing, y)
+        } else if let Hold::At(landing) = self.hold
+            && self.is_at(landing, y)
         {
-            self.hold = Hold::At(section, Landing { y, ..landing });
+            self.hold = Hold::At(Landing { y, ..landing });
         }
         self.at(y)
     }
@@ -176,7 +163,7 @@ impl ScrollMark {
         match self.hold {
             Hold::Free => self.layout.section_at(y),
             Hold::Waiting(stop) => stop,
-            Hold::At(section, _) => Some(section),
+            Hold::At(landing) => Some(landing.section),
         }
     }
 }
@@ -202,8 +189,12 @@ mod tests {
         }
     }
 
-    fn at(y: f64, top: f64) -> Option<Landing> {
-        Some(Landing { y, past: y - top })
+    fn at(section: Section, y: f64, top: f64) -> Option<Landing> {
+        Some(Landing {
+            section,
+            y,
+            past: y - top,
+        })
     }
 
     fn mark(chosen: Option<Section>) -> ScrollMark {
@@ -268,7 +259,7 @@ mod tests {
         assert_eq!(mark.at(5000.0), Some(Archetypes));
         assert_eq!(mark.scrolled(5010.0), Some(Archetypes));
         // The page ends before Archetypes reaches the top. Without the hold this is Spells.
-        mark.arrived(at(9200.0, 9500.0));
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
         assert!(mark.is_chosen());
         assert_eq!(mark.scrolled(9200.0), Some(Archetypes));
         // A nudge is not a move to another section.
@@ -283,7 +274,7 @@ mod tests {
     fn a_hold_survives_content_that_arrives_above_the_section() {
         let mut mark = mark(Some(Archetypes));
         // The rows arrive before the first look at the page after the jump, as in a slow load.
-        mark.arrived(at(9200.0, 9500.0));
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
         let mut later = layout();
         for (_, top) in &mut later.starts[2..] {
             *top += 3000.0;
@@ -301,7 +292,7 @@ mod tests {
     fn a_scroll_that_is_reported_before_the_new_layout_asks_for_a_measurement() {
         let mut mark = mark(Some(Archetypes));
         assert!(!mark.is_leaving(9200.0));
-        mark.arrived(at(9200.0, 9500.0));
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
         // The rows pushed the section down by 3000 and the page followed; the layout is old.
         assert!(mark.is_leaving(12_200.0));
         let mut later = layout();
@@ -321,32 +312,36 @@ mod tests {
         let mut mark = mark(None);
         mark.scrolled(5000.0);
         mark.choose(Some(Archetypes));
-        mark.expire(mark.choice());
+        mark.expire();
         assert_eq!(mark.at(5000.0), Some(Features));
         // After a jump the time limit changes nothing.
         mark.choose(Some(Archetypes));
-        mark.arrived(at(9200.0, 9500.0));
-        mark.expire(mark.choice());
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
+        mark.expire();
         assert_eq!(mark.at(9200.0), Some(Archetypes));
     }
 
     #[test]
-    fn the_time_limit_of_one_choice_does_not_end_the_next() {
+    fn the_last_jump_decides_when_two_choices_overlap() {
+        // Back to Archetypes comes a moment after a tap on Features. The time limit of Features
+        // ends the wait for Archetypes, whose jump has not run yet.
         let mut mark = mark(None);
         mark.choose(Some(Features));
-        let first = mark.choice();
-        mark.arrived(at(1900.0, 2000.0));
-        // Back to Archetypes comes before the time limit of Features does.
+        mark.arrived(at(Features, 1900.0, 2000.0));
         mark.choose(Some(Archetypes));
-        mark.expire(first);
-        mark.arrived(at(9200.0, 9500.0));
-        assert_eq!(mark.at(9200.0), Some(Archetypes));
+        mark.expire();
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
+        assert_eq!(mark.scrolled(9200.0), Some(Archetypes));
+        // The address was back before the tap reached the page, so Features is still waiting.
+        mark.choose(Some(Features));
+        mark.arrived(at(Archetypes, 9200.0, 9500.0));
+        assert_eq!(mark.scrolled(9200.0), Some(Archetypes));
     }
 
     #[test]
     fn overview_and_another_jump_release_the_hold() {
         let mut mark = mark(Some(Features));
-        mark.arrived(at(1900.0, 2000.0));
+        mark.arrived(at(Features, 1900.0, 2000.0));
         // Back to the plain address returns the reader to an offset, which decides the mark.
         mark.leave();
         assert_eq!(mark.at(1100.0), Some(Table));
@@ -359,7 +354,7 @@ mod tests {
         assert_eq!(mark.scrolled(1100.0), Some(Table));
         // A link in the text scrolls the page while a stop is held.
         mark.choose(Some(Features));
-        mark.arrived(at(1900.0, 2000.0));
+        mark.arrived(at(Features, 1900.0, 2000.0));
         mark.arrived(None);
         assert_eq!(mark.at(1000.0), Some(Table));
     }

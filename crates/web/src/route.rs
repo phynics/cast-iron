@@ -1474,6 +1474,8 @@ fn mark_scroll() {
 /// end of the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Landing {
+    /// The section that the jump went to.
+    pub section: Section,
     /// The scroll offset.
     pub y: f64,
     /// How far the page is scrolled past the start of the section. It is read together with the
@@ -1486,12 +1488,13 @@ pub fn landing() -> Option<Landing> {
     LANDED.with(std::cell::Cell::get)
 }
 
-fn mark_landing(section: &web_sys::Element) {
+fn mark_landing(section: Section, target: &web_sys::Element) {
     let landing = Landing {
+        section,
         y: web_sys::window()
             .and_then(|window| window.scroll_y().ok())
             .unwrap_or(0.0),
-        past: -section.get_bounding_client_rect().top(),
+        past: -target.get_bounding_client_rect().top(),
     };
     LANDED.with(|landed| landed.set(Some(landing)));
 }
@@ -1565,7 +1568,7 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
     };
     mark_scroll();
     target.scroll_into_view();
-    mark_landing(&target);
+    mark_landing(section, &target);
     if focus && let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
         let options = web_sys::FocusOptions::new();
         options.set_prevent_scroll(true);
