@@ -156,7 +156,18 @@ impl Scope {
     /// (`Wondrous Items`, `Rods`), so it stands without the kind: `Search Rods`. A book filter
     /// appends the book's name: `feats in Core Rulebook`.
     fn phrase(&self) -> String {
-        let noun = self.kind.label().to_lowercase();
+        // `Monsters` and `NPCs` are nouns, so the choice of one takes the place of the kind's.
+        let groups_of_kind: Vec<&str> = self
+            .facets
+            .iter()
+            .filter(|(field, _)| field == "creature_group")
+            .map(|(_, value)| value.as_str())
+            .collect();
+        let noun = match groups_of_kind.as_slice() {
+            [one] if one.eq_ignore_ascii_case("npc") => "NPCs".to_string(),
+            [one] => facet_label("creature_group", one).to_lowercase(),
+            _ => self.kind.label().to_lowercase(),
+        };
         let cantrips = self
             .facets
             .iter()
@@ -165,23 +176,41 @@ impl Scope {
         // engine matches them: a spell has one school, so any of them keeps it.
         let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
         for (field, value) in &self.facets {
+            if field == "creature_group" {
+                continue;
+            }
             let phrase = facet_phrase(field, value);
             match groups.iter_mut().find(|(name, _)| name == field) {
                 Some((_, phrases)) => phrases.push(phrase),
                 None => groups.push((field, vec![phrase])),
             }
         }
+        // A run of ratings reads as the range it is: `CR 5 to 8`.
+        if let Some((_, phrases)) = groups.iter_mut().find(|(field, _)| *field == "cr") {
+            let ratings: Vec<String> = self
+                .facets
+                .iter()
+                .filter(|(field, _)| field == "cr")
+                .map(|(_, value)| value.clone())
+                .collect();
+            if let Some(range) = crate::rating::range_label(&ratings) {
+                *phrases = vec![format!("CR {range}")];
+            }
+        }
         // Numbers lead so the phrase reads as a qualifier on the noun (`CR 10 Dragon creatures`),
-        // and a class comes last, next to the noun (`Evocation Wizard spells`).
+        // a size goes before the other qualities (`Large Undead creatures`), and a class comes
+        // last, next to the noun (`Evocation Wizard spells`).
         let rank = |field: &str, phrases: &[String]| -> u8 {
             if field == "class" {
-                2
+                3
             } else if numeric_facet_name(field).is_some()
                 && !phrases.iter().any(|p| p == "Cantrips")
             {
                 0
-            } else {
+            } else if field == "size" {
                 1
+            } else {
+                2
             }
         };
         cast_iron_sort::sort_by_key(&mut groups, |(field, phrases)| rank(field, phrases));
@@ -526,6 +555,38 @@ mod tests {
         );
         assert_eq!(in_book.label(), "CR 10 Dragon creatures in Bestiary");
         assert_eq!(in_book.show_all_label(), "Show all creatures");
+    }
+
+    #[test]
+    fn a_creature_scope_reads_as_a_phrase_with_its_range_its_size_and_its_noun() {
+        let facet = |field: &str, value: &str| (field.to_string(), value.to_string());
+        let ratings = ["5", "6", "7", "8"].map(|value| facet("cr", value));
+        let mut facets = vec![facet("creature_type", "undead")];
+        facets.extend(ratings);
+        facets.push(facet("size", "large"));
+        assert_eq!(
+            scope(EntryKind::Creature, facets.clone()).label(),
+            "CR 5 to 8 Large Undead creatures"
+        );
+        facets.push(facet("creature_group", "monster"));
+        assert_eq!(
+            scope(EntryKind::Creature, facets).label(),
+            "CR 5 to 8 Large Undead monsters"
+        );
+        let npcs = scope(EntryKind::Creature, vec![facet("creature_group", "npc")]);
+        assert_eq!(npcs.placeholder(), "Search NPCs");
+        assert_eq!(npcs.show_all_label(), "Show all creatures");
+        // Both groups are every creature, and ratings with a gap are listed one by one.
+        let both = vec![
+            facet("creature_group", "npc"),
+            facet("creature_group", "monster"),
+            facet("cr", "1"),
+            facet("cr", "3"),
+        ];
+        assert_eq!(
+            scope(EntryKind::Creature, both).label(),
+            "CR 1 or CR 3 creatures"
+        );
     }
 
     #[test]

@@ -1084,7 +1084,7 @@ installedTest("Book kind links stay rectangles at 390 px and become plain 44 px 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-installedTest("Creatures at 390 px: two filter menus and the first row in the first viewport", async ({ page }) => {
+installedTest("Creatures at 390 px: Type and CR, then More filters and Sort, and the first row in the first viewport", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/creature");
   const main = page.locator("main");
@@ -1093,14 +1093,19 @@ installedTest("Creatures at 390 px: two filter menus and the first row in the fi
   const crButton = main.getByRole("button", { name: /^CR: / });
   await expect(typeButton).toBeEnabled();
   await expect(crButton).toBeEnabled();
-  // Both menus share the filter row and are full touch targets inside the screen.
-  for (const button of [typeButton, crButton]) {
+  const moreButton = main.getByRole("button", { name: "More filters", exact: true });
+  const sort = main.getByRole("combobox", { name: "Sort", exact: true });
+  // Two rows of two controls, each a full touch target inside the screen. The other menus wait
+  // behind `More filters`.
+  await expect(main.getByRole("button", { name: /^Size: / })).toBeHidden();
+  for (const button of [typeButton, crButton, moreButton, sort]) {
     const box = (await button.boundingBox())!;
     expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
   expect(Math.abs((await typeButton.boundingBox())!.y - (await crButton.boundingBox())!.y)).toBeLessThan(8);
+  expect(Math.abs((await moreButton.boundingBox())!.y - (await sort.boundingBox())!.y)).toBeLessThan(8);
 
   const first = main.locator(".letter-group .entry-list > li").first();
   await expect(first).toBeVisible();
