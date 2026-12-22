@@ -427,7 +427,7 @@ test("The feat type menu lists General for every untyped feat and no book abbrev
   const list = panel.getByRole("list", { name: "Feat type" });
   const general = list.getByRole("checkbox", { name: /^Type General, [\d,]+ feats$/ });
   await expect(general).toHaveCount(1);
-  const generalRow = list.getByRole("listitem").filter({ has: general });
+  const generalRow = list.getByRole("listitem").filter({ hasText: /^General/ });
   const generalCount = num((await generalRow.innerText()).match(/([\d,]+)\s*$/)?.[1]);
   expect(generalCount).toBeGreaterThan(1000);
   for (const name of [/^Type BoA\b/, /^Type UW\b/, /^Type UM\b/, /^Type MC\b/, /^Type Dhampir\b/, /^Type Taldor Variant\b/]) {
@@ -586,8 +586,9 @@ test("The name field narrows the feat list with the type, keeps one history entr
 
 test("The name and type filters narrow a book's own feat list", async ({ page }) => {
   await installLibrary(page);
-  const source = corpusEntry("feat", "Weapon Focus").source_id;
-  const held = [...corpus.entries.values()].filter((entry: any) => entry.kind === "feat" && isMember(entry, source));
+  const feats = corpus.catalog.entries.filter((stub: any) => stub.kind === "feat");
+  const source = feats.find((stub: any) => stub.title === "Weapon Focus")!.source;
+  const held = feats.filter((stub: any) => isMember(stub, source)).map((stub: any) => corpus.entries.get(stub.id)!);
   const want = held.filter((entry: any) => entry.title.toLowerCase().includes("weapon") && (entry.fields?.feat_types ?? []).includes("Combat"));
   await page.goto(`#/browse/kind/feat?facet=feat_type:Combat&source=${encodeURIComponent(source)}&name=weapon`);
   await expect(nameField(page)).toHaveValue("weapon");
@@ -620,7 +621,8 @@ test("A feat row shows its prerequisites on one line that is cut, and reads them
   expect(shape.lines).toBeLessThan(1.5);
   expect(shape).toMatchObject({ cut: true, ellipsis: "ellipsis", overflow: 0 });
   // The line is part of the row's target (#917).
-  await line.click();
+  const box = (await line.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect.poll(() => hashOf(page)).toBe(`#/entry/${longest.id}`);
 
   // A feat with no prerequisites has no line and no empty space for one.
