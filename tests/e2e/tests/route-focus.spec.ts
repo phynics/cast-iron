@@ -361,3 +361,58 @@ for (const { list, address, menu, choices } of [
     }
   });
 }
+
+/** Opens an address, scrolls to `place`, opens the first link in view that matches, and goes Back. */
+async function leaveAndReturn(page: Page, address: string, place: number, link: string) {
+  await page.goto(address);
+  // The browser's own restore can come after the app's scroll and hide a wrong one.
+  await page.evaluate(() => { history.scrollRestoration = "manual"; });
+  await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+  await frames(page, 6);
+  await page.evaluate((y) => window.scrollTo(0, y), place);
+  await frames(page);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(place);
+  await page.evaluate(() => { location.hash = "#/legal"; });
+  await expect(page.getByRole("heading", { level: 1, name: /legal/i })).toBeVisible();
+  await frames(page);
+  await page.goBack();
+}
+
+for (const { name, address, link } of [
+  { name: "search results", address: "#/search?q=dragon", link: ".results a[href*='#/entry/']" },
+  { name: "filtered search results", address: "#/search?q=dragon&kind=feat", link: ".results a[href*='#/entry/']" },
+  { name: "a letter page", address: "#/browse/kind/spell?l=C", link: ".entry-list a" },
+]) {
+  test(`Back to ${name} returns to the reader's place (#946, #949)`, async ({ page }) => {
+    await installLibrary(page);
+    await leaveAndReturn(page, address, 1500, link);
+    await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+    // The late scroll and the focus call each come within two frames of the rows.
+    await frames(page, 6);
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
+  });
+}
+
+test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page }) => {
+  await installLibrary(page);
+  // Scroll the page when it is back and its results are not, whatever the speed of the host.
+  await page.evaluate(() => {
+    const w = window as unknown as { readerScrolled: number };
+    w.readerScrolled = 0;
+    const scrollTo = window.scrollTo.bind(window);
+    window.scrollTo = ((...args: unknown[]) => {
+      (scrollTo as (...a: unknown[]) => void)(...args);
+      if (args[1] === 1500 && !document.querySelector(".results a[href*='#/entry/']")) {
+        w.readerScrolled += 1;
+        // After the app's frame, and before anything else can run.
+        queueMicrotask(() => scrollTo(0, 20));
+      }
+    }) as typeof window.scrollTo;
+  });
+  const link = ".results a[href*='#/entry/']";
+  await leaveAndReturn(page, "#/search?q=dragon", 1500, link);
+  await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+  await frames(page, 6);
+  expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
+});

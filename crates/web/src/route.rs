@@ -1403,6 +1403,12 @@ pub fn remember_scroll() {
     let Some(y) = web_sys::window().and_then(|w| w.scroll_y().ok()) else {
         return;
     };
+    // A page that waits for its rows is above the offset it was left at, which stays saved.
+    if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get())
+        && stopped_short(wanted, restored, y)
+    {
+        return;
+    }
     let entry = current_entry_mark(SCROLL_ID_FIELD);
     SCROLL_MEMORY.with(|memory| memory.borrow_mut().record(entry, y));
 }
@@ -1418,6 +1424,7 @@ pub fn activate_arrival_scroll() {
 pub fn arrive_at_entry() -> Option<f64> {
     let offset = arrive_at_entry_unrecorded();
     ARRIVAL_OFFSET.with(|cell| cell.set(offset));
+    RESTORED_TO.set(None);
     offset
 }
 
@@ -1425,6 +1432,9 @@ thread_local! {
     /// The offset that the last arrival at a history entry restored, for a page that builds
     /// itself after the frame has scrolled (see [`take_arrival_offset`]).
     static ARRIVAL_OFFSET: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    /// Where the arrival frame left the page when it restored that offset. A page that is still
+    /// short stops above it.
+    static RESTORED_TO: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
 }
 
 /// The offset that the last arrival restored (Back or Forward to an entry left earlier), once.
@@ -1432,6 +1442,49 @@ thread_local! {
 /// tall enough; `None` means the arrival was a new page.
 pub fn take_arrival_offset() -> Option<f64> {
     ARRIVAL_OFFSET.with(|cell| cell.take())
+}
+
+/// Whether the page on screen was reached by Back or Forward to an offset it was left at. A focus
+/// call that belongs to the arrival must then not scroll the page (#946).
+pub fn restores_offset() -> bool {
+    ARRIVAL_OFFSET.get().is_some()
+}
+
+/// Scrolls to the offset that the arrival restores, in its frame.
+pub fn restore_offset(y: f64) {
+    scroll_to_offset(y);
+    RESTORED_TO.set(Some(scrolled_to()));
+}
+
+/// Finishes the restore of a page whose rows came after the arrival frame, in the next frame.
+/// Call it when the rows are set. It does nothing on a new page, when the arrival frame reached
+/// the offset or is still to come, and when the reader has scrolled since (#949).
+pub fn finish_restore() {
+    leptos::prelude::request_animation_frame(|| {
+        if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get())
+            && stopped_short(wanted, restored, scrolled_to())
+        {
+            forget_restore();
+            scroll_to_offset(wanted);
+        }
+    });
+}
+
+/// Drops a restore that is not finished, because the reader has started something else.
+pub fn forget_restore() {
+    ARRIVAL_OFFSET.set(None);
+    RESTORED_TO.set(None);
+}
+
+/// Whether the arrival frame stopped above the offset it wanted and the page is still there.
+fn stopped_short(wanted: f64, restored: f64, now: f64) -> bool {
+    restored < wanted - 1.0 && (now - restored).abs() <= 1.0
+}
+
+fn scrolled_to() -> f64 {
+    web_sys::window()
+        .and_then(|window| window.scroll_y().ok())
+        .unwrap_or(0.0)
 }
 
 fn arrive_at_entry_unrecorded() -> Option<f64> {
@@ -1447,9 +1500,8 @@ fn arrive_at_entry_unrecorded() -> Option<f64> {
 /// filter menu. Nothing scrolls, but the history entry is another one: without its own scroll id,
 /// Back to it from another page would open it at the top (#945).
 pub fn stay_at_entry() {
-    let y = web_sys::window()
-        .and_then(|window| window.scroll_y().ok())
-        .unwrap_or(0.0);
+    forget_restore();
+    let y = scrolled_to();
     let id = mark_current_entry(SCROLL_ID_FIELD);
     SCROLL_MEMORY.with(|memory| memory.borrow_mut().stay(id, y));
 }
@@ -2966,6 +3018,18 @@ mod tests {
         memory.activate_pending();
         memory.record(Some(1), 4900.0);
         assert_eq!(memory.saved.get(&1), Some(&4900.0));
+    }
+
+    #[test]
+    fn a_late_restore_waits_for_rows_and_yields_to_the_reader() {
+        // The page was 265 high when the frame asked for 1500, and nobody has moved it.
+        assert!(stopped_short(1500.0, 265.0, 265.0));
+        // The reader scrolled up, or on as soon as the rows were there.
+        assert!(!stopped_short(1500.0, 265.0, 100.0));
+        assert!(!stopped_short(1500.0, 265.0, 400.0));
+        // The frame reached the offset.
+        assert!(!stopped_short(1500.0, 1500.0, 1500.0));
+        assert!(!stopped_short(1500.4, 1500.0, 1500.0));
     }
 
     #[test]

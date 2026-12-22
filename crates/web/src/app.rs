@@ -461,7 +461,7 @@ fn Reader(library: Library) -> impl IntoView {
                 (None, Some(section), _) => {
                     route::scroll_to_section_with(section, moves_focus);
                 }
-                (None, None, Some(y)) => route::scroll_to_offset(y),
+                (None, None, Some(y)) => route::restore_offset(y),
                 (None, None, None) => route::scroll_to_top(),
             }
             route::activate_arrival_scroll();
