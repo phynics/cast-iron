@@ -7503,8 +7503,18 @@ label.choice-row {
   gap: 0 var(--space-4);
 }
 
+/* A chip fills its grid cell, so the hairlines of a row line up when one label wraps. */
 .tools-page .jump-list > li {
+  display: flex;
   max-width: 100%;
+}
+
+/* Condition names are short: on a phone two stand side by side, in reading order across the row.
+   The minimum grows with the text, so a narrow screen with large text keeps one column. */
+@media (max-width: 47.99rem) {
+  .tools-page section[aria-labelledby="quick-conditions"] .jump-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  }
 }
 
 .tools-page .jump {
