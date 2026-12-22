@@ -1,10 +1,10 @@
-# Next content-model batch: a proposal
+# Next content-model batch
 
-Proposal of 2026-12-22 for [#671](https://github.com/phynics/cast-iron/issues/671),
+**The owner accepted this proposal in full on 2026-12-22.** The
+[decision](../decisions/2026-12-22-body-owns-printed-values.md) is the record; this note holds the counts and the
+reasons. It covers [#671](https://github.com/phynics/cast-iron/issues/671),
 [#673](https://github.com/phynics/cast-iron/issues/673) and the open items of
-[#134](https://github.com/phynics/cast-iron/issues/134). Nothing here is decided. The owner approved
-#671 as work and #673 and #134 as a direction only
-([decision](../decisions/2026-11-24-corpus-model-proposals-approved.md)). All of it is post-v1.
+[#134](https://github.com/phynics/cast-iron/issues/134). All of it is post-v1.
 
 ## Recommendation
 
@@ -20,8 +20,8 @@ disagreements.
 | #134 structured `hp` | Do not do this. Remove the key with the other duplicates | Part of format 5 |
 | #134 lighter tables | Do not do this | None |
 
-**First step:** a strict reader for weapon and armor rows, run by `corpus-check`. It needs no format change and no
-corpus edit, and it tests the idea on 463 entries before anything depends on it.
+**First step:** #670, reworked to read the printed rows of afflictions and traps. The weapon and armor reader follows
+the same pattern on 463 entries. Neither needs a format change.
 This changes the scope of #671, which asks for new corpus keys and a script to fill them. Those keys would add a
 second copy of each value while #134 tries to remove second copies.
 
@@ -197,41 +197,36 @@ which need more syntax for a shrinking set. Fix a table when its entry is replac
 
 | Step | App repository | Data repository | Increase |
 |---|---|---|---|
-| 1 | Weapon and armor row reader in `corpus-check`, with a report of refused rows | Correct the reported rows | None |
-| 2 | Filters and the lazy table file; then the list UI | Settle the 12 double entries | None |
-| 3 | `deity` and `template` kinds, previews, filters read from the body | Set `kind` on 633 entries by script; add two examples; tag | Schema |
-| 4 | Derive spell fields, then feat, item and creature; compare each with today's library | Review field-only values | None |
-| 5 | Accept corpus format 5 without the duplicate keys and `attributes` | Remove them by script; tag | Corpus format 5 |
+| 1 | Rework #922: read the affliction and trap rows, with a report of refused rows (#670) | Correct the reported rows | None |
+| 2 | The same for weapons and armor (#671), then item price (#672) | Correct the reported rows; settle the 12 double entries | None |
+| 3 | The same for NPC statistics; filters, the lazy table file and list UI as follow-ups | Close phynics/cast-iron-data#289 when the report is clean | None |
+| 4 | `deity` and `template` kinds, previews, filters read from the body | Set `kind` on 633 entries by script; add two examples; tag | Schema |
+| 5 | Derive spell fields, then feat, item and creature; compare each with today's library | Review field-only values | None |
+| 6 | Accept corpus format 5 without the duplicate keys and `attributes` | Remove them by script; tag | Corpus format 5 |
 
-Steps 1 and 2 do not depend on 3 to 5. #672 fits after step 1, because a price number is also a value the compiler can
-read from the printed string.
+Step 4 depends on no other step. It comes after the next small release, which must stay on schema 9. Ask nothing of
+the data thread before its v1 class options are finished.
 
-**Should the #670 schema increase carry step 3?** Yes, if #670 raises the schema to 10. Only the two enum values and
-their labels need to travel. The entries can follow later with no further increase, as the haunt entries did, and a
-kind with no entries does not show on Home.
-
-It saves one upgrade check in two browsers, one full CI run and one release that older app versions refuse. It costs
-about 60 lines for each kind, if haunts are a guide, in a pull request about something else. Do not delay #670 for
-it, and ask nothing of the data thread before its v1 class options are finished. #670 had no open pull request when
-this was written.
+**The two kinds need their own schema increase.** #670 does not raise the schema: its pull request, #922, stays on
+schema 9 and will be reworked to read the printed rows. So step 4 pays for one full CI run before merge, one upgrade
+check in two browsers and one release that older app versions refuse. Doing both kinds together pays that once. The
+code is about 60 lines for each kind, if haunts are a guide. The entries can follow the app change with no further
+increase, as the haunt entries did, but do not promote `main` between the two.
 
 Nothing else here needs a schema increase. Optional keys and new filter fields are additive: the client ignores keys
 and filters it does not know.
 
-## 5. Questions for the owner
+## 5. Answers from the owner (2026-12-22)
 
-1. **May #671 read the stat block instead of adding corpus keys?** Recommended: yes.
-2. **Should the body own printed values for spells, feats, items and creatures?** Recommended: yes, one kind at a
-   time, spells first.
-3. **Deities and templates as kinds, and the other five families left as rules?** Recommended: yes. If only one, take
-   deities.
-4. **May the two kinds travel with #670 if it raises the schema?** Recommended: yes, without data.
-5. **Close structured `hp` and lighter tables as "not planned"?** Recommended: yes to both.
-6. **Siege engines and vehicles out of #671?** Recommended: yes, with a data ticket for the 20 files that repeat all
-   sizes.
+1. #671 reads the stat block and adds no corpus keys. The same rule covers #670 and #672.
+2. The body owns printed values for spells, feats, items and creatures. The copies go one kind at a time.
+3. Deities and templates become kinds. The other five families stay rules.
+4. The two kinds go together in one schema increase of their own, after the next small release.
+5. Structured `hp` and lighter tables are not planned.
+6. Siege engines and vehicles stay out of #671. The 20 files that repeat all sizes need a data ticket.
 
 ## Not measured
 
 - Printed books. The columns come from the corpus transcription.
 - The WASM size of a new kind or of the weapon table, and any effect on startup time.
-- How many rows the strict reader refuses for spells, feats, items and creatures. Step 4 finds out.
+- How many rows the strict reader refuses for spells, feats, items and creatures. Step 5 finds out.
