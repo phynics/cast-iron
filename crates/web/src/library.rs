@@ -18,10 +18,11 @@ use crate::views::book_tier::{
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
     BacklinkTarget, BookIndex, Catalog, ContentManifest, CoverageReport, EntryId, EntryKind,
-    EntryStub, LEGACY_SECTIONS_FILE, LegacySections, LegalNotices, ManifestFile,
-    OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, REPLACES_FILE, RelationIndex,
-    RelationLabel, ReplacesIndex, RetirementReason, RuleEntry, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, backlink_shard, backlink_shard_path,
+    EntryStub, FEAT_PREREQUISITES_FILE, FeatPrerequisites, LEGACY_SECTIONS_FILE, LegacySections,
+    LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE,
+    REPLACES_FILE, RelationIndex, RelationLabel, ReplacesIndex, RetirementReason, RuleEntry,
+    SPELL_LISTS_FILE, SourceInfo, SpellLists, TRADES_FILE, TradeIndex, backlink_shard,
+    backlink_shard_path,
 };
 use cast_iron_search::{Hit, Query, SearchIndex};
 use leptos::prelude::*;
@@ -144,6 +145,7 @@ struct Inner {
     /// Schema-4 class-option groups. The outer `Option` is "not loaded yet"; the inner one is
     /// "this library has no such file".
     option_groups: RefCell<Option<Option<Rc<OptionGroupIndex>>>>,
+    feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
     /// Schema-4 typed replacements for archetypes and class options.
     trades: RefCell<Option<Option<Rc<TradeIndex>>>>,
     /// The optional reverse body-link descriptor. The outer `Option` is "not loaded yet";
@@ -348,6 +350,7 @@ impl Library {
             legacy_sections: RefCell::new(None),
             readings: ReadingCache::default(),
             option_groups: RefCell::new(None),
+            feat_prerequisites: RefCell::new(None),
             trades: RefCell::new(None),
             backlinks: RefCell::new(None),
             backlink_shards: RefCell::new(Lru::new(BACKLINK_SHARD_CACHE)),
@@ -1012,6 +1015,17 @@ impl Library {
                 );
                 index
             },
+        )
+        .await
+    }
+
+    /// The prerequisite line of each feat, for the rows of the feat list. `Ok(None)` for a
+    /// library built before the file (#919).
+    pub async fn feat_prerequisites(&self) -> Result<Option<Rc<FeatPrerequisites>>, LibraryError> {
+        self.lazy(
+            &self.0.feat_prerequisites,
+            FEAT_PREREQUISITES_FILE,
+            |index: FeatPrerequisites| index,
         )
         .await
     }

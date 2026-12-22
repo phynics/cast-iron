@@ -563,6 +563,7 @@ reviewed source material that an entry cannot express.
 | `relations.json` | **Derived** | It is exactly the entries' `relations` edges, sorted, with counts. A feat's prerequisite edges come from `prerequisite_feats`. Each edge is `[source, kind, target]`, or `[source, kind, target, label]` when it carries a label. |
 | `option-groups.json` | **Derived** | It joins `option-groups.toml` with the `class_option` entries that name each group. |
 | `trades.json` | **Derived** | One `{ id, trades }` row per archetype or class option that has trades, sorted by id: the lowered trades (`class` filled only where the anchor is ambiguous). The entry shards hold no trades. It replaces `replaces.json` (schema 4 and 5, printed `replaces` names only), which a newer client still reads for an older library. |
+| `feat-prerequisites.json` | **Derived** | One `[id, text]` row per feat that has a prerequisite, sorted by id: the `prerequisites` value as plain text, for the rows of the feat list. Optional and additive under schema 9. |
 | `lists.json` | **Derived** | It indexes `SpellFields::levels`; the entries stay the source of truth. |
 | `coverage.json` | **Derived**, from the entries, `exclusions.toml`, and `history.toml` | Counts follow the entries, so an edit cannot leave them stale. The exclusion, rejection and resolved rows, and a few results of the import, are stored. |
 | `backlinks.json` and shards | **Derived** | They are a reverse index over the entries' body links. |

@@ -27,12 +27,16 @@ use crate::views::icons;
 use crate::views::list_order::list_order;
 use crate::views::scope::{FilterPill, Scope};
 use crate::views::search::{facet_label, sort_facet_pairs};
-use crate::views::source_variants::{Parent, SourceVariant, SourceVariants, group_variants};
+use crate::views::source_variants::{
+    Parent, SourceVariant, SourceVariants, group_variants, prerequisite_line,
+};
 use crate::views::util::{
     Shared, active_count_line, addon_name, group_letter, kind_name, local_resource, set_title,
     sort_key,
 };
-use cast_iron_schema::{EntryId, EntryKind, EntryStub, RelationLabel, SeriesKind};
+use cast_iron_schema::{
+    EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
+};
 use leptos::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use wasm_bindgen::JsCast;
@@ -56,7 +60,7 @@ pub fn group_by_letter(letters: &[char]) -> Vec<(char, Vec<usize>)> {
 }
 
 /// Entries of a kind as `(stub)` sorted by title.
-fn sorted_of_kind(library: &Library, kind: EntryKind) -> Vec<EntryStub> {
+pub(crate) fn sorted_of_kind(library: &Library, kind: EntryKind) -> Vec<EntryStub> {
     let mut list: Vec<EntryStub> = library.discovery().entries_of_kind(kind).cloned().collect();
     sort_rows(&mut list);
     list
@@ -64,7 +68,11 @@ fn sorted_of_kind(library: &Library, kind: EntryKind) -> Vec<EntryStub> {
 
 /// A book's entries of one kind, sorted by title. It reads the catalog, not the active
 /// snapshot, so a disabled book still lists what it holds.
-fn sorted_of_kind_in_source(library: &Library, kind: EntryKind, source: &str) -> Vec<EntryStub> {
+pub(crate) fn sorted_of_kind_in_source(
+    library: &Library,
+    kind: EntryKind,
+    source: &str,
+) -> Vec<EntryStub> {
     let mut list: Vec<EntryStub> = library
         .entries_of_kind(kind)
         .filter(|stub| library.stub_is_in_source(stub, source))
@@ -77,7 +85,7 @@ fn sorted_of_kind_in_source(library: &Library, kind: EntryKind, source: &str) ->
 /// Puts a list in display order, and returns each row's letter section. The order follows the
 /// titles of this list: a modifier title (`Greater Weapon Focus`) sits after its base (see
 /// `list_order`), so call this on the list that is shown, after any filter.
-fn arranged(list: Vec<EntryStub>) -> (Vec<EntryStub>, Vec<char>) {
+pub(crate) fn arranged(list: Vec<EntryStub>) -> (Vec<EntryStub>, Vec<char>) {
     let rows: Vec<(&str, &str)> = list
         .iter()
         .map(|stub| (stub.title.as_str(), stub.id.as_str()))
@@ -140,6 +148,30 @@ pub struct FeatRowInfo {
     pub addons: HashMap<EntryId, RelationLabel>,
 }
 
+/// What the rows of a feat list show besides the title and the book.
+#[derive(Clone)]
+pub struct FeatRows {
+    pub marks: ChainMarks,
+    /// `None` for a library built before `feat-prerequisites.json`: its rows have no such line.
+    pub prerequisites: Option<Shared<FeatPrerequisites>>,
+    /// The revisions in force, or `None` in a list that shows the printed originals.
+    pub revisions: Option<Shared<EffectiveRevisions>>,
+}
+
+impl FeatRows {
+    /// The prerequisite line of a row. A row that shows a revision shows the revision's own
+    /// prerequisites, and none when the revision removed them.
+    fn prerequisites(&self, id: &EntryId) -> Option<String> {
+        let revised = self
+            .revisions
+            .as_ref()
+            .filter(|state| state.rows().source_of(id).is_some())
+            .and_then(|state| state.view().in_force(id));
+        let id = revised.map_or(id, |active| &active.revision);
+        self.prerequisites.as_ref()?.line(id).map(str::to_string)
+    }
+}
+
 pub type ChainMarks = ReadSignal<Option<Option<Shared<FeatRowInfo>>>, LocalStorage>;
 
 /// The accessible suffix of a marked row: `, leads to 93 feats`.
@@ -163,13 +195,15 @@ fn chain_mark(leads_to: usize) -> impl IntoView {
 
 /// A feat row. The marker follows the title inside the link, so the row stays one target. A
 /// mythic version's muted line names its label before the book (`Mythic · Mythic Adventures`),
-/// whatever the list's rule for showing a book.
+/// whatever the list's rule for showing a book. The prerequisites sit between the two.
 fn feat_row(
     stub: &EntryStub,
     source: Option<String>,
     show_source: bool,
-    info: ChainMarks,
+    feats: &FeatRows,
 ) -> impl IntoView + use<> {
+    let info = feats.marks;
+    let prerequisites = feats.prerequisites(&stub.id).map(prerequisite_line);
     let id = stub.id.clone();
     let mark_id = id.clone();
     let mark = move || {
@@ -194,6 +228,7 @@ fn feat_row(
     view! {
         <li>
             <a href=Route::entry(stub.id.clone()).href()>{stub.title.clone()}{mark}</a>
+            {prerequisites}
             {move || detail().map(|text| view! { <span class="muted row-source">{text}</span> })}
         </li>
     }
@@ -1456,7 +1491,7 @@ fn Lenses(
 
 /// Kinds with more entries than this open one letter group at a time. Shorter kinds stay a
 /// plain list.
-const GROUP_THRESHOLD: usize = 200;
+pub(crate) const GROUP_THRESHOLD: usize = 200;
 
 thread_local! {
     /// Set when the book pill is removed, so the rebuilt list puts focus on its first filter
@@ -1464,12 +1499,12 @@ thread_local! {
     static FOCUS_FILTER_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn request_filter_focus() {
+pub(crate) fn request_filter_focus() {
     FOCUS_FILTER_NEXT.with(|flag| flag.set(true));
 }
 
 /// Reads and clears the request left by the book pill. Called once while a list page is built.
-fn take_filter_focus() -> bool {
+pub(crate) fn take_filter_focus() -> bool {
     FOCUS_FILTER_NEXT.with(|flag| flag.replace(false))
 }
 
@@ -1484,7 +1519,7 @@ fn focus_element(element: &web_sys::Element) {
 
 /// Focuses the first filter control, or the H1 when the page has none. A filter button is
 /// disabled until its choices load, so wait while one is present, then fall back to the H1.
-fn focus_first_filter(tries: u32) {
+pub(crate) fn focus_first_filter(tries: u32) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
@@ -1510,7 +1545,7 @@ fn focus_first_filter(tries: u32) {
     focus_heading_later();
 }
 
-fn focus_heading_later() {
+pub(crate) fn focus_heading_later() {
     request_animation_frame(|| {
         request_animation_frame(|| {
             let Some(heading) = web_sys::window()
@@ -1538,10 +1573,13 @@ pub fn kind_count_line(kind: EntryKind, n: usize) -> String {
 /// The jump bar for a long kind. It is one wrapping row on desktop and one horizontally
 /// scrolling row on phones, where a wrapped sticky bar would cover too much of the viewport.
 #[component]
-fn LetterNav(
+pub(crate) fn LetterNav(
     kind: EntryKind,
     facets: Vec<(String, String)>,
     source: Option<String>,
+    /// The name filter of the list, which every letter link keeps.
+    #[prop(optional)]
+    name: String,
     letters: Vec<char>,
     selected: Option<char>,
 ) -> impl IntoView {
@@ -1577,6 +1615,7 @@ fn LetterNav(
             let jump_label = label.clone();
             let href = Route::browse_kind_facets(kind, facets.clone())
                 .with_source(source.clone())
+                .with_name(name.clone())
                 .with_letter(*letter)
                 .href();
             let current = Some(*letter) == selected;
@@ -1615,11 +1654,16 @@ fn LetterNav(
 /// group, so a 3,000-entry category no longer puts every link in the document. Short kinds
 /// render as one flat list.
 #[component]
-fn AzList(
+pub(crate) fn AzList(
     kind: EntryKind,
     facets: Vec<(String, String)>,
     source: Option<String>,
-    marks: Option<ChainMarks>,
+    /// The name filter of the list, which every letter link keeps.
+    #[prop(optional)]
+    name: String,
+    /// Set for a feat list, whose rows carry more than a title and a book.
+    #[prop(optional_no_strip)]
+    feats: Option<FeatRows>,
     groups: Vec<(char, Vec<usize>)>,
     stubs: Vec<EntryStub>,
     source_titles: Vec<Option<String>>,
@@ -1736,13 +1780,20 @@ fn AzList(
                     let line =
                         row_parents::line(row_parents::is_alternate(stub), group.parent(), None)
                             .unwrap_or_default();
+                    let prerequisites = feats
+                        .iter()
+                        .flat_map(|feats| group.variants.iter().map(|v| feats.prerequisites(&v.id)))
+                        .collect();
                     rendered.push(
-                        view! { <li><SourceVariants group=group.clone() line /></li> }.into_any(),
+                        view! {
+                            <li><SourceVariants group=group.clone() line prerequisites /></li>
+                        }
+                        .into_any(),
                     );
                 } else {
                     let source = source_titles[i].clone();
-                    rendered.push(match marks {
-                        Some(marks) => feat_row(stub, source, show_source, marks).into_any(),
+                    rendered.push(match &feats {
+                        Some(feats) => feat_row(stub, source, show_source, feats).into_any(),
                         None => {
                             let book = show_source.then_some(source).flatten();
                             let line = row_parents::line(
@@ -1817,6 +1868,7 @@ fn AzList(
             } else {
                 let href = Route::browse_kind_facets(kind, facets.clone())
                     .with_source(source.clone())
+                    .with_name(name.clone())
                     .with_letter(*group_letter)
                     .href();
                 let group_name = format!("{label}, {count}");
@@ -1890,58 +1942,6 @@ pub fn unknown_source_notice(kind: EntryKind) -> String {
     )
 }
 
-/// A feat list waits for `relations.json` so a revision entry never becomes a second row and a
-/// removed or merged feat leaves the list and the count. Every other kind renders at once.
-#[component]
-pub fn FeatBrowseKind(
-    letter: Option<char>,
-    #[prop(optional)] facets: Vec<(String, String)>,
-    source: Option<String>,
-) -> impl IntoView {
-    let library = use_library();
-    let revisions = {
-        let library = library.clone();
-        local_resource(async move {
-            library
-                .revisions()
-                .await
-                .ok()
-                .flatten()
-                .map(Shared::from_rc)
-        })
-    };
-    move || {
-        revisions.with(|state| match state {
-            None => view! {
-                <div class="wide list-page">
-                    <h1 tabindex="-1">"Feats"</h1>
-                    <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
-                </div>
-            }
-            .into_any(),
-            Some(Some(revisions)) => view! {
-                <BrowseKind
-                    kind=EntryKind::Feat
-                    letter=letter
-                    facets=facets.clone()
-                    source=source.clone()
-                    revisions=revisions.clone()
-                />
-            }
-            .into_any(),
-            Some(None) => view! {
-                <BrowseKind
-                    kind=EntryKind::Feat
-                    letter=letter
-                    facets=facets.clone()
-                    source=source.clone()
-                />
-            }
-            .into_any(),
-        })
-    }
-}
-
 /// A kind's A to Z list. The URL may narrow it by a facet (`?facet=feat_type:Combat`) and by a
 /// publication (`?source=core-rulebook`); the index then names the entries that carry the value,
 /// and the list, its letters and its count all follow. Without a facet the list is built at
@@ -1952,10 +1952,6 @@ pub fn BrowseKind(
     letter: Option<char>,
     #[prop(optional)] facets: Vec<(String, String)>,
     source: Option<String>,
-    /// The effective revision state for a kind whose rows a revision can change. `None` for
-    /// every other kind and for a library without `relations.json`.
-    #[prop(optional)]
-    revisions: Option<Shared<EffectiveRevisions>>,
 ) -> impl IntoView {
     let label = if animal_companion::is_list(kind, &facets) {
         animal_companion::LABEL
@@ -1991,25 +1987,9 @@ pub fn BrowseKind(
         })
         .flatten();
     // A book's set comes from the whole catalog, so a disabled book still lists what it holds.
-    // A revision changes the whole active list: its own row hides behind the original, and a
-    // removed or merged feat leaves the list. A book's own contents stay complete, because that
-    // page lists what the book holds.
-    let revision_rows = match (source_id.is_none(), revisions.as_ref()) {
-        (true, Some(revisions)) => Some(revisions.clone()),
-        _ => None,
-    };
     let all = Shared::new(match &source_id {
         Some(source) => sorted_of_kind_in_source(&library, kind, source),
-        None => {
-            let list = sorted_of_kind(&library, kind);
-            match &revision_rows {
-                Some(revisions) => list
-                    .into_iter()
-                    .filter(|stub| !revisions.rows().hides(&stub.id))
-                    .collect(),
-                None => list,
-            }
-        }
+        None => sorted_of_kind(&library, kind),
     });
     if source_id.is_none()
         && let Some(field) = categories::grouped_by(kind)
@@ -2034,8 +2014,7 @@ pub fn BrowseKind(
         return view! {
             <BrowseList kind letter applied=applied source=source_id source_title
                 unknown stubs total=all.len() focus_menu focus_first
-                class_scope=class_scope.clone().unwrap_or_default()
-                revisions=revision_rows.clone().unwrap_or_default() />
+                class_scope=class_scope.clone().unwrap_or_default() />
         }
         .into_any();
     }
@@ -2118,8 +2097,7 @@ pub fn BrowseKind(
                     <BrowseList kind letter applied=applied.clone() source=source_id.clone()
                         source_title=source_title.clone() unknown=unknown.clone() stubs
                         total=all.len() focus_menu focus_first
-                        class_scope=class_scope.clone().unwrap_or_default()
-                        revisions=revision_rows.clone().unwrap_or_default() />
+                        class_scope=class_scope.clone().unwrap_or_default() />
                 }
                 .into_any()
             }
@@ -2280,10 +2258,6 @@ fn BrowseList(
     /// A to Z list.
     #[prop(optional)]
     sections: Option<Vec<Section>>,
-    /// The effective revision state: the rows to hide, the book a revised row names, and the
-    /// graph its chain marker counts. `None` when no revision applies.
-    #[prop(optional)]
-    revisions: Option<Shared<EffectiveRevisions>>,
 ) -> impl IntoView {
     let library = use_library();
     // The order and the letter sections follow the titles of this list, after the filter: a
@@ -2299,20 +2273,11 @@ fn BrowseList(
     let companions = animal_companion::is_list(kind, &applied);
     let narrowed = !applied.is_empty();
     let book = source_title.is_some();
-    // A revised row names the book that revised it, not the book that printed the original. Any
-    // other row names the book the list is filtered by, else the member book the active books
+    // A row names the book the list is filtered by, else the member book the active books
     // select, so it never names a disabled primary book that another member keeps visible.
     let chosen: Vec<String> = source.iter().cloned().collect();
     let row_source = |stub: &EntryStub| -> String {
-        crate::membership::listed_book(
-            revisions
-                .as_ref()
-                .and_then(|state| state.rows().source_of(&stub.id)),
-            stub,
-            &chosen,
-            || library.row_book(stub),
-        )
-        .to_owned()
+        crate::membership::listed_book(None, stub, &chosen, || library.row_book(stub)).to_owned()
     };
     let multi_source = stubs
         .first()
@@ -2347,25 +2312,6 @@ fn BrowseList(
                 selected=selected />
         }
     });
-
-    // Feats that open a long chain carry a marker. The numbers come from the relations graph,
-    // read once for the page; the rows do not wait for them.
-    let marks: Option<ChainMarks> =
-        (kind == EntryKind::Feat && library.has_relations()).then(|| {
-            let library = library.clone();
-            local_resource(async move {
-                // The labels read the whole graph: an add-on's row names its own label even
-                // while its base's book is inactive. The marks read the effective graph, so a
-                // chains follows a revised feat's prerequisites and neither a revision nor a
-                // removed or merged feat inflates a visible row's count.
-                let all = library.relations().await.ok().flatten()?;
-                let revisions = library.revisions().await.ok().flatten()?;
-                Some(Shared::new(FeatRowInfo {
-                    marks: revisions.graph().long_chains(CHAIN_MARK_MIN),
-                    addons: all.addon_labels(),
-                }))
-            })
-        });
 
     // A racial trait, an archetype, a class option and an affliction name their parent on the
     // muted line, and printings of one rule fold only under the same parent. The list builds its
@@ -2422,7 +2368,7 @@ fn BrowseList(
                         <h2 class="letter-head" id=heading_id>
                             {label}<span class="letter-count">{fmt::count(n)}</span>
                         </h2>
-                        <AzList kind facets=Vec::new() source=None marks=None groups=Vec::new()
+                        <AzList kind facets=Vec::new() source=None groups=Vec::new()
                             stubs=group source_titles show_source=multi_source
                             parents=None selected=None focus=false />
                     </section>
@@ -2440,7 +2386,7 @@ fn BrowseList(
             let (applied, source, stubs) = (applied.clone(), source.clone(), stubs.clone());
             move |parents: Option<Shared<ParentMap>>| {
                 view! {
-                    <AzList kind facets=applied.clone() source=source.clone() marks
+                    <AzList kind facets=applied.clone() source=source.clone()
                         groups=groups.clone() stubs=stubs.clone()
                         source_titles=source_titles.clone() show_source=multi_source || (companions && !book)
                         parents selected=selected focus=focus />
@@ -2485,6 +2431,7 @@ fn BrowseList(
         letter,
         facets: letter_facets,
         source: None,
+        name: String::new(),
     };
     let pill = source_title.clone().map(|title| {
         let route = remove_route.clone();
@@ -2509,6 +2456,7 @@ fn BrowseList(
             letter,
             facets: applied.clone(),
             source: source.clone(),
+            name: String::new(),
         };
         view! {
             <div class="book-filter">
@@ -2523,19 +2471,6 @@ fn BrowseList(
     let notice = unknown
         .is_some()
         .then(|| view! { <p class="notice" role="status">{unknown_source_notice(kind)}</p> });
-    let revision_note = revisions
-        .as_ref()
-        .and_then(|state| state.rows().removed_note())
-        .map(|(n, source)| {
-            let book = library
-                .source(source)
-                .map_or_else(|| source.to_string(), |source| source.title.clone());
-            format!(
-                "{} removed or merged by {book}",
-                fmt::pluralize(n, "feat", "feats")
-            )
-        });
-
     // A list filtered by a book the library holds sits under that book (#571).
     let crumbs = source
         .as_deref()
@@ -2552,14 +2487,9 @@ fn BrowseList(
         {class_pill}
         <p class="muted list-count" role="status" aria-live="polite">{count_line}{show_all}</p>
         <Lenses kind applied=applied.clone() source=source.clone() focus=focus_menu />
-        <p class="muted chain-legend" hidden=!(kind == EntryKind::Feat && count > 0)>
-            {icons::chain_mark("Feat chain")}
-            <span>" Marks feats that lead to more than 5 other feats."</span>
-        </p>
         {jump}
         {(!sectioned).then(|| view! { <h2 class="sr-only">"All, A to Z"</h2> })}
         {body}
-        {revision_note.map(|note| view! { <p class="muted revision-note">{note}</p> })}
         </div>
     }
 }
