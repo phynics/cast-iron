@@ -14,7 +14,12 @@ use crate::scroll_mark::{Layout, ScrollMark};
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 use send_wrapper::SendWrapper;
+use std::time::Duration;
 use wasm_bindgen::{JsCast, closure::Closure};
+
+/// How long the row stays where it is after a pointer has left the bar. The click of a tap comes
+/// after the finger is up.
+const AFTER_TAP: Duration = Duration::from_millis(300);
 
 /// The marked stop, and what decides it.
 #[derive(Clone, Copy)]
@@ -54,7 +59,7 @@ impl Mark {
             self.seen.set_value(now);
             self.update(|state| {
                 state.measured(measure());
-                state.arrived(route::landed_at());
+                state.arrived(route::landing());
                 state.at(scrolled())
             });
         }
@@ -177,8 +182,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
     });
     // The marked link can be beyond the phone's right edge. Scroll only the row, so the page and
     // focus stay. A reader who is on the bar with the keyboard keeps the link they are at in view.
-    crate::views::util::effect(move || {
-        mark.shown.track();
+    let reveal_marked = move || {
         let Some(row) = row.get() else { return };
         if row.scroll_width() > row.client_width()
             && !matches!(row.query_selector("a:focus-visible"), Ok(Some(_)))
@@ -187,7 +191,34 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
         {
             reveal_link(&row, link);
         }
+    };
+    // The row must not move under a pointer: the press would land on one link and the release on
+    // another. So a mark that scrolling moved waits until the pointer has been off the bar for a
+    // moment. A stop that the reader chose is shown at once, because its click is over.
+    let pointer = StoredValue::new((false, 0_u32));
+    crate::views::util::effect(move || {
+        mark.shown.track();
+        if !pointer.get_value().0 || mark.state.with_value(ScrollMark::is_chosen) {
+            reveal_marked();
+        }
     });
+    let pointer_on =
+        move |_| pointer.update_value(|(on, visit)| (*on, *visit) = (true, *visit + 1));
+    let pointer_off = move |_| {
+        let left = pointer.get_value().1;
+        set_timeout(
+            move || {
+                if pointer
+                    .try_get_value()
+                    .is_some_and(|(_, visit)| visit == left)
+                {
+                    pointer.set_value((false, left));
+                    reveal_marked();
+                }
+            },
+            AFTER_TAP,
+        );
+    };
     let items = std::iter::once(None).chain(stops.iter().copied().map(Some));
     let links = items
         .map(|section| {
@@ -230,6 +261,11 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
                             if !plain {
                                 return;
                             }
+                            // The press moved nothing; the click shows the whole of a link that
+                            // was partly out of the row.
+                            if let Some(row) = row.get_untracked() {
+                                reveal_link(&row, &event_target::<web_sys::HtmlElement>(&event));
+                            }
                             mark.choose(section);
                             if current.get_untracked() == target(current.get_untracked().arch()) {
                                 event.prevent_default();
@@ -248,12 +284,22 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
         .collect_view();
     view! {
         <nav class="section-switcher" aria-label="Sections">
-            <ul node_ref=row on:focusin=move |event| {
-                // Chromium can leave a partially visible link clipped when the row is sticky.
-                if let Some(row) = row.get() {
-                    reveal_link(&row, &event_target::<web_sys::HtmlElement>(&event));
+            <ul
+                node_ref=row
+                on:pointerenter=pointer_on
+                on:pointerleave=pointer_off
+                on:focusin=move |event| {
+                    // Chromium can leave a partially visible link clipped when the row is sticky.
+                    // Only for the keyboard: a press focuses the link too, and the row must not
+                    // move between the press and the release.
+                    let link = event_target::<web_sys::HtmlElement>(&event);
+                    if let Some(row) = row.get()
+                        && link.matches(":focus-visible").unwrap_or(false)
+                    {
+                        reveal_link(&row, &link);
+                    }
                 }
-            }>{links}</ul>
+            >{links}</ul>
         </nav>
     }
 }

@@ -871,8 +871,12 @@ progress {
   border: 0;
 }
 
+/* The scroll padding of the root is in `em`, which is the root's own font size and so the same as
+   `rem`: WebKit resolves `rem` (and the tokens written in it) here at 16 px whatever that size is,
+   and at 200% text a jump then ends behind the masthead and the section switcher. */
 html {
-  scroll-padding-top: calc(var(--header-h) + var(--space-3));
+  /* --header-h + --space-3 */
+  scroll-padding-top: 4.5em;
 }
 
 /* Header stays in view; on narrow screens the primary nav moves to a bottom bar. */
@@ -901,7 +905,8 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   /* The fixed bottom bar must not cover a focused control: keep the bar's height, the safe
      area and a little room clear when the browser scrolls a focus target into view. */
   html {
-    scroll-padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3));
+    /* --nav-h + --space-3 */
+    scroll-padding-bottom: calc(4.25em + env(safe-area-inset-bottom));
   }
 
   /* Keep the mobile header fixed rather than sticky so the fixed bottom nav is not nested
