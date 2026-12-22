@@ -1,8 +1,8 @@
 ---
 title: "Corpus model proposals approved; kinds and field ownership stay a direction"
 date: 2026-11-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-22-body-owns-printed-values"]
 issues: [134, 670, 671, 672, 673]
 prs: [669]
 area: corpus
