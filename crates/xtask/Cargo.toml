@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 cast-iron-corpus.workspace = true
 # `entries-round-trip` must read and write every key the compiler writes.
-cast-iron-schema = { workspace = true, features = ["affliction-trap-fields"] }
+cast-iron-schema = { workspace = true, features = ["printed-fields"] }
 # Decoder only, for `entries-round-trip` on a library that has just the stored .gz files. The
 # compiler is the only crate that compresses (docs/decisions/2026-11-27-precompressed-library.md).
 flate2.workspace = true

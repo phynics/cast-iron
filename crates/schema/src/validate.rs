@@ -294,6 +294,12 @@ fn validate_entry(
     if entry.kind != EntryKind::Trap && entry.trap.is_some() {
         errors.push(error(id, "trap is only valid on a trap"));
     }
+    if entry.kind != EntryKind::Item && entry.weapon.is_some() {
+        errors.push(error(id, "weapon is only valid on an item"));
+    }
+    if entry.kind != EntryKind::Item && entry.armor.is_some() {
+        errors.push(error(id, "armor is only valid on an item"));
+    }
     let fields_match = matches!(
         (&entry.fields, entry.kind),
         (TypedFields::Spell(_), EntryKind::Spell)
@@ -468,6 +474,8 @@ mod tests {
             race_group: None,
             affliction: None,
             trap: None,
+            weapon: None,
+            armor: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),

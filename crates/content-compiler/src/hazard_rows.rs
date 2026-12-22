@@ -4,7 +4,7 @@
 //! gives no value and is reported. A missing label, or a printed dash, gives no value and no
 //! report. See `docs/corpus-format.md`, "Affliction and trap statistics".
 
-use crate::printed_rows::{Refusal, Row, row, rows};
+use crate::printed_rows::{Reader, Refusal, is_amount, number, rows};
 use cast_iron_corpus::AFFLICTION_TYPES;
 use cast_iron_schema::{AfflictionFields, ChallengeRating, EntryKind, RuleEntry, TrapFields};
 
@@ -48,85 +48,17 @@ const RESETS: [&str; 4] = ["none", "manual", "repair", "automatic"];
 pub fn read(entry: &mut RuleEntry, refused: &mut Vec<Refusal>) {
     match entry.kind {
         EntryKind::Affliction => {
-            let fields = affliction(&mut Reader::new(entry, refused));
+            let fields = affliction(
+                &mut Reader::new(&entry.id, rows(&entry.body), refused),
+                &entry.tags,
+            );
             entry.affliction = (fields != AfflictionFields::default()).then(|| Box::new(fields));
         }
         EntryKind::Trap => {
-            let fields = trap(&mut Reader::new(entry, refused));
+            let fields = trap(&mut Reader::new(&entry.id, rows(&entry.body), refused));
             entry.trap = (fields != TrapFields::default()).then(|| Box::new(fields));
         }
         _ => {}
-    }
-}
-
-struct Reader<'a> {
-    entry: &'a RuleEntry,
-    rows: Vec<Row>,
-    refused: &'a mut Vec<Refusal>,
-}
-
-impl<'a> Reader<'a> {
-    fn new(entry: &'a RuleEntry, refused: &'a mut Vec<Refusal>) -> Self {
-        Reader {
-            entry,
-            rows: rows(&entry.body),
-            refused,
-        }
-    }
-
-    /// The first row with one of `labels`; a printed dash states that there is no value.
-    fn row(&self, labels: &[&str]) -> Option<Row> {
-        row(&self.rows, labels)
-            .filter(|row| !matches!(row.value.as_str(), "—" | "–" | "-"))
-            .cloned()
-    }
-
-    fn refuse(&mut self, row: &Row, reason: &'static str) {
-        self.refused.push(Refusal {
-            id: self.entry.id.clone(),
-            label: row.label.clone(),
-            printed: row.value.clone(),
-            reason,
-        });
-    }
-
-    /// The value that `parse` reads from `row`, or a refusal.
-    fn parse<T>(
-        &mut self,
-        row: &Row,
-        parse: impl FnOnce(&str) -> Option<T>,
-        reason: &'static str,
-    ) -> Option<T> {
-        let value = parse(&row.value);
-        if value.is_none() {
-            self.refuse(row, reason);
-        }
-        value
-    }
-
-    /// [`Self::parse`] of the first row with one of `labels`, if the body prints one.
-    fn value<T>(
-        &mut self,
-        labels: &[&str],
-        parse: impl FnOnce(&str) -> Option<T>,
-        reason: &'static str,
-    ) -> Option<T> {
-        let row = self.row(labels)?;
-        self.parse(&row, parse, reason)
-    }
-
-    /// A value kept as printed, when `accepts` holds.
-    fn text(
-        &mut self,
-        labels: &[&str],
-        accepts: impl FnOnce(&str) -> bool,
-        reason: &'static str,
-    ) -> Option<String> {
-        self.value(
-            labels,
-            |value| accepts(value).then(|| value.to_string()),
-            reason,
-        )
     }
 }
 
@@ -171,7 +103,7 @@ fn is_delivery(printed: &str) -> bool {
     DELIVERY_METHODS.contains(&last.as_str()) || printed.eq_ignore_ascii_case("variable")
 }
 
-fn affliction(reader: &mut Reader) -> AfflictionFields {
+fn affliction(reader: &mut Reader, tags: &[String]) -> AfflictionFields {
     let mut fields = AfflictionFields::default();
     let type_row = reader.row(&["Type"]);
     let printed_type = type_row.as_ref().map(|row| type_of(&row.value));
@@ -191,7 +123,7 @@ fn affliction(reader: &mut Reader) -> AfflictionFields {
     };
     if let Some(kind) = named {
         // The type tag stays, so the two must agree.
-        let tagged = reader.entry.tags.iter().any(|tag| tag == kind);
+        let tagged = tags.iter().any(|tag| tag == kind);
         match type_row.as_ref().or(addiction_row.as_ref()) {
             Some(row) if !tagged => reader.refuse(row, "disagrees with the type tag"),
             _ => fields.affliction_type = Some(kind.to_string()),
@@ -297,24 +229,6 @@ fn trap(reader: &mut Reader) -> TrapFields {
         trigger,
         reset,
     }
-}
-
-/// Digits only: `u32::parse` also accepts a leading `+`.
-fn number(text: &str) -> Option<u32> {
-    text.bytes()
-        .all(|b| b.is_ascii_digit())
-        .then(|| text.parse().ok())
-        .flatten()
-}
-
-/// `4`, `1d4` or `2d6+1`.
-fn is_amount(text: &str) -> bool {
-    let (text, bonus) = text.split_once('+').unwrap_or((text, "0"));
-    let dice = match text.split_once('d') {
-        Some((count, sides)) => number(count).is_some() && number(sides).is_some(),
-        None => number(text).is_some(),
-    };
-    dice && number(bonus).is_some()
 }
 
 /// `1 day`, `10 minutes`, `1d4 hours`. The unit of another amount than `1` is plural.

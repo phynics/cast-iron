@@ -564,6 +564,8 @@ pub fn read_entry_with_lines(
         race_group: raw.race_group,
         affliction: None,
         trap: None,
+        weapon: None,
+        armor: None,
         links,
         provenance: raw.provenance,
         license_refs: raw
@@ -1144,6 +1146,8 @@ mod tests {
             race_group: None,
             affliction: None,
             trap: None,
+            weapon: None,
+            armor: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "pathfinder-data-1-e".into(),

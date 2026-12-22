@@ -7,33 +7,33 @@
 //! entry, so a reader that does not know them ignores them and `SCHEMA_VERSION` stays
 //! (`docs/decisions/2026-12-22-affliction-and-trap-statistics.md`).
 //!
-//! The client does not read these keys yet. Without the `affliction-trap-fields` feature the
+//! The client does not read these keys yet. Without the `printed-fields` feature the
 //! two fields of [`crate::RuleEntry`] are zero-sized and skipped, so the WASM holds no reader
 //! for them. A client that filters on them turns the feature on.
 
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 use crate::ChallengeRating;
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 use serde::{Deserialize, Serialize};
 
 /// What [`crate::RuleEntry::affliction`] holds.
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 pub type Affliction = Box<AfflictionFields>;
 /// What [`crate::RuleEntry::trap`] holds.
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 pub type Trap = Box<TrapFields>;
 
 /// A type without values: a build without the feature can only hold `None`.
-#[cfg(not(feature = "affliction-trap-fields"))]
+#[cfg(not(feature = "printed-fields"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Absent {}
-#[cfg(not(feature = "affliction-trap-fields"))]
+#[cfg(not(feature = "printed-fields"))]
 pub type Affliction = Absent;
-#[cfg(not(feature = "affliction-trap-fields"))]
+#[cfg(not(feature = "printed-fields"))]
 pub type Trap = Absent;
 
 /// The printed rows of an affliction. Text holds the printed wording.
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AfflictionFields {
     /// `poison`, `disease`, `curse`, `insanity`, `infestation` or `addiction`: one lower-case
@@ -64,7 +64,7 @@ pub struct AfflictionFields {
 }
 
 /// The printed rows of a trap.
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct TrapFields {
     /// `magic`, `mechanical` or the printed pair.
@@ -82,7 +82,7 @@ pub struct TrapFields {
     pub reset: Option<String>,
 }
 
-#[cfg(all(test, feature = "affliction-trap-fields"))]
+#[cfg(all(test, feature = "printed-fields"))]
 mod tests {
     use super::*;
     use crate::{EntryKind, RuleEntry};
