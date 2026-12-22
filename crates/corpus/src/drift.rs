@@ -10,7 +10,7 @@ use crate::check::is_item_slot;
 use crate::load::Stored;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{
-    Block, ChallengeRating, Inline, RuleEntry, StatRow, TradeOp, TypedFields, printed_trades,
+    Block, ChallengeRating, Inline, RuleEntry, StatRow, TradeOp, TypedFields,
     stat_sets::first_stat_set_region,
 };
 use std::collections::BTreeSet;
@@ -967,45 +967,8 @@ fn printed_items(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The printed `**Replaces:**` and `**Alters:**` lines against the typed item lists, in print
-/// order. A typed list and its printed lines must state the same items; one side alone is
-/// drift.
-fn replaces_alters_pairs(
-    entry: &RuleEntry,
-    text: &str,
-    replaces: &[String],
-    alters: &[String],
-) -> Vec<Pair> {
-    let body = normal_part(entry);
-    let mut pairs = Vec::new();
-    for (field, values, label) in [
-        ("replaces", replaces, "Replaces"),
-        ("alters", alters, "Alters"),
-    ] {
-        let stated = printed_items(&labelled_texts(body, label));
-        if values.is_empty() && stated.is_empty() {
-            continue;
-        }
-        let field_value = joined(values);
-        let source_value = joined(&stated);
-        let agree = !values.is_empty()
-            && !stated.is_empty()
-            && normalize(&field_value) == normalize(&source_value);
-        let marker = format!("**{label}:**");
-        pairs.push(Pair {
-            field,
-            field_value,
-            source: format!("`**{label}:**` line"),
-            source_line: body_line(text, |line| line.contains(&marker)),
-            source_value,
-            agree,
-            missing: values.is_empty(),
-        });
-    }
-    pairs
-}
-
-/// The printed `**Replaces:**` and `**Alters:**` names of the normal part, in body order.
+/// The `**Replaces:**` and `**Alters:**` rows of the normal part, in body order, which the trade
+/// migration and the format-1 anchor check read.
 /// Each list is the concatenation of every such line in the entry.
 pub fn printed_replaces_alters(entry: &RuleEntry) -> (Vec<String>, Vec<String>) {
     let body = normal_part(entry);
@@ -1016,9 +979,9 @@ pub fn printed_replaces_alters(entry: &RuleEntry) -> (Vec<String>, Vec<String>) 
 }
 
 /// The `**Replaces:**` and `**Alters:**` names printed anywhere in the body, variant and source
-/// subsections included. [`printed_replaces_alters`] reads only the normal part, which is what
-/// the typed trades are compared with; a domain page prints the lines of its subdomains below
-/// the normal part, and this reads those too.
+/// subsections included. [`printed_replaces_alters`] reads only the normal part. A domain page
+/// prints the lines of its subdomains below the normal part, and this reads those too. The trade
+/// migration uses both.
 pub fn printed_replaces_alters_anywhere(entry: &RuleEntry) -> (Vec<String>, Vec<String>) {
     (
         printed_items(&labelled_texts(&entry.body, "Replaces")),
@@ -1189,8 +1152,7 @@ fn inherited_trade(trade: &cast_iron_schema::Trade, parent: &RuleEntry) -> bool 
 ///   comparison.
 ///
 /// The sections are read from the whole body, cut only where another publication's version starts
-/// (see [`crate::check_features::feature_part`]). The `**Replaces:**` and `**Alters:**` rows are
-/// not read: this form has none.
+/// (see [`crate::check_features::feature_part`]).
 /// - A trade without `by` that the entry takes over from its parent is not drift either: see
 ///   [`inherited_trade`].
 fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>) -> Vec<Pair> {
@@ -1337,32 +1299,23 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>
     pairs
 }
 
-/// The trades of an archetype or class option without `features`, when the normal part prints
-/// them as trade sentences ("This ability replaces detect evil.") and holds no `**Replaces:**`
-/// or `**Alters:**` row. Both forms are accepted while the corpus moves from rows to prose: the
-/// caller uses the row comparison whenever a row is printed, or when no sentence is. The same
-/// coverage rules as for features apply, to the sentences anywhere in the normal part.
-fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Option<Vec<Pair>> {
+/// The trades of an archetype or class option without `features` against the trade sentences
+/// ("This ability replaces detect evil.") anywhere in the normal part, with the same coverage rules
+/// as for features. A sentence in an entry that stores no trade is not compared.
+fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
     use crate::check_features::sentences_in;
     let trades: Vec<_> = entry.fields.trades().iter().collect();
     if trades.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let body = normal_part(entry);
-    if !labelled_texts(body, "Replaces").is_empty() || !labelled_texts(body, "Alters").is_empty() {
-        return None;
-    }
-    let sentences = sentences_in(body, entry.fields.trades(), None);
-    if sentences.is_empty() {
-        return None;
-    }
-    Some(sentence_pairs(
+    let sentences = sentences_in(normal_part(entry), entry.fields.trades(), None);
+    sentence_pairs(
         &trades,
         &sentences,
         "the normal part",
         field_line(text, "trades"),
         |_| false,
-    ))
+    )
 }
 
 /// Every pair in the entry that states a value in both places and disagrees. The entry is read
@@ -1396,15 +1349,7 @@ pub fn find_drift_with_parent(stored: &Stored, parent: Option<&RuleEntry>) -> Ve
             feature_trade_pairs(entry, &stored.text, parent)
         }
         TypedFields::Archetype(_) | TypedFields::ClassOption(_) => {
-            printed_sentence_pairs(entry, &stored.text).unwrap_or_else(|| {
-                let trades = entry.fields.trades();
-                replaces_alters_pairs(
-                    entry,
-                    &stored.text,
-                    &printed_trades(trades, TradeOp::Replaces),
-                    &printed_trades(trades, TradeOp::Alters),
-                )
-            })
+            printed_sentence_pairs(entry, &stored.text)
         }
         _ => vec![],
     };
@@ -2414,13 +2359,13 @@ mod tests {
         }
     }
 
-    /// A class option whose body prints one `**Replaces:**` line above a `###` subsection and
-    /// one inside it, with `typed` as the typed list.
+    /// A class option whose body prints one trade sentence above a `###` subsection and
+    /// one inside it, with `typed` as the typed replaces list.
     fn domain_with_subdomain(typed: &[&str], head: Vec<Block>) -> RuleEntry {
-        let mut body = vec![paragraph(labelled("Replaces", "Detect evil"))];
+        let mut body = vec![text_block("This ability replaces detect evil.")];
         body.extend(head);
         body.push(subsection("Alchemy Subdomain"));
-        body.push(paragraph(labelled("Replaces", "Smite evil")));
+        body.push(text_block("This ability replaces smite evil."));
         base(
             "ref/domain/test",
             EntryKind::ClassOption,
@@ -2430,17 +2375,16 @@ mod tests {
     }
 
     #[test]
-    fn rows_without_a_body_sources_line_end_the_normal_part_at_a_heading() {
-        // Two publications, rows, no `**Sources:**` paragraph: the `###` section is another
-        // source's block, so the line inside it is not compared.
+    fn sentences_without_a_body_sources_line_end_the_normal_part_at_a_heading() {
+        // Two publications, sentences, no `**Sources:**` paragraph: the `###` section is another
+        // source's block, so the sentence inside it is not compared.
         let entry = printed_twice(domain_with_subdomain(&["Detect evil"], vec![]));
         assert!(find_drift(&stored(entry)).is_empty());
-        // The line above the heading still is.
+        // The sentence above the heading still is.
         let entry = printed_twice(domain_with_subdomain(&["Smite evil"], vec![]));
         let drift = find_drift(&stored(entry));
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "replaces");
-        assert_eq!(drift[0].source_value, "Detect evil");
+        assert_eq!(drift.len(), 2, "{drift:?}");
+        assert_eq!(drift[0].source_value, "replaces: detect evil");
     }
 
     #[test]
@@ -2477,13 +2421,16 @@ mod tests {
         let first_only = domain_with_subdomain(&["Detect evil"], vec![]);
         let drift = find_drift(&stored(first_only));
         assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].source_value, "Detect evil, Smite evil");
+        assert_eq!(
+            drift[0].source_value,
+            "replaces: detect evil; replaces: smite evil"
+        );
     }
 
     #[test]
     fn a_heading_and_sources_line_still_end_the_normal_part() {
         // The paragraph the data keeps for a blog or conflicting citation still marks the block,
-        // with or without rows, and for an entry of one publication too.
+        // and for an entry of one publication too.
         let mut entry = domain_with_subdomain(&["Detect evil"], vec![]);
         entry
             .body
@@ -2564,17 +2511,17 @@ mod tests {
             ],
         ));
         assert!(find_drift(&stored(entry)).is_empty());
-        // An archetype: an untitled and a titled stat block between the printed lines stay in
+        // An archetype: an untitled and a titled stat block between the trade sentences stay in
         // the normal part, and the part ends at the heading below them.
         let entry = printed_twice(base(
             "ref/arc-fighter/test",
             EntryKind::Archetype,
             archetype(&["Detect evil", "Smite evil"], &[]),
             vec![
-                paragraph(labelled("Replaces", "Detect evil")),
+                text_block("This ability replaces detect evil."),
                 statblock(vec![row("Size", "Medium")]),
                 titled.clone(),
-                paragraph(labelled("Replaces", "Smite evil")),
+                text_block("This ability replaces smite evil."),
                 subsection("Variant"),
                 paragraph(labelled("Replaces", "Channel positive energy")),
             ],
@@ -2694,14 +2641,6 @@ mod tests {
         }
     }
 
-    fn attached(id: &str, kind: EntryKind, fields: TypedFields, labels: &[(&str, &str)]) -> Stored {
-        let body = labels
-            .iter()
-            .map(|(label, text)| paragraph(labelled(label, text)))
-            .collect();
-        stored(base(id, kind, fields, body))
-    }
-
     fn trades(replaces: &[&str], alters: &[&str]) -> Vec<cast_iron_schema::Trade> {
         let rows = |op, names: &[&str]| -> Vec<cast_iron_schema::Trade> {
             names
@@ -2727,203 +2666,6 @@ mod tests {
             trades: trades(replaces, alters),
             ..Default::default()
         })
-    }
-
-    #[test]
-    fn several_replaces_lines_concatenate_in_body_order() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(
-                &["Detect evil", "Smite evil", "Channel positive energy"],
-                &[],
-            ),
-            &[
-                ("Replaces", "Detect evil"),
-                ("Replaces", "Smite evil"),
-                ("Replaces", "Channel positive energy"),
-            ],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn several_replaces_lines_must_all_be_typed() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(&["Detect evil", "Smite evil"], &[]),
-            &[
-                ("Replaces", "Detect evil"),
-                ("Replaces", "Smite evil"),
-                ("Replaces", "Channel positive energy"),
-            ],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "replaces");
-        assert_eq!(drift[0].field_value, "Detect evil, Smite evil");
-        assert_eq!(
-            drift[0].source_value,
-            "Detect evil, Smite evil, Channel positive energy"
-        );
-    }
-
-    #[test]
-    fn several_replaces_lines_compare_in_body_order() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(&["Smite evil", "Detect evil"], &[]),
-            &[("Replaces", "Detect evil"), ("Replaces", "Smite evil")],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "replaces");
-    }
-
-    #[test]
-    fn a_single_replaces_line_still_compares_as_one_statement() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(&["Trap sense"], &["Uncanny dodge"]),
-            &[("Replaces", "Trap sense."), ("Alters", "Uncanny dodge.")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn a_class_option_concatenates_its_replaces_lines() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&["Detect evil", "Smite evil"], &[]),
-            &[("Replaces", "Detect evil"), ("Replaces", "Smite evil")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn printed_periods_do_not_break_a_multi_line_replaces_list() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&["Detect evil", "Smite evil"], &[]),
-            &[("Replaces", "Detect evil."), ("Replaces", "Smite evil.")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn printed_periods_do_not_break_a_multi_line_alters_list() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &["Divine bond", "Aura of resolve"]),
-            &[("Alters", "Divine bond."), ("Alters", "Aura of resolve.")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn class_option_alters_agree_with_the_printed_line() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &["Divine bond"]),
-            &[("Alters", "Divine bond")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn a_printed_class_option_alters_line_must_be_typed() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &[]),
-            &[("Alters", "Divine bond")],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "alters");
-        assert!(drift[0].missing);
-    }
-
-    #[test]
-    fn a_typed_class_option_alters_item_must_be_printed() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &["Divine bond", "Aura of resolve"]),
-            &[("Alters", "Divine bond")],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "alters");
-        assert_eq!(drift[0].source_value, "Divine bond");
-    }
-
-    #[test]
-    fn one_comma_separated_line_splits_into_items() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(&["Trap sense", "Uncanny dodge"], &[]),
-            &[("Replaces", "Trap sense, Uncanny dodge")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn several_alters_lines_concatenate_in_body_order() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &["Divine bond", "Aura of resolve"]),
-            &[("Alters", "Divine bond"), ("Alters", "Aura of resolve")],
-        );
-        assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn several_alters_lines_compare_in_body_order() {
-        let entry = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &["Aura of resolve", "Divine bond"]),
-            &[("Alters", "Divine bond"), ("Alters", "Aura of resolve")],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "alters");
-    }
-
-    #[test]
-    fn an_entry_with_no_typed_and_no_printed_items_has_no_pair() {
-        let stored = attached(
-            "ref/oath/test",
-            EntryKind::ClassOption,
-            class_option(&[], &[]),
-            &[],
-        );
-        assert!(replaces_alters_pairs(&stored.entry, &stored.text, &[], &[]).is_empty());
-    }
-
-    #[test]
-    fn an_extra_typed_replaces_item_is_drift() {
-        let entry = attached(
-            "ref/arc-fighter/test",
-            EntryKind::Archetype,
-            archetype(&["Trap sense", "Uncanny dodge"], &[]),
-            &[("Replaces", "Trap sense")],
-        );
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "replaces");
-        assert_eq!(drift[0].field_value, "Trap sense, Uncanny dodge");
-        assert_eq!(drift[0].source_value, "Trap sense");
     }
 
     #[test]
@@ -3934,23 +3676,14 @@ mod tests {
     }
 
     #[test]
-    fn a_single_power_class_option_may_print_rows_or_sentences() {
+    fn a_class_option_without_features_is_compared_with_its_trade_sentences() {
         let trades = || {
             vec![
                 cast_iron_schema::Trade::unresolved(TradeOp::Replaces, "Detect evil"),
                 cast_iron_schema::Trade::unresolved(TradeOp::Alters, "Smite evil"),
             ]
         };
-        // Today's form: rows.
-        let rows = single_power(
-            vec![
-                paragraph(labelled("Replaces", "Detect evil")),
-                paragraph(labelled("Alters", "Smite evil")),
-            ],
-            trades(),
-        );
-        assert!(find_drift(&rows).is_empty());
-        // The printed form: no heading, no rows, the sentences in the paragraphs.
+        // No heading, the sentences in the paragraphs.
         let prose = single_power(
             vec![text_block(
                 "You gain a bonus on Sense Motive checks. This ability replaces detect evil and alters smite evil.",
@@ -3974,29 +3707,26 @@ mod tests {
             trades(),
         );
         assert_eq!(find_drift(&unstated).len(), 1);
-        // Trades with neither rows nor sentences are still drift, as they were.
+        // Trades with no sentence are drift.
         let neither = single_power(vec![text_block("You gain a bonus.")], trades());
         let drift = find_drift(&neither);
         assert_eq!(drift.len(), 2, "{drift:?}");
-        assert!(drift.iter().all(|d| d.source_value.is_empty()), "{drift:?}");
-        // No trades and no rows is not drift, with or without prose that mentions the verb.
+        assert!(drift.iter().all(|d| d.source_value == "none"), "{drift:?}");
+        // No trades is not drift, with or without prose that mentions the verb.
         let none = single_power(
             vec![text_block("This ability replaces detect evil.")],
             vec![],
         );
         assert!(find_drift(&none).is_empty());
-        // A printed row wins over a sentence: the row comparison decides.
-        let both = single_power(
-            vec![
-                paragraph(labelled("Replaces", "Detect evil")),
-                text_block("This ability replaces smite evil."),
-            ],
+        // A `**Replaces:**` row is not read; the import-row rule rejects it.
+        let row = single_power(
+            vec![paragraph(labelled("Replaces", "Detect evil"))],
             vec![cast_iron_schema::Trade::unresolved(
                 TradeOp::Replaces,
                 "Detect evil",
             )],
         );
-        assert!(find_drift(&both).is_empty());
+        assert_eq!(find_drift(&row).len(), 1);
     }
 
     #[test]
@@ -4219,7 +3949,7 @@ mod tests {
 
     #[test]
     fn feature_heads_after_a_multi_publication_cut_are_still_read() {
-        // Two publications and `###` heads: the row form ends the normal part at the first
+        // Two publications and `###` heads: without features the normal part ends at the first
         // `###`, but the feature form reads every head.
         let mut entry = printed_archetype_at(
             3,
@@ -4264,21 +3994,5 @@ mod tests {
             .body
             .push(paragraph(labelled("Replaces", "Something else")));
         assert!(find_drift(&entry).is_empty());
-    }
-
-    #[test]
-    fn an_entry_without_features_keeps_the_row_comparison() {
-        let entry = printed_archetype(&[], vec![]);
-        let entry = Stored {
-            entry: {
-                let mut e = entry.entry;
-                e.body = vec![paragraph(labelled("Replaces", "Bravery"))];
-                e
-            },
-            ..entry
-        };
-        let drift = find_drift(&entry);
-        assert_eq!(drift.len(), 1, "{drift:?}");
-        assert_eq!(drift[0].field, "replaces");
     }
 }

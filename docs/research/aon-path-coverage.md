@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/b4164b17709f49f72df7b0bd73dbbba14f6247a3) |
-| Tag | `v0.1.79` |
-| Commit | `b4164b17709f49f72df7b0bd73dbbba14f6247a3` |
-| Tree hash | `8a34930103d8aa85de8fe1c63d377f08d108e3d4a1dcabb302d8d08209147d5c` |
-| Entries | 31,773 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/146528be8d647f95d8e85aac342d963f007559b0) |
+| Tag | `v0.1.80` |
+| Commit | `146528be8d647f95d8e85aac342d963f007559b0` |
+| Tree hash | `7ab6c8a2f43bf7e7143b8099408919b3c67335fdf1ae94977dc9c9b88f0e8f3e` |
+| Entries | 31,811 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -22,7 +22,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | affliction | 0 | 462 | 462 |
 | archetype | 1,246 | 54 | 1,300 |
 | class | 49 | 0 | 49 |
-| class_option | 30 | 2,794 | 2,824 |
+| class_option | 30 | 2,838 | 2,868 |
 | creature | 2,193 | 1,469 | 3,662 |
 | feat | 3,442 | 218 | 3,660 |
 | haunt | 0 | 45 | 45 |
@@ -31,11 +31,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 342 | 342 |
 | rule | 0 | 5,982 | 5,982 |
-| skill | 0 | 44 | 44 |
+| skill | 0 | 38 | 38 |
 | spell | 2,999 | 31 | 3,030 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,483** | **19,290** | **31,773** |
+| **Total** | **12,483** | **19,328** | **31,811** |
 
 ## Publications
 
@@ -71,9 +71,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,290 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,328 data rows.
 
-SHA-256 of the list: `458e73388302ac539fb29a637d4c55b17c805063b0b7513cf807ba28718941a6`
+SHA-256 of the list: `f23a71dcddfe99e34cd0bba9cc5f9e5c2083c6518992c6c72fc5d0b221dfaffa`
 
 ## What a missing row means
 

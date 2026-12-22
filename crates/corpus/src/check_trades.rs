@@ -1,7 +1,6 @@
 //! The corpus-check rules for typed trades (#451), beyond the ones `check_replaces_features`
 //! already holds (a `feature` is an anchor of a base class, a `class` is a base class that holds
-//! it) and the drift check (the joined trades agree with the `**Replaces:**` and `**Alters:**`
-//! lines of the normal part, and an entry with such lines has trades). The reader holds the
+//! it) and the drift check (the trades agree with the printed trade sentences). The reader holds the
 //! shape rules: a trade has exactly one op key with a text, and `levels`, `power` and `class`
 //! need a `feature`. The compiler rejects, in format 2, an anchor that several base classes hold
 //! when the trade writes no `class`.
@@ -185,8 +184,7 @@ mod tests {
     use crate::check::check;
     use crate::testkit::{corpus_in_format, heading, paragraph, rule};
     use cast_iron_schema::{
-        ArchetypeFields, ClassOptionFields, EntryId, EntryKind, Inline, Relation, RelationKind,
-        RuleEntry, TradeOp,
+        ArchetypeFields, EntryId, EntryKind, Inline, Relation, RelationKind, RuleEntry, TradeOp,
     };
 
     fn typed(mut entry: RuleEntry, kind: EntryKind, fields: TypedFields) -> RuleEntry {
@@ -220,22 +218,19 @@ mod tests {
         )
     }
 
+    /// One printed trade sentence for each item of a comma list, which the drift check reads.
+    fn sentences(verb: &str, items: &str) -> Vec<cast_iron_schema::Block> {
+        items
+            .trim_end_matches('.')
+            .split(", ")
+            .filter(|item| !item.is_empty())
+            .map(|item| paragraph(vec![Inline::text(format!("This ability {verb} {item}."))]))
+            .collect()
+    }
+
     fn lines(replaces: &str, alters: &str) -> Vec<cast_iron_schema::Block> {
-        let line = |label: &str, text: &str| {
-            paragraph(vec![
-                Inline::Strong {
-                    c: vec![Inline::text(format!("{label}:"))],
-                },
-                Inline::text(format!(" {text}")),
-            ])
-        };
-        let mut body = Vec::new();
-        if !replaces.is_empty() {
-            body.push(line("Replaces", replaces));
-        }
-        if !alters.is_empty() {
-            body.push(line("Alters", alters));
-        }
+        let mut body = sentences("replaces", replaces);
+        body.extend(sentences("alters", alters));
         body
     }
 
@@ -676,7 +671,7 @@ mod tests {
     // Rules the drift check and the reader hold, shown at the check level.
 
     #[test]
-    fn trades_that_agree_with_the_printed_lines_pass_and_a_difference_fails() {
+    fn trades_that_agree_with_the_trade_sentences_pass_and_a_difference_fails() {
         let ok = run(
             2,
             vec![
@@ -704,40 +699,10 @@ mod tests {
             ],
         );
         assert!(
-            problems(&drift).contains("disagrees with the `**Replaces:**` line"),
+            problems(&drift).contains("disagrees with the trade sentences of the normal part"),
             "{}",
             problems(&drift)
         );
-    }
-
-    #[test]
-    fn an_entry_with_printed_lines_and_no_trades_fails_and_one_with_trades_passes() {
-        let missing = run(2, vec![fighter(), archetype(vec![], "Bravery", "")]);
-        assert!(
-            problems(&missing).contains("`**Replaces:**` line"),
-            "{}",
-            problems(&missing)
-        );
-        let option = typed(
-            rule("ref/domain/air", lines("", "")),
-            EntryKind::ClassOption,
-            TypedFields::ClassOption(ClassOptionFields {
-                group: "domain".into(),
-                ..Default::default()
-            }),
-        );
-        let mut c = corpus_in_format(2, vec![option]);
-        c.option_groups.groups.insert(
-            "domain".into(),
-            crate::OptionGroupDef {
-                label: "Domains".into(),
-                singular: "Domain".into(),
-                classes: vec![],
-                feature: None,
-                feature_by_class: Default::default(),
-            },
-        );
-        assert!(check(&c).problems.is_empty());
     }
 
     #[test]

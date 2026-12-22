@@ -1,8 +1,8 @@
 ---
 title: "Class-option powers: the exceptions file that corpus-check honours"
 date: 2026-11-21
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-22-import-rows-are-errors"]
 issues: [537, 557]
 prs: [560]
 area: corpus

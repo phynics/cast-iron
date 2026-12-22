@@ -5347,16 +5347,13 @@ mod tests {
     }
 
     #[test]
-    fn replaces_and_alters_drift_against_the_printed_lines() {
+    fn replaces_drift_against_the_trade_sentences() {
         let archetype = typed(
             rule(
                 "ref/arc/example",
-                vec![paragraph(vec![
-                    Inline::Strong {
-                        c: vec![Inline::text("Replaces:")],
-                    },
-                    Inline::text(" Uncanny dodge."),
-                ])],
+                vec![paragraph(vec![Inline::text(
+                    "This ability replaces uncanny dodge.",
+                )])],
             ),
             EntryKind::Archetype,
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
@@ -5366,21 +5363,16 @@ mod tests {
         );
         let text = check(&corpus(vec![archetype])).problems.join("\n");
         assert!(
-            text.contains(
-                "[fields] replaces = \"Trap sense\" disagrees with the `**Replaces:**` line"
-            ),
+            text.contains("[fields] trades = \"replaces: Trap sense\" disagrees with"),
             "{text}"
         );
 
         let option = typed(
             rule(
                 "ref/arcanedisc/example",
-                vec![paragraph(vec![
-                    Inline::Strong {
-                        c: vec![Inline::text("Replaces:")],
-                    },
-                    Inline::text(" Arcane bond."),
-                ])],
+                vec![paragraph(vec![Inline::text(
+                    "This ability replaces arcane bond.",
+                )])],
             ),
             EntryKind::ClassOption,
             TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {
@@ -5402,9 +5394,7 @@ mod tests {
         );
         let text = check(&c).problems.join("\n");
         assert!(
-            text.contains(
-                "[fields] replaces = \"Arcane school\" disagrees with the `**Replaces:**` line"
-            ),
+            text.contains("[fields] trades = \"replaces: Arcane school\" disagrees with"),
             "{text}"
         );
     }
@@ -5416,6 +5406,16 @@ mod tests {
             },
             Inline::text(format!(" {text}")),
         ])
+    }
+
+    /// One printed trade sentence for each item of a comma list, which the drift check reads.
+    fn sentences(verb: &str, items: &str) -> Vec<cast_iron_schema::Block> {
+        items
+            .trim_end_matches('.')
+            .split(", ")
+            .filter(|item| !item.is_empty())
+            .map(|item| paragraph(vec![Inline::text(format!("This ability {verb} {item}."))]))
+            .collect()
     }
 
     fn fighter_class() -> RuleEntry {
@@ -5449,11 +5449,11 @@ mod tests {
         legacy: cast_iron_schema::LegacyFeatureLists,
         printed_line: &str,
     ) -> RuleEntry {
+        // The row feeds the format-1 anchor check; the sentences feed the drift check.
+        let mut body = vec![printed("Replaces", printed_line)];
+        body.extend(sentences("replaces", printed_line));
         let mut entry = typed(
-            rule(
-                "ref/arc-fighter/example",
-                vec![printed("Replaces", printed_line)],
-            ),
+            rule("ref/arc-fighter/example", body),
             EntryKind::Archetype,
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
                 features: Default::default(),
@@ -5778,7 +5778,7 @@ mod tests {
         let option = typed(
             rule(
                 "ref/arcanedisc/example",
-                vec![printed("Replaces", "Arcane bond.")],
+                sentences("replaces", "Arcane bond."),
             ),
             EntryKind::ClassOption,
             TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {

@@ -590,7 +590,16 @@ fn class_entry(id: &str, headings: &[(&str, &str)]) -> RuleEntry {
     )
 }
 
-/// An archetype of `classes` with a printed `Replaces:` line and the given trades.
+/// One printed trade sentence for each item of `printed`, which the drift check reads.
+fn trade_sentences(printed: &str) -> impl Iterator<Item = Block> {
+    printed.split(", ").map(|item| Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content: vec![Inline::text(format!("This ability replaces {item}."))],
+    })
+}
+
+/// An archetype of `classes` with the given trades, their printed sentences, and a `Replaces:`
+/// row, which only the format-1 anchor check reads.
 fn archetype_entry(
     id: &str,
     classes: &[&str],
@@ -602,7 +611,7 @@ fn archetype_entry(
         id,
         EntryKind::Archetype,
         "Example Archetype",
-        vec![Block::Paragraph {
+        std::iter::once(Block::Paragraph {
             style: ParagraphStyle::Normal,
             content: vec![
                 Inline::Strong {
@@ -610,7 +619,9 @@ fn archetype_entry(
                 },
                 Inline::text(format!(" {printed}.")),
             ],
-        }],
+        })
+        .chain(trade_sentences(printed))
+        .collect(),
         TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
             features: Default::default(),
             trades,
@@ -689,15 +700,7 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
         "ref/arcanedisc/example",
         EntryKind::ClassOption,
         "Example Discovery",
-        vec![Block::Paragraph {
-            style: ParagraphStyle::Normal,
-            content: vec![
-                Inline::Strong {
-                    c: vec![Inline::text("Replaces:")],
-                },
-                Inline::text(" Arcane bond."),
-            ],
-        }],
+        trade_sentences("Arcane bond").collect(),
         TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {
             group: "discoveries".into(),
             trades: vec![replaces("Arcane bond", None, None)],
