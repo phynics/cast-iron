@@ -1354,6 +1354,8 @@ impl ScrollMemory {
     fn stage(&mut self, id: u32) {
         // Hold `current` until the arrival frame finishes scrolling (#778), so a layout shrink
         // before the frame fires cannot record the previous page's scroll offset under `id`.
+        // On Back and Forward the scroll that the browser makes by itself comes in this time too:
+        // an entry that was left earlier keeps its saved offset until the frame has used it (#941).
         self.current = None;
         self.pending = Some(id);
     }
@@ -1432,7 +1434,7 @@ fn arrive_at_entry_unrecorded() -> Option<f64> {
     if let Some(id) = state_field(&state, SCROLL_ID_FIELD).and_then(|value| value.as_f64()) {
         return SCROLL_MEMORY.with(|memory| {
             let mut memory = memory.borrow_mut();
-            memory.reach(id as u32);
+            memory.stage(id as u32);
             memory.saved.get(&(id as u32)).copied()
         });
     }
@@ -2940,6 +2942,21 @@ mod tests {
         memory.record(Some(2), 300.0);
         assert_eq!(memory.saved.get(&1), Some(&1200.0));
         assert_eq!(memory.saved.get(&2), Some(&300.0));
+    }
+
+    #[test]
+    fn an_entry_reached_again_keeps_its_offset_until_its_arrival_frame() {
+        let mut memory = ScrollMemory::default();
+        memory.reach(1);
+        memory.record(Some(1), 5000.0);
+        memory.reach(2);
+        memory.stage(1);
+        // The browser's own scroll, cut short by the height of the page being left.
+        memory.record(Some(1), 1748.0);
+        assert_eq!(memory.saved.get(&1), Some(&5000.0));
+        memory.activate_pending();
+        memory.record(Some(1), 4900.0);
+        assert_eq!(memory.saved.get(&1), Some(&4900.0));
     }
 
     #[test]
