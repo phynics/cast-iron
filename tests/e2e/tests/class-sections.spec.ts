@@ -111,7 +111,7 @@ test("The switcher lists the stops a class has and every section stays in the pa
       await expect(stop(page, "Overview"), label).toHaveAttribute("href", `#/entry/${id}`);
       // Every section is in the document and visible, not only the chosen one, so Find in page
       // and a screen reader's heading list reach all of them.
-      const heading = topHeadings(id).find((title) => title.toLowerCase().startsWith("class features"))!;
+      const heading = inlineText(entryOf(id).body[classTable(entryOf(id)) - 1].content).trim();
       await expect(section(page, "table"), label).toHaveText(heading);
       await expect(section(page, "features"), label).toHaveText(featuresStart(id));
       await expect(section(page, "features"), label).toBeAttached();
@@ -218,6 +218,7 @@ test("Keyboard focus in the sticky switcher preserves the reading position", asy
     expect(await scrollY(page), name).toBe(3000);
   };
   const stops = CLASSES.find(({ id }) => id === WIZARD)!.stops;
+  await visit(TABLE.name, "Shift+Tab");
   await visit(OVERVIEW.name, "Shift+Tab");
   for (const { name } of stops.slice(1)) await visit(name, "Tab");
   for (const { name } of stops.slice(0, -1).reverse()) await visit(name, "Shift+Tab");
@@ -759,27 +760,32 @@ async function recordMarks(page: Page) {
 }
 const markLog = (page: Page) => page.evaluate(() => (window as any).markLog as { marks: string[]; announced: number });
 
-test("One tap reaches the class table on every class page that has one", async ({ page }) => {
+/** Every class page, in four parts so that each has its own time budget. */
+async function expectTableStops(page: Page, part: number) {
+  const all = [...corpus.entries.values()].filter((entry) => entry.kind === "class" || entry.kind === "prestige_class");
+  expect(all.filter((entry) => classTable(entry) >= 0).length).toBeGreaterThan(150);
   await installLibrary(page);
   await useWidth(page, 390);
-  const pages = [...corpus.entries.values()].filter((entry) => entry.kind === "class" || entry.kind === "prestige_class");
-  const [withTable, without] = [pages.filter((e) => classTable(e) >= 0), pages.filter((e) => classTable(e) < 0)];
-  expect(withTable.length).toBeGreaterThan(150);
-  for (const { id, title } of withTable) {
+  for (const entry of all.filter((_, index) => index % 4 === part)) {
+    const { id, title } = entry;
     await page.goto(`#/entry/${id}`);
     await expect(page.getByRole("heading", { level: 1, name: title, exact: true }), id).toBeVisible();
+    if (classTable(entry) < 0) {
+      await expect(stop(page, "Class Table"), id).toHaveCount(0);
+      continue;
+    }
     await stop(page, "Class Table").click();
     await expectAtTop(page, "table", { exact: false });
-    await expect(page.locator(".progression-table").first(), id).toBeInViewport();
+    const table = page.locator(".progression-table").first();
+    await expect(table, id).toBeInViewport();
     // Features is another place, below the table.
-    expect(await top(section(page, "features")), id).toBeGreaterThan(await top(page.locator(".progression-table").first()));
+    expect(await top(section(page, "features")), id).toBeGreaterThan(await top(table));
   }
-  for (const { id, title } of without) {
-    await page.goto(`#/entry/${id}`);
-    await expect(page.getByRole("heading", { level: 1, name: title, exact: true }), id).toBeVisible();
-    await expect(stop(page, "Class Table"), id).toHaveCount(0);
-  }
-});
+}
+test("One tap reaches the class table on every class page that has one, part 1", ({ page }) => expectTableStops(page, 0));
+test("One tap reaches the class table on every class page that has one, part 2", ({ page }) => expectTableStops(page, 1));
+test("One tap reaches the class table on every class page that has one, part 3", ({ page }) => expectTableStops(page, 2));
+test("One tap reaches the class table on every class page that has one, part 4", ({ page }) => expectTableStops(page, 3));
 
 test("The mark follows the section in view and scrolling changes nothing else", async ({ page }) => {
   await installLibrary(page);
@@ -863,6 +869,9 @@ test("A tapped stop is marked at once and without the stops between, also with r
 test("Back to the plain address marks the section at the offset it returns to", async ({ page }) => {
   await installLibrary(page);
   for (const width of WIDTHS) {
+    // From another page, so that the Wizard is a new history entry each time.
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
     await openClass(page, WIZARD, width);
     await expect(page.locator(".opt-rows > li").first()).toBeVisible();
     const y = await section(page, "archetypes").evaluate((el) => {
@@ -888,7 +897,8 @@ test("At 320 px with 200% text the bar is one row and every stop can be reached"
     await stop(page, name).click();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${WIZARD}${slug && `?s=${slug}`}`);
     await expect(stop(page, name)).toHaveAttribute("aria-current", "true");
-    await expect(stop(page, name)).toBeInViewport({ ratio: 0.99 });
+    // At the top of the page the bar is under the summary card, below the first screen.
+    if (slug) await expect(stop(page, name)).toBeInViewport({ ratio: 0.99 });
     expect((await stop(page, name).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
     if (slug) {
       // The heading is below the bar and above the bottom navigation.
