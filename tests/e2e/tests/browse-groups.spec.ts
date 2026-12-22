@@ -360,12 +360,16 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect(find).toBeFocused();
   const list = panel.getByRole("list", { name: "Feat type" });
   await expect(list.getByRole("link", { name: /^All types/ })).toHaveAttribute("aria-current", "true");
+  // Several types add up, and the panel says so, to a screen reader too (#919).
+  const hint = panel.getByText("Choose more than one to list entries of any of them.", { exact: true });
+  await expect(hint).toBeVisible();
+  await expect(list).toHaveAttribute("aria-describedby", (await hint.getAttribute("id"))!);
 
   await find.fill("comb");
   await expect(panel.getByRole("status")).toHaveText(/^\d+ types?$/);
-  const combat = list.getByRole("link", { name: `Combat, ${count(featsInCombat)}` });
+  const combat = list.getByRole("checkbox", { name: `Type Combat, ${count(featsInCombat)} feats`, exact: true });
   await expect(combat).toBeVisible();
-  await expect(list.getByRole("link", { name: /^Achievement/ })).toHaveCount(0);
+  await expect(list.getByRole("checkbox", { name: /^Type Achievement/ })).toHaveCount(0);
   await find.fill("zzzz");
   await expect(panel.getByRole("status")).toHaveText('No types match "zzzz".');
   await panel.getByRole("button", { name: "Clear" }).click();
@@ -382,8 +386,11 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect(typeButton(page)).toHaveText("Type: Combat");
   await expect(typeButton(page)).toBeEnabled();
   // The selected value appears once, in the button.
-  await expect(main.getByText("Combat", { exact: true }).filter({ visible: true })).toHaveCount(0);
-  await expect(typeButton(page)).toBeFocused();
+  await expect(main.locator(".list-count").getByText("Combat")).toHaveCount(0);
+  // The panel stays open for a second type, and the focus stays on the row.
+  await expect(panel).toBeVisible();
+  await expect(combat).toBeChecked();
+  await expect(combat).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
   const total = heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) feats?/)?.[1]), 0);
@@ -418,12 +425,13 @@ test("The feat type menu lists General for every untyped feat and no book abbrev
   await button.click();
   const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
   const list = panel.getByRole("list", { name: "Feat type" });
-  const general = list.getByRole("link", { name: /^General, [\d,]+$/ });
+  const general = list.getByRole("checkbox", { name: /^Type General, [\d,]+ feats$/ });
   await expect(general).toHaveCount(1);
-  const generalCount = num((await general.innerText()).match(/([\d,]+)\s*$/)?.[1]);
+  const generalRow = list.getByRole("listitem").filter({ hasText: /^General/ });
+  const generalCount = num((await generalRow.innerText()).match(/([\d,]+)\s*$/)?.[1]);
   expect(generalCount).toBeGreaterThan(1000);
-  for (const name of [/^BoA\b/, /^UW\b/, /^UM\b/, /^MC\b/, /^Dhampir\b/, /^Taldor Variant\b/]) {
-    await expect(list.getByRole("link", { name })).toHaveCount(0);
+  for (const name of [/^Type BoA\b/, /^Type UW\b/, /^Type UM\b/, /^Type MC\b/, /^Type Dhampir\b/, /^Type Taldor Variant\b/]) {
+    await expect(list.getByRole("checkbox", { name })).toHaveCount(0);
   }
 
   await general.click();
@@ -446,9 +454,7 @@ test("Escape closes the feat type menu and returns focus to its button without c
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(button).toBeFocused();
   expect(new URL(page.url()).hash).toBe("#/browse/kind/feat");
-  // Choosing the type that is already current closes the panel too.
-  await page.goto("#/browse/kind/feat?facet=feat_type:combat");
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  // `All types` while it is current closes the panel too.
   await typeButton(page).click();
   await page.locator(".choice-row[aria-current='true']").click();
   await expect(panel).toBeHidden();
@@ -463,7 +469,8 @@ test("A shared feat type link with another case still reads as that type, and an
   await expect(main.locator(".list-count")).toHaveText(new RegExp(`^${count(featsInCombat)} of ${count(featCount)} feats`));
   await page.goto("#/browse/kind/feat?facet=feat_type:Nonesuch");
   await expect(main.locator(".list-count")).toHaveText(`0 of ${count(featCount)} feats`);
-  await expect(typeButton(page)).toHaveText("Type: All types");
+  // The choice stays in the menu, so the reader can take it back there.
+  await expect(typeButton(page)).toHaveText("Type: Nonesuch");
   await expect(main.getByText("No Nonesuch feats in your active books.")).toBeVisible();
   // The way out is offered once: the count line has no `Show all` of its own.
   await expect(main.getByRole("link", { name: /^Show all/ })).toHaveCount(1);
@@ -472,6 +479,158 @@ test("A shared feat type link with another case still reads as that type, and an
   await expect(main.getByRole("link", { name: "Choose books" })).toHaveCount(0);
   await main.locator("p.empty-actions").getByRole("link", { name: "Show all feats" }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat");
+});
+
+// ---- Feats: several types, a name and the prerequisites of a row (#919) ----
+
+const activeFeats: any[] = [...corpus.entries.values()].filter((entry: any) => activeIds.has(entry.id) && entry.kind === "feat");
+const ofType = (...types: string[]) => activeFeats.filter((entry) => types.some((type) => (entry.fields?.feat_types ?? []).includes(type)));
+const hashOf = (page: Page) => new URL(page.url()).hash;
+const nameField = (page: Page) => page.getByRole("searchbox", { name: "Filter this list by name" });
+/** Every row of a list that has at most one page: the hrefs of its entry links, folds included. */
+const rowIds = (page: Page) =>
+  page.locator('main .entry-list a[href^="#/entry/"]').evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).hash.slice("#/entry/".length)).sort());
+
+test("The feat type menu takes several types and lists the feats of any of them, and Back walks the choices", async ({ page }) => {
+  await installLibrary(page);
+  const [either, both] = [ofType("Teamwork", "Style"), ofType("Combat", "Teamwork")];
+  expect(both.length).toBeLessThan(ofType("Combat").length + ofType("Teamwork").length);
+  await page.goto("#/browse/kind/feat");
+  const main = page.locator("main");
+  await expect(typeButton(page)).toBeEnabled();
+  await typeButton(page).click();
+  const list = main.getByRole("list", { name: "Feat type" });
+  await list.getByRole("checkbox", { name: /^Type Combat, / }).check();
+  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await list.getByRole("checkbox", { name: /^Type Teamwork, / }).check();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+  // A feat of both types counts once.
+  await expect(main.locator(".list-count")).toHaveText(`${count(both.length)} of ${count(featCount)} feats · Show all`);
+  // The count of a type does not fall because another type is chosen: a tick adds feats.
+  await expect(list.getByRole("checkbox", { name: `Type Style, ${count(ofType("Style").length)} feats`, exact: true })).toBeVisible();
+
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat");
+  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expect(list.getByRole("checkbox", { name: /^Type Teamwork, / })).not.toBeChecked();
+  await expect(main.locator(".list-count")).toHaveText(`${count(featsInCombat)} of ${count(featCount)} feats · Show all`);
+  await page.goForward();
+  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+
+  // A shared link opens the same list, and an entry and Back return to it.
+  await page.goto("#/browse/kind/feat?facet=feat_type:Style&facet=feat_type:Teamwork");
+  await expect(main.locator(".list-count")).toHaveText(`${count(either.length)} of ${count(featCount)} feats · Show all`);
+  const first = main.locator(".entry-list > li > a").first();
+  await first.click();
+  await expect.poll(() => hashOf(page)).toContain("#/entry/");
+  await page.goBack();
+  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+  await expect(main.locator(".list-count")).toHaveText(`${count(either.length)} of ${count(featCount)} feats · Show all`);
+  // The header search takes both types as its scope.
+  await openQuickSearch(page);
+  await expect(quickField(page)).toHaveAttribute("placeholder", /^Search Style or Teamwork feats$/);
+  await closeQuickSearch(page);
+});
+
+test("The name field narrows the feat list with the type, keeps one history entry, and the letters follow", async ({ page }) => {
+  await installLibrary(page);
+  const has = (entry: any, text: string) => entry.title.toLowerCase().includes(text);
+  const named = activeFeats.filter((entry) => has(entry, "weapon"));
+  const inCombat = ofType("Combat").filter((entry) => has(entry, "weapon"));
+  expect(inCombat.length).toBeGreaterThan(0);
+  expect(inCombat.length).toBeLessThan(named.length);
+  await page.goto("#/browse/kind/feat?l=C");
+  const main = page.locator("main");
+  await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
+  const entries = await page.evaluate(() => history.length);
+  const field = nameField(page);
+  await field.click();
+  await page.keyboard.type("weapon");
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?name=weapon");
+  await expect(main.locator(".list-count")).toHaveText(`${count(named.length)} of ${count(featCount)} feats · Show all`);
+  await expect(field).toBeFocused();
+  // Typing replaced the entry: no key added one.
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  // At most 200 rows need no letter bar, and the rows are exactly the feats of that name.
+  expect(named.length).toBeLessThanOrEqual(200);
+  await expect(main.getByRole("navigation", { name: "Jump to letter" })).toHaveCount(0);
+  expect(await rowIds(page)).toEqual(named.map((entry) => entry.id).sort());
+
+  // The type narrows the same rows, and its counts follow the name.
+  await typeButton(page).click();
+  const combat = main.getByRole("checkbox", { name: `Type Combat, ${count(inCombat.length)} feats`, exact: true });
+  await combat.check();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&name=weapon");
+  await expect(main.locator(".list-count")).toHaveText(`${count(inCombat.length)} of ${count(featCount)} feats · Show all`);
+  await expect.poll(() => rowIds(page)).toEqual(inCombat.map((entry) => entry.id).sort());
+
+  // One letter keeps the bar, and a letter keeps the name and the type.
+  await field.fill("e");
+  const nav = main.getByRole("navigation", { name: "Jump to letter" });
+  await nav.getByRole("link", { name: "Jump to D" }).click();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&name=e&l=D");
+  await expect(field).toHaveValue("e");
+  await expect(typeButton(page)).toHaveText("Type: Combat");
+
+  // No row left: the line names the type and the text, and the way out clears both.
+  await field.fill("zzzz");
+  await expect(main.locator(".list-count")).toHaveText(`0 of ${count(featCount)} feats`);
+  await expect(main.getByText('No Combat feats match "zzzz".', { exact: true })).toBeVisible();
+  await main.getByRole("link", { name: "Show all feats" }).click();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat");
+  await expect(field).toHaveValue("");
+  await expect(typeButton(page)).toHaveText("Type: All types");
+  await expect(main.locator(".list-count")).toHaveText(`${count(featCount)} feats`);
+});
+
+test("The name and type filters narrow a book's own feat list", async ({ page }) => {
+  await installLibrary(page);
+  const feats = corpus.catalog.entries.filter((stub: any) => stub.kind === "feat");
+  const source = feats.find((stub: any) => stub.title === "Weapon Focus")!.source;
+  const held = feats.filter((stub: any) => isMember(stub, source)).map((stub: any) => corpus.entries.get(stub.id)!);
+  const want = held.filter((entry: any) => entry.title.toLowerCase().includes("weapon") && (entry.fields?.feat_types ?? []).includes("Combat"));
+  await page.goto(`#/browse/kind/feat?facet=feat_type:Combat&source=${encodeURIComponent(source)}&name=weapon`);
+  await expect(nameField(page)).toHaveValue("weapon");
+  await expect(page.locator("main .list-count")).toHaveText(new RegExp(`^${count(want.length)} of ${count(held.length)} feats`));
+  await expect.poll(() => rowIds(page)).toEqual(want.map((entry: any) => entry.id).sort());
+});
+
+test("A feat row shows its prerequisites on one line that is cut, and reads them once", async ({ page }) => {
+  await installLibrary(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const longest = ofType("Combat")
+    .filter((entry) => !/[[*]/.test(entry.fields.prerequisites ?? ""))
+    .sort((a, b) => (b.fields.prerequisites ?? "").length - (a.fields.prerequisites ?? "").length)[0];
+  expect(longest.fields.prerequisites.length).toBeGreaterThan(120);
+  await page.goto(`#/browse/kind/feat?name=${encodeURIComponent(longest.title.toLowerCase())}`);
+  const row = page.locator("main .entry-list > li").filter({ has: page.locator(`a[href="#/entry/${longest.id}"]`) });
+  const line = row.locator(".row-prereq");
+  await expect(line).toHaveCount(1);
+  // The whole text is in the row, once, behind a word that a sighted reader does not need.
+  await expect(line).toHaveText(`Prerequisites: ${longest.fields.prerequisites}`);
+  expect((await row.innerText()).split(longest.fields.prerequisites).length - 1).toBe(1);
+  await expect(row.locator("a")).toHaveAccessibleName(new RegExp(`^${longest.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  await expect(row.locator("a")).not.toHaveAccessibleName(/Prerequisites/);
+  const shape = await line.evaluate((el) => ({
+    lines: el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+    cut: el.scrollWidth > el.clientWidth,
+    ellipsis: getComputedStyle(el).textOverflow,
+    overflow: document.documentElement.scrollWidth - innerWidth,
+  }));
+  expect(shape.lines).toBeLessThan(1.5);
+  expect(shape).toMatchObject({ cut: true, ellipsis: "ellipsis", overflow: 0 });
+  // The line is part of the row's target (#917).
+  const box = (await line.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(() => hashOf(page)).toBe(`#/entry/${longest.id}`);
+
+  // A feat with no prerequisites has no line and no empty space for one.
+  const none = activeFeats.find((entry) => !entry.fields.prerequisites && entry.title.length > 12)!;
+  await page.goto(`#/browse/kind/feat?name=${encodeURIComponent(none.title.toLowerCase())}`);
+  const plain = page.locator("main .entry-list > li").filter({ has: page.locator(`a[href="#/entry/${none.id}"]`) });
+  await expect(plain).toHaveCount(1);
+  await expect(plain.locator(".row-prereq")).toHaveCount(0);
 });
 
 test("Feat chains is a plain accent link in the filter row, not a card", async ({ page }) => {

@@ -910,12 +910,12 @@ installedTest("Feats at 390 px: the first feat row is in the first viewport, and
   expect(rows.filter((height) => height < 43.5)).toEqual([]);
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  // Choosing a type closes it, filters, and leaves the button focused.
+  // Choosing a type filters behind the panel, which stays open for another (#919).
   await panel.getByRole("searchbox").fill("comb");
-  await panel.getByRole("link", { name: /^Combat, / }).click();
+  await panel.getByText("Combat", { exact: true }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:Combat");
-  await expect(main.getByRole("button", { name: "Type: Combat" })).toBeFocused();
-  await expect(main.getByRole("button", { name: "Type: Combat" })).toHaveAttribute("aria-expanded", "false");
+  await expect(panel.getByRole("checkbox", { name: /^Type Combat, / })).toBeFocused();
+  await expect(main.getByRole("button", { name: "Type: Combat" })).toHaveAttribute("aria-expanded", "true");
 });
 
 installedTest("Scoped Quick search at 390 px: the scope pill is a 44 px target and fits, also for a long kind name", async ({ page }) => {

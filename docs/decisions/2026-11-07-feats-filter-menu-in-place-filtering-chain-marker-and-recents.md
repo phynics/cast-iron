@@ -1,8 +1,8 @@
 ---
 title: "Feats filter menu, in-place filtering, chain marker and recents with scope"
 date: 2026-11-07
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-22-the-feat-list-filters-by-several-types-and-a-name"]
 issues: [193, 210, 213]
 prs: [2, 3]
 area: ui

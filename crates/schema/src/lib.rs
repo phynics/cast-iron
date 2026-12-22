@@ -109,6 +109,10 @@ pub const OPTION_GROUPS_FILE: &str = "option-groups.json";
 pub const REPLACES_FILE: &str = "replaces.json";
 /// Name of the typed trade index, relative to the version directory (schema 6).
 pub const TRADES_FILE: &str = "trades.json";
+/// Name of the feat prerequisite lines, relative to the version directory. Optional and additive:
+/// a library built before it has no such file, and an older reader ignores it, so
+/// [`SCHEMA_VERSION`] stays. See [`FeatPrerequisites`].
+pub const FEAT_PREREQUISITES_FILE: &str = "feat-prerequisites.json";
 /// Name of the spell-list index, relative to the version directory.
 pub const SPELL_LISTS_FILE: &str = "lists.json";
 /// Name of the book-order index, relative to the version directory.
@@ -1203,6 +1207,28 @@ pub struct ReplacesRow {
     pub id: EntryId,
     /// Printed feature names, in print order.
     pub replaces: Vec<String>,
+}
+
+/// `feat-prerequisites.json`: the prerequisite line of every feat that has one, as plain text
+/// without links, sorted by id. A feat list shows the line in each row; the feat's own page reads
+/// its body. Derived from the entries.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FeatPrerequisites {
+    pub feats: Vec<FeatPrerequisite>,
+}
+
+/// `[id, text]` in JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeatPrerequisite(pub EntryId, pub String);
+
+impl FeatPrerequisites {
+    /// The line of a feat, or `None` when it has no prerequisite. The rows are sorted by id.
+    pub fn line(&self, id: &EntryId) -> Option<&str> {
+        self.feats
+            .binary_search_by(|row| row.0.cmp(id))
+            .ok()
+            .map(|index| self.feats[index].1.as_str())
+    }
 }
 
 /// `trades.json` (schema 6): the trades of every archetype and class option that has any, one

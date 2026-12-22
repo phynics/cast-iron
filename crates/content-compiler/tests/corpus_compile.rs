@@ -343,7 +343,12 @@ fn a_corpus_compiles_to_a_verified_library_with_the_same_bytes_every_time() {
             .iter()
             .map(|file| file.logical_path().to_string())
             .collect();
-        for name in ["relations.json", "option-groups.json", "trades.json"] {
+        for name in [
+            "relations.json",
+            "option-groups.json",
+            "trades.json",
+            "feat-prerequisites.json",
+        ] {
             assert!(
                 derived.iter().any(|path| path.ends_with(name)),
                 "{name} is not in the manifest: {derived:?}"

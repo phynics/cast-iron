@@ -6,6 +6,7 @@ pub mod book_slots;
 pub mod corpus_build;
 pub mod corpus_coverage;
 mod equipment_rows;
+pub mod feat_rows;
 pub mod gzip;
 mod hazard_rows;
 pub mod legacy_sections;

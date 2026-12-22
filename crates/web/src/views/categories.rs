@@ -7,7 +7,7 @@
 
 use crate::route::Route;
 use crate::views::filter_menu::MenuSpec;
-use crate::views::search::list_facets;
+use crate::views::search::{list_facets, prune_facets};
 use cast_iron_schema::EntryKind;
 
 /// The categories that `PRODUCT.md` names, in the order of the hub.
@@ -299,8 +299,26 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
     }
 }
 
+/// True for a kind whose list filters without a rebuild (#919): its menus take several values,
+/// which combine with OR, and it has a name field. The page is `views/live_list.rs`.
+pub fn filters_in_place(kind: EntryKind) -> bool {
+    kind == EntryKind::Feat
+}
+
+/// The sentence in the panel of a list that [`filters_in_place`]: how several choices combine.
+pub const OR_HINT: &str = "Choose more than one to list entries of any of them.";
+
+/// What a row count of a kind's menu counts, for its accessible name: `feat`, `feats`.
+pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
+    match kind {
+        EntryKind::Feat => ("feat", "feats"),
+        _ => ("entry", "entries"),
+    }
+}
+
 /// The facets a kind's list page applies in place: those a filter menu of the kind owns, one
-/// value for each. Other facets in a URL are left to search.
+/// value for each, or every value for a kind that [`filters_in_place`]. Other facets in a URL
+/// are left to search.
 pub fn applied_facets(kind: EntryKind, facets: &[(String, String)]) -> Vec<(String, String)> {
     let fields: Vec<&str> = lenses(kind)
         .into_iter()
@@ -309,7 +327,12 @@ pub fn applied_facets(kind: EntryKind, facets: &[(String, String)]) -> Vec<(Stri
             Lens::Link { .. } => None,
         })
         .collect();
-    list_facets(facets, kind)
+    let offered = if filters_in_place(kind) {
+        prune_facets(facets, &[kind])
+    } else {
+        list_facets(facets, kind)
+    };
+    offered
         .into_iter()
         .filter(|(field, _)| fields.contains(&field.as_str()))
         .collect()
@@ -415,7 +438,7 @@ mod tests {
         ];
         assert_eq!(
             applied_facets(EntryKind::Feat, &url),
-            [facet("feat_type", "Combat")]
+            [facet("feat_type", "Combat"), facet("feat_type", "General")]
         );
         assert_eq!(
             applied_facets(EntryKind::Spell, &url),
