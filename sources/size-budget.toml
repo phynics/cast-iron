@@ -42,4 +42,7 @@ largest_file_bytes = 30970000
 # domain/school slot kinds, and v1->v2 migration added 177,998 bytes. Measured 3,708,192 bytes.
 # Spellcasting keeps its rows and scroll position through a save (#916): a memo picks the view.
 # Added 1,532 bytes. Measured 3,748,290 bytes.
-wasm_bytes = 3752000
+# The feat list filters in place by several types and a name and shows prerequisites (#919): one new
+# list page (views/live_list.rs, about 49 KB of code before wasm-opt), which the creature list takes
+# over in #910. Added 56,932 bytes over 3,749,123. Measured 3,806,055 bytes.
+wasm_bytes = 3810000
