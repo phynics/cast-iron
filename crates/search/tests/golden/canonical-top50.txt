@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus b4164b17709f49f72df7b0bd73dbbba14f6247a3
-# tag v0.1.79
-# content vcae3fa7471b550c5
+# corpus 146528be8d647f95d8e85aac342d963f007559b0
+# tag v0.1.80
+# content vd4d79b3f26c3c1a2
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -85,6 +85,7 @@ ref/npc/officer
 ref/magic-enh/martyring
 ref/magic-weapon/channelers-aspergillum
 ref/carried/mythic-adventures/rules/mythic-spells/mythic-spells-in-magic-items
+ref/patron/mercy
 ref/magic-weapon/perfectionist-shavtoosh
 ref/npc/healer
 ref/magic-wondrous/channel-thieving-belt
@@ -98,7 +99,6 @@ ref/rule/crafting-magic-items
 ref/monster/hobgoblin-hobgoblin-battlefield-zealot
 ref/magic-wondrous/pallid-crystal
 ref/magic-wondrous/dawnflower-sash
-ref/patron/mercy
 ref/trait/bountiful-herb-lore
 ref/npc/fire-cleric
 ref/monster/lizardfolk-lizardfolk-clutch-mother
@@ -136,9 +136,9 @@ ref/feat/rapid-grappler
 ref/feat/tatzlwyrm-grappler
 ref/feat/resisting-grappler
 ref/feat/rapid-grappler/stamina
-book-section/pathfinder-unchained/1-523
-book-section/pathfinder-unchained/1-564
-book-section/pathfinder-unchained/1-692
+book-section/pathfinder-unchained/1-567
+book-section/pathfinder-unchained/1-608
+book-section/pathfinder-unchained/1-736
 ref/arc-barbarian/brutal-pugilist
 ref/carried/bestiary/rules/universal-monster-rules/rake
 ref/umr/rake
@@ -284,6 +284,7 @@ ref/arc-magus/staff-magus
 ref/carried/ultimate-combat/rules/variant-rules/variant-rules
 ref/rule/combat-modifiers
 ref/druiddomain/frog
+ref/class/unchained-barbarian
 ref/arc-magus/spell-dancer
 ref/class/barbarian
 ref/monster/goblin-monkey-goblin
@@ -309,7 +310,6 @@ ref/feat/hellknight-aegis
 ref/feat/cleave/stamina
 ref/feat/mounted-shield/stamina
 ref/eq-armor/hide-shirt
-ref/feat/swordplay-deflection
 query: turn undead
 ref/feat/turn-undead
 ref/carried/mythic-adventures/feats/turn-undead/mythic
@@ -319,8 +319,8 @@ ref/feat/blazing-channel
 ref/arcaneschool/necromancy
 ref/magic-armor/elysian-shield
 ref/rule/high-rp-types
-ref/arc-inquisitor/expulsionist
 ref/feat/cleansing-burst
+ref/arc-inquisitor/expulsionist
 ref/druiddomain/arctic
 ref/feat/versatile-channeler
 ref/mystery/bones
@@ -448,8 +448,8 @@ book-section/chronicle-of-legends/1-114
 book-section/chronicle-of-legends/1-114-1
 book-section/monster-codex/21-1-1-11
 book-section/npc-codex/1-12
-book-section/pathfinder-unchained/1-1005-5
-book-section/pathfinder-unchained/1-311
+book-section/pathfinder-unchained/1-1049-5
+book-section/pathfinder-unchained/1-355
 book-section/ultimate-campaign/1-6-2-1-14
 book-section/ultimate-combat/1-5-16
 book-section/ultimate-magic/1-2-15
@@ -551,8 +551,8 @@ ref/eq-spellbook/journeyman-book-of-rul-thaven
 ref/npc/shadow-cleric
 ref/magic-staff/staff-of-stealth
 ref/magic-wondrous/dust-of-disappearance
-ref/rule/swi-cloak
 ref/patron/deception
+ref/rule/swi-cloak
 ref/monster/duergar-duergar-high-priest
 ref/magic-wondrous/cloak-of-the-hunt
 ref/magic-wondrous/lantern-of-revealing
@@ -712,8 +712,8 @@ ref/feat/combat-reflexes
 ref/talent/opportunist
 ref/feat/suppress-regeneration
 ref/feat/improved-uncivilized-tactics
-ref/rule/action-types-and-subtypes
 ref/feat/potion-glutton
+ref/rule/action-types-and-subtypes
 ref/feat/counterpunch
 ref/feat/linnorm-hunter-style
 ref/feat/surprising-strategy
@@ -755,8 +755,8 @@ book-section/chronicle-of-legends/1-97
 book-section/chronicle-of-legends/1-97-1
 book-section/monster-codex/21-1-1-8
 book-section/npc-codex/1-9
-book-section/pathfinder-unchained/1-1003-5
-book-section/pathfinder-unchained/1-302
+book-section/pathfinder-unchained/1-1047-5
+book-section/pathfinder-unchained/1-346
 book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-113
 book-section/ultimate-campaign/1-6-2-1-11
 book-section/ultimate-combat/1-5-14
@@ -779,7 +779,7 @@ ref/carried/mythic-adventures/feats/stealthy/mythic
 ref/feat/stealthy
 ref/talent/stealthy-sniper
 ref/trait/stealthy-escape
-book-section/pathfinder-unchained/1-226
+book-section/pathfinder-unchained/1-270
 ref/feat/hellcat-stealth
 ref/ninjatrick/fast-stealth
 ref/talent/fast-stealth
@@ -881,12 +881,12 @@ ref/feat/greater-weapon-focus/teitr
 ref/feat/greater-weapon-focus/stamina
 ref/magic-weapon/focused-shadowcraft-weapon
 ref/feat/gnome-weapon-focus
-book-section/pathfinder-unchained/1-814
+book-section/pathfinder-unchained/1-858
 ref/feat/gnome-weapon-focus/stamina
 ref/arc-magus/kensai
 ref/arc-magus/kapenia-dancer
-book-section/pathfinder-unchained/1-506
-book-section/pathfinder-unchained/1-536
+book-section/pathfinder-unchained/1-550
+book-section/pathfinder-unchained/1-580
 ref/feat/aquadynamic-focus
 ref/feat/improvisational-focus
 ref/vigtalent/signature-weapon
@@ -1425,8 +1425,8 @@ book-section/chronicle-of-legends/1-77
 book-section/chronicle-of-legends/1-77-1
 book-section/monster-codex/21-1-1-2
 book-section/npc-codex/1-3
-book-section/pathfinder-unchained/1-1000-3
-book-section/pathfinder-unchained/1-294
+book-section/pathfinder-unchained/1-1044-3
+book-section/pathfinder-unchained/1-338
 book-section/ultimate-campaign/1-6-2-1-3
 book-section/ultimate-combat/1-5-4
 book-section/ultimate-magic/1-2-3
@@ -1861,11 +1861,11 @@ ref/carried/advanced-players-guide/rules/races/half-elves
 ref/carried/advanced-players-guide/rules/races/humans
 ref/carried/advanced-players-guide/rules/races/gnomes
 ref/carried/advanced-players-guide/rules/races/elves
-ref/rule/class-background-tables
 ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
+ref/rule/class-background-tables
 ref/rule/cleric-oracle-words
-ref/ability/domains
 ref/ability/channel-energy
+ref/ability/domains
 ref/template/wizard
 ref/template/druid
 ref/carried/monster-codex/rules/appendix/modifying-monsters
@@ -1876,8 +1876,8 @@ book-section/chronicle-of-legends/1-80
 book-section/chronicle-of-legends/1-80-1
 book-section/monster-codex/21-1-1-3
 book-section/npc-codex/1-4
-book-section/pathfinder-unchained/1-1002-1
-book-section/pathfinder-unchained/1-295
+book-section/pathfinder-unchained/1-1046-1
+book-section/pathfinder-unchained/1-339
 book-section/ultimate-campaign/1-6-2-1-4
 book-section/ultimate-combat/1-5-6
 book-section/ultimate-magic/1-2-4
@@ -1890,7 +1890,7 @@ ref/npc/shoreline-cleric
 ref/npc/fire-cleric
 ref/npc/vivisectionist-cleric
 book-section/ultimate-magic/4-14-3
-book-section/pathfinder-unchained/1-1002
+book-section/pathfinder-unchained/1-1046
 query: cold
 ref/spelldef/cold
 ref/subtype/cold
@@ -2024,9 +2024,9 @@ ref/feat/worst-case-jinx
 ref/rule/curse-templates
 ref/disease/crypt-fever
 ref/carried/core-rulebook/rules/glossary/special-abilities/curses/mummy-rot
-ref/magic-wondrous/restorative-ointment
 ref/disease/fungal-flu
 ref/affliction/ubashki-ubashki-swarm/ubashki-fever
+ref/magic-wondrous/restorative-ointment
 ref/eq-misc/alchemical-glue
 ref/affliction/great-old-one-xhamen-dor/seeded-infestation
 ref/rule/wounds-threshold-feats
@@ -2524,6 +2524,8 @@ ref/rule/rc-energy-overload
 ref/spell/energy-siege-shot
 ref/carried/advanced-race-guide/races/sulis/alternate-racial-traits/energy-strike-su
 ref/trap/energy-drain-trap
+ref/ragepower/energy-resistance-unchained-barbarian
+ref/ragepower/energy-absorption-unchained-barbarian
 ref/rule/energy-immunity-and-vulnerability
 ref/rule/rule-special-abilities-ucp/energy-drain
 ref/rule/energy-drain-and-negative-levels
@@ -2552,5 +2554,3 @@ ref/magic-enh/energy-resistance-greater
 ref/magic-enh/energy-resistance-improved
 ref/rule/negative-energy-plane-oa
 ref/ragepower/greater-energy-resistance
-ref/rule/positive-energy-plane-oa
-ref/spell/resist-energy-communal

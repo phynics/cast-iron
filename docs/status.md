@@ -8,7 +8,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.79`, commit `b4164b17709f49f72df7b0bd73dbbba14f6247a3` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-22-pin-corpus-v0-1-79.md). |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.80`, commit `146528be8d647f95d8e85aac342d963f007559b0` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-22-pin-corpus-v0-1-80.md). |
 | Content version | `vcae3fa7471b550c5` on main; `v411cd808c673e0e0` on [release](status/2026-12-22-release-6ee1e92c-shell-update-and-spellcasting.md) |
 | Library | 31,773 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 9 on main ([compact catalog and spell lists](decisions/2026-12-16-compact-library.md)) and on release |
@@ -18,7 +18,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 - **`release` is at `6ee1e92c`**, published 2026-12-22 with corpus `v0.1.78`, schema 9 and index format 3 ([release entry](status/2026-12-22-release-6ee1e92c-shell-update-and-spellcasting.md)). The previous release was [`9fea5d0b`](status/2026-12-22-release-9fea5d0b-corpus-v0-1-78.md).
 - **The haunt window and the promotion gate are done.** The haunt kind (schema 7) is published, and the schema upgrade check of [releasing.md](releasing.md) (old library to new shell to new library, an interrupted download, stars including a haunt star made under `rule`) passed before the promotion in Chromium and WebKit.
-- **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. The class-option power check is an error from the v0.1.35 pin: 0 power errors ([#557](https://github.com/phynics/cast-iron/issues/557)).
+- **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. Import rows are errors from the v0.1.80 pin, with no exception list ([#779](https://github.com/phynics/cast-iron/issues/779)).
 
 ## Latest runs
 

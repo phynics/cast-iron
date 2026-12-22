@@ -2339,9 +2339,11 @@ ref/ragepower/accurate-stance	class_option	Accurate Stance
 ref/ragepower/air-totem	class_option	Air Totem
 ref/ragepower/ancestor-totem	class_option	Ancestor Totem
 ref/ragepower/animal-fury	class_option	Animal Fury
+ref/ragepower/animal-fury-unchained-barbarian	class_option	Animal Fury (Unchained Barbarian)
 ref/ragepower/armor-ripper	class_option	Armor Ripper
 ref/ragepower/atavism-totem	class_option	Atavism Totem
 ref/ragepower/auspicious-mark	class_option	Auspicious Mark
+ref/ragepower/auspicious-mark-unchained-barbarian	class_option	Auspicious Mark (Unchained Barbarian)
 ref/ragepower/autumn-rage	class_option	Autumn Rage
 ref/ragepower/battle-roar	class_option	Battle Roar
 ref/ragepower/beast-totem	class_option	Beast Totem
@@ -2350,6 +2352,7 @@ ref/ragepower/bestial-flyer	class_option	Bestial Flyer
 ref/ragepower/bestial-leaper	class_option	Bestial Leaper
 ref/ragepower/bestial-swimmer	class_option	Bestial Swimmer
 ref/ragepower/bleeding-blow	class_option	Bleeding Blow
+ref/ragepower/bleeding-blow-unchained-barbarian	class_option	Bleeding Blow (Unchained Barbarian)
 ref/ragepower/bloody-bite	class_option	Bloody Bite
 ref/ragepower/bloody-fist	class_option	Bloody Fist
 ref/ragepower/boars-charge	class_option	Boar's Charge
@@ -2363,13 +2366,16 @@ ref/ragepower/celestial-blood	class_option	Celestial Blood
 ref/ragepower/celestial-totem	class_option	Celestial Totem
 ref/ragepower/chaos-totem	class_option	Chaos Totem
 ref/ragepower/clear-mind	class_option	Clear Mind
+ref/ragepower/clear-mind-unchained-barbarian	class_option	Clear Mind (Unchained Barbarian)
 ref/ragepower/come-and-get-me	class_option	Come and Get Me
 ref/ragepower/contagious-rage	class_option	Contagious Rage
 ref/ragepower/crag-linnorm-death-curse	class_option	Crag Linnorm Death Curse
 ref/ragepower/crippling-blow	class_option	Crippling Blow
+ref/ragepower/crippling-blow-unchained-barbarian	class_option	Crippling Blow (Unchained Barbarian)
 ref/ragepower/cult-totem	class_option	Cult Totem
 ref/ragepower/daemon-totem	class_option	Daemon Totem
 ref/ragepower/deadly-accuracy	class_option	Deadly Accuracy
+ref/ragepower/deadly-accuracy-unchained-barbarian	class_option	Deadly Accuracy (Unchained Barbarian)
 ref/ragepower/deathless-frenzy	class_option	Deathless Frenzy
 ref/ragepower/disemboweling-tusks	class_option	Disemboweling Tusks
 ref/ragepower/disruptive	class_option	Disruptive
@@ -2380,13 +2386,16 @@ ref/ragepower/dragon-totem-resilience	class_option	Dragon Totem Resilience
 ref/ragepower/dragon-totem-wings	class_option	Dragon Totem Wings
 ref/ragepower/earth-totem	class_option	Earth Totem
 ref/ragepower/eater-of-magic	class_option	Eater of Magic
+ref/ragepower/eater-of-magic-unchained-barbarian	class_option	Eater of Magic (Unchained Barbarian)
 ref/ragepower/eclipsing-rage	class_option	Eclipsing Rage
 ref/ragepower/elemental-blood	class_option	Elemental Blood
 ref/ragepower/elemental-rage	class_option	Elemental Rage
 ref/ragepower/elemental-stance	class_option	Elemental Stance
 ref/ragepower/energy-absorption	class_option	Energy Absorption
+ref/ragepower/energy-absorption-unchained-barbarian	class_option	Energy Absorption (Unchained Barbarian)
 ref/ragepower/energy-eruption	class_option	Energy Eruption
 ref/ragepower/energy-resistance	class_option	Energy Resistance
+ref/ragepower/energy-resistance-unchained-barbarian	class_option	Energy Resistance (Unchained Barbarian)
 ref/ragepower/enhance-venom	class_option	Enhance Venom
 ref/ragepower/erratic-charge	class_option	Erratic Charge
 ref/ragepower/fearless-rage	class_option	Fearless Rage
@@ -2401,6 +2410,7 @@ ref/ragepower/fierce-fortitude	class_option	Fierce Fortitude
 ref/ragepower/fire-totem	class_option	Fire Totem
 ref/ragepower/fjord-linnorm-death-curse	class_option	Fjord Linnorm Death Curse
 ref/ragepower/flesh-wound	class_option	Flesh Wound
+ref/ragepower/flesh-wound-unchained-barbarian	class_option	Flesh Wound (Unchained Barbarian)
 ref/ragepower/flight-response	class_option	Fight Response
 ref/ragepower/fueled-by-vengeance	class_option	Fueled by Vengeance
 ref/ragepower/furious-barrage	class_option	Furious Barrage
@@ -2434,6 +2444,7 @@ ref/ragepower/greater-fey-blood	class_option	Greater Fey Blood
 ref/ragepower/greater-fiend-totem	class_option	Greater Fiend Totem
 ref/ragepower/greater-fire-totem	class_option	Greater Fire Totem
 ref/ragepower/greater-ground-breaker	class_option	Greater Ground Breaker
+ref/ragepower/greater-ground-breaker-unchained-barbarian	class_option	Greater Ground Breaker (Unchained Barbarian)
 ref/ragepower/greater-guarded-life	class_option	Greater Guarded Life
 ref/ragepower/greater-hurling	class_option	Greater Hurling
 ref/ragepower/greater-infernal-blood	class_option	Greater Infernal Blood
@@ -2448,6 +2459,7 @@ ref/ragepower/greater-tyrant-totem	class_option	Greater Tyrant Totem
 ref/ragepower/greater-undead-blood	class_option	Greater Undead Blood
 ref/ragepower/greater-water-totem	class_option	Greater Water Totem
 ref/ragepower/ground-breaker	class_option	Ground Breaker
+ref/ragepower/ground-breaker-unchained-barbarian	class_option	Ground Breaker (Unchained Barbarian)
 ref/ragepower/guarded-life	class_option	Guarded Life
 ref/ragepower/guarded-stance	class_option	Guarded Stance
 ref/ragepower/guarded-stance-stance	class_option	Guarded Stance
@@ -2460,12 +2472,16 @@ ref/ragepower/hurling-charge	class_option	Hurling Charge
 ref/ragepower/ice-linnorm-death-curse	class_option	Ice Linnorm Death Curse
 ref/ragepower/impelling-disarm	class_option	Impelling Disarm
 ref/ragepower/increased-damage-reduction	class_option	Increased Damage Reduction
+ref/ragepower/increased-damage-reduction-unchained-barbarian	class_option	Increased Damage Reduction (Unchained Barbarian)
 ref/ragepower/infernal-blood	class_option	Infernal Blood
 ref/ragepower/inspire-ferocity	class_option	Inspire Ferocity
+ref/ragepower/inspire-ferocity-unchained-barbarian	class_option	Inspire Ferocity (Unchained Barbarian)
 ref/ragepower/internal-fortitude	class_option	Internal Fortitude
 ref/ragepower/intimidating-glare	class_option	Intimidating Glare
+ref/ragepower/intimidating-glare-unchained-barbarian	class_option	Intimidating Glare (Unchained Barbarian)
 ref/ragepower/inured-to-the-dead	class_option	Inured to the Dead
 ref/ragepower/knockback	class_option	Knockback
+ref/ragepower/knockback-unchained-barbarian	class_option	Knockback (Unchained Barbarian)
 ref/ragepower/knockdown	class_option	Knockdown
 ref/ragepower/knockdown-stance	class_option	Knockdown Stance
 ref/ragepower/lesser-abyssal-blood	class_option	Lesser Abyssal Blood
@@ -2493,51 +2509,65 @@ ref/ragepower/lesser-sun-totem	class_option	Lesser Sun Totem
 ref/ragepower/lesser-tyrant-totem	class_option	Lesser Tyrant Totem
 ref/ragepower/lesser-undead-blood	class_option	Lesser Undead Blood
 ref/ragepower/lethal-accuracy	class_option	Lethal Accuracy
+ref/ragepower/lethal-accuracy-unchained-barbarian	class_option	Lethal Accuracy (Unchained Barbarian)
 ref/ragepower/liquid-courage	class_option	Liquid Courage
 ref/ragepower/lizard-stride	class_option	Lizard Stride
 ref/ragepower/low-light-vision	class_option	Low-Light Vision
 ref/ragepower/master-of-the-deep	class_option	Master of the Deep
 ref/ragepower/mighty-swing	class_option	Mighty Swing
+ref/ragepower/mighty-swing-unchained-barbarian	class_option	Mighty Swing (Unchained Barbarian)
 ref/ragepower/moment-of-clarity	class_option	Moment of Clarity
 ref/ragepower/moon-totem	class_option	Moon Totem
 ref/ragepower/night-vision	class_option	Night Vision
+ref/ragepower/night-vision-unchained-barbarian	class_option	Night Vision (Unchained Barbarian)
 ref/ragepower/no-escape	class_option	No Escape
+ref/ragepower/no-escape-unchained-barbarian	class_option	No Escape (Unchained Barbarian)
 ref/ragepower/overbearing-advance	class_option	Overbearing Advance
 ref/ragepower/overbearing-onslaught	class_option	Overbearing Onslaught
 ref/ragepower/pack-rage	class_option	Pack Rage
 ref/ragepower/penetrating-bite	class_option	Penetrating Bite
 ref/ragepower/perfect-clarity	class_option	Perfect Clarity
+ref/ragepower/perfect-clarity-unchained-barbarian	class_option	Perfect Clarity (Unchained Barbarian)
 ref/ragepower/powerful-blow	class_option	Powerful Blow
 ref/ragepower/powerful-stance	class_option	Powerful Stance
 ref/ragepower/primal-scent	class_option	Primal Scent
+ref/ragepower/protect-vitals-unchained-barbarian	class_option	Protect Vitals (Unchained Barbarian)
 ref/ragepower/psychopomp-totem	class_option	Psychopomp Totem
 ref/ragepower/quick-reflexes	class_option	Quick Reflexes
 ref/ragepower/raging-climber	class_option	Raging Climber
+ref/ragepower/raging-climber-unchained-barbarian	class_option	Raging Climber (Unchained Barbarian)
 ref/ragepower/raging-flier	class_option	Raging Flier
 ref/ragepower/raging-flyer	class_option	Raging Flyer
 ref/ragepower/raging-grappler	class_option	Raging Grappler
 ref/ragepower/raging-leaper	class_option	Raging Leaper
+ref/ragepower/raging-leaper-unchained-barbarian	class_option	Raging Leaper (Unchained Barbarian)
 ref/ragepower/raging-swimmer	class_option	Raging Swimmer
+ref/ragepower/raging-swimmer-unchained-barbarian	class_option	Raging Swimmer (Unchained Barbarian)
 ref/ragepower/raging-whirlwind	class_option	Raging Whirlwind
 ref/ragepower/reckless-abandon	class_option	Reckless Abandon
 ref/ragepower/reckless-stance	class_option	Reckless Stance
 ref/ragepower/reflexive-dodge	class_option	Reflexive Dodge
+ref/ragepower/reflexive-dodge-unchained-barbarian	class_option	Reflexive Dodge (Unchained Barbarian)
 ref/ragepower/regenerative-stance	class_option	Regenerative Stance
 ref/ragepower/regenerative-vigor	class_option	Regenerative Vigor
 ref/ragepower/renewed-life	class_option	Renewed Life
 ref/ragepower/renewed-vigor	class_option	Renewed Vigor
 ref/ragepower/renewed-vitality	class_option	Renewed Vitality
+ref/ragepower/renewed-vitality-unchained-barbarian	class_option	Renewed Vitality (Unchained Barbarian)
 ref/ragepower/roaring-drunk	class_option	Roaring Drunk
 ref/ragepower/rolling-dodge	class_option	Rolling Dodge
 ref/ragepower/roused-anger	class_option	Roused Anger
+ref/ragepower/roused-anger-unchained-barbarian	class_option	Roused Anger (Unchained Barbarian)
 ref/ragepower/savage-dirty-trick	class_option	Savage Dirty Trick
 ref/ragepower/savage-hurl	class_option	Savage Hurl
 ref/ragepower/savage-intuition	class_option	Savage Intuition
 ref/ragepower/savage-jaw	class_option	Savage Jaw
 ref/ragepower/scent	class_option	Scent
 ref/ragepower/sharpened-accuracy	class_option	Sharpened Accuracy
+ref/ragepower/sharpened-accuracy-unchained-barbarian	class_option	Sharpened Accuracy (Unchained Barbarian)
 ref/ragepower/shove-aside	class_option	Shove Aside
 ref/ragepower/smasher	class_option	Smasher
+ref/ragepower/smasher-unchained-barbarian	class_option	Smasher (Unchained Barbarian)
 ref/ragepower/spell-sunder	class_option	Spell Sunder
 ref/ragepower/spellbreaker	class_option	Spellbreaker
 ref/ragepower/spire-totem	class_option	Spire Totem
@@ -2546,6 +2576,7 @@ ref/ragepower/spirit-totem	class_option	Spirit Totem
 ref/ragepower/spiritual-awareness	class_option	Spiritual Awareness
 ref/ragepower/spring-rage	class_option	Spring Rage
 ref/ragepower/sprint	class_option	Sprint
+ref/ragepower/sprint-unchained-barbarian	class_option	Sprint (Unchained Barbarian)
 ref/ragepower/staggering-drunk	class_option	Staggering Drunk
 ref/ragepower/strength-stance	class_option	Strength Stance
 ref/ragepower/strength-surge	class_option	Strength Surge
@@ -2554,18 +2585,22 @@ ref/ragepower/summer-rage	class_option	Summer Rage
 ref/ragepower/sun-totem	class_option	Sun Totem
 ref/ragepower/sunder-enchantment	class_option	Sunder Enchantment
 ref/ragepower/superstition	class_option	Superstition
+ref/ragepower/superstition-unchained-barbarian	class_option	Superstition (Unchained Barbarian)
 ref/ragepower/surprise-accuracy	class_option	Surprise Accuracy
 ref/ragepower/swift-foot	class_option	Swift Foot
+ref/ragepower/swift-foot-unchained-barbarian	class_option	Swift Foot (Unchained Barbarian)
 ref/ragepower/taiga-linnorm-death-curse	class_option	Taiga Linnorm Death Curse
 ref/ragepower/tarn-linnorm-death-curse	class_option	Tarn Linnorm Death Curse
 ref/ragepower/taunting-stance	class_option	Taunting Stance
 ref/ragepower/terrifying-howl	class_option	Terrifying Howl
+ref/ragepower/terrifying-howl-unchained-barbarian	class_option	Terrifying Howl (Unchained Barbarian)
 ref/ragepower/tor-linnorm-death-curse	class_option	Tor Linnorm Death Curse
 ref/ragepower/two-fanged-pounce	class_option	Two-Fanged Pounce
 ref/ragepower/tyrant-totem	class_option	Tyrant Totem
 ref/ragepower/ultimate-clarity	class_option	Ultimate Clarity
 ref/ragepower/undead-blood	class_option	Undead Blood
 ref/ragepower/unexpected-strike	class_option	Unexpected Strike
+ref/ragepower/unexpected-strike-unchained-barbarian	class_option	Unexpected Strike (Unchained Barbarian)
 ref/ragepower/unrestrained-rage	class_option	Unrestrained Rage
 ref/ragepower/vipers-breath	class_option	Viper's Breath
 ref/ragepower/vipers-kiss	class_option	Viper's Kiss
@@ -2573,6 +2608,7 @@ ref/ragepower/water-sense	class_option	Water Sense
 ref/ragepower/water-totem	class_option	Water Totem
 ref/ragepower/winter-rage	class_option	Winter Rage
 ref/ragepower/witch-hunter	class_option	Witch Hunter
+ref/ragepower/witch-hunter-unchained-barbarian	class_option	Witch Hunter (Unchained Barbarian)
 ref/ragepower/world-serpent-spirit	class_option	World Serpent Spirit
 ref/ragepower/world-serpent-totem	class_option	World Serpent Totem
 ref/ragepower/world-serpent-totem-unity	class_option	World Serpent Totem Unity
@@ -2909,6 +2945,7 @@ ref/talent/blinding-strike	class_option	Blinding Strike
 ref/talent/bomber	class_option	Bomber
 ref/talent/bombers-discovery	class_option	Bomber's Discovery
 ref/talent/camouflage	class_option	Camouflage
+ref/talent/camouflage-unchained-rogue	class_option	Camouflage (Unchained Rogue)
 ref/talent/canny-observer	class_option	Canny Observer
 ref/talent/card-sharp	class_option	Card Sharp
 ref/talent/careful-stab	class_option	Careful Stab
@@ -2935,6 +2972,7 @@ ref/talent/deadly-scratch	class_option	Deadly Scratch
 ref/talent/deadly-sneak	class_option	Deadly Sneak
 ref/talent/deadly-sneak-unchained-rogue	class_option	Deadly Sneak (Unchained Rogue)
 ref/talent/defensive-roll	class_option	Defensive Roll
+ref/talent/defensive-roll-unchained-rogue	class_option	Defensive Roll (Unchained Rogue)
 ref/talent/deft-palm	class_option	Deft Palm
 ref/talent/demand-attention	class_option	Demand Attention
 ref/talent/demon-lantern	class_option	Demon Lantern
@@ -2951,6 +2989,7 @@ ref/talent/emboldening-strike	class_option	Emboldening Strike
 ref/talent/entanglement-of-blades	class_option	Entanglement of Blades
 ref/talent/escaping-stunt	class_option	Escaping Stunt
 ref/talent/esoteric-scholar	class_option	Esoteric Scholar
+ref/talent/esoteric-scholar-unchained-rogue	class_option	Esoteric Scholar (Unchained Rogue)
 ref/talent/expert-cypher	class_option	Expert Cipher
 ref/talent/expert-leaper	class_option	Expert Leaper
 ref/talent/expert-leaper-unchained-rogue	class_option	Expert Leaper (Unchained Rogue)
@@ -3001,6 +3040,7 @@ ref/talent/heads-up	class_option	Heads Up
 ref/talent/hidden-mind	class_option	Hidden Mind
 ref/talent/hide-in-plain-sight	class_option	Hide in Plain Sight
 ref/talent/hold-breath	class_option	Hold Breath
+ref/talent/hold-breath-unchained-rogue	class_option	Hold Breath (Unchained Rogue)
 ref/talent/honeyed-words	class_option	Honeyed Words
 ref/talent/hunters-surprise	class_option	Hunter's Surprise
 ref/talent/improved-evasion	class_option	Improved Evasion
@@ -3020,11 +3060,14 @@ ref/talent/ledge-walker-unchained-rogue	class_option	Ledge Walker (Unchained Rog
 ref/talent/light-walker	class_option	Light Walker
 ref/talent/lingering-poison	class_option	Lingering Poison
 ref/talent/major-magic	class_option	Major Magic
+ref/talent/major-magic-unchained-rogue	class_option	Major Magic (Unchained Rogue)
 ref/talent/maneuvering-dodge	class_option	Maneuvering Dodge
 ref/talent/master-of-disguise	class_option	Master of Disguise
+ref/talent/master-of-disguise-unchained-rogue	class_option	Master of Disguise (Unchained Rogue)
 ref/talent/master-tricks	class_option	Master Tricks
 ref/talent/mien-of-despair	class_option	Mien of Despair
 ref/talent/minor-magic	class_option	Minor Magic
+ref/talent/minor-magic-unchained-rogue	class_option	Minor Magic (Unchained Rogue)
 ref/talent/multitalented	class_option	Multitalented
 ref/talent/nimble-climber	class_option	Nimble Climber
 ref/talent/nimble-climber-catfolk	class_option	Nimble Climber
@@ -3055,6 +3098,7 @@ ref/talent/rapid-perception	class_option	Rapid Perception
 ref/talent/redirect-attack	class_option	Redirect Attack
 ref/talent/reflexive-shadow-shield	class_option	Reflexive Shadow Shield
 ref/talent/resiliency	class_option	Resiliency
+ref/talent/resiliency-unchained-rogue	class_option	Resiliency (Unchained Rogue)
 ref/talent/resonating-rumbles	class_option	Resonating Rumbles
 ref/talent/riding-stunt	class_option	Riding Stunt
 ref/talent/rogue-crawl	class_option	Rogue Crawl
@@ -19024,12 +19068,6 @@ ref/umr/water-dependency	rule	Water Dependency
 ref/umr/web	rule	Web
 ref/umr/whirlwind	rule	Whirlwind
 ref/umr/x-ray-vision	rule	X-Ray Vision
-ref/carried/core-rulebook/skills/craft	skill	Craft
-ref/carried/core-rulebook/skills/handle-animal	skill	Handle Animal
-ref/carried/core-rulebook/skills/knowledge	skill	Knowledge
-ref/carried/core-rulebook/skills/linguistics	skill	Linguistics
-ref/carried/core-rulebook/skills/perform	skill	Perform
-ref/carried/core-rulebook/skills/profession	skill	Profession
 ref/skill/acrobatics	skill	Acrobatics
 ref/skill/appraise	skill	Appraise
 ref/skill/artistry-any	skill	Artistry (any)
@@ -19044,7 +19082,7 @@ ref/skill/fly	skill	Fly
 ref/skill/handle-animal	skill	Handle Animal
 ref/skill/heal	skill	Heal
 ref/skill/intimidate	skill	Intimidate
-ref/skill/knowledge-all	skill	Knowledge
+ref/skill/knowledge-all	skill	Knowledge (any)
 ref/skill/knowledge-arcana	skill	Knowledge (arcana)
 ref/skill/knowledge-dungeoneering	skill	Knowledge (dungeoneering)
 ref/skill/knowledge-engineering	skill	Knowledge (engineering)
