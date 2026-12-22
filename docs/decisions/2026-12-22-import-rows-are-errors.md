@@ -18,6 +18,8 @@ area: corpus
 - The one allowance is `Details` in a class option without `features` (ruling Q2 on #540).
 - `power-exceptions.toml` is not read. A corpus that still ships the file loads as before, because
   the data repository builds the checker from the commit that it pins.
+- The power layout check runs below format 4 only. In format 4 it could fail nothing but printed
+  prose, such as `At 8th level, the range doubles.` below a bold subhead.
 - Drift reads trade sentences only. No `**Replaces:**` or `**Alters:**` row states a trade.
 
 ## Why no list of pending entries

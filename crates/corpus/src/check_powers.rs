@@ -7,7 +7,7 @@
 //!
 //! A class-option power is that same shape. The decision `2026-11-20-class-option-power-layout`
 //! fixes one canonical row order, and `cast_iron_schema::power` holds the one classifier and
-//! validator for it. This rule also runs them on every `class_option` entry and reports each
+//! validator for it. Below format 4 this rule runs them on every `class_option` entry and reports each
 //! candidate that fails validation as an error, with its path, line, entry id, power name and
 //! reasons, and a summary warning.
 
@@ -200,6 +200,11 @@ fn check_import_rows(corpus: &Corpus, report: &mut Report) {
 
 pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
     check_import_rows(corpus, report);
+    // The layout check reads a plain "At 8th level, ..." paragraph below a bold subhead as an old
+    // upgrade. Format 4 prints such prose, and there every other marker is an import row already.
+    if corpus.config.format >= crate::FEATURES_FORMAT {
+        return;
+    }
     let mut candidate_total = 0usize;
     let mut failing_total = 0usize;
     let mut failing_entries = 0usize;
@@ -529,6 +534,23 @@ mod tests {
             row("Gained", "At 1st Level"),
             row("Passive", "It works."),
         ]
+    }
+
+    #[test]
+    fn printed_level_prose_below_a_subhead_is_valid_in_format_four() {
+        let body = vec![
+            name("Night Sight"),
+            paragraph(vec![Inline::text("At 8th level, the range doubles.")]),
+        ];
+        let entry = option("ref/hex/night", EntryKind::ClassOption, body);
+        let run = |format| {
+            let corpus = crate::testkit::corpus_in_format(format, vec![entry.clone()]);
+            let mut report = Report::default();
+            check_class_option_powers(&corpus, &mut report);
+            report.problems
+        };
+        assert_eq!(run(crate::FEATURES_FORMAT), Vec::<String>::new());
+        assert_eq!(run(crate::FEATURES_FORMAT - 1).len(), 1);
     }
 
     #[test]

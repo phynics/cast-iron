@@ -1643,7 +1643,8 @@ See [import rows are errors](decisions/2026-12-22-import-rows-are-errors.md).
 
 ### Power layout
 
-The check below still runs on every `class_option` entry.
+This section applies to formats 1 to 3 only. Format 4 rejects these rows (see "Import rows"), so
+the check below does not run there.
 
 A class-option power (a school power, revelation, hex, curse, spirit ability or domain power)
 is a bold name paragraph followed by labeled rows. The decision
@@ -1679,7 +1680,7 @@ format change. The decision
 [`2026-11-21-class-option-power-owner-cases`](decisions/2026-11-21-class-option-power-owner-cases.md)
 holds the rules for the two effect rows, `Special`, `Choice` and `Info`, and the section labels.
 
-`corpus-check` runs the shared classifier and validator
+Below format 4, `corpus-check` runs the shared classifier and validator
 (`cast_iron_schema::power`) on every entry of kind `class_option`. A *candidate* is a name
 directly followed by a row, a lead or a legacy upgrade, with a power marker in the run that
 extends to the next boundary or name. A boundary is a heading, list, table, quote, stat block,
