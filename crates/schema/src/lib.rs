@@ -40,10 +40,13 @@ use std::fmt;
 
 pub mod books;
 pub mod compact;
+pub mod hazards;
 pub mod headings;
 pub mod manifest_check;
 pub mod power;
 pub mod stat_sets;
+#[cfg(feature = "affliction-trap-fields")]
+pub use hazards::{AfflictionFields, TrapFields};
 pub use stat_sets::StatSet;
 mod tagged;
 pub mod validate;
@@ -84,7 +87,8 @@ pub mod validate;
 /// and `by` of [`Trade`] (corpus format 4, #540): both are omitted when empty, and no reader of
 /// these types denies unknown fields. So is `ability_type` of [`ClassOptionFields`] (#540,
 /// owner ruling 63): omitted when absent, ignored by a reader that does not know it. The same applies to
-/// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770).
+/// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770), and to
+/// [`RuleEntry::affliction`] and [`RuleEntry::trap`] (#670).
 ///
 /// 9: binary catalog, dictionary-encoded spell facts and search index v3. Older
 /// shells must reject the offer before downloading any of these files.
@@ -339,6 +343,21 @@ pub struct RuleEntry {
     /// older library, and omitted for every other kind, so schema 4 still reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race_group: Option<RaceGroup>,
+    /// The printed rows of an `affliction` entry (#670). Optional and additive: omitted when
+    /// absent, ignored by an older reader. See [`hazards`] for the feature that reads it.
+    #[cfg_attr(
+        feature = "affliction-trap-fields",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(not(feature = "affliction-trap-fields"), serde(skip))]
+    pub affliction: Option<hazards::Affliction>,
+    /// The printed rows of a `trap` entry (#670), as [`Self::affliction`].
+    #[cfg_attr(
+        feature = "affliction-trap-fields",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(not(feature = "affliction-trap-fields"), serde(skip))]
+    pub trap: Option<hazards::Trap>,
     /// Every resolved internal reference that the body holds, deduplicated and sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntryReference>,

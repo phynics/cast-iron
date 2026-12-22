@@ -1332,6 +1332,45 @@ quote names, for example because the trade is stored now. A malformed file is an
 sentences are then checked without exceptions. A row is never a way to silence a new finding: a
 sentence that states a trade needs the trade.
 
+## Affliction and trap statistics
+
+The corpus states these values only in the body. The compiler reads them from the printed rows and
+puts them in the library entry (#670); `[fields]` of both kinds stays `kind = "none"`, and a key
+such as `save` is refused like any unknown key.
+
+A row is a stat block row, or a bold label of a paragraph that starts with one, in either form
+`**Save:** Fortitude DC 14` or `**Type** greater madness; **Save DC** 22`. Labels ignore case. The
+first row of a label counts. A heading, or a paragraph that is only a bold title, ends the rows
+that are read once one row was seen: what follows states another version, such as a madness's
+original rules or the addiction a drug causes. End punctuation is not part of a value.
+
+The reader is strict. A value outside the grammar below gives nothing and is listed in
+`generated/reports/refused-rows.tsv` (entry, row label, printed text, reason). A missing label or a
+printed dash gives nothing and is not listed.
+
+| Affliction value | Row | Accepted |
+|---|---|---|
+| `affliction_type` | `Type` | `poison`, `disease`, `curse`, `insanity`, `infestation` or `addiction`, alone or before a note in parentheses; `lesser madness` and `greater madness` give `insanity`. A drug's `Type` says how it is taken: with an `Addiction` row the value is `addiction`. It must agree with the type tag. |
+| `delivery` | `Contracted`; else the note of `Type`; else a drug's `Type` | The last word is `contact`, `gaze`, `ingested`, `ingestion`, `inhaled`, `injury`, `spell` or `touch` (`Sting-injury`, `Contact, inhaled, or injury`), or the value is `variable`. |
+| `save` | `Save`; a drug's `Fortitude DC`; a madness's `Save DC` | `Fortitude`, `Reflex` or `Will`, then `DC` and a number. A drug gives `Fortitude DC 14` and a madness `DC 22`. |
+| `onset` | `Onset` | `immediate`, or an amount (`2`, `1d3`, `2d6+1`) and a unit from `round` to `year`, plural unless the amount is `1`. |
+| `frequency` | `Frequency` | `once`, a length of time as for `onset`, or `<number>/<unit>` (`1/day`, `1/2 days`), optionally `for <length of time>`. |
+| `cure` | `Cure` | `<number> save`, `saves` or `consecutive saves`, or `none`. |
+| `addiction` | `Addiction` | `minor`, `moderate`, `major` or `severe`. |
+| `price` | `Price` | A number and `cp`, `sp`, `gp` or `pp`. |
+| `damage` | `Damage` | A comma list of an ability name and an amount (`Wisdom 1d2`). |
+
+| Trap value | Row | Accepted |
+|---|---|---|
+| `trap_type` | `Type` | `magic`, `mechanical`, `technological`, or `magic` or `mechanical` with `and technological`. |
+| `cr` | `CR` or `Challenge rating` | A challenge rating (`1/3`, `3`). |
+| `perception_dc`, `disable_device_dc` | `Perception DC` or `Perception`; `Disable Device DC` or `Disable Device` | A number, or `DC` and a number. |
+| `trigger` | `Trigger` | `location`, `proximity`, `sight`, `sound`, `touch`, `visual` or `genetic`, one or a comma list, optionally with a note in parentheses. |
+| `reset` | `Reset` | `none`, `manual`, `repair` or `automatic`, optionally with a note in parentheses. |
+
+`Effect`, `Initial Effect`, `Secondary Effect`, `Dormancy Effect`, `Terrain`, `Duration` and `Cost`
+are not read.
+
 ## Drift between fields and body
 
 Some values live twice in an entry: in `[fields]`, and in the body. `corpus-check`

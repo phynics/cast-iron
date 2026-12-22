@@ -1763,6 +1763,8 @@ mod tests {
             fields,
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             provenance: vec![],
             license_refs: vec![],
