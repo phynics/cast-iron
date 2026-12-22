@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 4a8c30ad890e545a13bbbe526ad2932439ef91bd
-# tag v0.1.78
-# content v411cd808c673e0e0
+# corpus b4164b17709f49f72df7b0bd73dbbba14f6247a3
+# tag v0.1.79
+# content vcae3fa7471b550c5
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -545,6 +545,7 @@ book-section/bestiary-4/2-10
 book-section/bestiary-4/2-10-1
 ref/arcaneschool/illusion
 ref/arc-ranger/urban-ranger
+ref/blessing/trickery
 ref/eq-spellbook/master-books-of-rul-thaven
 ref/eq-spellbook/journeyman-book-of-rul-thaven
 ref/npc/shadow-cleric
@@ -564,7 +565,6 @@ ref/magic-wondrous/elixir-of-spirit-sight
 ref/invtalent/the-whole-time
 ref/talent/the-whole-time
 ref/spell/vanish
-ref/npc/toothy-transmuter
 query: potion
 ref/eq-misc/potion-sponge
 ref/feat/potion-glutton
@@ -674,8 +674,8 @@ ref/feat/misdirection-attack
 ref/feat/shielded-gauntlet-attack
 ref/rule/swift-and-immediate-actions
 ref/trait/splash-attack
-ref/rule/standard-actions
 ref/feat/ride-by-attack
+ref/rule/standard-actions
 ref/rule/free-actions
 ref/rule/miscellaneous-actions
 ref/rule/full-round-actions
@@ -708,7 +708,6 @@ ref/magic-enh/fortuitous
 ref/magic-wondrous/balm-of-impish-grace
 ref/feat/panther-style
 ref/spell/expeditious-retreat/mythic
-ref/order/order-of-vengeance
 ref/feat/combat-reflexes
 ref/talent/opportunist
 ref/feat/suppress-regeneration
@@ -718,6 +717,7 @@ ref/feat/potion-glutton
 ref/feat/counterpunch
 ref/feat/linnorm-hunter-style
 ref/feat/surprising-strategy
+ref/feat/whip-slinger
 query: ranger
 ref/carried/ultimate-magic/rules/spellcasting-class-options/ranger
 ref/carried/ultimate-combat/rules/class-archetypes/ranger
@@ -787,6 +787,8 @@ ref/rule/perception-and-stealth
 ref/magic-staff/staff-of-stealth
 book-section/ultimate-intrigue/1-428
 ref/arc-vigilante/hidden-current
+ref/emotionalfocus/fear
+ref/mystery/shadow
 ref/subtype/goblinoid
 ref/rule/tactics
 ref/feat/diversion-shot
@@ -818,8 +820,6 @@ ref/carried/game-mastery-guide/monsters/adventurers/tomb-raider
 ref/carried/advanced-race-guide/races/halflings/alternate-racial-rules/alternate-racial-traits/swift-as-shadows
 ref/monster/gargoyle-gargoyle-guardian
 ref/feat/expert-sniper
-ref/npc/chernasardo-sniper
-ref/carried/advanced-players-guide/rules/races/halflings/alternate-racial-traits/swift-as-shadows
 query: charm
 ref/domain/charm
 ref/spelldef/charm
@@ -1803,10 +1803,10 @@ ref/spell/chaos-hammer
 ref/feat/chaos-reigns
 ref/spell/chaos-hammer/mythic
 ref/rule/spell-lists-2
+ref/oath/chaos
 ref/hkdiscipline/dispel-chaos
 ref/spell/detect-chaos
 ref/spell/maw-of-chaos
-ref/oath/chaos
 ref/spell/word-of-chaos
 ref/ragepower/lesser-chaos-totem
 ref/ragepower/greater-chaos-totem
@@ -2089,12 +2089,12 @@ book-section/bestiary-5/1-360
 book-section/bestiary-5/1-360-1
 ref/arc-bard/sorrowsoul
 ref/arc-sorcerer/umbral-scion
+ref/druiddomain/panther
 ref/spirit/devil
+ref/order/order-of-the-eclipse
 ref/arc-spiritualist/shadow-caller
 ref/npc/vivisectionist-cleric
 ref/sorcbloodline/shadow
-ref/npc/priest-of-oblivion
-ref/mystery/dark-tapestry
 query: death
 ref/spelldef/death
 ref/domain/death
@@ -2528,6 +2528,7 @@ ref/rule/energy-immunity-and-vulnerability
 ref/rule/rule-special-abilities-ucp/energy-drain
 ref/rule/energy-drain-and-negative-levels
 ref/rule/body-words
+ref/rule/spirit-hierophant/hierophant
 ref/carried/core-rulebook/rules/magic-items/armor
 ref/carried/ultimate-equipment/rules/magic-arms-and-armor/armor-special-abilities
 ref/carried/core-rulebook/rules/glossary/special-abilities
@@ -2553,4 +2554,3 @@ ref/rule/negative-energy-plane-oa
 ref/ragepower/greater-energy-resistance
 ref/rule/positive-energy-plane-oa
 ref/spell/resist-energy-communal
-ref/magic-ring/ring-of-energy-shroud
