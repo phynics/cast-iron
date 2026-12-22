@@ -1,121 +1,24 @@
-//! The corpus-check rule for class-option powers (#537).
+//! The corpus-check rules for import rows (#779) and class-option powers (#537).
 //!
-//! A class-option power is a bold name paragraph followed by labeled rows. The decision
-//! `2026-11-20-class-option-power-layout` fixes one canonical row order, and
-//! `cast_iron_schema::power` holds the one classifier and validator for it. This rule runs them on
-//! every `class_option` entry and reports each candidate that fails validation as an error, with
-//! its path, line, entry id, power name and reasons. It was a warning until the pin of corpus
-//! v0.1.35 resolved the review queue (#557).
+//! The retired upstream import wrote a class feature as a bold name paragraph followed by labeled
+//! rows. The corpus now prints feature prose (`docs/corpus-format.md`, "Import rows"), so in format
+//! 4 such a row is an error in every `archetype`, `class_option` and `class` entry, and in the
+//! [`FEATURE_RULES`]. The one allowance is `Details` in a class option without `features`.
 //!
-//! A power that print cannot settle is listed in `power-exceptions.toml` in the corpus root (see
-//! `docs/corpus-format.md`, "Class-option powers", section "Power exceptions"): the rule skips a
-//! failing power that the file names, and reports an exception that names no power (unused), or a
-//! power that passes (obsolete), as an error. The summary line stays a warning.
+//! A class-option power is that same shape. The decision `2026-11-20-class-option-power-layout`
+//! fixes one canonical row order, and `cast_iron_schema::power` holds the one classifier and
+//! validator for it. Below format 4 this rule runs them on every `class_option` entry and reports each
+//! candidate that fails validation as an error, with its path, line, entry id, power name and
+//! reasons, and a summary warning.
 
 use crate::check::{Report, body_text};
 use crate::load::{Corpus, Stored};
-use cast_iron_schema::EntryKind;
-use cast_iron_schema::power::{BlockKind, candidates, classify, is_import_row, validate_power};
-use serde::Deserialize;
-use std::collections::BTreeSet;
-use std::path::Path;
-
-/// The optional file in the corpus root that lists the powers allowed to fail validation.
-pub const EXCEPTIONS_FILE: &str = "power-exceptions.toml";
-
-/// `power-exceptions.toml`: one `[[exception]]` row per power. The corpus repository's script
-/// checks `span_sha256` against the power's source text; the rule here requires its form (64
-/// lowercase hex digits) and does not compute it.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExceptionFile {
-    #[serde(default)]
-    exception: Vec<toml::Spanned<PowerException>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PowerException {
-    /// The entry id (`ref/hkorder/order-of-the-chain`).
-    id: String,
-    /// The power's name as the entry writes it (`Reckoning`).
-    name: String,
-    /// Which power of that name in the entry, counting from 1.
-    occurrence: u32,
-    /// The SHA-256 of the power's source text, for the corpus repository's own check.
-    span_sha256: String,
-    /// Why print cannot settle the power.
-    reason: String,
-    /// The book title and page that was checked, or why none exists.
-    print: String,
-}
-
-/// An entry id, a power name and an occurrence.
-type PowerKey = (String, String, u32);
-
-impl PowerException {
-    fn key(&self) -> PowerKey {
-        (self.id.clone(), self.name.clone(), self.occurrence)
-    }
-}
-
-/// The 1-based line that byte `offset` of `text` is on.
-fn line_at(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())].matches('\n').count() + 1
-}
-
-/// Reads and validates the exceptions file of the corpus in `dir`. A missing file holds no
-/// exception.
-fn read_exceptions(dir: &Path) -> Result<Vec<PowerException>, String> {
-    let path = dir.join(EXCEPTIONS_FILE);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("{EXCEPTIONS_FILE}:1: cannot read file: {error}")),
-    };
-    parse_exceptions(&text)
-}
-
-fn parse_exceptions(text: &str) -> Result<Vec<PowerException>, String> {
-    let file: ExceptionFile = toml::from_str(text).map_err(|error| {
-        let line = error.span().map_or(1, |span| line_at(text, span.start));
-        format!("{EXCEPTIONS_FILE}:{line}: {}", error.message())
-    })?;
-    let mut seen = BTreeSet::new();
-    let mut rows = Vec::new();
-    for spanned in file.exception {
-        let line = line_at(text, spanned.span().start);
-        let row = spanned.into_inner();
-        let at = |message: String| {
-            format!(
-                "{EXCEPTIONS_FILE}:{line}: exception `{}` of entry `{}`: {message}",
-                row.name, row.id
-            )
-        };
-        if row.occurrence == 0 {
-            return Err(at("`occurrence` counts from 1".into()));
-        }
-        if row.span_sha256.len() != 64
-            || !row
-                .span_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err(at("`span_sha256` is 64 lowercase hex digits".into()));
-        }
-        if row.reason.trim().is_empty() || row.print.trim().is_empty() {
-            return Err(at("`reason` and `print` need a text".into()));
-        }
-        if !seen.insert(row.key()) {
-            return Err(at(format!(
-                "a second exception for occurrence {}",
-                row.occurrence
-            )));
-        }
-        rows.push(row);
-    }
-    Ok(rows)
-}
+use cast_iron_schema::headings::plain_text;
+use cast_iron_schema::power::{
+    ACTION_LABEL, ALIAS_LABELS, BlockKind, EFFECT_LABELS, Row, candidates, classify, is_import_row,
+    validate_power, well_formed_ordinal,
+};
+use cast_iron_schema::{Block, EntryKind, Inline, ParagraphStyle, RuleEntry};
 
 /// The 1-based line of the top-level body block `index`, as the parser recorded it. An entry that
 /// carries no recorded lines (one built in a test) falls back to the first line of its body.
@@ -127,50 +30,187 @@ fn block_line(stored: &Stored, index: usize) -> usize {
         .unwrap_or_else(|| body_text(&stored.text).0)
 }
 
-pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
-    match read_exceptions(&corpus.dir) {
-        Ok(exceptions) => check_powers(corpus, &exceptions, report),
-        Err(error) => {
-            report.problems.push(error);
-            check_powers(corpus, &[], report);
+/// The `rule` entries that are shaped like class features (#540): 17 `ability/*` lists, the 11
+/// Core Rulebook class chapters filed as rules, and the 6 medium spirits.
+const FEATURE_RULES: [&str; 34] = [
+    "ref/ability/advanced-armor-training",
+    "ref/ability/advanced-versatile-performances",
+    "ref/ability/advanced-weapon-training",
+    "ref/ability/animal-foci",
+    "ref/ability/annointings",
+    "ref/ability/bloodline-mutations",
+    "ref/ability/capstones",
+    "ref/ability/channel-energy",
+    "ref/ability/combat-styles",
+    "ref/ability/dares",
+    "ref/ability/gunslinger-renowned-deeds",
+    "ref/ability/judgments",
+    "ref/ability/outer-rifts-exploits",
+    "ref/ability/psi-tech",
+    "ref/ability/swashbuckler-renowned-deeds",
+    "ref/ability/vows",
+    "ref/ability/ward-aspects",
+    "ref/rule/class-barbarian/barbarian",
+    "ref/rule/class-bard/bard",
+    "ref/rule/class-cleric/cleric",
+    "ref/rule/class-druid/druid",
+    "ref/rule/class-fighter/fighter",
+    "ref/rule/class-monk/monk",
+    "ref/rule/class-paladin/paladin",
+    "ref/rule/class-ranger/ranger",
+    "ref/rule/class-rogue/rogue",
+    "ref/rule/class-sorcerer/sorcerer",
+    "ref/rule/class-wizard/wizard",
+    "ref/rule/spirit-archmage/archmage",
+    "ref/rule/spirit-champion/champion",
+    "ref/rule/spirit-guardian/guardian",
+    "ref/rule/spirit-hierophant/hierophant",
+    "ref/rule/spirit-marshal/marshal",
+    "ref/rule/spirit-trickster/trickster",
+];
+
+/// The import labels that are not effect rows, in the import's spelling.
+const OTHER_LABELS: [&str; 16] = [
+    "Gained",
+    "Usage",
+    "Replaces",
+    "Alters",
+    "Replace",
+    "Alter",
+    "Modifies",
+    "Flavor",
+    "Choice",
+    "Info",
+    "Prereq",
+    "Gained class skills",
+    "Lost class skills",
+    "Details",
+    "Spells",
+    "Cantrips",
+];
+
+/// The import's spelling of `label`, ignoring case: an import label, a numbered effect label such
+/// as `Ability2`, or a level label `At 8th Level`.
+fn import_label(label: &str) -> Option<String> {
+    let lower = label.to_ascii_lowercase();
+    if let Some(ordinal) = lower
+        .strip_prefix("at ")
+        .and_then(|rest| rest.strip_suffix(" level"))
+    {
+        let (digits, suffix) = ordinal.split_at(ordinal.find(|c: char| !c.is_ascii_digit())?);
+        return well_formed_ordinal(digits, suffix).map(|_| format!("At {ordinal} Level"));
+    }
+    let base = lower.trim_end_matches(|c: char| c.is_ascii_digit());
+    let effect = EFFECT_LABELS
+        .iter()
+        .chain(&ALIAS_LABELS)
+        .chain([&ACTION_LABEL])
+        .find(|known| known.eq_ignore_ascii_case(base));
+    if let Some(known) = effect {
+        return Some(format!("{known}{}", &lower[base.len()..]));
+    }
+    OTHER_LABELS
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(&lower))
+        .map(ToString::to_string)
+}
+
+/// The import label that a paragraph starts with, in any spelling of the row: `**Usage:** x`,
+/// `**Usage**: x`, `**Usage** x`, another case, or emphasis around the bold text. A paragraph of
+/// bold text alone, without a colon, is a printed subhead and no row.
+fn row_label(block: &Block) -> Option<String> {
+    let Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content,
+    } = block
+    else {
+        return None;
+    };
+    let mut inlines = content.as_slice();
+    let mut followed = false;
+    while let Some(Inline::Em { c }) = inlines.first() {
+        followed |= inlines.len() > 1;
+        inlines = c;
+    }
+    let Some(Inline::Strong { c }) = inlines.first() else {
+        return None;
+    };
+    followed |= inlines.len() > 1;
+    let text = plain_text(c);
+    let text = text.trim();
+    if !followed && !text.ends_with(':') {
+        return None;
+    }
+    import_label(text.trim_end_matches([':', ',']).trim_end())
+}
+
+/// Whether `block` of `entry` is a row that only the import wrote.
+///
+/// The rows are those of [`is_import_row`] and of [`row_label`], a plain `At Nth level:` upgrade,
+/// the two class-skill rows, `Details`, and in a class option `Spells` and `Cantrips` (classes and
+/// archetypes print those two labels). A class option without `features` may hold `Details` rows:
+/// the companions, bardic masterpieces, ranger traps and Hellknight orders were left out of the
+/// rewrite (ruling Q2 on #540).
+fn finding(entry: &RuleEntry, block: &Block) -> bool {
+    let in_scope = match entry.kind {
+        EntryKind::Archetype | EntryKind::ClassOption | EntryKind::Class => true,
+        EntryKind::Rule => FEATURE_RULES.contains(&entry.id.as_str()),
+        _ => false,
+    };
+    if !in_scope {
+        return false;
+    }
+    let label = row_label(block);
+    let kind = match &label {
+        Some(label) => BlockKind::Row(Row {
+            label: label.clone(),
+            content: &[],
+        }),
+        None => classify(block),
+    };
+    let option = entry.kind == EntryKind::ClassOption;
+    is_import_row(&kind)
+        || matches!(&kind, BlockKind::LegacyUpgrade(upgrade) if upgrade.separator == ':')
+        || match label.as_deref() {
+            Some("Gained class skills" | "Lost class skills") => true,
+            Some("Details") => !option || !entry.fields.features().is_empty(),
+            Some("Spells" | "Cantrips") => option,
+            _ => false,
+        }
+}
+
+fn check_import_rows(corpus: &Corpus, report: &mut Report) {
+    if corpus.config.format < crate::FEATURES_FORMAT {
+        return;
+    }
+    for stored in corpus.entries.values() {
+        let entry = &stored.entry;
+        for (index, block) in entry.body.iter().enumerate() {
+            if finding(entry, block) {
+                report.problems.push(format!(
+                    "{}:{}: [feature-prose] entry `{}` has an import row; use printed feature prose",
+                    stored.path.display(),
+                    block_line(stored, index),
+                    entry.id
+                ));
+            }
         }
     }
 }
 
-// The importer also generated metadata outside power blocks. "Spells" is a
-// printed run-in in archetypes and classes, but an import row in class options.
-fn is_feature_import(kind: EntryKind, block: &BlockKind<'_>) -> bool {
-    is_import_row(block)
-        || matches!(block, BlockKind::Row(row) if
-        matches!(row.label.as_str(), "Details" | "Gained class skills" | "Lost class skills")
-        || (kind == EntryKind::ClassOption && row.label == "Spells"))
-}
-
-fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Report) {
-    let wanted: BTreeSet<PowerKey> = exceptions.iter().map(PowerException::key).collect();
-    // The exceptions that name a failing power, and those that name one that passes.
-    let mut used: BTreeSet<PowerKey> = BTreeSet::new();
-    let mut passing: BTreeSet<PowerKey> = BTreeSet::new();
+pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
+    check_import_rows(corpus, report);
+    // The layout check reads a plain "At 8th level, ..." paragraph below a bold subhead as an old
+    // upgrade. Format 4 prints such prose, and there every other marker is an import row already.
+    if corpus.config.format >= crate::FEATURES_FORMAT {
+        return;
+    }
     let mut candidate_total = 0usize;
     let mut failing_total = 0usize;
-    let mut excepted_total = 0usize;
     let mut failing_entries = 0usize;
     let mut candidate_entries = 0usize;
     for stored in corpus.entries.values() {
         let entry = &stored.entry;
-        // Check individual rows before candidate detection or exception handling.
-        if corpus.config.format >= crate::FEATURES_FORMAT
-            && (entry.kind == EntryKind::Archetype || !entry.fields.features().is_empty())
-        {
-            for (index, block) in entry.body.iter().enumerate() {
-                if is_feature_import(entry.kind, &classify(block)) {
-                    report.problems.push(format!(
-                        "{}:{}: [feature-prose] entry `{}` has a bold import row; use printed feature prose",
-                        stored.path.display(), block_line(stored, index), entry.id
-                    ));
-                }
-            }
-        }
         if entry.kind != EntryKind::ClassOption {
             continue;
         }
@@ -181,23 +221,9 @@ fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Rep
         }
         for candidate in found {
             candidate_total += 1;
-            let key: PowerKey = (
-                entry.id.to_string(),
-                candidate.name.clone(),
-                u32::try_from(candidate.occurrence).unwrap_or(u32::MAX),
-            );
-            let excepted = wanted.contains(&key);
             let Err(problems) = validate_power(candidate.blocks(&entry.body)) else {
-                if excepted {
-                    passing.insert(key);
-                }
                 continue;
             };
-            if excepted {
-                used.insert(key);
-                excepted_total += 1;
-                continue;
-            }
             failing += 1;
             let reasons: Vec<String> = problems
                 .iter()
@@ -217,33 +243,9 @@ fn check_powers(corpus: &Corpus, exceptions: &[PowerException], report: &mut Rep
             failing_entries += 1;
         }
     }
-    for row in exceptions {
-        let key = row.key();
-        if used.contains(&key) {
-            continue;
-        }
-        let why = if passing.contains(&key) {
-            "the power is in the canonical form; remove the exception"
-        } else {
-            "no class-option power matches; remove the exception"
-        };
-        report.problems.push(format!(
-            "{EXCEPTIONS_FILE}: [powers] exception for `{}` (occurrence {}) of entry `{}`: {why}",
-            row.name, row.occurrence, row.id
-        ));
-    }
     if failing_total > 0 {
-        let excepted = if excepted_total > 0 {
-            format!("; {excepted_total} more have an exception in `{EXCEPTIONS_FILE}`")
-        } else {
-            String::new()
-        };
         report.warnings.push(format!(
-            "{failing_total} of {candidate_total} class-option powers are not in the canonical form, in {failing_entries} of {candidate_entries} entries that hold a power{excepted}"
-        ));
-    } else if excepted_total > 0 {
-        report.warnings.push(format!(
-            "{excepted_total} of {candidate_total} class-option powers have an exception in `{EXCEPTIONS_FILE}` and no other is outside the canonical form"
+            "{failing_total} of {candidate_total} class-option powers are not in the canonical form, in {failing_entries} of {candidate_entries} entries that hold a power"
         ));
     }
 }
@@ -293,100 +295,188 @@ mod tests {
     fn format_four(entry: cast_iron_schema::RuleEntry) -> Report {
         let corpus = crate::testkit::corpus_in_format(crate::FEATURES_FORMAT, vec![entry]);
         let mut report = Report::default();
-        check_powers(&corpus, &[], &mut report);
+        check_import_rows(&corpus, &mut report);
         report
     }
 
-    #[test]
-    fn archetypes_reject_even_isolated_import_rows() {
-        use cast_iron_schema::power::{ALIAS_LABELS, EFFECT_LABELS};
-        for label in EFFECT_LABELS.into_iter().chain(ALIAS_LABELS).chain([
-            "Ability2",
-            "Action",
-            "Action2",
-            "Gained",
-            "Flavor",
-            "Choice",
-            "Info",
-            "Usage",
-            "Prereq",
-            "Replaces",
-            "Alters",
-            "Replace",
-            "Alter",
-            "Modifies",
-            "At 8th Level",
-        ]) {
-            let report = format_four(archetype(vec![row(label, "Text.")]));
-            assert_eq!(report.problems.len(), 1, "{label}");
-            assert!(report.problems[0].contains("[feature-prose] entry `ref/arc/test`"));
-        }
-        let lead = paragraph(vec![strong("At 8th level,"), Inline::text(" text.")]);
-        assert_eq!(format_four(archetype(vec![lead])).problems.len(), 1);
+    fn class_entry(body: Vec<Block>) -> cast_iron_schema::RuleEntry {
+        let mut entry = rule("ref/class/test", body);
+        entry.kind = EntryKind::Class;
+        entry.fields = TypedFields::Class(Default::default());
+        entry
     }
 
-    #[test]
-    fn feature_facts_switch_an_option_from_rows_to_printed_prose() {
-        let mut entry = option("ref/hex/test", EntryKind::ClassOption, canonical("Example"));
-        assert!(format_four(entry.clone()).problems.is_empty());
+    fn plain_option(body: Vec<Block>) -> cast_iron_schema::RuleEntry {
+        option("ref/hex/test", EntryKind::ClassOption, body)
+    }
+
+    fn converted_option(body: Vec<Block>) -> cast_iron_schema::RuleEntry {
+        let mut entry = plain_option(body);
         let TypedFields::ClassOption(fields) = &mut entry.fields else {
             unreachable!()
         };
         fields.features.push(cast_iron_schema::FeatureFact {
             anchor: "example".into(),
-            level: Some(1),
+            level: None,
         });
+        entry
+    }
+
+    fn feature_rule(body: Vec<Block>) -> cast_iron_schema::RuleEntry {
+        rule("ref/ability/dares", body)
+    }
+
+    fn assert_rejected(entry: cast_iron_schema::RuleEntry, form: &str) {
+        let id = entry.id.to_string();
         let report = format_four(entry);
-        assert_eq!(report.problems.len(), 2);
-        assert!(
-            report
-                .problems
-                .iter()
-                .all(|p| p.contains("[feature-prose]"))
+        assert_eq!(
+            report.problems.len(),
+            1,
+            "{form} {id}: {:?}",
+            report.problems
         );
+        assert!(
+            report.problems[0].contains(&format!("[feature-prose] entry `{id}`")),
+            "{form}: {:?}",
+            report.problems
+        );
+        assert!(report.warnings.is_empty(), "{form}: {:?}", report.warnings);
+    }
+
+    /// Every row form that is an import row in every kind in scope.
+    fn import_forms() -> Vec<(String, Block)> {
+        use cast_iron_schema::power::{ALIAS_LABELS, EFFECT_LABELS};
+        let mut forms: Vec<(String, Block)> = EFFECT_LABELS
+            .into_iter()
+            .chain(ALIAS_LABELS)
+            .chain([
+                "Ability2",
+                "Action",
+                "Action2",
+                "Gained",
+                "Usage",
+                "Replaces",
+                "Alters",
+                "Replace",
+                "Alter",
+                "Modifies",
+                "At 8th Level",
+                "Flavor",
+                "Choice",
+                "Info",
+                "Prereq",
+                "Gained class skills",
+                "Lost class skills",
+            ])
+            .map(|label| (label.to_string(), row(label, "Text.")))
+            .collect();
+        forms.push((
+            "bold lead".into(),
+            paragraph(vec![strong("At 8th level,"), Inline::text(" text.")]),
+        ));
+        forms.push((
+            "plain upgrade".into(),
+            paragraph(vec![Inline::text("At 8th level: The bonus is +6.")]),
+        ));
+        forms
     }
 
     #[test]
-    fn converted_options_reject_metadata_outside_power_blocks() {
-        for label in [
-            "Details",
-            "Spells",
-            "Gained class skills",
-            "Lost class skills",
-        ] {
-            let mut entry = option(
-                "ref/hex/test",
-                EntryKind::ClassOption,
-                vec![row(label, "Fly, Swim")],
-            );
-            assert_silent(&format_four(entry.clone()));
-            let TypedFields::ClassOption(fields) = &mut entry.fields else {
-                unreachable!()
-            };
-            fields.features.push(cast_iron_schema::FeatureFact {
-                anchor: "example".into(),
-                level: None,
-            });
-            let report = format_four(entry);
-            assert_eq!(report.problems.len(), 1, "{label}");
-            assert!(report.problems[0].contains("[feature-prose]"));
+    fn every_import_row_form_is_an_error_in_every_kind_in_scope() {
+        for (form, block) in import_forms() {
+            for make in [
+                archetype,
+                class_entry,
+                plain_option,
+                converted_option,
+                feature_rule,
+            ] {
+                assert_rejected(make(vec![block.clone()]), &form);
+            }
         }
     }
 
     #[test]
+    fn details_stays_valid_only_in_an_option_without_features() {
+        for make in [archetype, class_entry, converted_option, feature_rule] {
+            assert_rejected(make(vec![row("Details", "Text.")]), "Details");
+        }
+        assert_silent(&format_four(plain_option(vec![row("Details", "Text.")])));
+    }
+
+    #[test]
+    fn spell_and_cantrip_rows_are_import_rows_only_in_class_options() {
+        for label in ["Spells", "Cantrips"] {
+            assert_rejected(converted_option(vec![row(label, "Text.")]), label);
+            assert_rejected(plain_option(vec![row(label, "Text.")]), label);
+            for make in [archetype, class_entry, feature_rule] {
+                assert_silent(&format_four(make(vec![row(label, "Text.")])));
+            }
+        }
+    }
+
+    fn emphasis(c: Vec<Inline>) -> Inline {
+        Inline::Em { c }
+    }
+
+    #[test]
+    fn every_spelling_of_a_row_is_rejected() {
+        let text = || Inline::text(" Text.");
+        let forms = [
+            (
+                "colon outside the bold",
+                vec![strong("Replaces"), Inline::text(": Text.")],
+            ),
+            ("no colon", vec![strong("Replaces"), text()]),
+            ("lower case", vec![strong("usage:"), text()]),
+            ("upper case", vec![strong("PASSIVE ABILITY:"), text()]),
+            ("numbered, lower case", vec![strong("ability2:"), text()]),
+            (
+                "level row, lower case",
+                vec![strong("at 8th level:"), text()],
+            ),
+            (
+                "lead with the comma outside",
+                vec![strong("At 8th level"), Inline::text(", text.")],
+            ),
+            (
+                "emphasis around the row",
+                vec![emphasis(vec![strong("Usage:"), text()])],
+            ),
+            (
+                "emphasis around the label",
+                vec![emphasis(vec![strong("Usage:")]), text()],
+            ),
+        ];
+        for (form, content) in forms {
+            assert_rejected(archetype(vec![paragraph(content)]), form);
+        }
+    }
+
+    #[test]
+    fn bold_subheads_and_other_labels_are_no_rows() {
+        // A bardic masterpiece prints `Action` as a subhead.
+        assert_silent(&format_four(plain_option(vec![
+            paragraph(vec![strong("Action")]),
+            paragraph(vec![emphasis(vec![strong("Usage")])]),
+            row("Special", "Text."),
+            row("At 21st century", "Text."),
+            paragraph(vec![strong("Vow of Peace:"), Inline::text(" Text.")]),
+        ])));
+    }
+
+    #[test]
+    fn only_the_listed_rule_entries_are_read() {
+        assert_rejected(rule("ref/ability/vows", vec![row("Info", "Text.")]), "Info");
+        assert_silent(&format_four(rule(
+            "ref/ability/evasion",
+            vec![row("Passive", "Text.")],
+        )));
+    }
+
+    #[test]
     fn class_error_points_to_the_import_row_after_printed_text() {
-        let mut entry = rule(
-            "ref/class/test",
-            vec![row("Role", "Printed."), row("Usage", "Once.")],
-        );
-        entry.kind = EntryKind::Class;
-        entry.fields = TypedFields::Class(cast_iron_schema::ClassFields {
-            features: vec![cast_iron_schema::FeatureFact {
-                anchor: "example".into(),
-                level: None,
-            }],
-            ..Default::default()
-        });
+        let entry = class_entry(vec![row("Role", "Printed."), row("Usage", "Once.")]);
         let corpus = crate::testkit::corpus_in_format(crate::FEATURES_FORMAT, vec![entry]);
         let stored = &corpus.entries["ref/class/test"];
         let line = stored
@@ -396,15 +486,18 @@ mod tests {
             .unwrap()
             + 1;
         let mut report = Report::default();
-        check_powers(&corpus, &[], &mut report);
+        check_import_rows(&corpus, &mut report);
         assert_eq!(report.problems.len(), 1);
         assert!(report.problems[0].starts_with(&format!("{}:{line}:", stored.path.display())));
     }
 
     #[test]
-    fn printed_run_ins_and_pre_transition_archetypes_remain_valid() {
+    fn printed_run_ins_and_older_formats_remain_valid() {
         assert_silent(&format_four(archetype(vec![
             row("Special", "A printed requirement."),
+            row("Prerequisite", "Printed text."),
+            row("Element", "Fire."),
+            row("Deities", "Printed text."),
             row("Spells", "Printed text."),
             row("Replacement Power", "A printed label."),
             paragraph(vec![Inline::text("At 8th level, the bonus increases.")]),
@@ -412,7 +505,7 @@ mod tests {
         assert_silent(&check(vec![archetype(canonical("Example"))]).0);
     }
 
-    /// The report of the rule on entries and no exceptions file, and the corpus.
+    /// The report of the rule on entries, and the corpus.
     fn check(entries: Vec<cast_iron_schema::RuleEntry>) -> (Report, Corpus) {
         let corpus = corpus(entries);
         let mut report = Report::default();
@@ -441,6 +534,23 @@ mod tests {
             row("Gained", "At 1st Level"),
             row("Passive", "It works."),
         ]
+    }
+
+    #[test]
+    fn printed_level_prose_below_a_subhead_is_valid_in_format_four() {
+        let body = vec![
+            name("Night Sight"),
+            paragraph(vec![Inline::text("At 8th level, the range doubles.")]),
+        ];
+        let entry = option("ref/hex/night", EntryKind::ClassOption, body);
+        let run = |format| {
+            let corpus = crate::testkit::corpus_in_format(format, vec![entry.clone()]);
+            let mut report = Report::default();
+            check_class_option_powers(&corpus, &mut report);
+            report.problems
+        };
+        assert_eq!(run(crate::FEATURES_FORMAT), Vec::<String>::new());
+        assert_eq!(run(crate::FEATURES_FORMAT - 1).len(), 1);
     }
 
     #[test]
@@ -604,271 +714,5 @@ mod tests {
             failing("Bad (Su)"),
         )]);
         assert_silent(&report);
-    }
-
-    fn excepted(entries: Vec<cast_iron_schema::RuleEntry>, file: &str) -> Report {
-        let corpus = corpus(entries);
-        let exceptions = parse_exceptions(file).expect("a valid exceptions file");
-        let mut report = Report::default();
-        check_powers(&corpus, &exceptions, &mut report);
-        report
-    }
-
-    const BAD_POWER_EXCEPTION: &str = r#"
-[[exception]]
-id = "ref/hex/example"
-name = "Bad Power (Su)"
-occurrence = 1
-span_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
-reason = "print cannot settle it"
-print = "Core Rulebook p. 1"
-"#;
-
-    #[test]
-    fn an_exception_passes_the_failing_power_it_names_and_the_summary_counts_it() {
-        let mut body = canonical("Fine Power (Ex)");
-        body.extend(failing("Bad Power (Su)"));
-        body.extend(failing("Other Bad Power (Su)"));
-        let report = excepted(
-            vec![option("ref/hex/example", EntryKind::ClassOption, body)],
-            BAD_POWER_EXCEPTION,
-        );
-        // The power without an exception is the one error; the summary is the one warning.
-        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
-        assert!(
-            report.problems[0].contains("`Other Bad Power (Su)`"),
-            "{:?}",
-            report.problems
-        );
-        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-        assert!(
-            report.warnings[0].contains("1 of 3 class-option powers are not in the canonical form")
-                && report.warnings[0]
-                    .contains("1 more have an exception in `power-exceptions.toml`"),
-            "{:?}",
-            report.warnings
-        );
-    }
-
-    #[test]
-    fn with_every_failing_power_excepted_no_error_and_one_note_remain() {
-        let report = excepted(
-            vec![option(
-                "ref/hex/example",
-                EntryKind::ClassOption,
-                failing("Bad Power (Su)"),
-            )],
-            BAD_POWER_EXCEPTION,
-        );
-        assert!(report.problems.is_empty(), "{:?}", report.problems);
-        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-        assert!(
-            report.warnings[0].contains("1 of 1 class-option powers have an exception"),
-            "{:?}",
-            report.warnings
-        );
-    }
-
-    #[test]
-    fn an_exception_counts_the_occurrence_among_powers_of_one_name() {
-        let mut body = canonical("Twin (Su)");
-        body.extend(failing("Twin (Su)"));
-        let file = BAD_POWER_EXCEPTION
-            .replace("Bad Power (Su)", "Twin (Su)")
-            .replace("occurrence = 1", "occurrence = 2");
-        let report = excepted(
-            vec![option("ref/hex/example", EntryKind::ClassOption, body)],
-            &file,
-        );
-        assert!(report.problems.is_empty(), "{:?}", report.problems);
-        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-        assert!(
-            report.warnings[0].contains("have an exception"),
-            "{:?}",
-            report.warnings
-        );
-        // The same exception for occurrence 1 names a power that passes.
-        let mut body = canonical("Twin (Su)");
-        body.extend(failing("Twin (Su)"));
-        let file = file.replace("occurrence = 2", "occurrence = 1");
-        let report = excepted(
-            vec![option("ref/hex/example", EntryKind::ClassOption, body)],
-            &file,
-        );
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|error| error.contains("remove the exception")
-                    && error.contains("canonical form")),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn an_obsolete_or_unused_exception_is_an_error() {
-        // Obsolete: the power it names passes.
-        let report = excepted(
-            vec![option(
-                "ref/hex/example",
-                EntryKind::ClassOption,
-                canonical("Bad Power (Su)"),
-            )],
-            BAD_POWER_EXCEPTION,
-        );
-        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
-        assert!(
-            report.problems[0]
-                .contains("power-exceptions.toml: [powers] exception for `Bad Power (Su)`")
-                && report.problems[0].contains("the power is in the canonical form"),
-            "{:?}",
-            report.problems
-        );
-        // Unused: no power in the corpus matches it.
-        let report = excepted(
-            vec![option(
-                "ref/hex/other",
-                EntryKind::ClassOption,
-                failing("Bad Power (Su)"),
-            )],
-            BAD_POWER_EXCEPTION,
-        );
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|error| error.contains("no class-option power matches")),
-            "{:?}",
-            report.problems
-        );
-        // The failing power in the other entry is an error too.
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|error| error.contains("is not in the canonical form: ")),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn the_exceptions_file_is_read_strictly() {
-        assert!(parse_exceptions("").expect("an empty file").is_empty());
-        let rows = parse_exceptions(BAD_POWER_EXCEPTION).expect("a valid file");
-        assert_eq!(rows.len(), 1);
-        for (broken, fragment) in [
-            (
-                BAD_POWER_EXCEPTION.replace("occurrence = 1", "occurrence = 0"),
-                "counts from 1",
-            ),
-            (
-                BAD_POWER_EXCEPTION.replace("print cannot settle it", " "),
-                "need a text",
-            ),
-            (
-                BAD_POWER_EXCEPTION.replace("occurrence = 1", "occurrence = 1\nextra = 1"),
-                "unknown field",
-            ),
-            (
-                format!("{BAD_POWER_EXCEPTION}{BAD_POWER_EXCEPTION}"),
-                "a second exception",
-            ),
-            (
-                BAD_POWER_EXCEPTION.replace(&"0".repeat(64), "abc"),
-                "64 lowercase hex digits",
-            ),
-            (
-                BAD_POWER_EXCEPTION.replace(&"0".repeat(64), &"A".repeat(64)),
-                "64 lowercase hex digits",
-            ),
-            (
-                BAD_POWER_EXCEPTION.replace(
-                    "span_sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
-                    "",
-                ),
-                "missing field `span_sha256`",
-            ),
-        ] {
-            let error = parse_exceptions(&broken).expect_err(&broken);
-            assert!(
-                error.starts_with("power-exceptions.toml:") && error.contains(fragment),
-                "{error}"
-            );
-        }
-    }
-
-    #[test]
-    fn an_error_inside_a_row_names_the_line_of_that_row() {
-        let file = format!(
-            "{BAD_POWER_EXCEPTION}{}",
-            BAD_POWER_EXCEPTION.replace("occurrence = 1", "occurrence = 0")
-        );
-        let error = parse_exceptions(&file).expect_err("the second row is bad");
-        // The row's span starts at its first key, the line after its `[[exception]]` header.
-        let second_row = BAD_POWER_EXCEPTION.lines().count() + 2;
-        assert!(
-            error.starts_with(&format!("power-exceptions.toml:{second_row}:")),
-            "{error} (the second row's first key is on line {second_row})"
-        );
-    }
-
-    #[test]
-    fn a_bad_exceptions_file_is_a_problem_and_a_missing_one_is_not() {
-        let dir = std::env::temp_dir().join(format!("cast-iron-powers-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
-        assert!(
-            read_exceptions(&dir)
-                .expect("no file, no exception")
-                .is_empty()
-        );
-        std::fs::write(dir.join(EXCEPTIONS_FILE), "[[exception]]\nid = 1\n").expect("write");
-        let error = read_exceptions(&dir).expect_err("a bad file");
-        assert!(error.starts_with("power-exceptions.toml:2:"), "{error}");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn a_malformed_file_is_one_problem_and_the_failing_powers_still_fail() {
-        let dir = std::env::temp_dir().join(format!("cast-iron-powers-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
-        std::fs::write(dir.join(EXCEPTIONS_FILE), "[[exception]]\nid = 1\n").expect("write");
-        let mut corpus = corpus(vec![option(
-            "ref/hex/example",
-            EntryKind::ClassOption,
-            failing("Bad Power (Su)"),
-        )]);
-        corpus.dir = dir.clone();
-        let mut report = Report::default();
-        check_class_option_powers(&corpus, &mut report);
-        std::fs::remove_dir_all(&dir).ok();
-        // The file error comes first; with no exception read, the failing power is an error too.
-        assert_eq!(report.problems.len(), 2, "{:?}", report.problems);
-        assert!(report.problems[0].starts_with("power-exceptions.toml:"));
-        assert!(
-            report.problems[1].contains("`Bad Power (Su)`"),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn an_exception_for_an_entry_that_is_not_a_class_option_matches_no_power() {
-        // The same failing body in a rule entry is not checked, so the exception names nothing.
-        let report = excepted(
-            vec![option(
-                "ref/hex/example",
-                EntryKind::Rule,
-                failing("Bad Power (Su)"),
-            )],
-            BAD_POWER_EXCEPTION,
-        );
-        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
-        assert!(
-            report.problems[0].contains("no class-option power matches"),
-            "{:?}",
-            report.problems
-        );
     }
 }

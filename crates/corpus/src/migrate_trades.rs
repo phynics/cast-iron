@@ -574,14 +574,22 @@ mod tests {
         trades: Vec<Trade>,
         body_lines: &[(&str, &str)],
     ) -> RuleEntry {
+        // The migration reads the rows. The drift check of the result reads the sentences.
+        let mut body: Vec<_> = body_lines
+            .iter()
+            .map(|(label, text)| printed(label, text))
+            .collect();
+        for (label, text) in body_lines {
+            let verb = label.to_lowercase();
+            body.extend(text.split(", ").map(|item| {
+                paragraph(vec![Inline::text(format!(
+                    "This ability {verb} {}.",
+                    item.trim_end_matches('.')
+                ))])
+            }));
+        }
         let mut entry = typed(
-            rule(
-                id,
-                body_lines
-                    .iter()
-                    .map(|(label, text)| printed(label, text))
-                    .collect(),
-            ),
+            rule(id, body),
             EntryKind::Archetype,
             TypedFields::Archetype(ArchetypeFields {
                 trades,

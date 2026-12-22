@@ -1,8 +1,8 @@
 ---
 title: "Corpus format 4: feature facts beside printed prose"
 date: 2026-11-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-22-import-rows-are-errors"]
 issues: [540]
 prs: [677]
 area: corpus
