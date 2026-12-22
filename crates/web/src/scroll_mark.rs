@@ -3,18 +3,20 @@
 //! The mark is the section under the *reading line*, a line a little below the sticky bar. A stop
 //! that the reader chose (a tap, a `?s=` address, Back) is *held*: it is marked at once and stays
 //! marked through the scroll that the jump causes, also when its section is too short to reach the
-//! top of the view. The first scroll that moves the page away from where the jump left it ends the
-//! hold, and the mark follows the reading line again.
+//! top of the view. The first scroll that moves the page away from where the jump left it, by more
+//! than a nudge, ends the hold, and the mark follows the reading line again.
 //!
 //! This module only does arithmetic on positions; `views::section_switcher` reads them.
 
 use crate::class_sections::Section;
+use crate::route::Landing;
 
 /// How far below the bar the reading line is, as a share of the view that the bar leaves free.
 const LINE: f64 = 0.2;
 
-/// A scroll of less than this, in pixels, is rounding and not the reader.
-const STILL: f64 = 2.0;
+/// A scroll of no more than this, in pixels, is a nudge: the reader has not left the section that
+/// they chose. It is about one line of text.
+const NUDGE: f64 = 24.0;
 
 /// The positions of one layout, in pixels. They change only when the layout does.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,9 +66,10 @@ enum Hold {
     Free,
     /// The stop is chosen and the jump to it has not scrolled the page yet.
     Waiting(Option<Section>),
-    /// The jump left the page scrolled this far past the start of the section. The distance is
-    /// relative, so content that arrives above the section and pushes it down ends no hold.
-    At(Section, f64),
+    /// Where the jump left the page. Content that arrives above the section pushes it down, and
+    /// the page is scrolled after it a moment later. Between the two the page is still at the same
+    /// offset, and afterwards it is as far past the section as before, so neither ends the hold.
+    At(Section, Landing),
 }
 
 /// The state of the mark.
@@ -105,15 +108,18 @@ impl ScrollMark {
         self.layout = layout;
     }
 
-    /// The app scrolled the page to `y`, for the stop that is waiting or for another reason.
-    pub fn arrived(&mut self, y: f64) {
-        self.hold = match self.hold {
-            Hold::Waiting(Some(section)) => match self.layout.top(section) {
-                Some(top) => Hold::At(section, y - top),
-                None => Hold::Free,
-            },
+    /// The app scrolled the page: to the stop that is waiting, with the landing of that jump, or
+    /// for another reason.
+    pub fn arrived(&mut self, landing: Option<Landing>) {
+        self.hold = match (self.hold, landing) {
+            (Hold::Waiting(Some(section)), Some(landing)) => Hold::At(section, landing),
             _ => Hold::Free,
         };
+    }
+
+    /// Whether the marked stop is one that the reader chose, not one that scrolling reached.
+    pub fn is_chosen(&self) -> bool {
+        self.hold != Hold::Free
     }
 
     /// The time for the jump is over. A choice that caused none (an archetype filter writes its
@@ -124,15 +130,33 @@ impl ScrollMark {
         }
     }
 
+    /// Whether the page at `y` is as far past the start of the held section as the jump left it.
+    fn is_at(&self, section: Section, landing: Landing, y: f64) -> bool {
+        self.layout
+            .top(section)
+            .is_some_and(|top| (y - top - landing.past).abs() <= NUDGE)
+    }
+
+    /// Whether a scroll to `y` ends a hold, by the positions known so far. They can be out of date:
+    /// a scroll that follows late rows can be reported before the new layout is. So the caller
+    /// measures again before [`Self::scrolled`] decides.
+    pub fn is_leaving(&self, y: f64) -> bool {
+        match self.hold {
+            Hold::At(section, landing) => {
+                !self.is_at(section, landing, y) && (y - landing.y).abs() > NUDGE
+            }
+            _ => false,
+        }
+    }
+
     /// The marked stop after a scroll to `y`; it ends a hold that the scroll has left.
     pub fn scrolled(&mut self, y: f64) -> Option<Section> {
-        if let Hold::At(section, offset) = self.hold
-            && self
-                .layout
-                .top(section)
-                .is_none_or(|top| (y - top - offset).abs() > STILL)
-        {
+        if self.is_leaving(y) {
             self.hold = Hold::Free;
+        } else if let Hold::At(section, landing) = self.hold
+            && self.is_at(section, landing, y)
+        {
+            self.hold = Hold::At(section, Landing { y, ..landing });
         }
         self.at(y)
     }
@@ -166,6 +190,10 @@ mod tests {
             view: 800.0,
             document: 10_000.0,
         }
+    }
+
+    fn at(y: f64, top: f64) -> Option<Landing> {
+        Some(Landing { y, past: y - top })
     }
 
     fn mark(chosen: Option<Section>) -> ScrollMark {
@@ -230,26 +258,52 @@ mod tests {
         assert_eq!(mark.at(5000.0), Some(Archetypes));
         assert_eq!(mark.scrolled(5010.0), Some(Archetypes));
         // The page ends before Archetypes reaches the top. Without the hold this is Spells.
-        mark.arrived(9200.0);
+        mark.arrived(at(9200.0, 9500.0));
+        assert!(mark.is_chosen());
         assert_eq!(mark.scrolled(9200.0), Some(Archetypes));
-        assert_eq!(mark.scrolled(9201.0), Some(Archetypes));
+        // A nudge is not a move to another section.
+        assert_eq!(mark.scrolled(9196.0), Some(Archetypes));
         // The reader scrolls: the line takes over.
-        assert_eq!(mark.scrolled(9190.0), Some(Spells));
+        assert_eq!(mark.scrolled(9170.0), Some(Spells));
+        assert!(!mark.is_chosen());
         assert_eq!(mark.scrolled(9200.0), Some(Spells));
     }
 
     #[test]
     fn a_hold_survives_content_that_arrives_above_the_section() {
         let mut mark = mark(Some(Archetypes));
-        mark.arrived(9200.0);
+        // The rows arrive before the first look at the page after the jump, as in a slow load.
+        mark.arrived(at(9200.0, 9500.0));
         let mut later = layout();
         for (_, top) in &mut later.starts[2..] {
             *top += 3000.0;
         }
         later.document += 3000.0;
         mark.measured(later);
-        assert_eq!(mark.at(9200.0), Some(Archetypes));
+        // The scroll event of the jump comes after the rows and before the page follows them.
+        assert_eq!(mark.scrolled(9200.0), Some(Archetypes));
         assert_eq!(mark.scrolled(12_200.0), Some(Archetypes));
+        // From there the reader's own scroll ends the hold, back to the old offset too.
+        assert_eq!(mark.scrolled(9200.0), Some(Features));
+    }
+
+    #[test]
+    fn a_scroll_that_is_reported_before_the_new_layout_asks_for_a_measurement() {
+        let mut mark = mark(Some(Archetypes));
+        assert!(!mark.is_leaving(9200.0));
+        mark.arrived(at(9200.0, 9500.0));
+        // The rows pushed the section down by 3000 and the page followed; the layout is old.
+        assert!(mark.is_leaving(12_200.0));
+        let mut later = layout();
+        for (_, top) in &mut later.starts[2..] {
+            *top += 3000.0;
+        }
+        later.document += 3000.0;
+        mark.measured(later);
+        assert!(!mark.is_leaving(12_200.0));
+        assert_eq!(mark.scrolled(12_200.0), Some(Archetypes));
+        // The reader's own scroll is one with the new layout too.
+        assert!(mark.is_leaving(12_000.0));
     }
 
     #[test]
@@ -261,7 +315,7 @@ mod tests {
         assert_eq!(mark.at(5000.0), Some(Features));
         // After a jump the time limit changes nothing.
         mark.choose(Some(Archetypes));
-        mark.arrived(9200.0);
+        mark.arrived(at(9200.0, 9500.0));
         mark.expire();
         assert_eq!(mark.at(9200.0), Some(Archetypes));
     }
@@ -269,7 +323,7 @@ mod tests {
     #[test]
     fn overview_and_another_jump_release_the_hold() {
         let mut mark = mark(Some(Features));
-        mark.arrived(1900.0);
+        mark.arrived(at(1900.0, 2000.0));
         // Back to the plain address returns the reader to an offset, which decides the mark.
         mark.leave();
         assert_eq!(mark.at(1100.0), Some(Table));
@@ -277,13 +331,13 @@ mod tests {
         mark.choose(None);
         mark.leave();
         assert_eq!(mark.at(5000.0), None);
-        mark.arrived(0.0);
+        mark.arrived(None);
         assert_eq!(mark.at(0.0), None);
         assert_eq!(mark.scrolled(1100.0), Some(Table));
         // A link in the text scrolls the page while a stop is held.
         mark.choose(Some(Features));
-        mark.arrived(1900.0);
-        mark.arrived(1000.0);
+        mark.arrived(at(1900.0, 2000.0));
+        mark.arrived(None);
         assert_eq!(mark.at(1000.0), Some(Table));
     }
 }

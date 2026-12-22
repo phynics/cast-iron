@@ -1435,7 +1435,7 @@ fn arrive_at_entry_unrecorded() -> Option<f64> {
 
 thread_local! {
     static SCROLL_GENERATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    static LANDED_AT: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    static LANDED: std::cell::Cell<Option<Landing>> = const { std::cell::Cell::new(None) };
 }
 
 /// Counts explicit route scrolls, including those after an asynchronous render.
@@ -1446,24 +1446,39 @@ pub fn scroll_generation() -> u32 {
 
 fn mark_scroll() {
     SCROLL_GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
+    LANDED.with(|landed| landed.set(None));
 }
 
-/// Where the last explicit route scroll left the page. It can stop short of its target at the end
-/// of the page.
-pub fn landed_at() -> f64 {
-    LANDED_AT.with(std::cell::Cell::get)
+/// Where a jump to a class page's section left the page. It can stop short of the section at the
+/// end of the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landing {
+    /// The scroll offset.
+    pub y: f64,
+    /// How far the page is scrolled past the start of the section. It is read together with the
+    /// jump, because rows that arrive later can move the section before anything else looks.
+    pub past: f64,
 }
 
-fn mark_landing() {
-    let y = web_sys::window().and_then(|window| window.scroll_y().ok());
-    LANDED_AT.with(|landed| landed.set(y.unwrap_or(0.0)));
+/// The landing of the last explicit route scroll, when that was a jump to a section.
+pub fn landing() -> Option<Landing> {
+    LANDED.with(std::cell::Cell::get)
+}
+
+fn mark_landing(section: &web_sys::Element) {
+    let landing = Landing {
+        y: web_sys::window()
+            .and_then(|window| window.scroll_y().ok())
+            .unwrap_or(0.0),
+        past: -section.get_bounding_client_rect().top(),
+    };
+    LANDED.with(|landed| landed.set(Some(landing)));
 }
 
 pub fn scroll_to_offset(y: f64) {
     if let Some(window) = web_sys::window() {
         mark_scroll();
         window.scroll_to_with_x_and_y(0.0, y);
-        mark_landing();
     }
 }
 
@@ -1489,7 +1504,6 @@ pub fn scroll_to_anchor(anchor: &str) -> bool {
     open_enclosing_disclosure(&element);
     mark_scroll();
     element.scroll_into_view();
-    mark_landing();
     true
 }
 
@@ -1530,7 +1544,7 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
     };
     mark_scroll();
     target.scroll_into_view();
-    mark_landing();
+    mark_landing(&target);
     if focus && let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
         let options = web_sys::FocusOptions::new();
         options.set_prevent_scroll(true);
