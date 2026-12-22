@@ -105,7 +105,8 @@
 //! - R21 (#540, 2026-12-22): the name after " instead of " is not traded: "This ability replaces
 //!   aura of resolve instead of aura of life." (Divine Anthology, Oath against the Whispering Way)
 //!   names `aura of resolve` only. A further verb or ", and" after it is read as before, but not
-//!   inside a parenthesis of the skipped name.
+//!   inside a parenthesis of the skipped name. "and modifies X" or "and changes X" after it goes
+//!   back into the phrase, because it is no second trade (ruling 25).
 
 use cast_iron_schema::TradeOp;
 
@@ -606,7 +607,8 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 skipped.clear();
             }
             // "and modifies X" is no second trade (ruling 25), so its words go back into the
-            // phrase, where the drift check reports them. They are never dropped in silence.
+            // phrase, where the drift check reports them. Only the verb directly after "and" counts:
+            // "and it modifies X" is still skipped with the name.
             let resumes = not_traded
                 && !inside
                 && word.eq_ignore_ascii_case("and")
