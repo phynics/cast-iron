@@ -886,6 +886,36 @@ fn field_display_texts(fields: &TypedFields) -> Vec<(&'static str, &str)> {
     out
 }
 
+/// The strings of the affliction and trap keys, as [`field_display_texts`] lists the others.
+fn statistics_display_texts(entry: &RuleEntry) -> Vec<(&'static str, &str)> {
+    let mut out = Vec::new();
+    if let Some(fields) = &entry.affliction {
+        for (key, value) in [
+            ("affliction_type", &fields.affliction_type),
+            ("delivery", &fields.delivery),
+            ("save", &fields.save),
+            ("onset", &fields.onset),
+            ("frequency", &fields.frequency),
+            ("cure", &fields.cure),
+            ("addiction", &fields.addiction),
+            ("price", &fields.price),
+            ("damage", &fields.damage),
+        ] {
+            out.extend(value.as_deref().map(|value| (key, value)));
+        }
+    }
+    if let Some(fields) = &entry.trap {
+        for (key, value) in [
+            ("trap_type", &fields.trap_type),
+            ("trigger", &fields.trigger),
+            ("reset", &fields.reset),
+        ] {
+            out.extend(value.as_deref().map(|value| (key, value)));
+        }
+    }
+    out
+}
+
 /// A display string in an entry and the place in the file that holds it.
 enum DisplayText<'a> {
     Title(&'a str),
@@ -919,6 +949,7 @@ fn entry_display_texts(entry: &RuleEntry) -> Vec<DisplayText<'_>> {
     out.extend(
         field_display_texts(&entry.fields)
             .into_iter()
+            .chain(statistics_display_texts(entry))
             .map(|(key, value)| DisplayText::Field(key, value)),
     );
     out
@@ -1983,6 +2014,20 @@ fn out_of_vocabulary(corpus: &Corpus) -> Vec<(String, &str, &'static str, String
                     format!("the type tags {}", types.join(", "))
                 };
                 out.push((at, id, "affliction_type", value));
+            }
+            // The typed key (#670) holds a word of the same list; drift compares it with the tag.
+            if let Some(value) = entry
+                .affliction
+                .as_ref()
+                .and_then(|fields| fields.affliction_type.as_deref())
+                && !AFFLICTION_TYPES.contains(&value)
+            {
+                let at = format!(
+                    "{}:{}",
+                    stored.path.display(),
+                    line_of(&stored.text, "affliction_type")
+                );
+                out.push((at, id, "affliction_type", value.to_string()));
             }
         }
     }

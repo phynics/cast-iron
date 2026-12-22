@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-cast-iron-schema.workspace = true
+cast-iron-schema = { workspace = true, features = ["affliction-trap-fields"] }
 serde.workspace = true
 toml = "0.9"
 

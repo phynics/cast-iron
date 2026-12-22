@@ -1016,6 +1016,8 @@ mod tests {
             fields: crate::TypedFields::None,
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             aon: None,
             provenance: vec![],

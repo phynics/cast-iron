@@ -6,7 +6,7 @@
 //! copies. This check compares each pair that both state and reports every
 //! disagreement, naming both places, so a hand edit to one copy is noticed.
 
-use crate::check::is_item_slot;
+use crate::check::{AFFLICTION_TYPES, is_item_slot};
 use crate::load::Stored;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{
@@ -1314,11 +1314,300 @@ fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Option<Vec<Pair>> {
     ))
 }
 
+/// One printed row of an affliction or trap: a stat block row, or a bold label of a paragraph
+/// that opens with one (`**Save:** Fortitude DC 14`, `**Type** greater madness; **Save DC** 22`).
+struct Statement {
+    label: String,
+    value: String,
+    block: bool,
+}
+
+/// Every [`Statement`] of the body, in body order, for both forms.
+fn statements(body: &[Block]) -> Vec<Statement> {
+    let mut found = Vec::new();
+    for block in body {
+        match block {
+            Block::StatBlock { rows, .. } => {
+                found.extend(rows.iter().map(|row| Statement {
+                    label: row.label.clone(),
+                    value: comparison_text(&row.value).trim().to_string(),
+                    block: true,
+                }));
+            }
+            Block::Paragraph { content, .. }
+                if matches!(content.first(), Some(Inline::Strong { .. })) =>
+            {
+                for (start, inline) in content.iter().enumerate() {
+                    let Inline::Strong { c } = inline else {
+                        continue;
+                    };
+                    let rest = &content[start + 1..];
+                    let end = rest
+                        .iter()
+                        .position(|i| matches!(i, Inline::Break | Inline::Strong { .. }))
+                        .unwrap_or(rest.len());
+                    found.push(Statement {
+                        label: plain_text(c).trim().trim_end_matches(':').to_string(),
+                        value: comparison_text(&rest[..end])
+                            .trim()
+                            .trim_end_matches(';')
+                            .to_string(),
+                        block: false,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The first statement with one of `labels`. A later one belongs to another version of the
+/// affliction (a madness prints its original rules below), which the fields do not describe.
+fn statement<'a>(all: &'a [Statement], labels: &[&str]) -> Option<&'a Statement> {
+    all.iter().find(|statement| {
+        labels
+            .iter()
+            .any(|label| statement.label.eq_ignore_ascii_case(label))
+    })
+}
+
+/// A pair of a field and the statement that prints it; `printed` is the value the statement
+/// gives, which can differ from its own text (a drug's `Fortitude DC` row is a save).
+fn statement_pair(
+    text: &str,
+    field: &'static str,
+    value: String,
+    statement: &Statement,
+    printed: &str,
+    agree: bool,
+) -> Pair {
+    let label = &statement.label;
+    let (source, marker) = if statement.block {
+        (
+            format!("stat block row `{label}`"),
+            format!("{}:", label.to_lowercase()),
+        )
+    } else {
+        (
+            format!("`**{label}:**` line"),
+            format!("**{}", label.to_lowercase()),
+        )
+    };
+    Pair {
+        field,
+        field_value: value,
+        source,
+        source_line: body_line(text, |line| line.to_lowercase().contains(&marker)),
+        source_value: printed.to_string(),
+        agree,
+        missing: false,
+    }
+}
+
+/// The compare of a text field with the first statement of one of `labels`.
+fn same_text_pair(
+    text: &str,
+    all: &[Statement],
+    field: &'static str,
+    value: &Option<String>,
+    labels: &[&str],
+) -> Option<Pair> {
+    let value = value.as_ref()?;
+    let found = statement(all, labels)?;
+    let agree = normalize(value) == normalize(&found.value);
+    Some(statement_pair(
+        text,
+        field,
+        value.clone(),
+        found,
+        &found.value,
+        agree,
+    ))
+}
+
+/// The affliction type that a printed `Type` value names: its first word, or `insanity` for a
+/// madness. A drug's `Type` names how it is taken, not an affliction type.
+fn printed_affliction_type(printed: &str) -> Option<&'static str> {
+    let printed = normalize(printed);
+    let first = printed
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    AFFLICTION_TYPES
+        .into_iter()
+        .find(|kind| *kind == first)
+        .or_else(|| printed.contains("madness").then_some("insanity"))
+}
+
+fn affliction_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
+    let Some(fields) = &entry.affliction else {
+        return vec![];
+    };
+    let all = statements(&entry.body);
+    let mut pairs = Vec::new();
+    let type_statement = statement(&all, &["Type"]);
+    if let Some(value) = &fields.affliction_type {
+        if let Some(found) = type_statement
+            && let Some(printed) = printed_affliction_type(&found.value)
+        {
+            pairs.push(statement_pair(
+                text,
+                "affliction_type",
+                value.clone(),
+                found,
+                &found.value,
+                value == printed,
+            ));
+        }
+        // The type tag stays until the corpus holds the field everywhere, so the two agree.
+        let tags: Vec<&str> = entry
+            .tags
+            .iter()
+            .map(String::as_str)
+            .filter(|tag| AFFLICTION_TYPES.contains(tag))
+            .collect();
+        if !tags.is_empty() {
+            pairs.push(Pair {
+                field: "affliction_type",
+                field_value: value.clone(),
+                source: "type tag".into(),
+                source_line: field_line(text, "tags"),
+                agree: tags.contains(&value.as_str()),
+                source_value: tags.join(", "),
+                missing: false,
+            });
+        }
+    }
+    if let Some(value) = &fields.delivery {
+        // `Contracted: injury`; else `Poison (Sting-injury)`; else a drug's whole `Type`.
+        let printed = if let Some(found) = statement(&all, &["Contracted"]) {
+            Some((found, found.value.clone()))
+        } else {
+            type_statement.and_then(|found| {
+                let parenthesis = found
+                    .value
+                    .split_once('(')
+                    .and_then(|(_, rest)| rest.rsplit_once(')'))
+                    .map(|(inner, _)| inner.to_string());
+                match parenthesis {
+                    Some(inner) if printed_affliction_type(&found.value).is_some() => {
+                        Some((found, inner))
+                    }
+                    _ if printed_affliction_type(&found.value).is_none() => {
+                        Some((found, found.value.clone()))
+                    }
+                    _ => None,
+                }
+            })
+        };
+        if let Some((found, printed)) = printed {
+            let agree = normalize(value) == normalize(&printed);
+            pairs.push(statement_pair(
+                text,
+                "delivery",
+                value.clone(),
+                found,
+                &printed,
+                agree,
+            ));
+        }
+    }
+    if let Some(value) = &fields.save
+        && let Some(found) = statement(&all, &["Save", "Fortitude DC", "Save DC"])
+    {
+        let printed = if found.label.eq_ignore_ascii_case("Fortitude DC") {
+            format!("Fortitude DC {}", found.value)
+        } else if found.label.eq_ignore_ascii_case("Save DC") {
+            format!("DC {}", found.value)
+        } else {
+            found.value.clone()
+        };
+        let agree = normalize(value) == normalize(&printed);
+        pairs.push(statement_pair(
+            text,
+            "save",
+            value.clone(),
+            found,
+            &printed,
+            agree,
+        ));
+    }
+    for (field, value, label) in [
+        ("onset", &fields.onset, "Onset"),
+        ("frequency", &fields.frequency, "Frequency"),
+        ("cure", &fields.cure, "Cure"),
+        ("addiction", &fields.addiction, "Addiction"),
+        ("price", &fields.price, "Price"),
+        ("damage", &fields.damage, "Damage"),
+    ] {
+        pairs.extend(same_text_pair(text, &all, field, value, &[label]));
+    }
+    pairs
+}
+
+fn trap_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
+    let Some(fields) = &entry.trap else {
+        return vec![];
+    };
+    let all = statements(&entry.body);
+    let mut pairs = Vec::new();
+    for (field, value, label) in [
+        ("trap_type", &fields.trap_type, "Type"),
+        ("trigger", &fields.trigger, "Trigger"),
+        ("reset", &fields.reset, "Reset"),
+    ] {
+        pairs.extend(same_text_pair(text, &all, field, value, &[label]));
+    }
+    if let Some(value) = fields.cr
+        && let Some(found) = statement(&all, &["CR", "Challenge rating"])
+    {
+        let agree = challenge_rating_agrees(&found.value, value);
+        pairs.push(statement_pair(
+            text,
+            "cr",
+            value.display(),
+            found,
+            &found.value,
+            agree,
+        ));
+    }
+    // The stat block prints `Perception: DC 20`, the paragraph form `Perception DC: 20`.
+    for (field, value, labels) in [
+        (
+            "perception_dc",
+            fields.perception_dc,
+            ["Perception DC", "Perception"],
+        ),
+        (
+            "disable_device_dc",
+            fields.disable_device_dc,
+            ["Disable Device DC", "Disable Device"],
+        ),
+    ] {
+        if let Some(value) = value
+            && let Some(found) = statement(&all, &labels)
+        {
+            let printed = found.value.trim_start_matches("DC ").trim();
+            let agree = printed.parse() == Ok(value);
+            pairs.push(statement_pair(
+                text,
+                field,
+                value.to_string(),
+                found,
+                &found.value,
+                agree,
+            ));
+        }
+    }
+    pairs
+}
+
 /// Every pair in the entry that states a value in both places and disagrees.
 pub fn find_drift(stored: &Stored) -> Vec<Disagreement> {
     let entry = &stored.entry;
     let rows = stat_rows(&entry.body);
-    let pairs = match &entry.fields {
+    let mut pairs = match &entry.fields {
         TypedFields::Spell(_) => spell_pairs(entry, &stored.text, &rows),
         TypedFields::Creature(_) => {
             // `[fields]` describe the first stat set only.
@@ -1345,6 +1634,8 @@ pub fn find_drift(stored: &Stored) -> Vec<Disagreement> {
         }
         _ => vec![],
     };
+    pairs.extend(affliction_pairs(entry, &stored.text));
+    pairs.extend(trap_pairs(entry, &stored.text));
     pairs
         .into_iter()
         .filter(|pair| !pair.agree)
@@ -1399,6 +1690,8 @@ mod tests {
             fields,
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             provenance: vec![],
             license_refs: vec!["ogl-1.0a".into(), "legal#community-use".into()],
