@@ -19,6 +19,10 @@ All tokens are custom properties in `web/styles.css`. The color tokens have a li
 
 The stat block keeps its left accent rule; it is part of the identity.
 
+Printed statistics (spells, creatures, items, afflictions, traps, skills) are a stat block. A creature's
+statistics are split by the printed sections, each a heading with its own block. Prose never sits inside
+a block ([decision](docs/decisions/2026-12-22-printed-statistics-are-stat-blocks.md)).
+
 ### Type scale
 
 Body text is `--font-text` at `--step-0` (1rem) with `--leading`. `h1`, `h2` and `h3` use `--font-display`, weight 600 and `--leading-tight`. All sizes are rem, so they scale with Dynamic Type.
