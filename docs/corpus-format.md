@@ -22,7 +22,6 @@ exclusions.toml                 what the import left out and why; rows are only 
 history.toml                    frozen results of the import; never edited
 aliases.toml                    legacy-to-canonical map (optional, when the library has one)
 option-groups.toml              class-option vocabulary (optional, schema 4)
-power-exceptions.toml           class-option powers that stay non-canonical on purpose (optional; read only by corpus-check)
 membership-exceptions.toml      book memberships that stay without a `[[sources]]` row on purpose (optional; read only by corpus-check)
 ```
 
@@ -214,7 +213,7 @@ trades = [
 
 | Key | Rule |
 |---|---|
-| `replaces` or `alters` | Exactly one. The feature name as the book prints it. Kept as written, and the drift check compares the list of each key with the `**Replaces:**` and `**Alters:**` lines. |
+| `replaces` or `alters` | Exactly one. The feature name as the book prints it. Kept as written, and the drift check compares it with the printed trade sentences. |
 | `feature` | Optional. A heading anchor of a base class entry. A trade without it is unresolved: it keeps its printed name, and no compatibility filter treats it as compatible with anything. |
 | `class` | Optional, only with `feature`. The base class entry whose anchor it is. Required when more than one base class of the entry holds the anchor (an archetype of several classes, a class option whose group has several classes); otherwise the compiler drops it. |
 | `levels` | Optional, only with `feature`. The class levels at which the trade applies: 1 to 20, ascending, each once. No `levels` means every level of the feature. |
@@ -236,7 +235,7 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 | Rule | Result |
 |---|---|
 | A trade has exactly one of `replaces` and `alters`, with a text that is not blank; `levels`, `power` and `class` need a `feature`. | The reader fails the file (format 2). |
-| The printed names of the trades with each key agree with the `**Replaces:**` and `**Alters:**` lines of the normal part, and an entry with such lines has trades for that key. | Drift: fails (see [Drift between fields and body](#drift-between-fields-and-body)). |
+| Every trade is stated by a printed trade sentence. In an entry with `features`, every trade sentence of a listed feature, and of the places that print trades without `by`, is also covered by trades. Without `features`, sentences are compared only when the entry stores a trade. | Drift: fails (see [Drift between fields and body](#drift-between-fields-and-body)). |
 | A `feature` is a heading anchor of a base class, and a `class` is a base class that holds the anchor. | Fails. |
 | `levels` run from 1 to 20, ascending, each once. | Fails. |
 | No two trades of one key (two `replaces`, or two `alters`) with the same printed words name the same anchor with a shared level (no `levels` shares every level) and the same `power`. Printed words are the same when they match ignoring ability tags such as `(Ex)`, case and runs of whitespace (so "Bravery" and "Bravery (Ex)" are one name and still an error); trades with different printed words may overlap (owner ruling 56: the two conditional replacements of wild shape of the Fungal Pilgrim, "wild shape if ... as her nature bond"). An archetype may alter a feature and replace one instance of it. | Fails in format 2, warns in format 1. |
@@ -281,6 +280,9 @@ prove:
    resolved, or that the format 1 reader resolved, gives way; a format 2 feature stays as written.
 4. An entry whose normal part prints `**Replaces:**` or `**Alters:**` lines for a key that has no
    trade gets one unresolved trade per printed name first, then step 2.
+
+The drift check reads trade sentences only. So `corpus-check` rejects the trades that the migration
+writes from rows, until the entry prints a sentence for each.
 
 A position in a list, the length of a list, a name that only starts with or contains a feature
 name (`Improved evasion` is not `Evasion`), a list of numbers (`Armor training 1, 2, 3, and 4`),
@@ -1398,13 +1400,13 @@ error: the pinned corpus `v0.1.2` has 0 disagreements, and `corpus-check` and
 | creature | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities` | the `CR` or `Challenge rating`, `Type`, `Subtype`, `Size`, `AC` or `Armor class`, `Touch` and `Flat-footed`, `hp` or `Hit points`, `Fort`, ... rows |
 | item | `price`, `weight`, `slot`, `aura`, `caster_level` | the `Price`, `Weight`, `Slot` (through the closed vocabulary), `Aura`, `CL` rows |
 | feat | `prerequisites`, `benefit`, `normal`, `special` | the bold `**Prerequisites:**`, `**Benefit:**`, `**Normal:**`, `**Special:**` lines |
-| archetype | the `replaces` and `alters` trades | every bold `**Replaces:**` and `**Alters:**` line, in body order; for an entry with `features` (format 4), the trade sentences of its feature sections |
-| class_option | the `replaces` and `alters` trades | every bold `**Replaces:**` and `**Alters:**` line, in body order; for an entry with `features` (format 4), the trade sentences of its feature sections |
+| archetype | the `replaces` and `alters` trades | the trade sentences of its feature sections; for an entry without `features`, the trade sentences of the normal part |
+| class_option | the `replaces` and `alters` trades | the same as for an archetype |
 
 **An entry with `features` (format 4).** The printed form has no `**Replaces:**` row: the book
-prints the trade as a sentence at the end of the feature ("This ability replaces bravery."). When
-an entry lists `features`, the drift check does not read those rows. It reads the trade sentences
-of each feature's section instead (the whole body, cut only at another publication's `**Sources:**`
+prints the trade as a sentence at the end of the feature ("This ability replaces bravery."). The
+drift check reads no `**Replaces:**` or `**Alters:**` row. It reads the trade sentences
+of each feature's section (the whole body, cut only at another publication's `**Sources:**`
 block), and compares them with the trades that name the feature in `by`:
 
 - every trade's name appears in a trade sentence, with the same op (`replaces` or `alters`), of at
@@ -1568,14 +1570,14 @@ the per-step trades `Armor training 2` and `Armor training 3` cover the sentence
 and 3". A range of steps reads the same way: "gun training 1 to 4", "gun training 1-4" and the same
 with an en dash are the steps 1, 2, 3 and 4 (a head, a rising range of at most 20 steps).
 
-An entry without `features` (a single-power class option prints no heading and has none) takes
-either form during the transition: when the normal part holds a `**Replaces:**` or `**Alters:**`
-row, the row comparison above decides; when it holds none, has trades, and prints trade sentences
-anywhere in the normal part, the same coverage rules apply to those sentences (each sentence is
-covered by the trades of its op, and each trade appears in a sentence of its op). An entry with
-trades and neither form is drift, as before, so the pinned format 3 corpus gives the results it
-gave before format 4. A wording that the reader cannot read is fixed by adding the wording to the
-reader with a test, not by an exception list.
+An entry without `features` (a single-power class option prints no heading and has none) takes the
+trade sentences anywhere in the normal part, with the same coverage rules: each sentence is covered
+by the trades of its op, and each trade appears in a sentence of its op. So a trade with no sentence
+is drift. A sentence in an entry that stores no trade is not compared: such an entry can be a page
+that collects several archetypes, whose trades their own entries store (Animal Shamans, Oathbound
+Paladin), or can print a note about other options that reads like a trade ("These discoveries modify
+bombs ..."). A wording that the reader
+cannot read is fixed by adding the wording to the reader with a test, not by an exception list.
 
 The feature of a trade has no second copy in the body. It is checked against the class entry's
 heading anchors, and a trade warns when its printed name resolves confidently to another anchor
@@ -1608,16 +1610,40 @@ entry joins the list, read its heading.
 
 ## Class-option powers
 
-In format 4, every archetype and every entry with a nonempty `features` list uses printed
-feature prose (#779). The checker rejects individual bold import rows in those entries, even
-without a power name. This includes the effect labels and their aliases below, action, level,
-usage and trade rows, and bold upgrade leads. The check also catches `Details`, `Gained class skills`
-and `Lost class skills` outside powers. It treats `Spells` as an import label only in class
-options because classes and archetypes also print that label. Write upgrade sentences as ordinary
-prose. Printed run-ins such as `**Special:**` and `**Replacement Power:**` remain valid.
-Power exceptions cannot waive this check.
+### Import rows
 
-The following layout still applies to unconverted class options.
+The retired upstream import wrote a class feature as a bold name paragraph followed by bold-label
+rows. The corpus prints feature prose instead (#779). In format 4, `corpus-check` fails on an import
+row in every `archetype`, `class_option` and `class` entry, and in the 34 `rule` entries that are
+shaped like class features (17 `ref/ability/*` lists, the 11 Core Rulebook class chapters and
+the 6 medium spirits; the ids are `FEATURE_RULES` in `crates/corpus/src/check_powers.rs`). Only
+top-level paragraphs are read. The import rows are:
+
+- an effect row (`Passive`, `Ability`, `Standard`, `Move`, `Swift`, `Immediate`, `Free`,
+  `Full-round`, `Benefit`), its aliases (`Fullround`, `Passive Ability`, `Standard Action`), a
+  numbered label such as `Ability2`, and `Action`;
+- `Gained`, `Usage`, `Replaces`, `Alters`, `Replace`, `Alter`, `Modifies`;
+- `Flavor`, `Choice`, `Info`, `Prereq`;
+- a level row (`**At 8th Level:**`), a bold lead (`**At 8th level,**`) and a plain
+  `At 8th level: ...` upgrade;
+- `Gained class skills`, `Lost class skills` and `Details`;
+- `Spells` and `Cantrips`, in class options only, because classes and archetypes print these labels.
+
+The label is read in every spelling: with the colon inside or outside the bold text
+(`**Usage:**`, `**Usage**:`), without a colon when text follows (`**Usage** 1/day`), in any case,
+and inside emphasis (`_**Usage:** 1/day_`). A paragraph of bold text alone without a colon is a
+subhead, not a row: bardic masterpieces print **Action** that way.
+
+Write upgrade sentences as ordinary prose. Other bold labels are printed text and stay valid, such
+as `**Special:**`, `**Prerequisite:**`, `**Element:**`, `**Deities:**` and `**Replacement Power:**`.
+
+The one allowance is `Details` in a class option without `features`: the companions, bardic
+masterpieces, ranger traps and Hellknight orders were left out of the rewrite (ruling Q2 on #540).
+See [import rows are errors](decisions/2026-12-22-import-rows-are-errors.md).
+
+### Power layout
+
+The check below still runs on every `class_option` entry.
 
 A class-option power (a school power, revelation, hex, curse, spirit ability or domain power)
 is a bold name paragraph followed by labeled rows. The decision
@@ -1665,38 +1691,9 @@ every reason:
 error: entries/hex/evil-eye.md:15: [powers] entry `ref/hex/evil-eye`: the power `Evil Eye (Su)` is not in the canonical form: `Flavor` is out of order [out-of-order]; the legacy label `At 8th Level:` [legacy-label]
 ```
 
-A last line counts the failing powers and the entries that hold a power (or, when every failing power
-has an exception, the excepted powers). That line is a **warning** and stays informational. The rule
-has been an error since the pin of corpus v0.1.35, which resolved the class options of the corpus
-repository (phynics/cast-iron-data#88, phynics/cast-iron#557); only the powers that
-`power-exceptions.toml` names are excepted.
-
-### Power exceptions
-
-`power-exceptions.toml` in the corpus root is optional. It lists the class-option powers that print
-cannot settle (a book that is not among the reviewed PDFs, a block that print does not set as a
-power, an effect that the corpus does not hold) and that therefore stay in a non-canonical form.
-The check skips a failing power that the file names, counts it in the last line, and never hides
-the others (each of those is an error). The file is plain data that only `corpus-check` reads. When the file is absent, no power is
-excepted. The content compiler does not read it, and the entries and the format number do not change.
-
-```toml
-[[exception]]
-id = "ref/hkorder/order-of-the-chain"   # the entry id
-name = "Reckoning"                       # the power's name as the entry writes it
-occurrence = 1                           # which power of that name in the entry, from 1
-span_sha256 = "..."                      # 64 lowercase hex digits; the corpus repository's script checks it, corpus-check does not compute it
-reason = "..."                           # why print cannot settle the power
-print = "Path of the Hellknight p. 10"   # the book title and page that was checked, or why none exists
-```
-
-Every key is required, `span_sha256` is 64 lowercase hex digits, `reason` and `print` need a text, and a
-second row for one `(id, name, occurrence)` is an error, as is an unknown key. An exception that
-matches no class-option power (an unused row), and one whose power passes validation (an obsolete
-row), is an error (`remove the exception`), so the file cannot keep a row that excepts nothing. A power
-that an exception names and that later passes validation therefore fails the check until the row is
-removed. A malformed file is an error too, and the failing powers are then checked without exceptions. The occurrence counts the candidates of that name in the entry, in file
-order, as the corpus repository's script does.
+A last line counts the failing powers and the entries that hold a power. That line is a **warning**
+and stays informational. The rule has been an error since the pin of corpus v0.1.35
+(phynics/cast-iron-data#88, phynics/cast-iron#557).
 
 ### Class-option residue
 
@@ -1717,7 +1714,7 @@ that names the path, line, entry id and defect slug:
 
 Only top-level paragraphs of `class_option` entries are scanned. A literal `~` inside prose and a
 numbered effect label such as `Ability2` are not residue guards: the first is report-only in the
-corpus survey, and the power validator above reports the second.
+corpus survey, and the import-row rule reports the second.
 
 ## Formatting
 
