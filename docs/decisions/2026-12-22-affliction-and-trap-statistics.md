@@ -4,7 +4,7 @@ date: 2026-12-22
 status: current
 superseded_by: []
 issues: [670]
-prs: []
+prs: [922]
 area: corpus
 ---
 
