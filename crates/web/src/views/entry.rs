@@ -1176,6 +1176,7 @@ fn EntryView(
         .as_ref()
         .map(Sections::body_marks)
         .unwrap_or_default();
+    let features_lead = class_sections.as_ref().and_then(Sections::features_lead);
     // A link to `?s=archetypes` opens at that section once the page has rendered. The page keys
     // on the route without its section, so the address is read from the live route.
     let live = route::use_route().get_untracked();
@@ -1303,7 +1304,7 @@ fn EntryView(
         {switcher}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}

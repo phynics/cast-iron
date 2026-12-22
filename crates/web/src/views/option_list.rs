@@ -89,7 +89,7 @@ fn scrolled() -> f64 {
 
 /// How far down the page the sticky bar of a class page covers the view: the masthead and the
 /// switcher.
-fn covered_to() -> f64 {
+pub fn covered_to() -> f64 {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return 0.0;
     };
