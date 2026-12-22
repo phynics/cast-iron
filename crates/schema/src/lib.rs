@@ -40,12 +40,18 @@ use std::fmt;
 
 pub mod books;
 pub mod compact;
+pub mod equipment;
 pub mod hazards;
 pub mod headings;
 pub mod manifest_check;
 pub mod power;
 pub mod stat_sets;
-#[cfg(feature = "affliction-trap-fields")]
+#[cfg(feature = "printed-fields")]
+pub use equipment::{
+    ArmorClass, ArmorFields, Critical, DamageSize, PhysicalDamage, TypesJoin, WeaponClass,
+    WeaponDamage, WeaponFields, WeaponProficiency,
+};
+#[cfg(feature = "printed-fields")]
 pub use hazards::{AfflictionFields, TrapFields};
 pub use stat_sets::StatSet;
 mod tagged;
@@ -342,18 +348,32 @@ pub struct RuleEntry {
     /// The printed rows of an `affliction` entry (#670). Optional and additive: omitted when
     /// absent, ignored by an older reader. See [`hazards`] for the feature that reads it.
     #[cfg_attr(
-        feature = "affliction-trap-fields",
+        feature = "printed-fields",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
-    #[cfg_attr(not(feature = "affliction-trap-fields"), serde(skip))]
+    #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
     pub affliction: Option<hazards::Affliction>,
     /// The printed rows of a `trap` entry (#670), as [`Self::affliction`].
     #[cfg_attr(
-        feature = "affliction-trap-fields",
+        feature = "printed-fields",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
-    #[cfg_attr(not(feature = "affliction-trap-fields"), serde(skip))]
+    #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
     pub trap: Option<hazards::Trap>,
+    /// The weapon rows of an `item` stat block (#671). See [`equipment`].
+    #[cfg_attr(
+        feature = "printed-fields",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
+    pub weapon: Option<equipment::Weapon>,
+    /// The armor rows of an `item` stat block (#671), as [`Self::weapon`].
+    #[cfg_attr(
+        feature = "printed-fields",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
+    pub armor: Option<equipment::Armor>,
     /// Every resolved internal reference that the body holds, deduplicated and sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntryReference>,

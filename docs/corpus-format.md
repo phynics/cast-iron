@@ -1370,6 +1370,44 @@ printed dash gives nothing and is not listed.
 `Effect`, `Initial Effect`, `Secondary Effect`, `Dormancy Effect`, `Terrain`, `Duration` and `Cost`
 are not read.
 
+## Weapon and armor statistics
+
+The corpus states these values only in the stat blocks of `item` entries. The compiler reads them
+into the optional keys `weapon` and `armor` of the library entry (#671). An entry can have both, as
+a shield does. `attributes` and every corpus key stay as they are.
+
+A stat block states a weapon when it has a row `Damage`, `Critical`, `Dmg (S)`, `Dmg (M)`,
+`Dmg (S)/(M)`, `Misfire` or `Weapon Class`, and armor when it has a row `Armor Bonus`,
+`Armor/Shield Bonus`, `Shield Bonus`, `Max Dex Bonus`, `Maximum Dex Bonus`, `Armor Check Penalty`,
+`Arcane Spell Failure` or `Arcane Spell Failure Chance`. Labels ignore case, spaces and a `Weapon:`
+or `Armor:` prefix; a prefixed row wins over a plain one. Rows are read from that one block only.
+An entry that states a weapon, or armor, in two blocks or in rows of several variants
+(`Leather: Armor/ShieldBonus`) gives no value for it and one line in the report. Siege engines
+(`ref/eq-siegeengine/`, or a `Crew` row) are not read.
+
+The reader is strict, as for afflictions and traps: a value outside this table is listed in
+`refused-rows.tsv`; a missing row or a printed dash gives nothing and is not listed.
+
+| Value | Row | Accepted |
+|---|---|---|
+| `weapon.proficiency` | `Proficiency` | `simple`, `martial` or `exotic`, optionally with ` Weapons`; `exotic (firearms)` and `exotic (heavy weaponry)` give `exotic`. |
+| `weapon.class` | `Category` or `Weapon Class`; `Type` when it holds the class | `light`, `one-handed`, `two-handed` or `ranged`, optionally with ` Weapons` or ` Melee Weapons`; `one-handed melee`, `light melee`, `two-handed ranged` and the like. A ranged weapon is `ranged`, whatever hands it takes. |
+| `weapon.damage` | `Damage`, or `Dmg (S)` and `Dmg (M)` | `1d4 (small), 1d6 (medium)` or one of the two. Each size holds one amount, or one for each end (`1d8/1d6`), and both sizes have the same number. `Dmg (L)` and `Dmg (T)` are not read. |
+| `weapon.critical` | `Critical` | `×N`, `19-20/×N` (threat from 15 to 20), or `×N/×M` for the two ends. |
+| `weapon.range` | `Range` | A number and `ft.`: the range increment. |
+| `weapon.types`, `types_join` | `Damage Type`; else `Type` | `B`, `P`, `S`, or two or three joined by `or` (`any`), `and` or `&` (`all`). |
+| `weapon.special` | `Special` | A comma list of the special qualities of the weapon tables, stored in lower case. |
+| `weapon.groups` | `Weapon Group` | A `;` list of weapon group names. |
+| `weapon.misfire` | `Misfire` | `1` or `1-2`, optionally `(5 ft.)` or `(see text)`, kept as printed. |
+| `weapon.capacity` | `Capacity` | A whole number. |
+| `armor.class` | `Armor Type`, `Category` or `Type` | `light`, `medium`, `heavy` or `shield`, optionally with ` armor`. A block with `Shield Bonus` and none of these rows is a `shield`. |
+| `armor.bonus`, `max_dex` | the bonus and maximum Dex rows | `+N` or `0`. |
+| `armor.check_penalty` | `Armor Check Penalty` | `-N`, `–N` or `0`. |
+| `armor.spell_failure` | the spell failure row | A percentage. |
+| `armor.speed_30`, `speed_20` | `Speed`, or `Speed (30 ft.)` and `Speed (20 ft.)` | `30 ft./20 ft.` for `Speed`, the 30-foot value first; else `20 ft.`. |
+
+`Cost`, `Price`, `Weight` and `Usage` are not read here.
+
 ## Drift between fields and body
 
 Some values live twice in an entry: in `[fields]`, and in the body. `corpus-check`

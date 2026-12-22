@@ -1018,6 +1018,8 @@ mod tests {
             race_group: None,
             affliction: None,
             trap: None,
+            weapon: None,
+            armor: None,
             links: vec![],
             aon: None,
             provenance: vec![],

@@ -88,6 +88,115 @@ pub fn row<'a>(rows: &'a [Row], labels: &[&str]) -> Option<&'a Row> {
     })
 }
 
+/// A printed dash states that there is no value.
+pub fn is_dash(value: &str) -> bool {
+    matches!(value, "—" | "–" | "-")
+}
+
+/// Digits only: `u32::parse` also accepts a leading `+`.
+pub fn number(text: &str) -> Option<u32> {
+    text.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// An amount: `4`, `1d4` or `2d6+1`.
+pub fn is_amount(text: &str) -> bool {
+    let (text, bonus) = text.split_once('+').unwrap_or((text, "0"));
+    let dice = match text.split_once('d') {
+        Some((count, sides)) => number(count).is_some() && number(sides).is_some(),
+        None => number(text).is_some(),
+    };
+    dice && number(bonus).is_some()
+}
+
+/// The rows of each stat block of a body.
+pub fn stat_blocks(body: &[Block]) -> Vec<Vec<Row>> {
+    body.iter()
+        .filter_map(|block| match block {
+            Block::StatBlock { rows, .. } => Some(
+                rows.iter()
+                    .map(|row| Row {
+                        label: row.label.trim().to_string(),
+                        value: value_text(&row.value),
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The rows of one entry, or of one of its stat blocks, and the list of refused rows.
+pub struct Reader<'a> {
+    id: &'a EntryId,
+    pub rows: Vec<Row>,
+    refused: &'a mut Vec<Refusal>,
+}
+
+impl<'a> Reader<'a> {
+    /// A reader of `rows`, which are rows of the entry `id`.
+    pub fn new(id: &'a EntryId, rows: Vec<Row>, refused: &'a mut Vec<Refusal>) -> Self {
+        Reader { id, rows, refused }
+    }
+
+    /// The first row with one of `labels`; a printed dash states that there is no value.
+    pub fn row(&self, labels: &[&str]) -> Option<Row> {
+        row(&self.rows, labels)
+            .filter(|row| !is_dash(&row.value))
+            .cloned()
+    }
+
+    pub fn refuse(&mut self, row: &Row, reason: &'static str) {
+        self.refused.push(Refusal {
+            id: self.id.clone(),
+            label: row.label.clone(),
+            printed: row.value.clone(),
+            reason,
+        });
+    }
+
+    /// The value that `parse` reads from `row`, or a refusal.
+    pub fn parse<T>(
+        &mut self,
+        row: &Row,
+        parse: impl FnOnce(&str) -> Option<T>,
+        reason: &'static str,
+    ) -> Option<T> {
+        let value = parse(&row.value);
+        if value.is_none() {
+            self.refuse(row, reason);
+        }
+        value
+    }
+
+    /// [`Self::parse`] of the first row with one of `labels`, if the body prints one.
+    pub fn value<T>(
+        &mut self,
+        labels: &[&str],
+        parse: impl FnOnce(&str) -> Option<T>,
+        reason: &'static str,
+    ) -> Option<T> {
+        let row = self.row(labels)?;
+        self.parse(&row, parse, reason)
+    }
+
+    /// A value kept as printed, when `accepts` holds.
+    pub fn text(
+        &mut self,
+        labels: &[&str],
+        accepts: impl FnOnce(&str) -> bool,
+        reason: &'static str,
+    ) -> Option<String> {
+        self.value(
+            labels,
+            |value| accepts(value).then(|| value.to_string()),
+            reason,
+        )
+    }
+}
+
 /// The refused rows as a tab-separated file, ordered by entry id; the rows of one entry keep
 /// the order in which the reader asked for them.
 pub fn refusals_tsv(refused: &[Refusal]) -> String {
