@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus, goOffline } from "./fixtures";
-import { latestPrintingGroups, listLetters, memberBooks, installLibrary, openBookGroups, waitControlled, waitResults } from "./helpers";
+import { latestPrintingGroups, listLetters, memberBooks, installLibrary, offNotice, openBookGroups, waitControlled, waitResults } from "./helpers";
 
 const corpus = loadCorpus();
 /**
@@ -79,7 +79,7 @@ test("Source variants retain distinct entries in browse and search after book fi
   await page.goto("#/");
   await page.locator(`.home-bookmarks a[href="#/entry/${variants[0].id}"]`).click();
   await expect(page.locator("h1")).toHaveText(title);
-  await expect(page.getByText(/This entry's book is turned off/)).toBeVisible();
+  await expect(page.locator(".disabled-book-notice")).toContainText(offNotice(variants[0].id).text);
   await expect(page.getByText("It stays in your Starred list.")).toBeVisible();
 });
 

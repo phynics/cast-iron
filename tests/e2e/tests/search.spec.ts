@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, num, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
+import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, num, offNotice, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -2380,7 +2380,7 @@ async function checkInactiveResults(page: Page, width: number) {
     await expect(page).toHaveURL(new RegExp(address + "$"));
     const notice = page.locator(".disabled-book-notice");
     await expect(notice).toContainText("Search hides it by default. You can show inactive matches for one search.");
-    await expect(notice.getByRole("link", { name: "Manage books" })).toHaveAttribute("href", "#/books/manage");
+    await expect(notice.getByRole("link", { name: "Manage books" })).toHaveAttribute("href", offNotice("ref/invtalent/domino-effect").href);
     expect(await storedMeta(page, "disabled_books")).toEqual(saved);
   };
   await page.goto(address);

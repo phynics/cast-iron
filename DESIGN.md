@@ -867,7 +867,7 @@ A page that cannot show what was asked for follows `Entry unavailable`: an H1 th
 | Chapter unavailable | `Chapter unavailable`, and the document title says the same | `.error`: `This chapter isn't in this book. The link may be old or mistyped.` | `Open the book`, `Browse all books` |
 | A book's contents or chapter cannot load | the page keeps its `h1` (a chapter shows `Chapter unavailable`) | `.error`: `This book's contents can't be read on this device. Open Settings and verify the library.`, with the details disclosure | `Open Settings` |
 
-The entry page of a turned-off book shows a `.notice`: `This entry's book is turned off, so it doesn't appear in search or lists.`, then `It stays in your Starred list.` only when the entry is starred, then the link `Manage books`.
+The entry page of a turned-off book shows a `.notice`: `This entry's book, {Book}, is turned off. Browse lists omit it. Search hides it by default. You can show inactive matches for one search.`, then `It stays in your Starred list.` only when the entry is starred, then the link `Manage books`, which opens Manage books with that title in Find a book. When several books print the entry, all of them are off: the notice names the first (`This entry's books, {Book} and 2 others, are turned off.`) and says before the link `Turning on any one of the books lists it again.` (`docs/decisions/2026-12-22-the-turned-off-notice-names-a-book.md`).
 
 ### Offline
 
