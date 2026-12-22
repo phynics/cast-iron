@@ -1373,6 +1373,9 @@ pub fn Search() -> impl IntoView {
             // The requested page is sliced only after eligible hits have been ranked and counted.
             let has_revisions = u64::from(revision_state.is_some());
             let runs = !current.q.trim().is_empty() || current.filter_count() > 0;
+            // The hits on screen belong to the previous query until this run ends. The region
+            // must not name the new query and a finished time together before that (#927).
+            search_ms.set(None);
             spawn_local(async move {
                 // A search that outlives the screen must not read its signals: the owner is
                 // disposed when the reader leaves, and reading a disposed value panics. Finish
@@ -1384,7 +1387,6 @@ pub fn Search() -> impl IntoView {
                 if !runs {
                     cached_pages.update_value(|slot| *slot = None);
                     phase.set(Phase::Idle);
-                    search_ms.set(None);
                     inactive.set(None);
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;

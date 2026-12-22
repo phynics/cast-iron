@@ -770,6 +770,24 @@ installedTest("Chip counts keep their last value while a query is pending", asyn
   expect((await widths()).length).toBe(widthsBefore.length);
 });
 
+test("The results region reports a finished search only with that search's own hits (#927)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/search?q=fir");
+  await waitResults(page, "fir");
+  const previous = (await hitTitles(page))[0];
+  // Read the first hit in the first task in which the region reports the new query as finished.
+  const first = await page.evaluate(async () => {
+    const region = document.querySelector<HTMLElement>(".results-region")!;
+    location.hash = "#/search?q=fireball";
+    while (region.dataset.query !== "fireball" || !region.dataset.searchMs) {
+      await new Promise(resolve => setTimeout(resolve));
+    }
+    return region.querySelector(".results .hit-title")?.textContent;
+  });
+  expect(first).not.toBe(previous);
+  expect(first).toBe("Fireball");
+});
+
 test("Search operates entirely offline", async ({ page, context, server }) => {
   test.setTimeout(300_000);
   await installLibrary(page);
