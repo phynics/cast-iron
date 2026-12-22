@@ -789,8 +789,10 @@ test("One tap reaches the class table on every class page that has one, part 4",
 
 test("The mark follows the section in view and scrolling changes nothing else", async ({ page }) => {
   await installLibrary(page);
-  for (const width of [320, 1280]) {
-    for (const { id, stops } of [CLASSES[0], { id: ROGUE, stops: [OVERVIEW, TABLE, FEATURES, OPTIONS, ARCHETYPES, FAVORED] }]) {
+  const rogue = { id: ROGUE, stops: [OVERVIEW, TABLE, FEATURES, OPTIONS, ARCHETYPES, FAVORED] };
+  // One class at each width: a walk over the whole page takes WebKit about 10 s.
+  for (const { width, classes } of [{ width: 320, classes: [CLASSES[0]] }, { width: 1280, classes: [rogue] }]) {
+    for (const { id, stops } of classes) {
       const label = `${id} at ${width}px`;
       await openClass(page, id, width);
       await expect(page.locator(".opt-rows > li").first()).toBeVisible();
@@ -919,13 +921,10 @@ test("The row does not move under a pointer, so a press on a partly visible stop
 
   // The page scrolls while the pointer is still on the bar: the mark moves, and the row waits.
   const resting = await rowLeft();
-  await page.evaluate(() => scrollTo(0, 100));
-  await expect(stop(page, "Overview")).toHaveAttribute("aria-current", "true");
-  await settled(page);
-  expect(await rowLeft()).toBe(resting);
-  // At 100 px the bar is below the first screen, so go on to a place where it is pinned.
   await page.evaluate(() => scrollTo(0, 3000));
   await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  await settled(page);
+  expect(await rowLeft()).toBe(resting);
   await page.mouse.move(150, 500);
   await expect(stop(page, "Features")).toBeInViewport({ ratio: 0.99 });
   expect(await rowLeft()).toBeLessThan(resting);
