@@ -10743,6 +10743,7 @@ ref/druiddomain/serpent
 ref/druiddomain/swamp
 ref/druiddomain/the-uskbond
 ref/druiddomain/vermin
+ref/druiddomain/vermin-ismc
 ref/druiddomain/vulture
 ref/druiddomain/wolf
 ref/eidolon/aberrant
