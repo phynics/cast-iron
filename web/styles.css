@@ -7503,8 +7503,18 @@ label.choice-row {
   gap: 0 var(--space-4);
 }
 
+/* A chip fills its grid cell, so the hairlines of a row line up when one label wraps. */
 .tools-page .jump-list > li {
+  display: flex;
   max-width: 100%;
+}
+
+/* Condition names are short: on a phone two stand side by side, in reading order across the row.
+   The minimum grows with the text, so a narrow screen with large text keeps one column. */
+@media (max-width: 47.99rem) {
+  .tools-page section[aria-labelledby="quick-conditions"] .jump-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  }
 }
 
 .tools-page .jump {
@@ -7673,10 +7683,35 @@ label.choice-row {
   line-height: 1.3;
 }
 
-@media (pointer: coarse) {
-  .list-page .entry-list li {
-    min-height: var(--touch);
-  }
+/* A row is one target (#917). The title link's hit area covers the row, and the row is at least
+   the touch size. The link keeps its own box, so the focus ring stays on the title. A second
+   control in a row must sit above that area (`position: relative; z-index: 1`), as the chain
+   marker does to keep its tooltip. */
+.entry-list li {
+  position: relative;
+}
+
+.entry-list li > a::after,
+.opt-row .opt-title > a::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -1px; /* over the row's hairline too */
+}
+
+.entry-list .chain-mark {
+  position: relative;
+  z-index: 1;
+}
+
+/* One pixel more than the touch size, for the hairline. */
+.list-page .entry-list li,
+.arch-row,
+.opt-row {
+  min-height: calc(var(--touch) + 1px);
+}
+
+.arch-row {
+  align-content: center;
 }
 
 .chain-legend {

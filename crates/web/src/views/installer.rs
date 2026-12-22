@@ -142,7 +142,7 @@ pub fn InstallPanel(
                 Phase::Checking => view! { <p class="status" role="status">"Checking the library…"</p> }.into_any(),
                 Phase::Offer => match mode {
                     InstallMode::Fresh => view! {
-                        <p>"The library is saved on this device for offline use."</p>
+                        <p>"Download the library once. After that, you can use it offline."</p>
                         <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download"</button>
                         <details class="recovery-details install-ios-note">
                             <summary>

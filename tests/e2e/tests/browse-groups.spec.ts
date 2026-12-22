@@ -1414,3 +1414,62 @@ for (const width of [390, 1280]) {
     expect(creatures.page).toBeLessThanOrEqual(0);
   });
 }
+
+// ---- The whole row opens the entry (#917) ----------------------------------------------------
+
+/**
+ * The lowest live height among the plain rows of a list, in px: how many points down each row, at
+ * its left, middle and right, hit the row's own link.
+ */
+const lowestLiveHeight = (page: Page, rows: string) =>
+  page.locator(rows).evaluateAll((items) => {
+    let lowest = Infinity;
+    for (const row of items.filter((item) => !item.querySelector("details")).slice(0, 8)) {
+      row.scrollIntoView({ block: "center" });
+      const box = row.getBoundingClientRect();
+      const link = row.querySelector("a");
+      for (const x of [box.left + 4, box.left + box.width / 2, box.right - 4]) {
+        let live = 0;
+        for (let y = box.top + 0.5; y < box.bottom; y++) {
+          if (document.elementFromPoint(x, y)?.closest("a") === link) live++;
+        }
+        lowest = Math.min(lowest, live);
+      }
+    }
+    return lowest;
+  });
+
+for (const width of [320, 390, 1280]) {
+  test(`A row opens its entry from the book line and is live over 44 px at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await installLibrary(page);
+    await page.goto("#/browse/kind/feat?l=A");
+    const row = page.locator(".letter-group .entry-list > li:has(> a):has(> .row-source)").first();
+    const link = row.locator("a");
+    await expect(row.locator(".row-source")).toBeVisible();
+    expect(await lowestLiveHeight(page, ".letter-group .entry-list > li")).toBeGreaterThanOrEqual(44);
+    // A list of one book has no book line, so its rows are the lowest.
+    await page.goto("#/browse/kind/feat?source=core-rulebook");
+    await expect(page.locator(".entry-list > li").first()).toBeVisible();
+    await expect(page.locator(".entry-list .row-source")).toHaveCount(0);
+    expect(await lowestLiveHeight(page, ".entry-list > li")).toBeGreaterThanOrEqual(44);
+
+    // The archetype and option rows of a class page are the same target.
+    await page.goto("#/entry/ref/class/rogue?s=archetypes");
+    await expect(page.locator(".arch-rows > li").first()).toBeVisible();
+    expect(await lowestLiveHeight(page, ".arch-rows > li")).toBeGreaterThanOrEqual(44);
+    await page.goto("#/entry/ref/class/rogue?s=options&group=rogue-talent");
+    await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+    expect(await lowestLiveHeight(page, ".opt-rows > li")).toBeGreaterThanOrEqual(44);
+
+    await page.goto("#/browse/kind/feat?l=A");
+    const href = (await link.getAttribute("href"))!;
+    const line = row.locator(".row-source");
+    await line.scrollIntoViewIfNeeded();
+    // A press at the point, as a finger makes it: a locator click would refuse the covered text.
+    const box = (await line.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(href);
+    await expect(page.getByTestId("entry-title")).toBeVisible();
+  });
+}

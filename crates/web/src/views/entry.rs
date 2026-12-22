@@ -1280,12 +1280,21 @@ fn EntryView(
             </div>
             {facts}
         </header>
-        {disabled_book.then(|| view! {
-            <p class="notice disabled-book-notice">
-                "This entry's book is turned off. Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
-                {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
-                <a href=Route::books_manage().href()>"Manage books"</a>
-            </p>
+        {disabled_book.then(|| {
+            // Every member book is off. The first is the primary one.
+            let books = library.stub(&entry.id).map_or(&[][..], crate::membership::members);
+            let first = books.first().map_or("", |id| {
+                library.source(id).map_or(id.as_str(), |source| source.title.as_str())
+            });
+            view! {
+                <p class="notice disabled-book-notice">
+                    {off_sentence(first, books.len().saturating_sub(1))}
+                    " Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
+                    {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
+                    {(books.len() > 1).then_some("Turning on any one of the books lists it again. ")}
+                    <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
+                </p>
+            }
         })}
         {revision_notice}
         {collision_block}
@@ -1326,6 +1335,18 @@ fn EntryView(
                 </details>
             })}
         </footer>
+    }
+}
+
+/// The first sentence of the turned-off notice: the entry's primary book by name, and how many
+/// `others` print it (#917).
+fn off_sentence(first: &str, others: usize) -> String {
+    match others {
+        0 => format!("This entry's book, {first}, is turned off."),
+        n => format!(
+            "This entry's books, {first} and {}, are turned off.",
+            fmt::pluralize(n, "other", "others")
+        ),
     }
 }
 
@@ -1576,6 +1597,22 @@ mod tests {
     use cast_iron_schema::{
         FeatFields, RacialTraitFields, SpellFields, StatRow, Trade, TradeRow, TraitFields,
     };
+
+    #[test]
+    fn the_turned_off_notice_names_the_first_book_and_counts_the_others() {
+        assert_eq!(
+            off_sentence("Bestiary", 0),
+            "This entry's book, Bestiary, is turned off."
+        );
+        assert_eq!(
+            off_sentence("Bestiary", 1),
+            "This entry's books, Bestiary and 1 other, are turned off."
+        );
+        assert_eq!(
+            off_sentence("Bestiary", 3),
+            "This entry's books, Bestiary and 3 others, are turned off."
+        );
+    }
 
     #[test]
     fn the_licence_line_follows_the_entry_license_refs() {
