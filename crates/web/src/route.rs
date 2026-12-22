@@ -1363,6 +1363,16 @@ impl ScrollMemory {
             self.reach(id);
         }
     }
+
+    /// Saves the offset `y` for the entry on screen, unless the browser is already on another
+    /// history entry. `entry` is the scroll id of the browser's entry, if it has one.
+    fn record(&mut self, entry: Option<u32>, y: f64) {
+        if let Some(id) = self.current
+            && entry == Some(id)
+        {
+            self.saved.insert(id, y);
+        }
+    }
 }
 
 /// Whether the browser is still on the history entry whose arrival the reader handled.
@@ -1377,16 +1387,16 @@ pub fn is_current_arrival() -> bool {
 }
 
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
+///
+/// On Back and Forward the browser also restores an offset by itself, and its `scroll` event can
+/// come before `hashchange`. The page on screen is then still the one being left, and the offset
+/// is not its own (#941). The history state already belongs to the new entry, which tells.
 pub fn remember_scroll() {
     let Some(y) = web_sys::window().and_then(|w| w.scroll_y().ok()) else {
         return;
     };
-    SCROLL_MEMORY.with(|memory| {
-        let mut memory = memory.borrow_mut();
-        if let Some(id) = memory.current {
-            memory.saved.insert(id, y);
-        }
-    });
+    let entry = current_entry_mark(SCROLL_ID_FIELD);
+    SCROLL_MEMORY.with(|memory| memory.borrow_mut().record(entry, y));
 }
 
 /// Activates scroll recording for the history entry once its arrival frame has scrolled (#778).
@@ -2920,19 +2930,30 @@ mod tests {
     fn staged_scroll_id_ignores_pre_frame_scroll_until_activated() {
         let mut memory = ScrollMemory::default();
         memory.reach(1);
-        if let Some(id) = memory.current {
-            memory.saved.insert(id, 1200.0);
-        }
+        memory.record(Some(1), 1200.0);
         memory.stage(2);
         // A scroll event before the arrival frame fires must not record under `2`.
-        assert_eq!(memory.current, None);
+        memory.record(Some(2), 1200.0);
         assert_eq!(memory.saved.get(&2), None);
         memory.activate_pending();
         assert_eq!(memory.current, Some(2));
-        if let Some(id) = memory.current {
-            memory.saved.insert(id, 300.0);
-        }
+        memory.record(Some(2), 300.0);
         assert_eq!(memory.saved.get(&1), Some(&1200.0));
         assert_eq!(memory.saved.get(&2), Some(&300.0));
+    }
+
+    #[test]
+    fn a_scroll_on_another_history_entry_does_not_change_the_saved_offset() {
+        let mut memory = ScrollMemory::default();
+        memory.reach(1);
+        memory.record(Some(1), 5000.0);
+        // Back to an entry that the app has marked, and to one that a burst of links skipped.
+        memory.record(Some(2), 400.0);
+        memory.record(None, 400.0);
+        assert_eq!(memory.saved.get(&1), Some(&5000.0));
+        assert_eq!(memory.saved.get(&2), None);
+        // An entry that Quick search pushed over the page has the page's id.
+        memory.record(Some(1), 4000.0);
+        assert_eq!(memory.saved.get(&1), Some(&4000.0));
     }
 }

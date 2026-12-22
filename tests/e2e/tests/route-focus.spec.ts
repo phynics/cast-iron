@@ -293,3 +293,30 @@ test("Two Books history entries with the same URL restore independent offsets (#
     expect(await page.evaluate(() => window.scrollY)).toBe(offset);
   }
 });
+
+test("A scroll that the browser makes before the app handles Back or Forward leaves both offsets alone (#941)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/books");
+  const books = page.getByRole("heading", { level: 1, name: "Books" });
+  await expect(books).toBeVisible();
+  await frames(page);
+  await page.evaluate(() => window.scrollTo(0, 900));
+  await frames(page);
+  await scrolledWizard(page);
+  // The browser restores an offset by itself, and its scroll event can come before `hashchange`,
+  // while the old page is on screen. Force that order: `popstate` always comes first.
+  await page.evaluate(() => window.addEventListener("popstate", () => {
+    window.scrollTo(0, 200);
+    window.dispatchEvent(new Event("scroll"));
+  }));
+
+  for (const [direction, title, offset] of [
+    ["goBack", books, 900],
+    ["goForward", page.getByTestId("entry-title"), 1500],
+    ["goBack", books, 900],
+  ] as const) {
+    await page[direction]();
+    await expect(title).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(offset);
+  }
+});
