@@ -177,6 +177,10 @@ export class ServerControl {
   shellVersion(version: string) {
     return this.post("shell", { version });
   }
+  /** Another sw.js with the same shell hash, as a deployment that changes only the content gives. */
+  shellDate(date: string) {
+    return this.post("shell", { date });
+  }
   async state(): Promise<{ log: string[]; counts: Record<string, number>; stalled: number }> {
     return (await fetch(`${this.origin}/__test/state`)).json();
   }

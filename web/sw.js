@@ -29,19 +29,25 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       if (!DEV) {
+        // Every shell file must arrive whole, straight from the network, before anything is
+        // written. One failure fails the install. A deployment that keeps the shell hash installs
+        // into the cache that the active worker serves from, so that cache must stay untouched.
+        const files = await Promise.all(
+          [...SHELL_URLS].map(async (url) => {
+            const response = await fetch(new Request(url, { cache: "reload" }));
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+            // A body can still fail while it streams, so read all of it here.
+            return [url, new Response(await response.blob(), response)];
+          }),
+        );
+        const existed = await caches.has(SHELL_CACHE);
         const cache = await caches.open(SHELL_CACHE);
         try {
-          // Every shell file must arrive, straight from the network. One failure fails the install,
-          // and the previous worker keeps serving.
-          await Promise.all(
-            [...SHELL_URLS].map(async (url) => {
-              const response = await fetch(new Request(url, { cache: "reload" }));
-              if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-              await cache.put(url, response);
-            }),
-          );
+          await Promise.all(files.map(([url, response]) => cache.put(url, response)));
         } catch (error) {
-          await caches.delete(SHELL_CACHE);
+          // A write can fail, for example on a full disk. Remove only a cache that this install
+          // created: another worker may serve from one that was here before.
+          if (!existed) await caches.delete(SHELL_CACHE);
           throw error;
         }
       }

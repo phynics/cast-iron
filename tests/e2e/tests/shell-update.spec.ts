@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect, corpusLabel, distManifest, distShellVersion, goOffline } from "./fixtures";
+import { test, expect, corpusLabel, distManifest, distShellVersion, goOffline, goOnline } from "./fixtures";
 import { activeLibrary, buildNewerManifest, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
@@ -185,6 +185,54 @@ test("App update waits for a successful shell download and reports failures sepa
   await page.reload();
   await waitReady(page);
   await failedCheck();
+});
+
+test("App update waits after a failed download that keeps the shell hash, and the app still opens offline", async ({ page, context, server, guard }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  const shell = page.getByTestId("shell-version");
+  const hash = `(${distShellVersion().slice(0, 8)}…)`;
+  await expect(shell).toContainText(hash);
+  const before = await cacheContents(page);
+  const check = page.getByRole("button", { name: "Check now", exact: true });
+
+  // A corpus-only release: sw.js has another date, so a new worker installs into the cache
+  // that the active worker serves from.
+  guard.allow(/500 \(Internal Server Error\)|HTTP response code \(500\)|status of 500/);
+  await server.shellDate("2001-02-03");
+  await server.hook("icons/icon-192.png", "status", { status: 500 });
+  await check.click();
+  await expect(page.getByTestId("app-check-status")).toContainText("Reload this page while online and try again.");
+  expect(await cacheContents(page)).toEqual(before);
+
+  await goOffline(context, server);
+  await page.reload();
+  await waitReady(page);
+  await expect(shell).toContainText(hash);
+
+  // The same update succeeds once every file arrives.
+  await goOnline(context, server);
+  await server.unhook("icons/icon-192.png");
+  await page.reload();
+  await waitReady(page);
+  await check.click();
+  await page.getByTestId("app-update").getByRole("button", { name: "Reload app", exact: true }).click();
+  await expect(shell).toContainText("3 February 2001");
+  await expect(shell).toContainText(hash);
+  // Cache.put moves a replaced entry to the end, so compare without the order.
+  const sorted = (all: Record<string, string[]>) =>
+    Object.fromEntries(Object.entries(all).map(([name, urls]) => [name, [...urls].sort()]));
+  expect(sorted(await cacheContents(page))).toEqual(sorted(before));
+});
+
+test("App update waits for every file of a first install, and a failure leaves no shell cache", async ({ page, server, guard }) => {
+  guard.allow(/500 \(Internal Server Error\)|HTTP response code \(500\)|status of 500|ServiceWorker|service ?worker/i);
+  await server.hook("icons/icon-192.png", "status", { status: 500 });
+  await page.goto("./");
+  await expect.poll(async () => (await server.requests()).includes("index.html")).toBe(true);
+  await expect.poll(() => page.evaluate(async () => !(await navigator.serviceWorker.getRegistration()))).toBe(true);
+  expect(Object.keys(await cacheContents(page)).filter((name) => name.startsWith("cast-iron-shell-"))).toEqual([]);
 });
 
 test("App update waits without blocking the library check or a retry", async ({ page, server }) => {
