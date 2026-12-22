@@ -459,9 +459,13 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 if let Some(value) = &fields.size {
                     push(&mut facets, "size", &value.trim().to_lowercase());
                 }
-                if let Some(value) = &fields.alignment {
-                    push(&mut facets, "alignment", value);
+                for value in fields.alignment.iter().flat_map(|text| alignments(text)) {
+                    push(&mut facets, "alignment", &value);
                 }
+                for subtype in fields.subtypes.iter().flat_map(|text| alternatives(text)) {
+                    push(&mut facets, "creature_subtype", subtype);
+                }
+                push(&mut facets, "creature_group", creature_group(entry));
                 if let Some(cr) = fields.cr {
                     push(&mut facets, "cr", &cr.display());
                 }
@@ -529,6 +533,55 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
         }
     }
     out
+}
+
+/// Whether a creature is an `npc` or a `monster` (#910). The corpus says so in two ways: the entries
+/// of its `npc` store, and the `npc` tag of the entries carried over from the rulebooks. A creature
+/// with neither is a monster, so a template's example with class levels is one too.
+fn creature_group(entry: &RuleEntry) -> &'static str {
+    let store = entry.id.as_str().split('/').nth(1);
+    if store == Some("npc") || entry.tags.iter().any(|tag| tag == "npc") {
+        "npc"
+    } else {
+        "monster"
+    }
+}
+
+/// The values of a field that prints a choice: `air, earth, fire, or water` is four, and a plain
+/// value is itself.
+fn alternatives(text: &str) -> impl Iterator<Item = &str> {
+    text.split(',')
+        .flat_map(|part| part.split(" or "))
+        .map(|part| part.trim().trim_start_matches("or ").trim())
+        .filter(|part| !part.is_empty())
+}
+
+const ALIGNMENTS: [&str; 9] = [
+    "lawful good",
+    "neutral good",
+    "chaotic good",
+    "lawful neutral",
+    "neutral",
+    "chaotic neutral",
+    "lawful evil",
+    "neutral evil",
+    "chaotic evil",
+];
+
+/// The alignments a creature is found under (#910). A remark in parentheses is dropped, a choice
+/// (`neutral good or neutral evil`) is each of its alignments, and `Any alignment` is all nine. Any
+/// other text stays one value as printed, so the creature is still found and nothing is guessed.
+fn alignments(text: &str) -> Vec<String> {
+    let plain = text.split('(').next().unwrap_or(text).trim().to_lowercase();
+    if plain == "any" || plain == "any alignment" {
+        return ALIGNMENTS.map(String::from).to_vec();
+    }
+    let found: Vec<String> = alternatives(&plain).map(String::from).collect();
+    if !found.is_empty() && found.iter().all(|v| ALIGNMENTS.contains(&v.as_str())) {
+        found
+    } else {
+        vec![text.trim().to_string()]
+    }
 }
 
 /// Fails the build when inline markup from the retired import (`‹`, `›`, `&#`) is left in any
@@ -999,7 +1052,11 @@ mod tests {
             creature("ref/creature/titan", "Huge"),
             creature("ref/creature/giant", "huge"),
         ]);
-        let size = |id: &str| facets[&EntryId::parse(id).unwrap()].clone();
+        let size = |id: &str| {
+            let mut facets = facets[&EntryId::parse(id).unwrap()].clone();
+            facets.retain(|(name, _)| name == "size");
+            facets
+        };
         assert_eq!(
             size("ref/creature/titan"),
             vec![("size".to_string(), "huge".to_string())]
@@ -1103,9 +1160,67 @@ mod tests {
         assert_eq!(
             facets[&EntryId::parse("ref/monster/air-elemental").unwrap()],
             vec![
+                ("creature_group".into(), "monster".into()),
                 ("cr".into(), "1".into()),
                 ("cr".into(), "5".into()),
                 ("cr".into(), "1/2".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_alignment_in_prose_is_found_under_each_alignment_it_names() {
+        assert_eq!(alignments("neutral"), ["neutral"]);
+        assert_eq!(alignments("neutral (but see below)"), ["neutral"]);
+        assert_eq!(
+            alignments("chaotic good or chaotic evil"),
+            ["chaotic good", "chaotic evil"]
+        );
+        assert_eq!(alignments("Any alignment (same as creator)"), ALIGNMENTS);
+        // Text that names no alignment is kept as printed, not guessed.
+        assert_eq!(alignments("As its master"), ["As its master"]);
+    }
+
+    #[test]
+    fn the_corpus_says_which_creatures_are_npcs_and_a_choice_of_subtypes_is_each_of_them() {
+        let creature = |id: &str, tags: &[&str], subtypes: &[&str]| {
+            let mut creature = entry(id, EntryKind::Creature, 0);
+            creature.tags = tags.iter().map(|tag| tag.to_string()).collect();
+            creature.fields = TypedFields::Creature(Box::new(cast_iron_schema::CreatureFields {
+                subtypes: subtypes.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            }));
+            creature
+        };
+        let facets = canonical_facets(&[
+            creature("ref/npc/guard", &[], &[]),
+            creature("ref/carried/squire", &["humanoid", "npc"], &["human"]),
+            creature(
+                "ref/monster/guest",
+                &[],
+                &["air, earth, fire, or water", "cold or fire"],
+            ),
+        ]);
+        let of = |id: &str| -> Vec<String> {
+            facets[&EntryId::parse(id).unwrap()]
+                .iter()
+                .map(|(name, value)| format!("{name}:{value}"))
+                .collect()
+        };
+        assert_eq!(of("ref/npc/guard"), ["creature_group:npc"]);
+        assert_eq!(
+            of("ref/carried/squire"),
+            ["creature_subtype:human", "creature_group:npc"]
+        );
+        assert_eq!(
+            of("ref/monster/guest"),
+            [
+                "creature_subtype:air",
+                "creature_subtype:earth",
+                "creature_subtype:fire",
+                "creature_subtype:water",
+                "creature_subtype:cold",
+                "creature_group:monster"
             ]
         );
     }
