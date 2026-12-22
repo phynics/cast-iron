@@ -242,6 +242,8 @@ struct Renderer {
     changed: BTreeSet<String>,
     /// The headings where a class page's sections start, by heading key.
     marks: BTreeMap<String, Section>,
+    /// The paragraph where a class page's Features section starts, when no heading does (#918).
+    features_lead: Option<*const Block>,
     /// The footnotes of an entry page, once its body is split (#507).
     notes: Option<NoteState>,
     /// A view that takes its place right after the class page's Archetypes heading, before the
@@ -330,6 +332,7 @@ impl Renderer {
             levels: outline_of(body, plan),
             changed: BTreeSet::new(),
             marks: BTreeMap::new(),
+            features_lead: None,
             notes: None,
             slot: None,
             before: BTreeMap::new(),
@@ -393,6 +396,11 @@ impl Renderer {
 
     fn with_marks(mut self, marks: Vec<(String, Section)>) -> Self {
         self.marks = cast_iron_sort::map_of(marks);
+        self
+    }
+
+    fn with_features_lead(mut self, body: &[Block], lead: Option<usize>) -> Self {
+        self.features_lead = lead.and_then(|at| body.get(at)).map(std::ptr::from_ref);
         self
     }
 
@@ -588,8 +596,15 @@ impl Renderer {
                     self.paragraph_content(content)
                 };
                 let prose = top && *style == ParagraphStyle::Normal;
+                let section = (self.features_lead == Some(std::ptr::from_ref(item)))
+                    .then_some(Section::Features);
                 view! {
-                    <p class=class data-rule-prose=prose.then_some("")>{nodes}</p>
+                    <p
+                        class=class
+                        data-rule-prose=prose.then_some("")
+                        data-class-section=section.map(Section::slug)
+                        tabindex=section.map(|_| "-1")
+                    >{nodes}</p>
                 }
                 .into_any()
             }
@@ -1197,6 +1212,9 @@ pub fn RichBody(
     /// The headings where a class page's sections start, by heading key.
     #[prop(optional)]
     marks: Vec<(String, Section)>,
+    /// The index of the paragraph where the Features section starts, when no heading does (#918).
+    #[prop(optional_no_strip)]
+    features_lead: Option<usize>,
     /// The entry this body belongs to, and the book the reader came from. With an entry, the
     /// body's footnotes become one Notes group after the text (#507), and markers link to them.
     #[prop(optional)]
@@ -1231,6 +1249,7 @@ pub fn RichBody(
     let mut renderer = Renderer::planned(&body, &plan)
         .with_changed(changed)
         .with_marks(marks)
+        .with_features_lead(&body, features_lead)
         .with_features(&features)
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);

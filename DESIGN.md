@@ -512,15 +512,19 @@ class page is one column with no side panel. Below 64 rem every entry folds them
 #### Class section switcher
 
 A class page with at least three stops (Overview and two more) has `nav.section-switcher` under the
-summary card: **Overview · Requirements · Features · Options · Archetypes · Favored · Spells**, only the stops the
-class has (Wizard and Arcanist six, Fighter four). At 390 px four stops take the tighter padding and
+summary card: **Overview · Requirements · Table · Features · Options · Archetypes · Favored · Spells**, only the stops the
+class has (Wizard and Arcanist seven, Fighter five). At 390 px four stops take the tighter padding and
 five or more also use `--step--2` type. The bar stays one row high and scrolls horizontally
-when needed to reveal the selected stop, including on a direct load or history jump.
+when needed to reveal the marked stop, including on a direct load or history jump.
+Table (accessible name `Class Table`) starts at the heading above the class progression table, and
+Features at the `Class Features` heading after it. When the page's only `Class Features` heading is the
+one above the table, Features starts at the first paragraph after the table (#918; decision
+`docs/decisions/2026-12-22-class-table-stop-and-scroll-mark.md`).
 Options is the stop of a base class that has an
 option group (see "Options section"). Requirements starts at the top-level `Requirements` heading,
 and Favored at the top-level `Favored Class Bonuses` heading. The section points to the Races
 list for bonuses in individual race entries and to the Advanced Race Guide for the general rules.
-A prestige class has Overview, Requirements
+A prestige class has Overview, Requirements, Table
 and Features and gets the bar (#443): its
 introduction can run past 2,000 px at 390 px before the Requirements. The bar replaces the
 `On this page` disclosure on base classes, whose list was 40 or more headings. A prestige class keeps
@@ -528,12 +532,13 @@ its disclosure (where it has four headings or more) beside the bar, below it, be
 reaches one feature and the bar does not. A page with only Overview and Features has no bar.
 
 It is a row of jump links, not tabs: Navigation role, `--radius` rectangles of 44 px, equal in rhythm,
-the stop last chosen filled with `--accent` and marked `aria-current="true"` (the form of the
-spell level links). It is `position: sticky` under the masthead (`top: var(--header-h)`), on an
+the marked stop in `--accent` with a 2 px underline and `aria-current="true"`. The mark is the section in
+view: it follows scrolling, and scrolling changes no address, history entry or focus and announces
+nothing. A tapped stop is marked at once and stays marked until the reader scrolls away from it. It is `position: sticky` under the masthead (`top: var(--header-h)`), on an
 opaque `--bg` that runs out to the page gutters, with a short fade under its edge. The whole page
 stays one document, so Find in page and a screen reader's heading list reach every section. A link
 moves the page to the start of its section and focus to that section's heading; the address
-records the stop as `?s=requirements`, `?s=features`, `?s=options`, `?s=archetypes`,
+records the stop as `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes`,
 `?s=favored-class-bonuses` or `?s=spells` (Overview has no value), which
 makes the stop a history entry. A section starts below the masthead and the bar
 (`scroll-margin-top`). On a wide screen a class page that has the switcher is one block column in

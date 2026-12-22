@@ -36,7 +36,7 @@ async function openClass(page: Page, id: string, query = "", width = 1280) {
 
 test("Rogue has an Options stop with a chip for rogue talents and its options as rows", async ({ page }) => {
   await openClass(page, ROGUE);
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Options", "Archetypes", "Favored"]);
+  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Table", "Features", "Options", "Archetypes", "Favored"]);
   await expect(stop(page, "Options")).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
   await expect(page.locator('h2[data-class-section="options"]')).toHaveText("Options");
 
@@ -192,7 +192,7 @@ test("A class with two groups has a chip each, and the address names the group t
 test("A class with no option group has no Options stop and drops an address that names it", async ({ page }) => {
   expect(groups.some((group) => group.classes.includes(FIGHTER))).toBe(false);
   await openClass(page, FIGHTER, "?s=options");
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Features", "Archetypes", "Favored"]);
+  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Table", "Features", "Archetypes", "Favored"]);
   await expect(page.locator('[data-class-section="options"]')).toHaveCount(0);
   await expect(page.locator(".opt-section")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${FIGHTER}`);

@@ -104,7 +104,9 @@
 //!   and the words "as indicated below" in the middle of a phrase change nothing;
 //! - R21 (#540, 2026-12-22): the name after " instead of " is not traded: "This ability replaces
 //!   aura of resolve instead of aura of life." (Divine Anthology, Oath against the Whispering Way)
-//!   names `aura of resolve` only. A further verb or ", and" after it is read as before.
+//!   names `aura of resolve` only. A further verb or ", and" after it is read as before, but not
+//!   inside a parenthesis of the skipped name. "and modifies X" or "and changes X" after it goes
+//!   back into the phrase, because it is no second trade (ruling 25).
 
 use cast_iron_schema::TradeOp;
 
@@ -519,6 +521,7 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
         let mut op = lead_verb_of(words[at]).expect("a verb was found");
         let mut phrase: Vec<&str> = Vec::new();
         let mut not_traded = false; // inside the name after "instead of" (R21)
+        let mut skipped: Vec<&str> = Vec::new(); // the words of that name
         let mut index = at + 1;
         while index < words.len() {
             let word = words[index];
@@ -562,7 +565,8 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
             // R13: ", and abilities that modify arcane pool also modify eldritch pool": a clause
             // after ", and" is a remark, not a name (owner ruling 30).
             // R16: a word inside a parenthesis starts no clause.
-            let inside = paren_depth(0, &phrase.join(" ")) > 0;
+            let open = if not_traded { &skipped } else { &phrase };
+            let inside = paren_depth(0, &open.join(" ")) > 0;
             // "This ability modifies the raging song class feature and does not prevent a war
             // painter from performing other raging songs." (Skald, War Painter): " and does
             // not", " and do not" and " and cannot" start a negated clause, a remark about the
@@ -600,9 +604,20 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                     .is_some_and(|next| next.eq_ignore_ascii_case("of"))
             {
                 not_traded = true;
+                skipped.clear();
             }
-            let resumes =
-                not_traded && word.eq_ignore_ascii_case("and") && words[index - 1].ends_with(',');
+            // "and modifies X" is no second trade (ruling 25), so its words go back into the
+            // phrase, where the drift check reports them. Only the verb directly after "and" counts:
+            // "and it modifies X" is still skipped with the name.
+            let resumes = not_traded
+                && !inside
+                && word.eq_ignore_ascii_case("and")
+                && (words[index - 1].ends_with(',')
+                    || words.get(index + 1).is_some_and(|next| {
+                        ["modifies", "modify", "changes", "change"]
+                            .iter()
+                            .any(|verb| next.eq_ignore_ascii_case(verb))
+                    }));
             if resumes {
                 not_traded = false;
             }
@@ -631,7 +646,8 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
             }
             if !inside
                 && word.eq_ignore_ascii_case("and")
-                && (resumes || phrase.last().is_some_and(|last| last.ends_with(',')))
+                && (resumes && words[index - 1].ends_with(',')
+                    || phrase.last().is_some_and(|last| last.ends_with(',')))
                 && verb_at(&words, index + 1).is_none()
                 && has_clause_word(&words[index + 1..])
             {
@@ -652,7 +668,9 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 index += 2;
                 continue;
             }
-            if !not_traded {
+            if not_traded {
+                skipped.push(word);
+            } else {
                 phrase.push(word);
             }
             index += 1;
@@ -2797,6 +2815,16 @@ mod tests {
             (
                 "This ability replaces bravery instead of armor training, and the fighter gains a feat.",
                 vec![(TradeOp::Replaces, "bravery")],
+            ),
+            // A parenthesis of the untraded name starts no trade.
+            (
+                "This ability replaces bravery instead of armor training (which reduces the penalty, and alters weapon training).",
+                vec![(TradeOp::Replaces, "bravery")],
+            ),
+            // `modifies` starts no trade of its own (ruling 25), but its words stay in the phrase.
+            (
+                "This ability replaces bravery instead of armor training and modifies weapon training.",
+                vec![(TradeOp::Replaces, "bravery and modifies weapon training")],
             ),
         ] {
             let found = trade_sentences(text);

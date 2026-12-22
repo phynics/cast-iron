@@ -2,14 +2,15 @@
 //!
 //! A class page is one long document. The switcher is a sticky bar of links that jump to the
 //! start of a section; the whole page stays in the document (Find in page, screen readers). The
-//! stops are **Overview · Requirements · Features · Options · Archetypes · Favored · Spells**, and a
+//! stops are **Overview · Requirements · Table · Features · Options · Archetypes · Favored · Spells**, and a
 //! class shows only the stops it has:
 //!
 //! | Stop | Where it starts |
 //! |---|---|
 //! | Overview | the top of the page: title, summary card, introduction |
 //! | Requirements | the top-level heading `Requirements` (a prestige class; #443) |
-//! | Features | the first top-level heading that begins `Class Features` |
+//! | Table | the top-level heading that the class's progression table follows (#918) |
+//! | Features | the first top-level heading after the table that begins `Class Features`, or the first paragraph after the table when its heading is the only one |
 //! | Options | the section that the page draws before Archetypes, when the class has an option group (#739) |
 //! | Archetypes | the top-level heading `Archetypes` |
 //! | Favored | the top-level heading `Favored Class Bonuses`, when present |
@@ -18,6 +19,7 @@
 //! The mapping reads the headings that the corpus already types, so no entry id, anchor or
 //! stored file changes (rule 3). A stop has no entry when its heading is missing.
 
+use crate::views::progression;
 use cast_iron_schema::{Block, headings::keyed_headings, headings::plain_text};
 
 /// A stop after Overview. Overview is the page itself, so it has no value of its own: the route
@@ -25,6 +27,8 @@ use cast_iron_schema::{Block, headings::keyed_headings, headings::plain_text};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Requirements,
+    /// The class table: base attack bonus, saves and Special by level (#918).
+    Table,
     Features,
     /// The selectable abilities of the class's option groups (#739). It has no body heading: the
     /// page draws the section, so the stop exists when the class has a group.
@@ -36,8 +40,9 @@ pub enum Section {
 
 impl Section {
     /// The stops in the order the switcher shows them, after Overview.
-    pub const ALL: [Section; 6] = [
+    pub const ALL: [Section; 7] = [
         Section::Requirements,
+        Section::Table,
         Section::Features,
         Section::Options,
         Section::Archetypes,
@@ -49,6 +54,7 @@ impl Section {
     pub fn slug(self) -> &'static str {
         match self {
             Section::Requirements => "requirements",
+            Section::Table => "table",
             Section::Features => "features",
             Section::Options => "options",
             Section::Archetypes => "archetypes",
@@ -60,6 +66,7 @@ impl Section {
     pub fn label(self) -> &'static str {
         match self {
             Section::Requirements => "Requirements",
+            Section::Table => "Table",
             Section::Features => "Features",
             Section::Options => "Options",
             Section::Archetypes => "Archetypes",
@@ -81,8 +88,13 @@ impl Section {
 pub struct Sections {
     /// The heading key where Requirements starts.
     requirements: Option<String>,
-    /// The heading key (the `h-` id without its prefix) where Features starts.
+    /// The heading key (the `h-` id without its prefix) of the class table.
+    table: Option<String>,
+    /// The heading key where Features starts.
     features: Option<String>,
+    /// The index in the body of the paragraph where Features starts, on a page whose one
+    /// `Class Features` heading has the table right under it: the heading is the table's.
+    features_lead: Option<usize>,
     /// The heading key where Archetypes starts.
     archetypes: Option<String>,
     /// The heading key where Favored Class Bonuses starts.
@@ -93,9 +105,9 @@ pub struct Sections {
     options: bool,
 }
 
-/// How many stops, Overview included, a switcher needs. A class with only Overview and Features
-/// has a short page, and two segments would add a jump it hardly needs; it keeps whatever contents
-/// disclosure it has. A prestige class has Requirements as well, so it gets the bar: its
+/// How many stops, Overview included, a switcher needs. A page with only Overview and Features
+/// is short, and two segments would add a jump it hardly needs; it keeps whatever contents
+/// disclosure it has. Every class of the corpus has a table, so every class page gets the bar. A prestige class has Requirements as well, so it gets the bar: its
 /// introduction can run to 2,000 px at 390 px before the Requirements (#443).
 const MIN_STOPS: usize = 3;
 
@@ -120,9 +132,12 @@ impl Sections {
                 .find(|(level, title, _)| Some(*level) == top && wanted(&title.to_lowercase()))
                 .map(|(.., key)| key.clone())
         };
+        let (table, features, features_lead) = table_and_features(body, top);
         Self {
             requirements: top_level(&|title| title.trim() == "requirements"),
-            features: top_level(&|title| title.trim().starts_with("class features")),
+            table,
+            features,
+            features_lead,
             archetypes: top_level(&|title| title.trim() == "archetypes"),
             favored_class_bonuses: top_level(&|title| title.trim() == "favored class bonuses"),
             spells: has_spell_list,
@@ -141,10 +156,16 @@ impl Sections {
         self.archetypes.as_deref()
     }
 
+    /// The index in the body of the paragraph where Features starts, when no heading does.
+    pub fn features_lead(&self) -> Option<usize> {
+        self.features_lead
+    }
+
     pub fn has(&self, section: Section) -> bool {
         match section {
             Section::Requirements => self.requirements.is_some(),
-            Section::Features => self.features.is_some(),
+            Section::Table => self.table.is_some(),
+            Section::Features => self.features.is_some() || self.features_lead.is_some(),
             Section::Options => self.options,
             Section::Archetypes => self.archetypes.is_some(),
             Section::FavoredClassBonuses => self.favored_class_bonuses.is_some(),
@@ -166,10 +187,12 @@ impl Sections {
     }
 
     /// `(heading key, section)` of each body heading that a stop starts at, for the renderer.
-    /// Spells has no body heading: its target is the panel.
+    /// Spells has no body heading: its target is the panel. Features can start at a paragraph: see
+    /// [`Self::features_lead`].
     pub fn body_marks(&self) -> Vec<(String, Section)> {
         [
             (self.requirements.as_ref(), Section::Requirements),
+            (self.table.as_ref(), Section::Table),
             (self.features.as_ref(), Section::Features),
             (self.archetypes.as_ref(), Section::Archetypes),
             (
@@ -180,6 +203,60 @@ impl Sections {
         .into_iter()
         .filter_map(|(key, section)| Some((key?.clone(), section)))
         .collect()
+    }
+}
+
+/// Where the class table and Features start: `(table key, features key, features paragraph)`.
+///
+/// The corpus prints the table right under a top-level heading: its own (`Class Table`, `Class
+/// Features and Spells Per Day`), with `Class Features` further down, or the page's only `Class
+/// Features`. In the second case the heading and the table are the Table stop, and Features starts
+/// at the paragraph after the table, so each stop has its own part of the page.
+fn table_and_features(
+    body: &[Block],
+    top: Option<u8>,
+) -> (Option<String>, Option<String>, Option<usize>) {
+    let keyed = keyed_headings(body);
+    let key_at = |index: usize| match body.get(index) {
+        Some(block @ Block::Heading { level, .. }) if Some(*level) == top => keyed
+            .iter()
+            .find(|(found, _)| std::ptr::eq(*found, block))
+            .and_then(|(_, key)| key.clone()),
+        _ => None,
+    };
+    let features_from = |from: usize| {
+        (from..body.len()).find_map(|index| match &body[index] {
+            Block::Heading { content, .. }
+                if plain_text(content)
+                    .trim()
+                    .to_lowercase()
+                    .starts_with("class features") =>
+            {
+                key_at(index)
+            }
+            _ => None,
+        })
+    };
+    let table = body
+        .iter()
+        .position(
+            |block| matches!(block, Block::Table(table) if progression::split(table).is_some()),
+        )
+        .and_then(|at| Some((at, key_at(at.checked_sub(1)?)?)));
+    let Some((at, table)) = table else {
+        return (None, features_from(0), None);
+    };
+    if let Some(features) = features_from(at) {
+        return (Some(table), Some(features), None);
+    }
+    match (features_from(0), body.get(at + 1)) {
+        (Some(only), Some(Block::Paragraph { .. })) if only == table => {
+            (Some(table), None, Some(at + 1))
+        }
+        // Nothing after the table to jump to: the one heading is the Features stop, and it
+        // reaches the table as well.
+        (Some(only), _) if only == table => (None, Some(only), None),
+        (features, _) => (Some(table), features, None),
     }
 }
 
@@ -220,6 +297,91 @@ mod tests {
             h(2, "Archetypes by Feature", None),
             h(2, "Favored Class Bonuses", None),
         ]
+    }
+
+    fn class_table() -> Block {
+        let row = |cells: [&str; 3], header| cast_iron_schema::TableRow {
+            cells: cells
+                .into_iter()
+                .map(|text| cast_iron_schema::TableCell {
+                    header,
+                    colspan: 1,
+                    rowspan: 1,
+                    content: vec![Inline::text(text)],
+                })
+                .collect(),
+        };
+        Block::Table(cast_iron_schema::Table {
+            caption: vec![],
+            head: vec![row(["Level", "Base Attack Bonus", "Special"], true)],
+            body: vec![row(["1st", "+0", "Sneak attack"], false)],
+            foot: vec![],
+        })
+    }
+
+    #[test]
+    fn a_table_with_its_own_heading_is_a_stop_before_features() {
+        for title in ["Class Table", "Class Features and Spells Per Day"] {
+            let body = vec![
+                p("Role: ..."),
+                h(3, title, Some("the-table")),
+                class_table(),
+                h(3, "Spells Known", None),
+                h(3, "Class Features", Some("class-features")),
+                h(4, "Sneak Attack", None),
+            ];
+            let sections = Sections::read(&body, false);
+            assert_eq!(sections.present(), [Section::Table, Section::Features]);
+            assert!(sections.worth_a_switcher());
+            assert_eq!(sections.features_lead(), None);
+            assert_eq!(
+                sections.body_marks(),
+                [
+                    ("the-table".to_string(), Section::Table),
+                    ("class-features".to_string(), Section::Features),
+                ],
+                "{title}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_heading_shared_with_the_table_is_the_table_stop_and_features_starts_after_it() {
+        let mut body = vec![
+            h(3, "Class Features", Some("class-features")),
+            class_table(),
+            p("All of the following are class features."),
+            h(3, "Archetypes", None),
+        ];
+        let sections = Sections::read(&body, false);
+        assert_eq!(
+            sections.present(),
+            [Section::Table, Section::Features, Section::Archetypes]
+        );
+        assert_eq!(sections.features_lead(), Some(2));
+        assert_eq!(
+            sections.body_marks()[0],
+            ("class-features".to_string(), Section::Table)
+        );
+        // With no text after the table, the heading stays the Features stop.
+        body.remove(2);
+        let sections = Sections::read(&body, false);
+        assert_eq!(sections.present(), [Section::Features, Section::Archetypes]);
+        assert_eq!(sections.features_lead(), None);
+    }
+
+    #[test]
+    fn a_class_without_a_class_table_has_no_table_stop() {
+        assert!(!Sections::read(&wizard(), true).has(Section::Table));
+        // A table under a deeper heading is not the page's class table.
+        let body = vec![
+            h(2, "Class Features", None),
+            h(3, "Companion", None),
+            class_table(),
+        ];
+        let sections = Sections::read(&body, false);
+        assert!(!sections.has(Section::Table));
+        assert!(sections.has(Section::Features));
     }
 
     #[test]
