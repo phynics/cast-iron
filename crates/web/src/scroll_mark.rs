@@ -77,6 +77,8 @@ enum Hold {
 pub struct ScrollMark {
     layout: Layout,
     hold: Hold,
+    /// Counts the choices, so that the time limit of one does not end the next.
+    choices: u32,
 }
 
 impl ScrollMark {
@@ -88,12 +90,19 @@ impl ScrollMark {
                 Some(section) => Hold::Waiting(Some(section)),
                 None => Hold::Free,
             },
+            choices: 0,
         }
     }
 
     /// The reader chose a stop (`None` is Overview), and a jump to it is due.
     pub fn choose(&mut self, stop: Option<Section>) {
         self.hold = Hold::Waiting(stop);
+        self.choices = self.choices.wrapping_add(1);
+    }
+
+    /// Names the last choice for [`Self::expire`].
+    pub fn choice(&self) -> u32 {
+        self.choices
     }
 
     /// The address stopped naming a section, so no section is held. A tap on Overview is the one
@@ -122,10 +131,11 @@ impl ScrollMark {
         self.hold != Hold::Free
     }
 
-    /// The time for the jump is over. A choice that caused none (an archetype filter writes its
-    /// section to the address and leaves the page where it is) is not held.
-    pub fn expire(&mut self) {
-        if matches!(self.hold, Hold::Waiting(_)) {
+    /// The time for the jump of `choice` is over. A choice that caused none (an archetype filter
+    /// writes its section to the address and leaves the page where it is) is not held. A newer
+    /// choice, such as Back a moment after a tap, still waits for its own jump.
+    pub fn expire(&mut self, choice: u32) {
+        if choice == self.choices && matches!(self.hold, Hold::Waiting(_)) {
             self.hold = Hold::Free;
         }
     }
@@ -311,12 +321,25 @@ mod tests {
         let mut mark = mark(None);
         mark.scrolled(5000.0);
         mark.choose(Some(Archetypes));
-        mark.expire();
+        mark.expire(mark.choice());
         assert_eq!(mark.at(5000.0), Some(Features));
         // After a jump the time limit changes nothing.
         mark.choose(Some(Archetypes));
         mark.arrived(at(9200.0, 9500.0));
-        mark.expire();
+        mark.expire(mark.choice());
+        assert_eq!(mark.at(9200.0), Some(Archetypes));
+    }
+
+    #[test]
+    fn the_time_limit_of_one_choice_does_not_end_the_next() {
+        let mut mark = mark(None);
+        mark.choose(Some(Features));
+        let first = mark.choice();
+        mark.arrived(at(1900.0, 2000.0));
+        // Back to Archetypes comes before the time limit of Features does.
+        mark.choose(Some(Archetypes));
+        mark.expire(first);
+        mark.arrived(at(9200.0, 9500.0));
         assert_eq!(mark.at(9200.0), Some(Archetypes));
     }
 

@@ -87,6 +87,8 @@ impl Mark {
     }
 
     fn choose(self, stop: Option<Section>) {
+        // A jump that ran since the last look is not the one that this choice waits for.
+        self.catch_up();
         self.update(|state| {
             state.choose(stop);
             stop
@@ -96,11 +98,12 @@ impl Mark {
     /// The jump to a stop that the address names runs in the next frame. When none has run by the
     /// frame after it (a filter wrote its section to the address), the stop is no longer held.
     fn expect_jump(self) {
+        let choice = self.state.with_value(ScrollMark::choice);
         request_animation_frame(move || {
             request_animation_frame(move || {
                 self.catch_up();
                 self.update(|state| {
-                    state.expire();
+                    state.expire(choice);
                     state.at(scrolled())
                 });
             });
