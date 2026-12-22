@@ -16,7 +16,8 @@ use crate::views::{
     active_books::ActiveBooks,
     attack_routine::{AttackRoutine, Session as AttackRoutineSession},
     book::{BookView, ChapterView, same_book},
-    browse::{Books, BrowseKind, BrowseSource, FeatBrowseKind},
+    browse::{Books, BrowseKind, BrowseSource},
+    categories::filters_in_place,
     chains::FeatChains,
     diagnostics::Diagnostics,
     entry::Entry,
@@ -24,6 +25,7 @@ use crate::views::{
     home::Home,
     installer::InstallerScreen,
     legal::Legal,
+    live_list::{self, LiveList},
     not_found::NotFound,
     quick::Quick,
     quick_search::{QuickSearch, QuickSearchButton, QuickSearchLayer},
@@ -402,6 +404,8 @@ fn Reader(library: Library) -> impl IntoView {
         ) || previous.as_ref().is_some_and(|p| same_book(p, &route))
             // Choosing a school edits the schools in the URL of the spell list that is on screen.
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
+            // So does a choice or a name on a kind list that filters in place (#919).
+            || previous.as_ref().is_some_and(|p| live_list::same_list(p, &route))
             // A disclosure edits this history entry. A new visit to the same
             // page still needs its own scroll and focus arrival.
             || (matches!(
@@ -686,6 +690,10 @@ fn RouteView() -> impl IntoView {
             // The schools of a spell list are the list's own state: it reads them from the route
             // and must not be rebuilt for a choice, which would close its open menu.
             Route::SpellList { class, level, .. } => Route::spell_list(class, level),
+            // So are the letter, the choices and the name of a kind list that filters in place.
+            Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
+                live_list::page_key(kind, source)
+            }
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
             Route::FeatChains { .. } => Route::feat_chains(),
@@ -745,20 +753,16 @@ fn RouteView() -> impl IntoView {
     move || match page.get().0 {
         Route::Home => view! { <Home /> }.into_fresh(),
         Route::Search { .. } => view! { <Search /> }.into_any(),
+        Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
+            view! { <LiveList kind source /> }.into_fresh()
+        }
         Route::BrowseKind {
             kind,
             letter,
             facets,
             source,
-        } => match kind {
-            // A revision hides or replaces feat rows, so the feat list waits for the graph.
-            cast_iron_schema::EntryKind::Feat => {
-                view! { <FeatBrowseKind letter=letter facets=facets source=source /> }.into_fresh()
-            }
-            _ => {
-                view! { <BrowseKind kind letter=letter facets=facets source=source /> }.into_fresh()
-            }
-        },
+            ..
+        } => view! { <BrowseKind kind letter=letter facets=facets source=source /> }.into_fresh(),
         Route::BrowseSource(id) => view! { <BrowseSource id /> }.into_fresh(),
         Route::Books { .. } | Route::BookRemoved(_) => view! { <Books /> }.into_fresh(),
         Route::BooksManage { .. } | Route::BooksSet(_) => view! { <ActiveBooks /> }.into_fresh(),

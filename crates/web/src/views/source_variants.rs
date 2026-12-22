@@ -162,6 +162,25 @@ pub fn variant_labels(variants: &[SourceVariant], with_kind: bool) -> Vec<String
     labels
 }
 
+/// The prerequisites of a feat under its title: one line, cut with an ellipsis. A screen reader
+/// reads the whole text once, after the title, with its name in front; a sighted reader knows it by
+/// its place.
+pub fn prerequisite_line(text: String) -> AnyView {
+    view! {
+        <span class="muted row-prereq"><span class="sr-only">"Prerequisites: "</span>{text}</span>
+    }
+    .into_any()
+}
+
+/// The line that every printing shares, or the lines they have one by one when they differ.
+fn shared_line(mut lines: Vec<Option<String>>) -> (Option<String>, Vec<Option<String>>) {
+    if lines.windows(2).all(|pair| pair[0] == pair[1]) {
+        (lines.pop().flatten(), Vec::new())
+    } else {
+        (None, lines)
+    }
+}
+
 /// A fold of printings of one rule. `with_kind` keeps the kind in each link, for a panel that
 /// is not a list of one kind.
 #[component]
@@ -172,14 +191,21 @@ pub fn SourceVariants(
     /// such as the race. A list that its parent's menu narrows has none.
     #[prop(optional)]
     line: String,
+    /// The prerequisite line of each printing, for a fold of feats. One line that every printing
+    /// shares sits in the summary; lines that differ sit under their links.
+    #[prop(optional)]
+    prerequisites: Vec<Option<String>>,
 ) -> impl IntoView {
     let count = group.variants.len();
+    let (shared, own) = shared_line(prerequisites);
     let items = variant_labels(&group.variants, with_kind)
         .into_iter()
         .zip(&group.variants)
-        .map(|(label, variant)| {
+        .enumerate()
+        .map(|(i, (label, variant))| {
             let href = Route::entry(variant.id.clone()).href();
-            view! { <li><a href=href>{label}</a></li> }
+            let own = own.get(i).cloned().flatten().map(prerequisite_line);
+            view! { <li><a href=href>{label}</a>{own}</li> }
         })
         .collect_view();
     view! {
@@ -188,6 +214,7 @@ pub fn SourceVariants(
                 {icons::chevron_right("disclosure-chevron")}{group.title}
                 <span class="source-variant-count">{format!(" {}", crate::fmt::pluralize(count, "publication entry", "publication entries"))}</span>
                 {(!line.is_empty()).then(|| view! { <span class="muted row-source">{line}</span> })}
+                {shared.map(prerequisite_line)}
             </summary>
             <ul>{items}</ul>
         </details>
@@ -223,6 +250,19 @@ mod tests {
             title: parent.into(),
         });
         v
+    }
+
+    #[test]
+    fn a_fold_shows_one_prerequisite_line_or_one_for_each_printing() {
+        let some = |text: &str| Some(text.to_string());
+        assert_eq!(shared_line(vec![]), (None, vec![]));
+        assert_eq!(shared_line(vec![None, None]), (None, vec![]));
+        assert_eq!(
+            shared_line(vec![some("Dodge"), some("Dodge")]),
+            (some("Dodge"), vec![])
+        );
+        let differ = vec![some("Dodge"), None];
+        assert_eq!(shared_line(differ.clone()), (None, differ));
     }
 
     #[test]

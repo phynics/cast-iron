@@ -426,7 +426,7 @@ pub fn FilterMenuPanel(
         status: Signal::derive(status),
         none_match: Signal::derive(none_match),
     });
-    panel_shell(spec, state, find, view! { {all_row} {rows} }.into_any())
+    panel_shell(spec, state, find, "", view! { {all_row} {rows} }.into_any())
 }
 
 /// What the find field of a panel shows: its status line, and whether no choice matches.
@@ -436,13 +436,16 @@ struct FindProps {
 }
 
 /// The panel that both menus share: the `div` that hides while the menu is shut and closes it on
-/// Escape, the find field (`find` is `None` for a short list), and the list of choices.
+/// Escape, the find field (`find` is `None` for a short list), an optional hint, and
+/// the list of choices.
 fn panel_shell(
     spec: MenuSpec,
     state: MenuState,
     find: Option<FindProps>,
+    hint: &'static str,
     items: AnyView,
 ) -> AnyView {
+    let hint_id = format!("filter-hint-{}", spec.field);
     view! {
         <div
             id=panel_id(&spec)
@@ -484,7 +487,11 @@ fn panel_shell(
                 </div>
                 }
             })}
-            <ul class="choice-list" aria-label=spec.list_label>{items}</ul>
+            {(!hint.is_empty()).then(|| view! {
+                <p class="hint filter-panel-hint" id=hint_id.clone()>{hint}</p>
+            })}
+            <ul class="choice-list" aria-label=spec.list_label
+                aria-describedby=(!hint.is_empty()).then_some(hint_id)>{items}</ul>
         </div>
     }
     .into_any()
@@ -512,6 +519,9 @@ pub fn MultiFilterMenuPanel(
     /// count is not known yet: the row shows no count. Without it the rows use `options`.
     #[prop(optional)]
     count_of: Option<Callback<String, Option<usize>>>,
+    /// One sentence above the rows that says how several choices combine. Empty for none.
+    #[prop(optional)]
+    hint: &'static str,
 ) -> impl IntoView {
     let all_id = format!("{}-all", panel_id(&spec));
     // Above ten options the panel has a find field, as a single-choice menu does.
@@ -616,7 +626,7 @@ pub fn MultiFilterMenuPanel(
         </li>
         {rows}
     };
-    panel_shell(spec, state, find, items.into_any())
+    panel_shell(spec, state, find, hint, items.into_any())
 }
 
 /// Focuses the first ticked checkbox in the panel, or the element `fallback` when none is.

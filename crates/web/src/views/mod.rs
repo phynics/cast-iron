@@ -30,6 +30,8 @@ pub mod installer;
 pub mod legal;
 mod link_preview;
 pub mod list_order;
+pub mod live_list;
+pub mod name_filter;
 pub mod not_found;
 pub mod option_list;
 pub mod progression;
