@@ -1,0 +1,155 @@
+//! Typed values of weapons and armor (#671).
+//!
+//! The corpus does not store them: the compiler reads them from the printed stat blocks of an
+//! item (`docs/decisions/2026-12-22-weapon-and-armor-statistics.md`). An entry can have both
+//! groups, as a shield does.
+//!
+//! The client does not read these keys yet. Without the `printed-fields` feature the two fields
+//! of [`crate::RuleEntry`] are zero-sized and skipped, as for [`crate::hazards`].
+
+#[cfg(not(feature = "printed-fields"))]
+use crate::hazards::Absent;
+#[cfg(feature = "printed-fields")]
+use serde::{Deserialize, Serialize};
+
+/// What [`crate::RuleEntry::weapon`] holds.
+#[cfg(feature = "printed-fields")]
+pub type Weapon = Box<WeaponFields>;
+/// What [`crate::RuleEntry::armor`] holds.
+#[cfg(feature = "printed-fields")]
+pub type Armor = Box<ArmorFields>;
+#[cfg(not(feature = "printed-fields"))]
+pub type Weapon = Absent;
+#[cfg(not(feature = "printed-fields"))]
+pub type Armor = Absent;
+
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeaponProficiency {
+    Simple,
+    Martial,
+    Exotic,
+}
+
+/// The group of the weapon table. A ranged weapon is `Ranged`, whatever hands it takes.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WeaponClass {
+    Light,
+    OneHanded,
+    TwoHanded,
+    Ranged,
+}
+
+/// The two sizes that the weapon tables print.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DamageSize {
+    Small,
+    Medium,
+}
+
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeaponDamage {
+    pub size: DamageSize,
+    /// Dice as printed, such as `1d8`: one for each end of a double weapon.
+    pub ends: Vec<String>,
+}
+
+/// A threat range and a multiplier: `19-20/×2` is from 19, times 2; `×3` is from 20.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Critical {
+    pub from: u8,
+    pub multiplier: u8,
+}
+
+/// Bludgeoning, piercing or slashing.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhysicalDamage {
+    B,
+    P,
+    S,
+}
+
+/// How two or more damage types apply: `P or S` is `Any`, `B and P` is `All`.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TypesJoin {
+    Any,
+    All,
+}
+
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct WeaponFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proficiency: Option<WeaponProficiency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<WeaponClass>,
+    /// Small before Medium.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damage: Vec<WeaponDamage>,
+    /// One item, or one for each end when the ends differ.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub critical: Vec<Critical>,
+    /// Range increment in feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<PhysicalDamage>,
+    /// Present when `types` holds two or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub types_join: Option<TypesJoin>,
+    /// Special qualities in lower case, such as `trip` and `see text`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special: Vec<String>,
+    /// Weapon groups as printed, such as `Blades, Light`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
+    /// As printed, such as `1-2 (5 ft.)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub misfire: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<u32>,
+}
+
+/// `Shield` says that the bonus is a shield bonus.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArmorClass {
+    Light,
+    Medium,
+    Heavy,
+    Shield,
+}
+
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ArmorFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<ArmorClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonus: Option<u8>,
+    /// Absent when print gives no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_dex: Option<u8>,
+    /// Zero or negative, as printed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_penalty: Option<i8>,
+    /// Arcane spell failure in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_failure: Option<u8>,
+    /// Speed in feet of a wearer whose base speed is 30 feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_30: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed_20: Option<u16>,
+}

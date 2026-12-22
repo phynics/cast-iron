@@ -871,6 +871,8 @@ mod tests {
             race_group: None,
             affliction: None,
             trap: None,
+            weapon: None,
+            armor: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),

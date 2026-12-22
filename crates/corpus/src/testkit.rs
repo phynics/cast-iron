@@ -53,6 +53,8 @@ pub fn rule(id: &str, body: Vec<Block>) -> RuleEntry {
         race_group: None,
         affliction: None,
         trap: None,
+        weapon: None,
+        armor: None,
         links: vec![],
         provenance: vec![],
         license_refs: vec!["ogl-1.0a".into(), "legal#community-use".into()],

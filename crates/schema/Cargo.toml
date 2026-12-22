@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # Read and write the affliction and trap statistics (#670). The client leaves it off.
-affliction-trap-fields = []
+printed-fields = []
 
 [dependencies]
 cast-iron-sort.workspace = true

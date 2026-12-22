@@ -306,6 +306,8 @@ mod tests {
             race_group: None,
             affliction: None,
             trap: None,
+            weapon: None,
+            armor: None,
             links: vec![],
             provenance: Vec::<Provenance>::new(),
             license_refs: vec![],
