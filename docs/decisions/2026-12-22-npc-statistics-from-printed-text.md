@@ -3,7 +3,7 @@ title: "The compiler reads the statistics of creatures without a typed hp"
 date: 2026-12-22
 status: current
 superseded_by: []
-issues: [926, 910]
+issues: [910, 926]
 prs: []
 area: content
 ---
