@@ -222,7 +222,7 @@ installedTest("Filter menus: the CR group is one menu with no pills, and ticking
   await expect(button).toHaveText("CR: 10");
   const eleven = panel.getByRole("checkbox", { name: /^CR 11, / });
   await eleven.check();
-  await expect(button).toHaveText("CR: 2 chosen");
+  await expect(button).toHaveText("CR: 10 to 11");
   const hash = new URL(page.url()).hash;
   expect(hash).toContain("facet=cr:10");
   expect(hash).toContain("facet=cr:11");

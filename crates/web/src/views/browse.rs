@@ -7,7 +7,7 @@ use crate::class_options;
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::revisions::EffectiveRevisions;
-use crate::route::{self, Route, navigate, replace, use_route};
+use crate::route::{self, GroupKey, Route, navigate, replace, use_route};
 use crate::row_parents::{self, ParentMap};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
@@ -35,7 +35,7 @@ use crate::views::util::{
     sort_key,
 };
 use cast_iron_schema::{
-    EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
+    ChallengeRating, EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
 };
 use leptos::prelude::*;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -47,7 +47,7 @@ use wasm_bindgen::JsCast;
 /// entries keep their order, so pass them in display order. The letter of a row is the letter
 /// of the place the list gives it (`list_order`), not of its own title: `Greater Weapon Focus`
 /// belongs to W.
-pub fn group_by_letter(letters: &[char]) -> Vec<(char, Vec<usize>)> {
+pub fn group_by_letter(letters: &[char]) -> Vec<(GroupKey, Vec<usize>)> {
     let mut groups: Vec<(char, Vec<usize>)> = Vec::new();
     for (i, letter) in letters.iter().enumerate() {
         match groups.iter_mut().find(|(l, _)| l == letter) {
@@ -56,6 +56,30 @@ pub fn group_by_letter(letters: &[char]) -> Vec<(char, Vec<usize>)> {
         }
     }
     cast_iron_sort::sort_by_key(&mut groups, |(l, _)| (*l == '#', *l));
+    groups
+        .into_iter()
+        .map(|(letter, list)| (GroupKey::Letter(letter), list))
+        .collect()
+}
+
+/// Indices into `ratings` (in 24ths) grouped by rating, lowest first or highest first. The rows
+/// without a rating are the last group either way, and rows keep their order inside a group.
+pub fn group_by_rating(ratings: &[Option<u32>], descending: bool) -> Vec<(GroupKey, Vec<usize>)> {
+    let mut order: Vec<usize> = (0..ratings.len()).collect();
+    cast_iron_sort::sort_by_key(&mut order, |&i| match ratings[i] {
+        None => (true, 0),
+        Some(rating) if descending => (false, u32::MAX - rating),
+        Some(rating) => (false, rating),
+    });
+    let mut groups: Vec<(GroupKey, Vec<usize>)> = Vec::new();
+    for i in order {
+        let key =
+            GroupKey::Rating(ratings[i].map(|twenty_fourths| ChallengeRating { twenty_fourths }));
+        match groups.last_mut() {
+            Some((last, list)) if *last == key => list.push(i),
+            _ => groups.push((key, vec![i])),
+        }
+    }
     groups
 }
 
@@ -1574,15 +1598,15 @@ pub fn kind_count_line(kind: EntryKind, n: usize) -> String {
 /// scrolling row on phones, where a wrapped sticky bar would cover too much of the viewport.
 #[component]
 pub(crate) fn LetterNav(
-    kind: EntryKind,
-    facets: Vec<(String, String)>,
-    source: Option<String>,
-    /// The name filter of the list, which every letter link keeps.
-    #[prop(optional)]
-    name: String,
-    letters: Vec<char>,
-    selected: Option<char>,
+    /// The list as it is shown. Every link keeps its filters and its order.
+    base: Route,
+    keys: Vec<GroupKey>,
+    selected: Option<GroupKey>,
 ) -> impl IntoView {
+    let nav_label = match keys.first() {
+        Some(GroupKey::Rating(_)) => "Jump to challenge rating",
+        _ => "Jump to letter",
+    };
     crate::views::util::effect(move || {
         // Keep the open letter visible in the phone's single scrolling row. Read the DOM
         // directly: a pending frame against a disposed NodeRef would panic after remount.
@@ -1608,17 +1632,13 @@ pub(crate) fn LetterNav(
         let target = link.offset_left() - (nav.client_width() - link.client_width()) / 2;
         nav.set_scroll_left(target.max(0));
     });
-    let links = letters
-        .iter()
-        .map(|letter| {
-            let label = letter.to_string();
-            let jump_label = label.clone();
-            let href = Route::browse_kind_facets(kind, facets.clone())
-                .with_source(source.clone())
-                .with_name(name.clone())
-                .with_letter(*letter)
-                .href();
-            let current = Some(*letter) == selected;
+    let links = keys
+        .into_iter()
+        .map(|key| {
+            let label = key.short();
+            let jump_label = key.heading();
+            let href = base.with_group(Some(key)).href();
+            let current = Some(key) == selected;
             if current {
                 view! {
                     <li>
@@ -1644,7 +1664,7 @@ pub(crate) fn LetterNav(
         })
         .collect_view();
     view! {
-        <nav class="letter-nav" aria-label="Jump to letter">
+        <nav class="letter-nav" aria-label=nav_label>
             <ul>{links}</ul>
         </nav>
     }
@@ -1656,27 +1676,27 @@ pub(crate) fn LetterNav(
 #[component]
 pub(crate) fn AzList(
     kind: EntryKind,
-    facets: Vec<(String, String)>,
-    source: Option<String>,
-    /// The name filter of the list, which every letter link keeps.
-    #[prop(optional)]
-    name: String,
+    /// The list as it is shown. The link of a closed group keeps its filters and its order.
+    base: Route,
     /// Set for a feat list, whose rows carry more than a title and a book.
     #[prop(optional_no_strip)]
     feats: Option<FeatRows>,
-    groups: Vec<(char, Vec<usize>)>,
+    groups: Vec<(GroupKey, Vec<usize>)>,
     stubs: Vec<EntryStub>,
     source_titles: Vec<Option<String>>,
     show_source: bool,
     /// Who each row's parent is, so a row can name it and a fold can keep two rules apart.
     /// `None` for a kind with no parent, and for a list that the parent's own menu narrows.
     parents: Option<Shared<ParentMap>>,
-    selected: Option<char>,
+    selected: Option<GroupKey>,
     focus: bool,
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
-    let companions = animal_companion::is_list(kind, &facets);
+    let companions = match &base {
+        Route::BrowseKind { facets, .. } => animal_companion::is_list(kind, facets),
+        _ => false,
+    };
     let source_titles = Shared::new(source_titles);
     let library = use_library();
 
@@ -1731,9 +1751,11 @@ pub(crate) fn AzList(
                     )
                 });
             }
-            let entries = stubs
+            // Only rows of this group fold: in rating order, printings of one title with two
+            // ratings are rows of two groups.
+            let entries = order
                 .iter()
-                .enumerate()
+                .map(|&i| (i, &stubs[i]))
                 .map(|(i, stub)| SourceVariant {
                     id: stub.id.clone(),
                     title: stub.title.clone(),
@@ -1756,10 +1778,9 @@ pub(crate) fn AzList(
                         .map(move |v| (v.id.clone(), group_index))
                 })
                 .collect::<std::collections::HashMap<_, _>>();
-            let entry_index_by_id = stubs
+            let entry_index_by_id = order
                 .iter()
-                .enumerate()
-                .map(|(index, stub)| (stub.id.clone(), index))
+                .map(|&index| (stubs[index].id.clone(), index))
                 .collect::<std::collections::HashMap<_, _>>();
             let mut rendered = Vec::<AnyView>::new();
             let mut consumed = std::collections::HashSet::new();
@@ -1810,18 +1831,21 @@ pub(crate) fn AzList(
         }
     };
 
-    // Short lists keep the plain, ungrouped list.
-    if stubs.len() <= GROUP_THRESHOLD {
+    // Short lists keep the plain, ungrouped list. In rating order a row does not say its rating,
+    // so the headings stay, with every group open.
+    let short = stubs.len() <= GROUP_THRESHOLD;
+    let by_rating = matches!(groups.first(), Some((GroupKey::Rating(_), _)));
+    if short && !by_rating {
         let indices: Vec<usize> = (0..stubs.len()).collect();
         let rows = move || rows_for(&indices);
         return view! { <ul class="entry-list">{rows}</ul> }.into_any();
     }
 
-    if focus && let Some(letter) = selected {
+    if focus && let Some(key) = selected {
         // The route frame scrolls to the top and focuses <main> in the next frame, so wait one
         // more frame before moving focus to the group heading. Query the DOM by id: a pending
         // frame against a disposed NodeRef would panic when the route changes again.
-        let heading_id = format!("{}-heading", letter_id(letter));
+        let heading_id = format!("{}-heading", key.dom_id());
         crate::views::util::effect(move || {
             let heading_id = heading_id.clone();
             request_animation_frame(move || {
@@ -1842,22 +1866,17 @@ pub(crate) fn AzList(
         });
     }
 
-    let mut selected_rows = selected
-        .and_then(|letter| groups.iter().position(|(group, _)| *group == letter))
-        .map(|position| {
-            let indices = groups[position].1.clone();
-            move || rows_for(&indices)
-        });
+    let rows_for = Shared::new(rows_for);
     let sections = groups
         .iter()
-        .map(|(group_letter, indices)| {
+        .map(|(key, indices)| {
             let n = indices.len();
             let count = kind_count_line(kind, n);
-            let label = group_letter.to_string();
-            let dom_id = letter_id(*group_letter);
-            let is_selected = Some(*group_letter) == selected;
-            if is_selected {
-                let rows = selected_rows.take();
+            let label = key.heading();
+            let dom_id = key.dom_id();
+            if short || Some(*key) == selected {
+                let (rows_for, indices) = (rows_for.clone(), indices.clone());
+                let rows = move || rows_for(&indices);
                 view! {
                     <section class="letter-group" id=dom_id data-letter=label.clone()>
                         <h2 class="letter-head" id=format!("{dom_id}-heading") tabindex="-1">
@@ -1868,11 +1887,7 @@ pub(crate) fn AzList(
                 }
                 .into_any()
             } else {
-                let href = Route::browse_kind_facets(kind, facets.clone())
-                    .with_source(source.clone())
-                    .with_name(name.clone())
-                    .with_letter(*group_letter)
-                    .href();
+                let href = base.with_group(Some(*key)).href();
                 let group_name = format!("{label}, {count}");
                 view! {
                     <section class="letter-group" id=dom_id data-letter=label.clone()>
@@ -1951,7 +1966,7 @@ pub fn unknown_source_notice(kind: EntryKind) -> String {
 #[component]
 pub fn BrowseKind(
     kind: EntryKind,
-    letter: Option<char>,
+    letter: Option<GroupKey>,
     #[prop(optional)] facets: Vec<(String, String)>,
     source: Option<String>,
 ) -> impl IntoView {
@@ -2235,7 +2250,7 @@ fn sections_by_group(
 #[component]
 fn BrowseList(
     kind: EntryKind,
-    letter: Option<char>,
+    letter: Option<GroupKey>,
     applied: Vec<(String, String)>,
     /// The book the list is limited to, if any.
     source: Option<String>,
@@ -2297,22 +2312,19 @@ fn BrowseList(
     {
         letter_facets.push(("class_scope".to_string(), class_scope.clone()));
     }
+    let base = Route::browse_kind_facets(kind, letter_facets).with_source(source.clone());
     // A letter the list does not have still renders the first group; make the URL match it.
     if letter.is_some() && requested.is_none() {
-        let route =
-            Route::browse_kind_facets(kind, letter_facets.clone()).with_source(source.clone());
+        let route = base.clone();
         crate::views::util::effect(move || replace(&route));
     }
     // Removing the book pill rebuilds this page; take focus after the route frame has moved it.
     if focus_first {
         request_animation_frame(|| focus_first_filter(120));
     }
-    let letters: Vec<char> = groups.iter().map(|(letter, _)| *letter).collect();
     let jump = (count > GROUP_THRESHOLD).then(|| {
-        view! {
-            <LetterNav kind facets=letter_facets.clone() source=source.clone() letters=letters
-                selected=selected />
-        }
+        let keys = groups.iter().map(|(key, _)| *key).collect();
+        view! { <LetterNav base=base.clone() keys selected=selected /> }
     });
 
     // A racial trait, an archetype, a class option and an affliction name their parent on the
@@ -2370,7 +2382,7 @@ fn BrowseList(
                         <h2 class="letter-head" id=heading_id>
                             {label}<span class="letter-count">{fmt::count(n)}</span>
                         </h2>
-                        <AzList kind facets=Vec::new() source=None groups=Vec::new()
+                        <AzList kind base=Route::browse_kind(kind) groups=Vec::new()
                             stubs=group source_titles show_source=multi_source
                             parents=None selected=None focus=false />
                     </section>
@@ -2385,10 +2397,10 @@ fn BrowseList(
             .collect();
         let focus = requested.is_some() && focus_menu.is_none() && !focus_first;
         let list = {
-            let (applied, source, stubs) = (applied.clone(), source.clone(), stubs.clone());
+            let (base, stubs) = (base.clone(), stubs.clone());
             move |parents: Option<Shared<ParentMap>>| {
                 view! {
-                    <AzList kind facets=applied.clone() source=source.clone()
+                    <AzList kind base=base.clone()
                         groups=groups.clone() stubs=stubs.clone()
                         source_titles=source_titles.clone() show_source=multi_source || (companions && !book)
                         parents selected=selected focus=focus />
@@ -2428,13 +2440,7 @@ fn BrowseList(
             </a>
         }
     });
-    let remove_route = Route::BrowseKind {
-        kind,
-        letter,
-        facets: letter_facets,
-        source: None,
-        name: String::new(),
-    };
+    let remove_route = base.with_source(None).with_group(letter);
     let pill = source_title.clone().map(|title| {
         let route = remove_route.clone();
         view! {
@@ -2453,13 +2459,9 @@ fn BrowseList(
         let title = library
             .stub(&class)
             .map_or_else(|| class.to_string(), |stub| stub.title.clone());
-        let route = Route::BrowseKind {
-            kind,
-            letter,
-            facets: applied.clone(),
-            source: source.clone(),
-            name: String::new(),
-        };
+        let route = Route::browse_kind_facets(kind, applied.clone())
+            .with_source(source.clone())
+            .with_group(letter);
         view! {
             <div class="book-filter">
                 <FilterPill label=title.clone() name=format!("Remove filter: {title}")
@@ -2493,14 +2495,6 @@ fn BrowseList(
         {(!sectioned).then(|| view! { <h2 class="sr-only">"All, A to Z"</h2> })}
         {body}
         </div>
-    }
-}
-
-fn letter_id(letter: char) -> String {
-    if letter == '#' {
-        "letter-other".to_string()
-    } else {
-        format!("letter-{letter}")
     }
 }
 
@@ -2601,10 +2595,41 @@ mod tests {
         assert_eq!(
             groups,
             vec![
-                ('A', vec![1, 2]),
-                ('B', vec![3]),
-                ('Z', vec![4]),
-                ('#', vec![0])
+                (GroupKey::Letter('A'), vec![1, 2]),
+                (GroupKey::Letter('B'), vec![3]),
+                (GroupKey::Letter('Z'), vec![4]),
+                (GroupKey::Letter('#'), vec![0])
+            ]
+        );
+    }
+
+    #[test]
+    fn ratings_group_in_numeric_order_either_way_with_the_unrated_last() {
+        let rating = |text: &str| crate::rating::rank(text);
+        let rows = [rating("10"), None, rating("1/2"), rating("2"), rating("10")];
+        let headings = |descending| -> Vec<(String, Vec<usize>)> {
+            group_by_rating(&rows, descending)
+                .into_iter()
+                .map(|(key, rows)| (key.heading(), rows))
+                .collect()
+        };
+        let of = |text: &str, rows: &[usize]| (text.to_string(), rows.to_vec());
+        assert_eq!(
+            headings(false),
+            [
+                of("CR 1/2", &[2]),
+                of("CR 2", &[3]),
+                of("CR 10", &[0, 4]),
+                of("No CR", &[1])
+            ]
+        );
+        assert_eq!(
+            headings(true),
+            [
+                of("CR 10", &[0, 4]),
+                of("CR 2", &[3]),
+                of("CR 1/2", &[2]),
+                of("No CR", &[1])
             ]
         );
     }
@@ -2766,16 +2791,19 @@ mod tests {
             ]
         );
         let groups = group_by_letter(&letters);
-        let sections: Vec<(char, Vec<&str>)> = groups
+        let sections: Vec<(GroupKey, Vec<&str>)> = groups
             .iter()
             .map(|(letter, rows)| (*letter, rows.iter().map(|&i| titles[i]).collect()))
             .collect();
         assert_eq!(
             sections,
             [
-                ('G', vec!["Gather Information", "Greater Fortitude"]),
                 (
-                    'W',
+                    GroupKey::Letter('G'),
+                    vec!["Gather Information", "Greater Fortitude"]
+                ),
+                (
+                    GroupKey::Letter('W'),
                     vec![
                         "Weapon Focus",
                         "Weapon Focus, Mythic",

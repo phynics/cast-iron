@@ -31,7 +31,7 @@
 //! ```
 
 use cast_iron_schema::books::ContentsRow;
-use cast_iron_schema::{EntryId, EntryKind};
+use cast_iron_schema::{ChallengeRating, EntryId, EntryKind};
 use leptos::prelude::*;
 
 use crate::book_source::{Retirement, aliased_book_source, retirement};
@@ -99,12 +99,16 @@ pub enum Route {
     /// `source` limits the list to one publication, so a book page can link its kinds.
     BrowseKind {
         kind: EntryKind,
-        letter: Option<char>,
+        /// The open group. In name order it is a letter, in rating order a rating.
+        group: Option<GroupKey>,
         facets: Vec<(String, String)>,
         source: Option<String>,
         /// The text of the name field, as typed (`?name=`). Empty is no name filter. Only a list
         /// that filters in place has the field (`categories::filters_in_place`).
         name: String,
+        /// The order of the list (`?sort=`). Only a kind with ratings offers another than the name
+        /// (`categories::sorts_by_rating`).
+        sort: ListSort,
     },
     /// Kept for old links. A library that has `books.json` shows the book view here.
     BrowseSource(String),
@@ -255,10 +259,11 @@ impl Route {
     pub fn browse_kind(kind: EntryKind) -> Self {
         Route::BrowseKind {
             kind,
-            letter: None,
+            group: None,
             facets: Vec::new(),
             source: None,
             name: String::new(),
+            sort: ListSort::Name,
         }
     }
 
@@ -266,10 +271,11 @@ impl Route {
     pub fn browse_kind_letter(kind: EntryKind, letter: char) -> Self {
         Route::BrowseKind {
             kind,
-            letter: Some(letter),
+            group: Some(GroupKey::Letter(letter)),
             facets: Vec::new(),
             source: None,
             name: String::new(),
+            sort: ListSort::Name,
         }
     }
 
@@ -277,52 +283,47 @@ impl Route {
     pub fn browse_kind_facets(kind: EntryKind, facets: Vec<(String, String)>) -> Self {
         Route::BrowseKind {
             kind,
-            letter: None,
+            group: None,
             facets,
             source: None,
             name: String::new(),
+            sort: ListSort::Name,
         }
     }
 
-    /// The same list with a letter group open, keeping the facets and the source.
+    /// The same list with a letter group open, keeping the rest.
     pub fn with_letter(&self, letter: char) -> Self {
-        match self {
-            Route::BrowseKind {
-                kind,
-                facets,
-                source,
-                name,
-                ..
-            } => Route::BrowseKind {
-                kind: *kind,
-                letter: Some(letter),
-                facets: facets.clone(),
-                source: source.clone(),
-                name: name.clone(),
-            },
-            other => other.clone(),
-        }
+        self.with_group(Some(GroupKey::Letter(letter)))
     }
 
-    /// The same list limited to `source`, keeping the letter group and the facets. `None` removes
-    /// the book filter and keeps the rest, which is what the pill on the list does.
-    pub fn with_source(&self, source: Option<String>) -> Self {
-        match self {
-            Route::BrowseKind {
-                kind,
-                letter,
-                facets,
-                name,
-                ..
-            } => Route::BrowseKind {
-                kind: *kind,
-                letter: *letter,
-                facets: facets.clone(),
-                source,
-                name: name.clone(),
-            },
-            other => other.clone(),
+    /// The same list with a group open, or with its first one for `None`, keeping the rest.
+    pub fn with_group(&self, key: Option<GroupKey>) -> Self {
+        let mut next = self.clone();
+        if let Route::BrowseKind { group, .. } = &mut next {
+            *group = key;
         }
+        next
+    }
+
+    /// The same list in another order, at its first group: a letter is no place among ratings.
+    pub fn with_sort(mut self, order: ListSort) -> Self {
+        if let Route::BrowseKind { sort, group, .. } = &mut self
+            && *sort != order
+        {
+            *sort = order;
+            *group = None;
+        }
+        self
+    }
+
+    /// The same list limited to `source`, keeping the rest. `None` removes the book filter, which
+    /// is what the pill on the list does.
+    pub fn with_source(&self, book: Option<String>) -> Self {
+        let mut next = self.clone();
+        if let Route::BrowseKind { source, .. } = &mut next {
+            *source = book;
+        }
+        next
     }
 
     /// The same list with a name filter, keeping the letter group, the facets and the source.
@@ -359,14 +360,14 @@ impl Route {
                     if kind == EntryKind::Rule {
                         Route::books()
                     } else {
+                        let sort = ListSort::parse(&parse_text(query, "sort"));
                         Route::BrowseKind {
                             kind,
-                            letter: query
-                                .and_then(|q| query_pairs(q).find(|(key, _)| key == "l"))
-                                .and_then(|(_, value)| parse_letter(&value)),
+                            group: GroupKey::parse(sort, &parse_text(query, "l")),
                             facets: parse_facets(query),
                             source: parse_source(query),
                             name: parse_text(query, "name"),
+                            sort,
                         }
                     }
                 }),
@@ -550,10 +551,11 @@ impl Route {
             }
             Route::BrowseKind {
                 kind,
-                letter,
+                group,
                 facets,
                 source,
                 name,
+                sort,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
                 if let Some(source) = source {
@@ -563,8 +565,11 @@ impl Route {
                 if !name.trim().is_empty() {
                     pairs.push(format!("name={}", percent_encode(name)));
                 }
-                if let Some(letter) = letter {
-                    pairs.push(format!("l={}", percent_encode(&letter.to_string())));
+                if let Some(sort) = sort.slug() {
+                    pairs.push(format!("sort={sort}"));
+                }
+                if let Some(group) = group {
+                    pairs.push(format!("l={}", percent_encode(&group.slug())));
                 }
                 if pairs.is_empty() {
                     format!("#/browse/kind/{}", kind.slug())
@@ -850,6 +855,94 @@ pub fn parse_chapter_path(text: &str) -> Option<Vec<usize>> {
         })
         .collect();
     path.filter(|p| !p.is_empty())
+}
+
+/// The order of a kind list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListSort {
+    /// A to Z, under letters.
+    #[default]
+    Name,
+    /// By challenge rating, lowest first, under ratings. Entries without one come last.
+    RatingUp,
+    /// By challenge rating, highest first. Entries without one still come last.
+    RatingDown,
+}
+
+impl ListSort {
+    pub const ALL: [ListSort; 3] = [ListSort::Name, ListSort::RatingUp, ListSort::RatingDown];
+
+    /// The `sort=` value. The default order has none.
+    pub fn slug(self) -> Option<&'static str> {
+        match self {
+            ListSort::Name => None,
+            ListSort::RatingUp => Some("cr"),
+            ListSort::RatingDown => Some("cr-desc"),
+        }
+    }
+
+    /// An unknown order is the default one.
+    pub fn parse(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|sort| sort.slug() == Some(value))
+            .unwrap_or_default()
+    }
+}
+
+/// One group of a long list, which the jump bar and `?l=` name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupKey {
+    /// `#` holds the titles that start with no letter.
+    Letter(char),
+    /// `None` holds the entries without a rating.
+    Rating(Option<ChallengeRating>),
+}
+
+impl GroupKey {
+    /// The `l=` value.
+    fn slug(self) -> String {
+        match self {
+            GroupKey::Letter(letter) => letter.to_string(),
+            GroupKey::Rating(Some(rating)) => rating.display(),
+            GroupKey::Rating(None) => "none".into(),
+        }
+    }
+
+    fn parse(sort: ListSort, value: &str) -> Option<Self> {
+        match sort {
+            ListSort::Name => parse_letter(value).map(GroupKey::Letter),
+            _ if value == "none" => Some(GroupKey::Rating(None)),
+            _ => ChallengeRating::parse(value).map(|rating| GroupKey::Rating(Some(rating))),
+        }
+    }
+
+    /// The text of its button in the jump bar.
+    pub fn short(self) -> String {
+        match self {
+            GroupKey::Rating(None) => "None".into(),
+            key => key.slug(),
+        }
+    }
+
+    /// The text of its heading.
+    pub fn heading(self) -> String {
+        match self {
+            GroupKey::Rating(Some(rating)) => format!("CR {}", rating.display()),
+            GroupKey::Rating(None) => "No CR".into(),
+            key => key.slug(),
+        }
+    }
+
+    /// The id of its section on the page.
+    pub fn dom_id(self) -> String {
+        match self {
+            GroupKey::Letter('#') => "letter-other".into(),
+            GroupKey::Letter(letter) => format!("letter-{letter}"),
+            GroupKey::Rating(Some(rating)) => format!("rating-{}", rating.twenty_fourths),
+            GroupKey::Rating(None) => "rating-none".into(),
+        }
+    }
 }
 
 /// A letter group selector: one ASCII letter in either case, or `#` for digits and symbols.
@@ -1526,6 +1619,8 @@ fn mark_scroll() {
 /// end of the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Landing {
+    /// The section that the jump went to.
+    pub section: Section,
     /// The scroll offset.
     pub y: f64,
     /// How far the page is scrolled past the start of the section. It is read together with the
@@ -1538,12 +1633,13 @@ pub fn landing() -> Option<Landing> {
     LANDED.with(std::cell::Cell::get)
 }
 
-fn mark_landing(section: &web_sys::Element) {
+fn mark_landing(section: Section, target: &web_sys::Element) {
     let landing = Landing {
+        section,
         y: web_sys::window()
             .and_then(|window| window.scroll_y().ok())
             .unwrap_or(0.0),
-        past: -section.get_bounding_client_rect().top(),
+        past: -target.get_bounding_client_rect().top(),
     };
     LANDED.with(|landed| landed.set(Some(landing)));
 }
@@ -1617,7 +1713,7 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
     };
     mark_scroll();
     target.scroll_into_view();
-    mark_landing(&target);
+    mark_landing(section, &target);
     if focus && let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
         let options = web_sys::FocusOptions::new();
         options.set_prevent_scroll(true);
@@ -1698,14 +1794,15 @@ mod tests {
     fn kind_routes_carry_a_source_with_letter_and_facets_in_every_combination() {
         let facets = vec![("feat_type".to_string(), "Combat".to_string())];
         for source in [None, Some("core-rulebook".to_string())] {
-            for letter in [None, Some('B')] {
+            for group in [None, Some(GroupKey::Letter('B'))] {
                 for facets in [Vec::new(), facets.clone()] {
                     let route = Route::BrowseKind {
                         kind: EntryKind::Feat,
-                        letter,
+                        group,
                         facets,
                         source: source.clone(),
                         name: String::new(),
+                        sort: ListSort::Name,
                     };
                     round_trip(route);
                 }
@@ -1751,10 +1848,11 @@ mod tests {
             Route::parse("#/browse/kind/spell?source=no-such-book"),
             Route::BrowseKind {
                 kind: EntryKind::Spell,
-                letter: None,
+                group: None,
                 facets: Vec::new(),
                 source: Some("no-such-book".into()),
                 name: String::new(),
+                sort: ListSort::Name,
             }
         );
     }
@@ -1792,6 +1890,45 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_route_carries_its_order_and_the_open_rating() {
+        let undead = Route::browse_kind_facets(
+            EntryKind::Creature,
+            vec![("creature_type".into(), "undead".into())],
+        );
+        let up = undead.with_letter('B').with_sort(ListSort::RatingUp);
+        // Another order opens its first group, and the same order keeps the open one.
+        assert_eq!(
+            up.href(),
+            "#/browse/kind/creature?facet=creature_type:undead&sort=cr"
+        );
+        round_trip(up.clone());
+        for (value, slug) in [("1/2", "1%2F2"), ("12", "12")] {
+            let open = up.with_group(Some(GroupKey::Rating(ChallengeRating::parse(value))));
+            assert!(
+                open.href().ends_with(&format!("&sort=cr&l={slug}")),
+                "{}",
+                open.href()
+            );
+            round_trip(open.clone());
+            assert_eq!(open.clone().with_sort(ListSort::RatingUp), open);
+        }
+        round_trip(
+            undead
+                .with_sort(ListSort::RatingDown)
+                .with_group(Some(GroupKey::Rating(None))),
+        );
+        // A letter is no rating, a rating is no letter, and an unknown order is A to Z.
+        assert_eq!(
+            Route::parse("#/browse/kind/creature?sort=cr&l=B"),
+            Route::browse_kind(EntryKind::Creature).with_sort(ListSort::RatingUp)
+        );
+        assert_eq!(
+            Route::parse("#/browse/kind/creature?sort=hp&l=12"),
+            Route::browse_kind(EntryKind::Creature)
+        );
+    }
+
+    #[test]
     fn kind_routes_carry_facets_in_the_url_and_keep_them_with_a_letter() {
         let combat =
             Route::browse_kind_facets(EntryKind::Feat, vec![("feat_type".into(), "Combat".into())]);
@@ -1818,10 +1955,11 @@ mod tests {
             Route::parse("#/browse/kind/feat?l=b&facet=feat_type:combat&facet=broken"),
             Route::BrowseKind {
                 kind: EntryKind::Feat,
-                letter: Some('B'),
+                group: Some(GroupKey::Letter('B')),
                 facets: vec![("feat_type".into(), "combat".into())],
                 source: None,
                 name: String::new(),
+                sort: ListSort::Name,
             }
         );
         // Two fields narrow one list together, in the order they were chosen.
@@ -2111,20 +2249,22 @@ mod tests {
             Route::parse("#/browse/kind/feat?source=gamemastery-guide"),
             Route::BrowseKind {
                 kind: EntryKind::Feat,
-                letter: None,
+                group: None,
                 facets: vec![],
                 source: Some("game-mastery-guide".into()),
                 name: String::new(),
+                sort: ListSort::Name,
             }
         );
         assert_eq!(
             Route::parse("#/browse/kind/creature?source=pathfinder-rpg-bestiary"),
             Route::BrowseKind {
                 kind: EntryKind::Creature,
-                letter: None,
+                group: None,
                 facets: vec![],
                 source: Some("bestiary".into()),
                 name: String::new(),
+                sort: ListSort::Name,
             }
         );
         let Route::Search { sources, .. } = Route::parse("#/search?q=x&source=prpg-core-rulebook")

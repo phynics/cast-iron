@@ -322,10 +322,24 @@ test("A scroll that the browser makes before the app handles Back or Forward lea
 });
 
 // A choice in a filter menu adds a history entry and keeps the page.
-for (const { list, address, menu, choices } of [
+interface ListWithChoices {
+  list: string;
+  address: string;
+  menu: RegExp;
+  choices: RegExp[];
+  /** The order to take after each choice: a history entry of its own. */
+  orders?: string[];
+  /** Where the reader scrolls to after each choice. */
+  places?: number[];
+}
+const listsWithChoices: ListWithChoices[] = [
   { list: "Feats", address: "#/browse/kind/feat", menu: /^Type: /, choices: [/^Type Teamwork, /, /^Type General, /] },
   { list: "a spell list", address: "#/spells/Wizard", menu: /^School: /, choices: [/^School Evocation, /, /^School Conjuration, /] },
-]) {
+  // The first list is short, with every CR group open. The second has more than 200 rows: closed
+  // groups and a jump bar, so it is a shorter page (#910).
+  { list: "Creatures by CR", address: "#/browse/kind/creature", menu: /^Type: /, choices: [/^Type Dragon, /, /^Type Undead, /], orders: ["Highest CR", "Lowest CR"], places: [1000, 1200] },
+];
+for (const { list, address, menu, choices, orders, places = [1500, 2000] } of listsWithChoices) {
   test(`Back to ${list} with a choice returns to the reader's place, and a choice does not move the page (#945)`, async ({ page }) => {
     await installLibrary(page);
     await page.goto(address);
@@ -344,7 +358,20 @@ for (const { list, address, menu, choices } of [
       await frames(page);
       expect(await offset()).toBe(before);
 
-      const place = 1500 + 500 * i;
+      if (orders) {
+        const order = main.getByRole("combobox", { name: "Sort", exact: true });
+        await order.scrollIntoViewIfNeeded();
+        await frames(page);
+        const before = await offset();
+        await order.selectOption({ label: orders[i] });
+        await expect(page).toHaveURL(/&sort=cr/);
+        await expect(main.locator(".letter-head").first()).toContainText("CR ");
+        await expect(main.getByRole("navigation", { name: "Jump to challenge rating" })).toHaveCount(i);
+        await frames(page);
+        expect(await offset()).toBe(before);
+      }
+
+      const place = places[i];
       await page.evaluate((y) => window.scrollTo(0, y), place);
       await frames(page);
       expect(await offset()).toBe(place);
@@ -382,6 +409,7 @@ for (const { name, address, link } of [
   { name: "search results", address: "#/search?q=dragon", link: ".results a[href*='#/entry/']" },
   { name: "filtered search results", address: "#/search?q=dragon&kind=feat", link: ".results a[href*='#/entry/']" },
   { name: "a letter page", address: "#/browse/kind/spell?l=C", link: ".entry-list a" },
+  { name: "a CR group of the creature list", address: "#/browse/kind/creature?sort=cr&l=5", link: ".entry-list a" },
 ]) {
   test(`Back to ${name} returns to the reader's place (#946, #949)`, async ({ page }) => {
     await installLibrary(page);

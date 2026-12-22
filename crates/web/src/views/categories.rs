@@ -45,7 +45,7 @@ pub fn blurb(kind: EntryKind) -> &'static str {
         EntryKind::Race => "Player and monster races, with their racial traits",
         EntryKind::Trait => "Character traits and drawbacks, by category",
         EntryKind::Item => "Weapons, armor, gear, and magic items",
-        EntryKind::Creature => "Bestiary creatures, by type and challenge rating",
+        EntryKind::Creature => "Monsters and NPCs, by type, size, and challenge rating",
         EntryKind::Archetype => "Class variants, with a filter by class",
         EntryKind::RacialTrait => "Standard and alternate traits of every race",
         EntryKind::Skill => "What each skill does and how to use it",
@@ -196,6 +196,50 @@ pub const CREATURE_CR_MENU: MenuSpec = MenuSpec {
     plural: "ratings",
 };
 
+/// Monsters or NPCs. The button reads as what the list shows: `Show: NPCs`.
+pub const CREATURE_GROUP_MENU: MenuSpec = MenuSpec {
+    field: "creature_group",
+    group: "Show",
+    all_label: "All creatures",
+    find_label: "Find a group",
+    list_label: "Monster or NPC",
+    singular: "group",
+    plural: "groups",
+};
+
+/// The creature size menu, Fine to Colossal.
+pub const CREATURE_SIZE_MENU: MenuSpec = MenuSpec {
+    field: "size",
+    group: "Size",
+    all_label: "All sizes",
+    find_label: "Find a size",
+    list_label: "Creature size",
+    singular: "size",
+    plural: "sizes",
+};
+
+/// The creature alignment menu, in the order of the alignment grid.
+pub const CREATURE_ALIGNMENT_MENU: MenuSpec = MenuSpec {
+    field: "alignment",
+    group: "Alignment",
+    all_label: "All alignments",
+    find_label: "Find an alignment",
+    list_label: "Creature alignment",
+    singular: "alignment",
+    plural: "alignments",
+};
+
+/// The creature subtype menu. About 100 values, so the find field matters.
+pub const CREATURE_SUBTYPE_MENU: MenuSpec = MenuSpec {
+    field: "creature_subtype",
+    group: "Subtype",
+    all_label: "All subtypes",
+    find_label: "Find a subtype",
+    list_label: "Creature subtype",
+    singular: "subtype",
+    plural: "subtypes",
+};
+
 /// The affliction type menu: poison, disease, curse and the other three. Six values, so it has
 /// no find field.
 pub const AFFLICTION_TYPE_MENU: MenuSpec = MenuSpec {
@@ -286,7 +330,14 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         EntryKind::Race => Vec::new(),
         EntryKind::Trait => vec![Lens::Menu(TRAIT_CATEGORY_MENU)],
         EntryKind::Item => vec![Lens::Menu(ITEM_CATEGORY_MENU)],
-        EntryKind::Creature => vec![Lens::Menu(CREATURE_TYPE_MENU), Lens::Menu(CREATURE_CR_MENU)],
+        EntryKind::Creature => vec![
+            Lens::Menu(CREATURE_TYPE_MENU),
+            Lens::Menu(CREATURE_CR_MENU),
+            Lens::Menu(CREATURE_GROUP_MENU),
+            Lens::Menu(CREATURE_SIZE_MENU),
+            Lens::Menu(CREATURE_ALIGNMENT_MENU),
+            Lens::Menu(CREATURE_SUBTYPE_MENU),
+        ],
         EntryKind::Archetype => vec![Lens::Menu(ARCHETYPE_CLASS_MENU)],
         EntryKind::ClassOption => vec![Lens::Menu(CLASS_OPTION_GROUP_MENU)],
         EntryKind::RacialTrait => vec![Lens::Menu(RACIAL_TRAIT_RACE_MENU)],
@@ -302,7 +353,30 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
 /// True for a kind whose list filters without a rebuild (#919): its menus take several values,
 /// which combine with OR, and it has a name field. The page is `views/live_list.rs`.
 pub fn filters_in_place(kind: EntryKind) -> bool {
-    kind == EntryKind::Feat
+    matches!(kind, EntryKind::Feat | EntryKind::Creature)
+}
+
+/// How many menus of a kind a phone shows at once. The rest wait behind `More filters`, so that
+/// the first row stays in the first screen.
+pub fn leading_menus(kind: EntryKind) -> usize {
+    match kind {
+        EntryKind::Creature => 2,
+        _ => usize::MAX,
+    }
+}
+
+/// True for a kind whose list can be put in rating order.
+pub fn sorts_by_rating(kind: EntryKind) -> bool {
+    kind == EntryKind::Creature
+}
+
+/// The field that shows whether the library has the data of `field` for an entry. A creature with
+/// a type and no subtype has none in print; one without a type has no data yet.
+pub fn proof_field(field: &str) -> &str {
+    match field {
+        "creature_subtype" => "creature_type",
+        field => field,
+    }
 }
 
 /// The sentence in the panel of a list that [`filters_in_place`]: how several choices combine.
@@ -312,6 +386,7 @@ pub const OR_HINT: &str = "Choose more than one to list entries of any of them."
 pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
     match kind {
         EntryKind::Feat => ("feat", "feats"),
+        EntryKind::Creature => ("creature", "creatures"),
         _ => ("entry", "entries"),
     }
 }
@@ -477,11 +552,20 @@ mod tests {
             let url = [(spec.field.to_string(), "x".to_string())];
             assert_eq!(applied_facets(kind, &url), url, "{kind:?}");
         }
-        // Creatures: two menus, type and challenge rating, that narrow the one list together.
+        // Creatures: six menus that narrow the one list together, the first two in view on a phone.
         assert_eq!(
             lenses(EntryKind::Creature),
-            [Lens::Menu(CREATURE_TYPE_MENU), Lens::Menu(CREATURE_CR_MENU)]
+            [
+                CREATURE_TYPE_MENU,
+                CREATURE_CR_MENU,
+                CREATURE_GROUP_MENU,
+                CREATURE_SIZE_MENU,
+                CREATURE_ALIGNMENT_MENU,
+                CREATURE_SUBTYPE_MENU,
+            ]
+            .map(Lens::Menu)
         );
+        assert_eq!(leading_menus(EntryKind::Creature), 2);
         assert_eq!(CREATURE_TYPE_MENU.field, "creature_type");
         assert_eq!(CREATURE_CR_MENU.field, "cr");
         // A class option's group is a list filter, so its URL survives into the list.
@@ -509,20 +593,27 @@ mod tests {
             applied_facets(EntryKind::Creature, &url),
             [facet("creature_type", "dragon"), facet("cr", "10")]
         );
-        // A second value for one field is not a second filter: the list narrows by one value
-        // for each field, so a hand-made URL keeps the first.
+        // The menus take several values, so a second value for one field stays.
         let repeated = [
             facet("creature_type", "dragon"),
             facet("creature_type", "ooze"),
             facet("cr", "10"),
         ];
+        assert_eq!(applied_facets(EntryKind::Creature, &repeated), repeated);
+        // A single-choice menu narrows by one value, so a hand-made URL keeps the first.
         assert_eq!(
-            applied_facets(EntryKind::Creature, &repeated),
-            [facet("creature_type", "dragon"), facet("cr", "10")]
+            applied_facets(
+                EntryKind::Affliction,
+                &[
+                    facet("affliction_type", "poison"),
+                    facet("affliction_type", "curse")
+                ]
+            ),
+            [facet("affliction_type", "poison")]
         );
-        // Facets a creature menu does not own stay with search.
+        // Facets that no creature menu owns stay with search.
         assert_eq!(
-            applied_facets(EntryKind::Creature, &[facet("size", "Large")]),
+            applied_facets(EntryKind::Creature, &[facet("school", "evocation")]),
             []
         );
     }

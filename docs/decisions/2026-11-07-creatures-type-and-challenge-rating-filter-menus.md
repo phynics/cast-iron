@@ -1,8 +1,8 @@
 ---
 title: "Creatures: type and challenge rating filter menus"
 date: 2026-11-07
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-22-the-creature-list-has-more-filters-and-an-order-by-cr"]
 issues: [193, 196]
 prs: [2, 4]
 area: ui
