@@ -147,10 +147,13 @@ test("From one entry to another the page is new: focus on <main>, the top, and n
   await installLibrary(page);
   const openDisclosures = () => page.locator("main details[open]").count();
   const title = page.getByTestId("entry-title");
+  // "Referenced from" is open too, and renders only when its index has loaded, after the title.
+  const backlinks = page.locator("#entry-backlinks");
 
   // What the second entry looks like when it is opened on its own.
   await page.goto("#/entry/ref/feat/mobility");
   await expect(title).toHaveText("Mobility");
+  await expect(backlinks).toBeVisible();
   await frames(page);
   const fresh = await openDisclosures();
 
@@ -169,6 +172,7 @@ test("From one entry to another the page is new: focus on <main>, the top, and n
   });
   await expect(title).toHaveText("Mobility");
   await expect(page.locator("main#main")).toBeFocused();
+  await expect(backlinks).toBeVisible();
   await frames(page);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(await openDisclosures()).toBe(fresh);
