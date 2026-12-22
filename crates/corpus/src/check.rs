@@ -5,7 +5,8 @@ use crate::books::{
 };
 use crate::config::SPLIT_BOOKS_FORMAT;
 use crate::drift::{
-    Disagreement, find_drift, printed_replaces_alters, unfielded_feat_labels, unmarked_heading_cut,
+    Disagreement, find_drift_with_parent, identical_to, printed_replaces_alters,
+    unfielded_feat_labels, unmarked_heading_cut,
 };
 use crate::entry::entry_path;
 use crate::load::Corpus;
@@ -1649,7 +1650,10 @@ pub fn check(corpus: &Corpus) -> Report {
             }
         }
         let _ = id;
-        for item in find_drift(stored) {
+        let parent = identical_to(entry)
+            .and_then(|id| corpus.entries.get(id.as_str()))
+            .map(|stored| &stored.entry);
+        for item in find_drift_with_parent(stored, parent) {
             report.problems.push(item.describe());
             report.drift.push(item);
         }

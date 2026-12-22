@@ -1121,6 +1121,52 @@ fn sentence_pairs(
     pairs
 }
 
+/// The entry that the opening text says this entry is identical to: "This oath is identical to
+/// the [oath against fiends](ref/oath/fiends) except as noted here." (Divine Anthology, Oath of
+/// the Mendevian Crusade). Only the opening text counts (the blocks before the first heading), and
+/// only a link that directly follows "This <noun> is identical to", with an optional article: "Its
+/// code of conduct is identical to ..." or the same words in a feature compare one part and name no
+/// parent.
+pub fn identical_to(entry: &RuleEntry) -> Option<&cast_iron_schema::EntryId> {
+    entry
+        .body
+        .iter()
+        .take_while(|block| !matches!(block, Block::Heading { .. }))
+        .filter_map(|block| match block {
+            Block::Paragraph { content, .. } => Some(content),
+            _ => None,
+        })
+        .flat_map(|content| content.windows(2))
+        .find_map(|pair| match pair {
+            [Inline::Text { v }, Inline::Link { target, .. }] => {
+                let words: Vec<String> = v.split_whitespace().map(str::to_lowercase).collect();
+                let words = match words.split_last() {
+                    Some((last, rest)) if matches!(last.as_str(), "the" | "a" | "an") => rest,
+                    _ => &words[..],
+                };
+                matches!(words, [.., this, _, is, identical, to]
+                    if this == "this" && is == "is" && identical == "identical" && to == "to")
+                .then_some(target)
+            }
+            _ => None,
+        })
+}
+
+/// A trade that the parent of an "is identical to" entry stores too: print states it in the parent
+/// only (owner decision of 2026-12-22, #540). Same op and the same resolved feature with its levels;
+/// the printed names may differ. An unresolved trade needs the same name.
+fn inherited_trade(trade: &cast_iron_schema::Trade, parent: &RuleEntry) -> bool {
+    use crate::trade_sentences::name_words;
+    parent.fields.trades().iter().any(|theirs| {
+        theirs.op == trade.op
+            && match (&trade.feature, &theirs.feature) {
+                (Some(mine), Some(theirs)) => mine == theirs,
+                (None, None) => name_words(&trade.printed) == name_words(&theirs.printed),
+                _ => false,
+            }
+    })
+}
+
 /// The trades of an entry with `features` (corpus format 4) against the trade sentences of the
 /// feature sections that state them.
 ///
@@ -1145,7 +1191,9 @@ fn sentence_pairs(
 /// The sections are read from the whole body, cut only where another publication's version starts
 /// (see [`crate::check_features::feature_part`]). The `**Replaces:**` and `**Alters:**` rows are
 /// not read: this form has none.
-fn feature_trade_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
+/// - A trade without `by` that the entry takes over from its parent is not drift either: see
+///   [`inherited_trade`].
+fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>) -> Vec<Pair> {
     use crate::check_features::{
         feature_part, proficiency_section_prints_no, sections, sentences_in, unbound_sentences,
     };
@@ -1202,7 +1250,10 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
         &outside_sentences,
         "the text outside any feature",
         field_line(text, "trades"),
-        |trade| proficiency && trade.op == TradeOp::Alters,
+        |trade| {
+            (proficiency && trade.op == TradeOp::Alters)
+                || parent.is_some_and(|parent| inherited_trade(trade, parent))
+        },
     ));
     for trade in trades.iter().filter(|trade| !trade.by.is_empty()) {
         let named: Vec<&String> = trade.by.iter().filter(|by| listed(by)).collect();
@@ -1314,8 +1365,20 @@ fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Option<Vec<Pair>> {
     ))
 }
 
-/// Every pair in the entry that states a value in both places and disagrees.
+/// Every pair in the entry that states a value in both places and disagrees. The entry is read
+/// alone: see [`find_drift_with_parent`] for an entry that is identical to another one.
 pub fn find_drift(stored: &Stored) -> Vec<Disagreement> {
+    find_drift_with_parent(stored, None)
+}
+
+/// [`find_drift`] with the entry that [`identical_to`] names. A parent of another kind counts as
+/// none, and so does the entry itself or a parent that points back to it: neither proves a trade.
+pub fn find_drift_with_parent(stored: &Stored, parent: Option<&RuleEntry>) -> Vec<Disagreement> {
+    let parent = parent.filter(|parent| {
+        parent.kind == stored.entry.kind
+            && parent.id != stored.entry.id
+            && identical_to(parent) != Some(&stored.entry.id)
+    });
     let entry = &stored.entry;
     let rows = stat_rows(&entry.body);
     let pairs = match &entry.fields {
@@ -1330,7 +1393,7 @@ pub fn find_drift(stored: &Stored) -> Vec<Disagreement> {
         TypedFields::Archetype(_) | TypedFields::ClassOption(_)
             if !entry.fields.features().is_empty() =>
         {
-            feature_trade_pairs(entry, &stored.text)
+            feature_trade_pairs(entry, &stored.text, parent)
         }
         TypedFields::Archetype(_) | TypedFields::ClassOption(_) => {
             printed_sentence_pairs(entry, &stored.text).unwrap_or_else(|| {
@@ -2934,6 +2997,183 @@ mod tests {
     }
 
     const SHATTERING: &str = "At 2nd level, a two-handed fighter gains a +1 bonus on damage rolls with two-handed weapons. This ability replaces bravery.";
+
+    /// An entry whose opening text links `ref/arc-fighter/parent` after `lead`, with one feature
+    /// that prints its own trade and one trade that no sentence states.
+    fn identical_entry(lead: &str, trade: cast_iron_schema::Trade) -> Stored {
+        let mut entry = printed_archetype(
+            &[("shattering-strike", SHATTERING)],
+            vec![
+                trade_by(TradeOp::Replaces, "Bravery", &["shattering-strike"]),
+                trade,
+            ],
+        )
+        .entry;
+        entry.body.insert(
+            0,
+            Block::Paragraph {
+                style: ParagraphStyle::default(),
+                content: vec![
+                    Inline::text(lead),
+                    Inline::Link {
+                        target: EntryId::parse("ref/arc-fighter/parent").unwrap(),
+                        anchor: None,
+                        c: vec![Inline::text("parent")],
+                    },
+                    Inline::text(" except as noted here."),
+                ],
+            },
+        );
+        stored(entry)
+    }
+
+    fn resolved(op: TradeOp, printed: &str, levels: &[u8]) -> cast_iron_schema::Trade {
+        cast_iron_schema::Trade {
+            feature: Some(cast_iron_schema::FeatureRef {
+                anchor: "mercy".into(),
+                levels: levels.to_vec(),
+                ..Default::default()
+            }),
+            ..cast_iron_schema::Trade::unresolved(op, printed)
+        }
+    }
+
+    #[test]
+    fn a_trade_of_the_parent_that_an_entry_is_identical_to_is_not_drift() {
+        const LEAD: &str = "This oath is identical to the ";
+        let parent = |trade| {
+            let mut entry = printed_archetype(&[], vec![trade]).entry;
+            entry.id = EntryId::parse("ref/arc-fighter/parent").unwrap();
+            entry
+        };
+        // The parent prints another name for the same feature and level.
+        let theirs = parent(resolved(
+            TradeOp::Replaces,
+            "The mercy gained at 9th level",
+            &[9],
+        ));
+        let mine = || resolved(TradeOp::Replaces, "9th-level mercy", &[9]);
+        let entry = identical_entry(LEAD, mine());
+        assert_eq!(
+            identical_to(&entry.entry).map(|id| id.as_str()),
+            Some("ref/arc-fighter/parent")
+        );
+        assert!(find_drift_with_parent(&entry, Some(&theirs)).is_empty());
+        // Without the parent, the trade is drift as before.
+        assert_eq!(find_drift(&entry).len(), 1);
+        // Another level, another op or an unresolved name is not the parent's trade.
+        for other in [
+            resolved(TradeOp::Replaces, "9th-level mercy", &[3]),
+            resolved(TradeOp::Alters, "9th-level mercy", &[9]),
+            cast_iron_schema::Trade::unresolved(TradeOp::Replaces, "9th-level mercy"),
+        ] {
+            let entry = identical_entry(LEAD, other);
+            assert_eq!(find_drift_with_parent(&entry, Some(&theirs)).len(), 1);
+        }
+        // Two unresolved trades compare by name.
+        let named = |name| cast_iron_schema::Trade::unresolved(TradeOp::Replaces, name);
+        let entry = identical_entry(LEAD, named("Trap Sense"));
+        assert!(find_drift_with_parent(&entry, Some(&parent(named("trap sense")))).is_empty());
+        assert_eq!(
+            find_drift_with_parent(&entry, Some(&parent(named("Armor training")))).len(),
+            1
+        );
+        // A parent of another kind counts as none.
+        let mut feat = theirs.clone();
+        feat.kind = EntryKind::ClassOption;
+        assert_eq!(
+            find_drift_with_parent(&identical_entry(LEAD, mine()), Some(&feat)).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_parent_excuses_no_trade_with_by_and_no_entry_excuses_itself() {
+        const LEAD: &str = "This oath is identical to the ";
+        let mine = resolved(TradeOp::Replaces, "9th-level mercy", &[9]);
+        // The feature `shattering-strike` prints "replaces bravery", not this trade.
+        let with_by = cast_iron_schema::Trade {
+            by: vec!["shattering-strike".into()],
+            ..mine.clone()
+        };
+        let entry = identical_entry(LEAD, with_by.clone());
+        let mut parent = printed_archetype(&[], vec![with_by]).entry;
+        parent.id = EntryId::parse("ref/arc-fighter/parent").unwrap();
+        assert_eq!(
+            find_drift_with_parent(&entry, Some(&parent)).len(),
+            find_drift(&entry).len()
+        );
+        assert!(!find_drift(&entry).is_empty());
+        // The entry itself, or a parent that points back, proves nothing.
+        let entry = identical_entry(LEAD, mine);
+        assert_eq!(find_drift_with_parent(&entry, Some(&entry.entry)).len(), 1);
+        let mut back = entry.entry.clone();
+        back.id = EntryId::parse("ref/arc-fighter/parent").unwrap();
+        for block in &mut back.body {
+            if let Block::Paragraph { content, .. } = block {
+                for inline in content {
+                    if let Inline::Link { target, .. } = inline {
+                        *target = entry.entry.id.clone();
+                    }
+                }
+            }
+        }
+        assert_eq!(find_drift_with_parent(&entry, Some(&back)).len(), 1);
+    }
+
+    #[test]
+    fn the_corpus_check_looks_the_parent_up() {
+        const LEAD: &str = "This archetype is identical to the ";
+        let mine = || resolved(TradeOp::Replaces, "9th-level mercy", &[9]);
+        let drift = |theirs: cast_iron_schema::Trade| {
+            // The parent prints its trade, so only the child can drift.
+            let mut parent = printed_archetype(
+                &[(
+                    "holy-vessel",
+                    "This ability replaces the mercy gained at 9th level.",
+                )],
+                vec![theirs],
+            )
+            .entry;
+            parent.id = EntryId::parse("ref/arc-fighter/parent").unwrap();
+            let child = identical_entry(LEAD, mine()).entry;
+            crate::check::check(&crate::testkit::corpus_in_format(4, vec![parent, child])).drift
+        };
+        let theirs = |op, levels: &[u8]| cast_iron_schema::Trade {
+            by: vec!["holy-vessel".into()],
+            ..resolved(op, "The mercy gained at 9th level", levels)
+        };
+        assert!(drift(theirs(TradeOp::Replaces, &[9])).is_empty());
+        let other = drift(theirs(TradeOp::Replaces, &[3]));
+        assert_eq!(other.len(), 1, "{other:?}");
+        assert_eq!(other[0].id, "ref/arc-fighter/two-handed-fighter");
+    }
+
+    #[test]
+    fn only_is_identical_to_in_the_opening_text_names_a_parent() {
+        let mine = || resolved(TradeOp::Replaces, "9th-level mercy", &[9]);
+        for lead in [
+            "This oath works like the ",
+            "This oath is not identical to the ",
+            "It is identical to one power of the ",
+            "Its code of conduct is identical to the ",
+            "It is identical to the ",
+        ] {
+            assert!(
+                identical_to(&identical_entry(lead, mine()).entry).is_none(),
+                "{lead}"
+            );
+        }
+        for article in ["", "a ", "an ", "the "] {
+            let lead = format!("A long story. This oath is identical to {article}");
+            assert!(identical_to(&identical_entry(&lead, mine()).entry).is_some());
+        }
+        // The same sentence under a heading compares one ability.
+        let mut entry = identical_entry("This oath is identical to the ", mine()).entry;
+        let opening = entry.body.remove(0);
+        entry.body.push(opening);
+        assert!(identical_to(&entry).is_none());
+    }
 
     #[test]
     fn a_trade_that_its_feature_prints_is_not_drift() {

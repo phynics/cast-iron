@@ -101,7 +101,10 @@
 //!   indicated below." (Adventurer's Guide, Raven Master) gives one `alters` sentence,
 //!   `hunter's bond`; the trades of the replaced abilities come from the later features. The rule
 //!   works on a phrase, the part after one verb: the other verb of the sentence is read as before,
-//!   and the words "as indicated below" in the middle of a phrase change nothing.
+//!   and the words "as indicated below" in the middle of a phrase change nothing;
+//! - R21 (#540, 2026-12-22): the name after " instead of " is not traded: "This ability replaces
+//!   aura of resolve instead of aura of life." (Divine Anthology, Oath against the Whispering Way)
+//!   names `aura of resolve` only. A further verb or ", and" after it is read as before.
 
 use cast_iron_schema::TradeOp;
 
@@ -515,6 +518,7 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
         // Split the rest at every further verb joined by "and".
         let mut op = lead_verb_of(words[at]).expect("a verb was found");
         let mut phrase: Vec<&str> = Vec::new();
+        let mut not_traded = false; // inside the name after "instead of" (R21)
         let mut index = at + 1;
         while index < words.len() {
             let word = words[index];
@@ -580,8 +584,27 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 });
                 op = clause_verb(&words, verb).expect("a verb was found");
                 phrase.clear();
+                not_traded = false;
                 index = verb + 1;
                 continue;
+            }
+            // R21: "This ability replaces aura of resolve instead of aura of life." (Divine
+            // Anthology, Oath against the Whispering Way): the name after "instead of" is not
+            // traded. Only that name is skipped: a further verb starts its own trade below, and
+            // ", and" goes on with the list, so no later name is lost.
+            if !inside
+                && !phrase.is_empty()
+                && word.eq_ignore_ascii_case("instead")
+                && words
+                    .get(index + 1)
+                    .is_some_and(|next| next.eq_ignore_ascii_case("of"))
+            {
+                not_traded = true;
+            }
+            let resumes =
+                not_traded && word.eq_ignore_ascii_case("and") && words[index - 1].ends_with(',');
+            if resumes {
+                not_traded = false;
             }
             // "This ability alters sacred weapon and also replaces sacred armor." (Shieldbearer):
             // "and also" before a trade verb starts a second trade, like "and replaces". Here
@@ -602,12 +625,13 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 });
                 op = verb;
                 phrase.clear();
+                not_traded = false;
                 index += 3;
                 continue;
             }
             if !inside
                 && word.eq_ignore_ascii_case("and")
-                && phrase.last().is_some_and(|last| last.ends_with(','))
+                && (resumes || phrase.last().is_some_and(|last| last.ends_with(',')))
                 && verb_at(&words, index + 1).is_none()
                 && has_clause_word(&words[index + 1..])
             {
@@ -624,10 +648,13 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 });
                 op = verb_at(&words, index + 1).expect("a verb was found");
                 phrase.clear();
+                not_traded = false;
                 index += 2;
                 continue;
             }
-            phrase.push(word);
+            if !not_traded {
+                phrase.push(word);
+            }
             index += 1;
         }
         found.push(TradeSentence {
@@ -2727,6 +2754,55 @@ mod tests {
             trade_sentences("This ability replaces bravery, and it changes the saving throw.");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].phrase, "bravery, and it changes the saving throw");
+    }
+
+    #[test]
+    fn instead_of_ends_the_phrase() {
+        // Oath against the Whispering Way (Divine Anthology p. 20).
+        let found =
+            trade_sentences("This ability replaces aura of resolve instead of aura of life.");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].op, TradeOp::Replaces);
+        assert_eq!(found[0].phrase, "aura of resolve");
+        // `instead` without `of` ends nothing.
+        let found = trade_sentences("This ability replaces bravery instead.");
+        assert_eq!(found[0].phrase, "bravery instead");
+        // What follows the untraded name is read as before.
+        for (text, expected) in [
+            (
+                "This ability replaces bravery instead of armor training and alters weapon training.",
+                vec![
+                    (TradeOp::Replaces, "bravery"),
+                    (TradeOp::Alters, "weapon training"),
+                ],
+            ),
+            (
+                "This ability replaces bravery instead of armor training, and it alters weapon training.",
+                vec![
+                    (TradeOp::Replaces, "bravery"),
+                    (TradeOp::Alters, "weapon training"),
+                ],
+            ),
+            (
+                "This ability replaces bravery instead of armor training and also alters weapon training.",
+                vec![
+                    (TradeOp::Replaces, "bravery"),
+                    (TradeOp::Alters, "weapon training"),
+                ],
+            ),
+            (
+                "This ability replaces bravery instead of armor training, and weapon training.",
+                vec![(TradeOp::Replaces, "bravery and weapon training")],
+            ),
+            (
+                "This ability replaces bravery instead of armor training, and the fighter gains a feat.",
+                vec![(TradeOp::Replaces, "bravery")],
+            ),
+        ] {
+            let found = trade_sentences(text);
+            let read: Vec<_> = found.iter().map(|s| (s.op, s.phrase.as_str())).collect();
+            assert_eq!(read, expected, "{text}");
+        }
     }
 
     #[test]
