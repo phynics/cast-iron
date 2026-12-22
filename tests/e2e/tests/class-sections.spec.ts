@@ -879,13 +879,56 @@ test("Back to the plain address marks the section at the offset it returns to", 
       return Math.round(scrollY);
     });
     await expect(stop(page, "Archetypes")).toHaveAttribute("aria-current", "true");
-    await stop(page, "Class Table").click();
+    // A real press. `click()` first scrolls the link into view, and in WebKit that moves the page
+    // by the 4 px of the link's scroll margin, which a press, `focus()` and Tab do not.
+    await stop(page, "Class Table").evaluate((el: HTMLElement) => { el.closest("ul")!.scrollLeft = el.offsetLeft; });
+    const box = (await stop(page, "Class Table").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expectAtTop(page, "table");
     await page.goBack();
     await expect.poll(() => scrollY(page)).toBe(y);
     await expect(stop(page, "Archetypes")).toHaveAttribute("aria-current", "true");
     expect(await page.evaluate(() => location.hash)).toBe(`#/entry/${WIZARD}`);
   }
+});
+
+test("The row does not move under a pointer, so a press on a partly visible stop reaches it", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, WIZARD, 320);
+  await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 3000));
+  await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  const row = switcher(page).locator("ul");
+  const rowLeft = () => row.evaluate((el) => el.scrollLeft);
+  // Only the first 12 px of Archetypes are in the row.
+  await stop(page, "Archetypes").evaluate((el: HTMLElement) => {
+    const list = el.closest("ul")!;
+    list.scrollLeft = el.offsetLeft + 12 - list.clientWidth;
+  });
+  const aimed = await rowLeft();
+  const box = (await stop(page, "Archetypes").boundingBox())!;
+  await page.mouse.move(box.x + 6, box.y + box.height / 2);
+  await page.mouse.down();
+  await settled(page);
+  expect(await rowLeft()).toBe(aimed);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${WIZARD}?s=archetypes`);
+  await expectAtTop(page, "archetypes");
+  // The click is over, so the row shows the whole of the chosen stop.
+  await expect(stop(page, "Archetypes")).toBeInViewport({ ratio: 0.99 });
+
+  // The page scrolls while the pointer is still on the bar: the mark moves, and the row waits.
+  const resting = await rowLeft();
+  await page.evaluate(() => scrollTo(0, 100));
+  await expect(stop(page, "Overview")).toHaveAttribute("aria-current", "true");
+  await settled(page);
+  expect(await rowLeft()).toBe(resting);
+  // At 100 px the bar is below the first screen, so go on to a place where it is pinned.
+  await page.evaluate(() => scrollTo(0, 3000));
+  await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  await page.mouse.move(150, 500);
+  await expect(stop(page, "Features")).toBeInViewport({ ratio: 0.99 });
+  expect(await rowLeft()).toBeLessThan(resting);
 });
 
 test("At 320 px with 200% text the bar is one row and every stop can be reached", async ({ page }) => {

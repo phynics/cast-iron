@@ -531,7 +531,8 @@ reaches one feature and the bar does not. A page with only Overview and Features
 It is a row of jump links, not tabs: Navigation role, `--radius` rectangles of 44 px, equal in rhythm,
 the marked stop in `--accent` with a 2 px underline and `aria-current="true"`. The mark is the section in
 view: it follows scrolling, and scrolling changes no address, history entry or focus and announces
-nothing. A tapped stop is marked at once and stays marked until the reader scrolls away from it. It is `position: sticky` under the masthead (`top: var(--header-h)`), on an
+nothing. A tapped stop is marked at once and stays marked until the reader scrolls away from it. The row does
+not scroll sideways while a pointer is on the bar. It is `position: sticky` under the masthead (`top: var(--header-h)`), on an
 opaque `--bg` that runs out to the page gutters, with a short fade under its edge. The whole page
 stays one document, so Find in page and a screen reader's heading list reach every section. A link
 moves the page to the start of its section and focus to that section's heading; the address

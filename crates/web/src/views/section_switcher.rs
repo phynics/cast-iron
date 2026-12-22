@@ -65,10 +65,17 @@ impl Mark {
         }
     }
 
-    /// One scroll event. It reads the scroll offset and no layout.
+    /// One scroll event. It reads the scroll offset and no layout, except for the one that seems to
+    /// end a hold.
     fn on_scroll(self) {
         self.catch_up();
-        self.update(|state| state.scrolled(scrolled()));
+        self.update(|state| {
+            let y = scrolled();
+            if state.is_leaving(y) {
+                state.measured(measure());
+            }
+            state.scrolled(y)
+        });
     }
 
     fn on_layout(self) {

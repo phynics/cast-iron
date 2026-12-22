@@ -44,4 +44,6 @@ largest_file_bytes = 30970000
 # Added 1,532 bytes. Measured 3,748,290 bytes.
 # The Class Table stop and the switcher mark that follows scrolling (#918): positions, the hold of
 # a chosen stop and the resize observer. Added 10,504 bytes. Measured 3,759,627 bytes.
-wasm_bytes = 3763000
+# The switcher row that stays still under a pointer, and a hold that late rows do not end (#918),
+# added 3,291 bytes. Measured 3,762,918 bytes.
+wasm_bytes = 3766000

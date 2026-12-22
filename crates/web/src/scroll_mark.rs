@@ -130,15 +130,33 @@ impl ScrollMark {
         }
     }
 
+    /// Whether the page at `y` is as far past the start of the held section as the jump left it.
+    fn is_at(&self, section: Section, landing: Landing, y: f64) -> bool {
+        self.layout
+            .top(section)
+            .is_some_and(|top| (y - top - landing.past).abs() <= NUDGE)
+    }
+
+    /// Whether a scroll to `y` ends a hold, by the positions known so far. They can be out of date:
+    /// a scroll that follows late rows can be reported before the new layout is. So the caller
+    /// measures again before [`Self::scrolled`] decides.
+    pub fn is_leaving(&self, y: f64) -> bool {
+        match self.hold {
+            Hold::At(section, landing) => {
+                !self.is_at(section, landing, y) && (y - landing.y).abs() > NUDGE
+            }
+            _ => false,
+        }
+    }
+
     /// The marked stop after a scroll to `y`; it ends a hold that the scroll has left.
     pub fn scrolled(&mut self, y: f64) -> Option<Section> {
-        if let Hold::At(section, landing) = self.hold {
-            let past = self.layout.top(section).map(|top| y - top);
-            if past.is_some_and(|past| (past - landing.past).abs() <= NUDGE) {
-                self.hold = Hold::At(section, Landing { y, ..landing });
-            } else if (y - landing.y).abs() > NUDGE {
-                self.hold = Hold::Free;
-            }
+        if self.is_leaving(y) {
+            self.hold = Hold::Free;
+        } else if let Hold::At(section, landing) = self.hold
+            && self.is_at(section, landing, y)
+        {
+            self.hold = Hold::At(section, Landing { y, ..landing });
         }
         self.at(y)
     }
@@ -267,6 +285,25 @@ mod tests {
         assert_eq!(mark.scrolled(12_200.0), Some(Archetypes));
         // From there the reader's own scroll ends the hold, back to the old offset too.
         assert_eq!(mark.scrolled(9200.0), Some(Features));
+    }
+
+    #[test]
+    fn a_scroll_that_is_reported_before_the_new_layout_asks_for_a_measurement() {
+        let mut mark = mark(Some(Archetypes));
+        assert!(!mark.is_leaving(9200.0));
+        mark.arrived(at(9200.0, 9500.0));
+        // The rows pushed the section down by 3000 and the page followed; the layout is old.
+        assert!(mark.is_leaving(12_200.0));
+        let mut later = layout();
+        for (_, top) in &mut later.starts[2..] {
+            *top += 3000.0;
+        }
+        later.document += 3000.0;
+        mark.measured(later);
+        assert!(!mark.is_leaving(12_200.0));
+        assert_eq!(mark.scrolled(12_200.0), Some(Archetypes));
+        // The reader's own scroll is one with the new layout too.
+        assert!(mark.is_leaving(12_000.0));
     }
 
     #[test]
