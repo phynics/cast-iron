@@ -250,6 +250,7 @@ impl Page {
         }
         self.error.set(String::new());
         self.screen.set(Some(screen));
+        let ticket = crate::focus_guard::FocusTicket::take();
         request_animation_frame(move || {
             if self.screen.try_with_untracked(Option::is_some) != Some(true) {
                 return;
@@ -257,6 +258,9 @@ impl Page {
             if let Some(dialog) = self.dialog.get_untracked() {
                 if !dialog.open() {
                     let _ = dialog.show_modal();
+                } else if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
+                    // A field of the new screen already has focus: its text must reach it (#927).
+                    return;
                 }
                 if let Ok(Some(title)) = dialog.query_selector("#worksheet-dialog-title")
                     && let Some(title) = title.dyn_ref::<web_sys::HtmlElement>()
