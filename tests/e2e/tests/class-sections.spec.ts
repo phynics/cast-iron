@@ -898,8 +898,13 @@ test("The row does not move under a pointer, so a press on a partly visible stop
   await installLibrary(page);
   await openClass(page, WIZARD, 320);
   await expect(page.locator(".opt-rows > li").first()).toBeVisible();
-  await page.evaluate(() => scrollTo(0, 3000));
-  await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  // At the usual size every stop can fit in a narrow font, and then the row cannot scroll.
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const readFeatures = async () => {
+    await section(page, "features").evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY + 600));
+    await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  };
+  await readFeatures();
   const row = switcher(page).locator("ul");
   const rowLeft = () => row.evaluate((el) => el.scrollLeft);
   // Only the first 12 px of Archetypes are in the row.
@@ -908,6 +913,7 @@ test("The row does not move under a pointer, so a press on a partly visible stop
     list.scrollLeft = el.offsetLeft + 12 - list.clientWidth;
   });
   const aimed = await rowLeft();
+  expect(aimed).toBeGreaterThan(0);
   const box = (await stop(page, "Archetypes").boundingBox())!;
   await page.mouse.move(box.x + 6, box.y + box.height / 2);
   await page.mouse.down();
@@ -920,9 +926,10 @@ test("The row does not move under a pointer, so a press on a partly visible stop
   await expect(stop(page, "Archetypes")).toBeInViewport({ ratio: 0.99 });
 
   // The page scrolls while the pointer is still on the bar: the mark moves, and the row waits.
+  // The row is at its end, where Features is out of view.
+  await row.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
   const resting = await rowLeft();
-  await page.evaluate(() => scrollTo(0, 3000));
-  await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+  await readFeatures();
   await settled(page);
   expect(await rowLeft()).toBe(resting);
   await page.mouse.move(150, 500);
