@@ -18,9 +18,10 @@ of ratings and the title case labels stay. The list works as
 
 ## Data
 
-- **Three new facets, no version bump.** The compiler adds `creature_group`, `creature_subtype` and
-  `alignment` to the search index. A library without them shows no menu for them, and a link that
-  names one narrows nothing instead of emptying the list.
+- **Two new facets, no version bump.** The compiler adds `creature_group` and `creature_subtype` to
+  the search index, which already had `alignment` and `size`. The library grows by 7,346 bytes. A
+  library without a facet shows no menu for it, and a link that names it narrows nothing instead of
+  emptying the list.
 - **The compiler says what is an NPC.** `creature_group` is `npc` for an entry of the corpus's `npc`
   store and for one that the corpus tags `npc`, else `monster`. The client never reads an id for it.
 - **An alignment in prose is found under each alignment it names.** `chaotic good or chaotic evil` has
