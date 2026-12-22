@@ -378,6 +378,13 @@ pub struct RuleEntry {
     )]
     #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
     pub armor: Option<equipment::Armor>,
+    /// The one amount of an `item` price in copper pieces (#672). See [`equipment`].
+    #[cfg_attr(
+        feature = "printed-fields",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    #[cfg_attr(not(feature = "printed-fields"), serde(skip))]
+    pub price_cp: Option<equipment::PriceCp>,
     /// Every resolved internal reference that the body holds, deduplicated and sorted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<EntryReference>,

@@ -434,6 +434,7 @@ fn Reader(library: Library) -> impl IntoView {
         let next = route.clone();
         // Back and Forward to an entry that was left earlier return to its scroll offset.
         let restore = if within_search {
+            route::stay_at_entry();
             None
         } else {
             route::arrive_at_entry()

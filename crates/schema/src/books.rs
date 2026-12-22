@@ -1020,6 +1020,7 @@ mod tests {
             trap: None,
             weapon: None,
             armor: None,
+            price_cp: None,
             links: vec![],
             aon: None,
             provenance: vec![],
