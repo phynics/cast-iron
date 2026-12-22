@@ -80,7 +80,10 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
         EntryKind::Creature => &[
             ("creature_type", "Creature type"),
             ("cr", "CR"),
+            ("creature_group", "Monster or NPC"),
             ("size", "Size"),
+            ("alignment", "Alignment"),
+            ("creature_subtype", "Subtype"),
         ],
         EntryKind::Item => &[("item_category", "Category"), ("slot", "Slot")],
         EntryKind::Class | EntryKind::PrestigeClass => &[("class_type", "Class type")],
@@ -107,8 +110,14 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578 and #592 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 3] = ["group", "racial_trait_race", "affliction_type"];
+/// Facet fields that a library compiled before #577, #578, #592 and #910 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 5] = [
+    "group",
+    "racial_trait_race",
+    "affliction_type",
+    "creature_group",
+    "creature_subtype",
+];
 
 /// Drops the facets of [`NEWER_FACET_FIELDS`] that `index` has no field for, as a link made with
 /// a newer library may name them and would match nothing. Says whether it dropped any.
@@ -177,14 +186,20 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             ChallengeRating::parse(value).map_or(u32::MAX, |c| c.twenty_fourths),
             String::new(),
         ),
-        // Fine to Colossal, not A to Z. A size this list does not know follows them.
-        "size" => (
-            SIZE_ORDER
+        // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
+        // not know follows them.
+        "size" | "alignment" => {
+            let order: &[&str] = if field == "size" {
+                &SIZE_ORDER
+            } else {
+                &ALIGNMENT_ORDER
+            };
+            let rank = order
                 .iter()
                 .position(|known| known.eq_ignore_ascii_case(value))
-                .map_or(u32::MAX, |rank| rank as u32),
-            value.to_lowercase(),
-        ),
+                .map_or(u32::MAX, |rank| rank as u32);
+            (rank, value.to_lowercase())
+        }
         _ => (0, value.to_lowercase()),
     }
 }
@@ -202,6 +217,19 @@ const SIZE_ORDER: [&str; 9] = [
     "colossal",
 ];
 
+/// The alignments in the order of the printed grid, by row.
+const ALIGNMENT_ORDER: [&str; 9] = [
+    "lawful good",
+    "neutral good",
+    "chaotic good",
+    "lawful neutral",
+    "neutral",
+    "chaotic neutral",
+    "lawful evil",
+    "neutral evil",
+    "chaotic evil",
+];
+
 /// The text of a facet value on screen. The value itself stays what the index holds, because
 /// routes and filters use it. Most values read well as they are; the ones below do not.
 pub fn facet_label(field: &str, value: &str) -> String {
@@ -215,6 +243,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("race_group", "monster_race") => "Monster races".into(),
         ("race_group", "other_race") => "Other races".into(),
         ("class_type", "npc") => "NPC".into(),
+        ("creature_group", "npc") => "NPCs".into(),
+        ("creature_group", "monster") => "Monsters".into(),
         // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
         // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
         // words; `capitalize_words` then labels both.
@@ -222,8 +252,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", "monstrousHumanoid") => "Monstrous Humanoid".into(),
         ("creature_type", _)
         | (
-            "class_type" | "trait_category" | "archetype_class" | "school" | "size"
-            | "affliction_type",
+            "class_type" | "trait_category" | "archetype_class" | "school" | "size" | "alignment"
+            | "creature_subtype" | "affliction_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -356,18 +386,10 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "feat_type" => (scoped(menus::FEAT_TYPE_MENU), ("feat", "feats")),
         "creature_type" => (scoped(menus::CREATURE_TYPE_MENU), CREATURES),
         "cr" => (menus::CREATURE_CR_MENU, CREATURES),
-        "size" => (
-            own(
-                "size",
-                "Size",
-                "All sizes",
-                "Find a size",
-                "Creature size",
-                "size",
-                "sizes",
-            ),
-            CREATURES,
-        ),
+        "creature_group" => (scoped(menus::CREATURE_GROUP_MENU), CREATURES),
+        "size" => (menus::CREATURE_SIZE_MENU, CREATURES),
+        "alignment" => (menus::CREATURE_ALIGNMENT_MENU, CREATURES),
+        "creature_subtype" => (menus::CREATURE_SUBTYPE_MENU, CREATURES),
         "item_category" => (scoped(menus::ITEM_CATEGORY_MENU), ITEMS),
         "slot" => (
             own(

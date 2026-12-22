@@ -18,11 +18,16 @@ pub struct FacetValue {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RowFacets {
     fields: Vec<(&'static str, Vec<FacetValue>)>,
+    /// Fields that the installed library does not index. A choice of one narrows nothing.
+    absent: Vec<&'static str>,
 }
 
 impl RowFacets {
     pub fn new(fields: Vec<(&'static str, Vec<FacetValue>)>) -> Self {
-        Self { fields }
+        Self {
+            fields,
+            absent: Vec::new(),
+        }
     }
 
     /// Reads `fields` from the index for the rows `ids`, which are in the order of the list. Only
@@ -37,6 +42,12 @@ impl RowFacets {
                 .map(|at| position[at])
         };
         let held = |id: &str| row_of(id).is_some();
+        let known = index.facet_fields();
+        let absent = fields
+            .iter()
+            .copied()
+            .filter(|field| !known.iter().any(|known| known == field))
+            .collect();
         let fields = fields
             .iter()
             .map(|field| {
@@ -55,7 +66,7 @@ impl RowFacets {
                 (*field, values)
             })
             .collect();
-        Self { fields }
+        Self { fields, absent }
     }
 
     /// The values of `field`, in index order. Empty for a field the library does not hold.
@@ -72,7 +83,7 @@ impl RowFacets {
         let mut pass = vec![true; n];
         for (i, (field, _)) in chosen.iter().enumerate() {
             let seen = chosen[..i].iter().any(|(earlier, _)| earlier == field);
-            if seen || skip == Some(field.as_str()) {
+            if seen || skip == Some(field.as_str()) || self.absent.contains(&field.as_str()) {
                 continue;
             }
             let mut any = vec![false; n];
@@ -101,6 +112,74 @@ impl RowFacets {
             .enumerate()
             .filter_map(|(row, (pass, named))| (*pass && *named).then_some(row))
             .collect()
+    }
+
+    /// The rows that are left out only because the library has no value for them: under the name,
+    /// each chosen field either keeps the row or has nothing to judge it by. The second list names
+    /// the fields without a value, in the order chosen. `proof` gives the field that shows whether
+    /// a row has the data at all, for a field that a complete row may leave empty.
+    pub fn unknown(
+        &self,
+        chosen: &[(String, String)],
+        named: &[bool],
+        proof: fn(&str) -> &str,
+    ) -> (Vec<usize>, Vec<String>) {
+        let mut left_out = named.to_vec();
+        let mut missing: Vec<(String, Vec<bool>)> = Vec::new();
+        for (i, (field, _)) in chosen.iter().enumerate() {
+            if chosen[..i].iter().any(|(earlier, _)| earlier == field)
+                || self.absent.contains(&field.as_str())
+            {
+                continue;
+            }
+            let own: Vec<(String, String)> =
+                chosen.iter().filter(|(f, _)| f == field).cloned().collect();
+            let kept = self.passing(named.len(), &own, None);
+            let mut empty = vec![true; named.len()];
+            for value in self.values(proof(field)) {
+                for &row in &value.rows {
+                    empty[row] = false;
+                }
+            }
+            for (row, out) in left_out.iter_mut().enumerate() {
+                *out &= kept[row] || empty[row];
+                empty[row] &= !kept[row];
+            }
+            missing.push((field.clone(), empty));
+        }
+        let rows: Vec<usize> = (0..named.len())
+            .filter(|&row| left_out[row] && missing.iter().any(|(_, empty)| empty[row]))
+            .collect();
+        missing.retain(|(_, empty)| rows.iter().any(|&row| empty[row]));
+        (rows, missing.into_iter().map(|(field, _)| field).collect())
+    }
+
+    /// For each of `n` rows, the lowest rank among its values of `field` that the choices of that
+    /// field keep; every value when none is chosen. `None` for a row without one.
+    pub fn lowest(
+        &self,
+        field: &str,
+        n: usize,
+        chosen: &[(String, String)],
+        rank: fn(&str) -> Option<u32>,
+    ) -> Vec<Option<u32>> {
+        let picks: Vec<&str> = chosen
+            .iter()
+            .filter(|(f, _)| f == field)
+            .map(|(_, value)| value.as_str())
+            .collect();
+        let mut lowest: Vec<Option<u32>> = vec![None; n];
+        for value in self.values(field) {
+            let picked =
+                picks.is_empty() || picks.iter().any(|p| p.eq_ignore_ascii_case(&value.value));
+            let Some(rank) = rank(&value.value).filter(|_| picked) else {
+                continue;
+            };
+            for &row in &value.rows {
+                lowest[row] = Some(lowest[row].map_or(rank, |held| held.min(rank)));
+            }
+        }
+        lowest
     }
 
     /// How many rows each value of `field` would show: under the name and the other fields, not
@@ -221,6 +300,53 @@ mod tests {
     }
 
     #[test]
+    fn rows_without_a_value_are_told_apart_from_rows_that_do_not_match() {
+        // Row 0 has a type and no size, row 2 has both, row 1 is large but of another type.
+        let f = RowFacets::new(vec![
+            ("kind", vec![value("undead", &[0, 2]), value("ooze", &[1])]),
+            ("size", vec![value("large", &[1, 2]), value("small", &[4])]),
+            ("sub", vec![value("evil", &[2])]),
+        ]);
+        fn proof(field: &str) -> &str {
+            if field == "sub" { "kind" } else { field }
+        }
+        let both = pick(&[("kind", "undead"), ("size", "large")]);
+        assert_eq!(f.rows(&both, &ALL), [2]);
+        // 0 lacks a size, 3 lacks both; 4 lacks a type but is small, so it does not match.
+        assert_eq!(
+            f.unknown(&both, &ALL, proof),
+            (vec![0, 3], vec!["kind".to_string(), "size".to_string()])
+        );
+        // The name narrows first.
+        let named = [true, true, true, false, true];
+        assert_eq!(
+            f.unknown(&both, &named, proof),
+            (vec![0], vec!["size".to_string()])
+        );
+        // A complete row may have no `sub`: only the rows without a kind are unknown.
+        assert_eq!(f.unknown(&pick(&[("sub", "evil")]), &ALL, proof).0, [3, 4]);
+        assert!(f.unknown(&[], &ALL, proof).0.is_empty());
+    }
+
+    #[test]
+    fn a_row_with_several_values_ranks_by_the_lowest_one_that_the_choices_keep() {
+        let f = RowFacets::new(vec![(
+            "cr",
+            vec![value("1", &[0]), value("5", &[0, 1]), value("7", &[0, 2])],
+        )]);
+        let rank = |v: &str| v.parse().ok();
+        assert_eq!(
+            f.lowest("cr", 4, &[], rank),
+            [Some(1), Some(5), Some(7), None]
+        );
+        let kept = pick(&[("cr", "5"), ("cr", "7")]);
+        assert_eq!(
+            f.lowest("cr", 4, &kept, rank),
+            [Some(5), Some(5), Some(7), None]
+        );
+    }
+
+    #[test]
     fn a_name_matches_without_regard_to_case_accents_or_punctuation() {
         let names = Names::new(["Power Attack", "Gorgon's Fist", "Two-Weapon Feint"].into_iter());
         assert_eq!(names.matching(&needle(" POWER ")), [true, false, false]);
@@ -260,5 +386,10 @@ mod tests {
             value.rows.sort_unstable();
         }
         assert_eq!(values, [value("Combat", &[0, 1]), value("Teamwork", &[1])]);
+        // A field that this library does not index narrows nothing; one it has still does.
+        let ids = ["ref/feat/c", "ref/feat/a"];
+        let read = RowFacets::read(&index, &["feat_type", "size"], &ids);
+        let both = pick(&[("size", "large"), ("feat_type", "Teamwork")]);
+        assert_eq!(read.rows(&both, &[true, true]), [1]);
     }
 }
