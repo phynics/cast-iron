@@ -25,7 +25,7 @@ pub type Trap = Box<TrapFields>;
 
 /// A type without values: a build without the feature can only hold `None`.
 #[cfg(not(feature = "printed-fields"))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Absent {}
 #[cfg(not(feature = "printed-fields"))]
 pub type Affliction = Absent;

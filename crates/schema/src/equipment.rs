@@ -28,7 +28,12 @@ pub type Armor = Absent;
 #[cfg(feature = "printed-fields")]
 pub type PriceCp = u64;
 #[cfg(not(feature = "printed-fields"))]
-pub type PriceCp = Absent;
+pub type PriceCp = AbsentNumber;
+/// [`Absent`] for a key whose type is `Copy` when the feature is on, so that one line of code
+/// copies it in both builds.
+#[cfg(not(feature = "printed-fields"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbsentNumber {}
 
 #[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
