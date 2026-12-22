@@ -32,6 +32,15 @@ enum Mode {
     Book,
 }
 
+/// Which view fills the page. A save must not change it, or the worksheet is built again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Corrupt,
+    Loading,
+    Empty,
+    Sheet,
+}
+
 #[derive(Clone, Default)]
 struct Visit {
     mode: Mode,
@@ -436,6 +445,19 @@ pub fn Spellcasting() -> impl IntoView {
     });
     reader::load_summaries(page);
     let configured = move || page.sheet.with(Option::is_some);
+    // Every save writes the failure and the snapshot. The memo stops those writes here, so the
+    // rows and the scroll position stay (#916).
+    let stage = Memo::new(move |_| {
+        if session.is_corrupt() {
+            Stage::Corrupt
+        } else if !session.ready() {
+            Stage::Loading
+        } else if configured() {
+            Stage::Sheet
+        } else {
+            Stage::Empty
+        }
+    });
     let busy = session.busy.read_only();
     let roster = move || {
         page.sheet.with(|s| {
@@ -463,8 +485,9 @@ pub fn Spellcasting() -> impl IntoView {
             <Show when=move || session.can_retry()>
                 <button class="btn" disabled=busy on:click=move |_| session.retry()>"Retry"</button>
             </Show>
-            {move || {
-                if let Some((message, raw)) = session.corrupt() {
+            {move || match stage.get() {
+                Stage::Corrupt => {
+                    let (message, raw) = session.corrupt().unwrap_or_default();
                     view! {
                         <section class="recovery-main">
                             <h2>"Your saved worksheet can't be read"</h2>
@@ -476,13 +499,15 @@ pub fn Spellcasting() -> impl IntoView {
                             {crate::views::util::recovery_details(format!("{message}\n{raw}"))}
                         </section>
                     }.into_any()
-                } else if !session.ready() {
+                }
+                Stage::Loading => {
                     if session.busy.get() {
                         view! { <p role="status">"Loading worksheet…"</p> }.into_any()
                     } else {
                         ().into_any()
                     }
-                } else if !configured() {
+                }
+                Stage::Empty => {
                     view! {
                         <section class="worksheet-empty">
                             <h2>"Track your daily slots"</h2>
@@ -497,9 +522,8 @@ pub fn Spellcasting() -> impl IntoView {
                             </div>
                         </section>
                     }.into_any()
-                } else {
-                    view! { <WorksheetBody page /> }.into_any()
                 }
+                Stage::Sheet => view! { <WorksheetBody page /> }.into_any(),
             }}
             {move || (session.ready() && (configured() || session.has_backup())).then(|| view! {
                 <footer class="worksheet-tools">

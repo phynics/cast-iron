@@ -574,6 +574,61 @@ async function writeWorksheetMeta(page: Page, raw: string) {
   }, raw);
 }
 
+test("a slot button changes its row in place and keeps the page still", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(spellcasting);
+  await expect(button(page, "Set up worksheet")).toBeVisible();
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: {
+      version: 2,
+      worksheet: {
+        classes: [{ id: 1, name: "Cleric", style: "individual", list: "Cleric", show_book: false }],
+        levels: [1, 2, 3, 4].map(number => ({
+          number, pools: [],
+          rows: [0, 1, 2, 3].map(index => ({
+            key: number * 10 + index, class_id: 1, spell: bless.id, spent: false,
+            notes: { label: "", nonconvertible: false, kind: "standard" },
+          })),
+        })),
+        book: [], conversions: [], next_key: 50,
+      },
+    },
+  }));
+  await page.reload();
+  const row = slotAt(page, "3rd level", 2);
+  await expect(row.locator(".worksheet-target")).toContainText("burst");
+  await row.evaluate(element => {
+    element.scrollIntoView({ block: "center" });
+    // Record every frame: the page can jump and come back before an assertion runs.
+    const frames: { scroll: number; top: number }[] = [];
+    Object.assign(window, { heldRow: element, frames });
+    const record = () => {
+      frames.push({ scroll: scrollY, top: element.getBoundingClientRect().top });
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+
+  for (const [from, to] of [["Expend", "Restore"], ["Restore", "Expend"]]) {
+    await row.getByRole("button", { name: new RegExp(`^${from} `) }).click();
+    await expect(row.getByRole("button", { name: new RegExp(`^${to} `) })).toBeFocused();
+    await expect(page.locator(".worksheet-status")).toContainText("3rd level");
+  }
+  const result = await row.evaluate(element => {
+    const { heldRow, frames } = window as unknown as { heldRow: Element; frames: { scroll: number; top: number }[] };
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+    return {
+      sameRow: heldRow === element,
+      scroll: spread(frames.map(frame => frame.scroll)),
+      top: spread(frames.map(frame => frame.top)),
+    };
+  });
+  expect.soft(result.sameRow).toBe(true);
+  expect.soft(result.scroll).toBeLessThanOrEqual(1);
+  expect.soft(result.top).toBeLessThanOrEqual(1);
+});
+
 test("corrupt and future-version IndexedDB records recover cleanly", async ({ page }) => {
   await page.goto(spellcasting);
   await expect(button(page, "Set up worksheet")).toBeVisible();

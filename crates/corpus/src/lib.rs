@@ -64,7 +64,7 @@ pub use config::{
     CORPUS_FORMAT, Config, DEFAULT_LICENSE_REFS, FEATURES_FORMAT, MIGRATE_COMMAND,
     READABLE_FORMATS, SPLIT_BOOKS_FORMAT, TRADES_FORMAT, read_config, write_config,
 };
-pub use drift::{Disagreement, find_drift};
+pub use drift::{Disagreement, find_drift, find_drift_with_parent, identical_to};
 pub use entry::{derived_links, entry_path, read_entry, write_entry};
 pub use error::{Error, Result};
 pub use files::{

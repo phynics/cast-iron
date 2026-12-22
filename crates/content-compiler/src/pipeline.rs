@@ -5,6 +5,7 @@
 //! knowledge of where the records came from.
 
 use crate::gzip;
+use crate::printed_rows::{Refusal, refusals_tsv};
 use crate::publish;
 use crate::reachability::{self, Report as ReachabilityReport};
 use crate::text::{blocks_text, inline_text};
@@ -108,6 +109,8 @@ pub struct Library {
     pub corpus_tag: Option<String>,
     pub sources: Vec<SourceInfo>,
     pub notes: Vec<String>,
+    /// The printed rows that a strict reader refused, for `refused-rows.tsv`.
+    pub refused_rows: Vec<Refusal>,
     /// The legacy-to-canonical alias file (`aliases.json`), when the corpus has one.
     /// [`package`] adds it to the version directory and the manifest, so the content version
     /// covers its bytes.
@@ -160,6 +163,7 @@ pub fn package(
         corpus_tag,
         sources,
         notes,
+        refused_rows,
         aliases_file,
         legacy_sections_file,
     } = library;
@@ -253,6 +257,10 @@ pub fn package(
     // Reports are written before the validation failure, so a failed compile still leaves the
     // reachability and coverage reports for the author to read.
     write_reports(reports, &errors, &coverage, &notes, &catalog, &reachability)?;
+    write_file(
+        &reports.join("refused-rows.tsv"),
+        refusals_tsv(&refused_rows).as_bytes(),
+    )?;
     if !errors.is_empty() {
         let mut lines = vec![format!("validation failed with {} error(s):", errors.len())];
         for e in errors.iter().take(50) {

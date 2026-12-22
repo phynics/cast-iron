@@ -6,9 +6,9 @@ use crate::error::{Error, Result};
 use crate::tomlutil;
 use crate::trades::{read_trades, write_trades};
 use cast_iron_schema::{
-    AfflictionFields, Block, ChallengeRating, Citation, CreatureFields, EntryId, EntryKind,
-    EntryReference, Expansion, FeatFields, Inline, ItemFields, Provenance, RaceGroup, Relation,
-    RelationKind, RuleEntry, SpellFields, SpellLevel, TrapFields, TypedFields,
+    Block, ChallengeRating, Citation, CreatureFields, EntryId, EntryKind, EntryReference,
+    Expansion, FeatFields, Inline, ItemFields, Provenance, RaceGroup, Relation, RelationKind,
+    RuleEntry, SpellFields, SpellLevel, TypedFields,
 };
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -145,8 +145,6 @@ pub fn write_entry(entry: &RuleEntry, config: &Config) -> String {
     write_expanded_in(&mut out, &entry.expanded_in);
     out.push_str("\n[fields]\n");
     write_fields(&mut out, &entry.fields, config.format);
-    write_affliction(&mut out, entry.affliction.as_deref());
-    write_trap(&mut out, entry.trap.as_deref());
     out.push_str("+++\n");
 
     let body = write_blocks(&entry.body);
@@ -368,48 +366,6 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
     }
 }
 
-/// The `affliction` keys of `[fields]`, after `kind = "none"`.
-fn write_affliction(out: &mut String, fields: Option<&AfflictionFields>) {
-    let Some(fields) = fields else { return };
-    for (key, value) in [
-        ("affliction_type", &fields.affliction_type),
-        ("delivery", &fields.delivery),
-        ("save", &fields.save),
-        ("onset", &fields.onset),
-        ("frequency", &fields.frequency),
-        ("cure", &fields.cure),
-        ("addiction", &fields.addiction),
-        ("price", &fields.price),
-        ("damage", &fields.damage),
-    ] {
-        write_optional_string(out, key, value);
-    }
-}
-
-/// The `trap` keys of `[fields]`, after `kind = "none"`.
-fn write_trap(out: &mut String, fields: Option<&TrapFields>) {
-    let Some(fields) = fields else { return };
-    write_optional_string(out, "trap_type", &fields.trap_type);
-    if let Some(cr) = fields.cr {
-        out.push_str("cr = ");
-        out.push_str(&tomlutil::string(&cr.display()));
-        out.push('\n');
-    }
-    for (key, value) in [
-        ("perception_dc", fields.perception_dc),
-        ("disable_device_dc", fields.disable_device_dc),
-    ] {
-        if let Some(value) = value {
-            out.push_str(key);
-            out.push_str(" = ");
-            out.push_str(&value.to_string());
-            out.push('\n');
-        }
-    }
-    write_optional_string(out, "trigger", &fields.trigger);
-    write_optional_string(out, "reset", &fields.reset);
-}
-
 fn write_optional_string(out: &mut String, key: &str, value: &Option<String>) {
     if let Some(value) = value {
         out.push_str(key);
@@ -552,17 +508,7 @@ pub fn read_entry_with_lines(
         .map(EntryId::parse)
         .transpose()
         .map_err(|e| Error::new(path, key_line(&front, "parent"), e.to_string()))?;
-    let fields = parse_fields(path, &front, &raw.fields, kind, config.format)?;
-    let affliction = if kind == EntryKind::Affliction {
-        parse_affliction(path, &front, &raw.fields)?
-    } else {
-        None
-    };
-    let trap = if kind == EntryKind::Trap {
-        parse_trap(path, &front, &raw.fields)?
-    } else {
-        None
-    };
+    let fields = parse_fields(path, &front, &raw.fields, config.format)?;
     let relations = merge_relations(&fields, raw.relations);
     let sources: Vec<Citation> = raw
         .sources
@@ -616,8 +562,8 @@ pub fn read_entry_with_lines(
         fields,
         tags: raw.tags,
         race_group: raw.race_group,
-        affliction,
-        trap,
+        affliction: None,
+        trap: None,
         links,
         provenance: raw.provenance,
         license_refs: raw
@@ -632,100 +578,7 @@ fn normalized(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().replace('\\', "/"))
 }
 
-/// The keys that an `affliction` entry may add to `kind = "none"` (#670).
-const AFFLICTION_KEYS: &[&str] = &[
-    "affliction_type",
-    "delivery",
-    "save",
-    "onset",
-    "frequency",
-    "cure",
-    "addiction",
-    "price",
-    "damage",
-];
-
-/// The keys that a `trap` entry may add to `kind = "none"` (#670).
-const TRAP_KEYS: &[&str] = &[
-    "trap_type",
-    "cr",
-    "perception_dc",
-    "disable_device_dc",
-    "trigger",
-    "reset",
-];
-
-fn parse_affliction(
-    path: &Path,
-    front: &str,
-    table: &toml::Table,
-) -> Result<Option<Box<AfflictionFields>>> {
-    let optional = |key: &str| optional_string(path, table, key, key_line(front, key));
-    let fields = AfflictionFields {
-        affliction_type: optional("affliction_type")?,
-        delivery: optional("delivery")?,
-        save: optional("save")?,
-        onset: optional("onset")?,
-        frequency: optional("frequency")?,
-        cure: optional("cure")?,
-        addiction: optional("addiction")?,
-        price: optional("price")?,
-        damage: optional("damage")?,
-    };
-    Ok((fields != AfflictionFields::default()).then(|| Box::new(fields)))
-}
-
-fn parse_trap(path: &Path, front: &str, table: &toml::Table) -> Result<Option<Box<TrapFields>>> {
-    let optional = |key: &str| optional_string(path, table, key, key_line(front, key));
-    let dc = |key: &str| {
-        table
-            .get(key)
-            .map(|value| {
-                value
-                    .as_integer()
-                    .and_then(|value| u8::try_from(value).ok())
-                    .ok_or_else(|| {
-                        Error::new(
-                            path,
-                            key_line(front, key),
-                            format!("`{key}` must be a whole number, such as 20"),
-                        )
-                    })
-            })
-            .transpose()
-    };
-    let fields = TrapFields {
-        trap_type: optional("trap_type")?,
-        cr: challenge_rating(path, table, key_line(front, "cr"))?,
-        perception_dc: dc("perception_dc")?,
-        disable_device_dc: dc("disable_device_dc")?,
-        trigger: optional("trigger")?,
-        reset: optional("reset")?,
-    };
-    Ok((fields != TrapFields::default()).then(|| Box::new(fields)))
-}
-
-fn challenge_rating(
-    path: &Path,
-    table: &toml::Table,
-    line: usize,
-) -> Result<Option<ChallengeRating>> {
-    optional_string(path, table, "cr", line)?
-        .map(|value| {
-            ChallengeRating::parse(&value).ok_or_else(|| {
-                Error::new(path, line, format!("unreadable challenge rating {value:?}"))
-            })
-        })
-        .transpose()
-}
-
-fn parse_fields(
-    path: &Path,
-    front: &str,
-    table: &toml::Table,
-    entry_kind: EntryKind,
-    format: u32,
-) -> Result<TypedFields> {
+fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> Result<TypedFields> {
     let fields_line = front
         .lines()
         .position(|line| line.trim() == "[fields]")
@@ -818,14 +671,8 @@ fn parse_fields(
         } else {
             &[]
         };
-    let statistics_keys: &[&str] = match (kind, entry_kind) {
-        ("none", EntryKind::Affliction) => AFFLICTION_KEYS,
-        ("none", EntryKind::Trap) => TRAP_KEYS,
-        _ => &[],
-    };
     for key in table.keys() {
         if !allowed.contains(&key.as_str())
-            && !statistics_keys.contains(&key.as_str())
             && !trade_keys.contains(&key.as_str())
             && !feature_keys.contains(&key.as_str())
         {
@@ -889,7 +736,17 @@ fn parse_fields(
             special: optional("special")?,
         }),
         "creature" => TypedFields::Creature(Box::new(CreatureFields {
-            cr: challenge_rating(path, table, line("cr"))?,
+            cr: optional("cr")?
+                .map(|value| {
+                    ChallengeRating::parse(&value).ok_or_else(|| {
+                        Error::new(
+                            path,
+                            line("cr"),
+                            format!("unreadable challenge rating {value:?}"),
+                        )
+                    })
+                })
+                .transpose()?,
             creature_type: optional("creature_type")?,
             subtypes: list("subtypes")?,
             size: optional("size")?,

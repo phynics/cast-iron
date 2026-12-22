@@ -1,5 +1,8 @@
 //! Typed statistics of afflictions and traps (#670).
 //!
+//! The corpus does not store them: the compiler reads them from the printed rows of the body
+//! (`docs/decisions/2026-12-22-body-owns-printed-values.md`).
+//!
 //! Both kinds keep `fields = {"kind":"none"}`; the statistics are optional keys on the
 //! entry, so a reader that does not know them ignores them and `SCHEMA_VERSION` stays
 //! (`docs/decisions/2026-12-22-affliction-and-trap-statistics.md`).
