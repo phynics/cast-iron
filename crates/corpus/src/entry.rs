@@ -566,6 +566,7 @@ pub fn read_entry_with_lines(
         trap: None,
         weapon: None,
         armor: None,
+        price_cp: None,
         links,
         provenance: raw.provenance,
         license_refs: raw
@@ -1148,6 +1149,7 @@ mod tests {
             trap: None,
             weapon: None,
             armor: None,
+            price_cp: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "pathfinder-data-1-e".into(),

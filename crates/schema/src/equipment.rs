@@ -1,10 +1,10 @@
-//! Typed values of weapons and armor (#671).
+//! Typed values of weapons and armor (#671), and the numeric price of an item (#672).
 //!
 //! The corpus does not store them: the compiler reads them from the printed stat blocks of an
 //! item (`docs/decisions/2026-12-22-weapon-and-armor-statistics.md`). An entry can have both
 //! groups, as a shield does.
 //!
-//! The client does not read these keys yet. Without the `printed-fields` feature the two fields
+//! The client does not read these keys yet. Without the `printed-fields` feature these fields
 //! of [`crate::RuleEntry`] are zero-sized and skipped, as for [`crate::hazards`].
 
 #[cfg(not(feature = "printed-fields"))]
@@ -22,6 +22,18 @@ pub type Armor = Box<ArmorFields>;
 pub type Weapon = Absent;
 #[cfg(not(feature = "printed-fields"))]
 pub type Armor = Absent;
+
+/// What [`crate::RuleEntry::price_cp`] holds: whole copper pieces (1 gp = 100). The printed
+/// price stays in the entry; this is the number to sort and filter by.
+#[cfg(feature = "printed-fields")]
+pub type PriceCp = u64;
+#[cfg(not(feature = "printed-fields"))]
+pub type PriceCp = AbsentNumber;
+/// [`Absent`] for a key whose type is `Copy` when the feature is on, so that one line of code
+/// copies it in both builds.
+#[cfg(not(feature = "printed-fields"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbsentNumber {}
 
 #[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -298,6 +298,7 @@ mod tests {
             trap: None,
             weapon: None,
             armor: None,
+            price_cp: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),

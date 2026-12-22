@@ -12,6 +12,7 @@ mod hazard_rows;
 pub mod legacy_sections;
 pub mod lists;
 pub mod pipeline;
+mod price_rows;
 mod printed_rows;
 pub mod publish;
 pub mod published;
