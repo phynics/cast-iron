@@ -19,9 +19,10 @@ All tokens are custom properties in `web/styles.css`. The color tokens have a li
 
 The stat block keeps its left accent rule; it is part of the identity.
 
-Printed statistics (spells, creatures, items, afflictions, traps, skills) are a stat block. A creature's
+Printed statistics (spells, creatures, items, afflictions, traps, skills) belong in a stat block. A creature's
 statistics are split by the printed sections, each a heading with its own block. Prose never sits inside
-a block ([decision](docs/decisions/2026-12-22-printed-statistics-are-stat-blocks.md)).
+a block. The [decision](docs/decisions/2026-12-22-printed-statistics-are-stat-blocks.md) lists the
+entries that are not converted yet.
 
 ### Type scale
 
