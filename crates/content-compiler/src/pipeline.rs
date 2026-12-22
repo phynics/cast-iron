@@ -12,10 +12,10 @@ use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
-    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, LegalNotices, ManifestFile,
-    OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, Rejection, RelationIndex, RelationKind,
-    RuleEntry, SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo, SpellLists, TRADES_FILE, TradeIndex,
-    TypedFields,
+    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FEAT_PREREQUISITES_FILE,
+    LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, Rejection,
+    RelationIndex, RelationKind, RuleEntry, SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo,
+    SpellLists, TRADES_FILE, TradeIndex, TypedFields,
 };
 use cast_iron_search::{BOOK_SECTION_KIND, DocInput, IndexBuilder};
 use sha2::{Digest, Sha256};
@@ -302,6 +302,10 @@ pub fn package(
         (BOOKS_FILE, json_bytes(&books)?),
         (OPTION_GROUPS_FILE, json_bytes(&option_groups)?),
         (TRADES_FILE, json_bytes(&trades)?),
+        (
+            FEAT_PREREQUISITES_FILE,
+            json_bytes(&crate::feat_rows::prerequisites(&entries))?,
+        ),
     ] {
         derived_bytes.insert(name.to_string(), bytes.len() as u64);
         files.insert(name.into(), bytes);
