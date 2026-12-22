@@ -10,6 +10,7 @@
 
 use crate::book_slots;
 use crate::corpus_coverage;
+use crate::creature_rows;
 use crate::equipment_rows;
 use crate::hazard_rows;
 use crate::pipeline::{
@@ -102,13 +103,14 @@ pub fn build_with_slots(
             entry.stat_sets = cast_iron_schema::stat_sets::derive_stat_sets(&entry.body);
         }
     }
-    // Read from the printed rows, never stored in the corpus (#670, #671, #672).
+    // Read from the printed rows, never stored in the corpus (#670, #671, #672, #926).
     let mut refused_rows = Vec::new();
     for entry in &mut entries {
         hazard_rows::read(entry, &mut refused_rows);
         equipment_rows::read(entry, &mut refused_rows);
         price_rows::read(entry, &mut refused_rows);
     }
+    creature_rows::read(&mut entries, &mut refused_rows);
 
     // `entry_count` is the number of entries whose primary publication is the source.
     let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
@@ -196,7 +198,7 @@ pub fn build_with_slots(
         active_rejected.len(),
     )];
     notes.push(format!(
-        "affliction, trap, weapon, armor and price values: {} printed row(s) refused; see refused-rows.tsv",
+        "affliction, trap, weapon, armor, price and creature values: {} printed row(s) refused; see refused-rows.tsv",
         refused_rows.len()
     ));
     let mut books = corpus.book_index();
