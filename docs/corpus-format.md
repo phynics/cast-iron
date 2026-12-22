@@ -1396,7 +1396,13 @@ block), and compares them with the trades that name the feature in `by`:
   and Armor Proficiency** section (or one of its variants of ruling 33: `Weapon and Armor
   Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`) outside every listed feature that prints no `alters` sentence.
   The proficiency change is then stored as `alters`, and print needs no sentence for it. A
-  `replaces` trade does not rest on that section;
+  `replaces` trade does not rest on that section. The second place is another entry (owner decision of
+  2026-12-22): when the opening text says that the entry "is identical to" a linked entry of the same
+  kind ("This oath is identical to the oath against fiends except as noted
+  here."), a trade without `by` may rest on a trade that the linked entry stores, with the same op
+  and the same resolved feature and levels, or the same name when neither trade is resolved
+  (decision `2026-12-22-identical-to-trades`). The link must follow the words directly, before the
+  first heading;
 - a trade that names a feature that is not listed is drift.
 
 A trade sentence starts with `This`, `These` or `It`, then only subject words, then `replaces` or

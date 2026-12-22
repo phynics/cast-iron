@@ -101,7 +101,10 @@
 //!   indicated below." (Adventurer's Guide, Raven Master) gives one `alters` sentence,
 //!   `hunter's bond`; the trades of the replaced abilities come from the later features. The rule
 //!   works on a phrase, the part after one verb: the other verb of the sentence is read as before,
-//!   and the words "as indicated below" in the middle of a phrase change nothing.
+//!   and the words "as indicated below" in the middle of a phrase change nothing;
+//! - R21 (#540, 2026-12-22): a phrase ends before " instead of ": "This ability replaces aura of
+//!   resolve instead of aura of life." (Divine Anthology, Oath against the Whispering Way) names
+//!   `aura of resolve` only.
 
 use cast_iron_schema::TradeOp;
 
@@ -582,6 +585,17 @@ pub fn trade_sentences_headed(text: &str, head: Option<&str>) -> Vec<TradeSenten
                 phrase.clear();
                 index = verb + 1;
                 continue;
+            }
+            // R21: "This ability replaces aura of resolve instead of aura of life." (Divine
+            // Anthology, Oath against the Whispering Way): what follows "instead of" is not traded.
+            if !inside
+                && !phrase.is_empty()
+                && word.eq_ignore_ascii_case("instead")
+                && words
+                    .get(index + 1)
+                    .is_some_and(|next| next.eq_ignore_ascii_case("of"))
+            {
+                break;
             }
             // "This ability alters sacred weapon and also replaces sacred armor." (Shieldbearer):
             // "and also" before a trade verb starts a second trade, like "and replaces". Here
@@ -2727,6 +2741,19 @@ mod tests {
             trade_sentences("This ability replaces bravery, and it changes the saving throw.");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].phrase, "bravery, and it changes the saving throw");
+    }
+
+    #[test]
+    fn instead_of_ends_the_phrase() {
+        // Oath against the Whispering Way (Divine Anthology p. 20).
+        let found =
+            trade_sentences("This ability replaces aura of resolve instead of aura of life.");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].op, TradeOp::Replaces);
+        assert_eq!(found[0].phrase, "aura of resolve");
+        // `instead` without `of` ends nothing.
+        let found = trade_sentences("This ability replaces bravery instead.");
+        assert_eq!(found[0].phrase, "bravery instead");
     }
 
     #[test]
