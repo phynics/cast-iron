@@ -28,9 +28,31 @@ citations, the client.
 
 Work through the steps in order. Stop at the first step that settles the candidate.
 
-1. **Compare.** Match entries by title (normalised title, then the set of words, then the title
-   without brackets) and compare the typed fields of each matched pair. Until
-   [#668](https://github.com/phynics/cast-iron/issues/668) delivers the script, this is a hand run.
+1. **Compare.** Run the script on the corpus and the local sheet snapshots:
+
+   ```sh
+   cargo xtask fetch-sources
+   python3 -I scripts/cross-check.py .cache/sources/cast-iron-data <snapshot dir>
+   ```
+
+   It writes to `generated/cross-check/` (never commit it); a third argument names another
+   directory, and `--kind spell` (repeatable: `feat`, `item`, `affliction`) limits the run. The
+   snapshot directory holds `spells.csv`, `feats.csv`, `magicitems.csv` and `afflictions.csv`.
+
+   - `<kind>.tsv`: the candidates, with the review columns (`id`, `field`, `corpus`, `witness`,
+     `witnesses`, `print`, `book`, `page`, `action`), then `class`, `title` and `match`.
+   - `<kind>-names.tsv`: sheet names with no corpus entry, and ambiguous matches. An ambiguous
+     name is reported, not guessed.
+   - `summary.txt`: the corpus commit and tree hash, the SHA-256 of each snapshot, the counts per
+     field and class, and known differences that matched no row.
+
+   Titles match in three passes (normalised title, the set of words, the title without
+   brackets), then one pass that ignores spaces, because the sheets drop and add them. When
+   several entries have one title, a `revision` entry gives way to the original, then the
+   sheet's source book picks one. A mythic feat matches the mythic row. The script compares
+   spell fields, feat types and prerequisites, and magic item statistics; afflictions are
+   matched by name only, because their fields are being typed
+   ([#670](https://github.com/phynics/cast-iron/issues/670)).
 2. **Sort each candidate into one class.**
 
    | Class | Example | Next step |
@@ -42,6 +64,13 @@ Work through the steps in order. Stop at the first step that settles the candida
    | Value conflict | Level 2 against level 3; 360 days against 60 days | Step 3 |
    | Title conflict | Two spellings of a title | Step 3 |
    | Missing entry | A name with no corpus entry of that kind | Step 3 |
+
+   The script assigns these classes, and four more: `missing in corpus` (the witness has a value
+   and the corpus field is empty), `dismissible marker` (only the `(D)` differs), `corpus varies`
+   (a family entry says `varies` and the witness gives one value) and `wording` (prerequisites
+   that differ only in filler words). Format-only and coverage differences are counted in the
+   summary and not listed. A changed standard spell range (close, medium, long) is a witness
+   defect.
 
 3. **Weigh the witnesses.** Count only independent witnesses (the source page says which ones share
    an origin).
@@ -60,8 +89,10 @@ Work through the steps in order. Stop at the first step that settles the candida
    - **Print agrees with the witness:** fix the corpus in a pull request on the corpus repository.
      Cite the book title and the page in the pull request. Change `title` or the field, never the
      `id` or the file path.
-   - **Print agrees with the corpus:** comment on the ticket, and add the row to the
-     known-differences list so the next run does not report it.
+   - **Print agrees with the corpus:** comment on the ticket, and add the row to
+     [`scripts/cross-check-known.tsv`](../scripts/cross-check-known.tsv) (entry id, field, corpus
+     value, book and page) so the next run does not report it. The row returns when the corpus
+     value changes.
    - **Print agrees with neither:** fix the corpus to print.
 6. **Close the loop.** After the corpus tag is pinned here, run the comparison for that kind again.
    The fixed rows must be gone and no new row may appear for the entries the fix touched.

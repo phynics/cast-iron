@@ -85,8 +85,30 @@ Findings, each a ticket on the data tracker:
 | 251 class levels on 172 spells that the sheet has and the corpus lacks, mostly unchained summoner and the occult classes | [phynics/cast-iron-data#284](https://github.com/phynics/cast-iron-data/issues/284) |
 | Names that match no corpus entry: 6 spells, 19 feats, about 40 faction traits | [phynics/cast-iron-data#285](https://github.com/phynics/cast-iron-data/issues/285) |
 
-Not compared yet: feat prerequisites and types, magic item statistics, creature statistics,
+Not compared then: feat prerequisites and types, magic item statistics, creature statistics,
 affliction fields.
+
+## First scripted run
+
+2026-12-22, `scripts/cross-check.py` on corpus v0.1.78 (`4a8c30ad`) with the sheet snapshots of
+2026-11-24. These are candidates, not errors.
+
+| Kind | Sheet rows | Matched | Ambiguous | No corpus entry | Candidate rows |
+|---|---|---|---|---|---|
+| Spells | 2,905 | 2,898 | 0 | 6 | 266 |
+| Feats | 3,072 | 3,037 | 16 | 17 | 280 |
+| Magic items | 4,240 | 3,690 | 26 | 499 | 503 |
+| Afflictions (names only) | 233 | 89 | 6 | 138 | 0 |
+
+- The findings of the first comparison that were fixed or settled no longer appear. The 60 class
+  levels that print rejected are in the known-differences list.
+- Of 153 saving throw and spell resistance conflicts, 95 differ only by `(harmless)` or
+  `(object)`. The first comparison's tickets did not list these two fields.
+- The sheet often writes a standard range with `level` for `2 levels`. The script classes a changed
+  standard range as a witness defect (33 rows).
+- Many item rows are `corpus varies`: the entry covers a family and the sheet names one member.
+- The mundane and family item names in the sheet still miss often (499 rows). Read
+  `item-names.tsv` with that in mind.
 
 ## Plan
 
@@ -98,14 +120,16 @@ prompted is [corpus-model-review.md](corpus-model-review.md).
    check and cites the book and page. A row where print agrees with the corpus is recorded, so it
    does not return.
 2. **Make the comparison repeatable** ([#668](https://github.com/phynics/cast-iron/issues/668),
-   milestone `post-v1`). One research script reads the corpus directory and local snapshots of the
-   sources, and writes TSV candidate lists under `generated/`. It makes no network request, edits
-   nothing, and records the commit or hash of each snapshot.
-3. **Extend the fields**, in the order that the same ticket lists: feats (types, prerequisites),
-   magic items (price, cost, caster level, slot, aura, weight), creatures against the PSRD data (CR,
-   type, size, alignment), afflictions, then trait and racial trait titles.
-4. **Run it after a corpus pin that changes a compared kind**, and file only what is new. A
-   known-differences file holds the rows that print settled in favour of the corpus.
+   milestone `post-v1`). Done for the community sheets: `scripts/cross-check.py` reads the corpus
+   directory and local snapshots, writes TSV candidate lists under `generated/cross-check/`, makes
+   no network request, edits nothing, and records the corpus commit and each snapshot's SHA-256.
+3. **Extend the comparison**, in the order that the same ticket lists. Done: spell fields, feat
+   types and prerequisites, magic item statistics, affliction names. Open: the PSRD and Foundry
+   snapshots as second witnesses, creatures against the PSRD data (CR, type, size, alignment),
+   affliction fields after [#670](https://github.com/phynics/cast-iron/issues/670), then trait and
+   racial trait titles.
+4. **Run it after a corpus pin that changes a compared kind**, and file only what is new.
+   `scripts/cross-check-known.tsv` holds the rows that print settled in favour of the corpus.
 
 Rules for every run:
 
