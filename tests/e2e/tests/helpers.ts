@@ -1152,6 +1152,22 @@ export function latestPrintingGroup(
   return latestPrintingGroups(corpus, thirdParty)[0];
 }
 
+/**
+ * What the entry page of an entry says while every book it belongs to is off (`off_sentence` in
+ * `views/entry.rs`), and the link to its first book on Manage books (#917).
+ */
+export function offNotice(id: string): { text: string; href: string } {
+  const { catalog } = loadCorpus();
+  const [first, ...others] = memberBooks(catalog.entries.find((stub: any) => stub.id === id)!);
+  const title: string = catalog.sources.find((source: any) => source.id === first)!.title;
+  const text = others.length === 0
+    ? `This entry's book, ${title}, is turned off. Browse lists omit it.`
+    : `This entry's books, ${title} and ${others.length} ${others.length === 1 ? "other" : "others"}, are turned off. Browse lists omit it.`;
+  // The app also escapes the marks that `encodeURIComponent` keeps.
+  const q = encodeURIComponent(title).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return { text, href: `#/books/manage?q=${q}` };
+}
+
 /** True when the entry belongs to `book`, active or not. */
 export function isMember(stub: MemberStub, book: string): boolean {
   return memberBooks(stub).includes(book);

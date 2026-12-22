@@ -305,7 +305,7 @@ test("Favored rules remain directly readable with the Advanced Race Guide turned
   await stop(page, FAVORED.name).click();
   await expectFavored(page, WIZARD);
   await followRules(page);
-  await expect(page.locator(".disabled-book-notice")).toContainText("This entry's book is turned off");
+  await expect(page.locator(".disabled-book-notice")).toContainText("Advanced Race Guide, is turned off");
   await page.goto("#/books/manage");
   await openBookGroups(page);
   await expect(toggle).not.toBeChecked();

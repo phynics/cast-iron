@@ -14,6 +14,7 @@ import {
   listLetters,
   isMember,
   memberBooks,
+  offNotice,
   openBookGroups,
   openQuickSearch,
   quickOptions,
@@ -127,7 +128,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
   await page.goto("#/");
   await page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true }).click();
   await expect(page.getByRole("heading", { name: entry.title, level: 1, exact: true })).toBeVisible();
-  await expect(page.locator(".disabled-book-notice")).toContainText("This entry's book is turned off. Browse lists omit it. Search hides it by default. You can show inactive matches for one search.");
+  await expect(page.locator(".disabled-book-notice")).toContainText(`${offNotice(entry.id).text} Search hides it by default. You can show inactive matches for one search.`);
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 });
 
