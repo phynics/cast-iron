@@ -537,6 +537,18 @@ fn option_id(index: usize) -> String {
     format!("quick-search-option-{index}")
 }
 
+/// The label of the action that adds the inactive matches. A lookup stops at [`LOOKUP_LIMIT`], so
+/// a count that reached it is not the total, and the label gives no number.
+fn show_inactive_label(count: usize) -> String {
+    if count >= LOOKUP_LIMIT {
+        return "Show matches from inactive books".to_string();
+    }
+    format!(
+        "Show {} from inactive books",
+        crate::fmt::pluralize(count, "match", "matches")
+    )
+}
+
 /// Keeps the highlighted row in view as Up and Down move it.
 fn reveal_option(index: usize) {
     if let Some(element) = web_sys::window()
@@ -625,10 +637,15 @@ fn watch_suggestions(quick: QuickSearch) {
                 && let Some(idx) = &index
             {
                 let mut extra = discovery.inactive_summaries(idx, &query);
+                let capped = extra.len() >= LOOKUP_LIMIT;
                 if let Some(state) = &revisions {
                     extra.retain(|hit| !state.hides(&hit.id));
                 }
-                inactive_count = extra.len();
+                // A capped lookup stays capped when a revision hides some of its hits.
+                inactive_count = match extra.len() {
+                    1.. if capped => LOOKUP_LIMIT,
+                    n => n,
+                };
                 if include {
                     hits.extend(dedupe_hits(
                         shortest_completion_first(extra, &typed),
@@ -1182,16 +1199,16 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                 }}
                             </button>
                         });
-                        let status = if quick.loading.get()
+                        let loading = quick.loading.get()
                             && quick.suggestions.with(Vec::is_empty)
-                            && !quick.text.with(|t| t.trim().is_empty())
-                        {
-                            Some(view! {
-                                <p class="quick-search-status muted">"Loading search index…"</p>
-                            }.into_any())
-                        } else if quick.inactive_count.get() > 0 && expanded() {
-                            let count = quick.inactive_count.get();
-                            Some(view! {
+                            && !quick.text.with(|t| t.trim().is_empty());
+                        let status = loading.then(|| view! {
+                            <p class="quick-search-status muted">"Loading search index…"</p>
+                        });
+                        // After the suggestions, so an active match always comes first (#917).
+                        let count = quick.inactive_count.get();
+                        let inactive = (count > 0 && !loading && expanded()).then(|| {
+                            view! {
                                 <p class="quick-search-status">
                                     <button type="button" class="count-action"
                                         aria-expanded=move || quick.reveal.get().to_string()
@@ -1202,20 +1219,16 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                         {move || if quick.reveal.get() {
                                             "Hide matches from inactive books".to_string()
                                         } else {
-                                            format!(
-                                                "Show {} from inactive books",
-                                                crate::fmt::pluralize(count, "match", "matches")
-                                            )
+                                            show_inactive_label(count)
                                         }}
                                     </button>
                                 </p>
-                            }.into_any())
-                        } else {
-                            None
-                        };
+                            }
+                        });
                         view! {
                             {status}
                             <div class="quick-search-groups">{groups}</div>
+                            {inactive}
                             <Show when=move || {
                                 quick.viewed_expanded.get()
                                     && quick.text.with(|text| text.trim().is_empty())
@@ -1233,5 +1246,25 @@ pub fn QuickSearchLayer() -> impl IntoView {
                 </div>
             </Show>
         </dialog>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_count_at_the_lookup_limit_is_not_shown_as_a_total() {
+        assert_eq!(show_inactive_label(1), "Show 1 match from inactive books");
+        assert_eq!(
+            show_inactive_label(LOOKUP_LIMIT - 1),
+            "Show 63 matches from inactive books"
+        );
+        for count in [LOOKUP_LIMIT, LOOKUP_LIMIT + 1] {
+            assert_eq!(
+                show_inactive_label(count),
+                "Show matches from inactive books"
+            );
+        }
     }
 }

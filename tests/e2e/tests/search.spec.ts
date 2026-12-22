@@ -1897,7 +1897,10 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   const layer = await openQuickSearch(page, { keyboard: true });
   const field = quickField(page);
   await field.fill("ancient red dragon");
-  const show = layer.getByRole("button", { name: /^Show [\d,]+ match(es)? from inactive books$/ });
+  const show = layer.getByRole("button", { name: /^Show (1 match|([\d,]+ )?matches) from inactive books$/ });
+  // The active suggestions come first; the action follows them (#917).
+  const rowTop = (await layer.getByRole("option").first().boundingBox())!.y;
+  expect((await show.boundingBox())!.y).toBeGreaterThan(rowTop);
   await show.press("Enter");
   const option = layer.getByRole("option").filter({ hasText: dragon.title });
   await expect(option).toContainText(`${book.title} · Inactive`);
@@ -1908,7 +1911,8 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   await show.click();
   await expect(option).toBeVisible();
   await field.fill("fire");
-  await expect(show).toBeVisible();
+  // "fire" matches more than one lookup reads, so the label gives no number.
+  await expect(show).toHaveText("Show matches from inactive books");
   await expect(layer.locator(".inactive-hit")).toHaveCount(0);
   await field.fill("ancient red dragon");
   await show.click();
@@ -2391,7 +2395,7 @@ async function checkInactiveResults(page: Page, width: number) {
   await page.goto("#/");
   const layer = await openQuickSearch(page, { keyboard: true });
   await quickField(page).fill("Domino Effect");
-  await layer.getByRole("button", { name: /^Show [\d,]+ match(es)? from inactive books$/ }).click();
+  await layer.getByRole("button", { name: /^Show (1 match|([\d,]+ )?matches) from inactive books$/ }).click();
   await layer.locator(".quick-search-row.inactive-hit").filter({ hasText: "Domino Effect" }).click();
   await checkNotice();
 }
