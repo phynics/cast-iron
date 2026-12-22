@@ -381,6 +381,32 @@ test("conversion review uses the spell level and keeps an edited draft through a
   await expect(level(page, "Conversions")).toContainText("Draft source");
 });
 
+test("a field focused before the dialog's own focus move keeps focus and its text", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "2", false, "Wizard");
+  await button(page, "Add a conversion").click();
+  await candidate(page, fireball.title);
+  // Hold the frame that moves focus to the dialog title, so that the field always gets focus first.
+  await page.evaluate(() => {
+    const original = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = callback => held.push(callback);
+    Object.assign(window, { release: () => {
+      window.requestAnimationFrame = original;
+      for (const callback of held.splice(0)) callback(performance.now());
+      return document.activeElement?.tagName;
+    } });
+  });
+  await modalButton(page, "Use for conversion").click();
+  const source = dialog(page).getByRole("textbox", { name: "Source" });
+  await source.focus();
+  expect(await page.evaluate(() => (window as unknown as { release: () => string }).release())).toBe("INPUT");
+  await page.keyboard.type("Typed early");
+  await expect(source).toHaveValue("Typed early");
+  await modalButton(page, "Save conversion").click();
+  await expect(level(page, "Conversions")).toContainText("Typed early");
+});
+
 test("validation offers no retry and a conflicting tab cannot carry Undo across reload", async ({ page, context }) => {
   await page.goto(spellcasting);
   await setup(page);

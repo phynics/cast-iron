@@ -134,7 +134,10 @@ async function measure(browserName, browserType) {
   for (const query of QUERIES) {
     const start = Date.now();
     await page.locator("#search-input").fill(query);
-    await page.waitForFunction((q) => document.querySelector(".results-region")?.getAttribute("data-query") === q, query, { timeout: 60_000 });
+    await page.waitForFunction((q) => {
+      const region = document.querySelector(".results-region");
+      return region?.getAttribute("data-query") === q && region.hasAttribute("data-search-ms");
+    }, query, { timeout: 60_000 });
     const measured = Number(await page.locator(".results-region").getAttribute("data-search-ms"));
     times.push(Number.isFinite(measured) ? measured : Date.now() - start);
     wall.push(Date.now() - start);
