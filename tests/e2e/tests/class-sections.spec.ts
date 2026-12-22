@@ -718,14 +718,14 @@ test("A Wizard heading edit after Back survives the Options rows settling", asyn
     await settle();
     await page.goBack();
     await ready();
-    expect(await scrollY(page)).toBe(reading);
+    await expect.poll(() => scrollY(page)).toBe(reading);
     await page.goForward();
     await expect(page.locator("#book-find")).toBeVisible();
     await settle();
-    expect(await scrollY(page)).toBe(400);
+    await expect.poll(() => scrollY(page)).toBe(400);
     await page.goBack();
     await ready();
-    expect(await scrollY(page)).toBe(reading);
+    await expect.poll(() => scrollY(page)).toBe(reading);
 
     await page.goto(target);
     await atHeading();

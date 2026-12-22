@@ -5949,6 +5949,11 @@ html:has(.quick-search[open]) {
   font-variant-numeric: tabular-nums;
 }
 
+.filter-panel-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
 .filter-find-clear {
   min-height: var(--touch);
   padding: 0 var(--space-2);
@@ -7686,6 +7691,20 @@ label.choice-row {
   margin-inline-start: 0;
   text-align: start;
   line-height: 1.3;
+}
+
+/* The prerequisites of a feat row (#919): one line at every width and text size, cut with an
+   ellipsis, so a row's height does not follow the length of the text. */
+.entry-list .row-prereq {
+  display: block;
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A row is one target (#917). The title link's hit area covers the row, and the row is at least

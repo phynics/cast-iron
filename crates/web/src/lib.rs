@@ -37,6 +37,7 @@ pub mod gunzip;
 pub mod install;
 pub mod js;
 pub mod library;
+pub mod list_filter;
 pub mod lru;
 pub mod membership;
 pub mod option_list;

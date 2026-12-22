@@ -44,6 +44,9 @@ largest_file_bytes = 30970000
 # Added 1,532 bytes. Measured 3,748,290 bytes.
 # The Class Table stop and the switcher mark that follows scrolling (#918): positions, the hold of
 # a chosen stop and the resize observer. Added 10,504 bytes. Measured 3,759,627 bytes.
+# The feat list filters in place by several types and a name and shows prerequisites (#919): one new
+# list page (views/live_list.rs, about 49 KB of code before wasm-opt), which the creature list takes
+# over in #910. Added 56,965 bytes. Measured 3,816,592 bytes.
 # The switcher row that stays still under a pointer, and a hold that late rows do not end (#918),
 # added 3,123 bytes. Measured 3,762,750 bytes.
-wasm_bytes = 3766000
+wasm_bytes = 3823000

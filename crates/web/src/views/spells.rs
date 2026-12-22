@@ -6,7 +6,7 @@ use crate::density;
 use crate::fmt;
 use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
 use crate::library::{Library, LibraryError, use_library};
-use crate::route::{Route, push, replace, use_route};
+use crate::route::{Route, push, use_route};
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::filter_menu::{
@@ -14,6 +14,7 @@ use crate::views::filter_menu::{
 };
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
+use crate::views::name_filter::name_field;
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::{EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
@@ -578,39 +579,20 @@ fn ListPage(
             })
         })
     };
-    // Typing replaces the history entry, so no key makes an entry of its own, and the write waits
-    // for the next animation frame, so a fast typist rebuilds the list once per frame, not once
-    // per key. The field keeps focus and caret: the frame writes the text it already shows.
-    let typed: StoredValue<Option<String>> = StoredValue::new(None);
-    let on_name = move |text: String| {
-        let waiting = typed.with_value(Option::is_some);
-        typed.set_value(Some(text));
-        if waiting {
-            return;
-        }
-        request_animation_frame(move || {
-            let Some(text) = typed.try_update_value(Option::take).flatten() else {
-                return;
-            };
-            // Read the route as it is now, not as it was when this field rendered: a level link
-            // pushes the address before the list remounts, so a stale field can type into the
-            // new list. The reader may also have left the list in this frame.
-            if let Route::SpellList {
-                class,
-                level,
-                schools,
-                ..
-            } = route.get_untracked()
-            {
-                replace(&Route::SpellList {
-                    class,
-                    level,
-                    schools,
-                    name: text,
-                });
-            }
-        });
-    };
+    let name_filter = name_field(filter.into(), |route, name| match route {
+        Route::SpellList {
+            class,
+            level,
+            schools,
+            ..
+        } => Some(Route::SpellList {
+            class,
+            level,
+            schools,
+            name,
+        }),
+        _ => None,
+    });
     let show_all_href = route_with(Vec::new(), String::new()).href();
     let count_view = move || {
         let narrowed = schools.with(|s| !s.is_empty()) || !filter.with(|f| f.trim().is_empty());
@@ -709,19 +691,7 @@ fn ListPage(
             <p class="muted list-count" role="status" aria-live="polite">{count_view}</p>
             {filter_row}
             {school_panel}
-            <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
-                <label class="sr-only" for="list-filter">"Filter this list by name"</label>
-                <input
-                    id="list-filter"
-                    type="search"
-                    placeholder="Filter this list by name"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    prop:value=move || filter.get()
-                    on:input=move |ev| on_name(event_target_value(&ev))
-                />
-            </form>
+            {name_filter}
             {level_links}
             <p class="sr-only" role="status">{move || said.get()}</p>
             {(!known_level).then(|| view! {
