@@ -124,6 +124,8 @@ mod tests {
             fields: TypedFields::None,
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: links
                 .iter()
                 .map(|(target, anchor)| EntryReference {

@@ -6,6 +6,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Read and write the affliction and trap statistics (#670). The client leaves it off.
+affliction-trap-fields = []
+
 [dependencies]
 cast-iron-sort.workspace = true
 postcard.workspace = true

@@ -294,6 +294,8 @@ mod tests {
             }),
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),

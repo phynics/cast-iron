@@ -288,6 +288,12 @@ fn validate_entry(
     if entry.kind != EntryKind::Race && entry.race_group.is_some() {
         errors.push(error(id, "race_group is only valid on a race"));
     }
+    if entry.kind != EntryKind::Affliction && entry.affliction.is_some() {
+        errors.push(error(id, "affliction is only valid on an affliction"));
+    }
+    if entry.kind != EntryKind::Trap && entry.trap.is_some() {
+        errors.push(error(id, "trap is only valid on a trap"));
+    }
     let fields_match = matches!(
         (&entry.fields, entry.kind),
         (TypedFields::Spell(_), EntryKind::Spell)
@@ -460,6 +466,8 @@ mod tests {
             fields: TypedFields::None,
             tags: vec![],
             race_group: None,
+            affliction: None,
+            trap: None,
             links: vec![],
             provenance: vec![Provenance {
                 dataset: "d".into(),
