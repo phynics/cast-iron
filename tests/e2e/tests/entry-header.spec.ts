@@ -5,7 +5,11 @@ import { firstEntry, installLibrary, openQuickSearch, waitResults, closeQuickSea
 // The entry header and the four chip roles in DESIGN.md: metadata is a text line, filters are the
 // only pills, navigation is a rectangle, labels carry no border.
 const corpus = loadCorpus();
-const single = firstEntry("an entry in one book", (entry) => entry.kind === "feat" && entry.source_ids.length === 1);
+// A mythic feat also links to its base feat, so its line has a third link.
+const single = firstEntry(
+  "an entry in one book",
+  (entry) => entry.kind === "feat" && entry.source_ids.length === 1 && !(entry.relations ?? []).length,
+);
 const multi = firstEntry("an entry in several books", (entry) => entry.kind === "spell" && entry.source_ids.length > 2);
 
 test.beforeEach(async ({ page }) => {
