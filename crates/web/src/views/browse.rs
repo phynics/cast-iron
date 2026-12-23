@@ -1201,7 +1201,7 @@ fn group_section(
                     }>
                     {icons::tier_chevron()}
                     <span class="tier-name">{label}</span>
-                    <span class="tier-active">{move || count_text()}</span>
+                    <span class="tier-active">{count_text}</span>
                 </button>
             </h2>
             <ul class="book-directory" id=list_id hidden=move || !open.get()>
