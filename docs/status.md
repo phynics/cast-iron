@@ -8,9 +8,9 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.83`, commit `527607bf3b3fcaa70c9cc3a77d9077a75dca3fc5` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-83.md). |
-| Content version | `v765a01d6a4f57971` on main; `v88e6c8851cc47630` on [release](status/2026-12-23-release-40935d6d-corpus-v0-1-81.md) |
-| Library | 31,810 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.84`, commit `cb4f20d3585c5ca8503f8da038950a5eb5d0c8dc` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-84.md). |
+| Content version | `v7aae88457c86a99d` on main; `v88e6c8851cc47630` on [release](status/2026-12-23-release-40935d6d-corpus-v0-1-81.md) |
+| Library | 31,807 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 10 on main ([deities and templates are kinds](decisions/2026-12-23-deities-and-templates-are-kinds-schema-10.md)); 9 on [release](decisions/2026-12-16-compact-library.md) |
 | `INDEX_FORMAT_VERSION` | [3 on main and release](decisions/2026-12-16-search-index-v3-postings.md) |
 
@@ -18,7 +18,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 - **`release` is at `40935d6d`**, published 2026-12-23 with corpus `v0.1.81`, schema 9 and index format 3 ([release entry](status/2026-12-23-release-40935d6d-corpus-v0-1-81.md)). The previous release was [`6ee1e92c`](status/2026-12-22-release-6ee1e92c-shell-update-and-spellcasting.md).
 - **The haunt window and the promotion gate are done.** The haunt kind (schema 7) is published, and the schema upgrade check of [releasing.md](releasing.md) (old library to new shell to new library, an interrupted download, stars including a haunt star made under `rule`) passed before the promotion in Chromium and WebKit.
-- **The next release raises the schema from 9 to 10.** The upgrade check of [releasing.md](releasing.md) passed in Chromium and WebKit before the merge ([record](status/2026-12-23-pin-corpus-v0-1-83.md)).
+- **The next release raises the schema from 9 to 10.** The upgrade check of [releasing.md](releasing.md) passed in Chromium and WebKit before the merge ([record](status/2026-12-23-pin-corpus-v0-1-84.md)).
 - **No open gate** beyond [releasing.md](releasing.md): [#543](https://github.com/phynics/cast-iron/issues/543) (a saved Continue Reading point can name a book that no longer holds the entry) and [#546](https://github.com/phynics/cast-iron/issues/546) (book section anchors followed tree positions) are fixed and released by [#547](https://github.com/phynics/cast-iron/pull/547) and [#549](https://github.com/phynics/cast-iron/pull/549). [#12](https://github.com/phynics/cast-iron/issues/12) (physical-device and accessibility acceptance) was closed by the owner on 2026-11-25 without a real-device check. Import rows are errors from the v0.1.80 pin, with no exception list ([#779](https://github.com/phynics/cast-iron/issues/779)).
 
 ## Latest runs

@@ -4096,7 +4096,7 @@ ref/monster/kami-shikigami	creature	Shikigami (Kami)
 ref/monster/kami-suijin	creature	Suijin (Kami)
 ref/monster/kami-toshigami	creature	Toshigami (Kami)
 ref/monster/kami-zuishin	creature	Zuishin (Kami)
-ref/monster/kongmato	creature	Kongmato
+ref/monster/kongmato	creature	Kongamato
 ref/monster/kortash-khain	creature	Kortash Khain
 ref/monster/kraken-qwoshokk	creature	Qwoshokk (Kraken)
 ref/monster/kyton	creature	Kyton (Evangelist)
@@ -5285,7 +5285,6 @@ ref/faith/zura	deity	Zura
 ref/faith/zurapadyn	deity	Zurapadyn
 ref/faith/zursvaater	deity	Zursvaater
 ref/faith/zyphus	deity	Zyphus
-ref/carried/advanced-race-guide/races/drow/new-racial-rules/drow-feats/spider-step	feat	Spider Climber
 ref/carried/mythic-adventures/feats/accursed-hex/mythic	feat	Accursed Hex, Mythic
 ref/carried/mythic-adventures/feats/acrobatic/mythic	feat	Acrobatic, Mythic
 ref/carried/mythic-adventures/feats/alertness/mythic	feat	Alertness, Mythic
@@ -5879,8 +5878,6 @@ ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-i
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/stone-of-good-luck	item	Stone of Good Luck
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/strand-of-prayer-beads	item	Strand of Prayer Beads
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/volatile-vaporizer	item	Volatile Vaporizer
-ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/bonebreaker-gauntlets	item	Bonebreaker Gauntlets
-ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/gauntlets-of-skill-at-arms	item	High Elven Bracers
 ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/vambraces-of-the-genie	item	Vambraces of the Genie
 ref/carried/ultimate-magic/rules/mastering-magic/building-and-modifying-constructs/building-and-modifying-constructs/animated-objects/animated-object	item	Animated Object
 ref/carried/ultimate-magic/rules/mastering-magic/building-and-modifying-constructs/construct-modifications/complex-modifications/bioconstruct-modification	item	Bioconstruct Modification
@@ -8078,7 +8075,7 @@ ref/eq-weapon/alchemical-cartridge-paper-bullet-or-pellet	item	Alchemical cartri
 ref/eq-weapon/alchemical-cartridge-repellent	item	Alchemical cartridge (repellent)
 ref/eq-weapon/alchemical-cartridge-salt-shot	item	Alchemical cartridge (salt shot)
 ref/eq-weapon/alchemical-cartridge-smoke-cartridge	item	Alchemical cartridge (smoke cartridge)
-ref/eq-weapon/alchemical-cartridge-toxin	item	Alchemical cartridge (toxin)
+ref/eq-weapon/alchemical-cartridge-toxin	item	Alchemical cartridge (toxic)
 ref/eq-weapon/alchemists-fire	item	Alchemist's fire
 ref/eq-weapon/aldori-dueling-sword	item	Aldori dueling sword
 ref/eq-weapon/alkali-flask	item	Alkali flask
@@ -16323,7 +16320,7 @@ ref/rule/including-families-in-the-game	rule	Including Families in the Game
 ref/rule/income-phase	rule	Income Phase
 ref/rule/incorporating-the-occult	rule	Incorporating the Occult
 ref/rule/incorporeal	rule	Incorporeal
-ref/rule/indentify-monsters	rule	Indentify Monsters
+ref/rule/indentify-monsters	rule	Identify Monsters (Nature)
 ref/rule/independence-and-unification	rule	Independence and Unification
 ref/rule/individual-influence	rule	Individual Influence
 ref/rule/individual-tactics	rule	Individual Tactics
