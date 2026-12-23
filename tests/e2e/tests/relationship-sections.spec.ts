@@ -104,6 +104,44 @@ test("Power Attack shows both lists open beside the body from 64 rem", async ({ 
   for (const fold of await folds.all()) await expect(fold).not.toHaveAttribute("open", "");
 });
 
+test("A core race prints its standard traits, and each alternate one says what it replaces", async ({ page }) => {
+  await open(page, "#/entry/ref/race/half-elf", 390, 844);
+  // The list of links in the text carries the text of each trait (#985).
+  const standard = page.locator(".rich ul.race-traits > li");
+  await expect(standard.filter({ hasText: "Keen Senses" })).toHaveText(
+    "Keen Senses: Half-Elves receive a +2 racial bonus on Perception skill checks.",
+  );
+  expect(await standard.count()).toBeGreaterThan(5);
+  const keenSenses = 'a[href="#/entry/ref/racial-trait/half-elf/keen-senses"]';
+  await expect(standard.locator(keenSenses)).toHaveCount(1);
+  // The panel below the text holds the alternate traits only.
+  await expect(page.locator("#rel-traits")).toHaveText(/^Alternate racial traits [\d,]+$/);
+  const traits = page.locator('section[aria-labelledby="rel-traits"]');
+  await expect(traits.locator(keenSenses)).toHaveCount(0);
+  const arms = traits.locator("li").filter({
+    has: page.locator('a[href$="/advanced-players-guide/rules/races/half-elves/alternate-racial-traits/ancestral-arms"]'),
+  });
+  await expect(arms.locator(".rel-meta")).toHaveText("Replaces the adaptability racial trait");
+
+  // The link of a trait still opens its own page, and Back returns to the race.
+  await standard.locator(keenSenses).click();
+  await expect(page.getByTestId("entry-title")).toHaveText("Keen Senses");
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
+  await expect(standard.locator(keenSenses)).toBeInViewport();
+});
+
+test("A reference row puts its kind and book on their own line", async ({ page }) => {
+  await open(page, "#/entry/ref/class/wizard", 390, 844);
+  const refs = page.locator(".entry-refs details.ref-fold").filter({ hasText: /^References/ });
+  await refs.locator("> summary").click();
+  const row = refs.locator("ul.ref-list > li").first();
+  await expect(row.locator(".rel-meta")).toHaveText(/^[^·\s]/);
+  const title = (await row.locator("a").boundingBox())!;
+  const meta = (await row.locator(".rel-meta").boundingBox())!;
+  expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+});
+
 test("A race caps each long Racial traits group at 8 rows", async ({ page }) => {
   await open(page, "#/entry/ref/race/dwarf", 390, 844);
   const traits = page.locator('section[aria-labelledby="rel-traits"]');

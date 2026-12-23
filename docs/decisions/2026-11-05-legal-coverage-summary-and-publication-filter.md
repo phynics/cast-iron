@@ -1,8 +1,8 @@
 ---
 title: "Legal coverage summary and publication filter"
 date: 2026-11-05
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-the-legal-page-gives-plain-exclusion-reasons"]
 issues: []
 prs: [64]
 area: licensing

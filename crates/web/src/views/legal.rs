@@ -306,6 +306,84 @@ fn reason_group(reason: &str) -> String {
     reason.to_string()
 }
 
+/// The converter categories that only describe the pages of the upstream site.
+const LAYOUT: [&str; 9] = [
+    "jump-list-metadata",
+    "layout-container",
+    "layout-separator",
+    "ability-order-metadata",
+    "ability-structure-metadata",
+    "presentation-icon",
+    "presentation-strike",
+    "optional-rules-container",
+    "addendum-reminder-omitted",
+];
+
+/// The converter categories of a link whose target is not an entry of the library.
+const LINKS: [&str; 6] = [
+    "reference-to-failed-record",
+    "reference-outside-sample",
+    "external-link",
+    "external-class-options",
+    "non-entry-link",
+    "source-reference",
+];
+
+/// The reason group that a reader sees (#995). The recorded reasons hold record ids, issue numbers
+/// and converter terms, so they show only under `Details for maintainers`. A reason that no group
+/// names is counted under `Other reasons`; its text never shows here.
+fn plain_reason(reason: &str) -> &'static str {
+    if let Some(category) = reason
+        .strip_prefix("converter coverage [")
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(category, _)| category)
+    {
+        return if LAYOUT.contains(&category) {
+            "Page layout and navigation of the source files"
+        } else if LINKS.contains(&category) {
+            "Links to pages that are not in this library"
+        } else if matches!(
+            category,
+            "unattributed-aggregate-record" | "publication-derived"
+        ) {
+            "No publication or licence named"
+        } else {
+            "Other reasons"
+        };
+    }
+    const STARTS: [(&str, &str); 9] = [
+        ("out of scope", "Outside the scope of this library"),
+        ("Paizo Blog", "Outside the scope of this library"),
+        (
+            "no publication with a Section 15 notice",
+            "No publication or licence named",
+        ),
+        ("rights basis `", "Not covered by a licence"),
+        (
+            "references to legally excluded",
+            "Links to pages that are not in this library",
+        ),
+        (
+            "Product Identity and outbound-link",
+            "Links to pages that are not in this library",
+        ),
+        ("PSRD carry-over", "Kept from an earlier data source"),
+        ("legacy alias", "Kept from an earlier data source"),
+        ("converter ", "Could not be converted cleanly"),
+    ];
+    // `1 footnote that …, removed`: the corpus counts the notes that it took out of an entry.
+    if reason.starts_with(|c: char| c.is_ascii_digit()) {
+        return NOTES;
+    }
+    STARTS
+        .iter()
+        .find(|(start, _)| reason.starts_with(*start))
+        .map_or("Other reasons", |(_, plain)| *plain)
+}
+
+/// The notes that the corpus removed: no other copy of the rules prints them, or they repeat.
+const NOTES: &str = "Notes that no other source confirms, and repeated notes";
+
 fn summarize<'a>(rows: impl Iterator<Item = (&'a str, u32)>) -> Vec<ReasonSummary> {
     let mut counts: BTreeMap<String, (usize, u32)> = BTreeMap::new();
     for (reason, records) in rows {
@@ -334,6 +412,15 @@ fn exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
     summarize(rows.iter().map(|row| (row.reason.as_str(), row.records)))
 }
 
+/// The exclusions in the groups that a reader sees. The paths and the records still add up to the
+/// whole report.
+fn plain_exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
+    summarize(
+        rows.iter()
+            .map(|row| (plain_reason(&row.reason), row.records)),
+    )
+}
+
 fn rejection_summary(rows: &[Rejection]) -> Vec<ReasonSummary> {
     summarize(rows.iter().map(|row| (row.reason.as_str(), 1)))
 }
@@ -353,7 +440,7 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
         .sum();
     let excluded_paths = report.excluded.len();
     let excluded_records: u64 = report.excluded.iter().map(|e| u64::from(e.records)).sum();
-    let exclusions = exclusion_summary(&report.excluded);
+    let exclusions = plain_exclusion_summary(&report.excluded);
     let labels = report
         .by_kind
         .iter()
@@ -365,18 +452,7 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
             view! { <tr><th scope="row">{label}</th><td class="num">{*n}</td></tr> }
         })
         .collect_view();
-    let exclusion_rows = exclusions
-        .iter()
-        .map(|row| {
-            view! {
-                <tr>
-                    <th scope="row">{row.reason.clone()}</th>
-                    <td class="num">{row.paths}</td>
-                    <td class="num">{row.records}</td>
-                </tr>
-            }
-        })
-        .collect_view();
+    let exclusion_table = reasons_table("Exclusions by reason", exclusions);
     let publications_detail = {
         let report = shared.clone();
         move || publications_table(&report)
@@ -405,18 +481,40 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
             <section aria-labelledby="coverage-excluded">
                 <h3 id="coverage-excluded">"Excluded from this library"</h3>
                 <p>{format!(
-                    "{excluded_paths} upstream paths and {excluded_records} records are excluded, grouped by reason. The full path and reason for every row remains in the coverage report."
+                    "{} and {} are left out. Every path, with its recorded reason, is listed under Details for maintainers.",
+                    fmt::pluralize(excluded_paths, "path", "paths"),
+                    fmt::pluralize(excluded_records, "record", "records"),
                 )}</p>
-                <table class="data-table">
-                    <caption>"Exclusions by reason"</caption>
-                    <thead>
-                        <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Paths"</th><th scope="col" class="num">"Records"</th></tr>
-                    </thead>
-                    <tbody>{exclusion_rows}</tbody>
-                </table>
+                {exclusion_table}
             </section>
         </div>
     }
+}
+
+/// The paths and the records of each reason, in the order of `rows`.
+fn reasons_table(caption: &'static str, rows: Vec<ReasonSummary>) -> AnyView {
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            view! {
+                <tr>
+                    <th scope="row">{row.reason}</th>
+                    <td class="num">{fmt::count(row.paths)}</td>
+                    <td class="num">{fmt::count(row.records)}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    view! {
+        <table class="data-table">
+            <caption>{caption}</caption>
+            <thead>
+                <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Paths"</th><th scope="col" class="num">"Records"</th></tr>
+            </thead>
+            <tbody>{rows}</tbody>
+        </table>
+    }
+    .into_fresh()
 }
 
 /// The disclosure for the people who maintain the corpus: the dataset commits and the record-level
@@ -525,10 +623,14 @@ fn coverage_maintainer_sections(shared: &Shared<CoverageReport>) -> AnyView {
         let report = shared.clone();
         move || excluded_table(&report)
     };
+    let recorded_reasons = exclusion_summary(&report.excluded);
+    let recorded_count = recorded_reasons.len();
+    let recorded_detail = move || reasons_table("Recorded reasons", recorded_reasons.clone());
     let relationships = relationship_coverage(&report.relations, shared.clone());
     view! {
         <section aria-labelledby="coverage-excluded-paths">
             <h3 id="coverage-excluded-paths">"Excluded upstream paths"</h3>
+            {lazy_details("excluded-reasons", format!("Reasons as recorded ({recorded_count})"), recorded_detail)}
             {lazy_details("excluded", format!("All excluded paths ({excluded_paths})"), excluded_detail)}
         </section>
         {rejection_section}
@@ -983,6 +1085,77 @@ mod tests {
     fn unrelated_reasons_stay_whole() {
         let reason = "out of scope: Comic publication. Comics are out of scope permanently.";
         assert_eq!(reason_group(reason), reason);
+    }
+
+    #[test]
+    fn a_reader_sees_plain_reasons_and_never_the_recorded_text() {
+        for (reason, plain) in [
+            (
+                "converter coverage [jump-list-metadata] heading_jump_list: jl",
+                "Page layout and navigation of the source files",
+            ),
+            (
+                "converter coverage [external-link] https: x",
+                "Links to pages that are not in this library",
+            ),
+            (
+                "references to legally excluded records were flattened or dropped (body 13)",
+                "Links to pages that are not in this library",
+            ),
+            (
+                "converter coverage [unattributed-aggregate-record] json/a.json#b: x",
+                "No publication or licence named",
+            ),
+            (
+                "out of scope: Comic publication. Tracked in #34.",
+                "Outside the scope of this library",
+            ),
+            (
+                "PSRD carry-over; no canonical record replaces the legacy entry",
+                "Kept from an earlier data source",
+            ),
+            (
+                "converter findings, by severity: high 523, medium 335",
+                "Could not be converted cleanly",
+            ),
+            (
+                "1 footnote that no copy carries, removed. Entry ref/drug/x, marker 1",
+                NOTES,
+            ),
+            (
+                "converter coverage [new-category] ref/x/y: z",
+                "Other reasons",
+            ),
+            ("some new reason about ref/x/y", "Other reasons"),
+        ] {
+            assert_eq!(plain_reason(reason), plain, "{reason}");
+            // A plain reason is a group of its own.
+            assert_eq!(reason_group(plain), plain);
+        }
+    }
+
+    #[test]
+    fn the_plain_summary_counts_every_path_and_record() {
+        let rows = vec![
+            exclusion("converter coverage [layout-container] x: one", 7),
+            exclusion("converter coverage [presentation-icon] y: two", 1),
+            exclusion("1 footnote removed. Entry ref/a/b", 0),
+            exclusion("1 paragraph removed. Entry ref/c/d", 0),
+            exclusion("not seen before", 3),
+        ];
+        let summary = plain_exclusion_summary(&rows);
+        let counts: Vec<_> = summary
+            .iter()
+            .map(|row| (row.reason.as_str(), row.paths, row.records))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("Page layout and navigation of the source files", 2, 8),
+                ("Other reasons", 1, 3),
+                (NOTES, 2, 0),
+            ]
+        );
     }
 
     #[test]

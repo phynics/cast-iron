@@ -46,13 +46,38 @@ fn is_publication_heading(heading: &Heading, publication_titles: &[String]) -> b
         .any(|publication| publication.trim().eq_ignore_ascii_case(title))
 }
 
-/// The outline stops: body headings minus publication names. The filtered list keeps the
-/// renderer's keys, so every remaining link still reaches its heading.
+/// The outline stops: body headings minus publication names, and on a very long page minus its
+/// deepest levels. The filtered list keeps the renderer's keys, so every remaining link still
+/// reaches its heading, and a heading that the list leaves out keeps its address.
 fn contents(body: &[Block], publication_titles: &[String]) -> Vec<Heading> {
-    headings(body)
-        .into_iter()
-        .filter(|heading| !is_publication_heading(heading, publication_titles))
-        .collect()
+    limit_depth(
+        headings(body)
+            .into_iter()
+            .filter(|heading| !is_publication_heading(heading, publication_titles))
+            .collect(),
+    )
+}
+
+/// The most headings the list shows. A list with more drops its deepest level, and the next one,
+/// until it fits: Effect Words has 225 headings, and 39 of its links read only `Boost` (#985).
+const CONTENTS_MAX: usize = 80;
+
+/// The headings of `items` without the deepest levels of a list that is too long. A cut that
+/// leaves fewer than [`CONTENTS_MIN`] headings is not made: the page keeps its list.
+fn limit_depth(mut items: Vec<Heading>) -> Vec<Heading> {
+    while items.len() > CONTENTS_MAX {
+        let deepest = items
+            .iter()
+            .map(|heading| heading.level)
+            .max()
+            .unwrap_or_default();
+        let shallower = |heading: &&Heading| heading.level < deepest;
+        if items.iter().filter(shallower).count() < CONTENTS_MIN {
+            break;
+        }
+        items.retain(|heading| heading.level < deepest);
+    }
+    items
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -268,6 +293,38 @@ mod tests {
         assert!(contents(&[h(2, "  blood of shadows ", "b")], &titles).is_empty());
         // With no publication list the outline is unchanged.
         assert_eq!(contents(&body, &[]).len(), 4);
+    }
+
+    #[test]
+    fn a_very_long_contents_list_drops_its_deepest_levels() {
+        // Ten groups of ten words, and a `Boost` under each word: only the groups fit.
+        let mut body = Vec::new();
+        for group in 0..10 {
+            body.push(h(2, &format!("Group {group}"), &format!("g{group}")));
+            for word in 0..10 {
+                let anchor = format!("g{group}-w{word}");
+                body.push(h(3, &format!("Word {word}"), &anchor));
+                body.push(h(4, "Boost", &format!("{anchor}-boost")));
+            }
+        }
+        let found = contents(&body, &[]);
+        assert_eq!(found.len(), 10);
+        assert!(found.iter().all(|heading| heading.level == 2));
+        // The links keep the keys of the page, and a heading that is left out keeps its own.
+        assert_eq!(found[9].anchor, "g9");
+        assert_eq!(headings(&body).len(), 210);
+        // The list cuts no more than it must: 7 groups with their words are 77 headings.
+        assert_eq!(contents(&body[..147], &[]).len(), 77);
+        // A list that fits keeps every level.
+        assert_eq!(contents(&body[..21], &[]).len(), 21);
+        // A page with one level has nothing to drop, and two headings are no list.
+        let flat: Vec<Block> = (0..100)
+            .map(|n| h(3, &format!("Section {n}"), &format!("s{n}")))
+            .collect();
+        assert_eq!(contents(&flat, &[]).len(), 100);
+        let mut lopsided = vec![h(2, "One", "one"), h(2, "Two", "two")];
+        lopsided.extend(flat);
+        assert_eq!(contents(&lopsided, &[]).len(), 102);
     }
 
     #[test]

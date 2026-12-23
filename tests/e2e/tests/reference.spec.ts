@@ -323,6 +323,8 @@ test("Article contents lists sections, not its source books", async ({ page }) =
     // instead of this disclosure (class-sections.spec.ts).
     entry.kind !== "class" && entry.kind !== "prestige_class" &&
     headingTitles(entry).length >= 4 &&
+    // A longer list leaves out its deepest levels (the next test).
+    headingTitles(entry).length <= 80 &&
     headingTitles(entry).some((title) => publicationTitles.has(title.toLowerCase())));
   const named = headingTitles(article).filter((title) => publicationTitles.has(title.toLowerCase()));
   const sections = headingTitles(article).filter((title) => !publicationTitles.has(title.toLowerCase()));
@@ -336,6 +338,22 @@ test("Article contents lists sections, not its source books", async ({ page }) =
   expect(labels).toEqual(sections);
   // A source attribution heading is not a section of the article.
   expect(labels.filter((label) => named.includes(label))).toEqual([]);
+});
+
+test("The article contents of a very long page lists its main sections only, and a deep address still opens", async ({ page }) => {
+  // Effect Words has more than 200 headings, and dozens of them read only `Boost` (#985).
+  const id = "ref/carried/ultimate-magic/rules/words-of-power/effect-words";
+  await page.goto(`#/entry/${id}?a=corrosive-bolt`);
+  await expect.poll(() => page.evaluate(() => {
+    const top = document.getElementById("h-corrosive-bolt")?.getBoundingClientRect().top ?? -1;
+    return top >= 0 && top < innerHeight / 2;
+  })).toBe(true);
+  const contents = page.locator(".article-contents");
+  await contents.locator("summary").click();
+  const labels = (await contents.getByRole("link").allInnerTexts()).map((label) => label.trim());
+  expect(labels.length).toBeGreaterThanOrEqual(4);
+  expect(labels.length).toBeLessThanOrEqual(80);
+  expect(labels).not.toContain("Boost");
 });
 
 test("Rule entries preserve complex formatting: Animal Tricks credits open their books offline", async ({ page, context }) => {

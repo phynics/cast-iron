@@ -21,7 +21,7 @@ test("race racial traits and class archetypes link in both directions", async ({
   const race = corpus.entries.get(related(trait, "part")[0].target)!;
   await page.goto(`#/entry/${race.id}`);
   await expect(page.getByRole("heading", { name: race.title, level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Racial traits/ })).toBeVisible();
+  await expect(page.locator("#rel-traits")).toHaveText(/^(Alternate racial|Racial) traits [\d,]+$/);
   // A race can list one trait from two books, so pick the link by the exact entry, not by its title.
   await openAllRows(page.locator(".entry-rel"));
   await page.locator(`.entry-rel a[href="#/entry/${traitId}"]`).click();
