@@ -15,6 +15,8 @@
 //! 2. When the target is on the page already, call [`focus_by_id`] before the change.
 //! 3. When the change draws the target, call [`focus_after_render`] with the change, or take a
 //!    ticket at the press and give it the targets when the work is done.
+//! 4. When only some results of the work take the control away, take a ticket at the press and
+//!    call [`FocusTicket::focus_if_lost`] when the work is done.
 
 use std::cell::Cell;
 use wasm_bindgen::JsCast;
@@ -94,6 +96,22 @@ impl FocusTicket {
             if self.verdict() == Verdict::Proceed {
                 let _ = ids.iter().any(|id| focus_by_id(id));
             }
+        });
+    }
+
+    /// Focuses `id` when the control that had the focus at the ticket has lost it to the page
+    /// body. The second frame is the first one in which a control that the change disabled has
+    /// given it up. Does nothing when no control had the focus: Safari gives a tapped button none.
+    pub fn focus_if_lost(self, id: &'static str) {
+        if self.focused.is_none() {
+            return;
+        }
+        leptos::prelude::request_animation_frame(move || {
+            leptos::prelude::request_animation_frame(move || {
+                if self.generation == generation() && focused_element().is_none() {
+                    let _ = focus_by_id(id);
+                }
+            });
         });
     }
 }

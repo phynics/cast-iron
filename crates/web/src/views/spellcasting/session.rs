@@ -1,3 +1,4 @@
+use crate::focus_guard::FocusTicket;
 use crate::spellcasting::{Change, ImportBackup, Saved, Transfer, Worksheet};
 use crate::views::saved_record::{self, Failure};
 use leptos::{prelude::*, task::spawn_local};
@@ -31,6 +32,8 @@ pub struct Session {
     pending: RwSignal<Option<Proposal>>,
     undo: RwSignal<Option<Undo>>,
     pub busy: RwSignal<bool>,
+    /// Whether the work that runs was started by Retry, which stays on the page for it.
+    retrying: RwSignal<bool>,
     failure: RwSignal<Option<Failure>>,
     pub status: RwSignal<String>,
     pub focus: RwSignal<Option<String>>,
@@ -43,6 +46,7 @@ impl Session {
             pending: RwSignal::new(None),
             undo: RwSignal::new(None),
             busy: RwSignal::new(false),
+            retrying: RwSignal::new(false),
             failure: RwSignal::new(None),
             status: RwSignal::new(String::new()),
             focus: RwSignal::new(None),
@@ -154,9 +158,20 @@ impl Session {
             .with(|failure| matches!(failure, Some(Failure::Read(_) | Failure::Retryable(_))))
     }
 
+    /// Whether the page shows Retry. A second failure finds the button, and the focus, in place.
+    pub fn shows_retry(self) -> bool {
+        self.can_retry() || self.retrying.get()
+    }
+
+    /// `aria-disabled` for a button that has to wait while the session reads or saves. The button
+    /// keeps the focus, and `ignore_waiting_press` drops a press on it (#991). `disabled` is for
+    /// the reasons that stay after the work.
+    pub fn waits(self) -> impl Fn() -> Option<&'static str> + Copy + Send + Sync + 'static {
+        move || self.busy.get().then_some("true")
+    }
+
     pub fn can_configure(self, blank: bool) -> bool {
-        !self.busy.get()
-            && self.ready()
+        self.ready()
             && self.snapshot.with(|state| {
                 state
                     .as_ref()
@@ -165,9 +180,10 @@ impl Session {
     }
 
     pub fn retry(self) {
-        if !untrack(|| self.can_retry()) {
+        if self.busy.get_untracked() || !untrack(|| self.can_retry()) {
             return;
         }
+        self.retrying.set(true);
         if let Some(next) = self.pending.get_untracked() {
             self.save(next);
         } else {
@@ -179,6 +195,8 @@ impl Session {
         if self.busy.get_untracked() {
             return;
         }
+        // Only Retry is a press. The page that opens has its own rule for the focus.
+        let ticket = self.retrying.get_untracked().then(FocusTicket::take);
         self.busy.set(true);
         self.failure.set(None);
         spawn_local(async move {
@@ -188,8 +206,23 @@ impl Session {
                     self.failure.try_set(Some(failure));
                 }
             }
-            self.busy.try_set(false);
+            self.finish(ticket);
         });
+    }
+
+    /// Ends a read or a save. `ticket` is there when nothing else moves the focus: a button that
+    /// the result took away, such as Retry, then hands it to the error or to the heading.
+    fn finish(self, ticket: Option<FocusTicket>) {
+        self.retrying.try_set(false);
+        self.busy.try_set(false);
+        if let Some(ticket) = ticket {
+            let failed = self.failure.try_with_untracked(Option::is_some) == Some(true);
+            ticket.focus_if_lost(if failed {
+                "worksheet-error"
+            } else {
+                "worksheet-heading"
+            });
+        }
     }
 
     fn accept_saved(self, raw: Option<String>) {
@@ -400,6 +433,7 @@ impl Session {
         } else {
             None
         };
+        let mut ticket = Some(FocusTicket::take());
         self.busy.set(true);
         self.pending.set(None);
         self.failure.set(None);
@@ -420,6 +454,9 @@ impl Session {
                         saved: proposal.saved,
                     }));
                     self.status.try_set(proposal.message);
+                    if proposal.focus.is_some() {
+                        ticket = None;
+                    }
                     self.focus.try_set(proposal.focus);
                 }
                 Ok(None) => {
@@ -437,7 +474,7 @@ impl Session {
                     self.failure.try_set(Some(failure));
                 }
             }
-            self.busy.try_set(false);
+            self.finish(ticket);
         });
     }
 }
@@ -494,6 +531,40 @@ mod tests {
             assert!(!session.global_undo());
             assert!(session.ready());
             assert!(session.current().is_none());
+        });
+    }
+
+    #[test]
+    fn retry_stays_on_the_page_while_it_runs_and_buttons_wait() {
+        Owner::new().with(|| {
+            Session::provide();
+            let session = expect_context::<Session>();
+            let waits = session.waits();
+            assert!(!session.shows_retry());
+            assert_eq!(waits(), None);
+
+            session
+                .failure
+                .set(Some(Failure::Retryable("Could not save.".into())));
+            assert!(session.shows_retry());
+
+            // What Retry does before the store answers.
+            session.retrying.set(true);
+            session.busy.set(true);
+            session.failure.set(None);
+            assert!(session.shows_retry());
+            assert_eq!(waits(), Some("true"));
+
+            // A press while it runs starts nothing and keeps no error.
+            session.reset(true);
+            session.undo();
+            session.retry();
+            assert!(session.pending.get().is_none());
+            assert_eq!(session.error(), None);
+
+            session.finish(None);
+            assert!(!session.shows_retry());
+            assert_eq!(waits(), None);
         });
     }
 

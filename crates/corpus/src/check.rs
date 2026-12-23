@@ -718,6 +718,49 @@ fn check_orphan_footnotes(stored: &crate::load::Stored, report: &mut Report) {
     }
 }
 
+/// The first link syntax that `text` shows to the reader, `[words](target)`. Only an address
+/// counts as a target: it holds a `/` or a `#`, and no blank. So `[Mythic]`, `[Evil] (Su)` and
+/// `[Mythic](Ex)` are ordinary words.
+fn literal_link(text: &str) -> Option<&str> {
+    text.match_indices("](").find_map(|(middle, _)| {
+        let start = text[..middle].rfind('[')?;
+        let end = middle + 2 + text[middle + 2..].find(')')?;
+        let target = &text[middle + 2..end];
+        (target.contains(['/', '#']) && !target.contains(char::is_whitespace))
+            .then(|| &text[start..=end])
+    })
+}
+
+/// A heading that holds an escaped link, `\[words\](target)`: the page shows the brackets and the
+/// address (phynics/cast-iron#994). An unescaped link is a link node, so its syntax is not in the
+/// text of the heading.
+fn check_heading_links(stored: &crate::load::Stored, report: &mut Report) {
+    for (index, block) in stored.entry.body.iter().enumerate() {
+        for heading in headings_in_order(std::slice::from_ref(block)) {
+            let Block::Heading { content, .. } = heading else {
+                continue;
+            };
+            let text = plain_text(content);
+            let Some(link) = literal_link(&text) else {
+                continue;
+            };
+            let start = crate::check_residue::block_line(stored, index);
+            // The recorded line is the one of the outer list or quote for a heading inside it.
+            let written = crate::inline::write_trimmed(content);
+            let line = stored
+                .text
+                .lines()
+                .skip(start.saturating_sub(1))
+                .position(|line| line.contains(&written))
+                .map_or(start, |offset| start + offset);
+            report.problems.push(format!(
+                "{}:{line}: escaped link `{link}` in a heading: the page shows the brackets and the address. Remove the backslashes, or write the words only.",
+                stored.path.display()
+            ));
+        }
+    }
+}
+
 /// Converter residue such as `\|X~` in `text`, with its 1-based line: a pipe after a backslash,
 /// one to three letters or digits, and a tilde. The importer left it where it did not split a
 /// multi-note `::mfn`. The writer escapes the tilde, so a backslash may sit before it.
@@ -1433,6 +1476,7 @@ pub fn check(corpus: &Corpus) -> Report {
             ));
         }
         check_orphan_footnotes(stored, &mut report);
+        check_heading_links(stored, &mut report);
         for (line, token) in upstream_markup_tokens(body) {
             report.problems.push(format!(
                 "{}:{}: left-over upstream token `{token}`. Convert it to plain text or a typed link.",
@@ -3466,6 +3510,64 @@ mod tests {
             },
         ];
         assert!(footnote_problems(body).is_empty());
+    }
+
+    #[test]
+    fn an_escaped_link_in_a_heading_fails_with_its_path_and_line() {
+        let gift = || heading(Some("gift"), "[Divine Gift](ref/rule/divine-gifts)");
+        let bodies = [
+            vec![paragraph(vec![Inline::text("Above.")]), gift()],
+            vec![Block::Quote {
+                content: vec![paragraph(vec![Inline::text("Above.")]), gift()],
+            }],
+            // Markup inside the brackets does not hide the link.
+            vec![Block::Heading {
+                level: 3,
+                anchor: None,
+                content: vec![
+                    Inline::text("The ["),
+                    Inline::Em {
+                        c: vec![Inline::text("Divine Gift")],
+                    },
+                    Inline::text("](ref/rule/divine-gifts) of a god"),
+                ],
+            }],
+        ];
+        for body in bodies {
+            let corpus = corpus(vec![rule("ref/rule/note", body)]);
+            let line = line_in(&corpus, "Divine Gift");
+            let problems = check(&corpus).problems;
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].starts_with(&format!(
+                    "entries/rule/note.md:{line}: escaped link `[Divine Gift](ref/rule/divine-gifts)` in a heading"
+                )),
+                "{problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_brackets_in_a_heading_and_a_real_link_pass() {
+        for text in [
+            "Surge (Su) [Mythic]",
+            "Gatekeeper (Knowledge [Planes])",
+            "Summons [Evil] (Sp)",
+            "Surge [Mythic](Su)",
+            "[Fire/Cold] and (either/or)",
+        ] {
+            let problems = footnote_problems(vec![heading(None, text)]);
+            assert!(problems.is_empty(), "{text}: {problems:?}");
+        }
+        let linked = Block::Heading {
+            level: 2,
+            anchor: None,
+            content: vec![link("ref/rule/note", None, "Divine Gift")],
+        };
+        assert!(footnote_problems(vec![linked]).is_empty());
+        // The rule is about headings: a paragraph may print the syntax.
+        let prose = paragraph(vec![Inline::text("Write [words](ref/rule/note).")]);
+        assert!(footnote_problems(vec![prose]).is_empty());
     }
 
     #[test]

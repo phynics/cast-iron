@@ -1498,3 +1498,123 @@ test("Back closes one level of the dialog, stays in the tool and keeps a form's 
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });
+
+/**
+ * Stops each save that `arm()` announces when it is half done: the page's own transaction stays open
+ * until `settle()`. `settle("fail")` aborts it, as a store that gives up does. `saves()` counts every
+ * save since the call.
+ */
+async function holdSaves(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    const put = IDBObjectStore.prototype.put;
+    w.saves = 0;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = put.call(this, value, key);
+      if (this.name === "meta" && key === "spellcasting_worksheet") {
+        w.saves++;
+        if (w.armed) {
+          w.armed = false;
+          w.held = this.transaction;
+          const until = performance.now() + 10_000;
+          const keepAlive = () => {
+            if (w.held && performance.now() < until) this.count().onsuccess = keepAlive;
+          };
+          keepAlive();
+        }
+      }
+      return request;
+    };
+  });
+  return {
+    arm: () => page.evaluate(() => { (window as any).armed = true; }),
+    held: () => page.waitForFunction(() => Boolean((window as any).held)),
+    settle: (result: "fail" | "save") => page.evaluate((result) => {
+      const w = window as any;
+      const transaction = w.held;
+      w.held = null;
+      if (result === "fail") transaction.abort();
+    }, result),
+    saves: (): Promise<number> => page.evaluate(() => (window as any).saves),
+  };
+}
+
+test("a failed save keeps the focus and a press during a save changes nothing (#991)", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page);
+  await expect(button(page, "Prepare")).toBeFocused();
+  const slots = level(page, "1st level").locator("[data-slot]");
+  const add = level(page, "1st level").getByRole("button", { name: "Add open slot", exact: true });
+  const edit = slot(page, 1).getByRole("button", { name: /^Edit / });
+  const retry = button(page, "Retry");
+  const alert = page.getByRole("alert");
+  const heading = page.getByRole("heading", { name: "Spellcasting", level: 1 });
+  const store = await holdSaves(page);
+
+  // The pressed button waits with the focus. It and the other buttons ignore a press.
+  await store.arm();
+  await add.press("Enter");
+  await store.held();
+  await expect(add).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await edit.dispatchEvent("click");
+  await expect(dialog(page)).toBeHidden();
+  await expect(add).toBeFocused();
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(add).toBeEnabled();
+  await expect(add).toBeFocused();
+  await expect(slots).toHaveCount(2);
+
+  // Retry stays for a second failure, and gives the focus to the heading when it goes.
+  await store.arm();
+  await retry.press("Enter");
+  await store.held();
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(slots).toHaveCount(3);
+  await expect(retry).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  expect(await store.saves()).toBe(3);
+
+  // A form closes for its save. The button that opened it has the focus, and Retry has the input.
+  await edit.press("Enter");
+  await dialog(page).getByRole("textbox", { name: "Slot label" }).fill("Kept label");
+  await store.arm();
+  await page.keyboard.press("Enter");
+  await store.held();
+  await expect(dialog(page)).toBeHidden();
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(edit).toBeFocused();
+  await retry.press("Enter");
+  await expect(slot(page, 1)).toContainText("Kept label");
+
+  // A save that finds the worksheet of another tab takes the page's buttons away.
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: {
+      version: 2,
+      worksheet: {
+        classes: [{ id: 1, name: "Cleric", style: "individual", list: "Cleric", show_book: false }],
+        levels: [{
+          number: 1, pools: [],
+          rows: [{ key: 2, class_id: 1, spell: bless.id, spent: false, notes: { label: "", nonconvertible: false, kind: "standard" } }],
+        }],
+        book: [], conversions: [], next_key: 3,
+      },
+    },
+  }));
+  await add.press("Enter");
+  await expect(alert).toContainText("changed in another tab");
+  await expect(slots).toHaveCount(0);
+  await expect(alert).toBeFocused();
+  await retry.press("Enter");
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await expect(retry).toHaveCount(0);
+  await expect(heading).toBeFocused();
+});

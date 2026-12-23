@@ -110,7 +110,7 @@ fn row_of(block: &Block) -> Option<Row<'_>> {
     }
 }
 
-fn block_line(stored: &Stored, index: usize) -> usize {
+pub(crate) fn block_line(stored: &Stored, index: usize) -> usize {
     stored
         .block_lines
         .get(index)
