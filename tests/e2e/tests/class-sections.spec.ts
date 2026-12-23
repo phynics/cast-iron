@@ -558,6 +558,26 @@ test("Back returns to the section before", async ({ page }) => {
   }
 });
 
+test("A stop is marked when the jump before it has only just run", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, WIZARD, 1280, `?s=${FAVORED.slug}`);
+  await expect(stop(page, FAVORED.name)).toHaveAttribute("aria-current", "true");
+  // Back arrives `frames` frames after the tap, so that it meets each step that the jump to
+  // Features still has to finish. Spells is marked when the mark falls back to the scroll offset.
+  for (const frames of [1, 2, 3, 1, 2, 3]) {
+    await stop(page, FEATURES.name).evaluate(async (link, frames) => {
+      (link as HTMLElement).click();
+      for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame);
+      history.back();
+    }, frames);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${WIZARD}?s=${FAVORED.slug}`);
+    await expect(section(page, FAVORED.slug)).toBeFocused();
+    await settled(page);
+    await expect(stop(page, FAVORED.name), `Back after ${frames} frames`).toHaveAttribute("aria-current", "true", { timeout: 2000 });
+    await expectAtTop(page, FAVORED.slug, { exact: false });
+  }
+});
+
 test("A section jump does not move focus to the page, and the switcher works by keyboard", async ({ page }) => {
   await installLibrary(page);
   for (const width of WIDTHS) {

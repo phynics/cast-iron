@@ -5818,6 +5818,79 @@ html:has(.quick-search[open]) {
   max-width: 22rem;
 }
 
+/* A list with many menus (#910). A phone shows the leading menus and puts the rest behind `More
+   filters`; from 48rem they are all in the row. The wrapper has no box of its own, so its menus are
+   items of the row. */
+.filter-row:has(.filter-extra) {
+  row-gap: var(--space-2);
+}
+
+.filter-extra {
+  display: none;
+}
+
+.filter-extra-open {
+  display: contents;
+}
+
+@media (min-width: 48rem) {
+  .filter-more {
+    display: none;
+  }
+
+  .filter-extra {
+    display: contents;
+  }
+}
+
+/* A label and a native select on one line, in the look of a filter button. */
+.select-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.select-field select {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.list-sort {
+  flex: 1 1 10rem;
+  max-width: 22rem;
+}
+
+.filter-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.filter-range .select-field {
+  flex: 1 1 7rem;
+  max-width: 14rem;
+}
+
+/* Why some rows are not in a narrowed list. No box while there is nothing to say. */
+.list-note {
+  margin: var(--space-2) 0;
+  font-size: var(--step--1);
+}
+
+.list-note:empty {
+  display: none;
+}
+
 /* Filter menu role: a rectangle, never a pill. The chevron stays at the right edge. */
 .filter-btn {
   display: flex;
@@ -6537,12 +6610,20 @@ label.choice-row {
     scroll-padding-top: var(--space-2);
   }
 
-  .app:has(.worksheet) {
+  html:has(.attack-worksheet) {
+    scroll-padding-top: 3.25rem;
+  }
+
+  .app:has(.worksheet, .attack-worksheet) {
     padding-top: 0;
   }
 
-  .app:has(.worksheet) > .app-header {
+  .app:has(.worksheet, .attack-worksheet) > .app-header {
     position: static;
+  }
+
+  .attack-worksheet .attack-result {
+    top: 0;
   }
 }
 
@@ -6769,8 +6850,9 @@ label.choice-row {
 .worksheet-mini-check {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   min-height: var(--touch);
+  min-width: var(--touch);
   font-size: var(--step--1);
 }
 
@@ -6838,8 +6920,37 @@ label.choice-row {
 }
 
 .worksheet-form input:is([type="radio"], [type="checkbox"]) {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
   min-height: auto;
   margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+fieldset.worksheet-form {
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+/* The float takes the legend off the border and into the card, as the first row of the grid. */
+fieldset.worksheet-form > legend {
+  float: left;
+  padding: 0;
+  font-weight: 600;
+}
+
+.worksheet-form .worksheet-mini-check {
+  justify-items: center;
+}
+
+fieldset.worksheet-form > .worksheet-check + .worksheet-check {
+  border-top: var(--border);
+  padding-top: var(--space-2);
 }
 
 .worksheet-check {
@@ -6951,7 +7062,7 @@ label.choice-row {
   gap: 0.65rem;
   align-items: start;
 }
-.attack-layout { grid-template-columns: minmax(0, 1fr); }
+.attack-layout { container: attack-layout / inline-size; grid-template-columns: minmax(0, 1fr); }
 .attack-layout > section, .attack-hands > div { min-inline-size: 0; }
 .attack-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .attack-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -6961,7 +7072,7 @@ label.choice-row {
 }
 .attack-worksheet :is(button, input, select, summary, textarea) { font: inherit; }
 .attack-worksheet [hidden] { display: none; }
-.attack-worksheet :is(input:not([type="checkbox"]), select, textarea) {
+.attack-worksheet :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--control-edge);
@@ -6979,6 +7090,73 @@ label.choice-row {
 }
 .attack-worksheet :disabled { opacity: 0.7; }
 .attack-field { display: grid; align-content: start; gap: 0.15rem; min-inline-size: 0; }
+/* The routine on one line. It stays under the masthead while the options are on screen and leaves
+   with their column, where the rolls begin. From 64rem the rolls stand beside the options. */
+.attack-result {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 2;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.attack-result > * {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attack-result > strong { flex: none; max-inline-size: 70%; }
+/* Large text: always two lines, so that a longer damage does not move the page. */
+@container attack-layout (max-width: 14rem) {
+  .attack-result { flex-direction: column; align-items: stretch; gap: 0; }
+  .attack-result > strong { max-inline-size: 100%; }
+}
+.attack-alert:empty { display: none; }
+/* The masthead and the line must not cover a control that takes the focus. */
+@media (max-width: 63.99rem) {
+  html:has(.attack-result:not([hidden])) { scroll-padding-top: calc(4.5em + 3.25rem); }
+}
+@media (min-width: 64rem) {
+  .attack-result { display: none; }
+  /* Beside a longer setup column the rolls stay in view. */
+  .attack-layout > section:last-child { position: sticky; top: calc(var(--header-h) + var(--space-3)); }
+}
+/* A visible pair of uses, as the rates of Fractional bonuses. */
+.attack-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  min-inline-size: 0;
+  min-block-size: var(--touch);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.attack-use label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
+}
+.attack-use input {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.attack-use-only { color: var(--ink-muted); }
+.attack-default-use { grid-column: 1 / -1; }
 .attack-check {
   display: flex;
   align-items: flex-start;

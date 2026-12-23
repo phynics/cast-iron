@@ -322,10 +322,25 @@ test("A scroll that the browser makes before the app handles Back or Forward lea
 });
 
 // A choice in a filter menu adds a history entry and keeps the page.
-for (const { list, address, menu, choices } of [
+interface ListWithChoices {
+  list: string;
+  address: string;
+  menu: RegExp;
+  choices: RegExp[];
+  /** The order to take after each choice: a history entry of its own. */
+  orders?: string[];
+  /** Where the reader scrolls to after each choice. */
+  places?: number[];
+}
+const listsWithChoices: ListWithChoices[] = [
   { list: "Feats", address: "#/browse/kind/feat", menu: /^Type: /, choices: [/^Type Teamwork, /, /^Type General, /] },
   { list: "a spell list", address: "#/spells/Wizard", menu: /^School: /, choices: [/^School Evocation, /, /^School Conjuration, /] },
-]) {
+  // The first list is short, with every CR group open. The second has more than 200 rows: closed
+  // groups and a jump bar, so it is a shorter page (#910). Both are far from the limit (116 and
+  // 358 creatures in corpus v0.1.80).
+  { list: "Creatures by CR", address: "#/browse/kind/creature", menu: /^Type: /, choices: [/^Type Plant, /, /^Type Undead, /], orders: ["Highest CR", "Lowest CR"], places: [1000, 1200] },
+];
+for (const { list, address, menu, choices, orders, places = [1500, 2000] } of listsWithChoices) {
   test(`Back to ${list} with a choice returns to the reader's place, and a choice does not move the page (#945)`, async ({ page }) => {
     await installLibrary(page);
     await page.goto(address);
@@ -344,7 +359,20 @@ for (const { list, address, menu, choices } of [
       await frames(page);
       expect(await offset()).toBe(before);
 
-      const place = 1500 + 500 * i;
+      if (orders) {
+        const order = main.getByRole("combobox", { name: "Sort", exact: true });
+        await order.scrollIntoViewIfNeeded();
+        await frames(page);
+        const before = await offset();
+        await order.selectOption({ label: orders[i] });
+        await expect(page).toHaveURL(/&sort=cr/);
+        await expect(main.locator(".letter-head").first()).toContainText("CR ");
+        await expect(main.getByRole("navigation", { name: "Jump to challenge rating" })).toHaveCount(i);
+        await frames(page);
+        expect(await offset()).toBe(before);
+      }
+
+      const place = places[i];
       await page.evaluate((y) => window.scrollTo(0, y), place);
       await frames(page);
       expect(await offset()).toBe(place);
@@ -361,3 +389,61 @@ for (const { list, address, menu, choices } of [
     }
   });
 }
+
+/** Opens an address, scrolls to `place`, opens the first link in view that matches, and goes Back. */
+async function leaveAndReturn(page: Page, address: string, place: number, link: string) {
+  await page.goto(address);
+  // The browser's own restore can come after the app's scroll and hide a wrong one.
+  await page.evaluate(() => { history.scrollRestoration = "manual"; });
+  await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+  await frames(page, 6);
+  await page.evaluate((y) => window.scrollTo(0, y), place);
+  await frames(page);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(place);
+  await page.evaluate(() => { location.hash = "#/legal"; });
+  await expect(page.getByRole("heading", { level: 1, name: /legal/i })).toBeVisible();
+  await frames(page);
+  await page.goBack();
+}
+
+for (const { name, address, link } of [
+  { name: "search results", address: "#/search?q=dragon", link: ".results a[href*='#/entry/']" },
+  { name: "filtered search results", address: "#/search?q=dragon&kind=feat", link: ".results a[href*='#/entry/']" },
+  { name: "a letter page", address: "#/browse/kind/spell?l=C", link: ".entry-list a" },
+  { name: "a CR group of the creature list", address: "#/browse/kind/creature?sort=cr&l=5", link: ".entry-list a" },
+]) {
+  test(`Back to ${name} returns to the reader's place (#946, #949)`, async ({ page }) => {
+    await installLibrary(page);
+    await leaveAndReturn(page, address, 1500, link);
+    await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+    // The late scroll and the focus call each come within two frames of the rows.
+    await frames(page, 6);
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
+    // The search field takes the focus without moving the page.
+    if (address.startsWith("#/search")) await expect(page.locator("#search-input")).toBeFocused();
+  });
+}
+
+test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page }) => {
+  await installLibrary(page);
+  // Scroll the page when it is back and its results are not, whatever the speed of the host.
+  await page.evaluate(() => {
+    const w = window as unknown as { readerScrolled: number };
+    w.readerScrolled = 0;
+    const scrollTo = window.scrollTo.bind(window);
+    window.scrollTo = ((...args: unknown[]) => {
+      (scrollTo as (...a: unknown[]) => void)(...args);
+      if (args[1] === 1500 && !document.querySelector(".results a[href*='#/entry/']")) {
+        w.readerScrolled += 1;
+        // After the app's frame, and before anything else can run.
+        queueMicrotask(() => scrollTo(0, 20));
+      }
+    }) as typeof window.scrollTo;
+  });
+  const link = ".results a[href*='#/entry/']";
+  await leaveAndReturn(page, "#/search?q=dragon", 1500, link);
+  await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
+  await frames(page, 6);
+  expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
+});

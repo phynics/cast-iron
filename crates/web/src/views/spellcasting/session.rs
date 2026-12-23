@@ -1,5 +1,5 @@
 use crate::spellcasting::{Change, ImportBackup, Saved, Transfer, Worksheet};
-use crate::store;
+use crate::views::saved_record::{self, Failure};
 use leptos::{prelude::*, task::spawn_local};
 
 const KEY: &str = "spellcasting_worksheet";
@@ -23,14 +23,6 @@ struct Proposal {
 struct Undo {
     transfer: Transfer,
     focus: Option<String>,
-}
-
-#[derive(Clone)]
-enum Failure {
-    Validation(String),
-    Read(String),
-    Retryable(String),
-    Corrupt { message: String, raw: String },
 }
 
 #[derive(Clone, Copy)]
@@ -181,12 +173,10 @@ impl Session {
         self.busy.set(true);
         self.failure.set(None);
         spawn_local(async move {
-            match store::get_meta::<String>(KEY).await {
+            match saved_record::read(KEY, "worksheet").await {
                 Ok(raw) => self.accept_saved(raw),
-                Err(error) => {
-                    self.failure.try_set(Some(Failure::Read(format!(
-                        "Could not read the saved worksheet. {error}"
-                    ))));
+                Err(failure) => {
+                    self.failure.try_set(Some(failure));
                 }
             }
             self.busy.try_set(false);
@@ -408,17 +398,12 @@ impl Session {
         self.failure.set(None);
         self.status.set(String::new());
         spawn_local(async move {
-            let result = async {
-                let raw = serde_json::to_string(&proposal.saved).map_err(|error| {
-                    Failure::Validation(format!("Could not encode the worksheet. {error}"))
-                })?;
-                let matches = store::compare_meta(KEY, proposal.expected.as_deref(), &raw)
-                    .await
-                    .map_err(|error| {
-                        Failure::Retryable(format!("Could not save the worksheet. {error}"))
-                    })?;
-                Ok::<_, Failure>(matches.then_some(raw))
-            }
+            let result = saved_record::commit(
+                KEY,
+                "worksheet",
+                proposal.expected.as_deref(),
+                &proposal.saved,
+            )
             .await;
             match result {
                 Ok(Some(raw)) => {

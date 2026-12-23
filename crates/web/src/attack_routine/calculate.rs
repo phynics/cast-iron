@@ -92,6 +92,30 @@ pub(crate) struct Sequence {
 }
 
 impl Sequence {
+    /// The routine on one line: every attack bonus, and the damage of the first roll that has a
+    /// weapon. The damage names its roll when another roll deals other damage.
+    pub(crate) fn headline(&self) -> Option<(String, String)> {
+        let rolls: Vec<(usize, &Breakdown)> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, roll)| Some((index + 1, roll.math.as_ref()?)))
+            .collect();
+        let (number, first) = *rolls.first()?;
+        let mut attack = String::new();
+        for (_, math) in &rolls {
+            if !attack.is_empty() {
+                attack.push('/');
+            }
+            attack.push_str(&format!("{:+}", math.bonus()));
+        }
+        let mut damage = first.damage_text();
+        if rolls.iter().any(|(_, math)| math.damage_text() != damage) {
+            damage.push_str(&format!(" (roll {number})"));
+        }
+        Some((attack, damage))
+    }
+
     pub(crate) fn copy_text(&self) -> String {
         self.rows
             .iter()
@@ -467,8 +491,7 @@ impl Worksheet {
             name,
             weapon: slot.weapon,
             use_: slot.use_,
-            improvised: weapon
-                .is_some_and(|weapon| slot.use_ == Use::Thrown && !weapon.can_throw()),
+            improvised: weapon.is_some_and(|weapon| weapon.improvised(slot.use_)),
             math: weapon.map(|weapon| self.calculate(slot, weapon, effects, follow_up)),
         }
     }
@@ -553,7 +576,7 @@ impl Worksheet {
         term(&mut result.attack, "Enhancement", weapon.enhancement);
         term(&mut result.attack, "Other attack", weapon.other_attack);
         term(&mut result.attack, "Turn adjustment", self.combat.attack);
-        if slot.use_ == Use::Thrown && !weapon.can_throw() {
+        if weapon.improvised(slot.use_) {
             term(&mut result.attack, "Improvised throw", -4);
             result
                 .notes

@@ -42,7 +42,8 @@ pub(super) fn Setup() -> impl IntoView {
             <div hidden=move || !pair()><HandPicker hand=Hand::Off /></div>
         </div>
         <div class="attack-actions">
-            <button type="button" class="btn" class:btn-primary=move || sheet.with(|s| s.weapons.is_empty()) id="attack-add-weapon" on:click=move |ev| page.open(ev, None, false)>
+            <button type="button" class="btn" class:btn-primary=move || sheet.with(|s| s.weapons.is_empty()) id="attack-add-weapon"
+                disabled=move || !page.session.can_edit() on:click=move |ev| page.open(ev, None, false)>
                 "Add weapon"
             </button>
             <button type="button" class="btn" hidden=move || !pair()
@@ -476,26 +477,33 @@ fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
     }
 }
 
+/// A button that asks before it clears the worksheet and the saved weapons.
 #[component]
-pub(super) fn Reset() -> impl IntoView {
+pub(super) fn Reset(
+    id: &'static str,
+    label: &'static str,
+    question: &'static str,
+    confirm: &'static str,
+    /// The control that has the focus afterwards.
+    focus: &'static str,
+) -> impl IntoView {
     let page = expect_context::<Page>();
-    let confirm = RwSignal::new(false);
+    let asking = RwSignal::new(false);
     view! {
-        <button type="button" class="btn" id="attack-reset-worksheet"
-            aria-controls="attack-reset-confirm"
-            aria-expanded=move || confirm.get().to_string()
-            on:click=move |_| confirm.update(|open| *open = !*open)>"Reset worksheet"</button>
-        <div class="notice" id="attack-reset-confirm" hidden=move || !confirm.get()>
-            <p>"Clear the worksheet and all weapon profiles?"</p>
+        <button type="button" class="btn" id=format!("{id}-open")
+            aria-controls=format!("{id}-confirm")
+            aria-expanded=move || asking.get().to_string()
+            disabled=move || !page.session.can_edit() && page.session.corrupt().is_none()
+            on:click=move |_| asking.update(|open| *open = !*open)>{label}</button>
+        <div class="notice" id=format!("{id}-confirm") hidden=move || !asking.get()>
+            <p>{question}</p>
             <button type="button" class="btn" on:click=move |_| {
-                focus_after_render("attack-reset-worksheet".into());
-                page.session.sheet.set(Worksheet::default());
-                page.session.expanded.set(Vec::new());
-                page.session.follow_up_open.set(false);
+                focus_after_render(focus.into());
+                page.session.reset();
                 page.open_base_values();
-                confirm.set(false);
+                asking.set(false);
                 page.status.set("Worksheet reset.".into());
-            }>"Clear worksheet and profiles"</button>
+            }>{confirm}</button>
         </div>
     }
 }

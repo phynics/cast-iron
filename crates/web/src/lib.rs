@@ -46,6 +46,7 @@ pub mod panic_notice;
 pub mod powers;
 pub mod printings;
 pub mod pwa;
+pub mod rating;
 pub mod reading;
 pub mod report;
 pub mod revisions;

@@ -461,7 +461,7 @@ fn Reader(library: Library) -> impl IntoView {
                 (None, Some(section), _) => {
                     route::scroll_to_section_with(section, moves_focus);
                 }
-                (None, None, Some(y)) => route::scroll_to_offset(y),
+                (None, None, Some(y)) => route::restore_offset(y),
                 (None, None, None) => route::scroll_to_top(),
             }
             route::activate_arrival_scroll();
@@ -759,11 +759,11 @@ fn RouteView() -> impl IntoView {
         }
         Route::BrowseKind {
             kind,
-            letter,
+            group,
             facets,
             source,
             ..
-        } => view! { <BrowseKind kind letter=letter facets=facets source=source /> }.into_fresh(),
+        } => view! { <BrowseKind kind letter=group facets=facets source=source /> }.into_fresh(),
         Route::BrowseSource(id) => view! { <BrowseSource id /> }.into_fresh(),
         Route::Books { .. } | Route::BookRemoved(_) => view! { <Books /> }.into_fresh(),
         Route::BooksManage { .. } | Route::BooksSet(_) => view! { <ActiveBooks /> }.into_fresh(),

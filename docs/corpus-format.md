@@ -1429,6 +1429,27 @@ amounts, ranges, an amount with a note in parentheses and formulas. Anything els
 number or a lone coin is malformed and is reported, such as `80,500`, `gp`, `2 cP` or `3.000 gp`. An
 amount that whole copper pieces cannot hold (`0.5 cp`) is reported too.
 
+## Creature statistics
+
+A creature without a typed `hp` has its statistics only in its body: the NPCs, and some carried
+entries (#926). The compiler reads them into the fields of the library entry that are empty. A typed
+field is never replaced, and a creature with a typed `hp` is not read.
+
+Only the first stat set is read, and in it only what stands above the first section and in the
+`Defense`, `Offense` and `Statistics` sections: `Tactics` prints base statistics. A row is a stat
+block row or a bold label of a paragraph, and the first row of a label counts.
+
+| Field | Source | Accepted |
+|---|---|---|
+| `alignment`, `size`, `creature_type`, `subtypes` | the type line, `NG Medium humanoid (aquatic)`; a dragon's `Race` row, `ln dragon (fire)`, which has no size | an alignment abbreviation, one of the nine sizes, and a type and subtypes that a creature with a typed `hp` uses. A line with another type gives nothing. |
+| `ac` | `AC` | `26, touch 14, flat-footed 23`, with at most one breakdown in parentheses; stored as `26/14/23`. |
+| `hp` | `hp` | `112 (15d10+25)`, stored as `112~15d10+25`; hit dice or a remark after `;` keep the printed text. |
+| `fortitude`, `reflex`, `will` | `Fort`, `Ref`, `Will` | a signed bonus, optionally with a remark. |
+| `melee`, `ranged`, `special_attacks`, `special_qualities` | `Melee`, `Ranged`, `Special Attacks`, `SQ` | the printed text. |
+| `abilities` | `Str` to `Cha` | all six, each a number or a dash. |
+
+What the reader refuses is listed in `refused-rows.tsv`. A missing row is not listed.
+
 ## Drift between fields and body
 
 Some values live twice in an entry: in `[fields]`, and in the body. `corpus-check`

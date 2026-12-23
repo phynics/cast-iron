@@ -108,6 +108,12 @@ pub struct MultiOption {
 /// The button's text of a multi-select menu: `School: All schools`, `School: Evocation` for one
 /// choice, `School: 2 chosen` for more. `labels` are the labels of the chosen rows.
 pub fn multi_trigger_text(spec: &MenuSpec, labels: &[String]) -> String {
+    // A run of ratings is a range, which says more than how many were ticked.
+    if spec.field == "cr"
+        && let Some(range) = crate::rating::range_label(labels)
+    {
+        return format!("{}: {range}", spec.group);
+    }
     match labels {
         [] => format!("{}: {}", spec.group, spec.all_label),
         [one] => format!("{}: {one}", spec.group),
@@ -214,10 +220,15 @@ impl MenuState {
         }
     }
 
-    /// Closes the panel and puts focus back on its button.
-    pub(crate) fn dismiss(self, spec: &MenuSpec) {
+    /// Closes the panel, wherever the focus is.
+    pub(crate) fn close(self) {
         self.open.set(false);
         self.query.set(String::new());
+    }
+
+    /// Closes the panel and puts focus back on its button.
+    pub(crate) fn dismiss(self, spec: &MenuSpec) {
+        self.close();
         focus_by_id(&button_id(spec));
     }
 }
@@ -426,7 +437,14 @@ pub fn FilterMenuPanel(
         status: Signal::derive(status),
         none_match: Signal::derive(none_match),
     });
-    panel_shell(spec, state, find, "", view! { {all_row} {rows} }.into_any())
+    panel_shell(
+        spec,
+        state,
+        None,
+        find,
+        "",
+        view! { {all_row} {rows} }.into_any(),
+    )
 }
 
 /// What the find field of a panel shows: its status line, and whether no choice matches.
@@ -436,11 +454,12 @@ struct FindProps {
 }
 
 /// The panel that both menus share: the `div` that hides while the menu is shut and closes it on
-/// Escape, the find field (`find` is `None` for a short list), an optional hint, and
+/// Escape, any controls that `lead`, the find field (`find` is `None` for a short list), an optional hint, and
 /// the list of choices.
 fn panel_shell(
     spec: MenuSpec,
     state: MenuState,
+    lead: Option<AnyView>,
     find: Option<FindProps>,
     hint: &'static str,
     items: AnyView,
@@ -458,6 +477,7 @@ fn panel_shell(
                 }
             }
         >
+            {lead}
             {find.map(|FindProps { status, none_match }| {
                 // As `Show` did: the button is rebuilt when the answer changes, not on every keystroke.
                 let none_match = Memo::new(move |_| none_match.get());
@@ -522,11 +542,15 @@ pub fn MultiFilterMenuPanel(
     /// One sentence above the rows that says how several choices combine. Empty for none.
     #[prop(optional)]
     hint: &'static str,
+    /// Controls above the rows that set many of them at once, such as a range. It takes the place
+    /// of the find field.
+    #[prop(optional_no_strip)]
+    lead: Option<AnyView>,
 ) -> impl IntoView {
     let all_id = format!("{}-all", panel_id(&spec));
     // Above ten options the panel has a find field, as a single-choice menu does.
-    let find = needs_find(options.len());
-    // Opening puts focus in the find field, on the first ticked row, or on `All`.
+    let find = needs_find(options.len()) && lead.is_none();
+    // Opening puts focus in the find field, on a leading control, on the first ticked row, or on `All`.
     crate::views::util::effect({
         let all_id = all_id.clone();
         move || {
@@ -626,16 +650,17 @@ pub fn MultiFilterMenuPanel(
         </li>
         {rows}
     };
-    panel_shell(spec, state, find, hint, items.into_any())
+    panel_shell(spec, state, lead, find, hint, items.into_any())
 }
 
-/// Focuses the first ticked checkbox in the panel, or the element `fallback` when none is.
+/// Focuses the first control that leads the panel, else its first ticked checkbox, else the element
+/// `fallback`.
 fn focus_first_checked(panel: &str, fallback: &str) {
     let ticked = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| {
             document
-                .query_selector(&format!("#{panel} input:checked"))
+                .query_selector(&format!("#{panel} select, #{panel} input:checked"))
                 .ok()
                 .flatten()
         })
@@ -754,6 +779,15 @@ mod tests {
         );
         let two = ["Evocation".to_string(), "Illusion".to_string()];
         assert_eq!(multi_trigger_text(&schools, &two), "School: 2 chosen");
+        // Ratings without a gap read as a range.
+        let cr = MenuSpec {
+            field: "cr",
+            group: "CR",
+            ..schools
+        };
+        let of = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert_eq!(multi_trigger_text(&cr, &of(&["6", "5"])), "CR: 5 to 6");
+        assert_eq!(multi_trigger_text(&cr, &of(&["5", "7"])), "CR: 2 chosen");
     }
 
     #[test]

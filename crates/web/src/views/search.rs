@@ -3,9 +3,10 @@
 //! a short pause; toggling a filter or leaving Home with a query pushes one.
 
 use crate::fmt;
+use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
 use crate::library::use_library;
-use crate::route::{Route, navigate, replace, use_route};
+use crate::route::{self, Route, navigate, replace, use_route};
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
@@ -80,7 +81,10 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
         EntryKind::Creature => &[
             ("creature_type", "Creature type"),
             ("cr", "CR"),
+            ("creature_group", "Monster or NPC"),
             ("size", "Size"),
+            ("alignment", "Alignment"),
+            ("creature_subtype", "Subtype"),
         ],
         EntryKind::Item => &[("item_category", "Category"), ("slot", "Slot")],
         EntryKind::Class | EntryKind::PrestigeClass => &[("class_type", "Class type")],
@@ -107,8 +111,14 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578 and #592 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 3] = ["group", "racial_trait_race", "affliction_type"];
+/// Facet fields that a library compiled before #577, #578, #592 and #910 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 5] = [
+    "group",
+    "racial_trait_race",
+    "affliction_type",
+    "creature_group",
+    "creature_subtype",
+];
 
 /// Drops the facets of [`NEWER_FACET_FIELDS`] that `index` has no field for, as a link made with
 /// a newer library may name them and would match nothing. Says whether it dropped any.
@@ -177,14 +187,20 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             ChallengeRating::parse(value).map_or(u32::MAX, |c| c.twenty_fourths),
             String::new(),
         ),
-        // Fine to Colossal, not A to Z. A size this list does not know follows them.
-        "size" => (
-            SIZE_ORDER
+        // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
+        // not know follows them.
+        "size" | "alignment" => {
+            let order: &[&str] = if field == "size" {
+                &SIZE_ORDER
+            } else {
+                &ALIGNMENT_ORDER
+            };
+            let rank = order
                 .iter()
                 .position(|known| known.eq_ignore_ascii_case(value))
-                .map_or(u32::MAX, |rank| rank as u32),
-            value.to_lowercase(),
-        ),
+                .map_or(u32::MAX, |rank| rank as u32);
+            (rank, value.to_lowercase())
+        }
         _ => (0, value.to_lowercase()),
     }
 }
@@ -202,6 +218,19 @@ const SIZE_ORDER: [&str; 9] = [
     "colossal",
 ];
 
+/// The alignments in the order of the printed grid, by row.
+const ALIGNMENT_ORDER: [&str; 9] = [
+    "lawful good",
+    "neutral good",
+    "chaotic good",
+    "lawful neutral",
+    "neutral",
+    "chaotic neutral",
+    "lawful evil",
+    "neutral evil",
+    "chaotic evil",
+];
+
 /// The text of a facet value on screen. The value itself stays what the index holds, because
 /// routes and filters use it. Most values read well as they are; the ones below do not.
 pub fn facet_label(field: &str, value: &str) -> String {
@@ -215,6 +244,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("race_group", "monster_race") => "Monster races".into(),
         ("race_group", "other_race") => "Other races".into(),
         ("class_type", "npc") => "NPC".into(),
+        ("creature_group", "npc") => "NPCs".into(),
+        ("creature_group", "monster") => "Monsters".into(),
         // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
         // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
         // words; `capitalize_words` then labels both.
@@ -222,8 +253,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", "monstrousHumanoid") => "Monstrous Humanoid".into(),
         ("creature_type", _)
         | (
-            "class_type" | "trait_category" | "archetype_class" | "school" | "size"
-            | "affliction_type",
+            "class_type" | "trait_category" | "archetype_class" | "school" | "size" | "alignment"
+            | "creature_subtype" | "affliction_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -356,18 +387,10 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "feat_type" => (scoped(menus::FEAT_TYPE_MENU), ("feat", "feats")),
         "creature_type" => (scoped(menus::CREATURE_TYPE_MENU), CREATURES),
         "cr" => (menus::CREATURE_CR_MENU, CREATURES),
-        "size" => (
-            own(
-                "size",
-                "Size",
-                "All sizes",
-                "Find a size",
-                "Creature size",
-                "size",
-                "sizes",
-            ),
-            CREATURES,
-        ),
+        "creature_group" => (scoped(menus::CREATURE_GROUP_MENU), CREATURES),
+        "size" => (menus::CREATURE_SIZE_MENU, CREATURES),
+        "alignment" => (menus::CREATURE_ALIGNMENT_MENU, CREATURES),
+        "creature_subtype" => (menus::CREATURE_SUBTYPE_MENU, CREATURES),
         "item_category" => (scoped(menus::ITEM_CATEGORY_MENU), ITEMS),
         "slot" => (
             own(
@@ -962,6 +985,17 @@ fn pointer_is_fine() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// Focuses the search field for typing at the end of its text.
+fn focus_at_end(input: &web_sys::HtmlInputElement, prevent_scroll: bool) {
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(prevent_scroll);
+    let _ = input.focus_with_options(&options);
+    // WebKit puts the caret at the start of a value that was set before the focus, such as the
+    // text that Quick search handed over.
+    let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
+    let _ = input.set_selection_range(end, end);
+}
+
 /// True when the event target is a text field or sits inside a contenteditable region, where
 /// `/` is a character rather than a shortcut.
 fn is_text_entry(target: &web_sys::EventTarget) -> bool {
@@ -1334,17 +1368,32 @@ pub fn Search() -> impl IntoView {
         }
     });
 
+    // Back to an offset further down waits with the focus until the rows are there: WebKit keeps a
+    // focused field in view while the page grows, also after a focus that must not scroll (#949).
+    let late_focus = StoredValue::new_local(None::<FocusTicket>);
     crate::views::util::effect(move || {
         if let Some(input) = input_ref.get()
             && pointer_is_fine()
         {
-            let _ = input.focus();
-            // WebKit puts the caret at the start of a value that was set before the focus, such
-            // as the text that Quick search handed over. Typing continues at the end.
-            let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
-            let _ = input.set_selection_range(end, end);
+            if route::restores_offset() {
+                late_focus.set_value(Some(FocusTicket::take()));
+            } else {
+                focus_at_end(&input, false);
+            }
         }
     });
+    let focus_late = move || {
+        if let Some(ticket) = late_focus.try_update_value(Option::take).flatten()
+            && let Some(input) = input_ref.get_untracked()
+        {
+            // The frame that finishes the restore, after its scroll.
+            request_animation_frame(move || {
+                if ticket.verdict() == Verdict::Proceed {
+                    focus_at_end(&input, true);
+                }
+            });
+        }
+    };
 
     // The search itself. Stale answers are dropped by sequence number.
     {
@@ -1388,6 +1437,7 @@ pub fn Search() -> impl IntoView {
                     cached_pages.update_value(|slot| *slot = None);
                     phase.set(Phase::Idle);
                     inactive.set(None);
+                    focus_late();
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;
                     if let Ok(fresh) = discovery
@@ -1617,6 +1667,9 @@ pub fn Search() -> impl IntoView {
                     section_total,
                     correction,
                 });
+                // The page was one line high when Back restored its offset.
+                route::finish_restore();
+                focus_late();
             });
             previous_value
         });
@@ -1713,6 +1766,7 @@ pub fn Search() -> impl IntoView {
         }
     };
     let schedule = move || {
+        route::forget_restore();
         let id = typing_gen.get_untracked() + 1;
         typing_gen.set(id);
         spawn_local(async move {
@@ -2895,9 +2949,10 @@ async fn ensure_index(
     }
 }
 
-/// Brings the pressed choice of the scope row into view without moving the page.
+/// Brings the pressed choice of the scope row into view. It scrolls the row itself, because
+/// `scrollIntoView` also moves the page when the row is out of view (#949).
 fn reveal_pressed_scope() {
-    if let Some(element) = web_sys::window()
+    let Some(choice) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| {
             document
@@ -2905,12 +2960,20 @@ fn reveal_pressed_scope() {
                 .ok()
                 .flatten()
         })
-    {
-        let options = web_sys::ScrollIntoViewOptions::new();
-        options.set_block(web_sys::ScrollLogicalPosition::Nearest);
-        options.set_inline(web_sys::ScrollLogicalPosition::Nearest);
-        element.scroll_into_view_with_scroll_into_view_options(&options);
-    }
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    let Some(row) = choice
+        .parent_element()
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+    // Room for the focus ring, as the padding of the row.
+    let left = choice.offset_left() - row.offset_left() - 3;
+    let past = left + choice.offset_width() + 6 - row.client_width();
+    row.set_scroll_left(row.scroll_left().max(past).min(left));
 }
 
 /// A pill reached by keyboard can sit under the Filters button or past the row's edge, where only
