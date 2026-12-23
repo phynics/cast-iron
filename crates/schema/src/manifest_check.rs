@@ -80,8 +80,9 @@ impl std::error::Error for PlanError {}
 /// to it. Schema 7 adds the haunt kind and changes nothing else. Schema 8 stores every file but the
 /// manifest as gzip and adds the `gzip` key to each manifest row; a row without it is read as
 /// stored, so every older library opens as it is. Schema 10 adds the deity and template kinds and
-/// changes nothing else.
-pub const READABLE_SCHEMAS: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION];
+/// changes nothing else. Schema 11 adds the topic pages, which have no book; a library without them
+/// opens as it is.
+pub const READABLE_SCHEMAS: [u32; 11] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION];
 
 fn required_files(schema: u32) -> [&'static str; 4] {
     let mut files = REQUIRED_FILES;
@@ -224,7 +225,7 @@ mod tests {
     fn the_current_schema_and_every_older_one_validate() {
         // Schema 4 and 5 are the formats of libraries that are installed today; they must keep
         // validating and opening after the reader moves to schema 9.
-        assert_eq!(SCHEMA_VERSION, 10);
+        assert_eq!(SCHEMA_VERSION, 11);
         for version in 1..=SCHEMA_VERSION {
             assert_eq!(
                 validate_manifest(&manifest(version)),

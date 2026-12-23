@@ -660,7 +660,7 @@ the rule and the list holds the 234 rogue talents (#739; decision
   count in the reader's active books, in the Navigation form (`.jump`, a rectangle of the card radius,
   never a pill). The chip that is shown is filled with `--accent` and marked `aria-current="true"`, the
   form of the switcher. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
-  itself never does. A group with no option in the active books has no chip. A group of a higher tier
+  itself never does. The row scrolls to the chip that is shown when a link opens a group further along. A group with no option in the active books has no chip. A group of a higher tier
   (`level` in `option-groups.json`: advanced rogue talents, major and grand hexes) comes after the
   groups without a level, from the lowest level, so the first chip is never a tier while the class has
   another group (#993; decision `docs/decisions/2026-12-23-option-groups-with-a-level.md`).

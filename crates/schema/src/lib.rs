@@ -104,7 +104,12 @@ pub mod validate;
 /// 10: deity and template kinds (#673). [`EntryKind::Deity`] and [`EntryKind::Template`] are new
 /// kinds with no typed fields. An older reader fails on the unknown kind values, so the version
 /// rises. Nothing else in the library changes.
-pub const SCHEMA_VERSION: u32 = 10;
+///
+/// 11: topic pages (#989). An entry can have no book: its [`EntryStub::source`] is empty,
+/// [`EntryStub::listed_books`] holds the books of the entries it lists, and the header of
+/// `catalog.bin` names these rows. An older reader takes the empty source for a book that is not
+/// in the library, so the version rises.
+pub const SCHEMA_VERSION: u32 = 11;
 
 /// Name of the relation index, relative to the version directory.
 pub const RELATIONS_FILE: &str = "relations.json";

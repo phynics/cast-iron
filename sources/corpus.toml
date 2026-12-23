@@ -16,6 +16,6 @@
 # `tree_sha256` to `cargo xtask corpus-tree-hash <extracted dir>`, then run
 # `cargo xtask fetch-sources` and `cargo xtask content`.
 repository = "https://github.com/phynics/cast-iron-data"
-tag = "v0.1.85"
-commit = "d873784d57d2315070ad2dcc587276b2163423b7"
-tree_sha256 = "3f962ce4a049e95de63b082ecba7e730c0d4d4931fb786fe8a1ff20ae75a4947"
+tag = "v0.1.86"
+commit = "192078bf98b529370ef1a53b78c16be7fed02721"
+tree_sha256 = "168ff2e7b61cc674a8cad4aa18c9dff5d447635e8d9bf0d7bff9f4a87fbabbdf"
