@@ -352,7 +352,7 @@ fn LibraryCheck() -> impl IntoView {
 
     let verify = {
         let library = library.clone();
-        move |_| {
+        move |_: leptos::ev::MouseEvent| {
             let manifest = library.manifest().clone();
             damaged.set(Vec::new());
             replaced.set(false);
@@ -388,7 +388,7 @@ fn LibraryCheck() -> impl IntoView {
         }
     };
 
-    let repair = move |_| {
+    let repair = move |_: leptos::ev::MouseEvent| {
         if let Some(status) = status.get_untracked() {
             let _ = status.focus();
         }
