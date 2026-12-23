@@ -97,6 +97,34 @@ class EntryIssueTests(unittest.TestCase):
     def test_cup_entry_with_non_cup_source_reports_only_missing_license(self):
         self.assertEqual(self.issues([CUP], ["book-a"]), ["Missing OGL reference: ref/x"])
 
+    def topic_page(self, **changes):
+        page = {
+            "id": "ref/x",
+            "kind": "rule",
+            "tags": ["topic-index"],
+            "source_ids": [],
+            "body": [{"t": "list", "items": [[{"t": "entry_link", "target": "ref/a"}]]}],
+            "license_refs": [OGL, CUP],
+        }
+        page.update(changes)
+        return publication_license.entry_issues(page, self.KNOWN, set())
+
+    def test_topic_page_needs_no_source(self):
+        self.assertEqual(self.topic_page(), [])
+        self.assertEqual(
+            self.topic_page(license_refs=[CUP]), ["Missing OGL reference: ref/x"]
+        )
+
+    def test_page_that_is_no_topic_page_needs_a_source(self):
+        for change in (
+            {"tags": []},
+            {"kind": "skill"},
+            {"body": [{"t": "paragraph", "content": [{"t": "link", "target": "ref/a"}]}]},
+            {"sources": [{"publication": "book-a"}]},
+        ):
+            with self.subTest(change):
+                self.assertEqual(self.topic_page(**change), ["Unreviewed source: ref/x"])
+
     def test_source_less_entry_reports_both(self):
         self.assertEqual(
             self.issues([CUP], []),

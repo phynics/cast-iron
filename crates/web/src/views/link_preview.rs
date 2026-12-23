@@ -1,7 +1,7 @@
 //! One transient, offline rule preview for the entry body.
 
 use super::sources::{SourceRow, citation_text};
-use super::util::kind_name;
+use super::util::{kind_and_book, kind_name};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
 use cast_iron_schema::headings::plain_text;
@@ -28,21 +28,26 @@ impl Note {
     async fn read(library: Library, id: &EntryId) -> Option<Self> {
         let entry = library.entry(id).await.ok()?;
         let excerpt = opening_sentence(&entry)?;
-        let publication = entry.source_ids.first()?;
-        let title = library.source(publication)?.title.clone();
-        let page = entry
-            .sources
-            .iter()
-            .find(|citation| citation.publication == *publication)
-            .and_then(|citation| citation.page.clone());
-        let source = citation_text(&SourceRow {
-            title,
-            page,
-            href: None,
-        });
+        let source = match entry.source_ids.first() {
+            Some(publication) => {
+                let title = library.source(publication)?.title.clone();
+                let page = entry
+                    .sources
+                    .iter()
+                    .find(|citation| citation.publication == *publication)
+                    .and_then(|citation| citation.page.clone());
+                Some(citation_text(&SourceRow {
+                    title,
+                    page,
+                    href: None,
+                }))
+            }
+            // A topic page is in no book.
+            None => None,
+        };
         Some(Self {
             title: entry.title,
-            credit: format!("{} · {source}", kind_name(entry.kind)),
+            credit: kind_and_book(kind_name(entry.kind), source.as_deref()),
             excerpt,
         })
     }

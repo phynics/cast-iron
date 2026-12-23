@@ -9,7 +9,8 @@
 //! 1. a book tree places it outside the catch-all chapter;
 //! 2. its kind has a list page (every kind except [`EntryKind::Rule`]);
 //! 3. a reachable entry links to it, or holds a typed relation to it;
-//! 4. it holds an add-on, variant or revision relation to a reachable base.
+//! 4. it holds an add-on, variant or revision relation to a reachable base;
+//! 5. it is a topic page, which no book tree can place: the Books page lists every one (#989).
 //!
 //! Rules 3 and 4 repeat until nothing changes. The result is deterministic: entries and
 //! summaries are sorted, and the report holds no timestamps.
@@ -104,7 +105,7 @@ struct Placement {
     catch_all_books: BTreeSet<String>,
 }
 
-/// The ids that reach the reader without the catch-all chapter, by rules 1 to 4.
+/// The ids that reach the reader without the catch-all chapter, by rules 1 to 5.
 ///
 /// The function reads only its arguments. It holds no file access and no time-dependent value.
 pub fn reachable_without_catch_all(entries: &[RuleEntry], books: &BookIndex) -> BTreeSet<EntryId> {
@@ -122,6 +123,7 @@ pub fn reachable_without_catch_all(entries: &[RuleEntry], books: &BookIndex) -> 
             // own kind list still shows the entry. The report describes the installed library,
             // not one reader's active books.
             entry.kind != EntryKind::Rule
+                || cast_iron_schema::topics::is_topic_page(entry)
                 || placements
                     .get(&entry.id)
                     .is_some_and(|placement| placement.outside)
@@ -508,7 +510,7 @@ mod tests {
                 id: entry.id.to_string(),
                 title: entry.title.clone(),
                 kind: entry.kind.slug().to_string(),
-                source: entry.source_ids[0].clone(),
+                source: entry.source_ids.first().cloned().unwrap_or_default(),
                 ..Default::default()
             });
         }
@@ -539,6 +541,30 @@ mod tests {
             report.unreachable_entries[0]
                 .reason
                 .contains(CATCH_ALL_TITLE)
+        );
+    }
+
+    #[test]
+    fn a_topic_page_and_the_topics_it_lists_are_reachable() {
+        let mut page = link(entry("ref/rule/topics", EntryKind::Rule), "ref/rule/a");
+        page.source_ids.clear();
+        page.tags = vec![cast_iron_schema::topics::TOPIC_TAG.into()];
+        page.body = vec![Block::EntryLink {
+            target: EntryId::parse("ref/rule/a").unwrap(),
+            title: "A".into(),
+        }];
+        let entries = vec![entry("ref/rule/a", EntryKind::Rule), page.clone()];
+        let books = book(vec![chapter(CATCH_ALL_TITLE, Some("ref/rule/a"))]);
+        let report = report_for(&entries, &books);
+        assert!(ids(&report).is_empty(), "{:?}", ids(&report));
+        assert_eq!(report.unplaced, 0);
+
+        // Without the tag it is a rules page that no book places.
+        page.tags.clear();
+        let entries = vec![entry("ref/rule/a", EntryKind::Rule), page];
+        assert_eq!(
+            ids(&report_for(&entries, &books)),
+            ["ref/rule/a", "ref/rule/topics"]
         );
     }
 

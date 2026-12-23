@@ -6,7 +6,8 @@ const zlib = require("node:zlib");
 
 function decodeCatalog(data, drop) {
   const end = data.indexOf(10);
-  const {sources, shards, kinds, count} = JSON.parse(data.toString("utf8", 0, end));
+  // `topic_pages` names the rows without a book of their own: their books are `listed_books`.
+  const {sources, shards, kinds, count, topic_pages = []} = JSON.parse(data.toString("utf8", 0, end));
   let pos = end + 1;
   function uint() {
     let n = 0;
@@ -41,7 +42,8 @@ function decodeCatalog(data, drop) {
       }
       return Buffer.concat([data.subarray(0, start), Buffer.from(replacement), data.subarray(pos)]);
     }
-    entries.push({id, title, parent, kind, shard, source: books[0], books: books.length > 1 ? books : undefined});
+    if (topic_pages.includes(i)) entries.push({id, title, parent, kind, shard, source: "", listed_books: books});
+    else entries.push({id, title, parent, kind, shard, source: books[0], books: books.length > 1 ? books : undefined});
   }
   if (drop || pos !== data.length) throw new Error("catalog fixture mismatch");
   return {sources, entries};

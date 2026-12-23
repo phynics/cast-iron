@@ -4911,10 +4911,12 @@ input::placeholder {
 .book-directory[hidden] {
   display: none;
 }
-.book-directory-item {
+.book-directory-item,
+.topic-item {
   border-bottom: var(--border);
 }
-.book-directory-item:first-child {
+.book-directory-item:first-child,
+.topic-item:first-child {
   border-top: var(--border);
 }
 /* A row on Books is one link: title, a meta line and a chevron (DESIGN.md, Books). The title is
@@ -4960,7 +4962,8 @@ input::placeholder {
 }
 /* A group is an h2 that holds one disclosure button: a chevron, the name, and a muted count at
    the right. No fill and no box; the type, the space above and the count tell it from a row. */
-.book-tier {
+.book-tier,
+.topic-tier {
   max-width: var(--book-column);
 }
 .book-group-head {
@@ -6720,7 +6723,9 @@ label.choice-row {
   margin: var(--space-3) 0 var(--space-2);
 }
 
+/* `.arch-note` stays in the text colour: it is a rule about the reader's choice (#940). */
 .arch-row .arch-meta,
+.arch-row .arch-note,
 .opt-row .opt-meta {
   flex: 1 0 100%;
   margin: 0 0 var(--space-2);
@@ -6767,6 +6772,11 @@ label.choice-row {
 
 .opt-list .list-filter {
   margin-top: 0;
+}
+
+/* `From level 10`, above the options of a higher tier. */
+.opt-list > .opt-level {
+  margin: 0 0 var(--space-2);
 }
 
 .opt-name {

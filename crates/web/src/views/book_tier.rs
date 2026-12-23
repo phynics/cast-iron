@@ -447,6 +447,7 @@ mod tests {
                     .map(|book| book.to_string())
                     .collect::<Vec<_>>(),
             ),
+            listed_books: vec![],
             parent: None,
             shard: "entries/feat-000.json".into(),
         }

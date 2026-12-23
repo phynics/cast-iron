@@ -11,12 +11,19 @@
 //!   level (a trade without `levels` covers every level) and a shared named power (a trade
 //!   without a `power` covers every power).
 //!
+//! Three class statistics are not features and follow other rules (#940; decision
+//! `2026-12-23-class-statistics-in-trades`). Two alignments never conflict, because a character
+//! can meet both. Two archetypes that both change the class skills, or both change the skill
+//! ranks, stay in the list with a note, because a GM may allow what the official FAQ does not.
+//!
 //! An unresolved trade, or an archetype that has no trades row, proves nothing: such an archetype
 //! is never counted as compatible, and is listed apart as not checked. Everything here is pure,
 //! over typed content, and has native tests.
 
 use crate::class_options::{replaces_line_of, trade_line_of};
+use crate::fmt;
 use crate::route::ArchFilter;
+use cast_iron_schema::class_statistics::{ALIGNMENT, CLASS_SKILLS, SKILL_RANKS};
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::power::split_ability_tag;
 use cast_iron_schema::{Block, EntryId, FeatureRef, Inline, Trade, TradeOp, TradeRow};
@@ -112,11 +119,46 @@ pub fn overlaps(a: &FeatureRef, b: &FeatureRef) -> bool {
     a.anchor == b.anchor && same_class && shared_level && shared_power
 }
 
-/// Whether two archetypes change the same part of a class feature.
-pub fn conflicts(a: &Row, b: &Row) -> bool {
-    a.trades
-        .iter()
-        .any(|x| b.trades.iter().any(|y| overlaps(&x.feature, &y.feature)))
+/// The skill statistics that two archetypes both change. They are no conflict: the row says so.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SharedSkills {
+    pub class_skills: bool,
+    pub skill_ranks: bool,
+}
+
+impl SharedSkills {
+    /// The note under the archetype's row, or `None` when the two share neither.
+    pub fn note(self) -> Option<String> {
+        let what = match (self.class_skills, self.skill_ranks) {
+            (true, true) => "class skills and skill ranks",
+            (true, false) => "class skills",
+            (false, true) => "skill ranks",
+            (false, false) => return None,
+        };
+        Some(format!(
+            "Both change {what}. By the official FAQ they do not stack; a GM may allow it."
+        ))
+    }
+}
+
+/// The skill statistics that both archetypes change, or `None` when they conflict: both change
+/// the same part of a class feature, of the saving throws or of the base attack bonus.
+pub fn combine(a: &Row, b: &Row) -> Option<SharedSkills> {
+    let mut shared = SharedSkills::default();
+    for x in &a.trades {
+        for y in &b.trades {
+            if !overlaps(&x.feature, &y.feature) {
+                continue;
+            }
+            match x.feature.anchor.as_str() {
+                ALIGNMENT => {}
+                CLASS_SKILLS => shared.class_skills = true,
+                SKILL_RANKS => shared.skill_ranks = true,
+                _ => return None,
+            }
+        }
+    }
+    Some(shared)
 }
 
 /// A feature of the class that at least one archetype touches, for the `Keep` menu.
@@ -197,6 +239,9 @@ pub fn feature_options(rows: &[Row], headings: &[(String, String)]) -> Vec<Featu
 pub struct Shown {
     /// Rows the data proves compatible with the choice.
     pub compatible: Vec<usize>,
+    /// The compatible rows that carry a note, in the same order, each with what it shares with
+    /// the chosen archetype.
+    pub noted: Vec<(usize, SharedSkills)>,
     /// Rows the data cannot prove either way, listed apart. Empty when nothing is chosen.
     pub unchecked: Vec<usize>,
 }
@@ -210,7 +255,22 @@ pub fn others(rows: &[Row], choice: &ArchFilter) -> usize {
     rows.len() - usize::from(chosen)
 }
 
-/// How many other archetypes the data proves compatible with `row`.
+/// The count line of a narrowed list: `12 of 31 archetypes`, and how many of the shown rows carry a
+/// note (`12 of 31 archetypes, 3 with a note`). `total` is from [`others`].
+pub fn count_text(shown: &Shown, total: usize) -> String {
+    let mut text = format!(
+        "{} of {}",
+        fmt::count(shown.compatible.len()),
+        fmt::pluralize(total, "archetype", "archetypes")
+    );
+    if !shown.noted.is_empty() {
+        text.push_str(&format!(", {} with a note", fmt::count(shown.noted.len())));
+    }
+    text
+}
+
+/// How many other archetypes the data proves compatible with `row`, the ones with a note included:
+/// the count of the `Combine with` menu is the length of the list that the choice gives.
 pub fn compatible_with(rows: &[Row], row: &Row) -> usize {
     narrow(
         rows,
@@ -226,13 +286,13 @@ pub fn compatible_with(rows: &[Row], row: &Row) -> usize {
 
 /// Narrow `rows` by `choice`. With nothing chosen every row is compatible and none is unchecked.
 /// Otherwise a row is compatible when it touches none of the kept features and conflicts with
-/// none of the chosen archetype's trades, and it is *unchecked* when the data cannot say (a trade
-/// that names no feature, or no trades data). The chosen archetype itself is left out.
+/// none of the chosen archetype's trades ([`combine`]), and it is *unchecked* when the data cannot
+/// say (a trade that names no feature, or no trades data). The chosen archetype itself is left out.
 pub fn narrow(rows: &[Row], choice: &ArchFilter) -> Shown {
     if choice.is_empty() {
         return Shown {
             compatible: (0..rows.len()).collect(),
-            unchecked: Vec::new(),
+            ..Shown::default()
         };
     }
     let with = choice
@@ -244,10 +304,10 @@ pub fn narrow(rows: &[Row], choice: &ArchFilter) -> Shown {
     // other row is not checked.
     if choice.with.is_some() && with.is_none_or(|with| !with.checked) {
         return Shown {
-            compatible: Vec::new(),
             unchecked: (0..rows.len())
                 .filter(|&index| with.is_none_or(|with| with.id != rows[index].id))
                 .collect(),
+            ..Shown::default()
         };
     }
     let mut shown = Shown::default();
@@ -259,10 +319,19 @@ pub fn narrow(rows: &[Row], choice: &ArchFilter) -> Shown {
             shown.unchecked.push(index);
             continue;
         }
-        let keeps = choice.keep.iter().all(|anchor| !row.touches(anchor));
-        let combines = with.is_none_or(|with| !conflicts(with, row));
-        if keeps && combines {
-            shown.compatible.push(index);
+        if choice.keep.iter().any(|anchor| row.touches(anchor)) {
+            continue;
+        }
+        let shared = match with {
+            Some(with) => combine(with, row),
+            None => Some(SharedSkills::default()),
+        };
+        let Some(shared) = shared else {
+            continue;
+        };
+        shown.compatible.push(index);
+        if shared != SharedSkills::default() {
+            shown.noted.push((index, shared));
         }
     }
     shown
@@ -440,6 +509,10 @@ mod tests {
         ]
     }
 
+    fn conflicts(a: &Row, b: &Row) -> bool {
+        combine(a, b).is_none()
+    }
+
     fn alters(printed: &str, anchor: &str) -> Trade {
         trade(TradeOp::Alters, printed, Some(feature(anchor)))
     }
@@ -534,6 +607,133 @@ mod tests {
             &at("bloodline-powers", &[], Some("claws")),
             &power_claws
         ));
+    }
+
+    #[test]
+    fn two_archetypes_that_change_class_skills_or_skill_ranks_carry_a_note() {
+        let skills = |name| row(name, vec![alters("Class skills", "class-skills")]);
+        let ranks = |name| row(name, vec![alters("Skill ranks", "skill-ranks")]);
+        let both = |name| {
+            row(
+                name,
+                vec![
+                    alters("Class skills", "class-skills"),
+                    alters("Skill ranks per level", "skill-ranks"),
+                ],
+            )
+        };
+        let note = |a: Row, b: Row| combine(&a, &b).unwrap().note();
+        assert_eq!(
+            note(skills("A"), both("B")).unwrap(),
+            "Both change class skills. By the official FAQ they do not stack; a GM may allow it."
+        );
+        assert_eq!(
+            note(both("A"), ranks("B")).unwrap(),
+            "Both change skill ranks. By the official FAQ they do not stack; a GM may allow it."
+        );
+        assert_eq!(
+            note(both("A"), both("B")).unwrap(),
+            "Both change class skills and skill ranks. By the official FAQ they do not stack; a GM may allow it."
+        );
+        assert_eq!(note(skills("A"), ranks("B")), None);
+        // Any other shared feature is a conflict as before, wherever its trade stands.
+        let with_bond = |name| {
+            row(
+                name,
+                vec![
+                    alters("Class skills", "class-skills"),
+                    replaces("Arcane bond", "arcane-bond"),
+                ],
+            )
+        };
+        assert!(conflicts(&with_bond("A"), &with_bond("B")));
+        assert!(!conflicts(&with_bond("A"), &skills("B")));
+    }
+
+    #[test]
+    fn two_alignments_never_conflict() {
+        let lawful = row("A", vec![alters("Alignment", "alignment")]);
+        let holy = row("B", vec![replaces("Alignment", "alignment")]);
+        let shared = combine(&lawful, &holy).unwrap();
+        assert_eq!(shared.note(), None);
+        // The trade still counts for the Keep menu.
+        let all = [lawful, holy];
+        let options = feature_options(&all, &[]);
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0].label, "Alignment");
+        assert_eq!(options[0].count, 2);
+        let keep = ArchFilter {
+            keep: vec!["alignment".into()],
+            ..Default::default()
+        };
+        assert!(narrow(&all, &keep).compatible.is_empty());
+        assert_eq!(compatible_with(&all, &all[0]), 1);
+    }
+
+    #[test]
+    fn saving_throws_and_base_attack_bonus_conflict_like_a_feature() {
+        for anchor in ["saving-throws", "base-attack-bonus"] {
+            let a = row("A", vec![alters("One", anchor)]);
+            let b = row("B", vec![alters("Two", anchor)]);
+            assert!(conflicts(&a, &b), "{anchor}");
+        }
+    }
+
+    #[test]
+    fn the_class_skills_of_a_mystery_are_an_ordinary_part_of_it() {
+        let narrow_trade = |name| {
+            row(
+                name,
+                vec![trade(
+                    TradeOp::Replaces,
+                    "Additional class skills",
+                    Some(at("mystery", &[], Some("class skills"))),
+                )],
+            )
+        };
+        let of_class = row("C", vec![alters("Class skills", "class-skills")]);
+        assert!(conflicts(&narrow_trade("A"), &narrow_trade("B")));
+        let shared = combine(&narrow_trade("A"), &of_class).unwrap();
+        assert_eq!(shared.note(), None);
+    }
+
+    #[test]
+    fn a_row_with_a_note_stays_in_the_list_and_the_count_says_so() {
+        let all = [
+            row("Trapper", vec![alters("Class skills", "class-skills")]),
+            row("Rover", vec![alters("Class skills", "class-skills")]),
+            row("Plain", vec![replaces("Arcane bond", "arcane-bond")]),
+            row("Unknown", vec![trade(TradeOp::Alters, "Skills", None)]),
+        ];
+        let choice = ArchFilter {
+            with: Some(all[0].id.clone()),
+            ..Default::default()
+        };
+        let shown = narrow(&all, &choice);
+        assert_eq!(titles(&all, &shown.compatible), ["Rover", "Plain"]);
+        assert_eq!(titles(&all, &shown.unchecked), ["Unknown"]);
+        let only_skills = SharedSkills {
+            class_skills: true,
+            skill_ranks: false,
+        };
+        assert_eq!(shown.noted, [(1, only_skills)]);
+        assert_eq!(
+            count_text(&shown, others(&all, &choice)),
+            "2 of 3 archetypes, 1 with a note"
+        );
+        // The menu counts the rows that the choice lists.
+        assert_eq!(compatible_with(&all, &all[0]), 2);
+        // Without a note, and with nothing chosen, the line says nothing about notes.
+        let plain = ArchFilter {
+            with: Some(all[2].id.clone()),
+            ..Default::default()
+        };
+        let shown = narrow(&all, &plain);
+        assert_eq!(
+            count_text(&shown, others(&all, &plain)),
+            "2 of 3 archetypes"
+        );
+        assert!(narrow(&all, &ArchFilter::default()).noted.is_empty());
     }
 
     #[test]

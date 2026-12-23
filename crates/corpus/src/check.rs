@@ -3,6 +3,7 @@
 use crate::books::{
     BOOKS_DIR, BookLayout, PAGE_ORDER_TITLE, UNPAGED_TITLE, is_clean_page, is_reserved_chapter,
 };
+use crate::check_statistics::{check_reserved_anchors, trade_keys};
 use crate::config::SPLIT_BOOKS_FORMAT;
 use crate::drift::{
     Disagreement, find_drift_with_parent, identical_to, printed_replaces_alters,
@@ -15,7 +16,7 @@ use cast_iron_schema::headings::{
 };
 use cast_iron_schema::{
     Block, BookNode, BookTree, EntryId, EntryKind, Inline, Relation, RelationKind, RelationLabel,
-    RuleEntry, TypedFields, stat_sets,
+    RuleEntry, TypedFields, class_statistics, stat_sets,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -1418,6 +1419,20 @@ pub fn check(corpus: &Corpus) -> Report {
         .map(|(id, stored)| (id.as_str(), heading_keys(&stored.entry)))
         .collect();
 
+    // The anchors that a trade may name in a class: its headings and the class statistics (#940).
+    // A link target reads `keys`, because no element of a page has a reserved anchor.
+    let bases: BTreeSet<&str> = corpus
+        .entries
+        .values()
+        .flat_map(|stored| base_class_ids(corpus, &stored.entry))
+        .collect();
+    let trade_keys: BTreeMap<&str, Vec<(String, String)>> = corpus
+        .entries
+        .iter()
+        .filter(|(id, _)| bases.contains(id.as_str()))
+        .map(|(id, stored)| (id.as_str(), trade_keys(&stored.entry)))
+        .collect();
+
     // `race_group` arrived after the pinned corpus, so a library that has no value anywhere is
     // an older corpus and passes. Once one race carries it, every entry of kind race must,
     // whatever its id: a race without a group is missing from every Races list facet.
@@ -1708,13 +1723,15 @@ pub fn check(corpus: &Corpus) -> Report {
     check_relations(corpus, &mut report);
     check_third_party_sharing(corpus, &mut report);
     crate::check_memberships::check_uncited_memberships(corpus, &mut report);
+    crate::check_topics::check_topic_pages(corpus, &mut report);
     check_unfielded_feat_labels(corpus, &mut report);
     check_unsettled_stat_sets(corpus, &mut report);
     note_unmarked_heading_cuts(corpus, &mut report);
     check_closed_vocabularies(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
-    check_replaces_features(corpus, &keys, &mut report);
-    crate::check_trades::check_trades(corpus, &keys, &mut report);
+    check_reserved_anchors(corpus, &mut report);
+    check_replaces_features(corpus, &trade_keys, &mut report);
+    crate::check_trades::check_trades(corpus, &trade_keys, &mut report);
     crate::check_features::check_features(corpus, &mut report);
     crate::check_printed_trades::check_printed_trades(corpus, &mut report);
     crate::check_powers::check_class_option_powers(corpus, &mut report);
@@ -1837,7 +1854,8 @@ fn check_third_party_sharing(corpus: &Corpus, report: &mut Report) {
             .iter()
             .any(|source| !is_third_party(source));
 
-        if !has_third_party {
+        // A topic page is an index of several books: a row that a book setting hides is expected.
+        if !has_third_party && !cast_iron_schema::topics::is_topic_page(entry) {
             for link in &entry.links {
                 let Some(target) = corpus.entries.get(link.target.as_str()) else {
                     continue;
@@ -2415,6 +2433,7 @@ struct OptionLocations {
 #[derive(serde::Deserialize)]
 struct GroupLocations {
     feature: Option<toml::Spanned<String>>,
+    level: Option<toml::Spanned<u8>>,
     #[serde(default)]
     feature_by_class: BTreeMap<String, toml::Spanned<String>>,
 }
@@ -2435,6 +2454,105 @@ impl OptionLocations {
         };
         let start = value.map_or_else(|| group.span().start, |value| value.span().start);
         option_line(text, start)
+    }
+
+    fn level_line(&self, text: &str, slug: &str) -> usize {
+        let Some(group) = self.groups.get(slug) else {
+            return 1;
+        };
+        let level = group.get_ref().level.as_ref();
+        let start = level.map_or_else(|| group.span().start, |level| level.span().start);
+        option_line(text, start)
+    }
+}
+
+/// The anchor of the heading that grants a choice from `group` in `class`: the override of the
+/// class (#770), else the shared `feature` (#754).
+fn granting_anchor<'a>(group: &'a crate::OptionGroupDef, class: &str) -> Option<&'a String> {
+    group.feature_by_class.get(class).or(group.feature.as_ref())
+}
+
+/// The entry that a list item opens with, also inside italics or bold: `- [Agony (Su)](ref/hex/agony)`.
+fn leading_link(content: &[Inline]) -> Option<&EntryId> {
+    match content.first()? {
+        Inline::Link { target, .. } => Some(target),
+        Inline::Em { c } | Inline::Strong { c } => leading_link(c),
+        _ => None,
+    }
+}
+
+/// The entries that the lists under the heading at `heading` name, up to the next heading of any
+/// level. Only the first link of an item counts, so prose that mentions an option names nothing.
+fn listed_under(body: &[Block], heading: usize) -> Vec<&EntryId> {
+    let mut found = Vec::new();
+    for block in &body[heading + 1..] {
+        match block {
+            Block::Heading { .. } => break,
+            Block::List { items, .. } => {
+                found.extend(items.iter().filter_map(|item| match item.first() {
+                    Some(Block::Paragraph { content, .. }) => leading_link(content),
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The two rules of a group with a `level` (#993), for one class of the group. `anchor` is the
+/// granting anchor and `heading` its block in the body of the class.
+///
+/// The level is the one that the class states for the granting feature. An option that a list
+/// under that heading names belongs to the group: the book prints it in the higher tier. An
+/// option of a group that shares no class with this one stays where it is (the class only borrows
+/// it), and so does an option of another group that the same heading grants.
+fn check_option_tier(
+    corpus: &Corpus,
+    (slug, group): (&str, &crate::OptionGroupDef),
+    (class, stored): (&str, &crate::load::Stored),
+    (anchor, heading): (&str, usize),
+    level: (u8, usize),
+    report: &mut Report,
+) {
+    let (level, level_line) = level;
+    let stated = stored
+        .entry
+        .fields
+        .features()
+        .iter()
+        .find(|feature| feature.anchor == anchor)
+        .and_then(|feature| feature.level);
+    if stated != Some(level) {
+        let stated =
+            stated.map_or_else(|| "no level".to_string(), |level| format!("level {level}"));
+        report.problems.push(format!(
+            "option-groups.toml:{level_line}: group `{slug}` has level {level}, but the `features` of `{class}` give `{anchor}` {stated}; the two levels must be equal"
+        ));
+    }
+    for target in listed_under(&stored.entry.body, heading) {
+        let Some(option) = corpus.entries.get(target.as_str()) else {
+            continue;
+        };
+        let TypedFields::ClassOption(fields) = &option.entry.fields else {
+            continue;
+        };
+        if fields.group == slug {
+            continue;
+        }
+        let Some(other) = corpus.option_groups.groups.get(&fields.group) else {
+            continue;
+        };
+        let shared = other.classes.iter().any(|id| group.classes.contains(id));
+        if !shared || granting_anchor(other, class).is_some_and(|other| other == anchor) {
+            continue;
+        }
+        report.problems.push(format!(
+            "{}:{}: group `{slug}` starts at the heading `#{anchor}` of `{class}`, and that heading lists `{target}`, which is in group `{}`; write `group = \"{slug}\"` in the option",
+            option.path.display(),
+            line_of(&option.text, &format!("group = \"{}\"", fields.group)),
+            fields.group
+        ));
     }
 }
 
@@ -2490,17 +2608,34 @@ fn check_option_groups(corpus: &Corpus, ids: &BTreeSet<&str>, report: &mut Repor
             } else if let Some(anchor) = &group.feature {
                 (anchor, locations.line(&text, slug, None))
             } else {
+                if group.level.is_some() {
+                    report.problems.push(format!(
+                        "option-groups.toml:{}: group `{slug}` has a `level` but no granting heading for `{class}`; name it with `feature` or `feature_by_class`",
+                        locations.level_line(&text, slug)
+                    ));
+                }
                 continue;
             };
             let Some(stored) = corpus.entries.get(class) else {
                 continue;
             };
-            if granting_heading(&stored.entry.body, feature).is_none() {
+            let Some(heading) = granting_heading(&stored.entry.body, feature) else {
                 report.problems.push(format!(
                     "option-groups.toml:{feature_line}: group `{slug}` names the feature \
                          anchor `{feature}`, but `{class}` has no top-level heading with the explicit \
                          anchor `{{#{feature}}}`"
                 ));
+                continue;
+            };
+            if let Some(level) = group.level {
+                check_option_tier(
+                    corpus,
+                    (slug.as_str(), group),
+                    (class.as_str(), stored),
+                    (feature.as_str(), heading),
+                    (level, locations.level_line(&text, slug)),
+                    report,
+                );
             }
         }
     }
@@ -2562,23 +2697,30 @@ pub(crate) fn feature_key(name: &str) -> String {
     slugify(strip_ability_tag(name))
 }
 
-/// The first few anchors of `anchors`, for an error message.
+/// The first few heading anchors of `anchors`, for an error message, and the anchors of the class
+/// statistics when `anchors` holds them.
 fn anchor_hint(anchors: &BTreeSet<&str>) -> String {
-    let shown: Vec<&str> = anchors.iter().copied().take(8).collect();
-    format!(
-        "{}{}",
-        shown.join(", "),
-        if anchors.len() > shown.len() {
-            " and more"
-        } else {
-            ""
-        }
-    )
+    let headings: Vec<&str> = anchors
+        .iter()
+        .copied()
+        .filter(|anchor| !class_statistics::is_statistic(anchor))
+        .collect();
+    let shown = &headings[..headings.len().min(8)];
+    let mut hint = shown.join(", ");
+    if headings.len() > shown.len() {
+        hint.push_str(" and more");
+    }
+    if anchors.len() > headings.len() {
+        hint.push_str("; for a class statistic: ");
+        hint.push_str(&class_statistics::ALL.join(", "));
+    }
+    hint
 }
 
 /// Check the typed trades of archetypes and class options against the base class entries.
 ///
-/// A trade that names a feature must name a heading anchor of a base class entry, and a `class`
+/// A trade that names a feature must name a heading anchor of a base class entry or the reserved
+/// anchor of a class statistic ([`crate::check_statistics`]), and a `class`
 /// on it must be one of the base classes and hold the anchor. A printed name that confidently
 /// resolves to another anchor than the trade's is a warning, because a printed name that no
 /// heading matches is left unresolved instead of guessed. A corpus-format-1 list that did not line
@@ -3606,6 +3748,26 @@ mod tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    #[test]
+    fn a_topic_page_may_list_a_third_party_topic() {
+        let row = |target: &str| Block::EntryLink {
+            target: EntryId::parse(target).unwrap(),
+            title: target.rsplit('/').next().unwrap().into(),
+        };
+        let mut page = rule(
+            "ref/rule/topics",
+            vec![row("ref/rule/a"), row("ref/rule/tp")],
+        );
+        page.source_ids.clear();
+        page.tags = vec![cast_iron_schema::topics::TOPIC_TAG.into()];
+        let target = in_publication(rule("ref/rule/tp", vec![]), "third-party");
+        let mut c = corpus(vec![page, rule("ref/rule/a", vec![]), target]);
+        add_third_party(&mut c, "third-party", None);
+        let report = check(&c);
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     }
 
     #[test]
@@ -5306,6 +5468,7 @@ mod tests {
                 classes: vec!["ref/class/ghost".into()],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5323,6 +5486,7 @@ mod tests {
                 classes: vec![],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5494,6 +5658,7 @@ mod tests {
                 classes: vec![],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let text = check(&c).problems.join("\n");
@@ -5900,6 +6065,7 @@ mod tests {
                 classes: vec!["ref/class/wizard".into()],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let report = check(&c);
@@ -5925,6 +6091,7 @@ mod tests {
                 classes: vec!["ref/class/inquisitor".into()],
                 feature: feature.map(str::to_string),
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         c
@@ -6046,6 +6213,248 @@ mod tests {
             .problems
             .join("\n");
         assert!(text.contains("names the feature anchor `domain`"), "{text}");
+    }
+
+    /// A class that grants the options of `tiers`: each is an anchor, the level that `features`
+    /// states, and the options that the list under the heading names.
+    fn tiered_class(id: &str, tiers: &[(&str, Option<u8>, &[&str])]) -> RuleEntry {
+        let mut body = Vec::new();
+        for (anchor, _, options) in tiers {
+            body.push(heading(Some(*anchor), anchor));
+            body.push(paragraph(vec![
+                Inline::text("The options of this tier also build on "),
+                link("ref/hex/ward", None, "ward"),
+                Inline::text("."),
+            ]));
+            body.push(Block::List {
+                ordered: false,
+                items: options
+                    .iter()
+                    .map(|option| vec![paragraph(vec![link(option, None, "An option")])])
+                    .collect(),
+            });
+        }
+        typed(
+            rule(id, body),
+            EntryKind::Class,
+            TypedFields::Class(cast_iron_schema::ClassFields {
+                features: tiers
+                    .iter()
+                    .map(|(anchor, level, _)| cast_iron_schema::FeatureFact {
+                        anchor: (*anchor).into(),
+                        level: *level,
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn option_group(
+        classes: &[&str],
+        feature: Option<&str>,
+        level: Option<u8>,
+    ) -> crate::OptionGroupDef {
+        crate::OptionGroupDef {
+            label: "Options".into(),
+            singular: "Option".into(),
+            classes: classes.iter().map(|class| class.to_string()).collect(),
+            feature: feature.map(str::to_string),
+            level,
+            feature_by_class: Default::default(),
+        }
+    }
+
+    /// The witch: three groups of one class, two of them with a level.
+    fn witch() -> Corpus {
+        let class = tiered_class(
+            "ref/class/witch",
+            &[
+                ("hex", Some(1), &["ref/hex/ward"]),
+                ("major-hex", Some(10), &["ref/hex/agony"]),
+                ("grand-hex", Some(18), &["ref/hex/death-curse"]),
+            ],
+        );
+        let mut c = corpus_in_format(
+            crate::FEATURES_FORMAT,
+            vec![
+                class,
+                class_option("ref/hex/ward", "witch-hex"),
+                class_option("ref/hex/agony", "witch-major-hex"),
+                class_option("ref/hex/death-curse", "witch-grand-hex"),
+            ],
+        );
+        for (slug, feature, level) in [
+            ("witch-hex", None, None),
+            ("witch-major-hex", Some("major-hex"), Some(10)),
+            ("witch-grand-hex", Some("grand-hex"), Some(18)),
+        ] {
+            c.option_groups.groups.insert(
+                slug.into(),
+                option_group(&["ref/class/witch"], feature, level),
+            );
+        }
+        c
+    }
+
+    /// The problems that the option-group check alone reports.
+    fn group_problems(corpus: &Corpus) -> Vec<String> {
+        let ids: BTreeSet<&str> = corpus.entries.keys().map(String::as_str).collect();
+        let mut report = Report::default();
+        check_option_groups(corpus, &ids, &mut report);
+        report.problems
+    }
+
+    #[test]
+    fn a_class_may_have_several_option_groups_with_a_level() {
+        // The prose under each heading links `ward`, an option of the first tier: only a list
+        // item that opens with the link places an option.
+        assert_eq!(group_problems(&witch()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_level_of_an_option_group_is_the_level_of_its_granting_feature() {
+        let mut c = witch();
+        c.option_groups
+            .groups
+            .get_mut("witch-major-hex")
+            .unwrap()
+            .level = Some(12);
+        let found = group_problems(&c);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("group `witch-major-hex` has level 12, but the `features` of `ref/class/witch` give `major-hex` level 10"),
+            "{found:?}"
+        );
+
+        // A class that states no level for the feature cannot confirm the group's.
+        let mut c = witch();
+        let stored = c.entries.get_mut("ref/class/witch").unwrap();
+        let TypedFields::Class(fields) = &mut stored.entry.fields else {
+            panic!("the witch is a class");
+        };
+        fields.features[2].level = None;
+        let found = group_problems(&c);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("give `grand-hex` no level"), "{found:?}");
+    }
+
+    #[test]
+    fn an_option_group_with_a_level_names_its_granting_heading() {
+        let mut c = witch();
+        c.option_groups
+            .groups
+            .get_mut("witch-grand-hex")
+            .unwrap()
+            .feature = None;
+        let found = group_problems(&c);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains(
+                "group `witch-grand-hex` has a `level` but no granting heading for `ref/class/witch`"
+            ),
+            "{found:?}"
+        );
+        // An override names the heading as well as the shared key does.
+        c.option_groups
+            .groups
+            .get_mut("witch-grand-hex")
+            .unwrap()
+            .feature_by_class
+            .insert("ref/class/witch".into(), "grand-hex".into());
+        assert_eq!(group_problems(&c), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_option_listed_under_the_granting_heading_belongs_to_the_group_with_the_level() {
+        let move_agony = |c: &mut Corpus, group: &str| {
+            let stored = c.entries.get_mut("ref/hex/agony").unwrap();
+            stored.entry.fields = TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {
+                group: group.into(),
+                ..Default::default()
+            });
+        };
+        // The group must hold an option, or the check reports that as well.
+        let mut c = witch();
+        let extra = class_option("ref/hex/vision", "witch-major-hex");
+        let mut stored = c.entries["ref/hex/ward"].clone();
+        stored.entry = extra;
+        c.entries.insert("ref/hex/vision".into(), stored);
+        move_agony(&mut c, "witch-hex");
+        let found = group_problems(&c);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("`#major-hex` of `ref/class/witch`")
+                && found[0].contains("lists `ref/hex/agony`, which is in group `witch-hex`")
+                && found[0].contains("write `group = \"witch-major-hex\"`"),
+            "{found:?}"
+        );
+
+        // Without a `level` the group states nothing about the list.
+        let mut plain = c.clone();
+        plain
+            .option_groups
+            .groups
+            .get_mut("witch-major-hex")
+            .unwrap()
+            .level = None;
+        assert_eq!(group_problems(&plain), Vec::<String>::new());
+
+        // An option of a group that shares no class is borrowed, not misplaced.
+        let mut borrowed = c.clone();
+        borrowed.option_groups.groups.insert(
+            "shaman-hex".into(),
+            option_group(&["ref/class/shaman"], None, None),
+        );
+        move_agony(&mut borrowed, "shaman-hex");
+        assert!(
+            group_problems(&borrowed)
+                .iter()
+                .all(|problem| !problem.contains("ref/hex/agony")),
+            "{:?}",
+            group_problems(&borrowed)
+        );
+
+        // Two groups may start at one heading.
+        let mut twin = c;
+        twin.option_groups.groups.insert(
+            "witch-twin".into(),
+            option_group(&["ref/class/witch"], Some("major-hex"), Some(10)),
+        );
+        move_agony(&mut twin, "witch-twin");
+        assert!(
+            group_problems(&twin)
+                .iter()
+                .all(|problem| !problem.contains("ref/hex/agony")),
+            "{:?}",
+            group_problems(&twin)
+        );
+    }
+
+    #[test]
+    fn a_list_under_a_deeper_heading_is_not_read_as_the_tier() {
+        // The Unchained Rogue prints the unmodified rogue talents, basic ones too, under deeper
+        // headings inside `Advanced Talents`.
+        let mut c = witch();
+        let stored = c.entries.get_mut("ref/class/witch").unwrap();
+        stored.entry.body.push(Block::Heading {
+            level: 3,
+            anchor: Some("unmodified-hexes".into()),
+            content: vec![Inline::text("Unmodified Hexes")],
+        });
+        stored.entry.body.push(Block::List {
+            ordered: false,
+            items: vec![vec![paragraph(vec![link("ref/hex/ward", None, "Ward")])]],
+        });
+        assert_eq!(group_problems(&c), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_level_reports_its_own_line() {
+        let text = "[groups.a]\nlabel = \"A\"\nsingular = \"A\"\nfeature = \"a\"\nlevel = 10\n";
+        let locations: OptionLocations = toml::from_str(text).unwrap();
+        assert_eq!(locations.level_line(text, "a"), 5);
+        assert_eq!(locations.level_line(text, "missing"), 1);
     }
 
     fn split(mut corpus: Corpus, trees: Vec<BookTree>) -> Corpus {

@@ -25,7 +25,8 @@
 //! last, and a corpus that holds files of both formats does not load. Run it on a clean
 //! checkout, and `git checkout .` to retry after an interruption.
 
-use crate::check::{base_class_ids, heading_keys};
+use crate::check::base_class_ids;
+use crate::check_statistics::trade_keys;
 use crate::config::{Config, TRADES_FORMAT, write_config};
 use crate::drift::{printed_replaces_alters, printed_replaces_alters_anywhere};
 use crate::entry::write_entry;
@@ -62,14 +63,16 @@ pub struct Lowered {
 /// The headings each class entry holds, by class id.
 pub type ClassHeadings = BTreeMap<String, Vec<BaseHeading>>;
 
-/// The headings of every class entry of a corpus.
+/// The headings of every class entry of a corpus, and its class statistics by their printed names
+/// (#940), so the step resolves "Class skills". It leaves "Skills" alone, which may mean the class
+/// skills or the skill ranks.
 pub fn class_headings(corpus: &Corpus) -> ClassHeadings {
     corpus
         .entries
         .iter()
         .filter(|(_, stored)| stored.entry.kind == EntryKind::Class)
         .map(|(id, stored)| {
-            let headings = heading_keys(&stored.entry)
+            let headings = trade_keys(&stored.entry)
                 .into_iter()
                 .map(|(key, text)| BaseHeading {
                     class: id.clone(),
@@ -653,6 +656,51 @@ mod tests {
     }
 
     #[test]
+    fn a_printed_name_of_a_class_statistic_resolves() {
+        let of = |classes: &[&str], names: &[&str]| {
+            let trades = names
+                .iter()
+                .map(|name| Trade::unresolved(TradeOp::Alters, *name))
+                .collect();
+            let bases = classes.iter().map(|id| class(id, &[])).collect();
+            lower_in_format_2(archetype("ref/arc-fighter/a", classes, trades, &[]), bases)
+        };
+        let fighter = ["ref/class/fighter"];
+        let lowered = of(
+            &fighter,
+            &[
+                "Class skills",
+                "Skill ranks per level",
+                "Alignment",
+                "Saving throws",
+                "Base attack bonus",
+            ],
+        );
+        assert_eq!(
+            anchors(&lowered),
+            [
+                Some("class-skills"),
+                Some("skill-ranks"),
+                Some("alignment"),
+                Some("saving-throws"),
+                Some("base-attack-bonus")
+            ]
+        );
+        assert_eq!(
+            anchors(&of(&fighter, &["The fighter's class skills"])),
+            [Some("class-skills")]
+        );
+        // "Skills" may mean the class skills (Cad) or both statistics (Eldritch Scoundrel), and
+        // the class skills of a mystery are not those of the class.
+        for name in ["Skills", "The mystery's class skills"] {
+            assert_eq!(anchors(&of(&fighter, &[name])), [None::<&str>], "{name}");
+        }
+        // Two base classes hold the anchor, so a person writes `class`.
+        let two = ["ref/class/fighter", "ref/class/rogue"];
+        assert_eq!(anchors(&of(&two, &["Class skills"])), [None::<&str>]);
+    }
+
+    #[test]
     fn exact_levels_and_qualifier_names_resolve_and_the_rest_stay_unresolved() {
         let trades = vec![
             Trade::unresolved(TradeOp::Replaces, "Bravery (Ex)"),
@@ -979,6 +1027,7 @@ mod tests {
                 classes: vec![],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let planned = plan(&c);

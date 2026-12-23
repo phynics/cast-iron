@@ -68,7 +68,8 @@ pub fn rows_of(
     rows
 }
 
-fn row_view(row: &Row) -> impl IntoView + use<> {
+/// `note` is what the archetype and the chosen one both change without a conflict.
+fn row_view(row: &Row, note: Option<String>) -> impl IntoView + use<> {
     let meta: Vec<String> = [row.replaces.clone(), row.alters.clone()]
         .into_iter()
         .flatten()
@@ -78,6 +79,7 @@ fn row_view(row: &Row) -> impl IntoView + use<> {
             <a href=Route::entry(row.id.clone()).href()>{row.title.clone()}</a>
             <span class="row-source muted">{row.book.clone()}</span>
             {(!meta.is_empty()).then(|| view! { <p class="arch-meta muted">{meta.join(" · ")}</p> })}
+            {note.map(|note| view! { <p class="arch-note">{note}</p> })}
         </li>
     }
 }
@@ -279,7 +281,14 @@ pub fn ArchetypeList(
             shown.with(|s| {
                 s.compatible
                     .iter()
-                    .map(|&index| row_view(&rows[index]))
+                    .map(|&index| {
+                        let note = s
+                            .noted
+                            .iter()
+                            .find(|(noted, _)| *noted == index)
+                            .and_then(|(_, shared)| shared.note());
+                        row_view(&rows[index], note)
+                    })
                     .collect_view()
             })
         }
@@ -297,7 +306,7 @@ pub fn ArchetypeList(
                     let items = s
                         .unchecked
                         .iter()
-                        .map(|&index| row_view(&rows[index]))
+                        .map(|&index| row_view(&rows[index], None))
                         .collect_view();
                     view! {
                         <h4 class="arch-unchecked">"Not checked"</h4>
@@ -311,13 +320,11 @@ pub fn ArchetypeList(
     let count_line = {
         let rows = rows.clone();
         move || {
-            let n = shown.with(|s| s.compatible.len());
             let total = choice.with(|choice| archetypes::others(&rows, choice));
-            let noun = fmt::pluralize(total, "archetype", "archetypes");
             if nothing_chosen() {
-                noun
+                fmt::pluralize(total, "archetype", "archetypes")
             } else {
-                format!("{} of {noun}", fmt::count(n))
+                shown.with(|s| archetypes::count_text(s, total))
             }
         }
     };

@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 pub mod books;
+pub mod class_statistics;
 pub mod compact;
 pub mod equipment;
 pub mod hazards;
@@ -55,6 +56,7 @@ pub use equipment::{
 pub use hazards::{AfflictionFields, TrapFields};
 pub use stat_sets::StatSet;
 mod tagged;
+pub mod topics;
 pub mod validate;
 
 /// Version of the serialized content format.
@@ -93,8 +95,8 @@ pub mod validate;
 /// and `by` of [`Trade`] (corpus format 4, #540): both are omitted when empty, and no reader of
 /// these types denies unknown fields. So is `ability_type` of [`ClassOptionFields`] (#540,
 /// owner ruling 63): omitted when absent, ignored by a reader that does not know it. The same applies to
-/// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770), and to
-/// [`RuleEntry::affliction`] and [`RuleEntry::trap`] (#670).
+/// [`OptionGroup::feature`] (#754), [`OptionGroup::feature_by_class`] (#770) and
+/// [`OptionGroup::level`] (#993), and to [`RuleEntry::affliction`] and [`RuleEntry::trap`] (#670).
 ///
 /// 9: binary catalog, dictionary-encoded spell facts and search index v3. Older
 /// shells must reject the offer before downloading any of these files.
@@ -330,7 +332,8 @@ pub struct RuleEntry {
     /// reader ignores an unknown key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aon: Option<String>,
-    /// Publication ids. Each id must exist in [`Catalog::sources`].
+    /// Publication ids. Each id must exist in [`Catalog::sources`]. Empty for a topic page only
+    /// ([`topics::is_topic_page`]).
     pub source_ids: Vec<String>,
     /// Page citations in printed order. Optional and additive: an entry without rows omits the
     /// key, and an older reader ignores it. Each publication must also appear in
@@ -1007,7 +1010,8 @@ impl TradeOp {
 
 /// The feature of a base class that a [`Trade`] reaches.
 ///
-/// `anchor` is a heading anchor of a base class entry. `class` names that entry, and the
+/// `anchor` is a heading anchor of a base class entry, or one of the reserved anchors of
+/// [`class_statistics`] (class skills, skill ranks, ...). `class` names that entry, and the
 /// compiler fills it only when the anchor exists in more than one base class of the trading
 /// entry (an archetype of several classes, or a class option whose group has several classes),
 /// so a one-class feature keeps no `class`. `levels` and `power` narrow the feature: the levels
@@ -1207,6 +1211,10 @@ pub struct OptionGroup {
     /// Explicit granting heading overrides keyed by the full class id (#770).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub feature_by_class: std::collections::BTreeMap<String, String>,
+    /// The class level from which an option of the group can be chosen, for a group that the
+    /// book prints as a higher tier of another one (`Advanced Talents`, `Major Hex`; #993).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     /// Class entries that take the group, sorted by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<EntryId>,
@@ -1776,6 +1784,13 @@ impl Catalog {
             }
         }
         for stub in &self.entries {
+            // A topic page has listed books in place of a book of its own; no other entry does.
+            if stub.source.is_empty() == stub.listed_books.is_empty() {
+                return Err(format!(
+                    "catalog entry {:?} has the source {:?} and the listed books {:?}",
+                    stub.id, stub.source, stub.listed_books
+                ));
+            }
             if stub.books.is_empty() {
                 continue;
             }
@@ -1885,7 +1900,7 @@ pub struct EntryStub {
     pub id: EntryId,
     pub kind: EntryKind,
     pub title: String,
-    /// The primary publication id.
+    /// The primary publication id. Empty for a topic page, which no book prints.
     pub source: String,
     /// The books the entry belongs to: its distinct `source_ids`, in order, so the first is
     /// [`Self::source`]. Omitted when the entry belongs to `source` alone, and absent from a
@@ -1893,6 +1908,12 @@ pub struct EntryStub {
     /// [`Self::encode_books`] so every writer agrees.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub books: Vec<String>,
+    /// The books of the topics that a topic page lists, in page order ([`topics::listed_books`]).
+    /// They decide whether the reader sees the page; the page is a member of none of them. Set
+    /// exactly when [`Self::source`] is empty. `catalog.bin` carries them as the row's books and
+    /// names the row in its header (`compact.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_books: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<EntryId>,
     /// Shard path relative to the version directory, such as `entries/spell-000.json`.
@@ -1912,9 +1933,9 @@ impl EntryStub {
         if books.len() < 2 { Vec::new() } else { books }
     }
 
-    /// Every book the entry belongs to, the primary one first. Never empty.
+    /// Every book the entry belongs to, the primary one first. Empty for a topic page only.
     pub fn member_books(&self) -> &[String] {
-        if self.books.is_empty() {
+        if self.books.is_empty() && !self.source.is_empty() {
             std::slice::from_ref(&self.source)
         } else {
             &self.books
@@ -2228,6 +2249,7 @@ mod tests {
             title: id.into(),
             source: "s".into(),
             books: vec![],
+            listed_books: vec![],
             parent: None,
             shard: "entries/rule-000.json".into(),
         };
@@ -2268,6 +2290,7 @@ mod tests {
             title: "a".into(),
             source: "core".into(),
             books: vec![],
+            listed_books: vec![],
             parent: None,
             shard: "entries/rule-000.json".into(),
         };
@@ -2275,6 +2298,34 @@ mod tests {
         assert_eq!(stub.member_books(), ["core".to_string()]);
         stub.books = ids(&["core", "um"]);
         assert_eq!(stub.member_books(), ids(&["core", "um"]));
+        // A topic page belongs to no book, whatever books its topics are in.
+        stub.source.clear();
+        stub.books.clear();
+        stub.listed_books = ids(&["core", "um"]);
+        assert!(stub.member_books().is_empty());
+    }
+
+    #[test]
+    fn catalog_wants_listed_books_exactly_when_an_entry_has_no_source() {
+        let catalog = |source: &str, listed: &[&str]| Catalog {
+            sources: vec![],
+            entries: vec![EntryStub {
+                id: EntryId::parse("ref/rule/a").unwrap(),
+                kind: EntryKind::Rule,
+                title: "a".into(),
+                source: source.into(),
+                books: vec![],
+                listed_books: listed.iter().map(|id| id.to_string()).collect(),
+                parent: None,
+                shard: "entries/rule-000.json".into(),
+            }],
+        };
+        assert!(catalog("core", &[]).validate().is_ok());
+        assert!(catalog("", &["core", "um"]).validate().is_ok());
+        for bad in [catalog("", &[]), catalog("core", &["core"])] {
+            let message = bad.validate().unwrap_err();
+            assert!(message.contains("listed books"), "{message}");
+        }
     }
 
     #[test]
@@ -2285,6 +2336,7 @@ mod tests {
             title: "a".into(),
             source: "core".into(),
             books: books.iter().map(|id| id.to_string()).collect(),
+            listed_books: vec![],
             parent: None,
             shard: "entries/rule-000.json".into(),
         };
@@ -2553,6 +2605,7 @@ mod tests {
             singular: "Inquisition".into(),
             feature: None,
             feature_by_class: Default::default(),
+            level: None,
             classes: Vec::new(),
             entries: Vec::new(),
         };
@@ -2588,6 +2641,19 @@ mod tests {
             serde_json::from_str::<OptionGroup>(&none).unwrap().feature,
             None
         );
+        // The level of a higher tier (#993) is additive in the same way.
+        assert_eq!(
+            serde_json::from_str::<OptionGroup>(&none).unwrap().level,
+            None
+        );
+        group.feature_by_class.clear();
+        group.level = Some(10);
+        let tier = serde_json::to_string(&group).unwrap();
+        assert!(
+            tier.ends_with(r#""feature":"domain","level":10}"#),
+            "{tier}"
+        );
+        assert_eq!(serde_json::from_str::<OptionGroup>(&tier).unwrap(), group);
         // An older client's `OptionGroup` has no `feature` and no `deny_unknown_fields`.
         #[derive(Deserialize)]
         struct Before {

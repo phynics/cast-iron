@@ -17,6 +17,12 @@ struct Header {
     shards: Vec<String>,
     kinds: Vec<EntryKind>,
     count: usize,
+    /// The positions of the rows that are topic pages (#989). The books of such a row are
+    /// [`EntryStub::listed_books`], and its entry has no source. The row itself is positional and
+    /// cannot take a field, and it is never without books, because a reader that does not know
+    /// this key stops at a row with none. The key is absent without a topic page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    topic_pages: Vec<usize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -39,13 +45,20 @@ impl Catalog {
             sources.insert(source.id.as_str(), i);
         }
         let mut rows = Vec::with_capacity(self.entries.len());
+        let mut topic_pages = Vec::new();
         for entry in &self.entries {
             let shard = *indices.entry(&entry.shard).or_insert_with(|| {
                 shards.push(entry.shard.clone());
                 shards.len() - 1
             });
-            let books = entry
-                .member_books()
+            // `validate` made sure that an entry without a source has listed books.
+            let books: &[String] = if entry.source.is_empty() {
+                topic_pages.push(rows.len());
+                &entry.listed_books
+            } else {
+                entry.member_books()
+            };
+            let books = books
                 .iter()
                 .map(|id| {
                     sources
@@ -71,6 +84,7 @@ impl Catalog {
             shards,
             kinds: EntryKind::ALL.to_vec(),
             count: rows.len(),
+            topic_pages,
         };
         let mut bytes = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
         bytes.push(b'\n');
@@ -117,10 +131,23 @@ impl Catalog {
                     .clone(),
                 source,
                 books,
+                listed_books: Vec::new(),
             });
         }
         if !tail.is_empty() {
             return Err("trailing catalog bytes".into());
+        }
+        for position in header.topic_pages {
+            let stub = entries
+                .get_mut(position)
+                .filter(|stub| stub.listed_books.is_empty())
+                .ok_or("invalid topic page")?;
+            let source = std::mem::take(&mut stub.source);
+            stub.listed_books = if stub.books.is_empty() {
+                vec![source]
+            } else {
+                std::mem::take(&mut stub.books)
+            };
         }
         let catalog = Self {
             sources: header.sources,
@@ -218,6 +245,73 @@ mod tests {
         assert!(Catalog::decode_binary(&data).is_err());
         data.pop();
         assert!(Catalog::decode_binary(&data).is_err());
+    }
+
+    fn topic_catalog() -> Catalog {
+        serde_json::from_str(r#"{
+            "sources":[{"id":"one","title":"One","entry_count":1},{"id":"two","title":"Two","entry_count":2}],
+            "entries":[
+              {"id":"ref/rule/a","kind":"rule","title":"A","source":"two","books":["two","one"],"shard":"a"},
+              {"id":"ref/rule/b","kind":"rule","title":"B","source":"","listed_books":["one"],"shard":"a"},
+              {"id":"ref/rule/c","kind":"rule","title":"C","source":"one","shard":"a"},
+              {"id":"ref/rule/d","kind":"rule","title":"D","source":"","listed_books":["two","one"],"shard":"a"}
+            ]
+        }"#).unwrap()
+    }
+
+    fn header_line(data: &[u8]) -> (String, &[u8]) {
+        let split = data.iter().position(|b| *b == b'\n').unwrap();
+        (
+            String::from_utf8(data[..split].to_vec()).unwrap(),
+            &data[split..],
+        )
+    }
+
+    #[test]
+    fn a_topic_page_keeps_its_listed_books_and_belongs_to_none() {
+        let catalog = topic_catalog();
+        let data = catalog.encode_binary().unwrap();
+        let (header, _) = header_line(&data);
+        assert!(header.ends_with(r#","topic_pages":[1,3]}"#), "{header}");
+        let decoded = Catalog::decode_binary(&data).unwrap();
+        assert_eq!(decoded, catalog);
+        assert!(decoded.entries[1].member_books().is_empty());
+        assert_eq!(decoded.entries[3].listed_books, ["two", "one"]);
+    }
+
+    #[test]
+    fn a_reader_without_the_header_key_finds_books_in_every_row() {
+        // The released reader ignores the key and stops at a row that has no books.
+        let data = topic_catalog().encode_binary().unwrap();
+        let (header, rows) = header_line(&data);
+        let mut old = header.replace(r#","topic_pages":[1,3]"#, "").into_bytes();
+        old.extend_from_slice(rows);
+        let read = Catalog::decode_binary(&old).unwrap();
+        assert_eq!(read.entries[1].member_books(), ["one"]);
+        assert_eq!(read.entries[3].member_books(), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_catalog_without_topic_pages_has_no_header_key() {
+        let mut catalog = topic_catalog();
+        catalog.entries.retain(|stub| stub.listed_books.is_empty());
+        let data = catalog.encode_binary().unwrap();
+        assert!(!header_line(&data).0.contains("topic_pages"));
+        assert_eq!(Catalog::decode_binary(&data).unwrap(), catalog);
+    }
+
+    #[test]
+    fn bad_topic_page_positions_and_an_entry_without_books_are_errors() {
+        let data = topic_catalog().encode_binary().unwrap();
+        let (header, rows) = header_line(&data);
+        for bad in ["[1,4]", "[1,3,3]"] {
+            let mut damaged = header.replace("[1,3]", bad).into_bytes();
+            damaged.extend_from_slice(rows);
+            assert!(Catalog::decode_binary(&damaged).is_err(), "{bad}");
+        }
+        let mut catalog = topic_catalog();
+        catalog.entries[1].listed_books.clear();
+        assert!(catalog.encode_binary().is_err());
     }
 
     #[test]

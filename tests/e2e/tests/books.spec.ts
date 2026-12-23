@@ -130,7 +130,7 @@ installedTest("Groups are h2 disclosure buttons in tier order: Rulebooks open, t
   await expect(page.locator(".book-directory-item")).toHaveCount(inTier("Rulebooks").length);
 
   // The group heading is a heading with one button; nothing else sits in it, and no group acts.
-  await expect(page.locator(".book-group-head a, .book-group-head input, .book-group-head button")).toHaveCount(present.length);
+  await expect(page.locator(".book-tier .book-group-head").locator("a, input, button")).toHaveCount(present.length);
   await expect(page.locator("details.tier-details, .tier-summary, .tier-actions, .books-preset")).toHaveCount(0);
 
   // Opening and closing flips aria-expanded and the rows.

@@ -156,6 +156,23 @@ fn eligible_ids_are_applied_before_limit_for_text_and_empty_queries() {
 }
 
 #[test]
+fn a_document_without_a_source_is_found_and_no_book_counts_it() {
+    let idx = build(vec![
+        doc("rule:a", "Duels", "rule", "core", "Rules.", &[]),
+        doc("rule:b", "Rulesets", "rule", "", "Duels and more.", &[]),
+    ]);
+    assert_eq!(ids(&idx, &q("rulesets")), ["rule:b"]);
+    // Both count paths: the stored totals, and the count of a query.
+    for text in ["", "duels"] {
+        let counts = idx.filter_counts_eligible(text, &Filters::default(), |_| true);
+        assert_eq!(counts.total, 2);
+        assert_eq!(counts.kinds.get("rule"), Some(&2));
+        assert_eq!(counts.sources.get("core"), Some(&1));
+        assert!(!counts.sources.contains_key(""));
+    }
+}
+
+#[test]
 fn eligible_facets_exclude_disabled_documents() {
     let idx = build(vec![
         doc(

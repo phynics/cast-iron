@@ -260,7 +260,8 @@ fn class_choices(library: &crate::library::Library) -> Vec<ClassChoice> {
         .map(|entry| {
             let kind = kind_name(entry.kind);
             let book = library
-                .source(library.row_book(entry))
+                .row_book(entry)
+                .and_then(|id| library.source(id))
                 .map(|source| source.title.as_str());
             let detail = match book {
                 Some(book) => format!("{kind} · {book}"),

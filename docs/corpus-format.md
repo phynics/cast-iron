@@ -19,7 +19,7 @@ books.toml                      curated chapter order (BookIndex); formats 1 and
 books/<publication-id>.toml     one curated book; format 3 (replaces books.toml)
 legal.toml                      licences, Product Identity, per-publication bases, Section 15, dataset pins
 exclusions.toml                 what the import left out and why; rows are only appended, a later row can supersede one
-history.toml                    frozen results of the import; never edited
+history.toml                    frozen results of the import; not edited (one exception: a topic page)
 aliases.toml                    legacy-to-canonical map (optional, when the library has one)
 option-groups.toml              class-option vocabulary (optional, schema 4)
 membership-exceptions.toml      book memberships that stay without a `[[sources]]` row on purpose (optional; read only by corpus-check)
@@ -102,10 +102,10 @@ class level and the full body below.
 | `kind` | string | `EntryKind` slug: `rule`, `spell`, `feat`, `creature`, `item`, `class`, `prestige_class`, `race`, `skill`, `affliction`, `trap`, `haunt`, `deity`, `template`, `trait`, `racial_trait`, `archetype`, `class_option`. Required. |
 | `title` | string | Display title. Required. |
 | `aon` | string | Optional Archives of Nethys page, as a path relative to `https://aonprd.com/`, such as `FeatDisplay.aspx?ItemName=Power%20Attack`. It names a `*Display.aspx` page with `ItemName`, `FixedName`, or `FinalName`; no scheme, host, leading slash, or fragment. |
-| `source_ids` | array of strings | Publication ids. Every one must exist in `publications.toml`. |
+| `source_ids` | array of strings | Publication ids. Every one must exist in `publications.toml`. Every entry names at least one, except a [topic page](#topic-pages). |
 | `section` | array of strings | Breadcrumb inside the rules hierarchy. |
 | `parent` | string | Containing rules entry; must resolve to another entry. Omitted when absent. |
-| `tags` | array of strings | Stable labels such as `standard_race`. |
+| `tags` | array of strings | Stable labels such as `standard_race`. `topic-index` marks a [topic page](#topic-pages). |
 | `race_group` | string | Optional header key for a `race` entry: `core_race`, `featured_race`, `uncommon_race`, or `other_race`. The first three are the Advanced Race Guide's printed chapters; `other_race` is a race printed outside them. `corpus-check` requires it on every entry of kind `race` once any race carries it, so the corpus pinned before the data still compiles; the pin and that check therefore land in the same change. The key is rejected on every other kind. |
 | `provenance` | array of tables | Optional. `dataset`, `record`, `path` of the upstream record the entry came from. **Frozen history: do not edit it, and leave it out of a new entry.** |
 | `license_refs` | array of strings | Omitted when it equals `[defaults] license_refs` in `corpus.toml` (today `["ogl-1.0a", "legal#community-use"]`). Written only for an entry that differs; an empty list is written as `license_refs = []`. Each value is a licence id from `legal.toml`, or `legal#community-use`. |
@@ -159,6 +159,68 @@ the order shown; the writer leaves out an absent `page` or `via`. `corpus-check`
 
 The compiler carries the rows to the client as the optional `expanded_in` entry field. It is
 additive, so the schema version does not change.
+
+### Topic pages
+
+A topic page is a rules page that only lists topics of several books, such as `Specific Rulesets`.
+No book prints the page, so it names none:
+
+```markdown
++++
+id = "ref/rule/specific-rulesets"
+kind = "rule"
+title = "Specific Rulesets"
+tags = ["topic-index"]
+
+[fields]
+kind = "none"
++++
+
+These rules cover narrow cases.
+
+::: entry-link
+target = "ref/rule/performance-combat"
+title = "Performance Combat"
+:::
+```
+
+A topic page fulfils all of these conditions, and it is the only entry that may leave `source_ids`
+out:
+
+- its `kind` is `rule`;
+- its `tags` hold `topic-index`;
+- it has no `source_ids` and no `[[sources]]` row;
+- its body has at least one `entry-link` block, at the top level or inside a list or a quote.
+
+The tag states the intention. Without it, a page that lost its `source_ids` by mistake would pass.
+
+**The books of the listed topics are derived.** Do not write them. The compiler reads the
+`source_ids` of each entry that an `entry-link` block of the page names, in page order, and keeps each
+book once. A listed topic page gives the books of its own topics, and the compiler reads each page
+once, so a loop ends. A link in a paragraph does not count. The reader sees the page while any of
+these books is active. The page is a member of none of them: no book counts it, no book filter finds
+it, and no row names a book for it. The Books page lists the topic pages in its last group, `Rules by
+topic`, and search finds them.
+
+`corpus-check` fails when:
+
+- an entry has no `source_ids` and no `topic-index` tag;
+- an entry has the tag and misses one of the other conditions (the message says which);
+- the topics that the page lists are in no book, for example because two topic pages list only each
+  other. No reader would ever see the page;
+- a book file places the page. The rule for every placement covers this: a book can place only an
+  entry that names the book in `source_ids`;
+- `membership-exceptions.toml` still has a row for the page and one of its former books;
+- `history.toml` still has a `[[book_order.unplaced]]` row for the page (see [Coverage](#coverage)).
+
+So the change that takes the book away from a page also removes its node from the book file, its
+`[[sources]]` rows and those two rows. The warning about links to third-party content does not apply
+to a topic page, because the page lists topics of several books on purpose. The page keeps its
+`license_refs`.
+
+The keys are not new, so the format number does not change. The app must know topic pages before a
+pin can hold one: a library with a page without a book needs schema 11 (decision
+`2026-12-23-topic-pages-have-no-book`).
 
 ### Typed fields
 
@@ -214,7 +276,7 @@ trades = [
 | Key | Rule |
 |---|---|
 | `replaces` or `alters` | Exactly one. The feature name as the book prints it. Kept as written, and the drift check compares it with the printed trade sentences. |
-| `feature` | Optional. A heading anchor of a base class entry. A trade without it is unresolved: it keeps its printed name, and no compatibility filter treats it as compatible with anything. |
+| `feature` | Optional. A heading anchor of a base class entry, or the reserved anchor of a [class statistic](#class-statistics). A trade without it is unresolved: it keeps its printed name, and no compatibility filter treats it as compatible with anything. |
 | `class` | Optional, only with `feature`. The base class entry whose anchor it is. Required when more than one base class of the entry holds the anchor (an archetype of several classes, a class option whose group has several classes); otherwise the compiler drops it. |
 | `levels` | Optional, only with `feature`. The class levels at which the trade applies: 1 to 20, ascending, each once. No `levels` means every level of the feature. |
 | `by` | Optional, format 4 only. A list of `anchor`s of the entry's own [feature facts](#feature-facts-format-4) whose printed text states this trade. Independent of `feature`: `by` names features of this entry, `feature` a feature of the base class. |
@@ -236,7 +298,9 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 |---|---|
 | A trade has exactly one of `replaces` and `alters`, with a text that is not blank; `levels`, `power` and `class` need a `feature`. | The reader fails the file (format 2). |
 | Every trade is stated by a printed trade sentence. In an entry with `features`, every trade sentence of a listed feature, and of the places that print trades without `by`, is also covered by trades. Without `features`, sentences are compared only when the entry stores a trade. | Drift: fails (see [Drift between fields and body](#drift-between-fields-and-body)). |
-| A `feature` is a heading anchor of a base class, and a `class` is a base class that holds the anchor. | Fails. |
+| A `feature` is a heading anchor of a base class or the reserved anchor of a [class statistic](#class-statistics), and a `class` is a base class that holds the anchor. | Fails. |
+| No heading of a class page has a reserved anchor of a class statistic. | Fails. |
+| A section about a class statistic, outside the listed features of an archetype of a class, has a trade or a row in [the exceptions file](#trade-sentence-exceptions). | Warns. |
 | `levels` run from 1 to 20, ascending, each once. | Fails. |
 | No two trades of one key (two `replaces`, or two `alters`) with the same printed words name the same anchor with a shared level (no `levels` shares every level) and the same `power`. Printed words are the same when they match ignoring ability tags such as `(Ex)`, case and runs of whitespace (so "Bravery" and "Bravery (Ex)" are one name and still an error); trades with different printed words may overlap (owner ruling 56: the two conditional replacements of wild shape of the Fungal Pilgrim, "wild shape if ... as her nature bond"). An archetype may alter a feature and replace one instance of it. | Fails in format 2, warns in format 1. |
 | A printed name resolves confidently to another anchor than the `feature`. | Warns. |
@@ -244,6 +308,63 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 
 The compiler lowers the trades (see [Library files](#stored-and-derived-data)): it fails in format 2 when an
 anchor several base classes hold has no `class` (in format 1 it leaves that trade unresolved), and it writes the trades into `trades.json` only.
+
+#### Class statistics
+
+Some archetypes change a value that the class page prints as a row or in the class table, under no
+heading. `feature` takes five reserved anchors for these values (#940). They need no new corpus
+format.
+
+| `feature` | The value | Printed names that `migrate-trades` resolves |
+|---|---|---|
+| `class-skills` | The class skill list | `Class skills`, `Class skill list` |
+| `skill-ranks` | The skill ranks per level | `Skill ranks`, `Skill ranks per level`, `Skill points per level` |
+| `alignment` | The alignment requirement | `Alignment`, `Alignment requirement`, `Alignment restriction` |
+| `saving-throws` | The base saving throws | `Saving throws`, `Base saving throws` |
+| `base-attack-bonus` | The base attack bonus | `Base attack bonus` |
+
+```toml
+# ref/arc-rogue/swordmaster: the section "Class Skills" states it, so no `by`
+{ alters = "Class skills", feature = "class-skills" },
+# ref/arc-cleric/cardinal: a listed feature states it
+{ alters = "base attack bonus", feature = "base-attack-bonus", by = ["political-skill"] },
+# ref/arc-rogue/eldritch-scoundrel: one section states two trades
+{ alters = "Class skills", feature = "class-skills" },
+{ alters = "Skill ranks", feature = "skill-ranks" },
+```
+
+- `levels`, `power`, `class` and `by` work as for any feature. Every class has these anchors, so a trade
+  of an entry with several base classes needs `class`.
+- **The class skills of another feature are not `class-skills`.** An oracle's mystery, a sorcerer's
+  bloodline or a kineticist's element adds class skills of its own. Name that feature, with a `power`:
+  `{ replaces = "Additional class skills from her mystery", feature = "mystery", power = "class skills" }`
+  (Dual-Cursed Oracle). Elysiokineticist changes those of the wood element, Keleshite Prophet those of
+  the mystery and Crossblooded (sorcerer) those of the bloodline. So nothing reads `class-skills` from
+  a section heading: only the printed name of a trade, or a person, gives it.
+- **`Skills` alone proves nothing.** Cad, Gladiator, Sensei and Sohei print class skills under that
+  heading, and Eldritch Scoundrel means class skills and skill ranks. `migrate-trades` leaves a trade
+  with that name unresolved. Write the feature by hand.
+- **A printed sentence may say only "skills".** Eldritch Scoundrel prints "This alters the rogue's
+  skills." and Cave Dweller "This alters the barbarian's skills." A trade on `class-skills` or
+  `skill-ranks` states that word and covers the sentence, whatever its printed name. A trade on
+  another feature does not.
+- **The verb must agree.** Under "This alters the alchemist's class skills." a `replaces` trade on them
+  is drift, although the heading names it.
+- A reserved anchor is not a heading, so it is no link target: `ref/class/rogue#class-skills` fails as a
+  link. A heading without an explicit anchor has a `sec-` key (`sec-class-skills` on the pages of the NPC
+  classes) and takes nothing away.
+- `corpus-check` warns about a section outside the listed features with one of these headings when no
+  trade states it: `Class Skills`, `Class Skill`, `Armor Proficiency and Class Skills`, `Skill Ranks per
+  Level`, `Skill Ranks`, `Skills`, `Alignment`, `Saving Throws`, `Base Saving Throws`, `Base Attack
+  Bonus` (compared like the scaffold headings). A trade states the section when it names the reserved
+  anchor, or when its printed name or `power` names the statistic; under `Skills`, a trade about the
+  class skills or the skill ranks is enough. A section that changes nothing ("Any.") gets a
+  [`section` row](#trade-sentence-exceptions). Only archetypes with a base class entry are read: an
+  archetype of a familiar changes a creature.
+
+**In the app**, two archetypes that change the alignment can combine. Two that change the class skills, or
+the skill ranks, can combine with a note. Two that change the saving throws or the base attack bonus
+conflict, like two that change one feature (decision `2026-12-23-class-statistics-in-trades`).
 
 #### Migrating to format 2
 
@@ -385,7 +506,7 @@ Format 4 changes no existing key and no existing default, so the step from forma
 | `level`, when written, runs from 1 to 20 and agrees with an "At Nth level" or "Starting at Nth level" lead (also "Beginning at") when the first paragraph under the feature's heading has one. A paragraph without a lead states no level. | Fails. |
 | Every `by` names anchors of the same entry's `features`, in body order. | Fails. |
 | No listed feature's heading sits inside another listed feature's section (feature heads are siblings: give them one heading level; a subsection that is not listed may nest). | Fails. |
-| Every section after the opening text (the blocks before the first listed feature) of an archetype or class option that prints a trade sentence is a listed feature, or sits inside one. Exception (owner ruling 13 of 2026-11-24): a section under a scaffold heading (a heading in the closed scaffold list: `Bonus Feats`, `Weapon and Armor Proficiency`, `Skills`, `Alignment`, ...; owner ruling 33 of 2026-11-25 adds `Weapon and Armor Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`, `Skill Ranks per Level` and `Class Skills`; the Pearl Seeker (Aquatic Adventures p. 53) adds `Armor Proficiency and Class Skills`; the heading is compared without case, a trailing colon and an ability tag, so `Bonus Feats (Ex)` is `Bonus Feats`), wherever it sits and unless a listed feature contains it, may print trades; they have no `by`. The [variant sections of ruling 66](#printed-trade-sentences-without-a-trade) keep their sentences as prose. Any other unlisted heading with a trade sentence stays an error. | Fails. |
+| Every section after the opening text (the blocks before the first listed feature) of an archetype or class option that prints a trade sentence is a listed feature, or sits inside one. Exception (owner ruling 13 of 2026-11-24): a section under a scaffold heading (a heading in the closed scaffold list: `Bonus Feats`, `Weapon and Armor Proficiency`, `Skills`, `Alignment`, ...; owner ruling 33 of 2026-11-25 adds `Weapon and Armor Proficiencies`, `Weapon Proficiencies`, `Armor Proficiency`, `Armor Proficiencies`, `Skill Ranks per Level` and `Class Skills`; the Pearl Seeker (Aquatic Adventures p. 53) adds `Armor Proficiency and Class Skills`; the heading is compared without case, a trailing colon and an ability tag, so `Bonus Feats (Ex)` is `Bonus Feats`) or under the heading of a [class statistic](#class-statistics), wherever it sits and unless a listed feature contains it, may print trades; they have no `by`. The [variant sections of ruling 66](#printed-trade-sentences-without-a-trade) keep their sentences as prose. Any other unlisted heading with a trade sentence stays an error. | Fails. |
 | The trades agree with the trade sentences of their features (see [Drift](#drift-between-fields-and-body)). | Drift: fails. |
 
 The feature's section runs from its heading to the next heading of the same or a higher level, so
@@ -549,6 +670,38 @@ and keys derived from heading text do not count.
 The writer emits the inline table in class id order. Both the writer and the compiler
 omit an empty table, so groups without overrides keep their existing representation
 in TOML and in `option-groups.json`.
+
+### Options from a higher level
+
+Some classes print a second list of options, from a higher level and under its own heading, such as
+the major hexes of the witch. Such a list is an option group of its own with a `level` (#993):
+
+```toml
+[groups.witch-major-hex]
+label = "Witch major hexes"
+singular = "Witch major hex"
+classes = ["ref/class/witch"]
+feature = "major-hex"
+level = 10
+```
+
+`level` is the class level from which the reader can choose an option of the group. Any group can have
+one, and a class can have several such groups. An option moves to the group with its `group` value; its
+id stays. An option that only names a minimum level in its own text stays in its present group.
+
+`corpus-check` applies these rules to a group with `level`, and to no other group:
+
+- each class in `classes` has a granting heading, from `feature` or `feature_by_class`;
+- `level` equals the level that the `features` of each class give for that heading;
+- each option that a list under the heading names belongs to the group. The check reads the lists up
+  to the next heading of any level, and only the link that a list item opens with. Prose that links an
+  option does not count. An option of a group that shares no class with this one is only borrowed and
+  stays in its group. When two groups have the same granting heading, an option can be in either.
+
+The class page lists the groups with a `level` after the others, from the lowest level, and shows
+`From level 10` above the options. The page of such an option shows the same words. The writer emits
+`level` after `feature`. A group without the key keeps its representation in TOML and in
+`option-groups.json`, and an app that does not know the key ignores it.
 
 ## Stored and derived data
 
@@ -793,7 +946,10 @@ cannot state, kept as they were at the cut:
 - `[book_order]`, how upstream page numbers placed entries in books.
 
 Do not edit the file. These values describe the import, not the corpus. The
-upstream dataset pins stay in `legal.toml`.
+upstream dataset pins stay in `legal.toml`. There is one exception: when an entry becomes a
+[topic page](#topic-pages), delete its `[[book_order.unplaced]]` row. The row names a book that shows
+the entry without a place, and the page is in no book now. `corpus-check` fails until the row is gone.
+The counts in `[book_order]` stay as they are, because they count what the import did.
 
 `cargo xtask content` derives the report from these files and writes it to
 `coverage.json`.
@@ -1182,6 +1338,9 @@ file and line, when:
 - a `class_option` names a group missing from `option-groups.toml`, a declared
   group names a class that does not resolve, a group holds no option, an override names a class
   outside the group, or the applicable granting anchor is missing from the class headings;
+- an option group with a `level` has no granting heading for one of its classes, its level is not the
+  level of that feature in the class, or a list under the heading names an option of another group of
+  the class (see [Options from a higher level](#options-from-a-higher-level));
 - an add-on or revision does not take the id suffix its publication declares, or
   an id under an existing entry ends in a known suffix but holds no matching edge;
 - two publications share a suffix, or a suffix is not one id segment;
@@ -1195,6 +1354,8 @@ file and line, when:
   for every node with an entry, in a printed chapter, a catch-all, `Page order` or `Unpaged`
   chapter alike. The message names the line, the book, the node title, its top-level chapter, the entry and its
   `source_ids`. Remove the placement, or add the book to `source_ids` when it prints the entry;
+- an entry names no book and is not a topic page, or a page with the `topic-index` tag breaks a rule
+  of [Topic pages](#topic-pages);
 - a `[[books]]` block has no row in `publications.toml`. A book is a printed publication, so a
   web post or comic issue gets no book;
 - `exclusions.toml` repeats a row, resolves one row twice, has a `resolved` row that matches no
@@ -1212,7 +1373,7 @@ file and line, when:
 book:
 
 - a body link in an entry with no third-party source targets an entry whose `source_ids`
-  are all third-party;
+  are all third-party (a [topic page](#topic-pages) may list such an entry);
 - an entry mixes third-party and Paizo `source_ids`.
 
 The second rule is a heuristic. The corpus has no per-paragraph source attribution. The
@@ -1313,11 +1474,12 @@ sentence on purpose lists it in `trade-sentence-exceptions.toml`.
 
 ### Trade sentence exceptions
 
-`trade-sentence-exceptions.toml` in the corpus root is optional. It lists the printed trade
-sentences of a listed feature that state no concrete trade, such as Weretouched's "This alters her
+`trade-sentence-exceptions.toml` in the corpus root is optional. Each row excepts a printed trade
+sentence, or a section about a class statistic. A sentence row names the printed trade
+sentence of a listed feature that states no concrete trade, such as Weretouched's "This alters her
 other class features, as detailed in each relevant class feature." (Advanced Race Guide): a
 cross-reference to the features that follow. It follows `membership-exceptions.toml`. The file is
-plain data that only `corpus-check` reads; when it is absent, no sentence is excepted.
+plain data that only `corpus-check` reads; when it is absent, nothing is excepted.
 
 ```toml
 [[exception]]
@@ -1328,7 +1490,7 @@ reason = "..."                                  # why the sentence states no tra
 issue = "phynics/cast-iron#540"                 # the issue that decides it, as owner/repo#number
 ```
 
-Every key is required. `sentence` is a text that the printed sentence holds ("This alters ..." with
+Every key of the row is required. `sentence` is a text that the printed sentence holds ("This alters ..." with
 its phrase, or the phrase alone), case and spacing aside; it needs a text, as does `reason`; `issue`
 reads `owner/repo#number`; a second row for one `(entry, feature, sentence)` is an error, as is an
 unknown key. The list only shrinks: a row is an error (`remove the row`) when its entry does not
@@ -1336,6 +1498,22 @@ exist, the entry lists no such feature, or the feature prints no sentence withou
 quote names, for example because the trade is stored now. A malformed file is an error too, and the
 sentences are then checked without exceptions. A row is never a way to silence a new finding: a
 sentence that states a trade needs the trade.
+
+A section row settles the warning for a [section about a class statistic](#class-statistics) that
+changes nothing (#940). It has `section` instead of `feature` and `sentence`:
+
+```toml
+[[exception]]
+entry = "ref/arc-summoner/leshy-caller"         # the entry id
+section = "alignment"                           # the anchor of the section, outside the listed features
+reason = "The section prints Any, like the class."   # why it changes nothing
+issue = "phynics/cast-iron#940"                 # the issue that decides it, as owner/repo#number
+```
+
+All four keys are required. A second row for one `(entry, section)` is an error, and so is a row that
+settles nothing (`remove the row`): the entry does not exist or is no archetype of a class, it has no
+such section outside its features, or a trade states the section now. A row that mixes `section` with
+`feature` or `sentence` is an error.
 
 ## Affliction and trap statistics
 
@@ -1524,7 +1702,8 @@ block), and compares them with the trades that name the feature in `by`:
   here."), a trade without `by` may rest on a trade that the linked entry stores, with the same op
   and the same resolved feature and levels, or the same name when neither trade is resolved
   (decision `2026-12-22-identical-to-trades`). The link must follow the words directly, before the
-  first heading, and their subject must be "This" and one noun;
+  first heading, and their subject must be "This" and one noun. The third place only names the trade
+  (#940, the wider form of ruling 23): see [below](#a-place-that-names-the-trade);
 - a trade that names a feature that is not listed is drift.
 
 A trade sentence starts with `This`, `These` or `It`, then only subject words, then `replaces` or
@@ -1653,11 +1832,43 @@ with an en dash are the steps 1, 2, 3 and 4 (a head, a rising range of at most 2
 An entry without `features` (a single-power class option prints no heading and has none) takes the
 trade sentences anywhere in the normal part, with the same coverage rules: each sentence is covered
 by the trades of its op, and each trade appears in a sentence of its op. So a trade with no sentence
-is drift. A sentence in an entry that stores no trade is not compared: such an entry can be a page
+is drift, unless [a place names it](#a-place-that-names-the-trade). A sentence in an entry that stores no trade is not compared: such an entry can be a page
 that collects several archetypes, whose trades their own entries store (Animal Shamans, Oathbound
 Paladin), or can print a note about other options that reads like a trade ("These discoveries modify
 bombs ..."). A wording that the reader
 cannot read is fixed by adding the wording to the reader with a test, not by an exception list.
+
+#### A place that names the trade
+
+Print often describes a change and never says "This alters X". A trade without `by` needs no trade
+sentence when one place outside the listed features names it (#940; it widens ruling 23). The places are:
+
+- **A section** under a scaffold heading or a heading of a [class statistic](#class-statistics), in an
+  entry with or without `features`. The heading names the trade, or a sentence under it does.
+- **The opening text** before the first heading of the body, for an `alters` trade only. A body without a
+  heading has none: naming an ability inside the rule itself proves nothing.
+
+The conditions:
+
+- "Names" is the name comparison above. In the text only a sentence that is no trade sentence counts,
+  and a printed cross-reference or a comparison states nothing (ruling 16).
+- The place prints no trade sentence of the trade's own op. Each place is judged alone. One exception:
+  a trade on a class statistic may rest on a statistic section all the same (Herald Caller prints "4 +
+  Int modifier. This alters the cleric's class skills." under `Skill Ranks per Level`).
+- A `replaces` trade does not rest on a proficiency section (ruling 23).
+
+A listed feature needs none of this: a trade whose `by` names a feature without a sentence of its op is
+legal already (ruling 24), such as `{ alters = "Stunning fist", feature = "stunning-fist", by = ["stunning-fist"] }`.
+
+| Entry | Trades that rest on a place |
+|---|---|
+| Hamatulatsu Master (monk) | `{ replaces = "Normal monk bonus feats", feature = "bonus-feat" }`, `{ alters = "Alignment", feature = "alignment" }` |
+| Dual-Cursed Oracle | `{ replaces = "Additional class skills from her mystery", feature = "mystery", power = "class skills" }` |
+| Purifier (oracle), whose Bonus Spells section is only a list | `{ alters = "Bonus spells", feature = "mystery", power = "bonus spells" }` |
+| Patron Familiars (witch), in the opening text | `{ alters = "Familiar", feature = "witch-s-familiar" }`, `{ alters = "Patron spells", feature = "patron-spells" }` |
+| Bloodline Familiars (bloodrager, sorcerer), in the opening text | `{ alters = "Bonus spells", feature = "bloodline", power = "bloodline spell" }`. Not "Bonus spells from her bloodline": those words stand only in the sentence "This replaces ...". |
+| Crossblooded Rager (bloodrager) | `{ alters = "Bonus feats", feature = "bloodline", power = "bloodline feat" }`, `{ alters = "Bonus spells", feature = "bloodline", power = "bloodline spell" }` |
+| Monk of the Seven Forms | `{ alters = "Bonus feats", feature = "bonus-feat" }` |
 
 The feature of a trade has no second copy in the body. It is checked against the class entry's
 heading anchors, and a trade warns when its printed name resolves confidently to another anchor

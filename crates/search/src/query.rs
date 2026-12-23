@@ -567,7 +567,9 @@ impl SearchIndex {
                 *counts.kinds.entry(doc.kind.to_string()).or_default() += 1;
             }
             if fail == 0 || Some(fail) == source_bit {
-                *counts.sources.entry(doc.source.to_string()).or_default() += 1;
+                if !doc.source.is_empty() {
+                    *counts.sources.entry(doc.source.to_string()).or_default() += 1;
+                }
                 for book in self.extra_sources.get(&ord).into_iter().flatten() {
                     *counts.sources.entry(book.clone()).or_default() += 1;
                 }

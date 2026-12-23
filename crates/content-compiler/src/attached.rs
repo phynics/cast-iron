@@ -31,6 +31,7 @@ pub fn option_groups(corpus: &Corpus, entries: &[RuleEntry]) -> OptionGroupIndex
             singular: group.singular.clone(),
             feature: group.feature.clone(),
             feature_by_class: group.feature_by_class.clone(),
+            level: group.level,
             classes: group
                 .classes
                 .iter()
@@ -157,7 +158,7 @@ pub fn trades(corpus: &Corpus, entries: &mut [RuleEntry]) -> Result<TradeIndex, 
     {
         anchors.insert(
             class.entry.id.as_str(),
-            cast_iron_corpus::heading_keys(&class.entry)
+            cast_iron_corpus::trade_keys(&class.entry)
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect(),

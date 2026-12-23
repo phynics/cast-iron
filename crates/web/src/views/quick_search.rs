@@ -22,7 +22,7 @@ use crate::views::recent::{self, Recent};
 use crate::views::recent_searches::{self, RecentSearch, normalize};
 use crate::views::scope::{Scope, ScopePill};
 use crate::views::search::discovery_for;
-use crate::views::util::{addon_name, kind_name};
+use crate::views::util::{addon_name, kind_and_book, kind_name};
 use cast_iron_schema::{EntryId, EntryKind};
 use cast_iron_search::Query;
 use leptos::prelude::*;
@@ -689,25 +689,25 @@ fn watch_suggestions(quick: QuickSearch) {
                     });
                     // The row names the book that revised it, else one member book (the same rule
                     // as the search result rows).
-                    let source_id = library
-                        .stub(&id)
-                        .map(|stub| {
-                            crate::membership::listed_book(
-                                crate::membership::revision_source(stub, &hit.source),
-                                stub,
-                                &[],
-                                || library.row_book(stub),
-                            )
-                        })
-                        .unwrap_or(&hit.source);
-                    let book = library
-                        .source(source_id)
-                        .map_or(source_id, |source| source.title.as_str());
+                    let source_id = match library.stub(&id) {
+                        Some(stub) => crate::membership::listed_book(
+                            crate::membership::revision_source(stub, &hit.source),
+                            stub,
+                            &[],
+                            || library.row_book(stub),
+                        ),
+                        None => Some(hit.source.as_str()),
+                    };
+                    let book = source_id.map(|id| {
+                        library
+                            .source(id)
+                            .map_or(id, |source| source.title.as_str())
+                    });
                     let inactive = !discovery.is_eligible(&hit.id);
-                    let detail = format!(
-                        "{kind_label} · {book}{}",
-                        if inactive { " · Inactive" } else { "" }
-                    );
+                    let mut detail = kind_and_book(&kind_label, book);
+                    if inactive {
+                        detail.push_str(" · Inactive");
+                    }
                     let detail_matches = index
                         .as_ref()
                         .zip(highlighter.as_ref())

@@ -38,12 +38,13 @@ use crate::check::{feature_key, strip_ability_tag};
 use cast_iron_schema::FeatureRef;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One heading of a base class entry that a trade may name.
+/// One heading of a base class entry that a trade may name, or a class statistic under one of its
+/// printed names ([`crate::check_statistics::trade_keys`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseHeading {
     /// The id of the class entry that holds the heading.
     pub class: String,
-    /// The heading's URL anchor.
+    /// The heading's URL anchor, or the reserved anchor of the statistic.
     pub key: String,
     /// The heading's plain text, ability tag included.
     pub text: String,
