@@ -1367,6 +1367,48 @@ test("On a narrow screen the first menus and the order stay in view, and the res
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test("A menu button that is too narrow for its text shows the value whole, and the menu rows reach the edge with a gap (#673)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  const main = page.locator("main");
+  const seen = (group: string) => menuButton(page, group).locator(".filter-btn-text").evaluate((box) => {
+    const edge = box.getBoundingClientRect();
+    return [...box.querySelectorAll(":scope > span > span")].filter((part) => {
+      const rect = part.getBoundingClientRect();
+      return rect.width > 0 && rect.top > edge.top - 4 && rect.bottom < edge.bottom + 4 && rect.right <= edge.right + 1;
+    }).map((part) => part.textContent).join("");
+  });
+  const more = main.getByRole("button", { name: /^More( filters|: )/ });
+  for (const [facets, type, alignment] of [
+    ["", "Type: All types", "All alignments"],
+    ["?facet=alignment:neutral+good", "Type: All types", "Neutral Good"],
+    ["?facet=alignment:neutral+good&facet=alignment:neutral+evil", "Type: All types", "Alignment: 2"],
+  ]) {
+    await page.goto(`#/browse/kind/creature${facets}`);
+    if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
+    await expect(menuButton(page, "Alignment")).toBeEnabled();
+    await expect.poll(() => seen("Alignment")).toBe(alignment);
+    expect(await seen("Type")).toBe(type);
+  }
+  // The whole text stays the name.
+  await expect(main.getByRole("button", { name: "Alignment: 2 chosen", exact: true })).toBeVisible();
+  const boxes = await main.locator(".filter-row .filter-btn:visible").evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
+  const row = (await main.locator(".filter-row").boundingBox())!;
+  const tops = [...new Set(boxes.map((box) => Math.round(box.top)))].sort((a, b) => a - b);
+  for (const [i, top] of tops.entries()) {
+    if (i > 0) expect(top - tops[i - 1]).toBeGreaterThanOrEqual(44 + 7);
+  }
+  expect(Math.round(Math.max(...boxes.map((box) => box.right)))).toBe(Math.round(row.x + row.width));
+
+  // Large text on the smallest screen: the whole text wraps.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const text = menuButton(page, "Alignment").locator(".filter-btn-text");
+  await expect(text).toHaveText("Alignment: 2 chosen");
+  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("Escape closes the creature CR menu and returns focus to its button without changing the route", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/creature");
