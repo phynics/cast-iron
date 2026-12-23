@@ -386,6 +386,10 @@ The pool line groups dice from largest to smallest, for example `2d20 + d8`. Eac
 
 Its forms use text fields with a `--control-edge` border, and radio buttons and checkboxes of 1.2rem in `--accent` inside label rows of at least 44 px. A group of radio buttons is a `fieldset` with the card border and radius, a weight 600 legend and a hairline between its rows.
 
+Setup, Add class and Edit class share the class choice (`Class (spell list)`) and the casting style. In setup, the class sets the style from its own text; a manual choice of the style stays. In Edit class, a style that converts slots says so above Save, and the saved change offers Undo. `Level and slots` fills a class from its table. With several classes, a level heading gives the slots of each class (`Cleric: 1 ready, 2 open · Wizard: 1 open`) and new slots join the rows of their class. In play, a row that spends from a shared pool shows what is left (`3 of 4 slots left`), because the pool's line can be off screen.
+
+`Transfer worksheet` names the previous worksheet and restores it; the restore exchanges the two.
+
 ### Entry page
 
 `#/entry/<id>` is the entry page. From the top at 390 px, the shipped order is:

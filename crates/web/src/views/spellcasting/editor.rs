@@ -46,7 +46,7 @@ enum Accept {
         undo: bool,
     },
     Import(Transfer),
-    UndoImport,
+    RestorePrevious,
     Reset(bool),
 }
 
@@ -94,7 +94,7 @@ impl Confirm {
         Self {
             heading: "Reset worksheet?",
             detail: if backup {
-                "This clears the current worksheet so you can set up a new one. A copy is kept in Transfer worksheet.".into()
+                "This clears the current worksheet so you can set up a new one. To get it back, choose Transfer worksheet, then Restore previous worksheet.".into()
             } else {
                 "This removes the unreadable saved worksheet so you can start fresh.".into()
             },
@@ -116,10 +116,10 @@ impl Confirm {
                 page.set_mode(Mode::Play);
                 page.session.import(transfer.clone());
             }
-            Accept::UndoImport => {
+            Accept::RestorePrevious => {
                 page.close();
                 page.set_mode(Mode::Play);
-                page.session.undo_import();
+                page.session.restore_previous();
             }
             Accept::Reset(backup) => {
                 page.close();
@@ -142,9 +142,10 @@ impl Screen {
             }
             Self::FillClass(id) => {
                 let name = page.class_name(*id);
-                return ("Fill slots from class".into(), name);
+                return ("Level and slots".into(), name);
             }
-            Self::AddLevel => "Add a level",
+            Self::AddLevel => "Add a spell level",
+            Self::AddSlot(0) => "Add cantrip",
             Self::AddSlot(level) => return ("Add open slot".into(), level_name(*level)),
             Self::Capacity(class_id, level) => {
                 let name = page.class_name(*class_id);
@@ -427,6 +428,35 @@ fn SpecialtyPicker(value: RwSignal<Option<SlotKind>>) -> impl IntoView {
     }
 }
 
+/// The list that a class picks its spells from. It also names the class table that fills slots.
+const CLASS_LIST: &str = "Class (spell list)";
+
+#[component]
+fn StyleChoice(value: RwSignal<Style>, picked: Callback<()>) -> impl IntoView {
+    view! {
+        <fieldset class="worksheet-form">
+            <legend>"How do you spend slots?"</legend>
+            {Style::ALL.into_iter().map(|option| {
+                let explanation = match option {
+                    Style::Individual => "Prepare a spell in each slot or leave it open.",
+                    Style::Known => "Every known spell uses the shared pool for its level.",
+                    Style::Hybrid => "Prepare today's spells, then cast from shared pools.",
+                };
+                view! {
+                    <label class="worksheet-check">
+                        <input type="radio" name="casting-style" prop:checked=move || value.get() == option
+                            on:change=move |_| {
+                                picked.run(());
+                                value.set(option);
+                            } />
+                        <span><strong>{option.label()}</strong><br/><span class="worksheet-muted">{explanation}</span></span>
+                    </label>
+                }
+            }).collect_view()}
+        </fieldset>
+    }
+}
+
 #[component]
 fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
     let blank = !adding;
@@ -594,33 +624,15 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                 );
             }
         }>
-            <ChoiceMenu group_classes=true label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
+            <ChoiceMenu group_classes=true label=CLASS_LIST options=Signal::derive(move || spell_lists(page, false, None))
                 selected=Signal::derive(move || list.get()) choose=Callback::new(on_pick_list) />
+            <p class="worksheet-muted">"Choose a class here to fill in its slots. The label below is only a name."</p>
             <label>"Class label"
-                <input type="text" maxlength="60" placeholder="For example, Cleric or Wizard"
+                <input type="text" maxlength="60" placeholder="For example, Evoker"
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev)) />
             </label>
-            <fieldset class="worksheet-form">
-                <legend>"How do you spend slots?"</legend>
-                {Style::ALL.into_iter().map(|option| {
-                    let explanation = match option {
-                        Style::Individual => "Prepare a spell in each slot or leave it open.",
-                        Style::Known => "Every known spell uses the shared pool for its level.",
-                        Style::Hybrid => "Prepare today's spells, then cast from shared pools.",
-                    };
-                    view! {
-                        <label class="worksheet-check">
-                            <input type="radio" name="casting-style" prop:checked=move || style.get() == option
-                                on:change=move |_| {
-                                    touched_manual.set(true);
-                                    style.set(option);
-                                } />
-                            <span><strong>{option.label()}</strong><br/><span class="worksheet-muted">{explanation}</span></span>
-                        </label>
-                    }
-                }).collect_view()}
-            </fieldset>
+            <StyleChoice value=style picked=Callback::new(move |()| touched_manual.set(true)) />
             <Show when=move || loading_prog.get()>
                 <p class="worksheet-muted" role="status">"Loading class progression…"</p>
             </Show>
@@ -733,7 +745,7 @@ fn ClassesView(page: Page) -> impl IntoView {
                             </div>
                             <div class="worksheet-row-actions">
                                 <button type="button" class="btn" disabled=busy
-                                    on:click=move |_| page.open(Screen::FillClass(id))>"Fill slots"</button>
+                                    on:click=move |_| page.open(Screen::FillClass(id))>"Level and slots"</button>
                                 <button type="button" class="btn" disabled=busy
                                     on:click=move |_| page.open(Screen::EditClass(id))>"Edit"</button>
                             </div>
@@ -762,6 +774,10 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
     let name = RwSignal::new(initial.name.clone());
     let list = RwSignal::new(initial.list.clone());
     let book = RwSignal::new(initial.show_book);
+    let saved_style = initial.style;
+    let style = RwSignal::new(saved_style);
+    // Prepared slots and shared pools are stored differently, so this change converts them.
+    let converts = move || (saved_style == Style::Individual) != (style.get() == Style::Individual);
     let busy = page.session.busy.read_only();
     let can_remove = move || {
         !busy.get()
@@ -771,7 +787,6 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
             })
     };
     view! {
-        <p class="worksheet-muted">{initial.style.label()}</p>
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
             let trimmed = name.with_untracked(|s| s.trim().to_owned());
@@ -783,12 +798,13 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
                 Change::UpdateClass {
                     class_id,
                     name: trimmed,
+                    style: style.get_untracked(),
                     list: list.get_untracked(),
                     show_book: book.get_untracked(),
                 },
                 "Class settings saved.",
                 None,
-                false,
+                style.get_untracked() != saved_style,
             );
         }>
             <label>"Class label"
@@ -796,14 +812,22 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev)) />
             </label>
-            <ChoiceMenu group_classes=true label="Default spell list" options=Signal::derive(move || spell_lists(page, false, None))
+            <ChoiceMenu group_classes=true label=CLASS_LIST options=Signal::derive(move || spell_lists(page, false, None))
                 selected=Signal::derive(move || list.get()) choose=Callback::new(move |v| list.set(v)) />
+            <StyleChoice value=style picked=Callback::new(|()| ()) />
+            <Show when=converts>
+                <p class="worksheet-muted">{move || if style.get() == Style::Individual {
+                    "Each known spell takes a slot of its own. Open slots fill the rest."
+                } else {
+                    "Your slots become shared pools of the same size. Your spells and spent slots stay."
+                }}</p>
+            </Show>
             <Check value=book label="Track a spellbook" />
             <button type="submit" class="btn btn-primary" disabled=busy>"Save"</button>
         </form>
         <div class="worksheet-tools">
             <button type="button" class="btn" disabled=busy
-                on:click=move |_| page.open(Screen::FillClass(class_id))>"Fill slots from class"</button>
+                on:click=move |_| page.open(Screen::FillClass(class_id))>"Level and slots"</button>
             <Show when=move || page.is_multiclass()>
                 <button type="button" class="btn" disabled=move || !can_remove()
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
@@ -889,7 +913,7 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
             <p class="worksheet-muted" role="status">"Loading class progression…"</p>
         </Show>
         <Show when=move || !loading.get() && progression.with(Option::is_none)>
-            <p class="notice">"This class has no printed spells-per-day table. Add or edit levels manually."</p>
+            <p class="notice">"This class has no printed spells-per-day table. Add or edit spell levels manually."</p>
         </Show>
         <Show when=move || progression.with(Option::is_some)>
             <form class="worksheet-form" on:submit=move |ev| {
@@ -1049,6 +1073,13 @@ pub(super) fn ChoiceMenu(
     #[prop(optional)] group_classes: bool,
 ) -> impl IntoView {
     let options = Memo::new(move |_| options.get());
+    let find_label = move || {
+        if group_classes {
+            "Find a class".to_owned()
+        } else {
+            format!("Find a {}", label.to_lowercase())
+        }
+    };
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
     let trigger = NodeRef::<leptos::html::Button>::new();
@@ -1139,7 +1170,7 @@ pub(super) fn ChoiceMenu(
             </button>
             <Show when=move || open.get()>
                 <Show when=move || options.with(|options| options.len() > 10)>
-                    <FilterField label=format!("Filter {label}") value=Signal::derive(move || query.get())
+                    <FilterField label=find_label() value=Signal::derive(move || query.get())
                         change=Callback::new(move |value| query.set(value)) />
                     <p role="status" class="sr-only">{move || filtered.with(|rows|
                         crate::fmt::pluralize(rows.len(), "choice", "choices"))}</p>
@@ -1281,7 +1312,7 @@ fn AddLevel(page: Page) -> impl IntoView {
                     bonus: bonus.get_untracked(),
                     specialty: if is_individual() { specialty.get_untracked() } else { None },
                 },
-                "Level added.",
+                "Spell level added.",
                 Some(level_id(number)),
                 false,
             );
@@ -1299,32 +1330,34 @@ fn AddLevel(page: Page) -> impl IntoView {
                     <SpecialtyPicker value=specialty />
                 </Show>
             </Show>
-            <button type="submit" class="btn btn-primary" disabled=busy>"Add level"</button>
+            <button type="submit" class="btn btn-primary" disabled=busy>"Add spell level"</button>
         </form>
     }
 }
 
 #[component]
 fn AddSlotView(page: Page, level: u8) -> impl IntoView {
-    let first_individual = page.sheet.with_untracked(|s| {
+    // Every class can have cantrips. Only a prepared class has slots to add one by one.
+    let fits = move |style: Style| level == 0 || style == Style::Individual;
+    let first_class = page.sheet.with_untracked(|s| {
         s.as_ref()
-            .and_then(|s| s.classes.iter().find(|c| c.style == Style::Individual))
+            .and_then(|s| s.classes.iter().find(|c| fits(c.style)))
             .map_or(0, |c| c.id)
     });
-    let class_id = RwSignal::new(first_individual);
+    let class_id = RwSignal::new(first_class);
     let kind = RwSignal::new(SlotKind::Standard);
     let busy = page.session.busy.read_only();
     let kind_options = SlotKind::ALL
         .into_iter()
         .map(|k| (k.label().to_lowercase(), k.label().to_owned()))
         .collect::<Vec<_>>();
-    let individual_classes = Signal::derive(move || {
+    let class_options = Signal::derive(move || {
         page.sheet.with(|s| {
             s.as_ref()
                 .map(|s| {
                     s.classes
                         .iter()
-                        .filter(|c| c.style == Style::Individual)
+                        .filter(|c| fits(c.style))
                         .map(|c| (c.id.to_string(), c.summary_label()))
                         .collect::<Vec<_>>()
                 })
@@ -1334,6 +1367,13 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
     view! {
         <form class="worksheet-form" on:submit=move |ev| {
             ev.prevent_default();
+            if level == 0 {
+                if let Some(sheet) = page.sheet.get_untracked() {
+                    let purpose = Purpose::Row { class_id: class_id.get_untracked(), number: 0, row: None };
+                    page.open(Screen::Pick(Pick::new(purpose, &sheet)));
+                }
+                return;
+            }
             let _ = page.try_change(
                 Change::AddRow {
                     class_id: class_id.get_untracked(),
@@ -1346,30 +1386,34 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
                 false,
             );
         }>
-            <Show when=move || individual_classes.with(|c| c.len() > 1)>
+            <Show when=move || class_options.with(|c| c.len() > 1)>
                 <ChoiceMenu
                     label="Class"
-                    options=individual_classes
+                    options=class_options
                     selected=Signal::derive(move || class_id.get().to_string())
                     choose=Callback::new(move |k: String| {
                         if let Ok(id) = k.parse() { class_id.set(id); }
                     })
                 />
             </Show>
-            <ChoiceMenu
-                label="Slot type"
-                options=Signal::derive(move || kind_options.clone())
-                selected=Signal::derive(move || kind.get().label().to_lowercase())
-                choose=Callback::new(move |k: String| {
-                    kind.set(match k.as_str() {
-                        "bonus" => SlotKind::Bonus,
-                        "domain" => SlotKind::Domain,
-                        "school" => SlotKind::School,
-                        _ => SlotKind::Standard,
-                    });
-                })
-            />
-            <button type="submit" class="btn btn-primary" disabled=busy>"Add open slot"</button>
+            {(level != 0).then(|| view! {
+                <ChoiceMenu
+                    label="Slot type"
+                    options=Signal::derive(move || kind_options.clone())
+                    selected=Signal::derive(move || kind.get().label().to_lowercase())
+                    choose=Callback::new(move |k: String| {
+                        kind.set(match k.as_str() {
+                            "bonus" => SlotKind::Bonus,
+                            "domain" => SlotKind::Domain,
+                            "school" => SlotKind::School,
+                            _ => SlotKind::Standard,
+                        });
+                    })
+                />
+            })}
+            <button type="submit" class="btn btn-primary" disabled=busy>
+                {if level == 0 { "Choose a cantrip" } else { "Add open slot" }}
+            </button>
         </form>
     }
 }
@@ -1421,11 +1465,12 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
             .find(|r| r.key == row_key)?
             .clone();
         let individual = worksheet.class_is_individual(row.class_id, level);
-        Some((row, individual))
+        Some((row, individual, level == 0 && worksheet.is_multiclass()))
     });
-    let Some((row, individual)) = saved else {
+    let Some((row, individual, choose_class)) = saved else {
         return ().into_fresh();
     };
+    let class_id = RwSignal::new(row.class_id);
     let kind = RwSignal::new(row.notes.kind);
     let label = RwSignal::new(row.notes.label);
     let lock = RwSignal::new(row.notes.nonconvertible);
@@ -1449,12 +1494,18 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
         <p>{title}</p>
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            let _ = page.try_change(Change::Notes(level, row_key, SlotNotes {
-                kind: kind.get_untracked(),
-                label: label.with_untracked(|s| s.trim().to_owned()),
-                nonconvertible: lock.get_untracked(),
-            }), "Row updated.", Some(act_id(row_key)), false);
+            let _ = page.try_change(Change::Notes {
+                number: level,
+                key: row_key,
+                notes: SlotNotes {
+                    kind: kind.get_untracked(),
+                    label: label.with_untracked(|s| s.trim().to_owned()),
+                    nonconvertible: lock.get_untracked(),
+                },
+                class_id: choose_class.then(|| class_id.get_untracked()),
+            }, "Row updated.", Some(act_id(row_key)), false);
         }>
+            {choose_class.then(|| view! { <ClassSelect page value=class_id label="Class" /> })}
             {individual.then(|| view! {
                 <ChoiceMenu
                     label="Slot type"
@@ -1621,7 +1672,7 @@ fn StartingLists(page: Page) -> impl IntoView {
     });
     let busy = page.session.busy.read_only();
     view! {
-        <p>"Add editable references from your installed library up to your highest active spell level. Existing conversions stay on the worksheet."</p>
+        <p>"Add the spells that a cleric or druid can cast in place of a prepared spell, up to your highest spell level. You can edit each one. The conversions you already have stay."</p>
         <div class="worksheet-tools">
             {[
                 ("Cleric cure", CURE, "Use a slot eligible for cure conversion."),
@@ -1657,6 +1708,27 @@ fn review_transfer(page: Page, input: &str) -> Result<Transfer, &'static str> {
         })
     })?;
     Ok(transfer)
+}
+
+fn restore_previous(page: Page) -> Confirm {
+    let mut detail = match untrack(|| page.session.backup_roster()) {
+        Some(roster) => format!("This opens {roster}."),
+        None => "This removes the worksheet from the page.".into(),
+    };
+    if let Some(current) = page
+        .sheet
+        .with_untracked(|sheet| sheet.as_ref().map(Worksheet::roster_summary))
+    {
+        detail.push_str(&format!(
+            " The current worksheet, {current}, is kept, so you can switch back."
+        ));
+    }
+    Confirm {
+        heading: "Restore the previous worksheet?",
+        detail,
+        label: "Restore",
+        action: Accept::RestorePrevious,
+    }
 }
 
 #[component]
@@ -1726,12 +1798,12 @@ fn TransferView(page: Page) -> impl IntoView {
             <button type="submit" class="btn btn-primary" disabled=move || page.session.busy.get() || !page.aliases_ready.get()>"Review import"</button>
         </form>
         <Show when=move || page.session.has_backup()>
+            <p class="worksheet-muted">{move || match page.session.backup_roster() {
+                Some(roster) => format!("Previous worksheet: {roster}. The latest reset, import or restore replaced it."),
+                None => "The page had no worksheet before the latest import or restore.".into(),
+            }}</p>
             <button class="btn" disabled=page.session.busy.read_only()
-                on:click=move |_| page.open(Screen::Confirm(Confirm {
-                heading: "Restore the pre-import worksheet?",
-                detail: "This replaces the current worksheet with the copy saved before the latest import.".into(),
-                label: "Restore previous worksheet", action: Accept::UndoImport,
-            }))>"Undo import"</button>
+                on:click=move |_| page.open(Screen::Confirm(restore_previous(page)))>"Restore previous worksheet"</button>
         </Show>
     }
 }
