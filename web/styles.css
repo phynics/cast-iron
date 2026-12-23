@@ -3939,6 +3939,12 @@ main,
   margin-left: 0.5em;
 }
 
+/* An empty status takes no part in the flex row: else it can wrap alone and leave a blank line
+   under a line that fits. */
+.aon-copy-status:empty {
+  position: absolute;
+}
+
 /* The original-text disclosure is a block of its own, so the body's first line does not touch
    its summary. */
 .entry > .rel-original {
