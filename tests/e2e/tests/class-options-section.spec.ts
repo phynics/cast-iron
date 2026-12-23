@@ -10,7 +10,7 @@ import { installLibrary, openBookGroups, visibleWithout, waitControlled } from "
 // compiled corpus (docs/decisions/2026-11-27-class-options-section.md).
 
 const corpus = loadCorpus();
-const groups: { slug: string; label: string; singular: string; feature_by_class?: Record<string, string>; classes: string[]; entries: string[] }[] = JSON.parse(
+const groups: { slug: string; label: string; singular: string; level?: number; feature_by_class?: Record<string, string>; classes: string[]; entries: string[] }[] = JSON.parse(
   fs.readFileSync(path.join(GENERATED, corpus.version, "option-groups.json"), "utf8"),
 ).groups;
 const stubs = new Map<string, any>(corpus.catalog.entries.map((stub: any) => [stub.id, stub]));
@@ -19,11 +19,15 @@ const ROGUE = "ref/class/rogue";
 const WIZARD = "ref/class/wizard";
 const FIGHTER = "ref/class/fighter";
 const KINETICIST = "ref/class/kineticist";
+const WITCH = "ref/class/witch";
 const talents = groups.find((group) => group.slug === "rogue-talent")!;
+const advanced = groups.find((group) => group.slug === "advanced-rogue-talent")!;
 
 const switcher = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const stop = (page: Page, name: string) => switcher(page).getByRole("link", { name, exact: true });
 const chips = (page: Page) => page.getByRole("navigation", { name: "Option groups" });
+/** The chip or the link row of a group: its label from the start, so `Rogue talents` is not `Advanced rogue talents`. */
+const labelled = (label: string) => new RegExp(`^\\s*${label}`);
 const rows = (page: Page) => page.locator(".opt-rows > li");
 const countLine = (page: Page) => page.locator(".opt-list .list-count");
 
@@ -34,17 +38,18 @@ async function openClass(page: Page, id: string, query = "", width = 1280) {
   await expect(page.getByRole("heading", { level: 1, name: corpus.entries.get(id)!.title })).toBeVisible();
 }
 
-test("Rogue has an Options stop with a chip for rogue talents and its options as rows", async ({ page }) => {
+test("Rogue has an Options stop with a chip for each group of talents and the options as rows", async ({ page }) => {
   await openClass(page, ROGUE);
   await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Table", "Features", "Options", "Archetypes", "Favored"]);
   await expect(stop(page, "Options")).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
   await expect(page.locator('h2[data-class-section="options"]')).toHaveText("Options");
 
-  // One chip, the group's label and its count, marked as the one that is shown.
+  // A chip for each group, with its label and its count. The talents of every level come first and
+  // are shown; the advanced talents, which start at level 10, come after them (#993).
   const chip = chips(page).getByRole("link");
-  await expect(chip).toHaveCount(1);
-  await expect(chip).toHaveText(`${talents.label}${talents.entries.length}`);
-  await expect(chip).toHaveAttribute("aria-current", "true");
+  await expect(chip).toHaveText([talents, advanced].map((group) => `${group.label}${group.entries.length}`));
+  await expect(chip.first()).toHaveAttribute("aria-current", "true");
+  await expect(chip.last()).not.toHaveAttribute("aria-current");
 
   // The list: a count line, then a row for each option, A to Z, each opening its own page.
   await expect(countLine(page)).toHaveText(`${talents.entries.length} rogue talents`);
@@ -92,7 +97,8 @@ test("Rogue has an Options stop with a chip for rogue talents and its options as
 
 test("The feature that grants rogue talents has a row that opens the section at that group", async ({ page }) => {
   await openClass(page, ROGUE);
-  const link = page.locator(".opt-link a");
+  await expect(page.locator(".opt-link a")).toHaveCount(2);
+  const link = page.locator(".opt-link a", { hasText: labelled(talents.label) });
   await expect(link).toHaveCount(1);
   await expect(link).toContainText(`${talents.label} · ${talents.entries.length}`);
   // The row sits under the text of the feature it belongs to.
@@ -104,7 +110,7 @@ test("The feature that grants rogue talents has a row that opens the section at 
   await link.click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${ROGUE}?s=options&group=rogue-talent`);
   await expect(stop(page, "Options")).toHaveAttribute("aria-current", "true");
-  await expect(chips(page).getByRole("link")).toHaveAttribute("aria-current", "true");
+  await expect(chips(page).getByRole("link", { name: labelled(talents.label) })).toHaveAttribute("aria-current", "true");
   await expect(page.locator('h2[data-class-section="options"]')).toBeInViewport();
 });
 
@@ -116,6 +122,9 @@ const KEYED: { classId: string; slug: string; anchor: string }[] = [
   { classId: "ref/class/inquisitor", slug: "inquisition", anchor: "domain" },
   { classId: "ref/class/witch", slug: "witch-patron", anchor: "patron-spells" },
   { classId: "ref/class/summoner", slug: "summoner-evolution", anchor: "eidolon" },
+  { classId: "ref/class/unchained-rogue", slug: "advanced-rogue-talent", anchor: "advanced-talents" },
+  { classId: WITCH, slug: "witch-major-hex", anchor: "major-hex" },
+  { classId: WITCH, slug: "witch-grand-hex", anchor: "grand-hex" },
 ];
 
 // The current pin predates the Skald mapping. Exercise it as soon as the corpus supplies it.
@@ -187,6 +196,44 @@ test("A class with two groups has a chip each, and the address names the group t
   // An unknown group shows the class's first.
   await page.goto(`#/entry/${WIZARD}?s=options&group=nope`);
   await expect(chips(page).getByRole("link").first()).toHaveAttribute("aria-current", "true");
+});
+
+test("The options of a higher tier have their own group, which says from which level they open", async ({ page }) => {
+  const tiers = ["witch-hex", "witch-major-hex", "witch-grand-hex"].map((slug) => groups.find((group) => group.slug === slug)!);
+  const [hexes, major] = tiers;
+  expect(tiers.map((group) => group.level)).toEqual([undefined, 10, 18]);
+  // The hexes come first, whatever the order of the groups in the library, and state no level.
+  await openClass(page, WITCH, "?s=options", 390);
+  const labels = await chips(page).getByRole("link").allTextContents();
+  const place = tiers.map((group) => labels.findIndex((text) => labelled(group.label).test(text)));
+  expect(place).toEqual([...place].sort((a, b) => a - b));
+  expect(place[0]).toBeGreaterThanOrEqual(0);
+  const level = page.locator(".opt-level");
+  await page.goto(`#/entry/${WITCH}?s=options&group=${hexes.slug}`);
+  await expect(rows(page)).toHaveCount(hexes.entries.length);
+  await expect(level).toHaveCount(0);
+
+  // A link to a group further along the row shows its chip, not only its list.
+  const last = tiers[2];
+  for (const group of [major, last]) {
+    await page.goto(`#/entry/${WITCH}?s=options&group=${group.slug}`);
+    await expect(rows(page)).toHaveCount(group.entries.length);
+    await expect(level).toHaveText(`From level ${group.level}`);
+    const chip = chips(page).getByRole("link", { name: labelled(group.label) });
+    await expect(chip).toHaveAttribute("aria-current", "true");
+    await expect(chip).toBeInViewport({ ratio: 0.99 });
+  }
+
+  // The option's own page says it too.
+  const name = (await rows(page).first().locator(".opt-name").textContent())!;
+  await rows(page).first().locator("a").click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(page.locator(".entry-meta")).toContainText(`From level ${last.level}`);
+
+  // An advanced talent is in its own list and not among the talents of every level.
+  const opportunist = "ref/talent/opportunist";
+  expect(advanced.entries).toContain(opportunist);
+  expect(talents.entries).not.toContain(opportunist);
 });
 
 test("A class with no option group has no Options stop and drops an address that names it", async ({ page }) => {
@@ -283,11 +330,11 @@ test("With a book turned off, its options leave the chip count and the list", as
   await expect(toggle).not.toBeChecked();
 
   await page.goto(`#/entry/${ROGUE}?s=options`);
-  await expect(chips(page).getByRole("link")).toHaveText(`${talents.label}${kept.length}`);
+  await expect(chips(page).getByRole("link", { name: labelled(talents.label) })).toHaveText(`${talents.label}${kept.length}`);
   await expect(countLine(page)).toHaveText(`${kept.length} rogue talents`);
   await expect(rows(page)).toHaveCount(kept.length);
   // The link row counts the same, and the book is not in the book menu.
-  await expect(page.locator(".opt-link a")).toContainText(`${talents.label} · ${kept.length}`);
+  await expect(page.locator(".opt-link a", { hasText: labelled(talents.label) })).toContainText(`${talents.label} · ${kept.length}`);
   await page.getByRole("button", { name: "Book: All books" }).click();
   await expect(page.getByRole("link", { name: new RegExp(`^${bookTitle}, `) })).toHaveCount(0);
 });

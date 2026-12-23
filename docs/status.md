@@ -8,10 +8,10 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.85`, commit `d873784d57d2315070ad2dcc587276b2163423b7` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-85.md). |
-| Content version | `v0d9fcdfdcbb7c184` on main; `v7aae88457c86a99d` on [release](status/2026-12-23-release-bdc645c1-corpus-v0-1-84.md) |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.86`, commit `192078bf98b529370ef1a53b78c16be7fed02721` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-86-schema-11.md). |
+| Content version | `v3b4719f8410d25cd` on main; `v0d9fcdfdcbb7c184` on [release](status/2026-12-23-pin-corpus-v0-1-85.md) |
 | Library | 31,807 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
-| `SCHEMA_VERSION` | 10 on main and on [release](decisions/2026-12-23-deities-and-templates-are-kinds-schema-10.md) |
+| `SCHEMA_VERSION` | [11 on main](decisions/2026-12-23-topic-pages-have-no-book.md); [10 on release](decisions/2026-12-23-deities-and-templates-are-kinds-schema-10.md) |
 | `INDEX_FORMAT_VERSION` | [3 on main and release](decisions/2026-12-16-search-index-v3-postings.md) |
 
 ## Main and release
