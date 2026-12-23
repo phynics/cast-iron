@@ -38,4 +38,16 @@ book section has a new position number, because the entry before it left the boo
 
 ## Upgrade check
 
-To be recorded before the merge.
+A local origin served a build of the
+[published release](2026-12-23-release-ba28eb6c-corpus-v0-1-85.md) (schema 10) and then
+this build (schema 11), to one Chromium and one WebKit profile at 390 × 844.
+
+- The old app offered only the app update, and the old library stayed active.
+- The new app read the old library, in Chromium also offline.
+- An interrupted library update left the old library active. The update then
+  resumed and activated `v3b4719f8410d25cd`.
+- Stars on Sarenrae, Fireball, Accursed and the topic page Specific Rulesets, and the
+  Continue reading point, were kept. Verify library matched all 276 files, and the old
+  cache was removed.
+- No third-party request was recorded. WebKit logged the stylesheet message that the
+  test tool causes; there was no other console error.
