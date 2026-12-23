@@ -11,6 +11,7 @@ use crate::attack_routine::*;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::dialog_entries::DialogEntries;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::set_title;
@@ -81,10 +82,6 @@ impl Page {
         if !untrack(|| self.session.can_edit()) {
             return;
         }
-        let (profile, first_weapon) = self.session.sheet.with_untracked(|sheet| {
-            let profile = id.and_then(|id| sheet.weapon(id).cloned().map(|weapon| (id, weapon)));
-            (profile, sheet.weapons.is_empty())
-        });
         let opener = event
             .target()
             .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
@@ -92,7 +89,29 @@ impl Page {
             .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok());
         self.opener.set_value(opener);
         self.status.set(String::new());
+        if self.resume() {
+            return;
+        }
+        let (profile, first_weapon) = self.session.sheet.with_untracked(|sheet| {
+            let profile = id.and_then(|id| sheet.weapon(id).cloned().map(|weapon| (id, weapon)));
+            (profile, sheet.weapons.is_empty())
+        });
         self.draft.set(Draft::open(profile, off_hand, first_weapon));
+    }
+
+    /// Whether Back put away a weapon form with unsaved input.
+    fn has_kept_form(self) -> bool {
+        self.draft
+            .with(|draft| draft.is_kept(|id| self.session.sheet.with(|s| s.weapon(id).is_some())))
+    }
+
+    /// Shows the form that Back put away. Returns false when there is none.
+    fn resume(self) -> bool {
+        let kept = untrack(|| self.has_kept_form());
+        if kept {
+            self.draft.update(Draft::resume);
+        }
+        kept
     }
 }
 
@@ -136,6 +155,10 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
             ))}
             <WeaponEditor />
             <p class="sr-only" role="status">{move || page.status.get()}</p>
+            <div class="attack-actions" hidden=move || !page.has_kept_form()>
+                <span>"You have a weapon that is not saved."</span>
+                <button type="button" class="btn" on:click=move |_| { page.resume(); }>"Continue editing"</button>
+            </div>
             <div hidden=move || corrupt.with(Option::is_some)>
             <div class="attack-layout">
                 <section aria-label="Worksheet">

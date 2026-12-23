@@ -1244,7 +1244,7 @@ pub fn navigate(route: &Route) {
 ///
 /// The new entry starts with no history state, on purpose. Its fields describe one entry:
 /// `scrollId` is that entry's scroll offset, and `quickSearch` marks the entry that Quick search
-/// pushed. Copying them (as [`push_flagged_entry`] does for the page that is on screen) would
+/// pushed. Copying them (as [`push_layer_entry`] does for the page that is on screen) would
 /// give two entries one scroll offset and mark this one as a Quick search entry.
 pub fn push(route: &Route) {
     push_with_state(route, &wasm_bindgen::JsValue::NULL);
@@ -1283,26 +1283,31 @@ fn push_with_state(route: &Route, state: &wasm_bindgen::JsValue) {
 /// Replaces the current history entry, such as while a search box types.
 /// `replaceState` fires no `hashchange`, so this updates the route signal itself.
 pub fn replace(route: &Route) {
-    replace_with_state(route, true);
+    replace_with_state(route, &current_state());
 }
 
 /// Replaces the current history entry with a different page. The entry starts clean, so the
 /// page gets its own scroll offset instead of the one of the page it replaces. Quick search
 /// uses this when it leaves its own entry for a result.
 pub fn replace_as_new_page(route: &Route) {
-    replace_with_state(route, false);
+    replace_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
 
-fn replace_with_state(route: &Route, keep_state: bool) {
+/// [`replace_as_new_page`], with `field` set to true as [`push_flagged`] does.
+pub fn replace_flagged(route: &Route, field: &str) {
+    let state = state_with(
+        &wasm_bindgen::JsValue::NULL,
+        field,
+        &wasm_bindgen::JsValue::TRUE,
+    );
+    replace_with_state(route, &state);
+}
+
+fn replace_with_state(route: &Route, state: &wasm_bindgen::JsValue) {
     let Some(history) = web_sys::window().and_then(|w| w.history().ok()) else {
         return;
     };
-    let state = if keep_state {
-        history.state().unwrap_or(wasm_bindgen::JsValue::NULL)
-    } else {
-        wasm_bindgen::JsValue::NULL
-    };
-    let _ = history.replace_state_with_url(&state, "", Some(&route.href()));
+    let _ = history.replace_state_with_url(state, "", Some(&route.href()));
     if let Some(write) = ROUTE_WRITE.with(|cell| cell.get()) {
         crate::focus_guard::begin_navigation();
         write.set(read_location_route());
@@ -1318,13 +1323,15 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 // ---- history state ---------------------------------------------------------------------
 //
 // One object describes every history entry the app touches. Each owner reads and writes only its
-// own field and copies the others: `scrollId` belongs to the scroll memory below, and
-// `quickSearch` marks the entry that Quick search pushes. `{ scrollId: 7, quickSearch: true }`
-// is one entry that has both.
+// own field and copies the others: `scrollId` belongs to the scroll memory below, `quickSearch`
+// marks the entry that Quick search pushes, and `dialog` those of a tool's full-screen dialog
+// (`views::dialog_entries`). `{ scrollId: 7, quickSearch: true }` is one entry that has two.
 
 const SCROLL_ID_FIELD: &str = "scrollId";
 /// The field that marks the history entry that Quick search pushed.
 pub const QUICK_SEARCH_FIELD: &str = "quickSearch";
+/// The field that marks the history entries of a tool's full-screen dialog (#971).
+pub const DIALOG_FIELD: &str = "dialog";
 /// The field that marks the history entry that holds a share link (#504): a number drawn once
 /// for the entry (see [`mark_current_entry`]). Only that entry has it.
 pub const SHARE_LINK_FIELD: &str = "shareLink";
@@ -1395,26 +1402,60 @@ pub fn mark_current_entry(field: &str) -> u32 {
     mark
 }
 
-/// Pushes a history entry for the page that is on screen, flagged with `field`. The entry keeps
-/// the scroll id of the page, so Back to it restores the same offset, and nothing else: every
-/// other field of the page's entry (a share link's mark, how Manage books was opened) says
-/// something about that one entry, and a copy on this one would let a task that finishes later
-/// take the new entry for the old one. The one thing it records about a share link's mark is
-/// [`SHARE_LINK_LAYER_FIELD`], under another name. Returns false when the browser refuses the push.
-pub fn push_flagged_entry(field: &str) -> bool {
+/// The level of the layer whose history entry the browser is on, in `field`: 1 for a layer over the
+/// page, 2 for a step inside it, and 0 on an entry that is no layer's.
+pub fn layer_level(field: &str) -> u32 {
+    state_field(&current_state(), field).map_or(0, |value| match value.as_f64() {
+        Some(level) => level as u32,
+        None => u32::from(value.is_truthy()),
+    })
+}
+
+/// Pushes a history entry for a layer over the page that is on screen, with its level in `field`.
+/// The first level is plain `true`. The entry keeps the scroll id of the page, so Back to it
+/// restores the same offset, and the fields in `keep`, and nothing else: every other field of the
+/// page's entry (a share link's mark, how Manage books was opened) says something about that one
+/// entry, and a copy on this one would let a task that finishes later take the new entry for the
+/// old one. The one thing it records about a share link's mark is [`SHARE_LINK_LAYER_FIELD`], under
+/// another name. Returns false when the browser refuses the push.
+pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
     let Some(history) = web_sys::window().and_then(|w| w.history().ok()) else {
         return false;
     };
+    let current = current_state();
     let mut state = js_sys::Object::new();
-    if let Some(id) = state_field(&current_state(), SCROLL_ID_FIELD) {
-        state = state_with(&state, SCROLL_ID_FIELD, &id);
+    for kept in std::iter::once(&SCROLL_ID_FIELD).chain(keep) {
+        if let Some(value) = state_field(&current, kept) {
+            state = state_with(&state, kept, &value);
+        }
     }
-    let state = state_with(&state, field, &wasm_bindgen::JsValue::TRUE);
+    let mark = if level == 1 {
+        wasm_bindgen::JsValue::TRUE
+    } else {
+        f64::from(level).into()
+    };
+    let state = state_with(&state, field, &mark);
     let state = match current_entry_mark(SHARE_LINK_FIELD) {
         Some(mark) => state_with(&state, SHARE_LINK_LAYER_FIELD, &f64::from(mark).into()),
         None => state,
     };
     history.push_state_with_url(&state, "", None).is_ok()
+}
+
+/// Goes back over `steps` history entries.
+pub fn go_back_by(steps: u32) {
+    if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+        let _ = history.go_with_delta(-(steps as i32));
+    }
+}
+
+/// Whether the browser itself scrolls when it returns to the current history entry. An entry that
+/// is pushed next takes the setting over.
+pub fn browser_restores_scroll(on: bool) {
+    if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+        let mode = if on { "auto" } else { "manual" };
+        let _ = js_sys::Reflect::set(&history, &"scrollRestoration".into(), &mode.into());
+    }
 }
 
 thread_local! {
