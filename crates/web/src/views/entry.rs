@@ -708,8 +708,8 @@ fn EntryView(
                     .source(library.row_book(s))
                     .map(|source| source.title.as_str());
                 match book {
-                    Some(book) if !book.is_empty() => format!(" · {kind} · {book}"),
-                    _ => format!(" · {kind}"),
+                    Some(book) if !book.is_empty() => format!("{kind} · {book}"),
+                    _ => kind.to_string(),
                 }
             });
             let href = Route::Entry {
@@ -723,7 +723,7 @@ fn EntryView(
             view! {
                 <li>
                     <a href=href>{title}</a>
-                    {meta.map(|m| view! { <span class="muted">{m}</span> })}
+                    {meta.map(|m| view! { <span class="muted rel-meta">{m}</span> })}
                 </li>
             }
         })

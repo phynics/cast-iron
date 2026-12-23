@@ -1224,6 +1224,13 @@ mark {
   padding: 0;
 }
 
+/* The kind and the book of a reference have their own line, so a long title never leaves a `·` at
+   the start of a line (#985). */
+.ref-list .rel-meta,
+.rel-list .rel-meta {
+  padding-bottom: var(--space-2);
+}
+
 @media (min-width: 48rem) {
   .entry-list {
     columns: 2;
@@ -4117,7 +4124,8 @@ main,
   overflow-wrap: anywhere;
 }
 
-/* An archetype's muted `Replaces …` line inside its group row. */
+/* The muted second line of a row: what an archetype or a racial trait replaces, or the kind and
+   the book of a reference. */
 .rel-meta {
   display: block;
   flex-basis: 100%;

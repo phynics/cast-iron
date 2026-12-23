@@ -227,13 +227,13 @@ fn row_view(
         .href();
         view! { <a class="muted backlink-anchor" href=href>{format!("at {text}")}</a> }
     });
-    let meta = format!(" · {kind} · {}", row.book);
+    let meta = format!("{kind} · {}", row.book);
     let _ = library;
     view! {
         <li>
             <a href=href>{title}</a>
-            <span class="muted">{meta}</span>
             {anchor}
+            <span class="muted rel-meta">{meta}</span>
         </li>
     }
 }
