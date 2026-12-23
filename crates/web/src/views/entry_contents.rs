@@ -6,7 +6,7 @@ use crate::views::footnotes;
 use crate::views::icons;
 use crate::views::rich::{keyed_headings, plain_text};
 use cast_iron_schema::headings::feature_heads;
-use cast_iron_schema::{Block, EntryId, RuleEntry};
+use cast_iron_schema::{Block, EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,16 +99,27 @@ pub fn matching_heading(body: &[Block], query: &str) -> Option<String> {
 /// class feature of the entry carries the feature's name there (#540), because the results page
 /// does not read the entry; the entry page resolves it here, from the entry it loaded. An anchor
 /// that already is a listed feature's anchor, or that names no feature, is returned as it is, so
-/// an alias that the entry no longer lists opens the entry at the top.
+/// an alias that the entry no longer lists opens the entry at the top. In a rule entry every
+/// heading is such a name (#974): Quick search opens `Weapons` at `Flaming Burst`.
 pub fn resolve_anchor(entry: &RuleEntry, anchor: &str) -> String {
     let heads = feature_heads(&entry.body, entry.fields.features());
     if heads.iter().any(|head| head.anchor == anchor) {
         return anchor.to_string();
     }
-    heads
-        .into_iter()
-        .find(|head| head.name == anchor)
-        .map_or_else(|| anchor.to_string(), |head| head.anchor)
+    if let Some(head) = heads.into_iter().find(|head| head.name == anchor) {
+        return head.anchor;
+    }
+    if entry.kind == EntryKind::Rule {
+        let all = headings(&entry.body);
+        if !all.iter().any(|heading| heading.anchor == anchor)
+            && let Some(heading) = all
+                .into_iter()
+                .find(|heading| heading.title.trim().eq_ignore_ascii_case(anchor.trim()))
+        {
+            return heading.anchor;
+        }
+    }
+    anchor.to_string()
 }
 
 /// The article lists its sections from this many headings on. A listed feature is a heading of
@@ -279,7 +290,7 @@ mod tests {
 
     #[test]
     fn a_feature_name_in_the_anchor_resolves_to_the_feature_that_prints_it() {
-        use cast_iron_schema::{ArchetypeFields, EntryKind, FeatureFact, Provenance, TypedFields};
+        use cast_iron_schema::{ArchetypeFields, FeatureFact, Provenance, TypedFields};
         let entry = RuleEntry {
             id: EntryId::parse("ref/arc-fighter/two-handed-fighter").unwrap(),
             kind: EntryKind::Archetype,
@@ -329,6 +340,14 @@ mod tests {
             resolve_anchor(&entry, "Shattering Strike (Ex)"),
             "Shattering Strike (Ex)"
         );
+
+        // Every heading of a rule is a name that Quick search can carry (#974).
+        let mut rule = entry;
+        rule.kind = EntryKind::Rule;
+        rule.fields = TypedFields::None;
+        assert_eq!(resolve_anchor(&rule, "Piledriver (Ex)"), "piledriver");
+        assert_eq!(resolve_anchor(&rule, "piledriver"), "piledriver");
+        assert_eq!(resolve_anchor(&rule, "Gone"), "Gone");
     }
 
     #[test]

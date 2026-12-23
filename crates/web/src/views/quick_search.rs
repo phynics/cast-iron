@@ -24,7 +24,7 @@ use crate::views::scope::{Scope, ScopePill};
 use crate::views::search::discovery_for;
 use crate::views::util::{addon_name, kind_name};
 use cast_iron_schema::{EntryId, EntryKind};
-use cast_iron_search::{CORRECTION_MAX_HITS, Query};
+use cast_iron_search::Query;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::rc::Rc;
@@ -64,6 +64,9 @@ pub struct QuickSearch {
     correction: RwSignal<Option<String>>,
     /// True while a suggestion lookup is waiting on the search index (#794).
     loading: RwSignal<bool>,
+    /// True when the last finished lookup for typed text found no entry. It keeps its answer while
+    /// the next lookup runs, so the line does not flicker as the reader types on.
+    no_matches: RwSignal<bool>,
     inactive_count: RwSignal<usize>,
     reveal: RwSignal<bool>,
     recents: RwSignal<Vec<RecentSearch>>,
@@ -218,6 +221,7 @@ impl QuickSearch {
             suggestions: RwSignal::new(Vec::new()),
             correction: RwSignal::new(None),
             loading: RwSignal::new(false),
+            no_matches: RwSignal::new(false),
             inactive_count: RwSignal::new(0),
             reveal: RwSignal::new(false),
             recents: RwSignal::new(Vec::new()),
@@ -451,7 +455,7 @@ impl QuickSearch {
         match row {
             Row::Entry(suggestion) => self.go(Route::Entry {
                 id: suggestion.id.clone(),
-                anchor: None,
+                anchor: suggestion.anchor.clone(),
                 book: None,
                 section: None,
                 arch: Default::default(),
@@ -580,6 +584,7 @@ fn watch_suggestions(quick: QuickSearch) {
             quick.correction.set(None);
             quick.loading.set(false);
             quick.inactive_count.set(0);
+            quick.no_matches.set(false);
             return;
         }
         let discovery = discovery_for(&library, cache, revision);
@@ -621,18 +626,12 @@ fn watch_suggestions(quick: QuickSearch) {
                 }),
                 None => hits,
             };
-            // A query that finds little may be a misspelling. The engine decides, in a few
-            // milliseconds, only for such a query; a broad one never asks.
-            let fixed = if hits.len() <= CORRECTION_MAX_HITS {
-                discovery
-                    .suggest_correction(&typed, &filters, false)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|correction| correction.text)
-            } else {
-                None
-            };
+            let fixed = discovery
+                .suggest_correction(&typed, &filters, false, hits.len())
+                .await
+                .ok()
+                .flatten()
+                .map(|correction| correction.text);
             let mut hits = dedupe_hits(shortest_completion_first(hits, &typed), MAX_SUGGESTIONS);
             // Apply the inactive predicate before the limit, even when active hits fill the list.
             let mut inactive_count = 0usize;
@@ -644,16 +643,15 @@ fn watch_suggestions(quick: QuickSearch) {
                 if let Some(state) = &revisions {
                     extra.retain(|hit| !state.hides(&hit.id));
                 }
+                // One count per title and kind, as the rows and the results page show them.
+                let extra = dedupe_hits(shortest_completion_first(extra, &typed), usize::MAX);
                 // A capped lookup stays capped when a revision hides some of its hits.
                 inactive_count = match extra.len() {
                     1.. if capped => LOOKUP_LIMIT,
                     n => n,
                 };
                 if include {
-                    hits.extend(dedupe_hits(
-                        shortest_completion_first(extra, &typed),
-                        MAX_SUGGESTIONS,
-                    ));
+                    hits.extend(extra.into_iter().take(MAX_SUGGESTIONS));
                 }
             }
             let highlighter = index.as_ref().map(|idx| idx.highlighter(&query));
@@ -679,10 +677,16 @@ fn watch_suggestions(quick: QuickSearch) {
                         (None, Some(group)) => group,
                         (None, None) => kind,
                     };
-                    let kind_label = match hit.alias {
-                        Some(alias) => format!("{row_kind} — {alias}"),
-                        None => row_kind.to_owned(),
+                    let kind_label = match (&hit.alias, super::search::row_parent(&library, &id)) {
+                        (Some(alias), _) => format!("{row_kind} — {alias}"),
+                        (None, Some(parent)) => format!("{row_kind} · {parent}"),
+                        (None, None) => row_kind.to_owned(),
                     };
+                    // The row that names a section opens there, as the results page does.
+                    let anchor = hit.alias.clone().filter(|_| {
+                        hit.kind == EntryKind::Rule.slug()
+                            || super::search::feature_alias_kind(&hit.kind)
+                    });
                     // The row names the book that revised it, else one member book (the same rule
                     // as the search result rows).
                     let source_id = library
@@ -715,6 +719,7 @@ fn watch_suggestions(quick: QuickSearch) {
                         title_matches: hit.title_matches,
                         detail,
                         detail_matches,
+                        anchor,
                     })
                 })
                 .collect();
@@ -724,6 +729,7 @@ fn watch_suggestions(quick: QuickSearch) {
                 quick.loading.try_set(false);
                 quick.inactive_count.try_set(inactive_count);
                 quick.correction.try_set(fixed);
+                quick.no_matches.try_set(list.is_empty());
                 quick.suggestions.try_set(list);
                 // Recorded two frames later, if no newer lookup replaced this one (#423).
                 crate::diagnostics::record_search_painted(
@@ -868,6 +874,8 @@ pub fn QuickSearchLayer() -> impl IntoView {
                         if quick.suggestions_shown() {
                             quick.list_open.set(false);
                             quick.active.set(None);
+                            // The list can hold the focused control, "Show matches…" (#974).
+                            quick.focus_field();
                         } else {
                             quick.dismiss();
                         }
@@ -924,7 +932,8 @@ pub fn QuickSearchLayer() -> impl IntoView {
                         placeholder=move || {
                             quick.scope.with(|scope| {
                                 scope.as_ref().map_or_else(
-                                    || "Search spells, feats, rules…".to_string(),
+                                    // The field is narrow beside Cancel on a phone.
+                                    || "Search the rules".to_string(),
                                     Scope::placeholder,
                                 )
                             })
@@ -1110,7 +1119,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                                     }.into_any(),
                                     Row::SeeAll(text) => view! {
                                         <span class="quick-search-name">
-                                            {format!("See all results for “{text}”")}
+                                            {quick_rows::see_all_label(text)}
                                         </span>
                                     }.into_any(),
                                     Row::Search(search) => view! {
@@ -1211,8 +1220,13 @@ pub fn QuickSearchLayer() -> impl IntoView {
                         let status = loading.then(|| view! {
                             <p class="quick-search-status muted">"Loading search index…"</p>
                         });
-                        // After the suggestions, so an active match always comes first (#917).
                         let count = quick.inactive_count.get();
+                        let none = (quick.no_matches.get() && !loading && expanded()).then(|| {
+                            let scope = quick.scope.get().map(|scope| scope.label());
+                            let line = quick_rows::no_match_line(scope.as_deref(), count > 0);
+                            view! { <p class="quick-search-status muted">{line}</p> }
+                        });
+                        // After the suggestions, so an active match always comes first (#917).
                         let inactive = (count > 0 && !loading && expanded()).then(|| {
                             view! {
                                 <p class="quick-search-status">
@@ -1233,6 +1247,7 @@ pub fn QuickSearchLayer() -> impl IntoView {
                         });
                         view! {
                             {status}
+                            {none}
                             <div class="quick-search-groups">{groups}</div>
                             {inactive}
                             <Show when=move || {

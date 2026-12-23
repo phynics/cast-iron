@@ -1408,6 +1408,13 @@ mark {
   appearance: none;
 }
 
+/* An empty field has no clear button, so its placeholder takes that room; a long one ends in an
+   ellipsis instead of half a word. */
+.search-field input[type="search"]:placeholder-shown {
+  padding-inline-end: var(--space-2);
+  text-overflow: ellipsis;
+}
+
 .search-field input[type="search"]::-webkit-search-cancel-button,
 .search-field input[type="search"]::-webkit-search-decoration {
   -webkit-appearance: none;
