@@ -15,6 +15,7 @@ use crate::fmt;
 use crate::library::Library;
 use crate::option_list::{self, OptionRow};
 use crate::route::{ArchFilter, OptionChoice, Route, push, replace, use_route};
+use crate::short_view::{Pinned, pinned};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, dismiss_on_change, focus_by_id, menu_button, menu_panel,
 };
@@ -88,13 +89,17 @@ fn scrolled() -> f64 {
 }
 
 /// How far down the page the sticky bar of a class page covers the view: the masthead and the
-/// switcher.
+/// switcher, less the bars that scroll away in a short view.
 pub fn covered_to() -> f64 {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return 0.0;
     };
-    ["header.app-header", ".section-switcher"]
-        .iter()
+    let bars: &[&str] = match pinned() {
+        Pinned::All => &["header.app-header", ".section-switcher"],
+        Pinned::SubBar => &[".section-switcher"],
+        Pinned::Nothing => &[],
+    };
+    bars.iter()
         .filter_map(|selector| document.query_selector(selector).ok().flatten())
         .filter_map(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
         .map(|element| f64::from(element.offset_height()))

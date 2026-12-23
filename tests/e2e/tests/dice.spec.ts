@@ -204,3 +204,15 @@ test("Dice supports touch and keyboard quick rolls at the cap with reduced motio
   await activate(button(page, "Roll"), isMobile);
   await expect(faces(page)).toHaveCount(20);
 });
+
+test("Dice show a roll that large text would leave above the screen (#979)", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await activate(button(page, "d20"), isMobile);
+  await activate(button(page, "d20"), isMobile);
+  const roll = button(page, "Roll");
+  await roll.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(status(page)).not.toBeInViewport();
+  await activate(roll, isMobile);
+  await expect(page.locator(".dice-total")).toBeInViewport({ ratio: 0.99 });
+});

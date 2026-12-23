@@ -515,6 +515,7 @@ fn Reader(library: Library) -> impl IntoView {
                     <ReportProblem />
                 </p>
             </footer>
+            {crate::short_view::probe()}
         </div>
     }
 }

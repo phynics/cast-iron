@@ -1,6 +1,6 @@
 use super::{
     icons,
-    util::{effect, set_title},
+    util::{effect, scroll_nearest, set_title},
 };
 use crate::dice::{Die, POOL_LIMIT, POOL_SEPARATOR, Pool, Roll, roll, uniform_below};
 use leptos::{html, prelude::*, tachys::renderer::Rndr};
@@ -187,6 +187,12 @@ impl DicePage {
         let outcome = browser_roll(pool);
         // Fresh tiles and a fresh text node also handle a repeat of the same roll.
         self.result.set_text_content(None);
+        self.fill_result(outcome);
+        // Large text puts the result a screen or more above the Roll button.
+        scroll_nearest(&self.result);
+    }
+
+    fn fill_result(&self, outcome: Option<Roll>) {
         let Some(outcome) = outcome else {
             append(&self.result, "span", "error").set_text_content(Some("Couldn't roll the dice."));
             return;

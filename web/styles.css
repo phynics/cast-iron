@@ -58,6 +58,8 @@
   --touch: 2.75rem;
   --wide: 66rem;
   --header-h: 3.75rem;
+  /* How far the masthead covers the top of the view: nothing where it scrolls away (short views). */
+  --pinned-top: var(--header-h);
   --nav-h: 3.5rem;
   --letter-h: 3rem;
   --border: 1px solid var(--line);
@@ -887,6 +889,19 @@ html {
   min-height: var(--header-h);
 }
 
+/* The hidden box that measures the view for `short_view.rs`: as high as the smallest view, five
+   rem wide. It sets `data-short` on the root element (see "Short views" below). */
+.view-probe {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 5rem;
+  height: 100vh;
+  height: 100svh;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   max-width: var(--wide);
 }
@@ -970,6 +985,54 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
       border: 0;
     }
   }
+}
+
+/* Short views (#979): a phone held sideways, large text, or both. `data-short` is `header` where
+   the view holds fewer than 22 lines of 1rem and `bars` below 14 (`short_view.rs` measures real
+   rem, so page zoom, a larger default font and a larger root size all count). The masthead then
+   scrolls away with the page, and below 14 lines the bar under it too. The bottom tab bar stays. */
+:root[data-short] {
+  --pinned-top: 0rem;
+  /* --space-3 */
+  scroll-padding-top: 0.75em;
+}
+
+:root[data-short] .app-header {
+  position: relative;
+}
+
+@media (max-width: 47.99rem) {
+  /* Out of the flow like the fixed form, so that the page below does not move. */
+  :root[data-short] .app-header {
+    position: absolute;
+  }
+}
+
+/* The result line of the Attack routine covers the top for as long as it stays there. */
+@media (max-width: 63.99rem) {
+  :root[data-short="header"]:has(.attack-result:not([hidden])) {
+    scroll-padding-top: 4em;
+  }
+
+  :root[data-short="bars"]:has(.attack-result:not([hidden])) {
+    scroll-padding-top: 0.75em;
+  }
+}
+
+:root[data-short="bars"] {
+  --switcher-h: 0rem;
+}
+
+:root[data-short="bars"] :is(.letter-nav, .section-switcher) {
+  position: relative;
+}
+
+:root[data-short="bars"] :is(.worksheet-modes, .attack-result) {
+  position: static;
+}
+
+:root[data-short="bars"] .letter-group {
+  scroll-margin-top: 0;
 }
 
 @media (min-width: 48rem) {
@@ -1185,7 +1248,7 @@ mark {
 
 .letter-nav {
   position: sticky;
-  top: var(--header-h);
+  top: var(--pinned-top);
   z-index: 3;
   height: var(--letter-h);
   margin: 0 calc(-1 * var(--space-3));
@@ -1265,7 +1328,7 @@ mark {
 
 .letter-group {
   margin-bottom: var(--space-3);
-  scroll-margin-top: calc(var(--header-h) + var(--letter-h));
+  scroll-margin-top: calc(var(--pinned-top) + var(--letter-h));
 }
 
 @media (min-width: 48rem) {
@@ -1284,7 +1347,7 @@ mark {
 
   /* At most two wrapped rows fit at this width; the heading clears both. */
   .letter-group {
-    scroll-margin-top: calc(var(--header-h) + 2 * var(--letter-h) + var(--space-1));
+    scroll-margin-top: calc(var(--pinned-top) + 2 * var(--letter-h) + var(--space-1));
   }
 }
 
@@ -1334,6 +1397,7 @@ mark {
   flex: 1;
   align-items: center;
   min-width: 0;
+  container: search-field / inline-size;
 }
 
 .search-field input[type="search"] {
@@ -1357,6 +1421,17 @@ mark {
   height: 1.1rem;
   color: var(--ink-muted);
   pointer-events: none;
+}
+
+/* Large text: the typed words need the room more than the magnifier does. */
+@container search-field (max-width: 11.99rem) {
+  .search-field-icon {
+    display: none;
+  }
+
+  .search-field input[type="search"] {
+    padding-inline-start: var(--space-3);
+  }
 }
 
 .search-clear {
@@ -1386,6 +1461,7 @@ mark {
 
 .search-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   margin-top: var(--space-2);
 }
@@ -1426,6 +1502,12 @@ mark {
   transform: rotate(180deg);
 }
 
+/* The panel measures its column, and nothing in it may widen the page (#979). */
+.filters {
+  container: filters / inline-size;
+  min-width: 0;
+}
+
 /* Below 56rem the panel is a filter-menu panel: in the page flow under the scope row, at most
    half the viewport with its own scroll, no backdrop and no focus trap. */
 .filters-panel {
@@ -1442,6 +1524,12 @@ mark {
   border: var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+}
+
+@container filters (max-width: 11.99rem) {
+  .filters-panel.open {
+    padding-inline: var(--space-1);
+  }
 }
 
 .filter-group {
@@ -1562,6 +1650,7 @@ mark {
 .chip {
   position: relative;
   display: inline-flex;
+  max-width: 100%;
 }
 
 .chip input {
@@ -1580,7 +1669,9 @@ mark {
   gap: var(--space-2);
   min-height: var(--touch);
   align-items: center;
+  max-width: 100%;
   padding: 0 var(--space-3);
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--control-edge);
   border-radius: 999px;
@@ -1854,8 +1945,8 @@ mark {
 
   .filters {
     position: sticky;
-    top: calc(var(--header-h) + var(--space-3));
-    max-height: calc(100dvh - var(--header-h) - var(--space-5));
+    top: calc(var(--pinned-top) + var(--space-3));
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
     overflow-y: auto;
     padding-right: var(--space-2);
   }
@@ -1885,8 +1976,8 @@ mark {
 }
 
 .entry-title-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: start;
   column-gap: var(--space-2);
   max-width: var(--measure);
@@ -1901,7 +1992,11 @@ mark {
   margin-top: var(--space-3);
 }
 
+/* The star drops below the title only where the longest word does not fit beside it (#979). */
 .entry-title-row h1 {
+  flex: 1 1 11rem;
+  flex-basis: min-content;
+  min-width: 0;
   margin-top: 0;
 }
 
@@ -1918,6 +2013,7 @@ mark {
 
 /* Center the 44px star on the title's first line. */
 .entry-title-row .star-btn {
+  margin-inline-start: auto;
   margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
 }
 
@@ -2031,7 +2127,7 @@ mark {
 }
 
 .entry-title-row .bookmark-control .error {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 
 /* Icon-only star toggle, 44 by 44. The accessible name comes from aria-label. */
@@ -2088,7 +2184,7 @@ mark {
 .rich h4,
 .rich h5,
 .rich h6 {
-  scroll-margin-top: calc(var(--header-h) + var(--space-3));
+  scroll-margin-top: calc(var(--pinned-top) + var(--space-3));
 }
 
 /* The look of a heading follows the level the corpus stored (`data-printed-level`), not the
@@ -2361,7 +2457,7 @@ mark {
   display: grid;
   grid-template-columns: 1.75rem minmax(0, 1fr);
   column-gap: var(--space-2);
-  scroll-margin-top: calc(var(--header-h) + var(--space-3));
+  scroll-margin-top: calc(var(--pinned-top) + var(--space-3));
 }
 
 .note-label {
@@ -2414,7 +2510,7 @@ mark {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
-  scroll-margin-top: calc(var(--header-h) + var(--space-5));
+  scroll-margin-top: calc(var(--pinned-top) + var(--space-5));
 }
 
 .fn-ref > a {
@@ -2858,7 +2954,7 @@ mark {
 
 .section-switcher {
   position: sticky;
-  top: var(--header-h);
+  top: var(--pinned-top);
   z-index: 4;
   max-width: var(--measure);
   margin-block: var(--space-3);
@@ -3109,8 +3205,8 @@ main,
     grid-area: refs;
     align-self: start;
     position: sticky;
-    top: calc(var(--header-h) + var(--space-3));
-    max-height: calc(100dvh - var(--header-h) - var(--space-5));
+    top: calc(var(--pinned-top) + var(--space-3));
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
     overflow-y: auto;
     margin-top: 0;
     padding: var(--space-3);
@@ -3362,6 +3458,7 @@ main,
   list-style: none;
   padding: 0;
   margin: 0 0 var(--space-4);
+  container: spell-rows / inline-size;
 }
 
 .spell-row {
@@ -3405,6 +3502,22 @@ main,
 .spell-school {
   flex: none;
   padding: 0;
+}
+
+/* Large text: the whole name comes first, and the school takes the line below it. At the usual
+   size a row keeps its two or three lines at every width from 320 px. */
+@container spell-rows (max-width: 17.99rem) {
+  .spell-row-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .spell-name {
+    flex: 1 1 min(10rem, 100%);
+    overflow: visible;
+    overflow-wrap: break-word;
+    white-space: normal;
+  }
 }
 
 .spell-row-meta {
@@ -3931,10 +4044,14 @@ main,
   border-bottom: var(--border);
 }
 
+/* A name and its count: the count drops below the name where large text leaves the name too little
+   (#979). The same form serves every row of a name and a count: contents, book groups, presets,
+   filter choices and the class picker. */
 .chain-head > details > summary,
 .chain-branch > details > summary {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
 }
 
 .chain-name {
@@ -3949,7 +4066,8 @@ main,
 }
 
 .chain-count {
-  flex: none;
+  flex: 0 1 auto;
+  margin-inline-start: auto;
   font-size: var(--step--1);
   text-align: right;
 }
@@ -4149,8 +4267,9 @@ main,
 
 .toc-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-height: var(--touch);
   padding: 0 var(--space-3);
 }
@@ -4158,7 +4277,7 @@ main,
 .toc-row > a,
 .toc-row > span {
   display: flex;
-  flex: 1;
+  flex: 1 1 min(6rem, 100%);
   align-items: center;
   min-width: 0;
   min-height: var(--touch);
@@ -4168,7 +4287,7 @@ main,
 .toc-title {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .toc-top > li > .toc-row .toc-title {
@@ -4180,6 +4299,8 @@ main,
 /* The count closes the row. `.toc-row > span` would otherwise grow it like a title. */
 .toc-row > .toc-count {
   flex: none;
+  min-height: 0;
+  margin-inline-start: auto;
   font-size: var(--step--1);
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
@@ -4206,6 +4327,12 @@ main,
 }
 
 @container (max-width: 339px) {
+  .toc-top > li > .toc-row .toc-leader {
+    display: none;
+  }
+}
+
+@container (max-width: 13.99rem) {
   .toc-top > li > .toc-row .toc-leader {
     display: none;
   }
@@ -4374,7 +4501,9 @@ details[open] > summary > .disclosure-chevron {
 
 .chain-head > details > summary .chain-name,
 .chain-branch > details > summary .chain-name {
-  flex: 1;
+  flex: 1 1 min(6rem, 100% - 2.25rem);
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .chain-head > details > summary,
@@ -4483,17 +4612,19 @@ a.home-row-link:hover .home-row-title {
   }
 }
 
-/* One row that never wraps: the quick kinds scroll sideways, and the Filters button after
-   them stays in view. The row has no scrollbar; a focused pill scrolls itself into view. */
+/* One row at the usual text size: the quick kinds scroll sideways, and the Filters button after
+   them stays in view. The row has no scrollbar; a focused pill scrolls itself into view. Where
+   large text leaves the kinds less than 9rem, the Filters button takes a line of its own. */
 .search-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-block: var(--space-2) 0;
 }
 .search-scopes {
   display: flex;
-  flex: 1;
+  flex: 1 1 9rem;
   min-width: 0;
   flex-wrap: nowrap;
   gap: var(--space-2);
@@ -4598,7 +4729,7 @@ input::placeholder {
 .book-group-head {
   margin: var(--space-5) 0 0;
   font: 700 var(--step-1)/var(--leading-tight) var(--font-display);
-  scroll-margin-top: var(--header-h);
+  scroll-margin-top: var(--pinned-top);
   text-wrap: wrap;
 }
 /* Adventures groups by series (#159): nested native disclosures inside the tier. A series
@@ -4615,13 +4746,14 @@ input::placeholder {
 .series-head {
   margin: var(--space-4) 0 0;
   font: 700 var(--step-0)/var(--leading-tight) var(--font-display);
-  scroll-margin-top: var(--header-h);
+  scroll-margin-top: var(--pinned-top);
   text-wrap: wrap;
 }
 .series-toggle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   width: 100%;
   min-height: var(--touch);
   padding: 0;
@@ -4640,8 +4772,9 @@ input::placeholder {
   transform: rotate(90deg);
 }
 .series-name {
+  flex: 1 1 min(7rem, 100% - 2rem);
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .series-count {
   margin-inline-start: auto;
@@ -4653,15 +4786,17 @@ input::placeholder {
 }
 .series-head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
 }
 .series-head-row .series-head {
-  flex: 1;
+  flex: 1 1 min(10rem, 100%);
   min-width: 0;
 }
 .series-bulk {
   flex: none;
+  margin-inline-start: auto;
   padding-inline: var(--space-1);
   font-size: var(--step--1);
 }
@@ -4672,8 +4807,9 @@ input::placeholder {
 }
 .tier-toggle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   width: 100%;
   min-height: var(--touch);
   padding: 0;
@@ -4697,7 +4833,9 @@ input::placeholder {
   transform: rotate(90deg);
 }
 .tier-name {
+  flex: 1 1 min(7rem, 100% - 2rem);
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .tier-active {
   margin-inline-start: auto;
@@ -4711,12 +4849,16 @@ input::placeholder {
    A toggle row is a whole-row label that holds a native checkbox (DESIGN.md, Toggles). */
 .head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
   max-width: var(--book-column);
 }
+/* Done drops below the title only where the longest word does not fit beside it. */
 .head-row h1 {
+  flex: 1 1 11rem;
+  flex-basis: min-content;
   min-width: 0;
 }
 .head-row h1:focus {
@@ -4752,6 +4894,7 @@ input::placeholder {
 }
 .head-row .text-btn {
   flex: none;
+  margin-inline-start: auto;
   margin-inline-end: calc(-1 * var(--space-2));
 }
 .preset-list {
@@ -4768,8 +4911,9 @@ input::placeholder {
 }
 .preset-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
   width: 100%;
   min-height: var(--touch);
   padding: 0 var(--space-2);
@@ -4788,11 +4932,13 @@ input::placeholder {
   font-weight: 600;
 }
 .preset-name {
-  flex: 1;
+  flex: 1 1 min(9rem, 100%);
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .preset-size {
   flex: none;
+  margin-inline-start: auto;
   color: var(--ink-muted);
   font-size: var(--step--1);
   font-variant-numeric: tabular-nums;
@@ -4886,10 +5032,12 @@ input::placeholder {
 }
 .share-entry {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
+/* The whole code stays readable while it is typed: Review moves below the field first. */
 .share-entry input {
-  flex: 1;
+  flex: 1 1 11rem;
   min-width: 0;
   font-family: var(--font-mono);
   text-transform: uppercase;
@@ -5005,7 +5153,7 @@ input::placeholder {
   min-height: var(--touch);
 }
 #entry-related {
-  scroll-margin-top: var(--header-h);
+  scroll-margin-top: var(--pinned-top);
 }
 #entry-related:has(.entry-rel) {
   margin-top: var(--space-5);
@@ -5354,9 +5502,60 @@ input::placeholder {
   margin: 0 0 var(--space-3);
 }
 
-/* The brand never shrinks on its own; the phone rule below lets it give way. */
+/* The brand never shrinks on its own; the two rules below let it give way. */
 .app-header .brand {
   flex: none;
+}
+
+/* The wide masthead at large text stays on one row (#979): the wordmark gives way first, then
+   the tab labels become visually hidden, then the label of the action. The masthead measures
+   itself, so that a larger root font size counts. Page zoom and a larger default font reach the
+   phone form instead. The phone form is no container: its fixed tab bar must stay fixed to the
+   view, and layout containment would hold it. */
+@media (min-width: 48rem) {
+  .app-header {
+    container: app-header / inline-size;
+  }
+
+  @container app-header (max-width: 43.99rem) {
+    .app-header .brand {
+      flex: 1 1 4rem;
+      min-width: 0;
+    }
+
+    .app-header .brand-mark {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+
+  @container app-header (max-width: 37.99rem) {
+    .app-header .nav-link {
+      position: relative;
+      justify-content: center;
+      min-width: var(--touch);
+      padding: 0;
+    }
+
+    .nav-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
+    }
+  }
+
+  @container app-header (max-width: 29.99rem) {
+    .app-header .header-action-label {
+      display: none;
+    }
+  }
 }
 
 /* Keep Search at the same right edge as actions appear and disappear. At 200% text,
@@ -5446,6 +5645,7 @@ html:has(.quick-search[open]) {
 .quick-search-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right))
@@ -5454,8 +5654,14 @@ html:has(.quick-search[open]) {
   border-bottom: var(--border);
 }
 
+/* Cancel moves below the field, at the same edge, when the two do not fit one line. */
+.quick-search-bar > .search-field {
+  flex: 1 1 11rem;
+}
+
 .quick-search-cancel {
   flex: none;
+  margin-inline-start: auto;
   padding: 0 var(--space-3);
 }
 
@@ -6037,10 +6243,16 @@ html:has(.quick-search[open]) {
   border: var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  container: filter-panel / inline-size;
 }
 
 .filter-panel[hidden] {
   display: none;
+}
+
+/* A panel that opens shows the control that takes the focus and the start of the row after it. */
+.filter-panel :is(.filter-find-input, .choice-row, .choice-row input, select) {
+  scroll-margin-block-end: calc(1.5 * var(--touch));
 }
 
 .filter-find {
@@ -6073,6 +6285,13 @@ html:has(.quick-search[open]) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Large text: the find field scrolls away with the rows, which need the height it would hold. */
+@container filter-panel (max-width: 13.99rem) {
+  .filter-find {
+    position: static;
+  }
+}
+
 .filter-panel-hint {
   margin: 0;
   padding: var(--space-2) var(--space-3) 0;
@@ -6097,10 +6316,11 @@ html:has(.quick-search[open]) {
 
 .choice-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: 0 var(--space-3);
   min-height: var(--touch);
-  padding: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
   color: var(--ink);
   text-decoration: none;
 }
@@ -6114,11 +6334,13 @@ html:has(.quick-search[open]) {
 }
 
 .choice-label {
+  flex: 1 1 min(6rem, 100% - 2rem);
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .choice-count {
+  flex: none;
   margin-left: auto;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
@@ -6170,6 +6392,20 @@ label.choice-row {
 
 .choice-row:has(input:checked) {
   font-weight: 600;
+}
+
+/* Large text on a narrow phone: the box stops growing at 24 px, so a long label keeps the row. */
+@container filter-panel (max-width: 9.99rem) {
+  .choice-row {
+    column-gap: var(--space-2);
+    padding-inline: var(--space-1);
+  }
+
+  .choice-box,
+  .choice-row input[type="checkbox"] {
+    width: min(1.25rem, 24px);
+    height: min(1.25rem, 24px);
+  }
 }
 
 /* A chosen value that no result has stays listed, dimmed, so it can be cleared. */
@@ -6645,7 +6881,7 @@ label.choice-row {
   @container worksheet (min-width: 19rem) {
     .worksheet-modes {
       position: sticky;
-      top: var(--header-h);
+      top: var(--pinned-top);
       z-index: 2;
     }
 
@@ -7076,6 +7312,16 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   gap: var(--space-2);
 }
 
+/* A row of a class name and its kind and book. */
+.worksheet-choice-list .worksheet-result:has(> .quick-search-name) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.worksheet-choice-list .worksheet-result > .quick-search-name {
+  overflow-wrap: break-word;
+}
+
 .worksheet-choice-group {
   margin: var(--space-2);
   color: var(--ink-muted);
@@ -7145,7 +7391,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
    with their column, where the rolls begin. From 64rem the rolls stand beside the options. */
 .attack-result {
   position: sticky;
-  top: var(--header-h);
+  top: var(--pinned-top);
   z-index: 2;
   display: flex;
   align-items: baseline;
@@ -7178,7 +7424,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 @media (min-width: 64rem) {
   .attack-result { display: none; }
   /* Beside a longer setup column the rolls stay in view. */
-  .attack-layout > section:last-child { position: sticky; top: calc(var(--header-h) + var(--space-3)); }
+  .attack-layout > section:last-child { position: sticky; top: calc(var(--pinned-top) + var(--space-3)); }
 }
 /* A visible pair of uses, as the rates of Fractional bonuses. */
 .attack-use {
