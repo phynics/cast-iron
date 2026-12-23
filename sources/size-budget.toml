@@ -60,4 +60,8 @@ largest_file_bytes = 30970000
 # opens an entry or the book for a row that left Contents. Added 7,645 bytes. Measured 3,933,776 bytes.
 # The filter button drops its group, not its value, where the text does not fit (#673): the text in
 # two parts. Measured 3,938,576 bytes.
-wasm_bytes = 3942000
+# First batch of the UI test fixes (#956, #966 to #971, #977 to #981): the casting style of each
+# class and its correction in a saved worksheet, conditional parts beside the attack totals, one
+# history helper for full-screen dialogs, open disclosures kept for Back, table headings that
+# repeat, and the short view. Added 65,874 bytes. Measured 4,004,450 bytes.
+wasm_bytes = 4008000

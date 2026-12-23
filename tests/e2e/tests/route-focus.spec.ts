@@ -447,3 +447,79 @@ test("A reader who scrolls before the search results are back is not moved (#949
   expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
 });
+
+test("Back to an address that names a place returns to the offset, and a new visit goes to the place (#956)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/entry/ref/class/wizard?s=features");
+  const features = page.locator('[data-class-section="features"]');
+  const top = () => features.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  await expect(features).toBeInViewport();
+  await expect(page.locator(".opt-rows > li").first()).toBeAttached();
+  await frames(page);
+  const start = await offset();
+
+  const left = start + 1200;
+  await page.evaluate((y) => window.scrollTo(0, y), left);
+  await frames(page);
+  expect(await offset()).toBe(left);
+  await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goBack();
+  await expect(features).toBeAttached();
+  await expect.poll(offset).toBe(left);
+  await expect.poll(top).toBeLessThan(-900);
+
+  // The same address in a new history entry opens at the section.
+  await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goto("#/entry/ref/class/wizard?s=features");
+  await expect(features).toBeInViewport();
+  await expect.poll(top).toBeGreaterThan(-5);
+});
+
+test("Back after an On this page jump opens the contents again at the row that was left (#971)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/entry/ref/carried/ultimate-magic/rules/words-of-power/effect-words");
+  const contents = page.locator("details.article-contents");
+  await contents.locator("summary").click();
+  await expect(contents).toHaveJSProperty("open", true);
+  const link = contents.getByRole("link").nth(12);
+  await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page);
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  const left = await offset();
+  await link.click();
+  await expect(page).toHaveURL(/[?&]a=/);
+  await frames(page);
+  await page.goBack();
+  await expect(contents).toHaveJSProperty("open", true);
+  await expect.poll(offset).toBe(left);
+  await expect(link).toBeInViewport();
+});
+
+test("Back to an entry opens the lists that were open, at the row that was left (#971)", async ({ page }) => {
+  // The page scrolls here. On a wide screen the list is a panel with a scroll of its own.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/entry/ref/feat/mobility");
+  const from = page.locator("#entry-backlinks");
+  const more = from.locator("details.backlink-more");
+  await expect(from).toBeAttached();
+  if (!(await from.evaluate((el) => (el as HTMLDetailsElement).open))) await from.locator("summary").first().click();
+  await more.locator("summary").click();
+  const row = more.locator("li a:not(.backlink-anchor)").nth(20);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page);
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  const left = await offset();
+  await row.click();
+  await expect(page).not.toHaveURL(/feat\/mobility$/);
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await frames(page);
+  await page.goBack();
+  await expect(from).toHaveJSProperty("open", true);
+  await expect(more).toHaveJSProperty("open", true);
+  await expect(row).toBeInViewport();
+  await expect.poll(offset).toBe(left);
+});

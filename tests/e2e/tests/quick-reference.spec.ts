@@ -182,7 +182,7 @@ test("Spell review offers a keyboard disclosure and keeps focus on return from t
   await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
   await dialog.getByRole("radio", { name: /^Prepared/ }).check();
   await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
-  await dialog.getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
   await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
 
@@ -931,6 +931,18 @@ test("Fractional bonuses keeps custom labels until Reset or reload and restores 
   await expect(page.locator(".fractional-row")).toHaveCount(1);
   await expect(label).toHaveValue("");
   await expect(levels).toHaveValue("1");
+});
+
+// #968: typing 3 into the field that held 1 gave 13.
+test("Fractional bonuses replaces the levels when the reader taps the field and types", async ({ page }, info) => {
+  await page.goto("#/quick/fractional-bonuses");
+  await chooseClass(page, 1, "Rogue");
+  const levels = fractionalRow(page, 1).getByRole("spinbutton", { name: "Levels" });
+  if (info.project.name === "mobile-chromium") await levels.tap();
+  else await levels.click();
+  await page.keyboard.type("3");
+  await expect(levels).toHaveValue("3");
+  await expect(fractionalTotal(page, "BAB").locator("dd").first()).toHaveText("+2");
 });
 
 test("Fractional bonuses filters inactive books, shows Kind · Book, and handles Escape and query clearing", async ({ page }) => {

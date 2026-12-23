@@ -44,6 +44,49 @@ fn span_attr(value: u16) -> Option<String> {
     (value > 1).then(|| value.to_string())
 }
 
+/// How a cell of an ordinary table takes its width. A value of a few characters stays on one line,
+/// prose keeps a readable width, and the text between them wraps as it must.
+fn cell_class(cell: &TableCell) -> Option<&'static str> {
+    if cell.colspan > 1 {
+        return None;
+    }
+    match plain_text(&cell.content).trim().chars().count() {
+        1..=12 => Some("cell-short"),
+        0 | 13..=40 => None,
+        _ => Some("cell-long"),
+    }
+}
+
+/// Whether the first column of a table can stay in view while the others scroll: it must hold one
+/// cell for each row.
+fn pins_first(table: &Table) -> bool {
+    table
+        .body
+        .iter()
+        .all(|row| row.cells.first().is_none_or(|cell| cell.rowspan <= 1))
+}
+
+/// The rows of a class table with its column names again above every fifth level. The cells are
+/// empty and the row is hidden from assistive technology: the stylesheet writes the names from
+/// `data-label`, so the document holds each name once.
+fn with_heads_again(rows: Vec<AnyView>, head: &[TableRow]) -> Vec<AnyView> {
+    let mut out = Vec::with_capacity(rows.len());
+    for (index, row) in rows.into_iter().enumerate() {
+        if progression::names_again_before(index)
+            && let Some(head) = head.last()
+        {
+            let names: Vec<AnyView> = head
+                .cells
+                .iter()
+                .map(|cell| view! { <td data-label=plain_text(&cell.content)></td> }.into_any())
+                .collect();
+            out.push(view! { <tr class="head-again" aria-hidden="true">{names}</tr> }.into_any());
+        }
+        out.push(row);
+    }
+    out
+}
+
 /// Counts the grid cells a table occupies, as `(cells, with_colspan_or_rowspan)`.
 /// Used by tests to check the typed table against upstream counts.
 pub fn table_stats(table: &Table) -> (usize, usize) {
@@ -1120,12 +1163,17 @@ impl Renderer {
         let head = (!table.head.is_empty()).then(|| {
             view! { <thead>{self.table_rows(&table.head, "head", breakable)}</thead> }
         });
-        let body = view! { <tbody>{self.table_rows(&table.body, "body", breakable)}</tbody> };
+        let mut rows = self.table_rows(&table.body, "body", breakable);
+        if breakable {
+            rows = with_heads_again(rows, &table.head);
+        }
+        let body = view! { <tbody>{rows}</tbody> };
         let foot = (!table.foot.is_empty()).then(|| {
             view! { <tfoot>{self.table_rows(&table.foot, "foot", breakable)}</tfoot> }
         });
         let table_class = match class {
             Some(extra) => format!("rules-table {extra}"),
+            None if pins_first(table) => "rules-table pin-first".to_string(),
             None => "rules-table".to_string(),
         };
         view! {
@@ -1175,17 +1223,18 @@ impl Renderer {
                     .map(|(i, cell)| {
                         let colspan = span_attr(cell.colspan);
                         let rowspan = span_attr(cell.rowspan);
+                        let class = if breakable { None } else { cell_class(cell) };
                         if cell.header {
                             let scope = th_scope(section, cell, i);
                             view! {
-                                <th scope=scope colspan=colspan rowspan=rowspan>
+                                <th class=class scope=scope colspan=colspan rowspan=rowspan>
                                     {self.cell_content(&cell.content, breakable)}
                                 </th>
                             }
                             .into_any()
                         } else {
                             view! {
-                                <td colspan=colspan rowspan=rowspan>{self.cell_content(&cell.content, breakable)}</td>
+                                <td class=class colspan=colspan rowspan=rowspan>{self.cell_content(&cell.content, breakable)}</td>
                             }
                             .into_any()
                         }
@@ -1259,7 +1308,10 @@ pub fn RichBody(
     };
     if let Some(anchor) = anchor {
         request_animation_frame(move || {
-            route::scroll_to_anchor(&anchor);
+            // Back returns to the offset instead (#956).
+            if !route::restores_offset() {
+                route::scroll_to_anchor(&anchor);
+            }
         });
     }
     super::link_preview::prose(content, companion_sheet)
@@ -1595,6 +1647,44 @@ mod tests {
         assert_eq!(th_scope("body", &cell(1, 1), 0), "row");
         assert_eq!(th_scope("body", &cell(1, 2), 0), "rowgroup");
         assert_eq!(th_scope("body", &cell(1, 1), 2), "col");
+    }
+
+    #[test]
+    fn a_table_cell_takes_its_width_from_its_text() {
+        let cell = |content: &str, colspan| TableCell {
+            header: false,
+            colspan,
+            rowspan: 1,
+            content: vec![text(content)],
+        };
+        assert_eq!(cell_class(&cell("10 ft.", 1)), Some("cell-short"));
+        assert_eq!(cell_class(&cell("+0 (see Concealment)", 1)), None);
+        assert_eq!(
+            cell_class(&cell(
+                "The target gains one of these mutations for good.",
+                1
+            )),
+            Some("cell-long")
+        );
+        assert_eq!(cell_class(&cell("", 1)), None);
+        assert_eq!(cell_class(&cell("Spells", 3)), None);
+    }
+
+    #[test]
+    fn a_first_column_with_a_cell_over_two_rows_is_not_pinned() {
+        let table = |rowspan| Table {
+            body: vec![TableRow {
+                cells: vec![TableCell {
+                    header: false,
+                    colspan: 1,
+                    rowspan,
+                    content: vec![text("Prone")],
+                }],
+            }],
+            ..Table::default()
+        };
+        assert!(pins_first(&table(1)));
+        assert!(!pins_first(&table(2)));
     }
 
     #[test]

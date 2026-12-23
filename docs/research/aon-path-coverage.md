@@ -6,10 +6,10 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/44835cd465a7580b403da123098389ff8b15b2d1) |
-| Tag | `v0.1.81` |
-| Commit | `44835cd465a7580b403da123098389ff8b15b2d1` |
-| Tree hash | `ca29cd9a6aac92cf9cc0d9e6a25f048cdd5ab436a0460ef90fa87f89aaf25701` |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/5ee1043e4d4a34b9af001868b225eefa4574e66c) |
+| Tag | `v0.1.82` |
+| Commit | `5ee1043e4d4a34b9af001868b225eefa4574e66c` |
+| Tree hash | `ecfe229fa3098605cef69c224d4fd3ca6adf2d340283379237d29125289e2e9f` |
 | Entries | 31,810 |
 | Publications | 445 |
 
@@ -24,15 +24,17 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | class | 49 | 0 | 49 |
 | class_option | 30 | 2,838 | 2,868 |
 | creature | 2,193 | 1,469 | 3,662 |
+| deity | 0 | 463 | 463 |
 | feat | 3,442 | 218 | 3,660 |
 | haunt | 0 | 45 | 45 |
 | item | 439 | 7,656 | 8,095 |
 | prestige_class | 115 | 0 | 115 |
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 342 | 342 |
-| rule | 0 | 5,982 | 5,982 |
+| rule | 0 | 5,349 | 5,349 |
 | skill | 0 | 38 | 38 |
 | spell | 2,999 | 31 | 3,030 |
+| template | 0 | 170 | 170 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
 | **Total** | **12,483** | **19,327** | **31,810** |
@@ -73,7 +75,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 [`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,327 data rows.
 
-SHA-256 of the list: `bf13b5c8a205c0ec7ac42fadda9090b47091125e5a508524c366520f29bdd310`
+SHA-256 of the list: `53f12ea75a769166accdeb42995a4ae5195dd6eece7dd95061fa1f77a8f411e9`
 
 ## What a missing row means
 

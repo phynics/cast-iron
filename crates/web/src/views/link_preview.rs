@@ -430,7 +430,8 @@ fn position(link: &Element, note: &HtmlElement) -> bool {
     let mut top = GAP;
     let mut bottom = viewport_height - GAP;
     if let Ok(Some(header)) = document.query_selector(".app-header") {
-        top += header.get_bounding_client_rect().bottom();
+        // In a short view the masthead can be above the top edge.
+        top += header.get_bounding_client_rect().bottom().max(0.0);
         if let Ok(Some(nav)) = header.query_selector("nav") {
             let nav = nav.get_bounding_client_rect();
             if nav.top() > top && nav.bottom() >= viewport_height - 1.0 {

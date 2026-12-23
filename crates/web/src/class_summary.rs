@@ -13,7 +13,7 @@
 //! | Skill ranks | typed `skill_ranks`; the printed `Skill Points …:` paragraph otherwise |
 //! | Class skills | the printed `Class Skills (Ability):` paragraphs |
 //! | Alignment, Starting wealth | the printed paragraph, when it is a short value |
-//! | Spellcasting | the printed `Spell list:`, `Key ability:` and `Casting:` paragraphs |
+//! | Spellcasting | the printed `Spell list:`, `Key ability:` and `Casting:` paragraphs, or the sentences of the Spells feature |
 //!
 //! A printed paragraph that the card replaces is reported in [`Read::consumed`], and the page
 //! drops it from the body. A paragraph the card cannot use (a prestige class's paragraph on
@@ -388,8 +388,8 @@ fn feature_text(body: &[Block]) -> Option<String> {
 
 /// Spellcasting read from the feature's own sentences, for a class without the printed block.
 ///
-/// Each part must be stated plainly: one tradition (`divine spells drawn from the … list`); the preparing style
-/// (`prepare` or a negated `need to prepare`); and a key ability that the text names twice, as
+/// Each part must be stated plainly: one tradition (`divine spells drawn from the … list`); the
+/// style (see [`style_of`]); and a key ability that the text names twice, as
 /// `{Ability} score` and `{Ability} modifier`, with no other ability named that way. One
 /// mention is not enough. Before corpus v0.1.25 the Bloodrager's section named `Constitution modifier`
 /// once, and the card showed no ability for it; the corrected text names Charisma twice.
@@ -406,29 +406,12 @@ fn casting_prose(body: &[Block]) -> Casting {
             let phrase = format!("{} spells", tradition.to_lowercase());
             text.match_indices(&phrase).any(|(at, _)| {
                 let after = &text[at + phrase.len()..];
-                after
-                    .chars()
-                    .take(30)
-                    .collect::<String>()
-                    .contains("drawn from")
+                let after = after.chars().take(30).collect::<String>();
+                // A sorcerer's spells are `drawn primarily from` the list.
+                after.contains("drawn from") || after.contains("drawn primarily from")
             })
         })
         .collect();
-    let style = if [
-        "do not need to prepare",
-        "don't need to prepare",
-        "does not need to prepare",
-        "doesn't need to prepare",
-    ]
-    .iter()
-    .any(|phrase| text.contains(phrase))
-    {
-        Some("spontaneous")
-    } else if text.contains("prepare") {
-        Some("prepared")
-    } else {
-        None
-    };
     let named: Vec<&'static str> = ABILITIES
         .into_iter()
         .filter(|ability| {
@@ -449,8 +432,31 @@ fn casting_prose(body: &[Block]) -> Casting {
             [only] => Some(only),
             _ => None,
         },
-        style,
+        style: style_of(&text),
         ability,
+    }
+}
+
+/// How the lower-case text of a spellcasting feature says that the class casts.
+///
+/// Every spontaneous class of the corpus says that it casts any spell it knows `without preparing
+/// it ahead of time`, and most add that it `need not prepare` its spells. Those sentences hold the
+/// word `prepare` too, so they are read first (#966).
+fn style_of(text: &str) -> Option<&'static str> {
+    const SPONTANEOUS: [&str; 6] = [
+        "without preparing",
+        "need not prepare",
+        "do not need to prepare",
+        "don't need to prepare",
+        "does not need to prepare",
+        "doesn't need to prepare",
+    ];
+    if SPONTANEOUS.iter().any(|phrase| text.contains(phrase)) {
+        Some("spontaneous")
+    } else if text.contains("prepare") {
+        Some("prepared")
+    } else {
+        None
     }
 }
 
@@ -458,11 +464,27 @@ fn casting(body: &[Block], prestige: bool) -> Casting {
     if let Some(printed) = casting_block(body) {
         return printed;
     }
-    // A prestige class's `Spells:` line is a requirement, not a feature.
-    if prestige {
-        return Casting::default();
+    if !prestige {
+        return casting_prose(body);
     }
-    casting_prose(body)
+    // A prestige class's `Spells:` line before the class table is a requirement. The line after
+    // the table is a feature, and it describes the class's own casting only when the table has a
+    // column per spell level; the other classes advance the casting of an earlier class.
+    body.iter()
+        .position(|block| matches!(block, Block::Table(table) if has_spell_levels(table)))
+        .map_or_else(Casting::default, |table| casting_prose(&body[table + 1..]))
+}
+
+fn has_spell_levels(table: &Table) -> bool {
+    progression::split(table)
+        .and_then(|split| split.spells)
+        .is_some_and(|spells| {
+            spells.head.iter().any(|head| {
+                head.cells
+                    .iter()
+                    .any(|cell| plain_text(&cell.content).trim() == "1st")
+            })
+        })
 }
 
 /// The card's values and the blocks it replaces.
@@ -631,6 +653,298 @@ fn rates(core: &Table) -> ProgressionRates {
     });
     (attack, saves)
 }
+
+/// What every class with its own spells per day says about its casting, with the card line that
+/// the page must show. The quotations are the deciding sentences of corpus v0.1.81.
+#[cfg(test)]
+pub(crate) struct CasterText {
+    pub title: &'static str,
+    /// The heading of the feature.
+    pub heading: &'static str,
+    pub quotes: &'static [&'static str],
+    pub line: &'static str,
+}
+
+#[cfg(test)]
+pub(crate) const CASTERS: &[CasterText] = &[
+    // Core classes.
+    CasterText {
+        title: "Bard",
+        heading: "Spells",
+        quotes: &[
+            "A bard casts arcane spells drawn from the bard spell list presented in Chapter 10. He can cast any spell he knows without preparing it ahead of time.",
+            "A bard must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the bard's Charisma modifier.",
+            "A bard need not prepare his spells in advance.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Cleric",
+        heading: "Spells",
+        quotes: &[
+            "A cleric casts divine spells which are drawn from the cleric spell list presented in Chapter 10.",
+            "A cleric must choose and prepare her spells in advance.",
+            "A cleric must have a Wisdom score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the cleric's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+    CasterText {
+        title: "Druid",
+        heading: "Spells",
+        quotes: &[
+            "A druid casts divine spells which are drawn from the druid spell list presented in Chapter 10.",
+            "A druid must choose and prepare her spells in advance.",
+            "The druid must have a Wisdom score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the druid's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+    CasterText {
+        title: "Paladin",
+        heading: "Spells",
+        quotes: &[
+            "A paladin gains the ability to cast a small number of divine spells which are drawn from the paladin spell list presented in Chapter 10.",
+            "A paladin must choose and prepare her spells in advance.",
+            "A paladin must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the paladin's Charisma modifier.",
+        ],
+        line: "Divine, prepared · Charisma",
+    },
+    CasterText {
+        title: "Ranger",
+        heading: "Spells",
+        quotes: &[
+            "A ranger gains the ability to cast a small number of divine spells, which are drawn from the ranger spell list presented in Chapter 10.",
+            "A ranger must choose and prepare his spells in advance.",
+            "A ranger must have a Wisdom score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the ranger's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+    CasterText {
+        title: "Sorcerer",
+        heading: "Spells",
+        quotes: &[
+            "A sorcerer casts arcane spells drawn primarily from the sorcerer/wizard spell list presented in Chapter 10. She can cast any spell she knows without preparing it ahead of time.",
+            "A sorcerer must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the sorcerer's Charisma modifier.",
+            "Unlike a wizard or a cleric, a sorcerer need not prepare her spells in advance.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Wizard",
+        heading: "Spells",
+        quotes: &[
+            "A wizard casts arcane spells drawn from the sorcerer/wizard spell list presented in Chapter 10.",
+            "A wizard must choose and prepare his spells ahead of time.",
+            "The wizard must have an Intelligence score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the wizard's Intelligence modifier.",
+        ],
+        line: "Arcane, prepared · Intelligence",
+    },
+    // Base and alternate classes.
+    CasterText {
+        title: "Alchemist",
+        heading: "Extracts",
+        quotes: &[
+            "An alchemist can prepare an extract of any formula he knows.",
+            "An alchemist must have an Intelligence score equal to at least 10 + the extract's level. The Difficulty Class is 10 + the extract level + the alchemist's Intelligence modifier.",
+        ],
+        line: "Prepared · Intelligence",
+    },
+    CasterText {
+        title: "Antipaladin",
+        heading: "Spells",
+        quotes: &[
+            "An antipaladin gains the ability to cast a small number of divine spells which are drawn from the antipaladin spell list presented in Chapter 5.",
+            "An antipaladin must choose and prepare his spells in advance.",
+            "An antipaladin must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the antipaladin's Charisma modifier.",
+        ],
+        line: "Divine, prepared · Charisma",
+    },
+    CasterText {
+        title: "Inquisitor",
+        heading: "Spells",
+        quotes: &[
+            "An inquisitor casts divine spells drawn from the inquisitor spell list (see page 42). She can cast any spell she knows at any time without preparing it ahead of time.",
+            "An inquisitor must have a Wisdom score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the inquisitor's Wisdom modifier.",
+        ],
+        line: "Divine, spontaneous · Wisdom",
+    },
+    CasterText {
+        title: "Magus",
+        heading: "Spells",
+        quotes: &[
+            "A magus casts arcane spells drawn from the magus spell list presented on page 13.",
+            "A magus must choose and prepare his spells ahead of time.",
+            "The magus must have an Intelligence score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the magus's Intelligence modifier.",
+        ],
+        line: "Arcane, prepared · Intelligence",
+    },
+    CasterText {
+        title: "Oracle",
+        heading: "Spells",
+        quotes: &[
+            "An oracle casts divine spells drawn from the cleric spell lists. She can cast any spell she knows without preparing it ahead of time.",
+            "An oracle must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell's level + the oracle's Charisma modifier.",
+            "Unlike a cleric, an oracle need not prepare her spells in advance.",
+        ],
+        line: "Divine, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Summoner",
+        heading: "Spells",
+        quotes: &[
+            "A summoner casts arcane spells drawn from the summoner spell list (see page 64). He can cast any spell he knows without preparing it ahead of time.",
+            "A summoner must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the summoner's Charisma modifier.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Witch",
+        heading: "Spells",
+        quotes: &[
+            "A witch casts arcane spells drawn from the witch spell list (see pages 70–71).",
+            "A witch must choose and prepare her spells ahead of time.",
+            "A witch must have an Intelligence score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the witch's Intelligence modifier.",
+        ],
+        line: "Arcane, prepared · Intelligence",
+    },
+    // Hybrid classes. The arcanist prepares, then casts from slots; the worksheet has a style
+    // of its own for it.
+    CasterText {
+        title: "Arcanist",
+        heading: "Spells",
+        quotes: &[
+            "An arcanist casts arcane spells drawn from the sorcerer/wizard spell list. An arcanist must prepare her spells ahead of time, but unlike a wizard, her spells are not expended when they're cast.",
+            "The arcanist must have an Intelligence score equal to at least 10 + the spell's level. The saving throw DC is 10 + the spell's level + the arcanist's Intelligence modifier.",
+        ],
+        line: "Arcane, prepared · Intelligence",
+    },
+    CasterText {
+        title: "Bloodrager",
+        heading: "Spells",
+        quotes: &[
+            "A bloodrager gains the ability to cast a small number of arcane spells drawn from the bloodrager spell list (see page 22). He can cast spells he knows without preparing them ahead of time.",
+            "A bloodrager must have a Charisma score equal to at least 10 + the spell level. The saving throw DC is 10 + the spell level + the bloodrager's Charisma modifier.",
+            "The bloodrager does not need to prepare these spells in advance.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Hunter",
+        heading: "Spells",
+        quotes: &[
+            "A hunter casts divine spells drawn from the druid and ranger spell lists. The hunter can cast any spell she knows without preparing it ahead of time.",
+            "A hunter must have a Wisdom score equal to at least 10 + the spell's level. The Difficulty Class is 10 + the spell's level + the hunter's Wisdom modifier.",
+            "Unlike a druid or ranger, a hunter need not prepare her spells in advance.",
+        ],
+        line: "Divine, spontaneous · Wisdom",
+    },
+    // The rules sit in the Alchemy feature, which names no spells, so the card shows the list
+    // link alone. The class prepares: `must reprepare his extracts every day`.
+    CasterText {
+        title: "Investigator",
+        heading: "Alchemy (Su)",
+        quotes: &["An investigator can prepare an extract of any formula he knows."],
+        line: "",
+    },
+    CasterText {
+        title: "Shaman",
+        heading: "Spells",
+        quotes: &[
+            "A shaman casts divine spells drawn from the shaman spell list (see page 48).",
+            "A shaman must choose and prepare her spells in advance.",
+            "A shaman must have a Wisdom score equal to at least 10 + the spell's level. The saving throw DC is 10 + the spell's level + the shaman's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+    CasterText {
+        title: "Skald",
+        heading: "Spells",
+        quotes: &[
+            "A skald casts arcane spells drawn from the bard spell list. He can cast any spell he knows without preparing it ahead of time.",
+            "A skald must have a Charisma score equal to at least 10 + the spell's level. The saving throw DC is 10 + the spell's level + the skald's Charisma modifier.",
+            "A skald need not prepare his spells in advance.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Warpriest",
+        heading: "Spells",
+        quotes: &[
+            "A warpriest casts divine spells drawn from the cleric spell list.",
+            "A warpriest must choose and prepare his spells in advance.",
+            "A warpriest must have a Wisdom score equal to at least 10 + the spell's level. The saving throw DC is 10 + the spell's level + the warpriest's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+    // Occult classes.
+    CasterText {
+        title: "Medium",
+        heading: "Spells",
+        quotes: &[
+            "A medium can cast a small number of psychic spells drawn from the medium spell list (see page 37). He can cast any spell he knows without preparing it ahead of time.",
+            "A medium must have a Charisma score equal to at least 10 + the spell's level. The saving throw DC is equal to 10 + the spell level + the medium's Charisma modifier.",
+        ],
+        line: "Psychic, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Mesmerist",
+        heading: "Spells",
+        quotes: &[
+            "A mesmerist casts psychic spells drawn from the mesmerist spell list (see page 44). He can cast any spell he knows without preparing it ahead of time.",
+            "A mesmerist must have a Charisma score equal to at least 10 + the spell's level. The saving throw DC is 10 + the spell's level + the mesmerist's Charisma modifier.",
+            "A mesmerist need not prepare his spells in advance.",
+        ],
+        line: "Psychic, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Occultist",
+        heading: "Spells",
+        quotes: &[
+            "An occultist casts psychic spells drawn from the occultist spell list presented on page 58. He can cast any spell he knows without preparing it ahead of time.",
+            "An occultist must have an Intelligence score equal to at least 10 + the spell level. The Difficulty Class equals 10 + the spell level + the occultist's Intelligence modifier.",
+            "An occultist need not prepare his spells in advance.",
+        ],
+        line: "Psychic, spontaneous · Intelligence",
+    },
+    CasterText {
+        title: "Psychic",
+        heading: "Spells",
+        quotes: &[
+            "A psychic casts psychic spells drawn from the psychic class's spell list (see page 69). She can cast any spell she knows without preparing it ahead of time.",
+            "A psychic must have an Intelligence score equal to at least 10 + the spell level. The Difficulty Class is equal to 10 + the spell's level + the psychic's Intelligence modifier.",
+            "A psychic need not prepare her spells in advance.",
+        ],
+        line: "Psychic, spontaneous · Intelligence",
+    },
+    CasterText {
+        title: "Spiritualist",
+        heading: "Spells",
+        quotes: &[
+            "A spiritualist casts psychic spells drawn from the spiritualist spell list (see page 76). She can cast any spell she knows without preparing it ahead of time.",
+            "A spiritualist must have a Wisdom score equal to at least 10 + the spell level. The Difficulty Class equals 10 + the spell level + the spiritualist's Wisdom modifier.",
+        ],
+        line: "Psychic, spontaneous · Wisdom",
+    },
+    // Unchained and NPC classes.
+    CasterText {
+        title: "Unchained Summoner",
+        heading: "Spells",
+        quotes: &[
+            "A summoner casts arcane spells drawn from the summoner spell list. He can cast any spell he knows without preparing it ahead of time.",
+            "A summoner must have a Charisma score equal to at least 10 + the spell level. The Difficulty Class is 10 + the spell level + the summoner's Charisma modifier.",
+            "A summoner doesn't need to prepare his spells in advance.",
+        ],
+        line: "Arcane, spontaneous · Charisma",
+    },
+    CasterText {
+        title: "Adept",
+        heading: "Spells",
+        quotes: &[
+            "An adept casts divine spells, which are drawn from the adept spell list. Like a cleric, an adept must choose and prepare her spells in advance. Unlike a cleric, an adept cannot spontaneously cast cure or inflict spells.",
+            "An adept must have a Wisdom score equal to at least 10 + the spell level. The DC is 10 + the spell level + the adept's Wisdom modifier.",
+        ],
+        line: "Divine, prepared · Wisdom",
+    },
+];
 
 #[cfg(test)]
 mod tests {
@@ -1058,6 +1372,56 @@ mod tests {
         ];
         let casting = read_without_typed(&body).summary.casting;
         assert_eq!(casting.line(), "Prepared · Intelligence");
+    }
+
+    #[test]
+    fn every_casting_class_reads_the_style_that_its_text_states() {
+        for caster in CASTERS {
+            let mut body = vec![heading(caster.heading)];
+            body.extend(caster.quotes.iter().map(|quote| para(quote)));
+            let casting = read_without_typed(&body).summary.casting;
+            assert_eq!(casting.line(), caster.line, "{}", caster.title);
+        }
+    }
+
+    #[test]
+    fn a_prestige_class_with_its_own_spell_levels_reads_the_feature_after_the_table() {
+        let prestige = TypedFields::Class(ClassFields {
+            class_type: Some("prestige".into()),
+            ..Default::default()
+        });
+        let spells = |header: &str| {
+            let mut table = match table(|l| l / 2, [|l| l / 3, |l| l / 3, |l| l / 3], 2) {
+                Block::Table(table) => table,
+                _ => unreachable!(),
+            };
+            table.head[0].cells.push(cell(header));
+            for row in &mut table.body {
+                row.cells.push(cell("1"));
+            }
+            Block::Table(table)
+        };
+        let requirement = labelled("Spells", "Able to prepare 3rd-level divine spells.");
+        let mantis = labelled(
+            "Spells",
+            "A Red Mantis assassin casts illusion and transmutation arcane spells drawn from the \
+             sorcerer and wizard spell lists and compiled here. She can cast any spell she knows \
+             without preparing it ahead of time. To cast a spell, she must have a Charisma score \
+             of at least 10 + the spell's level. Saving throws have a DC of 10 + the spell's level \
+             + the caster's Charisma modifier (if any).",
+        );
+        let body = vec![requirement.clone(), spells("1st"), mantis];
+        assert_eq!(
+            read(&prestige, &body).summary.casting.line(),
+            "Arcane, spontaneous · Charisma"
+        );
+        // A class that advances an earlier class has one column and no casting of its own.
+        let advance = labelled(
+            "Spells",
+            "She gains new spells per day, and she can prepare them.",
+        );
+        let body = vec![requirement, spells("Spells per Day"), advance];
+        assert!(read(&prestige, &body).summary.casting.is_empty());
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub(super) fn Setup() -> impl IntoView {
             })}
             <div hidden=move || sheet.with(|s| s.routine == Routine::Natural)>
                 {select!(sheet, "Grip", Grip, |s: &Worksheet| s.roles().grip, |s: &mut Worksheet, value| s.roles_mut().grip = value)}
+                <small>{move || sheet.with(Worksheet::grip_note)}</small>
             </div>
         </div>
         <div class="attack-hands" class:attack-pair=pair>
@@ -124,7 +125,7 @@ pub(super) fn BaseValues() -> impl IntoView {
             <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
                 format!("BAB {:+} · STR {:+} · DEX {:+} · Size {:+}", s.normal_bab(), s.strength, s.dexterity, s.size)
             })}</small></summary>
-            <div class="attack-grid">
+            <div class="attack-grid attack-numbers">
                 <div hidden=move || sheet.with(|s| s.routine.flurry())>
                     {number!(sheet, "Base attack bonus (BAB)", bab, 0, 99)}
                 </div>
@@ -497,13 +498,19 @@ pub(super) fn Reset(
             on:click=move |_| asking.update(|open| *open = !*open)>{label}</button>
         <div class="notice" id=format!("{id}-confirm") hidden=move || !asking.get()>
             <p>{question}</p>
-            <button type="button" class="btn" on:click=move |_| {
-                focus_after_render(focus.into());
-                page.session.reset();
-                page.open_base_values();
-                asking.set(false);
-                page.status.set("Worksheet reset.".into());
-            }>{confirm}</button>
+            <div class="attack-actions">
+                <button type="button" class="btn" on:click=move |_| {
+                    focus_after_render(focus.into());
+                    page.session.reset();
+                    page.open_base_values();
+                    asking.set(false);
+                    page.status.set("Worksheet reset.".into());
+                }>{confirm}</button>
+                <button type="button" class="btn" on:click=move |_| {
+                    focus_after_render(format!("{id}-open"));
+                    asking.set(false);
+                }>"Cancel"</button>
+            </div>
         </div>
     }
 }

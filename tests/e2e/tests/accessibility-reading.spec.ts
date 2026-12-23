@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
 import {
   installLibrary,
@@ -9,10 +9,13 @@ import {
   bookSources,
   bookTrees,
   bookReadingOrder,
+  closeQuickSearch,
   firstEntry,
   letterId,
   openBookEntry,
+  openQuickSearch,
   pathToEntry,
+  quickField,
   searchIcon,
   waitHomeIdle,
   waitReady,
@@ -250,6 +253,30 @@ test("Keyboard and touch readers get a 44 px original-text disclosure on a revis
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
 });
 
+// A word is split when a client rect of it sits on two lines although it would fit a line. Hyphens and slashes are
+// legitimate break points, so a token is the run between whitespace, hyphens and slashes.
+const splitWords = (page: Page, selector: string) => page.evaluate((sel) => {
+  const split: string[] = [];
+  for (const root of Array.from(document.querySelectorAll(sel))) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (const match of node.data.matchAll(/[^\s\-\u2010-\u2015/]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index!);
+        range.setEnd(node, match.index! + match[0].length);
+        const lines = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        // Superscript markers sit a few pixels higher than the line; compare line boxes only.
+        if (lines.size < 2 || node.parentElement!.closest("sup")) continue;
+        // A word wider than its whole line has to split; only a word that would have fit is a failure.
+        const whole = Array.from(range.getClientRects()).reduce((sum, r) => sum + r.width, 0);
+        const line = node.parentElement!.closest("dd, dt, p, li, div")!.getBoundingClientRect().width;
+        if (whole <= line) split.push(match[0]);
+      }
+    }
+  }
+  return split;
+}, selector);
+
 test("Keyboard and touch readers keep the tab bar and stat values usable at 200 % text (#12 L6)", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
@@ -282,30 +309,6 @@ test("Keyboard and touch readers keep the tab bar and stat values usable at 200 
     await expect(nav.locator('a[aria-current="page"]')).toHaveCount(1);
   };
   const labelWidth = () => page.locator('nav[aria-label="Primary"] .nav-label').first().evaluate((el) => el.getBoundingClientRect().width);
-
-  // A word is split when a client rect of it sits on two lines although it would fit a line. Hyphens and slashes are
-  // legitimate break points, so a token is the run between whitespace, hyphens and slashes.
-  const splitWords = (selector: string) => page.evaluate((sel) => {
-    const split: string[] = [];
-    for (const root of Array.from(document.querySelectorAll(sel))) {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-        for (const match of node.data.matchAll(/[^\s\-\u2010-\u2015/]+/g)) {
-          const range = document.createRange();
-          range.setStart(node, match.index!);
-          range.setEnd(node, match.index! + match[0].length);
-          const lines = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-          // Superscript markers sit a few pixels higher than the line; compare line boxes only.
-          if (lines.size < 2 || node.parentElement!.closest("sup")) continue;
-          // A word wider than its whole line has to split; only a word that would have fit is a failure.
-          const whole = Array.from(range.getClientRects()).reduce((sum, r) => sum + r.width, 0);
-          const line = node.parentElement!.closest("dd, dt, p, li, div")!.getBoundingClientRect().width;
-          if (whole <= line) split.push(match[0]);
-        }
-      }
-    }
-    return split;
-  }, selector);
 
   // A fact's term sits above its value on a phone at normal size, as before the flex rows.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -355,7 +358,7 @@ test("Keyboard and touch readers keep the tab bar and stat values usable at 200 
       const blocks = page.locator(".stat-block");
       await expect(blocks.first(), `${name} has a stat block`).toBeVisible();
       expect(await overflow(), `${viewport.width} px at 200 %: ${name} scrolls sideways: ${await offenders()}`).toBeLessThanOrEqual(0);
-      expect(await splitWords(".stat-block"), `${viewport.width} px at 200 %: ${name} splits words`).toEqual([]);
+      expect(await splitWords(page, ".stat-block"), `${viewport.width} px at 200 %: ${name} splits words`).toEqual([]);
       await tabs();
     }
     await setRoot(100);
@@ -495,4 +498,140 @@ test("Keyboard and screen reader users read entry headings that never skip a lev
   const sizes = new Map<string, Set<string>>();
   for (const { printed, size } of sized) sizes.set(printed!, (sizes.get(printed!) ?? new Set()).add(size));
   for (const [printed, set] of sizes) expect(set.size, `printed level ${printed} has one size`).toBe(1);
+});
+
+/** The root font size that a reader sets, once the page has laid out for it. */
+async function setText(page: Page, size: string) {
+  await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))));
+}
+
+test("Large text gives a field and a name the room that the control beside it took (#979)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await setText(page, "200%");
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  // The part of a field that can show text. Chromium's `clientWidth` of a search field leaves the
+  // padding out, so the box is measured.
+  const room = (field: Locator) => field.evaluate((el) => {
+    const css = getComputedStyle(el);
+    return el.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  });
+  // The names whose words reach outside their box, or that end in an ellipsis.
+  const cut = (selector: string) => page.locator(selector).evaluateAll((els) => els
+    .filter((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1)
+    .map((el) => el.textContent));
+
+  // Quick search: the typed word is readable, and Cancel is clear of the field.
+  await openQuickSearch(page);
+  await quickField(page).fill("fireball");
+  expect(await room(quickField(page)), "room for the typed words").toBeGreaterThan(110);
+  const [field, cancel] = [
+    (await quickField(page).boundingBox())!,
+    (await page.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!,
+  ];
+  expect(cancel.y >= field.y + field.height - 0.5 || cancel.x >= field.x + field.width - 0.5, "Cancel is clear of the field").toBe(true);
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(320);
+  await quickField(page).fill("");
+  await closeQuickSearch(page);
+
+  // A class spell list, in both row forms: every name is whole.
+  await page.goto("#/spells/Wizard");
+  await expect(page.locator(".spell-name").first()).toBeVisible();
+  expect(await cut(".spell-name")).toEqual([]);
+  await page.locator(".lvl-density button").click();
+  expect(await cut(".spell-name")).toEqual([]);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+
+  // Manage books: the presets, and a code of nine characters.
+  await page.goto("#/books/manage");
+  await expect(page.locator(".preset-row").first()).toBeVisible();
+  expect(await cut(".preset-name")).toEqual([]);
+  await page.locator(".share-set > summary").click();
+  const code = page.getByRole("textbox", { name: "Enter a code" });
+  await code.fill("ABC123XYZ");
+  expect(await code.evaluate((el) => el.scrollWidth - el.clientWidth), "the whole code shows").toBeLessThanOrEqual(1);
+  expect(await splitWords(page, "h1")).toEqual([]);
+
+  // Rows of a name and a count, and the title beside the star.
+  await page.goto("#/feats/chains");
+  await expect(page.locator(".chain-name").first()).toBeVisible();
+  expect(await overflow(), "Feat chains").toBeLessThanOrEqual(0);
+  expect(await cut(".chain-name")).toEqual([]);
+  await page.goto("#/browse/book/core-rulebook");
+  await expect(page.locator(".toc-title").first()).toBeVisible();
+  expect(await cut(".toc-row .toc-title")).toEqual([]);
+  await page.goto("#/entry/ref/class/wizard");
+  await expect(page.locator("h1")).toBeVisible();
+  expect(await splitWords(page, "h1")).toEqual([]);
+
+  // Search: the kinds have a line of their own, and the open filters keep the width of the page.
+  await page.goto("#/search?q=fire");
+  await expect(page.locator(".results > .hit").first()).toBeVisible();
+  expect((await page.locator(".search-scopes").boundingBox())!.width).toBeGreaterThan(200);
+  const filters = page.getByRole("button", { name: /^Filters/ });
+  await filters.click();
+  await expect(page.locator("#filters-panel")).toBeVisible();
+  expect(await overflow(), "open filters").toBeLessThanOrEqual(0);
+
+  // A menu that opens under the edge of the view shows its first choice.
+  await page.goto("#/browse/kind/spell");
+  await expect(page.locator(".filter-btn").first()).toBeVisible();
+  await page.locator(".filter-btn").first().click();
+  await expect(page.locator(".filter-panel:not([hidden])").locator("input, .choice-row").first()).toBeInViewport({ ratio: 0.99 });
+});
+
+test("Large text in a short view lets the pinned bars scroll away with the page (#979)", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  // A wide window with large text keeps the narrow form of a spell row, which cuts nothing off the page.
+  await page.setViewportSize({ width: 640, height: 320 });
+  await setText(page, "200%");
+  await page.goto("#/spells/Wizard");
+  await expect(page.locator(".spell-name").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "spell list").toBeLessThanOrEqual(0);
+  // The share of the view that no bar covers, once the page has scrolled.
+  const free = (bar: string) => page.evaluate((selector) => {
+    scrollTo(0, 3000);
+    const covered = ["header.app-header", selector, "header.app-header nav"].map((each) => {
+      const box = document.querySelector(each)!.getBoundingClientRect();
+      const inHeader = each.endsWith("nav") && box.top < innerHeight / 2;
+      return inHeader ? 0 : Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+    });
+    return 1 - covered.reduce((sum, each) => sum + each, 0) / innerHeight;
+  }, bar);
+  const pages = [
+    { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".letter-nav" },
+    { route: "#/entry/ref/class/wizard", ready: ".progression-table", bar: ".section-switcher" },
+  ];
+  for (const { route, ready, bar } of pages) {
+    await page.goto(route);
+    await expect(page.locator(ready).first()).toBeVisible();
+    for (const { width, height, size, atLeast } of [
+      { width: 640, height: 320, size: "200%", atLeast: 0.6 },
+      { width: 844, height: 390, size: "200%", atLeast: 0.9 },
+      { width: 320, height: 640, size: "200%", atLeast: 0.6 },
+    ]) {
+      await page.setViewportSize({ width, height });
+      await setText(page, size);
+      await expect.poll(() => free(bar), `${route} at ${width}x${height}, ${size}`).toBeGreaterThanOrEqual(atLeast);
+    }
+    // One row of controls in the wide masthead.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await setText(page, "200%");
+    expect((await page.locator("header.app-header").boundingBox())!.height).toBeLessThan(150);
+    // The usual size keeps both bars, on a phone upright and sideways.
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await setText(page, "");
+      await page.evaluate(() => scrollTo(0, 3000));
+      await expect.poll(async () => Math.round((await page.locator("header.app-header").boundingBox())!.y)).toBe(0);
+      const [head, sub] = [(await page.locator("header.app-header").boundingBox())!, (await page.locator(bar).boundingBox())!];
+      expect(Math.abs(sub.y - (head.y + head.height))).toBeLessThanOrEqual(1);
+    }
+  }
 });

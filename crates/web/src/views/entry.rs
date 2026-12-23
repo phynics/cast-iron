@@ -1205,12 +1205,8 @@ fn EntryView(
         let ticket = FocusTicket::take();
         request_animation_frame(move || match ticket.verdict() {
             Verdict::Stale => {}
-            Verdict::ScrollOnly => {
-                route::scroll_to_section_with(section, false);
-            }
-            Verdict::Proceed => {
-                route::scroll_to_section(section);
-            }
+            Verdict::ScrollOnly => route::arrive_at_section(section, false),
+            Verdict::Proceed => route::arrive_at_section(section, true),
         });
     }
     // An address that names a section this page lacks (`?s=spells` on a fighter, `?s=features` on a spell) opens at the top, and the address stops claiming it, so

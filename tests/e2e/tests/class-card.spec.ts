@@ -236,6 +236,23 @@ test("Bloodrager's summary card Spellcasting row reads Arcane, spontaneous · Ch
   await spellcastingRow(page, "ref/class/bloodrager", "Bloodrager", "Arcane, spontaneous · Charisma");
 });
 
+// "need not prepare" and "without preparing" also hold the word "prepare" (#966). The Red Mantis
+// Assassin is the prestige class with a spell list of its own.
+test("Spontaneous classes do not read as prepared casters", async ({ page }) => {
+  for (const [id, name, line] of [
+    ["ref/class/sorcerer", "Sorcerer", "Arcane, spontaneous · Charisma"],
+    ["ref/class/bard", "Bard", "Arcane, spontaneous · Charisma"],
+    ["ref/class/oracle", "Oracle", "Divine, spontaneous · Charisma"],
+    ["ref/class/skald", "Skald", "Arcane, spontaneous · Charisma"],
+    ["ref/class/summoner", "Summoner", "Arcane, spontaneous · Charisma"],
+  ]) {
+    await spellcastingRow(page, id, name, line);
+  }
+  // The library links no list page to this class, so its row is the style alone.
+  await openClass(page, "ref/pclass/red-mantis-assassin", 390);
+  await expect(rowOf(page, "Spellcasting").locator("dd")).toHaveText("Arcane, spontaneous · Charisma");
+});
+
 test("Alchemist's summary card Spellcasting row reads Prepared · Intelligence", async ({ page }) => {
   await spellcastingRow(page, "ref/class/alchemist", "Alchemist", "Prepared · Intelligence");
 });

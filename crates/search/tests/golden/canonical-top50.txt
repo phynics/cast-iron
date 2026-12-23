@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 44835cd465a7580b403da123098389ff8b15b2d1
-# tag v0.1.81
-# content v88e6c8851cc47630
+# corpus 5ee1043e4d4a34b9af001868b225eefa4574e66c
+# tag v0.1.82
+# content v15532095807dd37c
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -33,13 +33,13 @@ ref/kinetic/fire-steed
 ref/carried/advanced-race-guide/races/ifrits/alternate-racial-traits/fire-starter
 ref/carried/advanced-race-guide/races/ifrits/alternate-racial-traits/fire-insight
 ref/feat/fire-tamer
-ref/carried/monster-codex/rules/fire-giants
 ref/spell/fire-breath
-ref/spell/fire-storm
+ref/carried/monster-codex/rules/fire-giants
 ref/monster/fire-elemental
+ref/spell/fire-storm
 ref/eq-misc/fire-carrier
-ref/eq-reagent/fire-fragment
 ref/eq-material/fire-forged-steel
+ref/eq-reagent/fire-fragment
 ref/monster/giant-fire-fire-giant
 ref/monster/beetle-fire-beetle
 ref/rangertrap/fire-trap
@@ -47,8 +47,8 @@ ref/spell/fire-seeds
 ref/rule/me-fire-giant
 ref/monster/veela-fire-veela
 ref/eq-misc/fire-ink
-ref/spell/fire-sneeze
 ref/spell/fire-trail
+ref/spell/fire-sneeze
 ref/ragepower/fire-totem
 ref/eq-misc/fire-pump
 ref/monster/wysp-fire-wysp
@@ -68,9 +68,9 @@ ref/spell/cure-serious-wounds-mass
 ref/spell/cure-moderate-wounds-mass
 ref/magic-weapon/inheritors-light
 ref/magic-wondrous/first-aid-gloves
-ref/magic-rod/rod-of-the-alicorn
 ref/npc/heretic-cult-leader
 ref/carried/game-mastery-guide/monsters/heretics/cult-leader
+ref/magic-rod/rod-of-the-alicorn
 ref/feat/improvisational-healer
 ref/shamanhex/healing
 ref/feat/healing-potion
@@ -86,8 +86,8 @@ ref/magic-enh/martyring
 ref/magic-weapon/channelers-aspergillum
 ref/carried/mythic-adventures/rules/mythic-spells/mythic-spells-in-magic-items
 ref/patron/mercy
-ref/magic-weapon/perfectionist-shavtoosh
 ref/npc/healer
+ref/magic-weapon/perfectionist-shavtoosh
 ref/magic-wondrous/channel-thieving-belt
 ref/magic-wondrous/channel-thieving-belt-greater
 ref/rule/spell-lists-4
@@ -99,12 +99,12 @@ ref/rule/crafting-magic-items
 ref/monster/hobgoblin-hobgoblin-battlefield-zealot
 ref/magic-wondrous/pallid-crystal
 ref/magic-wondrous/dawnflower-sash
-ref/trait/bountiful-herb-lore
 ref/npc/fire-cleric
+ref/trait/bountiful-herb-lore
 ref/monster/lizardfolk-lizardfolk-clutch-mother
 ref/monster/serpentfolk-serpentfolk-bone-prophet
 ref/monster/dragon-planar-paradise-ancient-paradise-dragon
-ref/eq-spellbook/journal-of-the-beast-within
+ref/npc/creeping-death
 ref/magic-wondrous/soothing-lyre
 query: grapple
 ref/rule/grapple
@@ -143,8 +143,8 @@ ref/arc-barbarian/brutal-pugilist
 ref/carried/bestiary/rules/universal-monster-rules/rake
 ref/umr/rake
 ref/spell/wall-of-thorns/mythic
-ref/rule/escape-from-restraints
 ref/feat/kudzu-takeover
+ref/rule/escape-from-restraints
 ref/arc-monk/tetori
 ref/arc-barbarian/deepwater-rager
 ref/skill/escape-artist
@@ -203,8 +203,8 @@ ref/monster/dragon-horse
 ref/family/dragon-planar-edict
 ref/family/dragon-planar-bliss
 ref/arc-skald/dragon-skald
-ref/arc-bard/dragon-yapper
 ref/family/dragon-planar-paradise
+ref/arc-bard/dragon-yapper
 ref/family/dragon-planar-tumult
 ref/family/dragon-planar-rift
 ref/family/dragon-primal-umbral
@@ -219,8 +219,8 @@ ref/magic-weapon/sword-of-inner-fire
 ref/magic-artifact/sword-of-gluttony-ungarato
 ref/npc/sword-savant
 ref/magic-artifact/sword-of-valor
-ref/arc-paladin/sword-of-valor
 ref/magic-artifact/sword-of-wrath-garvok
+ref/arc-paladin/sword-of-valor
 ref/magic-artifact/sword-of-lust-asheia
 ref/magic-weapon/sword-of-tempests
 ref/magic-weapon/sword-of-vengeance
@@ -285,27 +285,27 @@ ref/carried/ultimate-combat/rules/variant-rules/variant-rules
 ref/rule/combat-modifiers
 ref/druiddomain/frog
 ref/class/unchained-barbarian
-ref/arc-magus/spell-dancer
 ref/class/barbarian
+ref/arc-magus/spell-dancer
 ref/monster/goblin-monkey-goblin
 ref/feat/prone-shooter
 ref/feat/mobility
 ref/trait/expert-duelist-organized-play-4-3
-ref/trait/defender-of-the-society
 ref/trait/expert-duelist-guild-guide-8-0
+ref/trait/defender-of-the-society
 ref/feat/pinpoint-targeting
 ref/feat/scale-and-skin
-ref/feat/smashing-dent
 ref/arc-summoner/synthesist
 ref/druiddomain/serpent
-ref/feat/lightning-rager
+ref/feat/smashing-dent
 ref/pclass/duelist
+ref/feat/lightning-rager
 ref/feat/open-up
 ref/carried/advanced-race-guide/races/hobgoblins/alternate-racial-traits/scarred
-ref/feat/ally-shield
 ref/rule/common-terms
-ref/class/cavalier
 ref/pclass/pathfinder-field-agent
+ref/class/cavalier
+ref/feat/ally-shield
 ref/feat/hellknight-aegis
 ref/feat/cleave/stamina
 ref/feat/mounted-shield/stamina
@@ -315,8 +315,8 @@ ref/feat/turn-undead
 ref/carried/mythic-adventures/feats/turn-undead/mythic
 ref/arc-wizard/hallowed-necromancer
 ref/type/undead
-ref/feat/blazing-channel
 ref/arcaneschool/necromancy
+ref/feat/blazing-channel
 ref/magic-armor/elysian-shield
 ref/rule/high-rp-types
 ref/arc-inquisitor/expulsionist
@@ -393,34 +393,34 @@ ref/npc/mage-sniper
 ref/arc-wizard/spellbinder
 ref/npc/signifer-of-the-nail
 ref/spell/shield
-ref/magic-wondrous/brooch-of-shielding
 ref/monster/formian-formian-queen
+ref/magic-wondrous/brooch-of-shielding
 ref/spell/die-for-your-master
+ref/rule/spell-damage
 ref/npc/cyphermage
 ref/magic-wondrous/cloak-of-the-hedge-wizard
-ref/rule/spell-damage
 ref/carried/game-mastery-guide/monsters/adventurers/battle-mage
 ref/eq-spellbook/the-last-azlantis-analects
 ref/spell/shock-shield
 ref/magic-staff/staff-of-power
 ref/magic-wondrous/guardian-figurehead
 ref/eq-spellbook/manuscript-of-jack-were-son
-ref/eq-spellbook/tome-of-the-transmuter
 ref/monster/giant-fire-fire-giant-magmablade
+ref/eq-spellbook/tome-of-the-transmuter
 ref/carried/bestiary/monsters/dragon/chromatic/red/adult
-ref/carried/bestiary/monsters/dragon/metallic/copper/adult
-ref/carried/bestiary-4/monsters/dragon/outer/time/adult
 ref/npc/mithral-wizard
+ref/carried/bestiary/monsters/dragon/metallic/copper/adult
 ref/rule/casting-time-um
+ref/carried/bestiary-4/monsters/dragon/outer/time/adult
 query: wizard
 ref/carried/npc-codex/rules/core-class-npcs/wizard
 ref/carried/ultimate-combat/rules/class-archetypes/wizard
 ref/class/wizard
 ref/rule/class-wizard/wizard
-ref/template/wizard
 ref/carried/ultimate-magic/rules/spellcasting-class-options/wizard
 ref/rule/rule-class-grafts-4/wizard
 ref/rule/rule-class-background-tables/wizard
+ref/template/wizard
 ref/rule/wizard
 ref/rule/class-grafts-4
 ref/carried/npc-codex/rules/core-class-npcs/core-classes
@@ -446,7 +446,6 @@ ref/magic-armor/wizards-mail
 book-section/advanced-players-guide/2-2-14
 book-section/chronicle-of-legends/1-114
 book-section/chronicle-of-legends/1-114-1
-book-section/monster-codex/21-1-1-11
 book-section/npc-codex/1-12
 book-section/pathfinder-unchained/1-1049-5
 book-section/pathfinder-unchained/1-355
@@ -463,6 +462,7 @@ ref/feat/improved-flexible-wizardry
 ref/npc/investigator-wizard
 ref/npc/thunder-wizard
 ref/rule/preparing-wizard-spells
+ref/npc/jungle-wizard
 query: bless
 ref/spell/bless
 ref/feat/bless-equipment
@@ -506,8 +506,8 @@ ref/spell/baphomets-blessing
 ref/talent/founders-blessing
 ref/trait/priest-blessed
 ref/magic-wondrous/redemptors-blessing
-ref/feat/sunder-blessing
 ref/feat/polytheistic-blessing
+ref/feat/sunder-blessing
 ref/trait/besmaras-blessing
 ref/magic-fetish/black-blessing
 ref/feat/dawns-blessing
@@ -552,8 +552,8 @@ ref/npc/shadow-cleric
 ref/magic-staff/staff-of-stealth
 ref/magic-wondrous/dust-of-disappearance
 ref/patron/deception
-ref/rule/swi-cloak
 ref/monster/duergar-duergar-high-priest
+ref/rule/swi-cloak
 ref/magic-wondrous/cloak-of-the-hunt
 ref/magic-wondrous/lantern-of-revealing
 ref/ragepower/celestial-totem
@@ -627,16 +627,16 @@ ref/monster/goblin-goblin-commando
 ref/monster/troop-goblin-troop
 ref/monster/goblin-goblin-firestarter
 ref/monster/goblin-goblin-sneak
-ref/magic-armor/goblin-plate-goblin
 ref/monster/goblin-goblin-chief
+ref/magic-armor/goblin-plate-goblin
 ref/trait/goblin-bravery
 ref/monster/goblin-goblin-outrider
 ref/monster/goblin-goblin-stickylord
 ref/monster/goblin-goblin-frog-talker
 ref/feat/goblin-gunslinger
 ref/trait/goblin-pirate
-ref/companion/goblin-dog
 ref/monster/goblin-goblin-vulture-pilot
+ref/companion/goblin-dog
 ref/magic-wondrous/goblin-skull-bomb
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/goblin-fire-drum
 ref/feat/goblin-cleaver
@@ -671,19 +671,19 @@ query: attack of opportunity
 ref/rule/attacks-of-opportunity
 ref/feat/target-of-opportunity/stamina
 ref/feat/misdirection-attack
-ref/feat/shielded-gauntlet-attack
 ref/rule/swift-and-immediate-actions
+ref/feat/shielded-gauntlet-attack
 ref/trait/splash-attack
-ref/feat/ride-by-attack
 ref/rule/standard-actions
 ref/rule/free-actions
+ref/feat/ride-by-attack
 ref/rule/miscellaneous-actions
 ref/rule/full-round-actions
 ref/rule/move-actions
-ref/masterpiece/song-of-sarkoris
 ref/magic-ring/ring-of-vengeful-blood-magic
-ref/talent/sleight-of-hand-stunt
+ref/masterpiece/song-of-sarkoris
 ref/feat/deceitful-incompetence
+ref/talent/sleight-of-hand-stunt
 ref/magic-wondrous/belt-of-teeth
 ref/feat/combat-reflexes/stamina
 ref/feat/intrepid-rescuer
@@ -691,31 +691,31 @@ ref/feat/smiting-reversal
 ref/feat/improved-disarm-partner
 ref/feat/snap-shot
 ref/feat/paired-opportunists
+ref/arc-fighter/two-weapon-warrior
 ref/feat/improved-two-weapon-fighting/stamina
 ref/ragepower/cult-totem
-ref/arc-fighter/two-weapon-warrior
 ref/feat/porcupine-defense/stamina
 ref/feat/aquatic-advantage
 ref/trait/reckless-contempt
-ref/feat/intrepid-rescuer/stamina
 ref/feat/snake-fang/stamina
-ref/spell/aspect-of-the-stag
+ref/feat/intrepid-rescuer/stamina
 ref/rule/reactions
 ref/feat/stand-still
-ref/spell/symbol-of-striking
 ref/aspect/snake
 ref/magic-enh/fortuitous
-ref/magic-wondrous/balm-of-impish-grace
+ref/spell/aspect-of-the-stag
 ref/feat/panther-style
-ref/spell/expeditious-retreat/mythic
 ref/feat/combat-reflexes
-ref/talent/opportunist
+ref/spell/expeditious-retreat/mythic
+ref/spell/symbol-of-striking
 ref/feat/suppress-regeneration
+ref/talent/opportunist
 ref/feat/improved-uncivilized-tactics
 ref/rule/action-types-and-subtypes
 ref/feat/potion-glutton
 ref/feat/counterpunch
 ref/feat/linnorm-hunter-style
+ref/magic-wondrous/balm-of-impish-grace
 ref/feat/surprising-strategy
 ref/feat/whip-slinger
 query: ranger
@@ -753,7 +753,6 @@ ref/eq-misc/rangers-kit
 book-section/advanced-players-guide/2-2-11
 book-section/chronicle-of-legends/1-97
 book-section/chronicle-of-legends/1-97-1
-book-section/monster-codex/21-1-1-8
 book-section/npc-codex/1-9
 book-section/pathfinder-unchained/1-1047-5
 book-section/pathfinder-unchained/1-346
@@ -769,6 +768,7 @@ ref/feat/advanced-ranger-trap
 ref/feat/improved-learn-ranger-trap
 book-section/ultimate-magic/4-14-8
 book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-114
+book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-115
 query: stealth
 ref/rule/stealth-dex
 ref/skill/stealth
@@ -811,15 +811,15 @@ ref/arc-rogue/desert-raider
 ref/monster/keulia
 ref/monster/bat-dire-bat
 ref/sorcbloodline/shadow
-ref/rule/avoid-being-noticed
-ref/feat/kobold-ambusher
 ref/npc/aloof-archer
-ref/feat/owl-style
+ref/feat/kobold-ambusher
+ref/rule/avoid-being-noticed
 ref/npc/adventurer-tomb-raider
 ref/carried/game-mastery-guide/monsters/adventurers/tomb-raider
-ref/carried/advanced-race-guide/races/halflings/alternate-racial-rules/alternate-racial-traits/swift-as-shadows
 ref/monster/gargoyle-gargoyle-guardian
-ref/feat/expert-sniper
+ref/npc/chernasardo-sniper
+ref/feat/owl-style
+ref/carried/advanced-race-guide/races/halflings/alternate-racial-rules/alternate-racial-traits/swift-as-shadows
 query: charm
 ref/domain/charm
 ref/spelldef/charm
@@ -916,12 +916,12 @@ ref/ability/combat-styles
 ref/arc-vigilante/psychometrist
 ref/rule/step-4-feats
 ref/rule/elephant-overview
-ref/feat/spear-dancer
 ref/feat/deadly-stroke
+ref/feat/spear-dancer
 ref/feat/dazzling-display
+ref/arc-fighter/aldori-defender
 ref/feat/dazzling-display/teitr
 ref/feat/disciple-of-the-sword
-ref/feat/small-but-deadly
 query: fly
 ref/skill/fly
 ref/spell/fly
@@ -1004,8 +1004,8 @@ ref/spell/summon-monster-8
 ref/spell/summon-monster-6
 ref/spell/summon-natures-ally
 ref/feat/summon-guardian-spirit
-ref/spell/summon-minor-ally
 ref/spell/summon-monster-1
+ref/spell/summon-minor-ally
 ref/spell/summon-elder-worm
 ref/spell/summon-infernal-host
 ref/spell/summon-flight-of-eagles
@@ -1091,8 +1091,8 @@ ref/eq-misc/angelstep
 ref/eq-material/angelskin
 ref/monster/angelic-guardian
 ref/rule/angels
-ref/arc-cleric/angelfire-apostle
 ref/magic-wondrous/angels-clarion
+ref/arc-cleric/angelfire-apostle
 ref/spell/angelic-aspect
 ref/kinetic/angelic-protection
 ref/magic-weapon/angelfall-bow
@@ -1116,8 +1116,8 @@ ref/monster/angel-solar
 ref/monster/angel-empyrean
 ref/monster/angel-ninkonda
 ref/monster/angel-planetar
-ref/monster/angel-dapsara
 ref/monster/angel-monadic-deva
+ref/monster/angel-dapsara
 ref/monster/angel-movanic-deva
 ref/monster/angel-astral-deva
 ref/magic-ring/ring-of-summoning-affinity-angel
@@ -1155,8 +1155,8 @@ ref/carried/mythic-adventures/feats/animal-affinity/mythic
 ref/spell/animal-aspect
 ref/magic-wondrous/animal-divining-pot
 ref/spell/animal-messenger
-ref/feat/animal-ally
 ref/carried/advanced-players-guide/rules/core-classes/druid/druid-archetypes/animal-shamans
+ref/feat/animal-ally
 ref/feat/animal-disguise
 ref/feat/animal-soul
 ref/spell/animal-shapes
@@ -1180,21 +1180,11 @@ ref/sidekick/animal-companion/teitr
 query: antipaladin
 ref/class/antipaladin
 ref/ability/channel-energy
-ref/faith/hei-feng
-ref/faith/dahak
-ref/faith/hanspur
-ref/faith/besmara
-ref/faith/rovagug
-ref/faith/zyphus
-ref/faith/urgathoa
-ref/faith/calistria
-ref/faith/norgorber
-ref/faith/lamashtu
-ref/magic-weapon/bastards-sting
 ref/arc-antipaladin/dread-vanguard
+ref/magic-weapon/bastards-sting
 ref/arc-antipaladin/fearmonger
-ref/spell/widen-auras
 ref/arc-antipaladin/insinuator
+ref/spell/widen-auras
 ref/spell/draconic-malice
 ref/feat/champion-of-malevolence
 ref/carried/monster-codex/rules/bugbears/new-rules
@@ -1203,8 +1193,8 @@ ref/arc-antipaladin/iron-tyrant
 ref/arc-antipaladin/knight-of-the-sepulcher
 ref/spell/defile-armor
 ref/spell/inflict-serious-wounds
-ref/spell/inflict-moderate-wounds
 ref/spell/bestow-auras
+ref/spell/inflict-moderate-wounds
 ref/haunt/final-soldier
 ref/spell/doom
 ref/spell/blindness-deafness
@@ -1228,6 +1218,16 @@ ref/spell/curse-water
 ref/spell/litany-of-weakness
 ref/spell/inflict-pain-mass
 ref/spell/litany-of-admonition
+ref/spell/unlife-current
+ref/spell/vestment-of-the-champion
+ref/spell/bane
+ref/spell/inflict-light-wounds
+ref/spell/litany-of-warding
+ref/spell/sickening-strikes
+ref/spell/inflict-pain
+ref/spell/itching-curse
+ref/spell/darkvision
+ref/spell/litany-of-thunder
 query: arcane
 ref/blrgbloodline/arcane
 ref/sorcbloodline/arcane
@@ -1237,8 +1237,8 @@ ref/arc-bard/arcane-duelist
 ref/ability/arcane-schools
 ref/pclass/arcane-archer
 ref/rule/pclass-arcane-archer/arcane-archer
-ref/feat/arcane-insight
 ref/arc-wizard/arcane-warden
+ref/feat/arcane-insight
 ref/arc-wizard/arcane-physician
 ref/trait/arcane-revitalization
 ref/arc-arcanist/arcane-tinkerer
@@ -1246,9 +1246,9 @@ ref/spell/arcane-disruption
 ref/feat/arcane-jinxer
 ref/feat/arcane-vendetta
 ref/arc-wizard/arcane-bomber
-ref/arc-familiar/arcane-amplifier
 ref/pclass/arcane-trickster
 ref/rule/pclass-arcane-trickster/arcane-trickster
+ref/arc-familiar/arcane-amplifier
 ref/magic-wondrous/arcane-battery
 ref/arc-bard/arcane-healer
 ref/exploit/arcane-discovery
@@ -1383,17 +1383,17 @@ ref/magic-weapon/searing-arrow
 ref/magic-artifact/fortunes-arrow
 query: bard
 ref/carried/ultimate-combat/rules/class-archetypes/bard
-ref/template/bard
 ref/class/bard
 ref/rule/class-bard/bard
 ref/carried/ultimate-magic/rules/spellcasting-class-options/bard
 ref/rule/bard
+ref/template/bard
 ref/carried/npc-codex/rules/core-class-npcs/bard
 ref/rule/rule-class-grafts-1/bard
 ref/rule/rule-class-background-tables/bard
 ref/rule/class-grafts-1
-ref/carried/ultimate-magic/rules/spellcasting-class-options/spellcasting-class-options
 ref/carried/advanced-players-guide/rules/races/gnomes
+ref/carried/ultimate-magic/rules/spellcasting-class-options/spellcasting-class-options
 ref/carried/npc-codex/rules/core-class-npcs/core-classes
 ref/carried/advanced-players-guide/rules/races/humans
 ref/carried/advanced-players-guide/rules/races/half-elves
@@ -1413,8 +1413,8 @@ ref/rule/kbuildings1
 ref/rule/f-bards
 ref/eq-armor/barding
 ref/eq-weapon/bardiche
-ref/eq-misc/barding-stitches
 ref/spell/bards-escape
+ref/eq-misc/barding-stitches
 ref/talent/bardic-pretender
 ref/magic-artifact/barding-of-pleated-light
 ref/carried/core-rulebook/rules/equipment/goods-and-services/mounts-and-related-gear/barding/medium-creature-and-large-creature
@@ -1423,7 +1423,6 @@ ref/eq-misc/bards-kit
 book-section/advanced-players-guide/2-2-4
 book-section/chronicle-of-legends/1-77
 book-section/chronicle-of-legends/1-77-1
-book-section/monster-codex/21-1-1-2
 book-section/npc-codex/1-3
 book-section/pathfinder-unchained/1-1044-3
 book-section/pathfinder-unchained/1-338
@@ -1432,6 +1431,7 @@ book-section/ultimate-combat/1-5-4
 book-section/ultimate-magic/1-2-3
 ref/arc-bard/court-bard
 ref/arc-bard/dirge-bard
+ref/carried/game-mastery-guide/monsters/entertainers/celebrity-bard
 query: bear
 ref/companion/bear
 ref/aspect/bear
@@ -1527,8 +1527,8 @@ ref/arc-swashbuckler/veiled-blade
 ref/tech-weapon/null-blade
 ref/magic-artifact/final-blade
 ref/arc-slayer/butterfly-blade
-ref/arc-swashbuckler/flying-blade
 ref/arc-spiritualist/phantom-blade
+ref/arc-swashbuckler/flying-blade
 ref/arc-warpriest/libertys-blade
 ref/pclass/lion-blade
 ref/arc-samurai/sovereign-blade
@@ -1560,8 +1560,8 @@ ref/umr/blindsight
 ref/umr/blindsense
 ref/feat/blinding-flash
 ref/carried/bestiary/rules/universal-monster-rules/blindsight
-ref/unchevolution/blindsight
 ref/spell/blinding-ray
+ref/unchevolution/blindsight
 ref/evolution/blindsight
 ref/magic-fleshcraft/blinding-spittle-glands
 ref/carried/bestiary/rules/universal-monster-rules/blindsense
@@ -1596,8 +1596,8 @@ ref/arc-alchemist/blood-alchemist
 ref/spell/blood-biography
 ref/arc-summoner/blood-god-disciple
 ref/magic-enh/blood-hunting
-ref/eq-material/blood-crystal
 ref/spell/blood-salvation
+ref/eq-material/blood-crystal
 ref/spell/blood-blaze
 ref/disease/blood-veil
 ref/monster/blood-maize
@@ -1611,16 +1611,16 @@ ref/rule/blood-moon
 ref/feat/blood-tide
 ref/monster/hag-blood-hag
 ref/feat/blood-drinker
+ref/spell/blood-armor
 ref/feat/blood-feaster
 ref/monster/blood-queen
-ref/spell/blood-armor
 ref/rule/umr-blood-drain/blood-drain
 ref/carried/bestiary/rules/universal-monster-rules/blood-drain
 ref/monster/blood-bramble
 ref/spell/blood-song
 ref/spell/blood-sentinel
-ref/feat/blood-spurt
 ref/feat/blood-frenzy-assault
+ref/feat/blood-spurt
 ref/drug/blood-sap
 ref/spell/blood-tentacles
 ref/spell/blood-boil
@@ -1660,8 +1660,8 @@ ref/spell/deafening-song-bolt
 ref/eq-siegeengine/entangling-bolt
 ref/eq-misc/portable-bolt-trap
 ref/npc/azure-bolt-sorcerer
-ref/spell/gloomblind-bolts
 ref/trap/lightning-bolt-gallery-trap
+ref/spell/gloomblind-bolts
 ref/spell/web-bolt
 ref/eq-weapon/bolas-bolts
 ref/eq-weapon/crossbow-bolts
@@ -1722,8 +1722,8 @@ ref/eq-weapon/hornbow-orc
 ref/magic-enh/adaptive
 ref/eq-weapon/spear-sling
 ref/eq-weapon/composite-longbow
-ref/trait/toxophilite
 ref/eq-weapon/composite-shortbow
+ref/trait/toxophilite
 ref/carried/mythic-adventures/feats/elven-accuracy/mythic
 ref/feat/stabbing-shot
 ref/feat/empty-quiver-style
@@ -1746,7 +1746,6 @@ ref/feat/burn-burn-burn
 ref/spell/burn-corruption
 ref/feat/burn-it-down
 ref/rule/fire-words
-ref/template/skeleton
 ref/carried/ultimate-magic/rules/words-of-power/effect-words
 ref/eq-misc/burner
 ref/rule/burning-buildings
@@ -1762,13 +1761,13 @@ ref/rangertrap/burning-trap
 ref/trait/burnished-skin
 ref/spell/burning-arc
 ref/magic-poison/burning-heart
-ref/eq-armorenh/burnished
 ref/carried/ultimate-equipment/rules/rings/rods-and-staves/rods/metamagic-rods/burning-metamagic-rod
+ref/eq-armorenh/burnished
 ref/spell/burning-sands
 ref/spell/burning-disarm
 ref/feat/burning-amplification
-ref/spell/burning-gaze/mythic
 ref/rule/burned-at-the-stake
+ref/spell/burning-gaze/mythic
 ref/trap/burning-hands-trap
 ref/exploit/burning-flame
 ref/spell/burning-hands/mythic
@@ -1789,6 +1788,7 @@ ref/magic-artifact/karzougs-burning-glaive
 ref/magic-rod/burning
 ref/magic-rod/rod-of-burning-blood
 ref/trait/blight-burned
+ref/trait/bully-burner
 query: chaos
 ref/domain/chaos
 ref/blessing/chaos
@@ -1832,9 +1832,9 @@ ref/inquisition/order
 ref/rule/alignment
 ref/arc-warpriest/fist-of-the-godclaw
 ref/ability/domains
-ref/arc-unchained-summoner/devil-binder
 ref/npc/temple-priest
 ref/carried/game-mastery-guide/monsters/temple/priest
+ref/arc-unchained-summoner/devil-binder
 ref/magic-ring/ring-of-entropy-and-order
 ref/spelldef/chaotic
 ref/magic-staff/lawful-staff
@@ -1846,8 +1846,8 @@ ref/carried/ultimate-combat/rules/class-archetypes/cleric
 ref/rule/class-cleric/cleric
 ref/class/cleric
 ref/rule/cleric
-ref/template/cleric
 ref/rule/rule-class-grafts-2/cleric
+ref/template/cleric
 ref/carried/ultimate-magic/rules/spellcasting-class-options/cleric
 ref/rule/rule-class-background-tables/cleric
 ref/rule/class-grafts-2
@@ -1866,15 +1866,12 @@ ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
 ref/rule/cleric-oracle-words
 ref/ability/channel-energy
 ref/ability/domains
-ref/template/wizard
-ref/template/druid
 ref/carried/monster-codex/rules/appendix/modifying-monsters
 ref/eq-misc/clerics-vestments
 ref/eq-misc/clerics-kit
 book-section/advanced-players-guide/2-2-5
 book-section/chronicle-of-legends/1-80
 book-section/chronicle-of-legends/1-80-1
-book-section/monster-codex/21-1-1-3
 book-section/npc-codex/1-4
 book-section/pathfinder-unchained/1-1046-1
 book-section/pathfinder-unchained/1-339
@@ -1891,6 +1888,9 @@ ref/npc/fire-cleric
 ref/npc/vivisectionist-cleric
 book-section/ultimate-magic/4-14-3
 book-section/pathfinder-unchained/1-1046
+book-section/pathfinder-unchained/1-1099
+ref/feat/versatile-channeler
+ref/feat/adept-channel
 query: cold
 ref/spelldef/cold
 ref/subtype/cold
@@ -2030,17 +2030,17 @@ ref/affliction/ubashki-ubashki-swarm/ubashki-fever
 ref/eq-misc/alchemical-glue
 ref/affliction/great-old-one-xhamen-dor/seeded-infestation
 ref/rule/wounds-threshold-feats
-ref/eq-poison/skinsap-extract
 ref/rule/swi-fruitful
+ref/eq-poison/skinsap-extract
 ref/affliction/spark-nettle/levitation-poison
-ref/eq-misc/blood-clotter-salve
 ref/eq-misc/antidote
+ref/eq-misc/blood-clotter-salve
 ref/disease/sleeping-sickness
-ref/eq-misc/surgical-jelly
 ref/magic-artifact/apollyon-ring
+ref/eq-misc/surgical-jelly
 ref/carried/bestiary-2/monsters/qlippoth/chernobue/special-abilities/poison/chernobue-venom
-ref/disease/bluespit
 ref/rule/disease-templates
+ref/disease/bluespit
 ref/eq-poison/lengs-tears
 ref/eq-poison/nights-eye-dust
 ref/infestation/soldiers-peace
@@ -2059,8 +2059,8 @@ ref/feat/darkness-trick
 ref/rule/spell-lists-2
 book-section/ultimate-magic/2-8-15-6
 ref/umr/see-in-darkness
-ref/feat/fiendish-darkness
 ref/spell/deeper-darkness
+ref/feat/fiendish-darkness
 ref/spell/hungry-darkness
 ref/spell/dancing-darkness
 ref/feat/seeping-darkness
@@ -2096,8 +2096,8 @@ ref/arc-spiritualist/shadow-caller
 ref/npc/vivisectionist-cleric
 ref/sorcbloodline/shadow
 query: death
-ref/spelldef/death
 ref/domain/death
+ref/spelldef/death
 ref/patron/death
 ref/blessing/death
 ref/carried/ultimate-magic/rules/spellcasting-class-options/witch
@@ -2180,23 +2180,23 @@ ref/magic-wondrous/demon-mothers-mask
 ref/eq-poison/demon-nettle-sap
 ref/trait/demon-proof-mind
 ref/carried/bestiary/monsters/night-hag/special-abilities/disease/demon-fever/night-hag
-ref/faith/daclau-sar
-ref/faith/sithhud
-ref/faith/murnath
-ref/faith/nightripper
-ref/faith/ovonovo
-ref/faith/shamira
-ref/faith/menxyr
-ref/faith/izyagna
-ref/faith/kroakoth
-ref/faith/nocticula
-ref/faith/cyth-vsug
-ref/faith/flauros
-ref/faith/deskari
-ref/faith/xoveron
-ref/faith/pazuzu
-ref/faith/dagon
-ref/faith/haagenti
+ref/rule/sample-diseases
+ref/pclass/demoniac
+ref/carried/bestiary/rules/creature-types/creature-subtypes
+ref/rule/magical-affinities-of-trophies
+ref/arc-cleric/demonic-apostle
+ref/rule/demons
+ref/feat/demonic-nemesis
+ref/rule/demonic
+ref/magic-implant/demonhide
+ref/trait/demonic-persuasion
+ref/feat/demonic-obedience
+ref/trait/demonblight-reistance
+ref/npc/demonologist
+ref/feat/demonic-possession
+ref/magic-wondrous/demonic-smiths-gloves
+ref/template/demonic-vermin
+ref/disease/demonplague
 query: detect
 ref/ability/animal-tricks
 ref/feat/detect-expertise
@@ -2295,10 +2295,10 @@ ref/monster/girtablilu-divine-chieftain
 ref/spell/divine-favor/mythic
 ref/spell/divine-pursuit/mythic
 ref/trait/divine-the-mystery
-ref/faith/asmodeus
-ref/faith/iomedae
 ref/rule/calling-outsiders
-ref/faith/desna
+ref/rule/class-paladin/paladin
+ref/rule/spirit-hierophant/hierophant
+ref/carried/mythic-adventures/rules/mythic-heroes/hierophant
 query: dwarf
 ref/subtype/dwarf
 ref/rule/dwarf-background
@@ -2331,11 +2331,11 @@ ref/carried/advanced-players-guide/rules/races/dwarves/alternate-racial-traits/s
 ref/npc/blue-warder
 ref/magic-weapon/dwarven-thrower
 ref/magic-wondrous/belt-of-dwarvenkind
+ref/arc-monk/ouat
 ref/trait/ruthless
 ref/magic-wondrous/gray-gamblers-hat
-ref/trait/goldsniffer
-ref/arc-monk/ouat
 ref/magic-artifact/axe-of-the-dwarvish-lords
+ref/trait/goldsniffer
 ref/trait/fungal-brewing
 ref/trait/grounded
 ref/trait/spellcasters-anathema
@@ -2387,8 +2387,8 @@ ref/magic-weapon/talon-sword
 ref/faith/easivra
 ref/carried/advanced-players-guide/rules/core-classes/druid/druid-archetypes/animal-shamans
 ref/magic-wondrous/plumed-mantle
-ref/carried/advanced-race-guide/races/tengus/new-racial-rules/tengu-magic-items/black-jade-raven-figurine-of-wondrous-power
 ref/rule/f-vangard
+ref/carried/advanced-race-guide/races/tengus/new-racial-rules/tengu-magic-items/black-jade-raven-figurine-of-wondrous-power
 ref/carried/bestiary/rules/monster-roles/no-role
 ref/trait/promising
 ref/trait/slave-runner
@@ -2480,19 +2480,19 @@ ref/carried/bestiary/monsters/elemental/earth/elder
 ref/carried/bestiary/monsters/elemental/fire/elder
 ref/magic-wondrous/elemental-gem
 ref/eq-misc/elemental-proofing
-ref/feat/elemental-channel
 ref/npc/elemental-priest
+ref/feat/elemental-channel
 ref/carried/bestiary-2/monsters/elemental/magma/elder
 ref/feat/elemental-vigor
 ref/feat/elemental-fist
-ref/magic-ring/elemental-ring
 ref/carried/bestiary/monsters/elemental/water/elder
+ref/magic-ring/elemental-ring
 ref/arc-kineticist/elemental-annihilator
 ref/kinetic/elemental-exile
-ref/trait/elemental-negotiator
-ref/trait/elemental-caller
 ref/carried/bestiary/monsters/elemental/air/elder
 ref/carried/mythic-adventures/monsters/elemental/fire/mythic
+ref/trait/elemental-negotiator
+ref/trait/elemental-caller
 ref/kinetic/elemental-transmission
 ref/magic-armor/elemental-bulwark
 ref/eq-weapon/elemental-brine

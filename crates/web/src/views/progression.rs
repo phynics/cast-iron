@@ -63,6 +63,16 @@ pub fn attack_bonus_parts(text: &str) -> Option<Vec<&str>> {
     numeric.then(|| text.split_inclusive('/').collect())
 }
 
+/// The levels between two rows of column names in the body of a class table.
+const HEAD_EVERY: usize = 5;
+
+/// Whether the column names stand again above the body row at `index`. A class table is taller than
+/// a phone, and its header row cannot stick (`web/styles.css`, `.head-again`). No names follow the
+/// last level.
+pub fn names_again_before(index: usize) -> bool {
+    index > 0 && index.is_multiple_of(HEAD_EVERY)
+}
+
 fn header_texts(row: &TableRow) -> Vec<String> {
     row.cells
         .iter()
@@ -186,6 +196,19 @@ mod tests {
                 &["2nd", "+1", "+0", "+0", "+3", "Cantrips", "4", "2", "-"],
             ],
         )
+    }
+
+    #[test]
+    fn the_column_names_stand_again_above_every_fifth_level() {
+        let before = |rows: usize| -> Vec<usize> {
+            (0..rows)
+                .filter(|&index| names_again_before(index))
+                .collect()
+        };
+        // Above the 6th, 11th and 16th level, and never at the end of the table.
+        assert_eq!(before(20), [5, 10, 15]);
+        assert_eq!(before(10), [5]);
+        assert!(before(5).is_empty());
     }
 
     #[test]

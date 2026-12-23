@@ -12,6 +12,7 @@ use crate::library::{Library, use_library};
 use crate::route::{self, Route, use_route};
 use crate::store::{self, ContinuePoint};
 use crate::views::continue_reading;
+use crate::views::dialog_entries::DialogEntries;
 use crate::views::icons;
 use crate::views::quick_rows::{
     self, GroupKind, List, MAX_SUGGESTIONS, Row, Suggestion, ViewedRow, dedupe_hits,
@@ -48,8 +49,8 @@ pub struct QuickSearch {
     input: NodeRef<leptos::html::Input>,
     /// The control that had focus when the layer opened. Focus returns to it.
     opener: StoredValue<Option<web_sys::HtmlElement>, LocalStorage>,
-    /// True while the history entry that this layer pushed is the current one.
-    pushed: StoredValue<bool>,
+    /// The history entry that the layer has while it is open.
+    entries: DialogEntries,
     /// The page scroll position at open, restored when the layer is cancelled.
     scroll: StoredValue<(f64, f64)>,
     /// Counts openings, so a late timer from one opening cannot close the next.
@@ -87,11 +88,6 @@ pub struct QuickSearch {
 
 pub fn use_quick_search() -> QuickSearch {
     expect_context::<QuickSearch>()
-}
-
-fn marker_is_current() -> bool {
-    // The entry's state is shared with the scroll memory; only the `quickSearch` field is ours.
-    route::current_entry_has_flag(route::QUICK_SEARCH_FIELD)
 }
 
 /// The recently viewed rows the library still shows: aliases resolve to their canonical entry,
@@ -214,7 +210,7 @@ impl QuickSearch {
             dialog: NodeRef::new(),
             input: NodeRef::new(),
             opener: StoredValue::new_local(None),
-            pushed: StoredValue::new(false),
+            entries: DialogEntries::over_any_page(route::QUICK_SEARCH_FIELD),
             scroll: StoredValue::new((0.0, 0.0)),
             session: StoredValue::new(0),
             active: RwSignal::new(None),
@@ -271,8 +267,7 @@ impl QuickSearch {
             window.scroll_x().unwrap_or(0.0),
             window.scroll_y().unwrap_or(0.0),
         ));
-        let pushed = route::push_flagged_entry(route::QUICK_SEARCH_FIELD);
-        self.pushed.set_value(pushed);
+        self.entries.open_new();
         self.session.update_value(|session| *session += 1);
         self.text.set(String::new());
         self.active.set(None);
@@ -367,7 +362,7 @@ impl QuickSearch {
         if !self.open.get_untracked() {
             return;
         }
-        if self.pushed.get_value() && marker_is_current() {
+        if self.entries.holds_current() {
             route::go_back();
             // `popstate` closes the layer. If the browser never reports it, close anyway.
             let session = self.session.get_value();
@@ -387,7 +382,7 @@ impl QuickSearch {
     /// Closes the layer. `restore` puts focus and scroll back where they were; leaving for
     /// another page does not, because that page takes focus itself.
     fn finish_close(self, restore: bool) {
-        self.pushed.set_value(false);
+        self.entries.forget();
         if let Some(dialog) = self.dialog.get_untracked()
             && dialog.open()
         {
@@ -418,7 +413,7 @@ impl QuickSearch {
     /// Leaves for `to`: the layer's history entry becomes that page, so Back goes to the page
     /// that was open before the layer.
     fn go(self, to: Route) {
-        let replace = self.pushed.get_value() && marker_is_current();
+        let replace = self.entries.holds_current();
         self.finish_close(false);
         if replace {
             // The layer's entry becomes another page, so it starts without the old page's state.
@@ -754,12 +749,15 @@ pub fn QuickSearchLayer() -> impl IntoView {
     let route = use_route();
 
     // Back, or the browser's close request, ends the layer through the history entry.
-    let popstate = window_event_listener(leptos::ev::popstate, move |_| {
-        if quick.open.get_untracked() && quick.pushed.get_value() {
-            quick.finish_close(true);
-        }
-    });
-    on_cleanup(move || popstate.remove());
+    quick.entries.watch(
+        move |_| {
+            if quick.open.get_untracked() {
+                quick.finish_close(true);
+            }
+        },
+        // Forward to the entry of a closed layer shows the page alone.
+        || true,
+    );
 
     // A route change that the layer did not make, such as a typed address, closes it.
     Effect::new(move |previous: Option<Route>| {

@@ -1,7 +1,7 @@
 //! Home: saved entries and the category directory.
 
 use crate::library::use_library;
-use crate::route::Route;
+use crate::route::{self, Route};
 use crate::store::{self, Bookmark};
 use crate::views::browse::CategoryDirectory;
 use crate::views::icons;
@@ -102,6 +102,9 @@ pub fn Home() -> impl IntoView {
     set_title("");
     let library = use_library();
     let bookmarks = RwSignal::new(None::<Result<Vec<Bookmark>, String>>);
+    // On Back the page returns to an offset that counts the starred entries above the directory,
+    // so the directory waits for them (#956).
+    let returns = route::returns_below_top();
     {
         let library = library.clone();
         spawn_local(async move {
@@ -111,7 +114,8 @@ pub fn Home() -> impl IntoView {
             {
                 let _ = library.ensure_aliases().await;
             }
-            bookmarks.set(Some(result));
+            bookmarks.try_set(Some(result));
+            route::finish_restore();
         });
     }
     // Defer background search-index pre-warm until after first paint (two rAFs + macrotask
@@ -143,7 +147,8 @@ pub fn Home() -> impl IntoView {
     let star_error = RwSignal::new(None::<String>);
     let unstarring = RwSignal::new(false);
     let last_unstarred = RwSignal::new(None::<Bookmark>);
-    let expanded = RwSignal::new(false);
+    // Back shows the list as the reader left it (#971).
+    let expanded = RwSignal::new(route::kept_shown() == Some(1));
     let starred_library = library.clone();
     let undo_library = library.clone();
     let title_ref = NodeRef::<leptos::html::H1>::new();
@@ -258,7 +263,10 @@ pub fn Home() -> impl IntoView {
                             type="button"
                             aria-controls="home-bookmarks-list"
                             aria-expanded=move || if expanded.get() { "true" } else { "false" }
-                            on:click=move |_| expanded.update(|open| *open = !*open)
+                            on:click=move |_| {
+                                expanded.update(|open| *open = !*open);
+                                route::keep_shown(u32::from(expanded.get_untracked()));
+                            }
                         >
                             {move || if expanded.get() { "Show fewer".to_string() } else { format!("See all ({})", crate::fmt::count(total)) }}
                         </button>
@@ -298,7 +306,9 @@ pub fn Home() -> impl IntoView {
             <Show when=move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())>
                 <p class="muted home-hint">"Tap "{icons::star()}<span class="sr-only">"the star"</span>" on an entry to keep it here."</p>
             </Show>
-            <CategoryDirectory note=true />
+            <Show when=move || !returns || bookmarks.with(Option::is_some)>
+                <CategoryDirectory note=true />
+            </Show>
         </div>
     }
 }

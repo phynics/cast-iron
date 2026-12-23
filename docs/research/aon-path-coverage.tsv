@@ -4822,6 +4822,469 @@ ref/npc/winter-witch-baroness	creature	Winter Witch Baroness
 ref/npc/winter-witch-cold-sister	creature	Winter Witch Cold Sister
 ref/npc/wise-sage	creature	Wise Sage
 ref/npc/wrath-priest	creature	Wrath Priest
+ref/faith/abadar	deity	Abadar
+ref/faith/abhoth	deity	Abhoth
+ref/faith/abraxas	deity	Abraxas
+ref/faith/acavna	deity	Acavna
+ref/faith/achaekek	deity	Achaekek
+ref/faith/aegirran	deity	Aegirran
+ref/faith/aerekostes	deity	Aerekostes
+ref/faith/aesdurath	deity	Aesdurath
+ref/faith/aesocar	deity	Aesocar
+ref/faith/ah-pook	deity	Ah Pook
+ref/faith/ahriman	deity	Ahriman
+ref/faith/ajids	deity	Ajids
+ref/faith/aksha	deity	Aksha
+ref/faith/akuma	deity	Akuma
+ref/faith/alazhra	deity	Alazhra
+ref/faith/aldinach	deity	Aldinach
+ref/faith/alichino	deity	Alichino
+ref/faith/alocer	deity	Alocer
+ref/faith/alseta	deity	Alseta
+ref/faith/amaznen	deity	Amaznen
+ref/faith/ananshea	deity	Ananshea
+ref/faith/andak	deity	Andak
+ref/faith/andirifkhu	deity	Andirifkhu
+ref/faith/andoletta	deity	Andoletta
+ref/faith/angazhan	deity	Angazhan
+ref/faith/angradd	deity	Angradd
+ref/faith/anogetz	deity	Anogetz
+ref/faith/anubis	deity	Anubis
+ref/faith/apep	deity	Apep
+ref/faith/apollyon	deity	Apollyon
+ref/faith/apsu	deity	Apsu
+ref/faith/arazni	deity	Arazni
+ref/faith/ardad-lili	deity	Ardad Lili
+ref/faith/areshkagal	deity	Areshkagal
+ref/faith/arlachramas	deity	Arlachramas
+ref/faith/aroden	deity	Aroden
+ref/faith/aroggus	deity	Aroggus
+ref/faith/arqueros	deity	Arqueros
+ref/faith/arshea	deity	Arshea
+ref/faith/ashava	deity	Ashava
+ref/faith/ashukharma	deity	Ashukharma
+ref/faith/asmodeus	deity	Asmodeus
+ref/faith/atlach-nacha	deity	Atlach-Nacha
+ref/faith/atropos	deity	Atropos
+ref/faith/ayrzul	deity	Ayrzul
+ref/faith/azathoth	deity	Azathoth
+ref/faith/baalzebul	deity	Baalzebul
+ref/faith/baphomet	deity	Baphomet
+ref/faith/barbariccia	deity	Barbariccia
+ref/faith/barbatos	deity	Barbatos
+ref/faith/barravoclair	deity	Barravoclair
+ref/faith/barzahk	deity	Barzahk
+ref/faith/bastet	deity	Bastet
+ref/faith/belial	deity	Belial
+ref/faith/benorus	deity	Benorus
+ref/faith/bergelmir	deity	Bergelmir
+ref/faith/bes	deity	Bes
+ref/faith/besmara	deity	Besmara
+ref/faith/bharnarol	deity	Bharnarol
+ref/faith/bifrons	deity	Bifrons
+ref/faith/black-butterfly	deity	Black Butterfly
+ref/faith/bohga	deity	Bohga
+ref/faith/bokrug	deity	Bokrug
+ref/faith/bolka	deity	Bolka
+ref/faith/braismois	deity	Braismois
+ref/faith/brigh	deity	Brigh
+ref/faith/bundha	deity	Bundha
+ref/faith/caera	deity	Caera
+ref/faith/cagnazzo	deity	Cagnazzo
+ref/faith/calcabrina	deity	Calcabrina
+ref/faith/calistria	deity	Calistria
+ref/faith/camazotz	deity	Camazotz
+ref/faith/cayden-cailean	deity	Cayden Cailean
+ref/faith/cernunnos	deity	Cernunnos
+ref/faith/ceyannan	deity	Ceyannan
+ref/faith/chadali	deity	Chadali
+ref/faith/chaldira-zuzaristan	deity	Chaldira Zuzaristan
+ref/faith/chamiaholom	deity	Chamiaholom
+ref/faith/charg	deity	Charg
+ref/faith/charon	deity	Charon
+ref/faith/chaugnar-faugn	deity	Chaugnar Faugn
+ref/faith/chavazvug	deity	Chavazvug
+ref/faith/chimon	deity	Chimon
+ref/faith/chinostes-evil-aspect	deity	Chinostes (Evil Aspect)
+ref/faith/chinostes-good-aspect	deity	Chinostes (Good Aspect)
+ref/faith/chucaro	deity	Chucaro
+ref/faith/chugarra	deity	Chugarra
+ref/faith/chupurvagasti	deity	Chupurvagasti
+ref/faith/cihua-couatl	deity	Cihua Couatl
+ref/faith/circiatto	deity	Circiatto
+ref/faith/cixyron	deity	Cixyron
+ref/faith/corosbel	deity	Corosbel
+ref/faith/count-ranalc	deity	Count Ranalc
+ref/faith/crocell	deity	Crocell
+ref/faith/cthulhu	deity	Cthulhu
+ref/faith/cyth-vsug	deity	Cyth-V'sug
+ref/faith/dachzerul	deity	Dachzerul
+ref/faith/daclau-sar	deity	Daclau-Sar
+ref/faith/dagon	deity	Dagon
+ref/faith/dahak	deity	Dahak
+ref/faith/daikitsu	deity	Daikitsu
+ref/faith/dalenydra	deity	Dalenydra
+ref/faith/damerrich	deity	Damerrich
+ref/faith/dammar	deity	Dammar
+ref/faith/deskari	deity	Deskari
+ref/faith/desna	deity	Desna
+ref/faith/deumus	deity	Deumus
+ref/faith/dhalavei	deity	Dhalavei
+ref/faith/diceid	deity	Diceid
+ref/faith/dispater	deity	Dispater
+ref/faith/doloras	deity	Doloras
+ref/faith/dradjit	deity	Dradjit
+ref/faith/draghignazzo	deity	Draghignazzo
+ref/faith/dranngvit	deity	Dranngvit
+ref/faith/dretha	deity	Dretha
+ref/faith/drokalion	deity	Drokalion
+ref/faith/droskar	deity	Droskar
+ref/faith/ealdeez	deity	Ealdeez
+ref/faith/eaqueo	deity	Eaqueo
+ref/faith/easivra	deity	Easivra
+ref/faith/eiseth	deity	Eiseth
+ref/faith/eldas	deity	Eldas
+ref/faith/eligos	deity	Eligos
+ref/faith/elion	deity	Elion
+ref/faith/erastil	deity	Erastil
+ref/faith/erecura	deity	Erecura
+ref/faith/eritrice	deity	Eritrice
+ref/faith/falayna	deity	Falayna
+ref/faith/fandarra	deity	Fandarra
+ref/faith/farfarello	deity	Farfarello
+ref/faith/feronia	deity	Feronia
+ref/faith/fharaas	deity	Fharaas
+ref/faith/findeladlara	deity	Findeladlara
+ref/faith/flauros	deity	Flauros
+ref/faith/folca	deity	Folca
+ref/faith/folgrit	deity	Folgrit
+ref/faith/fumeiyoshi	deity	Fumeiyoshi
+ref/faith/furcas	deity	Furcas
+ref/faith/gaap	deity	Gaap
+ref/faith/gavidya	deity	Gavidya
+ref/faith/general-susumu	deity	General Susumu
+ref/faith/geon	deity	Geon
+ref/faith/geryon	deity	Geryon
+ref/faith/ghatanothoa	deity	Ghatanothoa
+ref/faith/ghenshau	deity	Ghenshau
+ref/faith/ghlaunder	deity	Ghlaunder
+ref/faith/gogunta	deity	Gogunta
+ref/faith/gorum	deity	Gorum
+ref/faith/gozreh	deity	Gozreh
+ref/faith/graffiacane	deity	Graffiacane
+ref/faith/grandmother-spider	deity	Grandmother Spider
+ref/faith/green-faith	deity	Green Faith
+ref/faith/groetus	deity	Groetus
+ref/faith/gruhastha	deity	Gruhastha
+ref/faith/grundinnar	deity	Grundinnar
+ref/faith/guyuku	deity	Guyuku
+ref/faith/gyronna	deity	Gyronna
+ref/faith/haagenti	deity	Haagenti
+ref/faith/haborym	deity	Haborym
+ref/faith/hadregash	deity	Hadregash
+ref/faith/haggakal	deity	Haggakal
+ref/faith/halcamora	deity	Halcamora
+ref/faith/hanspur	deity	Hanspur
+ref/faith/hastrikhal	deity	Hastrikhal
+ref/faith/hastur	deity	Hastur
+ref/faith/hataam	deity	Hataam
+ref/faith/hathor	deity	Hathor
+ref/faith/hei-feng	deity	Hei Feng
+ref/faith/hembad	deity	Hembad
+ref/faith/horus	deity	Horus
+ref/faith/hshurha	deity	Hshurha
+ref/faith/hudima	deity	Hudima
+ref/faith/hydim	deity	Hydim
+ref/faith/iaozrael	deity	Iaozrael
+ref/faith/iapholi	deity	Iapholi
+ref/faith/iggeret	deity	Iggeret
+ref/faith/ilsurrish	deity	Il'surrish
+ref/faith/imbrex	deity	Imbrex
+ref/faith/immonhiel	deity	Immonhiel
+ref/faith/imot	deity	Imot
+ref/faith/inkariax	deity	Inkariax
+ref/faith/inma	deity	Inma
+ref/faith/iomedae	deity	Iomedae
+ref/faith/ioramvol	deity	Ioramvol
+ref/faith/irez	deity	Irez
+ref/faith/irori	deity	Irori
+ref/faith/isis	deity	Isis
+ref/faith/isph-aun-vuln	deity	Isph-Aun-Vuln
+ref/faith/ithaqua	deity	Ithaqua
+ref/faith/izyagna	deity	Izyagna
+ref/faith/jacarkas	deity	Jacarkas
+ref/faith/jaidi	deity	Jaidi
+ref/faith/jaidz	deity	Jaidz
+ref/faith/jalaijatali	deity	Jalaijatali
+ref/faith/jerishall	deity	Jerishall
+ref/faith/jezelda	deity	Jezelda
+ref/faith/jiraviddain	deity	Jiraviddain
+ref/faith/jubilex	deity	Jubilex
+ref/faith/jyotah	deity	Jyotah
+ref/faith/kabriri	deity	Kabriri
+ref/faith/kaikyton	deity	Kaikyton
+ref/faith/kalma	deity	Kalma
+ref/faith/kazutal	deity	Kazutal
+ref/faith/kelinahat	deity	Kelinahat
+ref/faith/kelizandri	deity	Kelizandri
+ref/faith/kelksiomides	deity	Kelksiomides
+ref/faith/keltheald	deity	Keltheald
+ref/faith/kerkamoth	deity	Kerkamoth
+ref/faith/ketephys	deity	Ketephys
+ref/faith/khepri	deity	Khepri
+ref/faith/kitumu	deity	Kitumu
+ref/faith/kofusachi	deity	Kofusachi
+ref/faith/kols	deity	Kols
+ref/faith/korada	deity	Korada
+ref/faith/kostchtchie	deity	Kostchtchie
+ref/faith/kroakoth	deity	Kro'akoth
+ref/faith/kroina	deity	Kroina
+ref/faith/kunkarna	deity	Kunkarna
+ref/faith/kurgess	deity	Kurgess
+ref/faith/lady-nanbyo	deity	Lady Nanbyo
+ref/faith/laivatiniel	deity	Laivatiniel
+ref/faith/lalaci	deity	Lalaci
+ref/faith/lamashtu	deity	Lamashtu
+ref/faith/lanishra	deity	Lanishra
+ref/faith/lao-shu-po	deity	Lao Shu Po
+ref/faith/libicocco	deity	Libicocco
+ref/faith/lissala	deity	Lissala
+ref/faith/lissala-pre-earthfall	deity	Lissala (pre-Earthfall)
+ref/faith/llamolaek	deity	Llamolaek
+ref/faith/lorcan	deity	Lorcan
+ref/faith/lorris	deity	Lorris
+ref/faith/lorthact	deity	Lorthact
+ref/faith/losarkur	deity	Losarkur
+ref/faith/lymnieris	deity	Lymnieris
+ref/faith/lythertida	deity	Lythertida
+ref/faith/maat	deity	Maat
+ref/faith/maeha	deity	Maeha
+ref/faith/magdh	deity	Magdh
+ref/faith/magrim	deity	Magrim
+ref/faith/mahathallah	deity	Mahathallah
+ref/faith/malacoda	deity	Malacoda
+ref/faith/malthus	deity	Malthus
+ref/faith/mammon	deity	Mammon
+ref/faith/marishi	deity	Marishi
+ref/faith/matravash	deity	Matravash
+ref/faith/mazludeh	deity	Mazludeh
+ref/faith/mazmezz	deity	Mazmezz
+ref/faith/menxyr	deity	Menxyr
+ref/faith/mephistopheles	deity	Mephistopheles
+ref/faith/mestama	deity	Mestama
+ref/faith/mhar	deity	Mhar
+ref/faith/milani	deity	Milani
+ref/faith/minderhal	deity	Minderhal
+ref/faith/mneoc	deity	Mneoc
+ref/faith/moloch	deity	Moloch
+ref/faith/monad	deity	Monad
+ref/faith/mordiggian	deity	Mordiggian
+ref/faith/morrobahn	deity	Morrobahn
+ref/faith/mother-vulture	deity	Mother Vulture
+ref/faith/mrtyu	deity	Mrtyu
+ref/faith/murnath	deity	Murnath
+ref/faith/muronna	deity	Muronna
+ref/faith/mursha	deity	Mursha
+ref/faith/myr	deity	Myr
+ref/faith/naderi	deity	Naderi
+ref/faith/nalinivati	deity	Nalinivati
+ref/faith/nalmungder	deity	Nalmungder
+ref/faith/nameless	deity	Nameless
+ref/faith/narakaas	deity	Narakaas
+ref/faith/narriseminek	deity	Narriseminek
+ref/faith/nataka	deity	Nataka
+ref/faith/neith	deity	Neith
+ref/faith/nephthys	deity	Nephthys
+ref/faith/nergal	deity	Nergal
+ref/faith/neshen	deity	Neshen
+ref/faith/nethys	deity	Nethys
+ref/faith/ng	deity	Ng
+ref/faith/nhimbaloth	deity	Nhimbaloth
+ref/faith/nightripper	deity	Nightripper
+ref/faith/nivi-rhombodazzle	deity	Nivi Rhombodazzle
+ref/faith/nocticula	deity	Nocticula
+ref/faith/nocticula-redeemed	deity	Nocticula (Redeemed)
+ref/faith/norgorber	deity	Norgorber
+ref/faith/nulgreth	deity	Nulgreth
+ref/faith/nurgal	deity	Nurgal
+ref/faith/nyarlathotep-black-pharaoh	deity	Nyarlathotep (Black Pharaoh)
+ref/faith/nyarlathotep-faceless-sphinx	deity	Nyarlathotep (Faceless Sphinx)
+ref/faith/nyarlathotep-haunter-of-the-dark	deity	Nyarlathotep (Haunter of the Dark)
+ref/faith/oaur-ooung	deity	Oaur-Ooung
+ref/faith/olheon	deity	Olheon
+ref/faith/omrataji	deity	Omrataji
+ref/faith/onamahli	deity	Onamahli
+ref/faith/ondisso	deity	Ondisso
+ref/faith/ongalte	deity	Ongalte
+ref/faith/onmyuza	deity	Onmyuza
+ref/faith/onos	deity	Onos
+ref/faith/orcus	deity	Orcus
+ref/faith/orgesh	deity	Orgesh
+ref/faith/ose	deity	Ose
+ref/faith/osiris	deity	Osiris
+ref/faith/osolmyr	deity	Osolmyr
+ref/faith/otikaya	deity	Otikaya
+ref/faith/otolmens	deity	Otolmens
+ref/faith/ovonovo	deity	Ovonovo
+ref/faith/ozranvial	deity	Ozranvial
+ref/faith/pavnuri	deity	Pavnuri
+ref/faith/pazuzu	deity	Pazuzu
+ref/faith/pharasma	deity	Pharasma
+ref/faith/pharimia	deity	Pharimia
+ref/faith/phlegyas	deity	Phlegyas
+ref/faith/picoperi	deity	Picoperi
+ref/faith/pirias	deity	Pirias
+ref/faith/prihasta	deity	Prihasta
+ref/faith/psomeira	deity	Psomeira
+ref/faith/ptah	deity	Ptah
+ref/faith/pulura	deity	Pulura
+ref/faith/qi-zhong	deity	Qi Zhong
+ref/faith/quindiovatos	deity	Quindiovatos
+ref/faith/ra	deity	Ra
+ref/faith/raetorgash	deity	Raetorgash
+ref/faith/ragadahn	deity	Ragadahn
+ref/faith/ragathiel	deity	Ragathiel
+ref/faith/rahu	deity	Rahu
+ref/faith/rasvocel	deity	Rasvocel
+ref/faith/ravana	deity	Ravana
+ref/faith/reymenda	deity	Reymenda
+ref/faith/rhan-tegoth	deity	Rhan-Tegoth
+ref/faith/roqorolos	deity	Roqorolos
+ref/faith/rovagug	deity	Rovagug
+ref/faith/rowdrosh	deity	Rowdrosh
+ref/faith/ruapceras	deity	Ruapceras
+ref/faith/rubicante	deity	Rubicante
+ref/faith/rull	deity	Rull
+ref/faith/ruzel	deity	Ruzel
+ref/faith/rytara	deity	Rytara
+ref/faith/sabnach	deity	Sabnach
+ref/faith/saloc	deity	Saloc
+ref/faith/sarenrae	deity	Sarenrae
+ref/faith/scal	deity	Scal
+ref/faith/scarmiglione	deity	Scarmiglione
+ref/faith/sekhmet	deity	Sekhmet
+ref/faith/selket	deity	Selket
+ref/faith/seramaydiel	deity	Seramaydiel
+ref/faith/set	deity	Set
+ref/faith/sezelrian	deity	Sezelrian
+ref/faith/shamira	deity	Shamira
+ref/faith/shawnari	deity	Shawnari
+ref/faith/shax	deity	Shax
+ref/faith/shei	deity	Shei
+ref/faith/shelyn	deity	Shelyn
+ref/faith/shelyn-pre-earthfall	deity	Shelyn (pre-Earthfall)
+ref/faith/shiggarreb	deity	Shiggarreb
+ref/faith/shivaska	deity	Shivaska
+ref/faith/shizuru	deity	Shizuru
+ref/faith/shub-niggurath	deity	Shub-Niggurath
+ref/faith/shyka	deity	Shyka
+ref/faith/sicva	deity	Sicva
+ref/faith/sifkesh	deity	Sifkesh
+ref/faith/sinashakti	deity	Sinashakti
+ref/faith/sithhud	deity	Sithhud
+ref/faith/sivanah	deity	Sivanah
+ref/faith/skode	deity	Skode
+ref/faith/skrymir	deity	Skrymir
+ref/faith/slandrais	deity	Slandrais
+ref/faith/smiad	deity	Smiad
+ref/faith/sobek	deity	Sobek
+ref/faith/socothbenoth	deity	Socothbenoth
+ref/faith/soralyon	deity	Soralyon
+ref/faith/speakers-of-the-depths	deity	Speakers of the Depths
+ref/faith/ssilameshnik	deity	Ssila'meshnik
+ref/faith/stygidvod	deity	Stygidvod
+ref/faith/sugroz	deity	Sugroz
+ref/faith/sun-wukong	deity	Sun Wukong
+ref/faith/surpa	deity	Surpa
+ref/faith/svarozic	deity	Svarozic
+ref/faith/szuriel	deity	Szuriel
+ref/faith/tamede	deity	Tamede
+ref/faith/tanagaar	deity	Tanagaar
+ref/faith/taraksun	deity	Taraksun
+ref/faith/teshallas	deity	Teshallas
+ref/faith/thamir-gixx	deity	Thamir Gixx
+ref/faith/the-green-mother	deity	The Green Mother
+ref/faith/the-lantern-king	deity	The Lantern King
+ref/faith/the-lost-prince	deity	The Lost Prince
+ref/faith/the-pale-horse	deity	The Pale Horse
+ref/faith/thisamet	deity	Thisamet
+ref/faith/thoth	deity	Thoth
+ref/faith/thremyr	deity	Thremyr
+ref/faith/thuskchoon	deity	Thuskchoon
+ref/faith/titivilus	deity	Titivilus
+ref/faith/tjasse	deity	Tjasse
+ref/faith/tolc	deity	Tolc
+ref/faith/torag	deity	Torag
+ref/faith/treerazer	deity	Treerazer
+ref/faith/trelmarixian	deity	Trelmarixian
+ref/faith/tresmalvos	deity	Tresmalvos
+ref/faith/trudd	deity	Trudd
+ref/faith/tsathoggua	deity	Tsathoggua
+ref/faith/tsukiyo	deity	Tsukiyo
+ref/faith/uaransaph	deity	Uaransaph
+ref/faith/ulon	deity	Ulon
+ref/faith/upion-and-warrik	deity	Upion and Warrik
+ref/faith/urazra	deity	Urazra
+ref/faith/urgathoa	deity	Urgathoa
+ref/faith/uruskreil	deity	Uruskreil
+ref/faith/urxehl	deity	Urxehl
+ref/faith/ushitora	deity	Ushitora
+ref/faith/uskyeria	deity	Uskyeria
+ref/faith/uzumae	deity	Uzumae
+ref/faith/valani	deity	Valani
+ref/faith/vale	deity	Vale
+ref/faith/valmallos	deity	Valmallos
+ref/faith/vapula	deity	Vapula
+ref/faith/varg	deity	Varg
+ref/faith/vavaalrav	deity	Vavaalrav
+ref/faith/velgaas	deity	Velgaas
+ref/faith/venkelvore	deity	Venkelvore
+ref/faith/verex	deity	Verex
+ref/faith/vermilion-mother	deity	Vermilion Mother
+ref/faith/vevelor	deity	Vevelor
+ref/faith/vibhishah	deity	Vibhishah
+ref/faith/vildeis	deity	Vildeis
+ref/faith/vois	deity	Vois
+ref/faith/vonymos	deity	Vonymos
+ref/faith/vorasha	deity	Vorasha
+ref/faith/wadjet	deity	Wadjet
+ref/faith/wendo	deity	Wendo (JuJu)
+ref/faith/winlas	deity	Winlas
+ref/faith/wylgart	deity	Wylgart
+ref/faith/xhamen-dor	deity	Xhamen-Dor
+ref/faith/xhasnaphar	deity	Xhasnaphar
+ref/faith/xiquiripat	deity	Xiquiripat
+ref/faith/xoveron	deity	Xoveron
+ref/faith/xsistaid	deity	Xsistaid
+ref/faith/yabu	deity	Yabu
+ref/faith/yaezhing	deity	Yaezhing
+ref/faith/yamasoth	deity	Yamasoth
+ref/faith/yamatsumi	deity	Yamatsumi
+ref/faith/yan-gant-y-tan	deity	Yan-gant-y-tan
+ref/faith/ydajisk	deity	Ydajisk
+ref/faith/ydersius	deity	Ydersius
+ref/faith/yhidothrus	deity	Yhidothrus
+ref/faith/yig	deity	Yig
+ref/faith/ylimancha	deity	Ylimancha
+ref/faith/ymeri	deity	Ymeri
+ref/faith/yog-sothoth	deity	Yog-Sothoth
+ref/faith/yuelral	deity	Yuelral
+ref/faith/zabha	deity	Zabha
+ref/faith/zaebos	deity	Zaebos
+ref/faith/zagresh	deity	Zagresh
+ref/faith/zaigasnar	deity	Zaigasnar
+ref/faith/zarongel	deity	Zarongel
+ref/faith/zelishkar	deity	Zelishkar
+ref/faith/zepar	deity	Zepar
+ref/faith/zevgavizeb	deity	Zevgavizeb
+ref/faith/zipacna	deity	Zipacna
+ref/faith/zogmugot	deity	Zogmugot
+ref/faith/zohls	deity	Zohls
+ref/faith/zon-kuthon	deity	Zon-Kuthon
+ref/faith/zura	deity	Zura
+ref/faith/zurapadyn	deity	Zurapadyn
+ref/faith/zursvaater	deity	Zursvaater
+ref/faith/zyphus	deity	Zyphus
 ref/carried/advanced-race-guide/races/drow/new-racial-rules/drow-feats/spider-step	feat	Spider Climber
 ref/carried/mythic-adventures/feats/accursed-hex/mythic	feat	Accursed Hex, Mythic
 ref/carried/mythic-adventures/feats/acrobatic/mythic	feat	Acrobatic, Mythic
@@ -13674,469 +14137,6 @@ ref/eq-weapon/elven-curve-blade/teitr	rule	Elven curve blade (The Elephant in th
 ref/eq-weapon/rapier/teitr	rule	Rapier (The Elephant in the Room)
 ref/eq-weapon/spiked-chain/teitr	rule	Spiked chain (The Elephant in the Room)
 ref/eq-weapon/whip/teitr	rule	Whip (The Elephant in the Room)
-ref/faith/abadar	rule	Abadar
-ref/faith/abhoth	rule	Abhoth
-ref/faith/abraxas	rule	Abraxas
-ref/faith/acavna	rule	Acavna
-ref/faith/achaekek	rule	Achaekek
-ref/faith/aegirran	rule	Aegirran
-ref/faith/aerekostes	rule	Aerekostes
-ref/faith/aesdurath	rule	Aesdurath
-ref/faith/aesocar	rule	Aesocar
-ref/faith/ah-pook	rule	Ah Pook
-ref/faith/ahriman	rule	Ahriman
-ref/faith/ajids	rule	Ajids
-ref/faith/aksha	rule	Aksha
-ref/faith/akuma	rule	Akuma
-ref/faith/alazhra	rule	Alazhra
-ref/faith/aldinach	rule	Aldinach
-ref/faith/alichino	rule	Alichino
-ref/faith/alocer	rule	Alocer
-ref/faith/alseta	rule	Alseta
-ref/faith/amaznen	rule	Amaznen
-ref/faith/ananshea	rule	Ananshea
-ref/faith/andak	rule	Andak
-ref/faith/andirifkhu	rule	Andirifkhu
-ref/faith/andoletta	rule	Andoletta
-ref/faith/angazhan	rule	Angazhan
-ref/faith/angradd	rule	Angradd
-ref/faith/anogetz	rule	Anogetz
-ref/faith/anubis	rule	Anubis
-ref/faith/apep	rule	Apep
-ref/faith/apollyon	rule	Apollyon
-ref/faith/apsu	rule	Apsu
-ref/faith/arazni	rule	Arazni
-ref/faith/ardad-lili	rule	Ardad Lili
-ref/faith/areshkagal	rule	Areshkagal
-ref/faith/arlachramas	rule	Arlachramas
-ref/faith/aroden	rule	Aroden
-ref/faith/aroggus	rule	Aroggus
-ref/faith/arqueros	rule	Arqueros
-ref/faith/arshea	rule	Arshea
-ref/faith/ashava	rule	Ashava
-ref/faith/ashukharma	rule	Ashukharma
-ref/faith/asmodeus	rule	Asmodeus
-ref/faith/atlach-nacha	rule	Atlach-Nacha
-ref/faith/atropos	rule	Atropos
-ref/faith/ayrzul	rule	Ayrzul
-ref/faith/azathoth	rule	Azathoth
-ref/faith/baalzebul	rule	Baalzebul
-ref/faith/baphomet	rule	Baphomet
-ref/faith/barbariccia	rule	Barbariccia
-ref/faith/barbatos	rule	Barbatos
-ref/faith/barravoclair	rule	Barravoclair
-ref/faith/barzahk	rule	Barzahk
-ref/faith/bastet	rule	Bastet
-ref/faith/belial	rule	Belial
-ref/faith/benorus	rule	Benorus
-ref/faith/bergelmir	rule	Bergelmir
-ref/faith/bes	rule	Bes
-ref/faith/besmara	rule	Besmara
-ref/faith/bharnarol	rule	Bharnarol
-ref/faith/bifrons	rule	Bifrons
-ref/faith/black-butterfly	rule	Black Butterfly
-ref/faith/bohga	rule	Bohga
-ref/faith/bokrug	rule	Bokrug
-ref/faith/bolka	rule	Bolka
-ref/faith/braismois	rule	Braismois
-ref/faith/brigh	rule	Brigh
-ref/faith/bundha	rule	Bundha
-ref/faith/caera	rule	Caera
-ref/faith/cagnazzo	rule	Cagnazzo
-ref/faith/calcabrina	rule	Calcabrina
-ref/faith/calistria	rule	Calistria
-ref/faith/camazotz	rule	Camazotz
-ref/faith/cayden-cailean	rule	Cayden Cailean
-ref/faith/cernunnos	rule	Cernunnos
-ref/faith/ceyannan	rule	Ceyannan
-ref/faith/chadali	rule	Chadali
-ref/faith/chaldira-zuzaristan	rule	Chaldira Zuzaristan
-ref/faith/chamiaholom	rule	Chamiaholom
-ref/faith/charg	rule	Charg
-ref/faith/charon	rule	Charon
-ref/faith/chaugnar-faugn	rule	Chaugnar Faugn
-ref/faith/chavazvug	rule	Chavazvug
-ref/faith/chimon	rule	Chimon
-ref/faith/chinostes-evil-aspect	rule	Chinostes (Evil Aspect)
-ref/faith/chinostes-good-aspect	rule	Chinostes (Good Aspect)
-ref/faith/chucaro	rule	Chucaro
-ref/faith/chugarra	rule	Chugarra
-ref/faith/chupurvagasti	rule	Chupurvagasti
-ref/faith/cihua-couatl	rule	Cihua Couatl
-ref/faith/circiatto	rule	Circiatto
-ref/faith/cixyron	rule	Cixyron
-ref/faith/corosbel	rule	Corosbel
-ref/faith/count-ranalc	rule	Count Ranalc
-ref/faith/crocell	rule	Crocell
-ref/faith/cthulhu	rule	Cthulhu
-ref/faith/cyth-vsug	rule	Cyth-V'sug
-ref/faith/dachzerul	rule	Dachzerul
-ref/faith/daclau-sar	rule	Daclau-Sar
-ref/faith/dagon	rule	Dagon
-ref/faith/dahak	rule	Dahak
-ref/faith/daikitsu	rule	Daikitsu
-ref/faith/dalenydra	rule	Dalenydra
-ref/faith/damerrich	rule	Damerrich
-ref/faith/dammar	rule	Dammar
-ref/faith/deskari	rule	Deskari
-ref/faith/desna	rule	Desna
-ref/faith/deumus	rule	Deumus
-ref/faith/dhalavei	rule	Dhalavei
-ref/faith/diceid	rule	Diceid
-ref/faith/dispater	rule	Dispater
-ref/faith/doloras	rule	Doloras
-ref/faith/dradjit	rule	Dradjit
-ref/faith/draghignazzo	rule	Draghignazzo
-ref/faith/dranngvit	rule	Dranngvit
-ref/faith/dretha	rule	Dretha
-ref/faith/drokalion	rule	Drokalion
-ref/faith/droskar	rule	Droskar
-ref/faith/ealdeez	rule	Ealdeez
-ref/faith/eaqueo	rule	Eaqueo
-ref/faith/easivra	rule	Easivra
-ref/faith/eiseth	rule	Eiseth
-ref/faith/eldas	rule	Eldas
-ref/faith/eligos	rule	Eligos
-ref/faith/elion	rule	Elion
-ref/faith/erastil	rule	Erastil
-ref/faith/erecura	rule	Erecura
-ref/faith/eritrice	rule	Eritrice
-ref/faith/falayna	rule	Falayna
-ref/faith/fandarra	rule	Fandarra
-ref/faith/farfarello	rule	Farfarello
-ref/faith/feronia	rule	Feronia
-ref/faith/fharaas	rule	Fharaas
-ref/faith/findeladlara	rule	Findeladlara
-ref/faith/flauros	rule	Flauros
-ref/faith/folca	rule	Folca
-ref/faith/folgrit	rule	Folgrit
-ref/faith/fumeiyoshi	rule	Fumeiyoshi
-ref/faith/furcas	rule	Furcas
-ref/faith/gaap	rule	Gaap
-ref/faith/gavidya	rule	Gavidya
-ref/faith/general-susumu	rule	General Susumu
-ref/faith/geon	rule	Geon
-ref/faith/geryon	rule	Geryon
-ref/faith/ghatanothoa	rule	Ghatanothoa
-ref/faith/ghenshau	rule	Ghenshau
-ref/faith/ghlaunder	rule	Ghlaunder
-ref/faith/gogunta	rule	Gogunta
-ref/faith/gorum	rule	Gorum
-ref/faith/gozreh	rule	Gozreh
-ref/faith/graffiacane	rule	Graffiacane
-ref/faith/grandmother-spider	rule	Grandmother Spider
-ref/faith/green-faith	rule	Green Faith
-ref/faith/groetus	rule	Groetus
-ref/faith/gruhastha	rule	Gruhastha
-ref/faith/grundinnar	rule	Grundinnar
-ref/faith/guyuku	rule	Guyuku
-ref/faith/gyronna	rule	Gyronna
-ref/faith/haagenti	rule	Haagenti
-ref/faith/haborym	rule	Haborym
-ref/faith/hadregash	rule	Hadregash
-ref/faith/haggakal	rule	Haggakal
-ref/faith/halcamora	rule	Halcamora
-ref/faith/hanspur	rule	Hanspur
-ref/faith/hastrikhal	rule	Hastrikhal
-ref/faith/hastur	rule	Hastur
-ref/faith/hataam	rule	Hataam
-ref/faith/hathor	rule	Hathor
-ref/faith/hei-feng	rule	Hei Feng
-ref/faith/hembad	rule	Hembad
-ref/faith/horus	rule	Horus
-ref/faith/hshurha	rule	Hshurha
-ref/faith/hudima	rule	Hudima
-ref/faith/hydim	rule	Hydim
-ref/faith/iaozrael	rule	Iaozrael
-ref/faith/iapholi	rule	Iapholi
-ref/faith/iggeret	rule	Iggeret
-ref/faith/ilsurrish	rule	Il'surrish
-ref/faith/imbrex	rule	Imbrex
-ref/faith/immonhiel	rule	Immonhiel
-ref/faith/imot	rule	Imot
-ref/faith/inkariax	rule	Inkariax
-ref/faith/inma	rule	Inma
-ref/faith/iomedae	rule	Iomedae
-ref/faith/ioramvol	rule	Ioramvol
-ref/faith/irez	rule	Irez
-ref/faith/irori	rule	Irori
-ref/faith/isis	rule	Isis
-ref/faith/isph-aun-vuln	rule	Isph-Aun-Vuln
-ref/faith/ithaqua	rule	Ithaqua
-ref/faith/izyagna	rule	Izyagna
-ref/faith/jacarkas	rule	Jacarkas
-ref/faith/jaidi	rule	Jaidi
-ref/faith/jaidz	rule	Jaidz
-ref/faith/jalaijatali	rule	Jalaijatali
-ref/faith/jerishall	rule	Jerishall
-ref/faith/jezelda	rule	Jezelda
-ref/faith/jiraviddain	rule	Jiraviddain
-ref/faith/jubilex	rule	Jubilex
-ref/faith/jyotah	rule	Jyotah
-ref/faith/kabriri	rule	Kabriri
-ref/faith/kaikyton	rule	Kaikyton
-ref/faith/kalma	rule	Kalma
-ref/faith/kazutal	rule	Kazutal
-ref/faith/kelinahat	rule	Kelinahat
-ref/faith/kelizandri	rule	Kelizandri
-ref/faith/kelksiomides	rule	Kelksiomides
-ref/faith/keltheald	rule	Keltheald
-ref/faith/kerkamoth	rule	Kerkamoth
-ref/faith/ketephys	rule	Ketephys
-ref/faith/khepri	rule	Khepri
-ref/faith/kitumu	rule	Kitumu
-ref/faith/kofusachi	rule	Kofusachi
-ref/faith/kols	rule	Kols
-ref/faith/korada	rule	Korada
-ref/faith/kostchtchie	rule	Kostchtchie
-ref/faith/kroakoth	rule	Kro'akoth
-ref/faith/kroina	rule	Kroina
-ref/faith/kunkarna	rule	Kunkarna
-ref/faith/kurgess	rule	Kurgess
-ref/faith/lady-nanbyo	rule	Lady Nanbyo
-ref/faith/laivatiniel	rule	Laivatiniel
-ref/faith/lalaci	rule	Lalaci
-ref/faith/lamashtu	rule	Lamashtu
-ref/faith/lanishra	rule	Lanishra
-ref/faith/lao-shu-po	rule	Lao Shu Po
-ref/faith/libicocco	rule	Libicocco
-ref/faith/lissala	rule	Lissala
-ref/faith/lissala-pre-earthfall	rule	Lissala (pre-Earthfall)
-ref/faith/llamolaek	rule	Llamolaek
-ref/faith/lorcan	rule	Lorcan
-ref/faith/lorris	rule	Lorris
-ref/faith/lorthact	rule	Lorthact
-ref/faith/losarkur	rule	Losarkur
-ref/faith/lymnieris	rule	Lymnieris
-ref/faith/lythertida	rule	Lythertida
-ref/faith/maat	rule	Maat
-ref/faith/maeha	rule	Maeha
-ref/faith/magdh	rule	Magdh
-ref/faith/magrim	rule	Magrim
-ref/faith/mahathallah	rule	Mahathallah
-ref/faith/malacoda	rule	Malacoda
-ref/faith/malthus	rule	Malthus
-ref/faith/mammon	rule	Mammon
-ref/faith/marishi	rule	Marishi
-ref/faith/matravash	rule	Matravash
-ref/faith/mazludeh	rule	Mazludeh
-ref/faith/mazmezz	rule	Mazmezz
-ref/faith/menxyr	rule	Menxyr
-ref/faith/mephistopheles	rule	Mephistopheles
-ref/faith/mestama	rule	Mestama
-ref/faith/mhar	rule	Mhar
-ref/faith/milani	rule	Milani
-ref/faith/minderhal	rule	Minderhal
-ref/faith/mneoc	rule	Mneoc
-ref/faith/moloch	rule	Moloch
-ref/faith/monad	rule	Monad
-ref/faith/mordiggian	rule	Mordiggian
-ref/faith/morrobahn	rule	Morrobahn
-ref/faith/mother-vulture	rule	Mother Vulture
-ref/faith/mrtyu	rule	Mrtyu
-ref/faith/murnath	rule	Murnath
-ref/faith/muronna	rule	Muronna
-ref/faith/mursha	rule	Mursha
-ref/faith/myr	rule	Myr
-ref/faith/naderi	rule	Naderi
-ref/faith/nalinivati	rule	Nalinivati
-ref/faith/nalmungder	rule	Nalmungder
-ref/faith/nameless	rule	Nameless
-ref/faith/narakaas	rule	Narakaas
-ref/faith/narriseminek	rule	Narriseminek
-ref/faith/nataka	rule	Nataka
-ref/faith/neith	rule	Neith
-ref/faith/nephthys	rule	Nephthys
-ref/faith/nergal	rule	Nergal
-ref/faith/neshen	rule	Neshen
-ref/faith/nethys	rule	Nethys
-ref/faith/ng	rule	Ng
-ref/faith/nhimbaloth	rule	Nhimbaloth
-ref/faith/nightripper	rule	Nightripper
-ref/faith/nivi-rhombodazzle	rule	Nivi Rhombodazzle
-ref/faith/nocticula	rule	Nocticula
-ref/faith/nocticula-redeemed	rule	Nocticula (Redeemed)
-ref/faith/norgorber	rule	Norgorber
-ref/faith/nulgreth	rule	Nulgreth
-ref/faith/nurgal	rule	Nurgal
-ref/faith/nyarlathotep-black-pharaoh	rule	Nyarlathotep (Black Pharaoh)
-ref/faith/nyarlathotep-faceless-sphinx	rule	Nyarlathotep (Faceless Sphinx)
-ref/faith/nyarlathotep-haunter-of-the-dark	rule	Nyarlathotep (Haunter of the Dark)
-ref/faith/oaur-ooung	rule	Oaur-Ooung
-ref/faith/olheon	rule	Olheon
-ref/faith/omrataji	rule	Omrataji
-ref/faith/onamahli	rule	Onamahli
-ref/faith/ondisso	rule	Ondisso
-ref/faith/ongalte	rule	Ongalte
-ref/faith/onmyuza	rule	Onmyuza
-ref/faith/onos	rule	Onos
-ref/faith/orcus	rule	Orcus
-ref/faith/orgesh	rule	Orgesh
-ref/faith/ose	rule	Ose
-ref/faith/osiris	rule	Osiris
-ref/faith/osolmyr	rule	Osolmyr
-ref/faith/otikaya	rule	Otikaya
-ref/faith/otolmens	rule	Otolmens
-ref/faith/ovonovo	rule	Ovonovo
-ref/faith/ozranvial	rule	Ozranvial
-ref/faith/pavnuri	rule	Pavnuri
-ref/faith/pazuzu	rule	Pazuzu
-ref/faith/pharasma	rule	Pharasma
-ref/faith/pharimia	rule	Pharimia
-ref/faith/phlegyas	rule	Phlegyas
-ref/faith/picoperi	rule	Picoperi
-ref/faith/pirias	rule	Pirias
-ref/faith/prihasta	rule	Prihasta
-ref/faith/psomeira	rule	Psomeira
-ref/faith/ptah	rule	Ptah
-ref/faith/pulura	rule	Pulura
-ref/faith/qi-zhong	rule	Qi Zhong
-ref/faith/quindiovatos	rule	Quindiovatos
-ref/faith/ra	rule	Ra
-ref/faith/raetorgash	rule	Raetorgash
-ref/faith/ragadahn	rule	Ragadahn
-ref/faith/ragathiel	rule	Ragathiel
-ref/faith/rahu	rule	Rahu
-ref/faith/rasvocel	rule	Rasvocel
-ref/faith/ravana	rule	Ravana
-ref/faith/reymenda	rule	Reymenda
-ref/faith/rhan-tegoth	rule	Rhan-Tegoth
-ref/faith/roqorolos	rule	Roqorolos
-ref/faith/rovagug	rule	Rovagug
-ref/faith/rowdrosh	rule	Rowdrosh
-ref/faith/ruapceras	rule	Ruapceras
-ref/faith/rubicante	rule	Rubicante
-ref/faith/rull	rule	Rull
-ref/faith/ruzel	rule	Ruzel
-ref/faith/rytara	rule	Rytara
-ref/faith/sabnach	rule	Sabnach
-ref/faith/saloc	rule	Saloc
-ref/faith/sarenrae	rule	Sarenrae
-ref/faith/scal	rule	Scal
-ref/faith/scarmiglione	rule	Scarmiglione
-ref/faith/sekhmet	rule	Sekhmet
-ref/faith/selket	rule	Selket
-ref/faith/seramaydiel	rule	Seramaydiel
-ref/faith/set	rule	Set
-ref/faith/sezelrian	rule	Sezelrian
-ref/faith/shamira	rule	Shamira
-ref/faith/shawnari	rule	Shawnari
-ref/faith/shax	rule	Shax
-ref/faith/shei	rule	Shei
-ref/faith/shelyn	rule	Shelyn
-ref/faith/shelyn-pre-earthfall	rule	Shelyn (pre-Earthfall)
-ref/faith/shiggarreb	rule	Shiggarreb
-ref/faith/shivaska	rule	Shivaska
-ref/faith/shizuru	rule	Shizuru
-ref/faith/shub-niggurath	rule	Shub-Niggurath
-ref/faith/shyka	rule	Shyka
-ref/faith/sicva	rule	Sicva
-ref/faith/sifkesh	rule	Sifkesh
-ref/faith/sinashakti	rule	Sinashakti
-ref/faith/sithhud	rule	Sithhud
-ref/faith/sivanah	rule	Sivanah
-ref/faith/skode	rule	Skode
-ref/faith/skrymir	rule	Skrymir
-ref/faith/slandrais	rule	Slandrais
-ref/faith/smiad	rule	Smiad
-ref/faith/sobek	rule	Sobek
-ref/faith/socothbenoth	rule	Socothbenoth
-ref/faith/soralyon	rule	Soralyon
-ref/faith/speakers-of-the-depths	rule	Speakers of the Depths
-ref/faith/ssilameshnik	rule	Ssila'meshnik
-ref/faith/stygidvod	rule	Stygidvod
-ref/faith/sugroz	rule	Sugroz
-ref/faith/sun-wukong	rule	Sun Wukong
-ref/faith/surpa	rule	Surpa
-ref/faith/svarozic	rule	Svarozic
-ref/faith/szuriel	rule	Szuriel
-ref/faith/tamede	rule	Tamede
-ref/faith/tanagaar	rule	Tanagaar
-ref/faith/taraksun	rule	Taraksun
-ref/faith/teshallas	rule	Teshallas
-ref/faith/thamir-gixx	rule	Thamir Gixx
-ref/faith/the-green-mother	rule	The Green Mother
-ref/faith/the-lantern-king	rule	The Lantern King
-ref/faith/the-lost-prince	rule	The Lost Prince
-ref/faith/the-pale-horse	rule	The Pale Horse
-ref/faith/thisamet	rule	Thisamet
-ref/faith/thoth	rule	Thoth
-ref/faith/thremyr	rule	Thremyr
-ref/faith/thuskchoon	rule	Thuskchoon
-ref/faith/titivilus	rule	Titivilus
-ref/faith/tjasse	rule	Tjasse
-ref/faith/tolc	rule	Tolc
-ref/faith/torag	rule	Torag
-ref/faith/treerazer	rule	Treerazer
-ref/faith/trelmarixian	rule	Trelmarixian
-ref/faith/tresmalvos	rule	Tresmalvos
-ref/faith/trudd	rule	Trudd
-ref/faith/tsathoggua	rule	Tsathoggua
-ref/faith/tsukiyo	rule	Tsukiyo
-ref/faith/uaransaph	rule	Uaransaph
-ref/faith/ulon	rule	Ulon
-ref/faith/upion-and-warrik	rule	Upion and Warrik
-ref/faith/urazra	rule	Urazra
-ref/faith/urgathoa	rule	Urgathoa
-ref/faith/uruskreil	rule	Uruskreil
-ref/faith/urxehl	rule	Urxehl
-ref/faith/ushitora	rule	Ushitora
-ref/faith/uskyeria	rule	Uskyeria
-ref/faith/uzumae	rule	Uzumae
-ref/faith/valani	rule	Valani
-ref/faith/vale	rule	Vale
-ref/faith/valmallos	rule	Valmallos
-ref/faith/vapula	rule	Vapula
-ref/faith/varg	rule	Varg
-ref/faith/vavaalrav	rule	Vavaalrav
-ref/faith/velgaas	rule	Velgaas
-ref/faith/venkelvore	rule	Venkelvore
-ref/faith/verex	rule	Verex
-ref/faith/vermilion-mother	rule	Vermilion Mother
-ref/faith/vevelor	rule	Vevelor
-ref/faith/vibhishah	rule	Vibhishah
-ref/faith/vildeis	rule	Vildeis
-ref/faith/vois	rule	Vois
-ref/faith/vonymos	rule	Vonymos
-ref/faith/vorasha	rule	Vorasha
-ref/faith/wadjet	rule	Wadjet
-ref/faith/wendo	rule	Wendo (JuJu)
-ref/faith/winlas	rule	Winlas
-ref/faith/wylgart	rule	Wylgart
-ref/faith/xhamen-dor	rule	Xhamen-Dor
-ref/faith/xhasnaphar	rule	Xhasnaphar
-ref/faith/xiquiripat	rule	Xiquiripat
-ref/faith/xoveron	rule	Xoveron
-ref/faith/xsistaid	rule	Xsistaid
-ref/faith/yabu	rule	Yabu
-ref/faith/yaezhing	rule	Yaezhing
-ref/faith/yamasoth	rule	Yamasoth
-ref/faith/yamatsumi	rule	Yamatsumi
-ref/faith/yan-gant-y-tan	rule	Yan-gant-y-tan
-ref/faith/ydajisk	rule	Ydajisk
-ref/faith/ydersius	rule	Ydersius
-ref/faith/yhidothrus	rule	Yhidothrus
-ref/faith/yig	rule	Yig
-ref/faith/ylimancha	rule	Ylimancha
-ref/faith/ymeri	rule	Ymeri
-ref/faith/yog-sothoth	rule	Yog-Sothoth
-ref/faith/yuelral	rule	Yuelral
-ref/faith/zabha	rule	Zabha
-ref/faith/zaebos	rule	Zaebos
-ref/faith/zagresh	rule	Zagresh
-ref/faith/zaigasnar	rule	Zaigasnar
-ref/faith/zarongel	rule	Zarongel
-ref/faith/zelishkar	rule	Zelishkar
-ref/faith/zepar	rule	Zepar
-ref/faith/zevgavizeb	rule	Zevgavizeb
-ref/faith/zipacna	rule	Zipacna
-ref/faith/zogmugot	rule	Zogmugot
-ref/faith/zohls	rule	Zohls
-ref/faith/zon-kuthon	rule	Zon-Kuthon
-ref/faith/zura	rule	Zura
-ref/faith/zurapadyn	rule	Zurapadyn
-ref/faith/zursvaater	rule	Zursvaater
-ref/faith/zyphus	rule	Zyphus
 ref/family/aeon	rule	Aeon
 ref/family/agathion	rule	Agathion
 ref/family/angel	rule	Angel
@@ -18750,176 +18750,6 @@ ref/subtype/vishkanya	rule	Vishkanya
 ref/subtype/water	rule	Water
 ref/subtype/wayang	rule	Wayang
 ref/subtype/wild-hunt	rule	Wild Hunt
-ref/template/accursed	rule	Accursed
-ref/template/advanced	rule	Advanced
-ref/template/aerial	rule	Aerial
-ref/template/aggregate	rule	Aggregate
-ref/template/alchemically-invisible	rule	Alchemically Invisible
-ref/template/alebrije	rule	Alebrije
-ref/template/alter-ego	rule	Alter Ego
-ref/template/animal-lord	rule	Animal Lord
-ref/template/animus-shade	rule	Animus Shade
-ref/template/apostle-kyton	rule	Apostle Kyton
-ref/template/aqueous	rule	Aqueous
-ref/template/barbarian	rule	Barbarian
-ref/template/bard	rule	Bard
-ref/template/bestial-creature	rule	Bestial Creature
-ref/template/black-blooded	rule	Black-Blooded
-ref/template/blighted-fey	rule	Blighted Fey
-ref/template/boreal-creature	rule	Boreal Creature
-ref/template/broken-soul	rule	Broken Soul
-ref/template/calcified	rule	Calcified
-ref/template/celestial	rule	Celestial
-ref/template/child-of-yog-sothoth	rule	Child of Yog-Sothoth
-ref/template/chthonic	rule	Chthonic
-ref/template/cleric	rule	Cleric
-ref/template/colour-blighted	rule	Colour-Blighted
-ref/template/commando-construct	rule	Commando Construct
-ref/template/counterpoised	rule	Counterpoised
-ref/template/cursed-lord	rule	Cursed Lord
-ref/template/cytillesh-zombie	rule	Cytillesh Zombie
-ref/template/dark	rule	Dark
-ref/template/deep-creature	rule	Deep Creature
-ref/template/degenerate	rule	Degenerate
-ref/template/demonic-vermin	rule	Demonic Vermin
-ref/template/devilbound	rule	Devilbound
-ref/template/divine-guardian	rule	Divine Guardian
-ref/template/dread-lord	rule	Dread Lord
-ref/template/dream-eater	rule	Dream Eater
-ref/template/dreamspawn	rule	Dreamspawn
-ref/template/druid	rule	Druid
-ref/template/echohusk	rule	Echohusk
-ref/template/ectoplasmic	rule	Ectoplasmic
-ref/template/elemental-infused-creature	rule	Elemental-Infused Creature
-ref/template/energized	rule	Energized
-ref/template/enlightened-construct	rule	Enlightened Construct
-ref/template/entothrope	rule	Entothrope
-ref/template/entropic	rule	Entropic
-ref/template/eruphyte	rule	Eruphyte
-ref/template/exoskeleton	rule	Exoskeleton
-ref/template/failed-prophet	rule	Failed Prophet
-ref/template/fey-animal	rule	Fey Animal
-ref/template/fey-creature	rule	Fey Creature
-ref/template/fey-touched-creature	rule	Fey-Touched Creature
-ref/template/fiend-infused	rule	Fiend-Infused
-ref/template/fiendish	rule	Fiendish
-ref/template/fiery	rule	Fiery
-ref/template/fighter	rule	Fighter
-ref/template/first-world-creature	rule	First World Creature
-ref/template/fleshwarped-creature	rule	Fleshwarped Creature
-ref/template/floodslain	rule	Floodslain
-ref/template/foo-creature	rule	Foo Creature
-ref/template/frostfallen-creature	rule	Frostfallen Creature
-ref/template/fungal-creature	rule	Fungal Creature
-ref/template/fungoid	rule	Fungoid
-ref/template/gallowdead	rule	Gallowdead
-ref/template/ghost	rule	Ghost
-ref/template/ghoulish-creature	rule	Ghoulish Creature
-ref/template/giant	rule	Giant
-ref/template/giantkin-ogre	rule	Giantkin Ogre
-ref/template/gnarled-creature	rule	Gnarled Creature
-ref/template/granule-construct-host	rule	Granule Construct Host
-ref/template/graveknight	rule	Graveknight
-ref/template/guardian-spirit	rule	Guardian Spirit
-ref/template/half-celestial	rule	Half-Celestial
-ref/template/half-dragon	rule	Half-Dragon
-ref/template/half-fiend	rule	Half-Fiend
-ref/template/half-janni	rule	Half-Janni
-ref/template/half-ogre	rule	Half-Ogre
-ref/template/haunted-construct	rule	Haunted Construct
-ref/template/haunted-one	rule	Haunted One
-ref/template/hell-engine	rule	Hell Engine
-ref/template/hellbound-creature	rule	Hellbound Creature
-ref/template/hive-creature	rule	Hive Creature
-ref/template/hivemind-swarm	rule	Hivemind Swarm
-ref/template/id-mutant	rule	Id Mutant
-ref/template/implacable-stalker	rule	Implacable Stalker
-ref/template/jiang-shi	rule	Jiang-Shi
-ref/template/juju-zombie	rule	JuJu Zombie
-ref/template/kanabo	rule	Kanabo
-ref/template/lich	rule	Lich
-ref/template/lich-creature	rule	Lich Creature
-ref/template/lycanthrope	rule	Lycanthrope
-ref/template/lycanthropic-creature	rule	Lycanthropic Creature
-ref/template/man-eating-animal	rule	Man-Eating Animal
-ref/template/mana-wastes-mutant	rule	Mana Wastes Mutant
-ref/template/mongrel-giant	rule	Mongrel Giant
-ref/template/monk	rule	Monk
-ref/template/mummified-animal	rule	Mummified Animal
-ref/template/mummified-creature	rule	Mummified Creature
-ref/template/mummy-lord	rule	Mummy Lord
-ref/template/mutant	rule	Mutant
-ref/template/mutant-goblin	rule	Mutant Goblin
-ref/template/mythic-lich	rule	Mythic Lich
-ref/template/mythic-skeleton	rule	Mythic Skeleton
-ref/template/mythic-vampire	rule	Mythic Vampire
-ref/template/nightmare-creature	rule	Nightmare Creature
-ref/template/nosferatu	rule	Nosferatu
-ref/template/ogrekin	rule	Ogrekin
-ref/template/paladin	rule	Paladin
-ref/template/pallid-vector	rule	Pallid Vector
-ref/template/penanggalen	rule	Penanggalen
-ref/template/petitioner	rule	Petitioner
-ref/template/pickin-ogre	rule	Pickin Ogre
-ref/template/plagued-beast	rule	Plagued Beast
-ref/template/pod-spawned	rule	Pod-Spawned
-ref/template/possessed-creature	rule	Possessed Creature
-ref/template/prana-ghost	rule	Prana Ghost
-ref/template/primordial	rule	Primordial
-ref/template/promethean-creature	rule	Promethean Creature
-ref/template/prophecy-addled-creature	rule	Prophecy-Addled Creature
-ref/template/psychic-lich	rule	Psychic Lich
-ref/template/psychic-vampire	rule	Psychic Vampire
-ref/template/psychoplasmic	rule	Psychoplasmic
-ref/template/radiant-creature	rule	Radiant Creature
-ref/template/rampant	rule	Rampant
-ref/template/ranger	rule	Ranger
-ref/template/ravener	rule	Ravener
-ref/template/recycled-construct	rule	Recycled Construct
-ref/template/resolute	rule	Resolute
-ref/template/rogue	rule	Rogue
-ref/template/runeplated-construct	rule	Runeplated Construct
-ref/template/runeslave	rule	Runeslave
-ref/template/runewarped-creature	rule	Runewarped Creature
-ref/template/sea-sworn	rule	Sea-Sworn
-ref/template/seeded	rule	Seeded
-ref/template/shadow	rule	Shadow
-ref/template/shadow-animal	rule	Shadow Animal
-ref/template/shadow-lord	rule	Shadow Lord
-ref/template/shadowbound-creature	rule	Shadowbound Creature
-ref/template/shadowfire-creature	rule	Shadowfire Creature
-ref/template/shaggra-ogre	rule	Shaggra Ogre
-ref/template/siabrae	rule	Siabrae
-ref/template/silverblood-lycanthrope	rule	Silverblood Lycanthrope
-ref/template/skeletal-champion	rule	Skeletal Champion
-ref/template/skeleton	rule	Skeleton
-ref/template/sorcerer	rule	Sorcerer
-ref/template/soulbound-construct	rule	Soulbound Construct
-ref/template/spore-zombie	rule	Spore Zombie
-ref/template/steam-powered-construct	rule	Steam-Powered Construct
-ref/template/sunbaked-zombie	rule	Sunbaked Zombie
-ref/template/taxidermic-creature	rule	Taxidermic Creature
-ref/template/terror-creature	rule	Terror Creature
-ref/template/thicken-ogre	rule	Thicken Ogre
-ref/template/trompe-loeil	rule	Trompe l'Oeil
-ref/template/tsukumogami	rule	Tsukumogami
-ref/template/tulpa	rule	Tulpa
-ref/template/unknown	rule	Unknown
-ref/template/vahana	rule	Vahana
-ref/template/vampire	rule	Vampire
-ref/template/vampire-minion-addle-minded	rule	Vampire Minion, Addle-Minded
-ref/template/vampire-minion-repeatedly-drained	rule	Vampire Minion, Repeatedly Drained
-ref/template/vampire-spawn	rule	Vampire Spawn
-ref/template/vampiric-creature	rule	Vampiric Creature
-ref/template/vetala	rule	Vetala
-ref/template/waxwork	rule	Waxwork
-ref/template/winter-fey	rule	Winter Fey
-ref/template/winter-touched-fey	rule	Winter-Touched Fey
-ref/template/wizard	rule	Wizard
-ref/template/worm-that-walks	rule	Worm that Walks
-ref/template/young	rule	Young
-ref/template/zombie	rule	Zombie
-ref/template/zombie-lord	rule	Zombie Lord
 ref/type/aberration	rule	Aberration
 ref/type/animal	rule	Animal
 ref/type/construct	rule	Construct
@@ -19136,6 +18966,176 @@ ref/spell/summon-totem-creature	spell	Summon Totem Creature
 ref/spell/transmute-mud-to-rock	spell	Transmute Mud to Rock
 ref/spell/transmute-rock-to-mud	spell	Transmute Rock to Mud
 ref/spell/unshakeable-zeal	spell	Unshakable Zeal
+ref/template/accursed	template	Accursed
+ref/template/advanced	template	Advanced
+ref/template/aerial	template	Aerial
+ref/template/aggregate	template	Aggregate
+ref/template/alchemically-invisible	template	Alchemically Invisible
+ref/template/alebrije	template	Alebrije
+ref/template/alter-ego	template	Alter Ego
+ref/template/animal-lord	template	Animal Lord
+ref/template/animus-shade	template	Animus Shade
+ref/template/apostle-kyton	template	Apostle Kyton
+ref/template/aqueous	template	Aqueous
+ref/template/barbarian	template	Barbarian
+ref/template/bard	template	Bard
+ref/template/bestial-creature	template	Bestial Creature
+ref/template/black-blooded	template	Black-Blooded
+ref/template/blighted-fey	template	Blighted Fey
+ref/template/boreal-creature	template	Boreal Creature
+ref/template/broken-soul	template	Broken Soul
+ref/template/calcified	template	Calcified
+ref/template/celestial	template	Celestial
+ref/template/child-of-yog-sothoth	template	Child of Yog-Sothoth
+ref/template/chthonic	template	Chthonic
+ref/template/cleric	template	Cleric
+ref/template/colour-blighted	template	Colour-Blighted
+ref/template/commando-construct	template	Commando Construct
+ref/template/counterpoised	template	Counterpoised
+ref/template/cursed-lord	template	Cursed Lord
+ref/template/cytillesh-zombie	template	Cytillesh Zombie
+ref/template/dark	template	Dark
+ref/template/deep-creature	template	Deep Creature
+ref/template/degenerate	template	Degenerate
+ref/template/demonic-vermin	template	Demonic Vermin
+ref/template/devilbound	template	Devilbound
+ref/template/divine-guardian	template	Divine Guardian
+ref/template/dread-lord	template	Dread Lord
+ref/template/dream-eater	template	Dream Eater
+ref/template/dreamspawn	template	Dreamspawn
+ref/template/druid	template	Druid
+ref/template/echohusk	template	Echohusk
+ref/template/ectoplasmic	template	Ectoplasmic
+ref/template/elemental-infused-creature	template	Elemental-Infused Creature
+ref/template/energized	template	Energized
+ref/template/enlightened-construct	template	Enlightened Construct
+ref/template/entothrope	template	Entothrope
+ref/template/entropic	template	Entropic
+ref/template/eruphyte	template	Eruphyte
+ref/template/exoskeleton	template	Exoskeleton
+ref/template/failed-prophet	template	Failed Prophet
+ref/template/fey-animal	template	Fey Animal
+ref/template/fey-creature	template	Fey Creature
+ref/template/fey-touched-creature	template	Fey-Touched Creature
+ref/template/fiend-infused	template	Fiend-Infused
+ref/template/fiendish	template	Fiendish
+ref/template/fiery	template	Fiery
+ref/template/fighter	template	Fighter
+ref/template/first-world-creature	template	First World Creature
+ref/template/fleshwarped-creature	template	Fleshwarped Creature
+ref/template/floodslain	template	Floodslain
+ref/template/foo-creature	template	Foo Creature
+ref/template/frostfallen-creature	template	Frostfallen Creature
+ref/template/fungal-creature	template	Fungal Creature
+ref/template/fungoid	template	Fungoid
+ref/template/gallowdead	template	Gallowdead
+ref/template/ghost	template	Ghost
+ref/template/ghoulish-creature	template	Ghoulish Creature
+ref/template/giant	template	Giant
+ref/template/giantkin-ogre	template	Giantkin Ogre
+ref/template/gnarled-creature	template	Gnarled Creature
+ref/template/granule-construct-host	template	Granule Construct Host
+ref/template/graveknight	template	Graveknight
+ref/template/guardian-spirit	template	Guardian Spirit
+ref/template/half-celestial	template	Half-Celestial
+ref/template/half-dragon	template	Half-Dragon
+ref/template/half-fiend	template	Half-Fiend
+ref/template/half-janni	template	Half-Janni
+ref/template/half-ogre	template	Half-Ogre
+ref/template/haunted-construct	template	Haunted Construct
+ref/template/haunted-one	template	Haunted One
+ref/template/hell-engine	template	Hell Engine
+ref/template/hellbound-creature	template	Hellbound Creature
+ref/template/hive-creature	template	Hive Creature
+ref/template/hivemind-swarm	template	Hivemind Swarm
+ref/template/id-mutant	template	Id Mutant
+ref/template/implacable-stalker	template	Implacable Stalker
+ref/template/jiang-shi	template	Jiang-Shi
+ref/template/juju-zombie	template	JuJu Zombie
+ref/template/kanabo	template	Kanabo
+ref/template/lich	template	Lich
+ref/template/lich-creature	template	Lich Creature
+ref/template/lycanthrope	template	Lycanthrope
+ref/template/lycanthropic-creature	template	Lycanthropic Creature
+ref/template/man-eating-animal	template	Man-Eating Animal
+ref/template/mana-wastes-mutant	template	Mana Wastes Mutant
+ref/template/mongrel-giant	template	Mongrel Giant
+ref/template/monk	template	Monk
+ref/template/mummified-animal	template	Mummified Animal
+ref/template/mummified-creature	template	Mummified Creature
+ref/template/mummy-lord	template	Mummy Lord
+ref/template/mutant	template	Mutant
+ref/template/mutant-goblin	template	Mutant Goblin
+ref/template/mythic-lich	template	Mythic Lich
+ref/template/mythic-skeleton	template	Mythic Skeleton
+ref/template/mythic-vampire	template	Mythic Vampire
+ref/template/nightmare-creature	template	Nightmare Creature
+ref/template/nosferatu	template	Nosferatu
+ref/template/ogrekin	template	Ogrekin
+ref/template/paladin	template	Paladin
+ref/template/pallid-vector	template	Pallid Vector
+ref/template/penanggalen	template	Penanggalen
+ref/template/petitioner	template	Petitioner
+ref/template/pickin-ogre	template	Pickin Ogre
+ref/template/plagued-beast	template	Plagued Beast
+ref/template/pod-spawned	template	Pod-Spawned
+ref/template/possessed-creature	template	Possessed Creature
+ref/template/prana-ghost	template	Prana Ghost
+ref/template/primordial	template	Primordial
+ref/template/promethean-creature	template	Promethean Creature
+ref/template/prophecy-addled-creature	template	Prophecy-Addled Creature
+ref/template/psychic-lich	template	Psychic Lich
+ref/template/psychic-vampire	template	Psychic Vampire
+ref/template/psychoplasmic	template	Psychoplasmic
+ref/template/radiant-creature	template	Radiant Creature
+ref/template/rampant	template	Rampant
+ref/template/ranger	template	Ranger
+ref/template/ravener	template	Ravener
+ref/template/recycled-construct	template	Recycled Construct
+ref/template/resolute	template	Resolute
+ref/template/rogue	template	Rogue
+ref/template/runeplated-construct	template	Runeplated Construct
+ref/template/runeslave	template	Runeslave
+ref/template/runewarped-creature	template	Runewarped Creature
+ref/template/sea-sworn	template	Sea-Sworn
+ref/template/seeded	template	Seeded
+ref/template/shadow	template	Shadow
+ref/template/shadow-animal	template	Shadow Animal
+ref/template/shadow-lord	template	Shadow Lord
+ref/template/shadowbound-creature	template	Shadowbound Creature
+ref/template/shadowfire-creature	template	Shadowfire Creature
+ref/template/shaggra-ogre	template	Shaggra Ogre
+ref/template/siabrae	template	Siabrae
+ref/template/silverblood-lycanthrope	template	Silverblood Lycanthrope
+ref/template/skeletal-champion	template	Skeletal Champion
+ref/template/skeleton	template	Skeleton
+ref/template/sorcerer	template	Sorcerer
+ref/template/soulbound-construct	template	Soulbound Construct
+ref/template/spore-zombie	template	Spore Zombie
+ref/template/steam-powered-construct	template	Steam-Powered Construct
+ref/template/sunbaked-zombie	template	Sunbaked Zombie
+ref/template/taxidermic-creature	template	Taxidermic Creature
+ref/template/terror-creature	template	Terror Creature
+ref/template/thicken-ogre	template	Thicken Ogre
+ref/template/trompe-loeil	template	Trompe l'Oeil
+ref/template/tsukumogami	template	Tsukumogami
+ref/template/tulpa	template	Tulpa
+ref/template/unknown	template	Unknown
+ref/template/vahana	template	Vahana
+ref/template/vampire	template	Vampire
+ref/template/vampire-minion-addle-minded	template	Vampire Minion, Addle-Minded
+ref/template/vampire-minion-repeatedly-drained	template	Vampire Minion, Repeatedly Drained
+ref/template/vampire-spawn	template	Vampire Spawn
+ref/template/vampiric-creature	template	Vampiric Creature
+ref/template/vetala	template	Vetala
+ref/template/waxwork	template	Waxwork
+ref/template/winter-fey	template	Winter Fey
+ref/template/winter-touched-fey	template	Winter-Touched Fey
+ref/template/wizard	template	Wizard
+ref/template/worm-that-walks	template	Worm that Walks
+ref/template/young	template	Young
+ref/template/zombie	template	Zombie
+ref/template/zombie-lord	template	Zombie Lord
 ref/trait/a-sure-thing-guild-guide-8-0	trait	A Sure Thing (Guild Guide 8.0)
 ref/trait/a-sure-thing-organized-play-4-3	trait	A Sure Thing (Organized Play 4.3)
 ref/trait/aid-allies	trait	Aid Allies
