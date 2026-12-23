@@ -4157,14 +4157,6 @@ main,
   }
 }
 
-.rel-requirements .rich > :first-child {
-  margin-top: 0;
-}
-
-.rel-requirements .rich > :last-child {
-  margin-bottom: 0;
-}
-
 /* A chain: each feat sits under the one that needs it. */
 .chain,
 .chain ul {

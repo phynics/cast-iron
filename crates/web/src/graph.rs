@@ -662,34 +662,7 @@ pub fn list_schools(
         .collect()
 }
 
-// ---- prestige class requirements ---------------------------------------------------------
-
-/// The blocks under the `Requirements` heading of a class, as stated, up to the next heading of
-/// the same or a higher level. Headings inside the section, including those nested in lists and
-/// quotes, become bold lines, so that the copy has no anchors and no second `id` on the page.
-/// Empty when the entry has no such heading.
-pub fn requirements_blocks(body: &[Block]) -> Vec<Block> {
-    let heading_text = |content: &[Inline]| -> String {
-        crate::views::rich::plain_text(content)
-            .trim()
-            .to_lowercase()
-    };
-    let Some((start, level)) = body.iter().enumerate().find_map(|(i, block)| match block {
-        Block::Heading { level, content, .. }
-            if heading_text(content).starts_with("requirements") =>
-        {
-            Some((i, *level))
-        }
-        _ => None,
-    }) else {
-        return Vec::new();
-    };
-    body[start + 1..]
-        .iter()
-        .take_while(|block| !matches!(block, Block::Heading { level: l, .. } if *l <= level))
-        .map(demote_headings)
-        .collect()
-}
+// ---- attached entries -------------------------------------------------------------------
 
 /// A copy of `block` in which every heading, at any depth, is a bold paragraph.
 pub(crate) fn demote_headings(block: &Block) -> Block {
@@ -1562,42 +1535,14 @@ mod tests {
     }
 
     #[test]
-    fn requirements_are_copied_without_anchors() {
-        let heading = |level, text: &str, anchor: &str| Block::Heading {
-            level,
-            anchor: Some(anchor.into()),
-            content: vec![Inline::text(text)],
-        };
-        let para = |text: &str| Block::Paragraph {
-            style: cast_iron_schema::ParagraphStyle::Normal,
-            content: vec![Inline::text(text)],
-        };
-        let body = vec![
-            para("Intro."),
-            heading(2, "Requirements", "requirements"),
-            para("To qualify:"),
-            heading(3, "Base Attack Bonus", "base-attack-bonus"),
-            para("+4."),
-            heading(2, "Class Skills", "class-skills"),
-            para("Not part of it."),
-        ];
-        let out = requirements_blocks(&body);
-        assert_eq!(out.len(), 3);
-        assert!(out.iter().all(|b| !matches!(b, Block::Heading { .. })));
-        assert!(matches!(&out[1], Block::Paragraph { content, .. }
-            if matches!(content.as_slice(), [Inline::Strong { .. }])));
-        assert!(requirements_blocks(&[para("x")]).is_empty());
-    }
-
-    #[test]
-    fn requirements_demote_headings_nested_in_lists_and_quotes() {
+    fn headings_nested_in_lists_and_quotes_are_demoted() {
         let heading = |text: &str| Block::Heading {
             level: 3,
             anchor: Some(text.to_lowercase()),
             content: vec![Inline::text(text)],
         };
         let body = vec![
-            heading("Requirements"),
+            heading("First"),
             Block::List {
                 ordered: false,
                 items: vec![vec![Block::Quote {
@@ -1608,8 +1553,8 @@ mod tests {
                 content: vec![heading("Quoted")],
             },
         ];
-        let out = requirements_blocks(&body);
-        assert_eq!(out.len(), 2);
+        let out: Vec<Block> = body.iter().map(demote_headings).collect();
+        assert_eq!(out.len(), 3);
         fn has_heading(blocks: &[Block]) -> bool {
             blocks.iter().any(|b| match b {
                 Block::Heading { .. } => true,
@@ -1619,7 +1564,7 @@ mod tests {
             })
         }
         assert!(!has_heading(&out));
-        let Block::Quote { content } = &out[1] else {
+        let Block::Quote { content } = &out[2] else {
             panic!("quote kept");
         };
         assert!(matches!(&content[0], Block::Paragraph { content, .. }

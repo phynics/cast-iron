@@ -9,7 +9,7 @@ use crate::class_sections::Section;
 use crate::fmt;
 use crate::graph::{
     Relations, demote_headings, is_alternate_racial_trait, level_counts, list_of_class_entry,
-    list_total, requirements_blocks,
+    list_total,
 };
 use crate::library::Library;
 use crate::route::Route;
@@ -881,11 +881,9 @@ fn requirement_links(
         .collect()
 }
 
+/// Links to the feats and skills that a prestige class names in its Requirements section. The
+/// section itself is in the text, so the panel does not print it again (#985).
 fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
-    let requirements = requirements_blocks(&entry.body);
-    if requirements.is_empty() {
-        return None;
-    }
     let candidates = library
         .discovery()
         .entries()
@@ -893,7 +891,9 @@ fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
         .map(|s| (s.id.clone(), s.title.clone(), s.kind))
         .collect::<Vec<_>>();
     let links = requirement_links(&entry.body, &candidates);
-    let has_links = !links.is_empty();
+    if links.is_empty() {
+        return None;
+    }
     let variants = links
         .into_iter()
         .filter_map(|(id, title)| {
@@ -921,9 +921,8 @@ fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
     Some(
         view! {
             <section class="rel rel-requirements" aria-labelledby="rel-requirements">
-                <h2 id="rel-requirements">"Entry requirements, as stated"</h2>
-                <div class="rich">{blocks(&requirements)}</div>
-                {has_links.then(|| view! { <p class="rel-label">"Named feats and skills"</p><ul class="rel-chips">{links}</ul> })}
+                <h2 id="rel-requirements">"Feats and skills in the requirements"</h2>
+                <ul class="rel-chips">{links}</ul>
             </section>
         }
         .into_fresh(),
