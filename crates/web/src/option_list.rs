@@ -834,6 +834,82 @@ mod tests {
     }
 
     #[test]
+    fn each_tier_of_a_class_goes_under_its_own_heading() {
+        // The Witch prints three lists of hexes; the first is found by its name.
+        let body = vec![
+            heading(3, "Class Features"),
+            anchored(4, "hex", "Hex"),
+            plain("Witches learn a number of magic tricks..."),
+            anchored(4, "major-hex", "Major Hex"),
+            plain("Starting at 10th level..."),
+            anchored(4, "grand-hex", "Grand Hex"),
+            plain("Starting at 18th level..."),
+            heading(3, "Archetypes"),
+        ];
+        let hex = group("witch-hex", "Witch hexes", "Witch hex");
+        let mut major = with_feature(
+            group("witch-major-hex", "Witch major hexes", "Witch major hex"),
+            "major-hex",
+        );
+        major.level = Some(10);
+        let mut grand = with_feature(
+            group("witch-grand-hex", "Witch grand hexes", "Witch grand hex"),
+            "grand-hex",
+        );
+        grand.level = Some(18);
+        let links = option_links(&body, "ref/class/witch", "Witch", &[&hex, &major, &grand]);
+        let found: Vec<(&str, usize)> = links
+            .iter()
+            .map(|link| (link.group.as_str(), link.before))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("witch-hex", 3),
+                ("witch-major-hex", 5),
+                ("witch-grand-hex", 7)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_row_of_a_tier_goes_after_the_deeper_headings_of_its_feature() {
+        // The Unchained Rogue prints a second `Rogue Talents` heading inside Advanced Talents.
+        let body = vec![
+            heading(3, "Class Features"),
+            anchored(4, "rogue-talents", "Rogue Talents"),
+            plain("..."),
+            anchored(4, "advanced-talents", "Advanced Talents"),
+            plain("At 10th level..."),
+            anchored(5, "unmodified-core-rogue-talents", "Rogue Talents"),
+            plain("Assault leader..."),
+            anchored(4, "master-strike", "Master Strike (Ex)"),
+            heading(3, "Archetypes"),
+        ];
+        let talents = group("rogue-talent", "Rogue talents", "Rogue talent");
+        let mut advanced = with_feature(
+            group(
+                "advanced-rogue-talent",
+                "Advanced rogue talents",
+                "Advanced rogue talent",
+            ),
+            "advanced-talents",
+        );
+        advanced.level = Some(10);
+        let links = option_links(
+            &body,
+            "ref/class/unchained-rogue",
+            "Unchained Rogue",
+            &[&talents, &advanced],
+        );
+        let found: Vec<(&str, usize)> = links
+            .iter()
+            .map(|link| (link.group.as_str(), link.before))
+            .collect();
+        assert_eq!(found, [("rogue-talent", 3), ("advanced-rogue-talent", 7)]);
+    }
+
+    #[test]
     fn a_feature_key_that_no_heading_has_gets_no_row_even_when_a_name_matches() {
         let body = vec![
             heading(3, "Class Features"),

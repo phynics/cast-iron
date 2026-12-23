@@ -6769,6 +6769,11 @@ label.choice-row {
   margin-top: 0;
 }
 
+/* `From level 10`, above the options of a higher tier. */
+.opt-list > .opt-level {
+  margin: 0 0 var(--space-2);
+}
+
 .opt-name {
   font-family: var(--font-display);
   font-weight: 700;

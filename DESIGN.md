@@ -489,7 +489,7 @@ No box, no tint, and no left rule; the stat block keeps the only one.
 
 **Class page.** `Class options` is a `.jump-list` of `.jump` rectangles `{Group} {count}`, each opening `#/browse/kind/class_option?facet=group:{slug}`. The list page has the H1 `Class options`, a count line, and a group filter menu that reads the group facet from the search index (`option-groups.json` gives its labels); a class `.scope-pill` appears only when a group serves several classes. Archetype rows show a muted `Replaces {items}` from `replaces`. Option rows show only `{book}`, because the group is the selected filter.
 
-**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. Typed facts that classify the entry (feat types, a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
+**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. A class option of a higher tier adds its level as plain text: `Witch major hex · Witch · From level 10 · {book}`. Typed facts that classify the entry (feat types, a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
 - A feat reads `Feat · {book}` with its types in the facts line (`Combat`, `Combat · Teamwork`).
 - A trait reads `{Category} trait · {book}`; the kind link opens the Traits list filtered to that category. The trait's detail (`Half-Elf`) is its facts line. A trait with no category keeps `Trait`.
 - A racial trait reads `Alternate racial trait` or `Standard racial trait` (a link to the Racial traits list), then its race as a link, then the book. A race whose book is off keeps its link and ends with the `Inactive` Label.
@@ -653,9 +653,13 @@ the rule and the list holds the 234 rogue talents (#739; decision
   count in the reader's active books, in the Navigation form (`.jump`, a rectangle of the card radius,
   never a pill). The chip that is shown is filled with `--accent` and marked `aria-current="true"`, the
   form of the switcher. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
-  itself never does. A group with no option in the active books has no chip.
+  itself never does. A group with no option in the active books has no chip. A group of a higher tier
+  (`level` in `option-groups.json`: advanced rogue talents, major and grand hexes) comes after the
+  groups without a level, from the lowest level, so the first chip is never a tier while the class has
+  another group (#993; decision `docs/decisions/2026-12-23-option-groups-with-a-level.md`).
 - **List.** The form of the archetype list, one column at every width: a find field (`Filter this list
-  by name`), a filter row, a count line and `li.arch-row.opt-row` rows.
+  by name`), a filter row, a count line and `li.arch-row.opt-row` rows. A tier has the line
+  `From level 10` above the find field (`p.hint.opt-level`); its rows do not repeat it.
   - *Filters.* `Book: All books` (the single-choice menu of "Filter menu", a find field above ten books;
     the count of each book is under the other filters). `Level: All levels` appears only for a group
     whose options print two or more distinct levels (the Kineticist's wild talents print `Level:`); a

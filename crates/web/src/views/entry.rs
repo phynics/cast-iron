@@ -805,7 +805,8 @@ fn EntryView(
         }
     });
     // A class option's metadata line names its group, and links the class when the group has
-    // exactly one. A group shared by several classes has no single class to link.
+    // exactly one. A group shared by several classes has no single class to link. A group of a
+    // higher tier says from which class level its options can be chosen (#993).
     let class_option_group = indexes
         .option_groups
         .as_ref()
@@ -829,9 +830,16 @@ fn EntryView(
                     })
                 })
                 .flatten();
+            let from_level = group.level.map(|level| {
+                view! {
+                    <span class="meta-sep" aria-hidden="true">"·"</span>
+                    <span>{class_options::from_level(level)}</span>
+                }
+            });
             view! {
                 <a class="meta-link" href=route.href()>{group.singular.clone()}</a>
                 {class_link}
+                {from_level}
             }
             .into_fresh()
         }
