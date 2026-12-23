@@ -1637,6 +1637,7 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     ARRIVAL_PLACE.set(asked.filter(|_| offset.is_none()).map(|(_, place)| place));
     ARRIVAL_OFFSET.with(|cell| cell.set(offset));
     RESTORED_TO.set(None);
+    ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     offset
 }
 
@@ -1652,6 +1653,8 @@ thread_local! {
     static CONTINUE_AT: std::cell::Cell<Option<(Route, Place)>> = const { std::cell::Cell::new(None) };
     /// The place that the last arrival opens at, until the reader does something else.
     static ARRIVAL_PLACE: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
+    /// Counts arrivals at a history entry, to open its disclosures once for each.
+    static ARRIVALS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -1773,8 +1776,8 @@ pub fn returns_below_top() -> bool {
 // The entry page is built again on Back, and its disclosures are native `<details>` that start as
 // the page draws them. What the reader opened is part of their place: the offset counts it (#971).
 
-/// On a disclosure that is as the reader left it: the scroll id of that history entry. The page can
-/// stay built from one entry to the next.
+/// On a disclosure that a restore has seen: the number of that arrival. The page can stay built
+/// from one arrival to the next.
 const REOPENED: &str = "data-reopened";
 
 /// Keeps the disclosures of an entry page as the reader leaves them. `toggle` does not bubble, so
@@ -1873,21 +1876,33 @@ fn reopen_disclosures() -> bool {
     if left.is_empty() {
         return false;
     }
-    let mark = id.to_string();
+    let mark = ARRIVALS.get().to_string();
     let mut changed = false;
     for (key, details) in disclosures() {
         // Once: from then on the reader opens and closes it.
+        if details.get_attribute(REOPENED).as_ref() == Some(&mark) {
+            continue;
+        }
+        // Each one is marked, so that the reader's next toggle counts as theirs.
+        let _ = details.set_attribute(REOPENED, &mark);
         if let Some((_, open)) = left.iter().find(|(name, _)| *name == key)
-            && details.get_attribute(REOPENED).as_ref() != Some(&mark)
+            && details.open() != *open
         {
-            let _ = details.set_attribute(REOPENED, &mark);
-            if details.open() != *open {
-                details.set_open(*open);
-                changed = true;
-            }
+            details.set_open(*open);
+            changed = true;
         }
     }
     changed
+}
+
+/// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
+/// such as after a section tab. No `toggle` tells about them, and the entry's offset counts them.
+pub fn keep_disclosures() {
+    let entry = current_entry_mark(SCROLL_ID_FIELD);
+    for (key, details) in disclosures() {
+        let open = details.open();
+        SCROLL_MEMORY.with(|memory| memory.borrow_mut().disclose(entry, key, open, false));
+    }
 }
 
 /// [`arrive_at_entry`] for a route change that keeps the page on screen, such as a choice in a
@@ -1898,6 +1913,7 @@ pub fn stay_at_entry() {
     let y = scrolled_to();
     let id = mark_current_entry(SCROLL_ID_FIELD);
     SCROLL_MEMORY.with(|memory| memory.borrow_mut().stay(id, y));
+    keep_disclosures();
 }
 
 thread_local! {
@@ -2040,10 +2056,12 @@ pub fn arrive_at_section(section: Section, focus: bool) {
         scroll_to_section_with(section, focus);
         return;
     };
-    if let Some(restored) = RESTORED_TO.get()
-        && (scrolled_to() - restored).abs() > 1.0
-    {
-        // The reader has scrolled since the arrival frame.
+    let moved = match RESTORED_TO.get() {
+        Some(restored) => (scrolled_to() - restored).abs() > 1.0,
+        // After the arrival frame, no offset to hold to means that the reader has taken over.
+        None => has_arrived(),
+    };
+    if moved {
         return;
     }
     reopen_disclosures();

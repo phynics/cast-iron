@@ -466,6 +466,10 @@ fn Reader(library: Library) -> impl IntoView {
                 (None, Some(section), _) => route::arrive_at_section(section, moves_focus),
                 (None, None, None) => route::open_at_start(),
             }
+            // A new entry of a page that stays built starts with the disclosures on screen.
+            if section_jump && restore.is_none() {
+                route::keep_disclosures();
+            }
             route::activate_arrival_scroll();
             if moves_focus && !first && !to_search && !section_jump && !worksheet_focus {
                 focus_main();
