@@ -77,4 +77,7 @@ largest_file_bytes = 30970000
 # class skills or skill ranks. Added 14,463 bytes. Measured 4,168,253 bytes.
 # One JSON reader and one sort, and the counts of the search made in one pass (#1003). Lowered from
 # 4,172,000: the four pull requests together removed 24,759 bytes. Measured 4,143,494 bytes.
-wasm_bytes = 4147000
+# The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
+# manifest, keeping them with the last check, and their lists in Settings. Added 30,264 bytes.
+# Measured 4,173,758 bytes.
+wasm_bytes = 4177000
