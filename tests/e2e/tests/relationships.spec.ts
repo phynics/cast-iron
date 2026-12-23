@@ -386,7 +386,7 @@ test("every feat chain folds its branches when it has more than 20 feats", async
   await expect(first.locator("ul")).toHaveCount(0);
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const label = (await summary.locator(".chain-count").textContent())!;
-  const below = Number(/^(\d+) feats? build on it$/.exec(label)![1]);
+  const below = Number(/^(\d+) feats? builds? on it$/.exec(label)![1]);
   expect(below).toBeGreaterThan(0);
 
   // A branch opens from the keyboard, with the native summary.

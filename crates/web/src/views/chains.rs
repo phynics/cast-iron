@@ -252,10 +252,11 @@ fn fold_row(fold: &Fold, node: &ChainNode, needs: Option<String>) -> AnyView {
 
 /// `12 feats build on it`.
 fn builds_on_it(count: usize) -> String {
-    format!(
-        "{count} {} build on it",
-        if count == 1 { "feat" } else { "feats" }
-    )
+    if count == 1 {
+        "1 feat builds on it".to_string()
+    } else {
+        format!("{count} feats build on it")
+    }
 }
 
 #[component]
