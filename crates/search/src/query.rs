@@ -1606,25 +1606,36 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
     };
     // A match in a table shows one row: the rows around it are numbers with no header (#974). The
     // window can start in a row that holds one query word while a later row holds them all.
+    let words_in = |from: usize, to: usize| {
+        let mut words: Vec<usize> = matched
+            .iter()
+            .filter(|hit| hit.0 >= from && hit.1 <= to)
+            .map(|hit| hit.2)
+            .collect();
+        cast_iron_sort::sort(&mut words);
+        words.dedup();
+        words
+    };
     if !matched.is_empty()
         && table_row(body, anchor).is_some()
         && let Some((row_start, row_end)) = matched
             .iter()
             .filter(|hit| hit.0 >= start && hit.1 <= end)
             .filter_map(|hit| table_row(body, hit.0))
-            .max_by_key(|&(a, b)| {
-                let mut words: Vec<usize> = matched
-                    .iter()
-                    .filter(|hit| hit.0 >= a && hit.1 <= b.min(end))
-                    .map(|hit| hit.2)
-                    .collect();
-                cast_iron_sort::sort(&mut words);
-                words.dedup();
-                (words.len(), std::cmp::Reverse(a))
-            })
+            .max_by_key(|&(a, b)| (words_in(a, b.min(end)).len(), std::cmp::Reverse(a)))
     {
-        start = start.max(row_start);
-        end = end.min(row_end);
+        // Prose of the window that holds a query word the row lacks keeps the full window.
+        let row = words_in(row_start, row_end.min(end));
+        let prose_adds = matched.iter().any(|hit| {
+            hit.0 >= start
+                && hit.1 <= end
+                && !row.contains(&hit.2)
+                && table_row(body, hit.0).is_none()
+        });
+        if !prose_adds {
+            start = start.max(row_start);
+            end = end.min(row_end);
+        }
     }
     // The cell separator of the stored text reads as the app's own `·`, one byte longer.
     let bars = |at: usize| body[start..at].matches('|').count();

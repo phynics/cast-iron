@@ -346,7 +346,7 @@ impl Failure {
                 "This browser couldn’t save the library on this device. Try again."
             }
             FailureKind::Busy => {
-                "Another Cast Iron tab is downloading the library. Keep that tab open until it finishes."
+                "A download of the library is still running. Keep Cast Iron open until it finishes."
             }
         };
         Self::new(kind, message, detail)

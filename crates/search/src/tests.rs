@@ -2638,4 +2638,7 @@ fn an_excerpt_from_a_table_shows_only_the_row_that_matched() {
     let snippet = &idx.search(&q("after"))[0].snippet;
     assert!(snippet.text.ends_with("After the table."));
     assert!(snippet.text.contains("Lashunta · 20 years"));
+    // So does a window whose prose holds the word that no row has.
+    let snippet = &idx.search(&q("lashunta after"))[0].snippet;
+    assert!(snippet.text.ends_with("+1d6\nAfter the table."));
 }

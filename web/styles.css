@@ -508,7 +508,8 @@ input[type="text"] {
   background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
-  padding: var(--space-3) var(--space-4);
+  /* A narrow screen with large text keeps room for the longest word. */
+  padding: var(--space-3) min(var(--space-4), 5vw);
 }
 
 .choice legend {
