@@ -7,6 +7,7 @@ use crate::install::{
     plan::{FailureKind, Phase, Progress},
 };
 use crate::pwa::use_install;
+use crate::store;
 use crate::views::icons;
 use crate::views::util::recovery_details;
 use cast_iron_schema::ContentManifest;
@@ -123,7 +124,11 @@ pub fn InstallPanel(
         spawn_local(async move {
             match install::fetch_manifest().await {
                 Ok(found) => {
-                    if mode == InstallMode::Fresh {
+                    // Only an interrupted download leaves a marker. An installed library that is
+                    // damaged has its files by name too, and is downloaded again, not resumed.
+                    if mode == InstallMode::Fresh
+                        && matches!(store::pending_install().await, Ok(Some(_)))
+                    {
                         let _ = kept.try_set(install::kept_progress(&found).await);
                     }
                     let _ = manifest.try_set(Some(found));
