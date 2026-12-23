@@ -102,19 +102,21 @@ impl Session {
             match saved_record::read(KEY, WHAT).await {
                 Ok(raw) => self.accept(raw),
                 Err(failure) => {
-                    self.record.set(None);
-                    self.failure.set(Some(failure));
+                    self.record.try_set(None);
+                    self.failure.try_set(Some(failure));
                 }
             }
-            self.loading.set(false);
+            self.loading.try_set(false);
         });
     }
 
+    /// Takes what a read found. The session can be gone by then: a library that replaces the active
+    /// one brings a new Reader with its own.
     fn accept(self, raw: Option<String>) {
-        if self
+        let changed = self
             .record
-            .with_untracked(|known| known.as_ref() == Some(&raw))
-        {
+            .try_with_untracked(|known| known.as_ref() != Some(&raw));
+        if changed != Some(true) {
             return;
         }
         match SavedWeapons::parse(raw.as_deref()) {
@@ -146,30 +148,32 @@ impl Session {
         self.failure.set(None);
         spawn_local(async move {
             loop {
-                self.again.set(false);
-                let weapons = self.sheet.with_untracked(Worksheet::saved_weapons);
+                self.again.try_set(false);
+                let Some(weapons) = self.sheet.try_with_untracked(Worksheet::saved_weapons) else {
+                    return;
+                };
                 match saved_record::commit(KEY, WHAT, expected.as_deref(), &weapons).await {
                     Ok(Some(raw)) => {
                         expected = Some(raw);
-                        self.record.set(Some(expected.clone()));
-                        if !self.again.get_untracked() {
+                        self.record.try_set(Some(expected.clone()));
+                        if self.again.try_get_untracked() != Some(true) {
                             break;
                         }
                     }
                     Ok(None) => {
-                        self.record.set(None);
-                        self.failure.set(Some(Failure::Retryable(
+                        self.record.try_set(None);
+                        self.failure.try_set(Some(Failure::Retryable(
                             "The weapons changed in another tab, so your last change was not saved. Retry to load the saved weapons.".into(),
                         )));
                         break;
                     }
                     Err(failure) => {
-                        self.failure.set(Some(failure));
+                        self.failure.try_set(Some(failure));
                         break;
                     }
                 }
             }
-            self.saving.set(false);
+            self.saving.try_set(false);
         });
     }
 
@@ -224,5 +228,18 @@ mod tests {
             assert!(!session.can_retry());
             assert_eq!(session.corrupt().unwrap().1, "{broken");
         });
+    }
+
+    #[test]
+    fn a_read_that_ends_after_the_session_is_gone_is_safe() {
+        let owner = Owner::new();
+        let session = owner.with(|| {
+            Session::provide();
+            expect_context::<Session>()
+        });
+        owner.cleanup();
+        session.accept(Some(stored("Axe")));
+        session.accept(Some("{broken".into()));
+        assert!(session.record.try_get_untracked().is_none());
     }
 }

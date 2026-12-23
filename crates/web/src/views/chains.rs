@@ -235,7 +235,7 @@ fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
                     request_animation_frame(move || match route::take_arrival_offset() {
                         Some(y) => route::scroll_to_offset(y),
                         None => {
-                            if let Some(row) = row.get_untracked() {
+                            if let Some(row) = row.try_get_untracked().flatten() {
                                 row.scroll_into_view();
                             }
                         }
