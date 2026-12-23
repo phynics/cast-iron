@@ -4,20 +4,22 @@
 
 Cast Iron is an offline rules reference for Pathfinder First Edition (PF1e), delivered as an installable progressive web app (PWA). It is written in Rust and compiled to WebAssembly with Leptos. After installation it works with no network connection. It has no backend. The project's code is MIT-licensed, code only (see [LICENSE](LICENSE); the full licensing picture, including OGL content, is in [LICENSES/README.md](LICENSES/README.md)). The project is unofficial.
 
-The library is compiled from a plain-text corpus of about 29,500 entries, kept in its own repository ([cast-iron-data](https://github.com/phynics/cast-iron-data)) and pinned in `sources/corpus.toml`. The corpus was written once from public Pathfinder datasets; Cast Iron no longer reads those datasets. It does not contain every published PF1e book or every standalone record family. See [status](docs/status.md) for local verification, the default switch, and deployment state.
+The library is compiled from a plain-text corpus of about 31,800 entries, kept in its own repository ([cast-iron-data](https://github.com/phynics/cast-iron-data)) and pinned in `sources/corpus.toml`. The corpus was written once from public Pathfinder datasets; Cast Iron no longer reads those datasets. It does not contain every published PF1e book or every standalone record family. See [status](docs/status.md) for local verification, the default switch, and deployment state.
 
 ## What works now
 
 - Install the app to a device, then use it offline.
 - Browse categories with alphabetical lists and facets, with separate Classes and Prestige classes categories.
 - Follow races to racial traits, classes to archetypes, and feats to named prerequisites and chains.
+- On a class page, choose from the options of each class feature, and see which archetypes can combine.
 - Browse spell lists by class and level, then filter the list by name.
 - Open book contents and move between entries in the curated order. Source notes identify verified chapter order and remaining placement questions.
 - Search titles and full text, with category, source, and applicable field filters.
 - Read formatted entries, with a References section that links to the entries they cite.
 - Find every starred entry on Home, open it, or remove its star.
 - Activate or disable installed books to control ordinary discovery without deleting downloads or stars.
-- See recently viewed entries on the home screen.
+- See recently viewed entries on the home screen, and continue reading where you left a book.
+- Use the tools at the table: spellcasting worksheet, attack routine, dice, fractional bonuses and quick reference.
 - Choose light, dark, or system theme.
 - Read the Legal and attribution page, which includes the content coverage report.
 
@@ -67,7 +69,7 @@ See [AGENTS.md](AGENTS.md) for the directory layout, the rules that the code mus
 
 The rules content is the plain-text corpus in [phynics/cast-iron-data](https://github.com/phynics/cast-iron-data), pinned by commit and tree hash in `sources/corpus.toml`. Entries enter the library by editing that repository. The corpus was written from [PSRD-Data](https://github.com/devonjones/PSRD-Data) and [pathfinder-data-1-e](https://github.com/jasontankapps/pathfinder-data-1-e), which are derived from Paizo's Pathfinder Reference Document material, used under the Open Game License 1.0a (OGL 1.0a) for Open Game Content and Paizo's Community Use Policy for permitted descriptive references. PSRD-Data has no license file of its own. The Pf Data source identifies the Open Game Content in its `json/` directory under OGL 1.0a (excluding Product Identity), keeps its non-OGC application content under GPL-3.0-or-later (its code is not copied here), and carries ORC-licensed PF2 material that is explicitly excluded from this project. The status of that dataset's editor's notes is unresolved: its notices do not designate them individually and support two readings (Open Game Content of the dataset, or GPL application content), and the basis for any original wording by the dataset's editor or by Archives of Nethys is unresolved. The corpus keep test ([owner decision of 2026-11-20](docs/decisions/2026-11-20-printed-footnotes-stay.md)) is that a note stays when Archives of Nethys or the Paizo PRD carries it, or when the printed book carries it; a match is evidence of provenance, not a license. The OGL 1.0a covers wording identifiable as the book's Open Game Content, with Section 15 attribution; a note kept because the printed book carries it has the same basis as the entry text around it, for wording identifiable as that content, and a kept paraphrase has no basis beyond that, so its exact wording falls under the unresolved question. The footnote audit (merged in cast-iron #526) found notes that only the dataset's editor added (pointers, commentary, compiled lists) and notes of unclear origin; the pinned corpus v0.1.45 removes the 60 editor-added footnotes (40 pointers, 15 commentary notes, 5 compiled lists) and 15 editorial paragraphs (data issue #117, PR #123, in v0.1.31), and keeps the unclear notes as printed, and its `LICENSE.md` states that the Pathfinder Data notes that stay and their basis are named there (data PR #119). The audits in `docs/research/licensing-audit.md` and `docs/research/pf-data-licensing.md` record the facts and open risks; they describe the retired import. The project's own code is MIT-licensed; see [LICENSE](LICENSE) and [LICENSES/README.md](LICENSES/README.md) for how the licenses combine.
 
-The library covers every publication in the corpus. Later books such as Occult Adventures or Pathfinder Unchained are absent. Which publications are included, and which imported records were excluded or rejected, is listed in the coverage report at `generated/reports/coverage.md`, which `cargo xtask content` writes. The app shows the same report on its Legal and attribution page.
+The library covers every publication in the corpus: 445 books, from the Core Rulebook to Planar Adventures, with Player Companions, Campaign Setting books and adventures. Which publications are included, and which imported records were excluded or rejected, is listed in the coverage report at `generated/reports/coverage.md`, which `cargo xtask content` writes. The app shows the same report on its Legal and attribution page.
 
 The Legal and attribution page in the app shows the Community Use notice, the Product Identity declaration, the OGL 1.0a text, the Section 15 copyright notices, and the coverage report. The licenses for this repository are listed in [LICENSES/README.md](LICENSES/README.md).
 
