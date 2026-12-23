@@ -90,9 +90,9 @@ After changing compiler code, schema types, or the corpus pin, run `cargo xtask 
 
 Owner rules of 2026-11-17 (decision `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026-11-17.md`). Run each check once per pull request, and only the checks that the change can break. Find every row that matches a changed file. Run the checks of all those rows.
 
-- **Locally:** `cargo xtask check` always; `cargo xtask content` as well when the compiler, the schema or the corpus pin changed; and at most ONE e2e spec: the new spec the change adds or, when it adds none, the one spec that the feature map of the `verify` skill selects for the changed feature. No other specs, and no full browser suite. Broader coverage comes from the batch CI run on `main`. A change to docs or xtask needs no browser run.
+- **Locally:** `cargo xtask check` always; `cargo xtask content` as well when the compiler, the schema or the corpus pin changed; and at most ONE e2e spec: the new spec the change adds or, when it adds none, the one spec that the feature map of the `verify` skill selects for the changed feature. No other specs, and no full browser suite. Broader coverage comes from the full CI run on `main` before a release. A change to docs or xtask needs no browser run.
 - **Merge:** a pull request that a reviewer has read merges on the required `Rust checks` status. A reviewer does not run tests or builds.
-- **After each batch of merges:** start one full CI run on `main` (`gh workflow run ci.yml --ref main`). It tests the merged result; fix what it finds in a new pull request.
+- **Full CI on `main`:** start one run (`gh workflow run ci.yml --ref main`) only before a release, or after a substantial change is merged: a large rework, or one of the changes that the next line names. Do not start one after an ordinary pull request or batch. Changes that go into the same release share one run. Fix what it finds in a new pull request.
 - **Full CI before merge:** only a change that matches a row below that says so: CI configuration, the toolchain, install, storage or offline code, or a format version (`SCHEMA_VERSION`, `INDEX_FORMAT_VERSION`).
 - **Promotion** (`docs/releasing.md`) needs a green full run on the exact `main` SHA.
 

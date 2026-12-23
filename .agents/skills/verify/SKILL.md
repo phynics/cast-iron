@@ -21,7 +21,7 @@ If compiler code, schema types, or the corpus pin changed, run `cargo xtask fetc
 
 ## 2. Run one spec
 
-Run at most ONE spec: the new spec the change adds or, when it adds none, the one spec that the feature map (section 5) selects for the changed feature. Run no other spec, and not the full suite: broader coverage comes from the full CI run on `main` after each batch of merges (`gh workflow run ci.yml --ref main`), and on the branch only for the rows of "Test scope" in `AGENTS.md` that ask for it. Docs and xtask changes need no browser run. On a shared host, the full suite takes 12–22 minutes for Chromium and 45–60 minutes with WebKit, and load alone makes tests time out. See "Test scope" in `AGENTS.md`.
+Run at most ONE spec: the new spec the change adds or, when it adds none, the one spec that the feature map (section 5) selects for the changed feature. Run no other spec, and not the full suite: broader coverage comes from the full CI run on `main` before a release or after a substantial change (`gh workflow run ci.yml --ref main`), and on the branch only for the rows of "Test scope" in `AGENTS.md` that ask for it. Docs and xtask changes need no browser run. On a shared host, the full suite takes 12–22 minutes for Chromium and 45–60 minutes with WebKit, and load alone makes tests time out. See "Test scope" in `AGENTS.md`.
 
 ```sh
 npm --prefix tests/e2e ci
