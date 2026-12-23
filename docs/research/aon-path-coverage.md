@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/527607bf3b3fcaa70c9cc3a77d9077a75dca3fc5) |
-| Tag | `v0.1.83` |
-| Commit | `527607bf3b3fcaa70c9cc3a77d9077a75dca3fc5` |
-| Tree hash | `083a67ff0dd2be5605383e00f5be01d958a53f905c08cf2d28cf0da3ebdda93e` |
-| Entries | 31,810 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/cb4f20d3585c5ca8503f8da038950a5eb5d0c8dc) |
+| Tag | `v0.1.84` |
+| Commit | `cb4f20d3585c5ca8503f8da038950a5eb5d0c8dc` |
+| Tree hash | `ef23093db2938387fe37f7f66ece18d84d28c5dc3d28ed864249626a5050b6b3` |
+| Entries | 31,807 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -25,9 +25,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | class_option | 30 | 2,838 | 2,868 |
 | creature | 2,193 | 1,469 | 3,662 |
 | deity | 0 | 463 | 463 |
-| feat | 3,442 | 218 | 3,660 |
+| feat | 3,442 | 217 | 3,659 |
 | haunt | 0 | 45 | 45 |
-| item | 439 | 7,656 | 8,095 |
+| item | 439 | 7,654 | 8,093 |
 | prestige_class | 115 | 0 | 115 |
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 342 | 342 |
@@ -37,7 +37,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | template | 0 | 170 | 170 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,483** | **19,327** | **31,810** |
+| **Total** | **12,483** | **19,324** | **31,807** |
 
 ## Publications
 
@@ -73,9 +73,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,327 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,324 data rows.
 
-SHA-256 of the list: `98d7a39cef1249dd101672216682204cdc51fcb331a63df52cef85a100aa4c78`
+SHA-256 of the list: `a2014b0b89b0d70b293536707c9dd84127c059f9492729c7258cd5fdb3538c54`
 
 ## What a missing row means
 
