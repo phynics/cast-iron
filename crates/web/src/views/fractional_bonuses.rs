@@ -196,7 +196,9 @@ impl Session {
     /// Puts the classes back where they were. A class that the reader has filled since stays.
     fn restore(self, taken: Taken) {
         self.rows.update(|rows| {
-            rows.retain(|row| Some(row.key) != taken.fresh || !row.is_blank());
+            // After a reset, every empty card goes: the one it left, and the one of a second
+            // reset that took only that one away and so offered nothing of its own.
+            rows.retain(|row| taken.fresh.is_none() || !row.is_blank());
             let at = taken.at.min(rows.len());
             for (offset, row) in taken.rows.into_iter().enumerate() {
                 rows.insert(at + offset, row);
@@ -924,6 +926,12 @@ mod tests {
             session.restore(taken);
             assert_eq!(session.row_name(fresh), "Fighter");
             assert_eq!(session.left_out(), ["Class 2", "Fighter"]);
+
+            // A second Reset finds nothing to take. Undo of the first leaves no empty card.
+            let taken = session.reset();
+            let _ = session.reset();
+            session.restore(taken);
+            assert_eq!(session.rows.with(Vec::len), 3);
         });
     }
 }
