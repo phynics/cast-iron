@@ -276,7 +276,7 @@ trades = [
 | Key | Rule |
 |---|---|
 | `replaces` or `alters` | Exactly one. The feature name as the book prints it. Kept as written, and the drift check compares it with the printed trade sentences. |
-| `feature` | Optional. A heading anchor of a base class entry. A trade without it is unresolved: it keeps its printed name, and no compatibility filter treats it as compatible with anything. |
+| `feature` | Optional. A heading anchor of a base class entry, or the reserved anchor of a [class statistic](#class-statistics). A trade without it is unresolved: it keeps its printed name, and no compatibility filter treats it as compatible with anything. |
 | `class` | Optional, only with `feature`. The base class entry whose anchor it is. Required when more than one base class of the entry holds the anchor (an archetype of several classes, a class option whose group has several classes); otherwise the compiler drops it. |
 | `levels` | Optional, only with `feature`. The class levels at which the trade applies: 1 to 20, ascending, each once. No `levels` means every level of the feature. |
 | `by` | Optional, format 4 only. A list of `anchor`s of the entry's own [feature facts](#feature-facts-format-4) whose printed text states this trade. Independent of `feature`: `by` names features of this entry, `feature` a feature of the base class. |
@@ -298,7 +298,9 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 |---|---|
 | A trade has exactly one of `replaces` and `alters`, with a text that is not blank; `levels`, `power` and `class` need a `feature`. | The reader fails the file (format 2). |
 | Every trade is stated by a printed trade sentence. In an entry with `features`, every trade sentence of a listed feature, and of the places that print trades without `by`, is also covered by trades. Without `features`, sentences are compared only when the entry stores a trade. | Drift: fails (see [Drift between fields and body](#drift-between-fields-and-body)). |
-| A `feature` is a heading anchor of a base class, and a `class` is a base class that holds the anchor. | Fails. |
+| A `feature` is a heading anchor of a base class or the reserved anchor of a [class statistic](#class-statistics), and a `class` is a base class that holds the anchor. | Fails. |
+| No heading of a class page has a reserved anchor of a class statistic. | Fails. |
+| A section about a class statistic, outside the listed features of an archetype of a class, has a trade or a row in [the exceptions file](#trade-sentence-exceptions). | Warns. |
 | `levels` run from 1 to 20, ascending, each once. | Fails. |
 | No two trades of one key (two `replaces`, or two `alters`) with the same printed words name the same anchor with a shared level (no `levels` shares every level) and the same `power`. Printed words are the same when they match ignoring ability tags such as `(Ex)`, case and runs of whitespace (so "Bravery" and "Bravery (Ex)" are one name and still an error); trades with different printed words may overlap (owner ruling 56: the two conditional replacements of wild shape of the Fungal Pilgrim, "wild shape if ... as her nature bond"). An archetype may alter a feature and replace one instance of it. | Fails in format 2, warns in format 1. |
 | A printed name resolves confidently to another anchor than the `feature`. | Warns. |
@@ -306,6 +308,61 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 
 The compiler lowers the trades (see [Library files](#stored-and-derived-data)): it fails in format 2 when an
 anchor several base classes hold has no `class` (in format 1 it leaves that trade unresolved), and it writes the trades into `trades.json` only.
+
+#### Class statistics
+
+Some archetypes change a value that the class page prints as a row or in the class table, under no
+heading. `feature` takes five reserved anchors for these values (#940). They need no new corpus
+format.
+
+| `feature` | The value | Printed names that `migrate-trades` resolves |
+|---|---|---|
+| `class-skills` | The class skill list | `Class skills`, `Class skill list` |
+| `skill-ranks` | The skill ranks per level | `Skill ranks`, `Skill ranks per level`, `Skill points per level` |
+| `alignment` | The alignment requirement | `Alignment`, `Alignment requirement`, `Alignment restriction` |
+| `saving-throws` | The base saving throws | `Saving throws`, `Base saving throws` |
+| `base-attack-bonus` | The base attack bonus | `Base attack bonus` |
+
+```toml
+# ref/arc-rogue/swordmaster: the section "Class Skills" states it, so no `by`
+{ alters = "Class skills", feature = "class-skills" },
+# ref/arc-cleric/cardinal: a listed feature states it
+{ alters = "base attack bonus", feature = "base-attack-bonus", by = ["political-skill"] },
+# ref/arc-rogue/eldritch-scoundrel: one section states two trades
+{ alters = "Class skills", feature = "class-skills" },
+{ alters = "Skill ranks", feature = "skill-ranks" },
+```
+
+- `levels`, `power`, `class` and `by` work as for any feature. Every class has these anchors, so a trade
+  of an entry with several base classes needs `class`.
+- **The class skills of another feature are not `class-skills`.** An oracle's mystery, a sorcerer's
+  bloodline or a kineticist's element adds class skills of its own. Name that feature, with a `power`:
+  `{ replaces = "Additional class skills from her mystery", feature = "mystery", power = "class skills" }`
+  (Dual-Cursed Oracle). Elysiokineticist changes those of the wood element, Keleshite Prophet those of
+  the mystery and Crossblooded (sorcerer) those of the bloodline. So nothing reads `class-skills` from
+  a section heading: only the printed name of a trade, or a person, gives it.
+- **`Skills` alone proves nothing.** Cad, Gladiator, Sensei and Sohei print class skills under that
+  heading, and Eldritch Scoundrel means class skills and skill ranks. `migrate-trades` leaves a trade
+  with that name unresolved. Write the feature by hand.
+- **A printed sentence may say only "skills".** Eldritch Scoundrel prints "This alters the rogue's
+  skills." and Cave Dweller "This alters the barbarian's skills." A trade on `class-skills` or
+  `skill-ranks` states that word and covers the sentence, whatever its printed name. A trade on
+  another feature does not.
+- A reserved anchor is not a heading, so it is no link target: `ref/class/rogue#class-skills` fails as a
+  link. A heading without an explicit anchor has a `sec-` key (`sec-class-skills` on the pages of the NPC
+  classes) and takes nothing away.
+- `corpus-check` warns about a section outside the listed features with one of these headings when no
+  trade states it: `Class Skills`, `Class Skill`, `Armor Proficiency and Class Skills`, `Skill Ranks per
+  Level`, `Skill Ranks`, `Skills`, `Alignment`, `Saving Throws`, `Base Saving Throws`, `Base Attack
+  Bonus` (compared like the scaffold headings). A trade states the section when it names the reserved
+  anchor, or when its printed name or `power` names the statistic; under `Skills`, a trade about the
+  class skills or the skill ranks is enough. A section that changes nothing ("Any.") gets a
+  [`section` row](#trade-sentence-exceptions). Only archetypes with a base class entry are read: an
+  archetype of a familiar changes a creature.
+
+**In the app**, two archetypes that change the alignment can combine. Two that change the class skills, or
+the skill ranks, can combine with a note. Two that change the saving throws or the base attack bonus
+conflict, like two that change one feature (decision `2026-12-23-class-statistics-in-trades`).
 
 #### Migrating to format 2
 
@@ -1380,11 +1437,12 @@ sentence on purpose lists it in `trade-sentence-exceptions.toml`.
 
 ### Trade sentence exceptions
 
-`trade-sentence-exceptions.toml` in the corpus root is optional. It lists the printed trade
-sentences of a listed feature that state no concrete trade, such as Weretouched's "This alters her
+`trade-sentence-exceptions.toml` in the corpus root is optional. Each row excepts a printed trade
+sentence, or a section about a class statistic. A sentence row names the printed trade
+sentence of a listed feature that states no concrete trade, such as Weretouched's "This alters her
 other class features, as detailed in each relevant class feature." (Advanced Race Guide): a
 cross-reference to the features that follow. It follows `membership-exceptions.toml`. The file is
-plain data that only `corpus-check` reads; when it is absent, no sentence is excepted.
+plain data that only `corpus-check` reads; when it is absent, nothing is excepted.
 
 ```toml
 [[exception]]
@@ -1395,7 +1453,7 @@ reason = "..."                                  # why the sentence states no tra
 issue = "phynics/cast-iron#540"                 # the issue that decides it, as owner/repo#number
 ```
 
-Every key is required. `sentence` is a text that the printed sentence holds ("This alters ..." with
+Every key of the row is required. `sentence` is a text that the printed sentence holds ("This alters ..." with
 its phrase, or the phrase alone), case and spacing aside; it needs a text, as does `reason`; `issue`
 reads `owner/repo#number`; a second row for one `(entry, feature, sentence)` is an error, as is an
 unknown key. The list only shrinks: a row is an error (`remove the row`) when its entry does not
@@ -1403,6 +1461,22 @@ exist, the entry lists no such feature, or the feature prints no sentence withou
 quote names, for example because the trade is stored now. A malformed file is an error too, and the
 sentences are then checked without exceptions. A row is never a way to silence a new finding: a
 sentence that states a trade needs the trade.
+
+A section row settles the warning for a [section about a class statistic](#class-statistics) that
+changes nothing (#940). It has `section` instead of `feature` and `sentence`:
+
+```toml
+[[exception]]
+entry = "ref/arc-summoner/leshy-caller"         # the entry id
+section = "alignment"                           # the anchor of the section, outside the listed features
+reason = "The section prints Any, like the class."   # why it changes nothing
+issue = "phynics/cast-iron#940"                 # the issue that decides it, as owner/repo#number
+```
+
+All four keys are required. A second row for one `(entry, section)` is an error, and so is a row that
+settles nothing (`remove the row`): the entry does not exist or is no archetype of a class, it has no
+such section outside its features, or a trade states the section now. A row that mixes `section` with
+`feature` or `sentence` is an error.
 
 ## Affliction and trap statistics
 
@@ -1591,7 +1665,8 @@ block), and compares them with the trades that name the feature in `by`:
   here."), a trade without `by` may rest on a trade that the linked entry stores, with the same op
   and the same resolved feature and levels, or the same name when neither trade is resolved
   (decision `2026-12-22-identical-to-trades`). The link must follow the words directly, before the
-  first heading, and their subject must be "This" and one noun;
+  first heading, and their subject must be "This" and one noun. The third place only names the trade
+  (#940, the wider form of ruling 23): see [below](#a-place-that-names-the-trade);
 - a trade that names a feature that is not listed is drift.
 
 A trade sentence starts with `This`, `These` or `It`, then only subject words, then `replaces` or
@@ -1720,11 +1795,43 @@ with an en dash are the steps 1, 2, 3 and 4 (a head, a rising range of at most 2
 An entry without `features` (a single-power class option prints no heading and has none) takes the
 trade sentences anywhere in the normal part, with the same coverage rules: each sentence is covered
 by the trades of its op, and each trade appears in a sentence of its op. So a trade with no sentence
-is drift. A sentence in an entry that stores no trade is not compared: such an entry can be a page
+is drift, unless [a place names it](#a-place-that-names-the-trade). A sentence in an entry that stores no trade is not compared: such an entry can be a page
 that collects several archetypes, whose trades their own entries store (Animal Shamans, Oathbound
 Paladin), or can print a note about other options that reads like a trade ("These discoveries modify
 bombs ..."). A wording that the reader
 cannot read is fixed by adding the wording to the reader with a test, not by an exception list.
+
+#### A place that names the trade
+
+Print often describes a change and never says "This alters X". A trade without `by` needs no trade
+sentence when one place outside the listed features names it (#940; it widens ruling 23). The places are:
+
+- **A section** under a scaffold heading or a heading of a [class statistic](#class-statistics), in an
+  entry with or without `features`. The heading names the trade, or a sentence under it does.
+- **The opening text** before the first heading of the body, for an `alters` trade only. A body without a
+  heading has none: naming an ability inside the rule itself proves nothing.
+
+The conditions:
+
+- "Names" is the name comparison above. In the text only a sentence that is no trade sentence counts,
+  and a printed cross-reference or a comparison states nothing (ruling 16).
+- The place prints no trade sentence of the trade's own op. Each place is judged alone. One exception:
+  a trade on a class statistic may rest on a statistic section all the same (Herald Caller prints "4 +
+  Int modifier. This alters the cleric's class skills." under `Skill Ranks per Level`).
+- A `replaces` trade does not rest on a proficiency section (ruling 23).
+
+A listed feature needs none of this: a trade whose `by` names a feature without a sentence of its op is
+legal already (ruling 24), such as `{ alters = "Stunning fist", feature = "stunning-fist", by = ["stunning-fist"] }`.
+
+| Entry | Trades that rest on a place |
+|---|---|
+| Hamatulatsu Master (monk) | `{ replaces = "Normal monk bonus feats", feature = "bonus-feat" }`, `{ alters = "Alignment", feature = "alignment" }` |
+| Dual-Cursed Oracle | `{ replaces = "Additional class skills from her mystery", feature = "mystery", power = "class skills" }` |
+| Purifier (oracle), whose Bonus Spells section is only a list | `{ alters = "Bonus spells", feature = "mystery", power = "bonus spells" }` |
+| Patron Familiars (witch), in the opening text | `{ alters = "Familiar", feature = "witch-s-familiar" }`, `{ alters = "Patron spells", feature = "patron-spells" }` |
+| Bloodline Familiars (bloodrager, sorcerer), in the opening text | `{ alters = "Bonus spells", feature = "bloodline", power = "bloodline spell" }`. Not "Bonus spells from her bloodline": those words stand only in the sentence "This replaces ...". |
+| Crossblooded Rager (bloodrager) | `{ alters = "Bonus feats", feature = "bloodline", power = "bloodline feat" }`, `{ alters = "Bonus spells", feature = "bloodline", power = "bloodline spell" }` |
+| Monk of the Seven Forms | `{ alters = "Bonus feats", feature = "bonus-feat" }` |
 
 The feature of a trade has no second copy in the body. It is checked against the class entry's
 heading anchors, and a trade warns when its printed name resolves confidently to another anchor

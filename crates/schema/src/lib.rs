@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 pub mod books;
+pub mod class_statistics;
 pub mod compact;
 pub mod equipment;
 pub mod hazards;
@@ -1009,7 +1010,8 @@ impl TradeOp {
 
 /// The feature of a base class that a [`Trade`] reaches.
 ///
-/// `anchor` is a heading anchor of a base class entry. `class` names that entry, and the
+/// `anchor` is a heading anchor of a base class entry, or one of the reserved anchors of
+/// [`class_statistics`] (class skills, skill ranks, ...). `class` names that entry, and the
 /// compiler fills it only when the anchor exists in more than one base class of the trading
 /// entry (an archetype of several classes, or a class option whose group has several classes),
 /// so a one-class feature keeps no `class`. `levels` and `power` narrow the feature: the levels

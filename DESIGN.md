@@ -615,7 +615,14 @@ Feature` matrix, and the `Archetypes` panel that used to close the page. The int
   Cantrips`, with `Alters …` after a `·` when the archetype alters features. The line carries the
   printed names. A row opens the archetype and shows no text inline. The list is one column at every
   width; the rows keep the browse list's target (44 px on a touch screen).
-- **Count line.** `31 archetypes`, or `12 of 31 archetypes · Show all` once a choice narrows it. The total
+- **Note.** With an archetype chosen under `Combine with`, a row that also changes the class skills or
+  the skill ranks stays in the list and carries a note as its last line (`.arch-note`, small, in the
+  text colour): `Both change class skills. By the official FAQ they do not stack; a GM may allow it.`
+  (`skill ranks`, or `class skills and skill ranks`). Two archetypes that change the alignment fit
+  without a note, because a character can meet both. Every other shared trade is a conflict, saving
+  throws and base attack bonus too (decision `docs/decisions/2026-12-23-class-statistics-in-trades.md`).
+- **Count line.** `31 archetypes`, or `12 of 31 archetypes · Show all` once a choice narrows it, or
+  `12 of 31 archetypes, 3 with a note · Show all` when shown rows carry a note. The total
   leaves the chosen archetype out. It is a live region, and `Show all` is a `.count-action` button that
   clears both choices and moves focus to the first menu button, because the pressed button goes away
   with the choice.
@@ -623,9 +630,9 @@ Feature` matrix, and the `Archetypes` panel that used to close the page. The int
   `Keep: Any feature` (the multi-select menu: checkbox rows, each with how many archetypes touch the
   feature, a find field above ten rows; the list leaves the archetypes that change any chosen
   feature) and `Combine with: Any archetype` (the single-choice menu: a link row per archetype with
-  how many others it fits, a find field above ten archetypes; the list leaves the archetypes that change nothing it
-  changes, and not the chosen one). Both together narrow further. Choosing an archetype closes its
-  panel and returns focus to the button.
+  how many others it fits, the ones with a note included, a find field above ten archetypes; the list
+  leaves the archetypes that do not conflict with it, and not the chosen one). Both together narrow
+  further. Choosing an archetype closes its panel and returns focus to the button.
 - **State is route state**, as on every list page: `?keep=<anchor>` (once per feature, in the order
   chosen) and `?with=<archetype id>` beside `a`, `book` and `s`. A choice is a history entry, Back
   undoes it, a shared link opens filtered, and the page is not rebuilt for it (the frame leaves scroll

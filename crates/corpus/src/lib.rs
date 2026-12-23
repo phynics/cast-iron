@@ -30,6 +30,7 @@ mod check_memberships;
 mod check_powers;
 mod check_printed_trades;
 mod check_residue;
+mod check_statistics;
 mod check_topics;
 mod check_trades;
 pub mod cli;
@@ -62,6 +63,7 @@ pub use check::{
     ITEM_TECH_SLOTS, PRINTED_SLOT_VALUES, Report, base_class_ids, check, fields_kind, fields_match,
     heading_keys, is_item_slot, line_of,
 };
+pub use check_statistics::trade_keys;
 pub use config::{
     CORPUS_FORMAT, Config, DEFAULT_LICENSE_REFS, FEATURES_FORMAT, MIGRATE_COMMAND,
     READABLE_FORMATS, SPLIT_BOOKS_FORMAT, TRADES_FORMAT, read_config, write_config,

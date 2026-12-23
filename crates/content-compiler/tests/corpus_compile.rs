@@ -839,6 +839,32 @@ fn feature_facts_reach_the_library_and_the_trade_names_its_feature() {
 }
 
 #[test]
+fn a_trade_may_name_a_class_statistic() {
+    // No heading of the class holds the anchor (#940).
+    let corpus = temp("statistic");
+    write_corpus(&corpus);
+    write_entries(
+        &corpus,
+        2,
+        &[
+            class_entry("ref/class/rogue", &[("trap-sense", "Trap Sense (Ex)")]),
+            archetype_entry(
+                "ref/arc-rogue/example",
+                &["ref/class/rogue"],
+                "Class skills",
+                vec![replaces("Class skills", Some("class-skills"), None)],
+                Default::default(),
+            ),
+        ],
+    );
+    let (trades, _) = compile_trades(&corpus, "statistic").unwrap();
+    assert_eq!(
+        trades["entries"][0]["trades"][0]["feature"],
+        serde_json::json!({"anchor": "class-skills"})
+    );
+}
+
+#[test]
 fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails() {
     let bard = class_entry(
         "ref/class/bard",
