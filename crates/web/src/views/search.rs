@@ -16,7 +16,7 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::quick_search::{QuickSearch, STARTERS, focus_results_field};
 use crate::views::scope::{Scope, ScopePill};
-use crate::views::util::{addon_name, kind_name, local_resource, set_title};
+use crate::views::util::{addon_name, kind_name, local_resource, scroll_nearest, set_title};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, CORRECTION_MAX_HITS, FilterCounts, Filters, Hit, HitSummary, Query,
@@ -29,6 +29,8 @@ use std::rc::Rc;
 use wasm_bindgen::JsCast;
 
 const PAGE: usize = 50;
+/// How long after a choice of a publication its results can still move its box.
+const TICK_SETTLES_MS: f64 = 3000.0;
 /// How long after the last key a search starts.
 pub const DEBOUNCE_MS: u32 = 80;
 /// Publications shown before the reader asks for the rest.
@@ -1795,8 +1797,18 @@ pub fn Search() -> impl IntoView {
             }
         });
     };
+    // A filter changed while the reader is further down starts the new results at their top (#976).
+    // The scroll waits for the new history entry, so Back still finds the place on the old one.
+    let refiltered = StoredValue::new(false);
+    crate::views::util::effect(move || {
+        state.track();
+        if refiltered.try_update_value(std::mem::take) == Some(true) {
+            request_animation_frame(results_to_start);
+        }
+    });
     let change_filters = move |edit: &dyn Fn(&mut SearchState)| {
         typing_gen.update_untracked(|g| *g += 1);
+        refiltered.set_value(true);
         let mut next = state.get_untracked();
         next.q = text.get_untracked();
         edit(&mut next);
@@ -1997,6 +2009,17 @@ pub fn Search() -> impl IntoView {
             })
         })
     });
+    // A chosen publication moves to the head of its group, and a box that moves in the page loses the
+    // focus. It gets the focus back after each move that the choice causes (#976).
+    let ticked = StoredValue::new_local(None::<(web_sys::HtmlElement, f64)>);
+    crate::views::util::effect(move || {
+        publication_view.track();
+        if let Some((input, at)) = ticked.get_value()
+            && now() - at < TICK_SETTLES_MS
+        {
+            request_animation_frame(move || keep_focus(&input));
+        }
+    });
     let publication_chips = {
         let titles = publication_titles;
         move |id: String| {
@@ -2019,7 +2042,10 @@ pub fn Search() -> impl IntoView {
                         type="checkbox"
                         prop:checked=checked
                         aria-label=move || chip_name(&name_title, n.get())
-                        on:change=move |_| change_filters(&|s| s.sources = toggled(&s.sources, &change_id))
+                        on:change=move |ev| {
+                            ticked.set_value(focused_target(&ev).map(|input| (input, now())));
+                            change_filters(&|s| s.sources = toggled(&s.sources, &change_id));
+                        }
                     />
                     <span aria-hidden="true">{title}<small class="chip-count">{move || fmt::count(n.get())}</small></span>
                 </label>
@@ -3014,6 +3040,50 @@ fn reveal_focused_scope(event: web_sys::FocusEvent) {
         options.set_block(web_sys::ScrollLogicalPosition::Nearest);
         options.set_inline(web_sys::ScrollLogicalPosition::Nearest);
         element.scroll_into_view_with_scroll_into_view_options(&options);
+    }
+}
+
+/// Scrolls the page back to the start of the results when it is above the view. A start that is in
+/// view, or below it as on a phone with the filters open, stays where it is.
+fn results_to_start() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let height = window.inner_height().ok().and_then(|h| h.as_f64());
+    let Some(status) = window
+        .document()
+        .and_then(|document| document.query_selector(".results-status").ok().flatten())
+    else {
+        return;
+    };
+    if status.get_bounding_client_rect().top() < height.unwrap_or(0.0) / 2.0 {
+        scroll_nearest(&status);
+    }
+}
+
+/// The control that an event came from, when it has the focus.
+fn focused_target(event: &web_sys::Event) -> Option<web_sys::HtmlElement> {
+    let target = event_target::<web_sys::HtmlElement>(event);
+    let active = web_sys::window()?.document()?.active_element()?;
+    let same = active.is_same_node(Some(target.as_ref()));
+    same.then_some(target)
+}
+
+/// Gives the focus back to `input` when nothing else has taken it. The place of a keyboard reader
+/// stays in view; a mouse reader's list does not move.
+fn keep_focus(input: &web_sys::HtmlElement) {
+    let lost = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.active_element())
+        .is_none_or(|active| active.tag_name() == "BODY");
+    if !lost || !input.is_connected() {
+        return;
+    }
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    let _ = input.focus_with_options(&options);
+    if input.matches(":focus-visible").unwrap_or(false) {
+        scroll_nearest(input);
     }
 }
 
