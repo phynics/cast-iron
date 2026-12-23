@@ -3,6 +3,7 @@
 use crate::books::{
     BOOKS_DIR, BookLayout, PAGE_ORDER_TITLE, UNPAGED_TITLE, is_clean_page, is_reserved_chapter,
 };
+use crate::check_statistics::{check_reserved_anchors, trade_keys};
 use crate::config::SPLIT_BOOKS_FORMAT;
 use crate::drift::{
     Disagreement, find_drift_with_parent, identical_to, printed_replaces_alters,
@@ -15,7 +16,7 @@ use cast_iron_schema::headings::{
 };
 use cast_iron_schema::{
     Block, BookNode, BookTree, EntryId, EntryKind, Inline, Relation, RelationKind, RelationLabel,
-    RuleEntry, TypedFields, stat_sets,
+    RuleEntry, TypedFields, class_statistics, stat_sets,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -1418,6 +1419,20 @@ pub fn check(corpus: &Corpus) -> Report {
         .map(|(id, stored)| (id.as_str(), heading_keys(&stored.entry)))
         .collect();
 
+    // The anchors that a trade may name in a class: its headings and the class statistics (#940).
+    // A link target reads `keys`, because no element of a page has a reserved anchor.
+    let bases: BTreeSet<&str> = corpus
+        .entries
+        .values()
+        .flat_map(|stored| base_class_ids(corpus, &stored.entry))
+        .collect();
+    let trade_keys: BTreeMap<&str, Vec<(String, String)>> = corpus
+        .entries
+        .iter()
+        .filter(|(id, _)| bases.contains(id.as_str()))
+        .map(|(id, stored)| (id.as_str(), trade_keys(&stored.entry)))
+        .collect();
+
     // `race_group` arrived after the pinned corpus, so a library that has no value anywhere is
     // an older corpus and passes. Once one race carries it, every entry of kind race must,
     // whatever its id: a race without a group is missing from every Races list facet.
@@ -1713,8 +1728,9 @@ pub fn check(corpus: &Corpus) -> Report {
     note_unmarked_heading_cuts(corpus, &mut report);
     check_closed_vocabularies(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
-    check_replaces_features(corpus, &keys, &mut report);
-    crate::check_trades::check_trades(corpus, &keys, &mut report);
+    check_reserved_anchors(corpus, &mut report);
+    check_replaces_features(corpus, &trade_keys, &mut report);
+    crate::check_trades::check_trades(corpus, &trade_keys, &mut report);
     crate::check_features::check_features(corpus, &mut report);
     crate::check_printed_trades::check_printed_trades(corpus, &mut report);
     crate::check_powers::check_class_option_powers(corpus, &mut report);
@@ -2562,23 +2578,30 @@ pub(crate) fn feature_key(name: &str) -> String {
     slugify(strip_ability_tag(name))
 }
 
-/// The first few anchors of `anchors`, for an error message.
+/// The first few heading anchors of `anchors`, for an error message, and the anchors of the class
+/// statistics when `anchors` holds them.
 fn anchor_hint(anchors: &BTreeSet<&str>) -> String {
-    let shown: Vec<&str> = anchors.iter().copied().take(8).collect();
-    format!(
-        "{}{}",
-        shown.join(", "),
-        if anchors.len() > shown.len() {
-            " and more"
-        } else {
-            ""
-        }
-    )
+    let headings: Vec<&str> = anchors
+        .iter()
+        .copied()
+        .filter(|anchor| !class_statistics::is_statistic(anchor))
+        .collect();
+    let shown = &headings[..headings.len().min(8)];
+    let mut hint = shown.join(", ");
+    if headings.len() > shown.len() {
+        hint.push_str(" and more");
+    }
+    if anchors.len() > headings.len() {
+        hint.push_str("; for a class statistic: ");
+        hint.push_str(&class_statistics::ALL.join(", "));
+    }
+    hint
 }
 
 /// Check the typed trades of archetypes and class options against the base class entries.
 ///
-/// A trade that names a feature must name a heading anchor of a base class entry, and a `class`
+/// A trade that names a feature must name a heading anchor of a base class entry or the reserved
+/// anchor of a class statistic ([`crate::check_statistics`]), and a `class`
 /// on it must be one of the base classes and hold the anchor. A printed name that confidently
 /// resolves to another anchor than the trade's is a warning, because a printed name that no
 /// heading matches is left unresolved instead of guessed. A corpus-format-1 list that did not line

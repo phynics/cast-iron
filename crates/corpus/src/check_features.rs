@@ -24,11 +24,15 @@
 //! The drift check (`drift.rs`) compares each trade with the trade sentence of its feature.
 
 use crate::check::{Report, line_of};
+use crate::check_statistics::statistics_of_heading;
 use crate::drift::is_sources_line;
 use crate::load::Corpus;
-use crate::trade_sentences::{TradeSentence, level_lead, names_a_trade, trade_sentences_headed};
+use crate::trade_sentences::{
+    TradeSentence, level_lead, name_in_phrase, name_words, names_a_trade, prose_mentions,
+    trade_sentences_headed,
+};
 use cast_iron_schema::headings::{keyed_headings, plain_text};
-use cast_iron_schema::{Block, EntryKind, RuleEntry};
+use cast_iron_schema::{Block, EntryKind, RuleEntry, Trade, TradeOp, class_statistics};
 
 /// Headings that structure an archetype, class option or class page and are never class
 /// features (owner ruling, 2026-11-24): a `features` anchor whose heading reads as one of these
@@ -78,7 +82,7 @@ const PROFICIENCY_HEADINGS: [&str; 5] = [
 
 /// A heading as the scaffold lists compare it: ability tags ("(Ex)"), a trailing colon, case and
 /// surrounding space do not matter ("Bonus Feats (Ex)" is "Bonus Feats").
-fn scaffold_text(heading: &str) -> String {
+pub(crate) fn scaffold_text(heading: &str) -> String {
     let stripped = crate::trade_sentences::strip_tags(heading);
     stripped
         .trim()
@@ -512,16 +516,24 @@ pub(crate) fn placements(entry: &RuleEntry) -> Vec<(&Block, Place)> {
     out
 }
 
-/// True when the body has a "Weapon and Armor Proficiency" section outside every listed feature
-/// that prints no trade sentence of `op`. Owner ruling 23 of 2026-11-24 (#540): a trade with no
-/// `by` may then rest on that section, like a trade on a feature that only describes the changed
-/// ability; the caller allows it for `alters` only. The section is the heading with everything
-/// under it up to the next heading of the same or a higher level.
-pub(crate) fn proficiency_section_prints_no(
-    entry: &RuleEntry,
-    op: cast_iron_schema::TradeOp,
-) -> bool {
-    let blocks = feature_part(entry);
+/// A section outside every listed feature of an entry.
+pub(crate) struct OutsideSection<'a> {
+    /// The key of the heading; none when its text gives no key.
+    pub key: Option<String>,
+    /// The plain text of the heading.
+    pub title: String,
+    /// The blocks up to the next heading of any level: what the heading itself holds.
+    pub own: &'a [Block],
+    /// The blocks up to the next heading of the same or a higher level.
+    pub all: &'a [Block],
+}
+
+/// The sections of `blocks` that are no listed feature of `entry` and sit in none. `blocks` is the
+/// body of the entry or a prefix of it.
+pub(crate) fn outside_sections<'a>(
+    entry: &'a RuleEntry,
+    blocks: &'a [Block],
+) -> Vec<OutsideSection<'a>> {
     let features = entry.fields.features();
     let keyed = keyed_headings(&entry.body);
     let key_of = |block: &Block| {
@@ -532,6 +544,7 @@ pub(crate) fn proficiency_section_prints_no(
     };
     // Open headings: level and whether a listed feature has this heading.
     let mut stack: Vec<(u8, bool)> = Vec::new();
+    let mut out = Vec::new();
     for (position, block) in blocks.iter().enumerate() {
         let Block::Heading { level, content, .. } = block else {
             continue;
@@ -539,29 +552,113 @@ pub(crate) fn proficiency_section_prints_no(
         while stack.last().is_some_and(|(open, _)| open >= level) {
             stack.pop();
         }
-        let is_feature =
-            key_of(block).is_some_and(|key| features.iter().any(|feature| feature.anchor == key));
+        let key = key_of(block);
+        let is_feature = key
+            .as_ref()
+            .is_some_and(|key| features.iter().any(|feature| &feature.anchor == key));
         let inside_feature = stack.iter().any(|(_, listed)| *listed);
         stack.push((*level, is_feature));
-        let heading = scaffold_text(&plain_text(content));
-        if is_feature
-            || inside_feature
-            || !PROFICIENCY_HEADINGS
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(&heading))
-        {
+        if is_feature || inside_feature {
             continue;
         }
-        let end = blocks[position + 1..]
+        let rest = &blocks[position + 1..];
+        let own = rest
+            .iter()
+            .position(|next| matches!(next, Block::Heading { .. }))
+            .unwrap_or(rest.len());
+        let all = rest
             .iter()
             .position(|next| matches!(next, Block::Heading { level: next_level, .. } if next_level <= level))
-            .map_or(blocks.len(), |offset| position + 1 + offset);
-        let printed = sentences_in(&blocks[position + 1..end], entry.fields.trades(), None);
-        if printed.iter().all(|sentence| sentence.op != op) {
+            .unwrap_or(rest.len());
+        out.push(OutsideSection {
+            key,
+            title: plain_text(content),
+            own: &rest[..own],
+            all: &rest[..all],
+        });
+    }
+    out
+}
+
+/// Whether `heading` is one of the [`PROFICIENCY_HEADINGS`].
+fn is_proficiency_heading(heading: &str) -> bool {
+    let heading = scaffold_text(heading);
+    PROFICIENCY_HEADINGS
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(&heading))
+}
+
+/// Whether `blocks` print no trade sentence of `op`.
+fn prints_no(entry: &RuleEntry, blocks: &[Block], op: TradeOp) -> bool {
+    sentences_in(blocks, entry.fields.trades(), None)
+        .iter()
+        .all(|sentence| sentence.op != op)
+}
+
+/// True when the body has a "Weapon and Armor Proficiency" section outside every listed feature
+/// that prints no trade sentence of `op`. Owner ruling 23 of 2026-11-24 (#540): a trade with no
+/// `by` may then rest on that section, like a trade on a feature that only describes the changed
+/// ability; the caller allows it for `alters` only. The section is the heading with everything
+/// under it up to the next heading of the same or a higher level.
+pub(crate) fn proficiency_section_prints_no(entry: &RuleEntry, op: TradeOp) -> bool {
+    outside_sections(entry, feature_part(entry))
+        .iter()
+        .any(|section| is_proficiency_heading(&section.title) && prints_no(entry, section.all, op))
+}
+
+/// True when a place of `blocks` outside the listed features names `trade`, so the trade needs no
+/// trade sentence (the wider form of ruling 23, #940). Print often describes a change and never
+/// says "This alters X": Swordmaster (rogue) has a Class Skills section that adds and removes
+/// skills, and the Bonus Spells section of the Purifier (oracle) is only a list. `blocks` is the
+/// part of the body that the drift check compares. The places are:
+///
+/// - a section under a scaffold heading ([`NOT_FEATURE_HEADINGS`]) or the heading of a class
+///   statistic. The heading names the trade ("Bonus Spells"), or a sentence under it that is no
+///   trade sentence does ("replaces the normal monk bonus feats with the following"). A
+///   proficiency section never carries a `replaces` trade (ruling 23);
+/// - for an `alters` trade, the opening text before the first heading of the body. A body
+///   without a heading has no opening text: all of it is the rule, and naming an ability there
+///   proves nothing.
+///
+/// A place that prints a trade sentence of the same op states its trades itself, so it carries no
+/// other one. One exception: a class statistic may rest on a statistic section all the same. The
+/// section "Skill Ranks per Level" of the Herald Caller (cleric) gives the ranks and then prints
+/// "This alters the cleric's class skills."
+pub(crate) fn place_names_trade(entry: &RuleEntry, blocks: &[Block], trade: &Trade) -> bool {
+    let name = name_words(&trade.printed);
+    let prose_names = |place: &[Block]| {
+        paragraph_texts(place)
+            .iter()
+            .any(|text| prose_mentions(text, &name))
+    };
+    if trade.op == TradeOp::Alters
+        && let Some(first) = entry
+            .body
+            .iter()
+            .position(|block| matches!(block, Block::Heading { .. }))
+    {
+        let opening = &blocks[..first.min(blocks.len())];
+        if prints_no(entry, opening, trade.op) && prose_names(opening) {
             return true;
         }
     }
-    false
+    let names_statistic = trade
+        .feature
+        .as_ref()
+        .is_some_and(|feature| class_statistics::is_statistic(&feature.anchor));
+    outside_sections(entry, blocks).iter().any(|section| {
+        let statistic_heading = !statistics_of_heading(&section.title).is_empty();
+        if !statistic_heading && !is_scaffold_heading(&section.title) {
+            return false;
+        }
+        if trade.op == TradeOp::Replaces && is_proficiency_heading(&section.title) {
+            return false;
+        }
+        if !(statistic_heading && names_statistic) && !prints_no(entry, section.own, trade.op) {
+            return false;
+        }
+        name_in_phrase(&name, &section.title) || prose_names(section.own)
+    })
 }
 
 /// The trade sentences that no feature prints: those of the opening text and of the sections under

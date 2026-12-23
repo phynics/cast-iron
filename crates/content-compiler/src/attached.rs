@@ -157,7 +157,7 @@ pub fn trades(corpus: &Corpus, entries: &mut [RuleEntry]) -> Result<TradeIndex, 
     {
         anchors.insert(
             class.entry.id.as_str(),
-            cast_iron_corpus::heading_keys(&class.entry)
+            cast_iron_corpus::trade_keys(&class.entry)
                 .into_iter()
                 .map(|(key, _)| key)
                 .collect(),

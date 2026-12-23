@@ -36,6 +36,7 @@
 
 use crate::check::{Report, line_of};
 use crate::check_features::{bare_unnamed_sentences_in, feature_part, sections};
+use crate::check_statistics::check_statistic_sections;
 use crate::load::Corpus;
 use crate::trade_sentences::TradeSentence;
 use cast_iron_schema::headings::plain_text;
@@ -49,38 +50,61 @@ use std::path::Path;
 /// phynics/cast-iron-data#324 and #329 (decision `2026-11-25-printed-trade-sentence-needs-a-trade`).
 pub const PRINTED_TRADES_ARE_ERRORS: bool = true;
 
-/// The optional file in the corpus root that lists the sentences allowed to state no trade.
+/// The optional file in the corpus root that lists the sentences, and the sections about a class
+/// statistic, allowed to state no trade.
 pub const EXCEPTIONS_FILE: &str = "trade-sentence-exceptions.toml";
 
-/// `trade-sentence-exceptions.toml`: one `[[exception]]` row per sentence.
+/// `trade-sentence-exceptions.toml`: one `[[exception]]` row per sentence or section.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExceptionFile {
     #[serde(default)]
-    exception: Vec<toml::Spanned<SentenceException>>,
+    exception: Vec<toml::Spanned<ExceptionRow>>,
 }
 
+/// A row as written. It names a trade sentence with `feature` and `sentence`, or a section
+/// about a class statistic with `section` (#940).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SentenceException {
+struct ExceptionRow {
     /// The entry id (`ref/arc-shifter/weretouched`).
     entry: String,
     /// The anchor of the listed feature that prints the sentence.
-    feature: String,
+    feature: Option<String>,
     /// The sentence, or a distinctive quote of it: a text that the sentence holds, case and
     /// spacing aside ("her other class features, as detailed in each relevant class feature").
-    sentence: String,
-    /// Why the sentence states no trade.
+    sentence: Option<String>,
+    /// The anchor of the section, which is outside the listed features.
+    section: Option<String>,
+    /// Why the sentence or the section states no trade.
     reason: String,
     /// The issue that decides it, as `owner/repo#number`.
     issue: String,
 }
 
-/// A row with the line of its first key.
+/// An exception for a trade sentence, with the line of its first key.
 #[derive(Debug)]
 struct Row {
     line: usize,
-    exception: SentenceException,
+    entry: String,
+    feature: String,
+    sentence: String,
+}
+
+/// An exception for a section about a class statistic, with the line of its first key
+/// ([`crate::check_statistics::check_statistic_sections`]).
+#[derive(Debug)]
+pub(crate) struct SectionRow {
+    pub line: usize,
+    pub entry: String,
+    pub section: String,
+}
+
+/// The rows of the file, by what they except.
+#[derive(Debug, Default)]
+pub(crate) struct Exceptions {
+    sentences: Vec<Row>,
+    pub sections: Vec<SectionRow>,
 }
 
 /// The 1-based line that byte `offset` of `text` is on.
@@ -118,51 +142,89 @@ fn squash(text: &str) -> String {
 }
 
 /// Reads the exceptions file of the corpus in `dir`. A missing file holds no exception.
-fn read_exceptions(dir: &Path) -> Result<Vec<Row>, String> {
+fn read_exceptions(dir: &Path) -> Result<Exceptions, String> {
     let path = dir.join(EXCEPTIONS_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Exceptions::default());
+        }
         Err(error) => return Err(format!("{EXCEPTIONS_FILE}:1: cannot read file: {error}")),
     };
     parse_exceptions(&text)
 }
 
-fn parse_exceptions(text: &str) -> Result<Vec<Row>, String> {
+pub(crate) fn parse_exceptions(text: &str) -> Result<Exceptions, String> {
     let file: ExceptionFile = toml::from_str(text).map_err(|error| {
         let line = error.span().map_or(1, |span| line_at(text, span.start));
         format!("{EXCEPTIONS_FILE}:{line}: {}", error.message())
     })?;
     let mut seen = BTreeSet::new();
-    let mut rows = Vec::new();
+    let mut out = Exceptions::default();
     for spanned in file.exception {
         let line = line_at(text, spanned.span().start);
-        let exception = spanned.into_inner();
-        let at = |message: &str| {
-            format!(
-                "{EXCEPTIONS_FILE}:{line}: exception for `{}` in the feature `{}`: {message}",
-                exception.entry, exception.feature
-            )
+        let ExceptionRow {
+            entry,
+            feature,
+            sentence,
+            section,
+            reason,
+            issue,
+        } = spanned.into_inner();
+        let place = match (&feature, &section) {
+            (Some(feature), _) => format!(" in the feature `{feature}`"),
+            (None, Some(section)) => format!(" in the section `{section}`"),
+            (None, None) => String::new(),
         };
-        if squash(&exception.sentence).is_empty() {
+        let at = |message: &str| {
+            format!("{EXCEPTIONS_FILE}:{line}: exception for `{entry}`{place}: {message}")
+        };
+        if sentence
+            .as_deref()
+            .is_some_and(|sentence| squash(sentence).is_empty())
+        {
             return Err(at("`sentence` needs a text"));
         }
-        if exception.reason.trim().is_empty() {
+        if reason.trim().is_empty() {
             return Err(at("`reason` needs a text"));
         }
-        if !is_issue_reference(&exception.issue) {
+        if !is_issue_reference(&issue) {
             return Err(at("`issue` reads `owner/repo#number`"));
         }
-        if !seen.insert((
-            exception.entry.clone(),
-            exception.feature.clone(),
-            squash(&exception.sentence),
-        )) {
-            return Err(at("a second exception for the same sentence"));
+        match (feature, sentence, section) {
+            (Some(feature), Some(sentence), None) => {
+                if !seen.insert((entry.clone(), feature.clone(), squash(&sentence))) {
+                    return Err(at("a second exception for the same sentence"));
+                }
+                out.sentences.push(Row {
+                    line,
+                    entry,
+                    feature,
+                    sentence,
+                });
+            }
+            (None, None, Some(section)) => {
+                if out
+                    .sections
+                    .iter()
+                    .any(|row| row.entry == entry && row.section == section)
+                {
+                    return Err(at("a second exception for the same section"));
+                }
+                out.sections.push(SectionRow {
+                    line,
+                    entry,
+                    section,
+                });
+            }
+            _ => {
+                return Err(at(
+                    "write `feature` and `sentence` for a trade sentence, or `section` alone for a section outside the features",
+                ));
+            }
         }
-        rows.push(Row { line, exception });
     }
-    Ok(rows)
+    Ok(out)
 }
 
 /// A printed trade sentence with no stored trade.
@@ -247,14 +309,15 @@ fn gaps(entry: &RuleEntry) -> Vec<Gap> {
     out
 }
 
+/// The two checks that read [`EXCEPTIONS_FILE`]: the printed trade sentences here, and the
+/// sections about a class statistic ([`check_statistic_sections`]).
 pub(crate) fn check_printed_trades(corpus: &Corpus, report: &mut Report) {
-    match read_exceptions(&corpus.dir) {
-        Ok(rows) => check_sentences(corpus, &rows, report),
-        Err(error) => {
-            report.problems.push(error);
-            check_sentences(corpus, &[], report);
-        }
-    }
+    let exceptions = read_exceptions(&corpus.dir).unwrap_or_else(|error| {
+        report.problems.push(error);
+        Exceptions::default()
+    });
+    check_sentences(corpus, &exceptions.sentences, report);
+    check_statistic_sections(corpus, &exceptions.sections, report);
 }
 
 fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
@@ -264,9 +327,9 @@ fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
         let entry = &stored.entry;
         for gap in gaps(entry) {
             let excepted = rows.iter().enumerate().filter(|(_, row)| {
-                row.exception.entry == entry.id.as_str()
-                    && row.exception.feature == gap.feature
-                    && gap.is_quoted_by(&row.exception.sentence)
+                row.entry == entry.id.as_str()
+                    && row.feature == gap.feature
+                    && gap.is_quoted_by(&row.sentence)
             });
             let mut any = false;
             for (index, _) in excepted {
@@ -298,7 +361,7 @@ fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
         if *used {
             continue;
         }
-        let why = match corpus.entries.get(&row.exception.entry) {
+        let why = match corpus.entries.get(&row.entry) {
             None => "the entry does not exist".to_string(),
             Some(stored)
                 if !stored
@@ -306,7 +369,7 @@ fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
                     .fields
                     .features()
                     .iter()
-                    .any(|feature| feature.anchor == row.exception.feature) =>
+                    .any(|feature| feature.anchor == row.feature) =>
             {
                 "the entry lists no such feature".to_string()
             }
@@ -316,7 +379,7 @@ fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
         };
         messages.push(format!(
             "{EXCEPTIONS_FILE}:{}: [trades] exception for `{}` in the feature `{}`: {why}; remove the row",
-            row.line, row.exception.entry, row.exception.feature
+            row.line, row.entry, row.feature
         ));
     }
     let target = if PRINTED_TRADES_ARE_ERRORS {
@@ -607,7 +670,7 @@ issue = "phynics/cast-iron#540"
 "#;
 
     fn messages(exceptions: &str) -> Vec<String> {
-        let rows = parse_exceptions(exceptions).unwrap();
+        let rows = parse_exceptions(exceptions).unwrap().sentences;
         let mut report = Report::default();
         check_sentences(&corpus(), &rows, &mut report);
         let mut all = report.problems;

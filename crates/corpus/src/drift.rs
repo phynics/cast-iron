@@ -1069,7 +1069,7 @@ fn sentence_pairs(
         missing: false,
     }];
     for trade in trades {
-        if !needs_no_sentence(trade) && !trade_stated(trade, sentences) {
+        if !trade_stated(trade, sentences) && !needs_no_sentence(trade) {
             pairs.push(Pair {
                 field: "trades",
                 field_value: trade_list(&[trade]),
@@ -1147,7 +1147,8 @@ fn inherited_trade(trade: &cast_iron_schema::Trade, parent: &RuleEntry) -> bool 
 ///   text before the first feature, or (owner ruling 13 of 2026-11-24, #540) under a scaffold
 ///   heading such as "Bonus Feats" wherever it sits, unless a listed feature contains it. Its name
 ///   must appear in a trade sentence of one of those places, and every trade sentence of those
-///   places is covered by those trades.
+///   places is covered by those trades. Or one of those places names it without a trade sentence
+///   (#940, the wider form of ruling 23): see [`crate::check_features::place_names_trade`].
 /// - A trade that names a feature that is not listed is its own pair, so it cannot hide from the
 ///   comparison.
 ///
@@ -1157,7 +1158,8 @@ fn inherited_trade(trade: &cast_iron_schema::Trade, parent: &RuleEntry) -> bool 
 ///   [`inherited_trade`].
 fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>) -> Vec<Pair> {
     use crate::check_features::{
-        feature_part, proficiency_section_prints_no, sections, sentences_in, unbound_sentences,
+        feature_part, place_names_trade, proficiency_section_prints_no, sections, sentences_in,
+        unbound_sentences,
     };
     use crate::trade_sentences::TradeSentence;
     let found = sections(feature_part(entry), &entry.body);
@@ -1206,6 +1208,7 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>
     // Owner ruling 23 of 2026-11-24 (#540): an `alters` trade without `by` may rest on a
     // "Weapon and Armor Proficiency" section that prints no `alters` sentence. It is not drift
     // that print does not state it; the sentences still must be covered by the trades.
+    // The wider form (#940): any trade may rest on a place outside the features that names it.
     let proficiency = proficiency_section_prints_no(entry, TradeOp::Alters);
     pairs.extend(sentence_pairs(
         &outside_trades,
@@ -1214,6 +1217,7 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>
         field_line(text, "trades"),
         |trade| {
             (proficiency && trade.op == TradeOp::Alters)
+                || place_names_trade(entry, feature_part(entry), trade)
                 || parent.is_some_and(|parent| inherited_trade(trade, parent))
         },
     ));
@@ -1301,9 +1305,11 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>
 
 /// The trades of an archetype or class option without `features` against the trade sentences
 /// ("This ability replaces detect evil.") anywhere in the normal part, with the same coverage rules
-/// as for features. A sentence in an entry that stores no trade is not compared.
+/// as for features. A trade that no sentence states may rest on a place that names it
+/// ([`crate::check_features::place_names_trade`], #940). A sentence in an entry that stores no
+/// trade is not compared.
 fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
-    use crate::check_features::sentences_in;
+    use crate::check_features::{place_names_trade, sentences_in};
     let trades: Vec<_> = entry.fields.trades().iter().collect();
     if trades.is_empty() {
         return Vec::new();
@@ -1314,7 +1320,7 @@ fn printed_sentence_pairs(entry: &RuleEntry, text: &str) -> Vec<Pair> {
         &sentences,
         "the normal part",
         field_line(text, "trades"),
-        |_| false,
+        |trade| place_names_trade(entry, normal_part(entry), trade),
     )
 }
 
@@ -3420,6 +3426,376 @@ mod tests {
         ));
         inner.entry.body.push(text_block(prose[0]));
         assert_eq!(find_drift(&inner).len(), 1);
+    }
+
+    /// An archetype whose body is `opening` and then one `##` section per `(anchor, heading,
+    /// text)`. The sections in `features` are listed.
+    fn described(
+        opening: &str,
+        sections: &[(&str, &str, &str)],
+        features: &[&str],
+        trades: Vec<cast_iron_schema::Trade>,
+    ) -> Vec<Disagreement> {
+        let mut body = vec![text_block(opening)];
+        for (anchor, title, text) in sections {
+            body.push(feature_heading_at(2, anchor, title));
+            body.push(text_block(text));
+        }
+        find_drift(&stored(base(
+            "ref/arc-monk/example",
+            EntryKind::Archetype,
+            TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
+                features: features
+                    .iter()
+                    .map(|anchor| cast_iron_schema::FeatureFact {
+                        anchor: (*anchor).into(),
+                        level: None,
+                    })
+                    .collect(),
+                trades,
+                ..Default::default()
+            }),
+            body,
+        )))
+    }
+
+    /// A trade without `by` on a feature, which may be a class statistic.
+    fn on(op: TradeOp, printed: &str, anchor: &str) -> cast_iron_schema::Trade {
+        cast_iron_schema::Trade {
+            feature: Some(cast_iron_schema::FeatureRef {
+                anchor: anchor.into(),
+                ..Default::default()
+            }),
+            ..cast_iron_schema::Trade::unresolved(op, printed)
+        }
+    }
+
+    #[test]
+    fn a_trade_may_rest_on_a_section_that_names_it() {
+        use TradeOp::{Alters, Replaces};
+        // The printed texts of phynics/cast-iron-data#599, and of the review of #940.
+        type Case = (
+            &'static str,
+            &'static [(&'static str, &'static str, &'static str)],
+            Vec<cast_iron_schema::Trade>,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "Hamatulatsu Master",
+                &[
+                    (
+                        "alignment",
+                        "Alignment",
+                        "A hamatulatsu master must be lawful neutral or lawful evil.",
+                    ),
+                    (
+                        "bonus-feats",
+                        "Bonus Feats",
+                        "A hamatulatsu master replaces the normal monk bonus feats with the following: Deflect Arrows, Dodge, or Weapon Focus. At 6th level, the following feats are added to the list: Gorgon's Fist.",
+                    ),
+                ],
+                vec![
+                    on(Replaces, "Normal monk bonus feats", "bonus-feat"),
+                    on(Alters, "Alignment", "alignment"),
+                ],
+            ),
+            (
+                "Dual-Cursed Oracle",
+                &[
+                    (
+                        "class-skills",
+                        "Class Skills",
+                        "A dual-cursed oracle gains no additional class skills from her mystery.",
+                    ),
+                    (
+                        "bonus-spells",
+                        "Bonus Spells",
+                        "Ill omen (2nd), oracle's burden (4th), bestow curse (6th). These bonus spells replace the oracle's mystery bonus spells at these levels.",
+                    ),
+                ],
+                vec![
+                    on(
+                        Replaces,
+                        "Additional class skills from her mystery",
+                        "mystery",
+                    ),
+                    on(Replaces, "Mystery bonus spells at these levels", "mystery"),
+                ],
+            ),
+            (
+                "Purifier: the section is only a list, so its heading names the trade",
+                &[(
+                    "bonus-spells",
+                    "Bonus Spells",
+                    "Veil of heaven (2nd), confess (4th), cast out (6th), denounce (8th).",
+                )],
+                vec![on(Alters, "Bonus spells", "mystery")],
+            ),
+            (
+                "Crossblooded Rager",
+                &[
+                    (
+                        "bonus-feats",
+                        "Bonus Feats",
+                        "A crossblooded rager combines the bonus feat lists from both of his bloodlines and can select his bloodline bonus feats from this combined list.",
+                    ),
+                    (
+                        "bonus-spells",
+                        "Bonus Spells",
+                        "A crossblooded rager can select his bonus spells from either of his bloodlines.",
+                    ),
+                ],
+                vec![
+                    on(Alters, "Bonus feats", "bloodline"),
+                    on(Alters, "Bonus spells", "bloodline"),
+                ],
+            ),
+            (
+                "Monk of the Seven Forms",
+                &[(
+                    "bonus-feats",
+                    "Bonus Feats",
+                    "A monk of the seven forms loses the ability to take Improved Disarm, Improved Feint, Improved Grapple, and Improved Trip as bonus feats. He adds Nimble Moves to his list of bonus feats.",
+                )],
+                vec![on(Alters, "Bonus feats", "bonus-feat")],
+            ),
+            (
+                "Swordmaster",
+                &[(
+                    "class-skills",
+                    "Class Skills",
+                    "The swordmaster adds Knowledge (nature) and Survival to her list of class skills and removes Disguise and Knowledge (dungeoneering) from her list of class skills.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Eldritch Raider",
+                &[
+                    (
+                        "class-skills",
+                        "Class Skills",
+                        "An eldritch raider adds Spellcraft to her list of class skills and removes Disguise, Perform, and Sleight of Hand from her list of class skills.",
+                    ),
+                    (
+                        "skill-ranks-per-level",
+                        "Skill Ranks per Level",
+                        "6 + Int modifier.",
+                    ),
+                ],
+                vec![
+                    on(Alters, "Class skills", "class-skills"),
+                    on(Alters, "Skill ranks per level", "skill-ranks"),
+                ],
+            ),
+            (
+                "Deadly Courtesan",
+                &[(
+                    "class-skills",
+                    "Class Skills",
+                    "At 1st level, a deadly courtesan adds Knowledge (history) and Knowledge (nobility) to her list of class skills and removes Knowledge (dungeoneering) from her list of class skills.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Eldritch Scoundrel: one section states two trades",
+                &[(
+                    "class-skills",
+                    "Class Skills",
+                    "An eldritch scoundrel gains 4 skill ranks (plus a number of ranks equal to her Intelligence modifier) at each level instead of a normal 8. She gains Knowledge (arcana) and Spellcraft as class skills, but not Diplomacy and Disguise. This alters the rogue's skills.",
+                )],
+                vec![
+                    on(Alters, "Class skills", "class-skills"),
+                    on(Alters, "Skill ranks", "skill-ranks"),
+                ],
+            ),
+            (
+                "Herald Caller: the section prints a sentence about the other statistic",
+                &[(
+                    "skill-ranks-per-level",
+                    "Skill Ranks per Level",
+                    "4 + Int modifier. This alters the cleric's class skills.",
+                )],
+                vec![
+                    on(Alters, "Class skills", "class-skills"),
+                    on(Alters, "Skill ranks per level", "skill-ranks"),
+                ],
+            ),
+            (
+                "Bushwhacker: a singular heading over one skill",
+                &[("class-skill", "Class Skill", "Disable Device.")],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Cad: class skills under the heading Skills",
+                &[(
+                    "skills",
+                    "Skills",
+                    "Acrobatics (Dex), Bluff (Cha), Escape Artist (Dex), Sleight of Hand (Dex), and Stealth (Dex) are class skills for a cad.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Gladiator",
+                &[(
+                    "skills",
+                    "Skills",
+                    "A gladiator gains Perform (act, comedy, and dance) (Cha) as class skills.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Sensei",
+                &[(
+                    "skills",
+                    "Skills",
+                    "A sensei gains Diplomacy, Linguistics, and all Knowledge skills as class skills.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
+                "Sohei",
+                &[(
+                    "skills",
+                    "Skills",
+                    "A sohei gains Handle Animal as a class skill.",
+                )],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+        ];
+        for (name, sections, trades) in cases {
+            let mut with_feature = vec![("shattering-strike", "Shattering Strike", SHATTERING)];
+            with_feature.extend_from_slice(sections);
+            let bravery = trade_by(TradeOp::Replaces, "Bravery", &["shattering-strike"]);
+            let all: Vec<_> = std::iter::once(bravery)
+                .chain(trades.iter().cloned())
+                .collect();
+            let drift = described("Text.", &with_feature, &["shattering-strike"], all);
+            assert!(drift.is_empty(), "{name}: {drift:?}");
+            // The same in an entry that lists no feature.
+            let drift = described("Text.", sections, &[], trades.clone());
+            assert!(drift.is_empty(), "{name}, without features: {drift:?}");
+            // Without the sections nothing names a trade.
+            let drift = described("Text.", &[], &[], trades.clone());
+            assert_eq!(drift.len(), trades.len(), "{name}: {drift:?}");
+        }
+    }
+
+    #[test]
+    fn an_alters_trade_may_rest_on_the_opening_text_that_names_it() {
+        use TradeOp::{Alters, Replaces};
+        const PATRON: &str = "A witch can gain a patron familiar by choosing one at 1st level in place of her standard familiar. In addition, the witch gains her patron spells 1 level later than she normally would.";
+        const BLOODLINE: &str = "This replaces the 1st-level bloodline power granted by the character's bloodline; in addition, the character gains bonus spells from her bloodline one level later than she normally would. For example, a sorcerer would gain her first bonus spell at 4th level.";
+        let agility = [(
+            "agility",
+            "Agility",
+            "It gains an enhancement bonus to its speed.",
+        )];
+        let patron = |op| {
+            vec![
+                on(op, "Familiar", "witch-s-familiar"),
+                on(op, "Patron spells", "patron-spells"),
+            ]
+        };
+        let drift = described(PATRON, &agility, &[], patron(Alters));
+        assert!(drift.is_empty(), "Patron Familiars: {drift:?}");
+        // A mention proves no `replaces` trade.
+        assert_eq!(described(PATRON, &agility, &[], patron(Replaces)).len(), 2);
+        // Bloodline Familiars: the opening text prints a sentence of the other op.
+        let bloodline = |name| {
+            vec![
+                on(
+                    Replaces,
+                    "1st-level bloodline power granted by the character's bloodline",
+                    "bloodline",
+                ),
+                on(Alters, name, "bloodline"),
+            ]
+        };
+        let drift = described(BLOODLINE, &agility, &[], bloodline("Bonus spells"));
+        assert!(drift.is_empty(), "Bloodline Familiars: {drift:?}");
+        // The longer words stand only in the trade sentence of the other op.
+        let longer = bloodline("Bonus spells from her bloodline");
+        assert_eq!(described(BLOODLINE, &agility, &[], longer).len(), 1);
+        // A body without a heading has no opening text: all of it is the rule.
+        assert_eq!(described(PATRON, &[], &[], patron(Alters)).len(), 2);
+    }
+
+    #[test]
+    fn a_place_that_does_not_name_the_trade_carries_none() {
+        use TradeOp::{Alters, Replaces};
+        let count = |section: (&str, &str, &str), trade| {
+            described("Text.", &[section], &[], vec![trade]).len()
+        };
+        let feats = ("bonus-feats", "Bonus Feats", "He adds Nimble Moves.");
+        assert_eq!(count(feats, on(Alters, "Bonus feats", "bonus-feat")), 0);
+        assert_eq!(count(feats, on(Alters, "Evasion", "evasion")), 1);
+        // Another heading is no such place, whatever it names.
+        let other = (
+            "training",
+            "Monk Training",
+            "He adds Dodge to his bonus feats.",
+        );
+        assert_eq!(count(other, on(Alters, "Bonus feats", "bonus-feat")), 1);
+        // A section that prints a sentence of the same op states its own trades.
+        let printed = (
+            "bonus-feats",
+            "Bonus Feats",
+            "He adds Dodge to his list of bonus feats. This ability alters evasion.",
+        );
+        let drift = described(
+            "Text.",
+            &[printed],
+            &[],
+            vec![
+                on(Alters, "Evasion", "evasion"),
+                on(Alters, "Bonus feats", "bonus-feat"),
+            ],
+        );
+        assert_eq!(drift.len(), 1, "{drift:?}");
+        assert_eq!(drift[0].field_value, "alters: Bonus feats");
+        // A section inside a listed feature belongs to the feature, which `by` names.
+        let mut inner = printed_archetype(
+            &[("shattering-strike", SHATTERING)],
+            vec![
+                trade_by(Replaces, "Bravery", &["shattering-strike"]),
+                on(Alters, "Class skills", "class-skills"),
+            ],
+        );
+        inner
+            .entry
+            .body
+            .push(feature_heading_at(3, "inner", "Class Skills"));
+        inner
+            .entry
+            .body
+            .push(text_block("The familiar gains Stealth as a class skill."));
+        assert_eq!(find_drift(&inner).len(), 1);
+    }
+
+    #[test]
+    fn a_feature_that_only_describes_a_change_carries_the_trade() {
+        // Hamatulatsu Master prints no trade sentence in either feature: no new rule (ruling 24).
+        let drift = described(
+            "Text.",
+            &[
+                (
+                    "stunning-fist",
+                    "Stunning Fist (Ex)",
+                    "A hamatulatsu master expands the conditions that she can apply to the target of her stunning fist.",
+                ),
+                (
+                    "ki-pool",
+                    "Ki Pool (Su)",
+                    "A hamatulatsu master can spend 1 point from her ki pool to make her unarmed strikes deal piercing damage.",
+                ),
+            ],
+            &["stunning-fist", "ki-pool"],
+            vec![
+                trade_by(TradeOp::Alters, "Stunning fist", &["stunning-fist"]),
+                trade_by(TradeOp::Alters, "Ki pool", &["ki-pool"]),
+            ],
+        );
+        assert!(drift.is_empty(), "{drift:?}");
     }
 
     #[test]
