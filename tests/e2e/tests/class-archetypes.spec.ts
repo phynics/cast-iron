@@ -69,6 +69,10 @@ function archetypesOf(classId: string): Expected[] {
     });
 }
 
+/** Changes that two archetypes can share (#940): no conflict, and the skill statistics get a note. */
+const NOTED: Record<string, string> = { "class-skills": "class skills", "skill-ranks": "skill ranks" };
+const shared = (anchor: string) => anchor === "alignment" || anchor in NOTED;
+
 const overlaps = (a: FeatureRef, b: FeatureRef) =>
   a.anchor === b.anchor &&
   !(a.class && b.class && a.class !== b.class) &&
@@ -94,7 +98,7 @@ function expectedNarrowed(rows: Expected[], keep: string[], withId?: string) {
       continue;
     }
     const keeps = keep.every((anchor) => resolved(row).every((feature) => feature.anchor !== anchor));
-    const combines = !chosen || !resolved(chosen).some((a) => resolved(row).some((b) => overlaps(a, b)));
+    const combines = !chosen || !resolved(chosen).some((a) => resolved(row).some((b) => !shared(a.anchor) && overlaps(a, b)));
     if (keeps && combines) compatible.push(row);
   }
   return { compatible, unchecked };
@@ -269,6 +273,52 @@ test("Combine with lists the archetypes that change no feature the chosen one ch
     await expect(rowsOf(page), label).toHaveCount(expected.length);
     expect(await overflow(page), label).toBeLessThanOrEqual(0);
   }
+});
+
+test("Archetypes that both change class skills are listed with a note, and alignment is no conflict", async ({ page }) => {
+  await installLibrary(page);
+  const note = (what: string) => `Both change ${what}. By the official FAQ they do not stack; a GM may allow it.`;
+  const both = (a: Expected, b: Expected, anchor: string) => [a, b].every((row) => resolved(row).some((feature) => feature.anchor === anchor));
+
+  // Trapper and Dungeon Rover both change the ranger's class skills and nothing else in common.
+  const ranger = "ref/class/ranger";
+  const rangers = archetypesOf(ranger);
+  const trapper = rangers.find((row) => row.title === "Trapper")!;
+  const want = expectedNarrowed(rangers, [], trapper.id);
+  const noted = want.compatible.filter((row) => Object.keys(NOTED).some((anchor) => both(trapper, row, anchor)));
+  expect(noted.map((row) => row.title)).toContain("Dungeon Rover");
+  await page.goto(`#/entry/${ranger}?s=archetypes&with=${encodeURIComponent(trapper.id)}`);
+  await expect(countLine(page)).toContainText(
+    `${want.compatible.length} of ${rangers.length - 1} archetypes, ${noted.length} with a note`,
+  );
+  expect(await rowTitles(rowsOf(page))).toEqual(titles(want.compatible));
+  await expect(list(page).locator(".arch-note")).toHaveCount(noted.length);
+  const rover = rowsOf(page).filter({ has: page.getByRole("link", { name: "Dungeon Rover", exact: true }) });
+  await expect(rover.locator(".arch-note")).toHaveText(note("class skills"));
+
+  // Two archetypes that change only the alignment in common combine, and their row says nothing.
+  const pair = (() => {
+    for (const stub of corpus.catalog.entries.filter((entry: any) => entry.kind === "class")) {
+      const rows = archetypesOf(stub.id).filter((row) => row.checked);
+      for (const chosen of rows) {
+        const other = expectedNarrowed(rows, [], chosen.id).compatible.find(
+          (row) => both(chosen, row, "alignment") && !Object.keys(NOTED).some((anchor) => both(chosen, row, anchor)),
+        );
+        if (other) return { id: stub.id as string, chosen, other };
+      }
+    }
+  })()!;
+  expect(pair, "two archetypes that share only a change of alignment").toBeTruthy();
+  await page.goto(`#/entry/${pair.id}?s=archetypes&with=${encodeURIComponent(pair.chosen.id)}`);
+  const row = rowsOf(page).filter({ has: page.getByRole("link", { name: pair.other.title, exact: true }) });
+  await expect(row).toHaveCount(1);
+  await expect(row.locator(".arch-note")).toHaveCount(0);
+
+  // The Keep menu names the statistic, and leaves out the archetypes that change it.
+  await countLine(page).getByRole("button", { name: "Show all" }).click();
+  await menu(page, "keep").click();
+  await panel(page, "keep").getByRole("checkbox", { name: /^Keep Alignment, \d+ archetypes?$/ }).check();
+  await expect(row).toHaveCount(0);
 });
 
 test("A shared link opens filtered, and a chosen archetype the data cannot place blocks the list", async ({ page }) => {

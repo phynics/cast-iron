@@ -28,7 +28,7 @@ citations, the client.
 
 Work through the steps in order. Stop at the first step that settles the candidate.
 
-1. **Compare.** Run the script on the corpus and the local sheet snapshots:
+1. **Compare.** Run the script on the corpus and the local snapshots:
 
    ```sh
    cargo xtask fetch-sources
@@ -36,8 +36,14 @@ Work through the steps in order. Stop at the first step that settles the candida
    ```
 
    It writes to `generated/cross-check/` (never commit it); a third argument names another
-   directory, and `--kind spell` (repeatable: `feat`, `item`, `affliction`) limits the run. The
-   snapshot directory holds `spells.csv`, `feats.csv`, `magicitems.csv` and `afflictions.csv`.
+   directory, and `--kind spell` (repeatable: `feat`, `item`, `affliction`, `creature`, `trait`,
+   `racial_trait`) limits the run. The snapshot directory holds:
+
+   - `spells.csv`, `feats.csv`, `magicitems.csv` and `afflictions.csv`: the community sheets;
+   - `open-reference/`: a checkout of the PSRD data repository, for creatures;
+   - `pf1e-content/`: a checkout of the Foundry module, for trait and racial trait titles.
+
+   A kind without its snapshot is skipped, and `summary.txt` names it. The output:
 
    - `<kind>.tsv`: the candidates, with the review columns (`id`, `field`, `corpus`, `witness`,
      `witnesses`, `print`, `book`, `page`, `action`), then `class`, `title` and `match`.
@@ -50,9 +56,20 @@ Work through the steps in order. Stop at the first step that settles the candida
    brackets), then one pass that ignores spaces, because the sheets drop and add them. When
    several entries have one title, a `revision` entry gives way to the original, then the
    sheet's source book picks one. A mythic feat matches the mythic row. The script compares
-   spell fields, feat types and prerequisites, and magic item statistics; afflictions are
-   matched by name only, because their fields are being typed
-   ([#670](https://github.com/phynics/cast-iron/issues/670)).
+   these values:
+
+   | Kind | Witness | Compared |
+   |---|---|---|
+   | Spell | Community sheet | School, levels, casting time, components, range, duration, saving throw, spell resistance |
+   | Feat | Community sheet | Types, prerequisites, prerequisite feats |
+   | Magic item | Community sheet | Price, cost, caster level, slot, aura, weight |
+   | Affliction, and poisons filed as items | Community sheet | Type, delivery, save, onset, frequency, cure |
+   | Creature | PSRD data | CR, type, size, alignment, inside the same book. An entry imported from the PSRD data is counted and not compared |
+   | Trait | Foundry module | Title only |
+   | Racial trait | Foundry module | Title only, inside the same race. A trait counts as found when its race's page has the name as a label or in its text |
+
+   A missing trait lists the corpus entries of the same base title as candidates, because the
+   witness puts a region or a faction in the brackets where the corpus puts a book.
 2. **Sort each candidate into one class.**
 
    | Class | Example | Next step |
