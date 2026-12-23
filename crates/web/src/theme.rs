@@ -57,7 +57,8 @@ pub fn apply(theme: Theme) {
     }
 }
 
-fn mirror() -> Option<web_sys::Storage> {
+/// `localStorage`, which tells the other open tabs about a change with a `storage` event.
+pub(crate) fn mirror() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
 
