@@ -12,6 +12,7 @@
 
 use crate::fmt;
 use crate::views::icons;
+use crate::views::util::scroll_nearest;
 use leptos::prelude::*;
 use std::cell::Cell;
 use wasm_bindgen::JsCast;
@@ -194,6 +195,18 @@ pub(crate) fn focus_by_id(id: &str) {
     let options = web_sys::FocusOptions::new();
     options.set_prevent_scroll(true);
     let _ = element.focus_with_options(&options);
+}
+
+/// Focuses `id` in a panel that has just opened and scrolls it into view. A panel opens under its
+/// button, so at the end of a short view nothing but the chevron would show that it did (#979).
+fn open_at(id: &str) {
+    focus_by_id(id);
+    if let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(id))
+    {
+        scroll_nearest(&element);
+    }
 }
 
 /// Focuses `id` after the browser has painted twice. The route frame moves focus to the page
@@ -393,7 +406,7 @@ pub fn FilterMenuPanel(
             } else {
                 format!("{}-current", panel_id(&spec))
             };
-            request_animation_frame(move || focus_by_id(&target));
+            request_animation_frame(move || open_at(&target));
         }
     });
 
@@ -586,7 +599,7 @@ pub fn MultiFilterMenuPanel(
             if state.open.get() {
                 let (panel, all_id) = (panel_id(&spec), all_id.clone());
                 if find {
-                    request_animation_frame(move || focus_by_id(&find_id(&spec)));
+                    request_animation_frame(move || open_at(&find_id(&spec)));
                 } else {
                     request_animation_frame(move || focus_first_checked(&panel, &all_id));
                 }
@@ -683,7 +696,7 @@ pub fn MultiFilterMenuPanel(
 }
 
 /// Focuses the first control that leads the panel, else its first ticked checkbox, else the element
-/// `fallback`.
+/// `fallback`, and scrolls it into view as [`open_at`] does.
 fn focus_first_checked(panel: &str, fallback: &str) {
     let ticked = web_sys::window()
         .and_then(|window| window.document())
@@ -699,8 +712,9 @@ fn focus_first_checked(panel: &str, fallback: &str) {
             let options = web_sys::FocusOptions::new();
             options.set_prevent_scroll(true);
             let _ = element.focus_with_options(&options);
+            scroll_nearest(&element);
         }
-        None => focus_by_id(fallback),
+        None => open_at(fallback),
     }
 }
 

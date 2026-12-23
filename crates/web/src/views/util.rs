@@ -70,6 +70,14 @@ fn effect_boxed(mut run: Box<dyn FnMut()>) {
     Effect::new(move |_: Option<()>| run());
 }
 
+/// Scrolls the page, and any box that scrolls inside it, by the least that shows the element. An
+/// element that is in view does not move.
+pub fn scroll_nearest(element: &web_sys::Element) {
+    let options = web_sys::ScrollIntoViewOptions::new();
+    options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+    element.scroll_into_view_with_scroll_into_view_options(&options);
+}
+
 /// True while the viewport is at least 64 rem wide (the side-panel breakpoint of the stylesheet).
 /// It is read on load and follows the media query while the owner lives.
 pub fn at_least_64rem() -> ReadSignal<bool> {

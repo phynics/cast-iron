@@ -1359,3 +1359,25 @@ test("recording keeps the spellbook's class list and marks a recorded spell", as
   await button(page, "In play").click();
   await expect(level(page, "Conversions")).toContainText("To convert, use the Expend action of the slot.");
 });
+
+test("a phone held sideways shows the first result of the picker and the error of an import (#980)", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto(spellcasting);
+  await setup(page);
+  await slot(page, 1).getByRole("button", { name: /^Prepare / }).click();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(bless.title);
+  await expect(modalButton(page, bless.title)).toBeInViewport({ ratio: 0.99 });
+  await modalButton(page, "Close").click();
+
+  await button(page, "Transfer worksheet").click();
+  await dialog(page).getByRole("textbox", { name: "Import worksheet data" }).fill("garbage");
+  const alert = dialog(page).getByRole("alert");
+  // A second try with the same text sets the same message, and must show it again.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const review = modalButton(page, "Review import");
+    await review.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await review.click();
+    await expect(alert).not.toBeEmpty();
+    await expect(alert).toBeInViewport({ ratio: 0.99 });
+  }
+});

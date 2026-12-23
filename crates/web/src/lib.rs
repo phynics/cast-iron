@@ -54,6 +54,7 @@ pub mod revisions;
 pub mod route;
 pub mod row_parents;
 pub mod scroll_mark;
+mod short_view;
 mod spellcasting;
 pub mod store;
 pub mod theme;
