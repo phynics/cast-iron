@@ -54,4 +54,6 @@ largest_file_bytes = 30970000
 # The attack routine saves its weapons, keeps its result in view and shows its uses (#920): reading and
 # writing the weapon record (about 25 KB), its load and save, the use picker and the result line.
 # Added 54,771 bytes. Measured 3,907,796 bytes.
-wasm_bytes = 3912000
+# Deity and template kinds (#673): four filter menus, their previews, and the chapter address that
+# opens an entry or the book for a row that left Contents. Added 5,990 bytes. Measured 3,913,786 bytes.
+wasm_bytes = 3918000
