@@ -1,11 +1,14 @@
-//! Transient attack worksheet. The calculator has no browser or storage dependency.
+//! Attack worksheet. The calculator has no browser or storage dependency. The weapons have a saved
+//! form ([`saved`]); everything else lasts until a reload.
 
 mod calculate;
+pub(crate) mod saved;
 pub(crate) use calculate::{Breakdown, Sequence};
 
 macro_rules! choices {
     ($name:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
-        #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+        // The variant names are the saved values.
+        #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
         pub(crate) enum $name {
             #[default]
             $first,
@@ -82,14 +85,17 @@ impl Family {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) struct WeaponId(pub(crate) u32);
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct ExtraDamage {
     pub(crate) id: u32,
     pub(crate) expression: String,
     pub(crate) timing: Timing,
 }
 
-#[derive(Clone, Debug, Default)]
+/// The field names are the saved names. A new field reads as its default from an older record.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct Weapon {
     pub(crate) name: String,
     pub(crate) base: String,
@@ -130,6 +136,11 @@ impl Weapon {
 
     pub(crate) fn can_throw(&self) -> bool {
         self.family == Family::Thrown || self.throwable
+    }
+
+    /// Throwing a weapon that is not made for it has a −4 penalty.
+    pub(crate) fn improvised(&self, use_: Use) -> bool {
+        use_ == Use::Thrown && !self.can_throw()
     }
 
     fn light(&self) -> bool {

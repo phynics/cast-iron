@@ -1,6 +1,9 @@
-//! The attack worksheet keeps one in-memory session above the router.
+//! The attack worksheet: a session above the router, of which the weapons are saved.
+
+use std::time::Duration;
 
 use cast_iron_schema::EntryId;
+use leptos::leptos_dom::helpers::{TimeoutHandle, set_timeout_with_handle};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -14,10 +17,12 @@ use crate::views::util::set_title;
 
 mod editor;
 mod fields;
+mod session;
 mod setup;
 
 use editor::{Draft, WeaponEditor};
 use fields::*;
+pub(crate) use session::Session;
 
 fn focus_after_render(id: String) {
     let ticket = FocusTicket::take();
@@ -55,29 +60,6 @@ fn add_modifier_id(source: Option<Source>) -> String {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Session {
-    sheet: RwSignal<Worksheet>,
-    expanded: RwSignal<Vec<(Routine, Source)>>,
-    follow_up_open: RwSignal<bool>,
-}
-
-impl Session {
-    pub(crate) fn provide() {
-        provide_context(Self {
-            sheet: RwSignal::new(Worksheet::default()),
-            expanded: RwSignal::new(Vec::new()),
-            follow_up_open: RwSignal::new(false),
-        });
-    }
-
-    fn forget_roll(self, source: Source) {
-        let key = (self.sheet.with_untracked(|s| s.routine), source);
-        self.expanded
-            .update(|list| list.retain(|item| *item != key));
-    }
-}
-
-#[derive(Clone, Copy)]
 struct Page {
     session: Session,
     routine: Memo<Routine>,
@@ -96,6 +78,9 @@ impl Page {
     }
 
     fn open(self, event: web_sys::MouseEvent, id: Option<WeaponId>, off_hand: bool) {
+        if !untrack(|| self.session.can_edit()) {
+            return;
+        }
         let (profile, first_weapon) = self.session.sheet.with_untracked(|sheet| {
             let profile = id.and_then(|id| sheet.weapon(id).cloned().map(|weapon| (id, weapon)));
             (profile, sheet.weapons.is_empty())
@@ -126,15 +111,35 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         status: RwSignal::new(String::new()),
     };
     provide_context(page);
+    session.refresh_on_mount();
+    let corrupt = Memo::new(move |_| session.corrupt());
     view! {
         <div class="attack-worksheet">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1>"Attack routine"</h1>
-            <p class="subtle">"This worksheet clears on reload."</p>
+            <p class="subtle">"Your weapons are saved offline on this device. The rest of the worksheet clears on reload."</p>
+            <p class="error attack-alert" role="alert">{move || session.error()}</p>
+            <button type="button" class="btn" hidden=move || !session.can_retry()
+                on:click=move |_| session.retry()>"Retry"</button>
+            {move || corrupt.get().map(|(message, raw)| crate::views::saved_record::recovery(
+                "Your saved weapons can't be read",
+                "Copy the saved data below if you want to keep a copy, then delete the saved weapons to start fresh.",
+                view! {
+                    <div class="actions">
+                        <setup::Reset id="attack-reset-saved" label="Delete saved weapons"
+                            question="Delete the saved weapons? You cannot undo this."
+                            confirm="Delete weapons" focus="attack-add-weapon" />
+                    </div>
+                }.into_any(),
+                &message,
+                &raw,
+            ))}
             <WeaponEditor />
             <p class="sr-only" role="status">{move || page.status.get()}</p>
+            <div hidden=move || corrupt.with(Option::is_some)>
             <div class="attack-layout">
                 <section aria-label="Worksheet">
+                    <ResultLine />
                     <setup::Setup />
                     <setup::BaseValues />
                     <CombatOptions />
@@ -149,7 +154,9 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                             session.expanded.update(|list| list.retain(|(_, source)| !matches!(source, Source::Manual(_))));
                             page.status.set("Turn cleared.".into());
                         }>"Clear turn"</button>
-                        <setup::Reset />
+                        <setup::Reset id="attack-reset" label="Reset worksheet"
+                            question="Clear the worksheet and delete all saved weapons? You cannot undo this."
+                            confirm="Clear worksheet and weapons" focus="attack-reset-open" />
                     </div>
                     <small id="attack-clear-help">"Clear turn removes combat options, turn modifiers, and named attacks. Base values, profiles, and standard roll assignments stay."</small>
                 </section>
@@ -178,7 +185,109 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
             </div>
             <FollowUp />
             <CopySummary />
+            </div>
         </div>
+    }
+}
+
+/// How long the result must stand still before it is announced: a number is typed digit by digit.
+const ANNOUNCE_DELAY: Duration = Duration::from_millis(900);
+
+/// The routine on one line, which stays in view above the options that change it. It leaves with
+/// the setup column, where the rolls begin. From 64rem the rolls stand beside the options and the
+/// line is not drawn, but a change is announced at every width.
+#[component]
+fn ResultLine() -> impl IntoView {
+    let page = expect_context::<Page>();
+    let headline = Memo::new(move |_| page.sequence.with(Sequence::headline));
+    let spoken = RwSignal::new(String::new());
+    let known = StoredValue::new(None::<Option<(String, String)>>);
+    let timer = StoredValue::new_local(None::<TimeoutHandle>);
+    let stop = move || {
+        timer.try_update_value(|timer| {
+            if let Some(timer) = timer.take() {
+                timer.clear();
+            }
+        });
+    };
+    on_cleanup(stop);
+    crate::views::util::effect(move || {
+        let next = headline.get();
+        let ready = page.session.can_edit();
+        stop();
+        // What the page opens with, saved weapons included, is no change.
+        if !ready || known.with_value(Option::is_none) {
+            known.set_value(ready.then_some(next));
+            return;
+        }
+        let handle = set_timeout_with_handle(
+            move || {
+                if known.try_with_value(|known| known.as_ref() == Some(&next)) != Some(false) {
+                    return;
+                }
+                spoken.try_set(next.as_ref().map_or_else(String::new, |(attack, damage)| {
+                    format!("Attack {attack}, damage {damage}")
+                }));
+                known.try_set_value(Some(next));
+            },
+            ANNOUNCE_DELAY,
+        );
+        timer.set_value(handle.ok());
+    });
+    view! {
+        <p class="attack-result" hidden=move || headline.with(Option::is_none)>
+            <strong>{move || headline.get().map(|(attack, _)| attack)}</strong>
+            " "
+            <span>{move || headline.get().map(|(_, damage)| damage)}</span>
+        </p>
+        <p class="sr-only" role="status" id="attack-announcement">{move || spoken.get()}</p>
+    }
+}
+
+/// The uses of a weapon as visible choices. A choice says the improvised penalty before it is
+/// taken. A single use is no choice and reads as text.
+#[component]
+fn UsePicker(
+    /// The name of the group for a screen reader: `Roll 2 use`.
+    label: Signal<String>,
+    /// Unique on the page.
+    name: String,
+    choices: Memo<Vec<(Use, bool)>>,
+    value: Signal<Use>,
+    set: Callback<Use>,
+) -> impl IntoView {
+    let text = |(use_, improvised): (Use, bool)| {
+        if improvised {
+            format!("{} · Improvised −4", use_.label())
+        } else {
+            use_.label().into()
+        }
+    };
+    move || {
+        let choices = choices.get();
+        if let [only] = choices[..] {
+            return view! { <p class="attack-use attack-use-only">{text(only)}</p> }.into_any();
+        }
+        let none = choices.is_empty();
+        let options = choices
+            .into_iter()
+            .map(|(use_, improvised)| {
+                view! {
+                    <label>
+                        <input type="radio" name=name.clone() prop:checked=move || value.get() == use_
+                            on:change=move |_| set.run(use_) />
+                        <span>{text((use_, improvised))}</span>
+                    </label>
+                }
+            })
+            .collect_view();
+        view! {
+            <fieldset class="attack-use" hidden=none>
+                <legend class="sr-only">{move || label.get()}</legend>
+                {options}
+            </fieldset>
+        }
+        .into_any()
     }
 }
 
@@ -301,24 +410,17 @@ fn RollRow(routine: Routine, source: Source) -> impl IntoView {
         })
     });
     let weapon = move || row.with(|row| row.as_ref().and_then(|(_, roll)| roll.weapon));
-    let possible = move || {
-        weapon()
-            .and_then(|id| sheet.with(|s| s.weapon(id).map(|weapon| source.allowed_uses(weapon))))
-            .unwrap_or_default()
-    };
-    let use_label = move || {
-        row.with(|row| {
-            row.as_ref()
-                .map(|(_, r)| {
-                    if r.improvised {
-                        "Thrown · Improvised −4"
-                    } else {
-                        r.use_.label()
-                    }
-                })
-                .unwrap_or("—")
+    let uses = Memo::new(move |_| {
+        let Some(id) = weapon() else {
+            return Vec::new();
+        };
+        sheet.with(|s| {
+            s.weapon(id).map_or_else(Vec::new, |weapon| {
+                let uses = source.allowed_uses(weapon).iter();
+                uses.map(|&use_| (use_, weapon.improvised(use_))).collect()
+            })
         })
-    };
+    });
     let open = Memo::new(move |_| expanded.with(|list| list.contains(&(routine, source))));
     view! {
         <li class="attack-roll">
@@ -364,19 +466,17 @@ fn RollRow(routine: Routine, source: Source) -> impl IntoView {
                         empty="Follow role"
                         set=write(sheet, move |s, id| s.roles_mut().pick(source, id))
                     />
-                    <button type="button" class="btn attack-use"
-                        aria-label=move || row.with(|row| row.as_ref().map(|(i, _)| format!("Roll {i} use, {}", use_label())).unwrap_or_default())
-                        disabled=move || possible().len() < 2
-                        on:click=move |_| {
-                            let choices = possible();
-                            if choices.len() > 1 && let Some(id) = weapon() {
-                                let index = row.with_untracked(|row| row.as_ref().and_then(|(_, roll)| {
-                                    choices.iter().position(|item| *item == roll.use_)
-                                })).unwrap_or(0);
-                                sheet.update(|s| s.roles_mut().set_use(source, id, choices[(index + 1) % choices.len()]));
+                    <UsePicker
+                        label=Signal::derive(move || row.with(|row| row.as_ref().map(|(i, _)| format!("Roll {i} use")).unwrap_or_default()))
+                        name=add_modifier_id(Some(source)).replace("add-mod", "use")
+                        choices=uses
+                        value=Signal::derive(move || row.with(|row| row.as_ref().map(|(_, roll)| roll.use_).unwrap_or_default()))
+                        set=write(sheet, move |s, use_| {
+                            if let Some(id) = weapon() {
+                                s.roles_mut().set_use(source, id, use_);
                             }
-                        }
-                    >{use_label}</button>
+                        })
+                    />
             </div>
         </li>
     }
