@@ -169,6 +169,7 @@ mod tests {
             title: s.rsplit('/').next().unwrap().to_string(),
             source: "core-rulebook".into(),
             books: vec![],
+            listed_books: vec![],
             parent: parent.map(id),
             shard: "entries/x.json".into(),
         }

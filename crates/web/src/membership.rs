@@ -167,6 +167,7 @@ mod tests {
             } else {
                 Vec::new()
             },
+            listed_books: vec![],
             parent: None,
             shard: "entries/feat-000.json".into(),
         }

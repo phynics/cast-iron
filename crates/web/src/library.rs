@@ -1539,6 +1539,7 @@ mod tests {
                 title: id.to_string(),
                 source: "s".into(),
                 books: vec![],
+                listed_books: vec![],
                 parent: None,
                 shard: "entries/rule-000.json".into(),
             })
@@ -1782,6 +1783,7 @@ mod tests {
             } else {
                 vec![]
             },
+            listed_books: vec![],
             parent: None,
             shard: "entries/rule-000.json".into(),
         }

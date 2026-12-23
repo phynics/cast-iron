@@ -16,7 +16,7 @@ use cast_iron_schema::{
     CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FEAT_PREREQUISITES_FILE,
     LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, Rejection,
     RelationIndex, RelationKind, RuleEntry, SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, TypedFields,
+    SpellLists, TRADES_FILE, TradeIndex, TypedFields, topics,
 };
 use cast_iron_search::{BOOK_SECTION_KIND, DocInput, IndexBuilder};
 use sha2::{Digest, Sha256};
@@ -122,13 +122,15 @@ pub struct Library {
 
 /// The catalog stub of an entry. Membership is derived here, once, from `source_ids`: the client
 /// never recomputes it from book placement (#394), and `validate_library` checks the result.
+/// A topic page has no source, and [`package`] adds its listed books, which need the other entries.
 fn catalog_stub(entry: &RuleEntry, shard: &str) -> EntryStub {
     EntryStub {
         id: entry.id.clone(),
         kind: entry.kind,
         title: entry.title.clone(),
-        source: entry.source_ids[0].clone(),
+        source: entry.source_ids.first().cloned().unwrap_or_default(),
         books: EntryStub::encode_books(&entry.source_ids),
+        listed_books: vec![],
         parent: entry.parent.clone(),
         shard: shard.to_owned(),
     }
@@ -170,11 +172,15 @@ pub fn package(
 
     // Shards and catalog.
     let (shard_files, shard_of, largest_entry) = shard(&entries)?;
+    let by_id: BTreeMap<&EntryId, &RuleEntry> = entries.iter().map(|e| (&e.id, e)).collect();
     let catalog = Catalog {
         sources,
         entries: entries
             .iter()
-            .map(|e| catalog_stub(e, &shard_of[&e.id]))
+            .map(|e| EntryStub {
+                listed_books: topics::listed_books(e, &|id| by_id.get(id).copied()),
+                ..catalog_stub(e, &shard_of[&e.id])
+            })
             .collect(),
     };
 
@@ -208,7 +214,7 @@ pub fn package(
             title: e.title.clone(),
             aliases: aliases.get(&e.id).cloned().unwrap_or_default(),
             kind: e.kind.slug().to_string(),
-            source: e.source_ids[0].clone(),
+            source: e.source_ids.first().cloned().unwrap_or_default(),
             section: e.section.join(" > "),
             facets: facets.get(&e.id).cloned().unwrap_or_default(),
             text: blocks_text(&e.body),
@@ -1039,6 +1045,20 @@ mod tests {
             serde_json::to_string(&catalog_stub(&printed_twice, "entries/feat-000.json")).unwrap(),
             json
         );
+    }
+
+    #[test]
+    fn the_stub_of_a_topic_page_has_no_source_and_no_books() {
+        let mut page = entry("ref/rule/topics", EntryKind::Rule, 0);
+        page.source_ids.clear();
+        page.tags = vec![topics::TOPIC_TAG.into()];
+        page.body = vec![Block::EntryLink {
+            target: EntryId::parse("ref/rule/a").unwrap(),
+            title: "A".into(),
+        }];
+        let stub = catalog_stub(&page, "entries/rule-000.json");
+        assert_eq!(stub.source, "");
+        assert!(stub.member_books().is_empty());
     }
 
     #[test]

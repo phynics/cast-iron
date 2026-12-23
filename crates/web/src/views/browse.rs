@@ -2765,6 +2765,7 @@ mod tests {
             title: title.into(),
             source: "core-rulebook".into(),
             books: vec![],
+            listed_books: vec![],
             parent: None,
             shard: "entries/class-000.json".into(),
         }
