@@ -203,13 +203,11 @@ pub fn BookUnavailable() -> impl IntoView {
     view! {
         <div class="wide book">
             <h1>{BOOK_UNAVAILABLE_TITLE}</h1>
-            <div class="error" role="alert" data-testid="book-unavailable">
-                <p>{BOOK_UNAVAILABLE_LINE}</p>
-                <p>
-                    <a href=Route::books().href()>"Browse all books"</a>" or "
-                    <a href=Route::Home.href()>"go to Home"</a>"."
-                </p>
-            </div>
+            <p class="error" role="alert" data-testid="book-unavailable">{BOOK_UNAVAILABLE_LINE}</p>
+            <p>
+                <a href=Route::books().href()>"Browse all books"</a>" or "
+                <a href=Route::Home.href()>"go to Home"</a>"."
+            </p>
         </div>
     }
 }
@@ -355,10 +353,8 @@ pub fn BookView(source: String) -> impl IntoView {
                     lookup.with(|state| match state {
                         None => view! { <p class="status" role="status">"Loading contents…"</p> }.into_any(),
                         Some(Err(error)) => view! {
-                            <div class="error" role="alert">
-                                <p>{BOOK_UNREADABLE_LINE}</p>
-                                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                            </div>
+                            <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
+                            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
                             {recovery_details(error.to_string())}
                         }.into_any(),
                         Some(Ok(None)) => view! {
@@ -494,10 +490,8 @@ pub fn ChapterView(
                         set_title(CHAPTER_UNAVAILABLE_TITLE);
                         view! {
                         <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
-                        <div class="error" role="alert">
-                            <p>{BOOK_UNREADABLE_LINE}</p>
-                            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                        </div>
+                        <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
+                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
                         {recovery_details(error.to_string())}
                         }.into_any()
                     }
@@ -516,13 +510,11 @@ pub fn ChapterView(
                             set_title(CHAPTER_UNAVAILABLE_TITLE);
                             return view! {
                                 <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
-                                <div class="error" role="alert">
-                                    <p>"This chapter isn't in this book. The link may be old or mistyped."</p>
-                                    <p>
-                                        <a href=Route::Book { source: source.clone(), chapter: None }.href()>"Open the book"</a>" or "
-                                        <a href=Route::books().href()>"Browse all books"</a>"."
-                                    </p>
-                                </div>
+                                <p class="error" role="alert">"This chapter isn't in this book. The link may be old or mistyped."</p>
+                                <p>
+                                    <a href=Route::Book { source: source.clone(), chapter: None }.href()>"Open the book"</a>" or "
+                                    <a href=Route::books().href()>"Browse all books"</a>"."
+                                </p>
                             }.into_any();
                         };
                         let Some(node) = node_at(tree, &row.path) else {

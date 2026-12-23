@@ -36,10 +36,8 @@ pub fn Legal() -> impl IntoView {
         {move || legal.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
             Some(Err(error)) => view! {
-                <div class="error" role="alert">
-                    <p>{error.reader_message()}</p>
-                    <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                </div>
+                <p class="error" role="alert">{error.reader_message()}</p>
+                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
                 {crate::views::util::recovery_details(error.to_string())}
             }.into_fresh(),
             Some(Ok(legal)) => legal_view(legal).into_fresh(),
@@ -48,10 +46,8 @@ pub fn Legal() -> impl IntoView {
         {move || coverage.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
             Some(Err(error)) => view! {
-                <div class="error" role="alert">
-                    <p>{error.reader_message()}</p>
-                    <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                </div>
+                <p class="error" role="alert">{error.reader_message()}</p>
+                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
                 {crate::views::util::recovery_details(error.to_string())}
             }.into_fresh(),
             Some(Ok(report)) => coverage_view(report).into_fresh(),
