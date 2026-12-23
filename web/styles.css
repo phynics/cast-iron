@@ -2567,6 +2567,16 @@ mark {
   .stat-row dt {
     min-width: min(7.75rem, 100%);
   }
+
+  /* `Spell resistance` fits, so every value of a spell table starts on one line (#970). The value
+     gives up what the term gains, and drops under the term at the same width as before. */
+  .stat-block:not(.class-card) dt {
+    min-width: min(8.5rem, 100%);
+  }
+
+  .stat-block:not(.class-card) dd {
+    flex-basis: 8.25rem;
+  }
 }
 
 .companion-sheet .stat-block {

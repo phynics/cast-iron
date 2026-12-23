@@ -1283,6 +1283,14 @@ test("a corrected level, a cantrip's class and the previous worksheet stay right
   const second = level(page, "2nd level").locator("[data-slot]");
   await expect(second).toHaveText([/Cleric/, /Cleric/, /Cleric/, /Cleric/, /Wizard/, /Wizard/]);
 
+  await level(page, "1st level").locator("[data-slot]").filter({ hasText: "Domain" }).getByRole("button", { name: /^Prepare / }).click();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(burningHands.title);
+  await expect(dialog(page).getByText(/No matching spells/)).toBeVisible();
+  await modalButton(page, "Search all spells").click();
+  await expect(modalButton(page, burningHands.title)).toBeVisible();
+  await expect(modalButton(page, "Spell list · All spells")).toBeFocused();
+  await modalButton(page, "Close").click();
+
   await button(page, "Add cantrip").click();
   await dialog(page).getByRole("button", { name: /^Class ·/ }).click();
   await modalButton(page, "Wizard 3").click();
@@ -1316,4 +1324,36 @@ test("a corrected level, a cantrip's class and the previous worksheet stay right
     await modalButton(page, "Restore").click();
     await expect(roster).toHaveText(previous);
   }
+});
+
+test("recording keeps the spellbook's class list and marks a recorded spell", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "1", true, "Wizard");
+  await button(page, "Spellbook").click();
+  await button(page, "Record a spell").click();
+  await expect(modalButton(page, "Spell list · Wizard")).toBeVisible();
+  await candidate(page, magicMissile.title);
+  // Every value of the spell table starts at the same place, `Spell resistance` included.
+  await expect(dialog(page).locator("dt", { hasText: /^Spell resistance$/ })).toBeVisible();
+  const starts = await dialog(page).locator(".stat-block dd").evaluateAll(values =>
+    values.map(value => value.getBoundingClientRect().left));
+  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+  await modalButton(page, "Record spell").click();
+  await expect(level(page, "Spellbook").getByRole("button", { name: magicMissile.title, exact: true })).toBeVisible();
+
+  await button(page, "Record a spell").click();
+  await expect(modalButton(page, "Spell list · Wizard")).toBeVisible();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(magicMissile.title);
+  await expect(modalButton(page, magicMissile.title).locator(".worksheet-school")).toContainText("In spellbook");
+  await modalButton(page, magicMissile.title).click();
+  await expect(modalButton(page, "Record spell")).toBeDisabled();
+  await expect(modalButton(page, "Record spell")).toHaveAccessibleDescription("This spell is already in your spellbook.");
+  await modalButton(page, "Close").click();
+
+  await button(page, "Prepare").click();
+  await button(page, "Add a starting list").click();
+  await modalButton(page, "Cleric cure").click();
+  await button(page, "In play").click();
+  await expect(level(page, "Conversions")).toContainText("To convert, use the Expend action of the slot.");
 });

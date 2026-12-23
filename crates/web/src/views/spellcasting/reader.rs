@@ -57,7 +57,14 @@ impl Pick {
                     class.list.clone()
                 }
             }
-            Purpose::Book | Purpose::Conversion(_) => String::new(),
+            // The class that keeps the spellbook, which can be the second class of the worksheet.
+            Purpose::Book => worksheet
+                .classes
+                .iter()
+                .find(|class| class.show_book)
+                .map(|class| class.list.clone())
+                .unwrap_or_default(),
+            Purpose::Conversion(_) => String::new(),
         };
         Self {
             purpose,
@@ -524,10 +531,8 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             book.extend(s.book.iter().map(|id| page.canonical(id)));
             let mut excluded = BTreeSet::new();
             let default_list = match purpose {
-                Purpose::Book => {
-                    excluded.extend(book.iter().cloned());
-                    s.primary_class().list.clone()
-                }
+                // A recorded spell stays in the results with a mark, so that a search finds it.
+                Purpose::Book => s.primary_class().list.clone(),
                 Purpose::Row {
                     class_id,
                     number,
@@ -576,6 +581,20 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                 &excluded,
             )
         })
+    });
+    let recorded = Memo::new(move |_| {
+        let mut ids = BTreeSet::new();
+        if matches!(pick.get_value().purpose, Purpose::Book) {
+            page.sheet.with(|sheet| {
+                ids.extend(
+                    sheet
+                        .iter()
+                        .flat_map(|sheet| &sheet.book)
+                        .map(|id| page.canonical(id)),
+                );
+            });
+        }
+        ids
     });
     let matches = Memo::new(move |_| {
         let needle = query.with(|query| query.trim().to_lowercase());
@@ -681,6 +700,21 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         }}</p>
         <Show when=move || !lists_loading() && matches.with(Vec::is_empty)>
             <p class="worksheet-muted">"No matching spells. Try another name or spell list."</p>
+            <Show when=move || !scope.with(String::is_empty) && current_row().is_some_and(|(_, _, row)|
+                matches!(row.notes.kind, SlotKind::Domain | SlotKind::School))>
+                <p class="worksheet-muted">"A domain or school can add spells that are not on this list."</p>
+                <button type="button" class="btn" on:click=move |_| {
+                    scope.set(String::new());
+                    limit.set(PAGE_SIZE);
+                    // This button leaves the page. The list it changed takes the focus.
+                    if let Some(trigger) = body_scroll()
+                        .and_then(|body| body.query_selector(".worksheet-choice-trigger").ok().flatten())
+                        .and_then(|trigger| trigger.dyn_into::<web_sys::HtmlElement>().ok())
+                    {
+                        let _ = trigger.focus();
+                    }
+                }>"Search all spells"</button>
+            </Show>
         </Show>
         <ul class="worksheet-rows">
             <SpellRows rows=Signal::derive(move || matches.with(|indices| scoped.with(|rows| {
@@ -695,7 +729,16 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
                     let description = facts_id.clone();
                     let facts = Memo::new({
                         let spell = spell.clone();
-                        move |_| metadata(&spell)
+                        move |_| {
+                            let (mut meta, gist) = metadata(&spell);
+                            if recorded.with(|recorded| recorded.contains(&spell)) {
+                                if !meta.is_empty() {
+                                    meta.push_str(" · ");
+                                }
+                                meta.push_str("In spellbook");
+                            }
+                            (meta, gist)
+                        }
                     });
                     view! {
                         <li><button class="quick-search-row worksheet-result" id=dom_id type="button" aria-label=name aria-describedby=description
@@ -723,14 +766,22 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
 
 #[component]
 pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
+    // `same` is the reason why the action would change nothing.
     let (action, change, spent, same) = match pick.purpose {
         Purpose::Book => (
             "Record spell",
             Some(Change::Record(spell.clone())),
             false,
-            false,
+            page.sheet
+                .with_untracked(|sheet| {
+                    sheet
+                        .iter()
+                        .flat_map(|sheet| &sheet.book)
+                        .any(|id| page.canonical(id) == spell)
+                })
+                .then_some("This spell is already in your spellbook."),
         ),
-        Purpose::Conversion(_) => ("Use for conversion", None, false, false),
+        Purpose::Conversion(_) => ("Use for conversion", None, false, None),
         Purpose::Row {
             class_id,
             number,
@@ -744,7 +795,7 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
                 kind: SlotKind::Standard,
             }),
             false,
-            false,
+            None,
         ),
         Purpose::Row {
             number,
@@ -769,7 +820,11 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
                 },
                 Some(Change::Assign(number, key, spell.clone())),
                 current.as_ref().is_some_and(|row| row.spent),
-                assigned.is_some_and(|id| page.canonical(id) == spell),
+                assigned
+                    .is_some_and(|id| page.canonical(id) == spell)
+                    .then_some(
+                        "This spell is already in this slot. Choose a different spell to swap.",
+                    ),
             )
         }
     };
@@ -782,11 +837,11 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
     };
     view! {
         {spent.then(|| view! { <p class="notice">"This slot will stay expended."</p> })}
-        {same.then(|| view! { <p id="worksheet-swap-reason" class="worksheet-muted">"This spell is already in this slot. Choose a different spell to swap."</p> })}
+        {same.map(|reason| view! { <p id="worksheet-swap-reason" class="worksheet-muted">{reason}</p> })}
         <div class="worksheet-tools">
             <button class="btn" on:click=move |_| page.open(Screen::Pick(back.clone()))>"Back to results"</button>
-            <button class="btn btn-primary" disabled=move || same || page.session.busy.get()
-                aria-describedby=same.then_some("worksheet-swap-reason") on:click=move |_| {
+            <button class="btn btn-primary" disabled=move || same.is_some() || page.session.busy.get()
+                aria-describedby=same.map(|_| "worksheet-swap-reason") on:click=move |_| {
                 if let Some(change) = &change {
                     let undo = matches!(change, Change::Assign(..));
                     let _ = page.try_change(change.clone(), format!("{} saved.", page.title(&spell_for_commit)), focus.clone(), undo);
