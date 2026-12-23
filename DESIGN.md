@@ -778,7 +778,9 @@ headings that are features (`features = [{ anchor, level }]`), and only those re
    A heading that the corpus does not list as a feature renders as every heading does.
 3. **`On this page`** lists the features with the other headings, in page order, by their printed
    name (`Shattering Strike (Ex)`). The rule is unchanged: it appears from four headings. The contents
-   list shows no level; the head does.
+   list shows no level; the head does. A list of more than 80 headings leaves out its deepest heading
+   level, and the next one, until it fits (Effect Words: 44 links, not 225); it never leaves out so much
+   that fewer than four headings stay. The headings keep their anchors, so a saved address still opens.
 4. **The trades line** (`Replaces Bravery, Armor training 1 · Alters …`) keeps its words. A name links to
    the feature of the same page that states it (the first anchor of the trade's `by` that has a head),
    when the page lists its sections under `On this page`, because on a longer page the jump saves a
