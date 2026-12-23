@@ -6720,7 +6720,9 @@ label.choice-row {
   margin: var(--space-3) 0 var(--space-2);
 }
 
+/* `.arch-note` stays in the text colour: it is a rule about the reader's choice (#940). */
 .arch-row .arch-meta,
+.arch-row .arch-note,
 .opt-row .opt-meta {
   flex: 1 0 100%;
   margin: 0 0 var(--space-2);
