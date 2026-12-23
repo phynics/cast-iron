@@ -45,8 +45,19 @@ fn fold_lower(c: char) -> Option<&'static str> {
 }
 
 fn classify(c: char, buf: &mut String) -> Class {
+    // Nearly all of the text is ASCII, which needs no folding table and no Unicode lookup.
+    if c.is_ascii() {
+        return if c.is_ascii_alphanumeric() {
+            buf.push(c.to_ascii_lowercase());
+            Class::Word
+        } else if matches!(c, '\'' | '`') {
+            Class::Skip
+        } else {
+            Class::Sep
+        };
+    }
     match c {
-        '\'' | '\u{2019}' | '\u{2018}' | '\u{02BC}' | '`' | '\u{00B4}' => return Class::Skip,
+        '\u{2019}' | '\u{2018}' | '\u{02BC}' | '\u{00B4}' => return Class::Skip,
         '\u{0300}'..='\u{036F}' => return Class::Skip,
         _ => {}
     }
@@ -65,6 +76,19 @@ fn classify(c: char, buf: &mut String) -> Class {
 
 pub(crate) fn scan(text: &str) -> Vec<Tok> {
     let mut out = Vec::new();
+    for_each_word(text, |norm, start, end| {
+        out.push(Tok {
+            norm: norm.to_owned(),
+            start,
+            end,
+        });
+    });
+    out
+}
+
+/// Calls `word` with each normalized word of `text` and its byte range. All words share one
+/// buffer, so a caller that only compares them allocates nothing per word.
+pub(crate) fn for_each_word(text: &str, mut word: impl FnMut(&str, usize, usize)) {
     let mut cur = String::new();
     let (mut start, mut end) = (0, 0);
     let mut in_word = false;
@@ -87,24 +111,16 @@ pub(crate) fn scan(text: &str) -> Vec<Tok> {
             Class::Sep => {
                 cur.truncate(before);
                 if in_word {
-                    out.push(Tok {
-                        norm: std::mem::take(&mut cur),
-                        start,
-                        end,
-                    });
+                    word(&cur, start, end);
+                    cur.clear();
                     in_word = false;
                 }
             }
         }
     }
     if in_word {
-        out.push(Tok {
-            norm: cur,
-            start,
-            end,
-        });
+        word(&cur, start, end);
     }
-    out
 }
 
 /// Lowercase, fold diacritics and quotes, collapse punctuation to single spaces into `out` (#790).
@@ -118,11 +134,7 @@ pub fn normalize_into(text: &str, out: &mut String) {
             // Reserve space only if the next character starts a word.
             match classify(c, out) {
                 Class::Word => {
-                    let added = out.len() - before;
-                    let word: String = out.drain(before..).collect();
-                    out.push(' ');
-                    out.push_str(&word);
-                    let _ = added;
+                    out.insert(before, ' ');
                     in_word = true;
                     need_space = false;
                 }
@@ -163,4 +175,24 @@ pub fn normalize(text: &str) -> String {
 /// Tokens of [`normalize`].
 pub fn tokenize(text: &str) -> Vec<String> {
     scan(text).into_iter().map(|t| t.norm).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ASCII shortcut of `classify` gives what the folding table and the Unicode lookup give.
+    #[test]
+    fn ascii_characters_need_no_folding() {
+        for c in (0..128u8).map(char::from) {
+            let word = c.to_lowercase().all(char::is_alphanumeric);
+            let text = format!("x{c}y {c}");
+            let want = match c {
+                _ if word => format!("x{0}y {0}", c.to_lowercase()),
+                '\'' | '`' => "xy".to_string(),
+                _ => "x y".to_string(),
+            };
+            assert_eq!(normalize(&text), want, "{c:?}");
+        }
+    }
 }
