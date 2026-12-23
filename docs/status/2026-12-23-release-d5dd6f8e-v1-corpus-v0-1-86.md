@@ -21,7 +21,7 @@ content version `v0d9fcdfdcbb7c184` to `v3b4719f8410d25cd`, and `SCHEMA_VERSION`
 - 311 archetypes show the class features that they replace or change, and their changes
   to class skills, skill ranks, alignment, saving throws and base attack bonus.
 - 13 topic pages that collect rules from several books no longer name one book as their
-  source. The Rules category lists them under Rules by topic.
+  source. The Books page lists them in a group at its end, Rules by topic.
 
 ## Local verification
 
