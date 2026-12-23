@@ -515,10 +515,11 @@ test("Large text gives a field and a name the room that the control beside it to
   await waitHomeIdle(page);
   await setText(page, "200%");
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  // The part of a field that can show text.
+  // The part of a field that can show text. Chromium's `clientWidth` of a search field leaves the
+  // padding out, so the box is measured.
   const room = (field: Locator) => field.evaluate((el) => {
     const css = getComputedStyle(el);
-    return el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+    return el.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
   });
   // The names whose words reach outside their box, or that end in an ellipsis.
   const cut = (selector: string) => page.locator(selector).evaluateAll((els) => els
@@ -587,6 +588,12 @@ test("Large text gives a field and a name the room that the control beside it to
 test("Large text in a short view lets the pinned bars scroll away with the page (#979)", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
+  // A wide window with large text keeps the narrow form of a spell row, which cuts nothing off the page.
+  await page.setViewportSize({ width: 640, height: 320 });
+  await setText(page, "200%");
+  await page.goto("#/spells/Wizard");
+  await expect(page.locator(".spell-name").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), "spell list").toBeLessThanOrEqual(0);
   // The share of the view that no bar covers, once the page has scrolled.
   const free = (bar: string) => page.evaluate((selector) => {
     scrollTo(0, 3000);

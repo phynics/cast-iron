@@ -1885,6 +1885,7 @@ mark {
   font-weight: 600;
   line-height: var(--leading-tight);
   color: var(--accent);
+  overflow-wrap: break-word;
 }
 
 .hit-link:hover .hit-title,
@@ -3672,8 +3673,9 @@ main,
 }
 
 /* Expanded: one line in reading order, casting time · save · gist · book. The gist gives way
-   first; the book keeps up to 40% of the line. */
-@media (min-width: 40rem) {
+   first; the book keeps up to 40% of the line. The list measures itself, so that large text in a
+   wide window keeps the narrow form (#979). */
+@container spell-rows (min-width: 37rem) {
   .spell-row-meta {
     display: flex;
   }

@@ -499,6 +499,8 @@ test("Back after an On this page jump opens the contents again at the row that w
 });
 
 test("Back to an entry opens the lists that were open, at the row that was left (#971)", async ({ page }) => {
+  // The page scrolls here. On a wide screen the list is a panel with a scroll of its own.
+  await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
   await page.goto("#/entry/ref/feat/mobility");
   const from = page.locator("#entry-backlinks");

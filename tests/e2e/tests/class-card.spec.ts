@@ -245,10 +245,12 @@ test("Spontaneous classes do not read as prepared casters", async ({ page }) => 
     ["ref/class/oracle", "Oracle", "Divine, spontaneous · Charisma"],
     ["ref/class/skald", "Skald", "Arcane, spontaneous · Charisma"],
     ["ref/class/summoner", "Summoner", "Arcane, spontaneous · Charisma"],
-    ["ref/pclass/red-mantis-assassin", "Red Mantis Assassin", "Arcane, spontaneous · Charisma"],
   ]) {
     await spellcastingRow(page, id, name, line);
   }
+  // The library links no list page to this class, so its row is the style alone.
+  await openClass(page, "ref/pclass/red-mantis-assassin", 390);
+  await expect(rowOf(page, "Spellcasting").locator("dd")).toHaveText("Arcane, spontaneous · Charisma");
 });
 
 test("Alchemist's summary card Spellcasting row reads Prepared · Intelligence", async ({ page }) => {
