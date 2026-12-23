@@ -151,11 +151,11 @@ pub fn validate_manifest(manifest: &ContentManifest) -> Result<(), PlanError> {
         .iter()
         .map(ManifestFile::logical_path)
         .collect();
-    logical_paths.sort_unstable();
+    cast_iron_sort::sort(&mut logical_paths);
     if let Some(duplicate) = logical_paths.windows(2).find(|pair| pair[0] == pair[1]) {
         return Err(PlanError::DuplicatePath(duplicate[0].to_owned()));
     }
-    let logical_paths: BTreeSet<&str> = logical_paths.into_iter().collect();
+    let logical_paths: BTreeSet<&str> = cast_iron_sort::set_of(logical_paths);
     for required in required_files(manifest.schema_version) {
         let path = format!("{version}/{required}");
         if !logical_paths.contains(path.as_str()) {

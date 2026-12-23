@@ -10,6 +10,8 @@
 //! the one the web view uses (all matches), so the numbers include the work done
 //! for the full result set, not only the visible page.
 
+#![allow(clippy::disallowed_methods)]
+
 use cast_iron_search::{Query, SearchIndex, SearchTiming};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

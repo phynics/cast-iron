@@ -172,7 +172,7 @@ pub fn option_links(
     }
     links.extend(name_links(body, class_title, &by_name));
     // Rows at one place keep the order of the groups.
-    links.sort_by_key(|link| {
+    cast_iron_sort::sort_by_key(&mut links, |link| {
         (
             link.before,
             groups.iter().position(|group| group.slug == link.group),
@@ -449,7 +449,7 @@ pub fn book_counts(rows: &[OptionRow], choice: &OptionChoice) -> Vec<(String, St
 pub fn level_counts(rows: &[OptionRow], choice: &OptionChoice) -> Vec<(u8, usize)> {
     let kept = narrow_by(rows, &choice.find, choice.source.as_deref(), None);
     let mut levels = tally(rows, &kept, |row| row.facts.level);
-    levels.sort_unstable_by_key(|&(level, _)| level);
+    cast_iron_sort::sort_by_key(&mut levels, |&(level, _)| level);
     levels
 }
 

@@ -41,12 +41,12 @@ impl SavedWeapons {
                 weapons: Vec::new(),
             });
         };
-        let head: VersionOnly = serde_json::from_str(raw)
+        let head: VersionOnly = serde_json::from_slice(raw.as_bytes())
             .map_err(|error| format!("The saved weapons are invalid. {error}"))?;
         if head.version != VERSION {
             return Err("The saved weapons are invalid. Unsupported version.".into());
         }
-        let saved: Self = serde_json::from_str(raw)
+        let saved: Self = serde_json::from_slice(raw.as_bytes())
             .map_err(|error| format!("The saved weapons are invalid. {error}"))?;
         let repeated = saved.weapons.iter().enumerate().any(|(index, weapon)| {
             weapon.id > saved.last_id || saved.weapons[..index].iter().any(|w| w.id == weapon.id)

@@ -283,7 +283,7 @@ pub fn install(version: &str) {
         && let Ok(Some(left)) = storage.get_item(CLOSED_KEY)
     {
         let _ = storage.remove_item(CLOSED_KEY);
-        if let Ok(reading) = serde_json::from_str(&left) {
+        if let Ok(reading) = serde_json::from_slice(left.as_bytes()) {
             record(reading);
         }
     }

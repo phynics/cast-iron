@@ -34,6 +34,9 @@
 //! change [`SCHEMA_VERSION`]. An older library has no descriptor and the reader treats the
 //! index as empty; an older client ignores the extra manifest files.
 
+// Tests do not ship in the WASM, so `clippy.toml` does not bind them.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
