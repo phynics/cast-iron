@@ -237,6 +237,16 @@ class AfflictionTests(unittest.TestCase):
         self.assertEqual(cc.affliction_values(self.BLOCK)["save"], "Fortitude DC 12")
         self.assertEqual(cc.affliction_values(self.BOLD)["onset"], "1 day")
         self.assertEqual(cc.affliction_values("Fortitude DC: 14\n")["save"], "Fortitude DC 14")
+        line = "**Type** poison, ingested; **Save** Fortitude DC 13\\\n**Cure** 1\nsave\n"
+        self.assertEqual(cc.affliction_values(line),
+                         {"type": "poison, ingested", "save": "Fortitude DC 13", "cure": "1 save"})
+
+    def test_a_second_save_is_a_difference(self):
+        self.assertEqual(cc.affliction_save("Will DC 9 (see text)"), cc.affliction_save("Will DC 9"))
+        self.assertEqual(cc.affliction_save("Will DC 9 (negates; DC 12 to avoid effects)"),
+                         cc.affliction_save("Will DC 9 negates, Will DC 12 to avoid effects"))
+        self.assertNotEqual(cc.affliction_save("Will DC 9"),
+                            cc.affliction_save("Will DC 9 negates, Fort DC 9 partial"))
 
     def test_a_layout_difference_is_silent_and_a_value_is_not(self):
         same = {"type": "poison, injury", "save": "Fort DC 12", "onset": "-", "cure": "1 save."}
@@ -256,11 +266,13 @@ class AfflictionTests(unittest.TestCase):
         found = cc.affliction_entries({
             "creature": [entry("ref/x/lamp", "Lamp Beast (Giant)")],
             "affliction": [entry("ref/x/a", "Poison (Ex)", **{**base, "parent": "ref/x/lamp"}),
+                           entry("ref/x/n", "Curse of Tin (Su)", **{**base, "parent": "ref/x/lamp"}),
                            entry("ref/x/copy", "Tin Venom", **{**base, "carried": True})],
             "item": [entry("ref/x/b", "Tin Venom", **base),
                      entry("ref/x/c", "Tin Key", **{**base, "body": "A key."})]})
         self.assertEqual([(e["id"], e["name"].title) for e in found],
-                         [("ref/x/a", "Lamp Beast Poison"), ("ref/x/b", "Tin poison")])
+                         [("ref/x/a", "Lamp Beast Poison"), ("ref/x/n", "Curse of Tin (Su)"),
+                          ("ref/x/b", "Tin poison")])
 
 
 class CreatureTests(unittest.TestCase):
@@ -281,20 +293,21 @@ class GroupTests(unittest.TestCase):
     def test_names_match_inside_their_group(self):
         entries = [entry("ref/x/a", "Lamp", groups={"one"}), entry("ref/x/b", "Lamp", groups={"two"})]
         rows = [row("Lamp", groups={"two"}), row("Lamp", groups={"three"}),
-                row("Lamp", groups={"one", "three"})]
+                row("Lamp", groups={"one", "three"}), row("Lamp", groups=set())]
         matched, ambiguous, missing = cc.compare_names(cc.Report(set()), rows, entries)
         self.assertEqual(({r: e for r, (e, _) in matched.items()}, ambiguous, missing),
-                         ({0: 1, 2: 0}, {}, [1]))
+                         ({0: 1, 2: 0}, {}, [1, 3]))
 
     def test_racial_traits_are_read_from_the_race_page(self):
         page = entry("ref/race/tin", "Tin Folk", tags=[], relations=[],
-                     body="**Bright:** Tin.\n\n### Rustless {#rustless}\n\nSome have a hollow chest.\n")
+                     body="**Bright:** Tin.\n\n**Tin Voice**\\\nLoud.\n\n### Rust Proof {#rust-proof}\n\nSome have a hollow chest.\n")
         entries = {"race": [page], "racial_trait": [
             entry("ref/x/bright", "Bright (Ex)", tags=["tin folk"], relations=[])]}
         found = cc.racial_trait_entries(entries)
         self.assertEqual([(e["id"], e["name"].title) for e in found],
-                         [("ref/x/bright", "Bright"), ("ref/race/tin", "Rustless")])
-        rows = [row("Hollow Chest", groups={"tin folk"}), row("Loud", groups={"tin folk"})]
+                         [("ref/x/bright", "Bright"), ("ref/race/tin", "Tin Voice"),
+                          ("ref/race/tin", "Rust Proof")])
+        rows = [row("Hollow Chest", groups={"tin folk"}), row("Silent", groups={"tin folk"})]
         self.assertEqual(cc.named_on_race_page(rows, [0, 1], entries), [0])
 
 

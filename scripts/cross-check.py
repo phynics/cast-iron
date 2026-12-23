@@ -672,8 +672,13 @@ AFFLICTION_TYPES = ("poison", "disease", "curse")
 def affliction_values(body):
     """The printed rows of an affliction: the first value of each label."""
     found = {}
+    # A wrapped paragraph is one line up to each hard break.
+    body = re.sub(r"^\*\*.+?(?=\n\n|\Z)", lambda m: re.sub(r"(?<!\\)\n", " ", m[0]), body,
+                  flags=re.M | re.S)
+    # `**Type** poison; **Save** Fortitude DC 13`: one line can hold several values.
+    body = re.sub(r";\s*(?=\*\*(?:Save|Onset|Frequency|Cure|Effect)\b)", "\n", body)
     for label, value in AFFLICTION_LINE.findall(body):
-        found.setdefault(label.lower(), LINK.sub(r"\1", value))
+        found.setdefault(label.lower(), LINK.sub(r"\1", value).strip())
     if "save" not in found:
         if "fortitude dc" in found:
             found["save"] = "Fortitude DC " + found["fortitude dc"]
@@ -692,11 +697,15 @@ def affliction_type(text):
 
 
 def affliction_save(text):
-    """`fortitude dc 17`: the ability a DC is based on and other notes are prose."""
+    """`fortitude dc 17` for each save; what a save does and other notes are prose."""
     text = re.sub(r"\bfort\b\.?", "fortitude", plain(text))
     text = re.sub(r"\bref\b\.?", "reflex", text)
-    found = re.search(r"\b(?:(fortitude|reflex|will)\s+)?(?:save\s+)?dc\s*(\d+)", text)
-    return " ".join(part for part in found.groups() if part) if found else text
+    found = re.findall(r"\b(?:(fortitude|reflex|will)\s+)?(?:save\s+)?dc\s*(\d+)", text)
+    saves, last = [], ""
+    for ability, number in found:
+        last = ability or last  # `Fortitude DC 12 (negates; DC 20 to avoid effects)`
+        saves.append(f"{last} dc {number}".strip())
+    return ", ".join(saves) or text
 
 
 def cure(text):
@@ -826,7 +835,7 @@ def read_corpus(directory):
     return entries, publications
 
 
-GENERIC_AFFLICTION = re.compile(r"(poison|disease|curse|venom)\b", re.I)
+GENERIC_AFFLICTION = re.compile(r"(poison|disease|curse|venom)", re.I)
 
 
 def affliction_name(title):
@@ -843,7 +852,7 @@ def affliction_entries(entries):
     found = []
     for entry in entries["affliction"]:
         title = entry["name"].title
-        word = GENERIC_AFFLICTION.match(title)
+        word = GENERIC_AFFLICTION.fullmatch(BRACKET.sub("", title).strip())
         if word and entry["parent"] in titles:
             title = f"{BRACKET.sub('', titles[entry['parent']])} {word[1]}"
         found.append(entry | {"name": affliction_name(title)})
@@ -856,7 +865,7 @@ def affliction_entries(entries):
 
 
 # A racial trait on a race page: `**Fearless:** ...` or a heading.
-RACE_LABEL = re.compile(r"^(?:\*\*([^*\n]+?):?\*\*:?|#{2,6} (.+?)(?: \{#[^}]*\})?)(?=\s|$)", re.M)
+RACE_LABEL = re.compile(r"^(?:\*\*([^*\n]+?):?\*\*:?(?=\s|\\|$)|#{2,6} (.+?)(?: \{#[^}]*\})?$)", re.M)
 
 
 def racial_trait_name(title, races):
@@ -892,8 +901,10 @@ def racial_trait_entries(entries):
 
 def named_on_race_page(rows, missing, entries):
     """The missing racial traits whose name stands in the text of their race's page."""
-    pages = {norm(e["name"].title): f" {norm(LINK.sub(r'\1', e['body']))} "
-             for e in entries["race"]}
+    pages = {}
+    for entry in entries["race"]:
+        text = norm(LINK.sub(r"\1", entry["body"]))
+        pages[norm(entry["name"].title)] = f" {text} "
     return [n for n in missing if any(f" {norm(BRACKET.sub('', rows[n]['name'].title))} "
                                       in pages.get(group, "") for group in rows[n]["groups"])]
 
@@ -929,8 +940,9 @@ def read_sheet(path, kind, publications):
 
 
 def read_open_reference(directory):
-    """(creature rows, sha256 of the two files read). `path` tells two same names apart."""
-    books = json.loads((directory / "docs/data/meta.json").read_bytes())
+    """(creature rows, sha256 over the two files read, one after the other)."""
+    meta = (directory / "docs/data/meta.json").read_bytes()
+    books = json.loads(meta)
     path = directory / "docs/data" / books["version"] / "lists/creatures.json"
     raw = path.read_bytes()
     table = json.loads(raw)
@@ -939,7 +951,7 @@ def read_open_reference(directory):
         data = dict(zip(table["cols"], values))
         rows.append({"name": Name(DRAGON.sub(r"\2 \1 Dragon", data["name"])), "data": data,
                      "groups": {books["books"][data["book"]]["slug"]}})
-    return rows, hashlib.sha256(raw).hexdigest()
+    return rows, hashlib.sha256(meta + raw).hexdigest()
 
 
 def read_foundry(directory, kind):
@@ -1064,7 +1076,9 @@ def compare_names(report, rows, entries):
     """
     groups = sorted(set().union(*[row.get("groups", {None}) for row in rows], set()),
                     key=lambda group: group or "")
-    matched, ambiguous, missing = {}, {}, set()
+    matched, ambiguous = {}, {}
+    # A row without a group (no race tag) has nowhere to match.
+    missing = {n for n, row in enumerate(rows) if row.get("groups") == set()}
     for group in groups:
         my_rows = [n for n, row in enumerate(rows) if group in row.get("groups", {None})]
         my_entries = [n for n, entry in enumerate(entries)

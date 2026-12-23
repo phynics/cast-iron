@@ -2,6 +2,7 @@
 # this value; a changed value brings it back. Columns are separated by tabs.
 # Add a row only after a print check or an owner ruling on print (docs/cross-checking.md).
 id	field	corpus	note
+ref/affliction/asura-asurendra/curse-of-false-wisdom-su	frequency	1/day	Bestiary 3 p. 24 prints "1 day", which means once a day (phynics/cast-iron#668)
 ref/disease/sleeping-sickness	frequency	1/day	Heart of the Jungle p. 8 prints this frequency (phynics/cast-iron#668)
 ref/disease/sleeping-sickness	save	Fortitude DC 14	Heart of the Jungle p. 8 prints DC 14; Pathfinder #38 p. 84 prints DC 17 (phynics/cast-iron#668)
 ref/eq-poison/sweetdream	title	Sweetdream	Adventurer's Armory 2 p. 18 prints this title (phynics/cast-iron#668)

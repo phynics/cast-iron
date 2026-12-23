@@ -120,20 +120,21 @@ module (`baf5232`) are read for the first time.
 | Spells | 2,905 | 2,898 | 0 | 6 | 257 |
 | Feats | 3,072 | 3,038 | 16 | 16 | 279 |
 | Magic items | 4,240 | 3,691 | 26 | 499 | 493 |
-| Afflictions | 233 | 154 | 7 | 70 | 14 |
+| Afflictions | 233 | 163 | 7 | 61 | 15 |
 | Creatures | 1,913 | 1,890 | 1 | 21 | 6 |
 | Traits (titles) | 1,915 | 1,825 | 10 | 73 | 7 |
-| Racial traits (titles) | 1,214 | 687, and 46 in the text of a race page | 2 | 478 | 1 |
+| Racial traits (titles) | 1,214 | 704, and 29 in the text of a race page | 2 | 478 | 1 |
 
-- **Afflictions:** each candidate whose book was at hand is checked in print. Eight entries are
+- **Afflictions:** each candidate whose book was at hand is checked in print. Ten entries are
   wrong and two more need their book: [phynics/cast-iron-data#622](https://github.com/phynics/cast-iron-data/issues/622).
 - **Creatures:** CR, type, size and alignment agree for the 1,566 creatures compared, except for
   three missing `cr` fields ([phynics/cast-iron-data#622](https://github.com/phynics/cast-iron-data/issues/622)) and the Tarrasque, for which two books print two alignments.
+  Where the PSRD data has no value, or a race in the alignment column (2 rows), nothing is compared.
   Another 324 came from the PSRD data and prove nothing.
 - **Missing creatures:** 18 of the 21 are the monster examples of Pathfinder Unchained, which the
   corpus files as rules.
 - **Racial traits:** the alternate racial traits of the books after the Advanced Race Guide are
-  mostly absent. 309 names appear nowhere in the corpus: [phynics/cast-iron-data#623](https://github.com/phynics/cast-iron-data/issues/623).
+  mostly absent. 309 of them (262 names; some belong to several races) appear nowhere in the corpus: [phynics/cast-iron-data#623](https://github.com/phynics/cast-iron-data/issues/623).
 - **Traits:** 57 of the 73 have an entry of the same base title with another word in the brackets, among them
   the Pathfinder Society faction traits. The other 16 are mostly misspellings in the module or
   titles that a later printing changed; they are not checked one by one.
