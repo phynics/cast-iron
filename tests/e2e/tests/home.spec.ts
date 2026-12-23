@@ -245,3 +245,36 @@ test("Starred cells sit over the category card columns, in reading order", async
   const narrow = await expectColumns(390, 1);
   narrow.slice(1).forEach((cell, i) => expect(cell.top, `390 cell ${i + 1} below`).toBeGreaterThan(narrow[i].top + 1));
 });
+
+test("Back to Home returns to the offset, and the Starred list stays as the reader left it (#956, #971)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  const leaveAndReturn = async (y: number) => {
+    await page.evaluate((y) => window.scrollTo(0, y), y);
+    await expect.poll(offset).toBe(y);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.goto("#/settings");
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("#by-kind")).toBeVisible();
+    await expect.poll(offset).toBe(y);
+  };
+
+  // The teaching line comes above the directory once the stars have been read.
+  await seedHome(page, {});
+  await expect(page.locator(".home-hint")).toBeVisible();
+  await leaveAndReturn(200);
+  await expect(page.locator(".home-hint")).toBeAttached();
+  expect(await offset()).toBe(200);
+
+  await seedHome(page, { stars: pick(0, 12) });
+  const rows = page.locator(".home-bookmarks > li");
+  await page.getByRole("button", { name: "See all (12)" }).click();
+  await expect(rows).toHaveCount(12);
+  await leaveAndReturn(420);
+  await expect(rows).toHaveCount(12);
+  // A new visit starts with the short list.
+  await page.goto("#/settings");
+  await page.goto("#/");
+  await expect(rows).toHaveCount(6);
+});
