@@ -1,8 +1,8 @@
 ---
 title: "Archetype list and compatibility filter on class pages"
 date: 2026-11-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-class-statistics-in-trades"]
 issues: [170, 251, 252, 450, 452]
 prs: [599]
 area: ui
