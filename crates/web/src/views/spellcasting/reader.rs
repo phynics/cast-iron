@@ -686,7 +686,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             <p class="notice">"Swapping keeps this slot expended."</p>
         </Show>
         <Show when=move || current_row().is_some_and(|(_, individual, row)| individual && !row.spent && row.spell.is_some())>
-            <button class="btn" disabled=page.session.busy.read_only() on:click=move |_| {
+            <button class="btn" aria-disabled=page.session.waits() on:click=move |_| {
                 if let Some((level, _, row)) = current_row() {
                     page.change(Change::LeaveOpen(level, row.key), "Slot left open.", Some(super::act_id(row.key)), true);
                 }
@@ -841,7 +841,7 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
         {same.map(|reason| view! { <p id="worksheet-swap-reason" class="worksheet-muted">{reason}</p> })}
         <div class="worksheet-tools">
             <button class="btn" on:click=move |_| page.open(Screen::Pick(back.clone()))>"Back to results"</button>
-            <button class="btn btn-primary" disabled=move || same.is_some() || page.session.busy.get()
+            <button class="btn btn-primary" aria-disabled=page.session.waits() disabled=same.is_some()
                 aria-describedby=same.map(|_| "worksheet-swap-reason") on:click=move |_| {
                 if let Some(change) = &change {
                     let undo = matches!(change, Change::Assign(..));

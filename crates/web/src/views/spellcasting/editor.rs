@@ -296,7 +296,7 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                         Some(Screen::Transfer) => view! { <TransferView page /> }.into_fresh(),
                         Some(Screen::Confirm(confirm)) => view! {
                             <p>{confirm.detail.clone()}</p>
-                            <button class="btn btn-primary" disabled=page.session.busy.read_only() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
+                            <button class="btn btn-primary" aria-disabled=page.session.waits() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
                         }.into_fresh(),
                         None => ().into_fresh(),
                     }
@@ -595,12 +595,14 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
 
     let ability_label =
         Signal::derive(move || progression.with(|p| p.as_ref().and_then(|p| p.ability)));
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
 
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            if blank && !untrack(|| page.session.can_configure(true)) {
+            if page.session.busy.get_untracked()
+                || (blank && !untrack(|| page.session.can_configure(true)))
+            {
                 return;
             }
             let list_val = list.get_untracked();
@@ -753,9 +755,8 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                     } />
                 "Track a spellbook"
             </label>
-            <button class="btn btn-primary" type="submit" disabled=move || {
-                if blank { !page.session.can_configure(true) } else { busy.get() }
-            }>
+            <button class="btn btn-primary" type="submit" aria-disabled=busy
+                disabled=move || blank && !page.session.can_configure(true)>
                 {if blank { "Create worksheet" } else { "Add class" }}
             </button>
         </form>
@@ -764,7 +765,7 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
 
 #[component]
 fn ClassesView(page: Page) -> impl IntoView {
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let classes = Signal::derive(move || {
         page.sheet.with(|sheet| {
             sheet
@@ -773,7 +774,7 @@ fn ClassesView(page: Page) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
-    let can_add = move || classes.with(|classes| classes.len() < MAX_CLASSES) && !busy.get();
+    let can_add = move || classes.with(|classes| classes.len() < MAX_CLASSES);
     view! {
         <ul class="worksheet-rows">
             <KeyedControls keys=classes
@@ -806,9 +807,9 @@ fn ClassesView(page: Page) -> impl IntoView {
                                 {(!meta.is_empty()).then(|| view! { <span class="worksheet-muted worksheet-note">{meta}</span> })}
                             </div>
                             <div class="worksheet-row-actions">
-                                <button type="button" class="btn" disabled=busy
+                                <button type="button" class="btn" aria-disabled=busy
                                     on:click=move |_| page.open(Screen::FillClass(id))>"Level and slots"</button>
-                                <button type="button" class="btn" disabled=busy
+                                <button type="button" class="btn" aria-disabled=busy
                                     on:click=move |_| page.open(Screen::EditClass(id))>"Edit"</button>
                             </div>
                         </li>
@@ -817,9 +818,9 @@ fn ClassesView(page: Page) -> impl IntoView {
             />
         </ul>
         <div class="worksheet-tools">
-            <button type="button" class="btn btn-primary" disabled=move || !can_add()
+            <button type="button" class="btn btn-primary" aria-disabled=busy disabled=move || !can_add()
                 on:click=move |_| page.open(Screen::AddClass)>"Add casting class"</button>
-            <button type="button" class="btn" disabled=busy
+            <button type="button" class="btn" aria-disabled=busy
                 on:click=move |_| page.open(Screen::Confirm(Confirm::reset(true)))>"Reset worksheet"</button>
         </div>
     }
@@ -840,13 +841,12 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
     let style = RwSignal::new(saved_style);
     // Prepared slots and shared pools are stored differently, so this change converts them.
     let converts = move || (saved_style == Style::Individual) != (style.get() == Style::Individual);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let can_remove = move || {
-        !busy.get()
-            && page.sheet.with(|s| {
-                s.as_ref()
-                    .is_some_and(|s| s.classes.len() > 1 && s.class_spent(class_id) == 0)
-            })
+        page.sheet.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.classes.len() > 1 && s.class_spent(class_id) == 0)
+        })
     };
     view! {
         <form class="worksheet-form" on:submit=move |event| {
@@ -885,13 +885,13 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
                 }}</p>
             </Show>
             <Check value=book label="Track a spellbook" />
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save"</button>
         </form>
         <div class="worksheet-tools">
-            <button type="button" class="btn" disabled=busy
+            <button type="button" class="btn" aria-disabled=busy
                 on:click=move |_| page.open(Screen::FillClass(class_id))>"Level and slots"</button>
             <Show when=move || page.is_multiclass()>
-                <button type="button" class="btn" disabled=move || !can_remove()
+                <button type="button" class="btn" aria-disabled=busy disabled=move || !can_remove()
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                         "Remove this class?",
                         "This removes the class and all of its slots from the worksheet.".into(),
@@ -967,7 +967,7 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
 
     let ability_label =
         Signal::derive(move || progression.with(|p| p.as_ref().and_then(|p| p.ability)));
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
 
     view! {
         <p class="worksheet-muted">"One-time fill from the class table. Existing prepared spells and spent slots are kept."</p>
@@ -1025,7 +1025,7 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
                 </Show>
                 <TemplateEditor rows=templates specialty ability_score ability_name=ability_label />
                 <Check value=cantrips label="Include reusable cantrips" />
-                <button type="submit" class="btn btn-primary" disabled=busy>"Apply slots"</button>
+                <button type="submit" class="btn btn-primary" aria-disabled=busy>"Apply slots"</button>
             </form>
         </Show>
     }
@@ -1355,7 +1355,7 @@ fn AddLevel(page: Page) -> impl IntoView {
     let count = RwSignal::new(3);
     let bonus = RwSignal::new(0);
     let specialty = RwSignal::new(None::<SlotKind>);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let is_individual = move || {
         page.sheet.with(|s| {
             s.as_ref()
@@ -1392,7 +1392,7 @@ fn AddLevel(page: Page) -> impl IntoView {
                     <SpecialtyPicker value=specialty />
                 </Show>
             </Show>
-            <button type="submit" class="btn btn-primary" disabled=busy>"Add spell level"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Add spell level"</button>
         </form>
     }
 }
@@ -1408,7 +1408,7 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
     });
     let class_id = RwSignal::new(first_class);
     let kind = RwSignal::new(SlotKind::Standard);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let kind_options = SlotKind::ALL
         .into_iter()
         .map(|k| (k.label().to_lowercase(), k.label().to_owned()))
@@ -1473,7 +1473,7 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
                     })
                 />
             })}
-            <button type="submit" class="btn btn-primary" disabled=busy>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>
                 {if level == 0 { "Choose a cantrip" } else { "Add open slot" }}
             </button>
         </form>
@@ -1490,7 +1490,7 @@ fn Capacity(page: Page, class_id: u32, level: u8) -> impl IntoView {
     });
     let count = RwSignal::new(total);
     let bonus = RwSignal::new(initial_bonus);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
@@ -1511,7 +1511,7 @@ fn Capacity(page: Page, class_id: u32, level: u8) -> impl IntoView {
                 <Count value=bonus min=0 label=Signal::derive(|| "Ability bonus") />
             </div>
             <p class="worksheet-muted">"Keep at least as many slots as you have spent."</p>
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save pool size"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save pool size"</button>
         </form>
     }
 }
@@ -1536,7 +1536,7 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
     let kind = RwSignal::new(row.notes.kind);
     let label = RwSignal::new(row.notes.label);
     let lock = RwSignal::new(row.notes.nonconvertible);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let spent = row.spent;
     let assigned = row.spell.is_some();
     let title = row
@@ -1590,15 +1590,15 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
             <label>{if individual { "Slot label" } else { "Spell note" }}<input type="text" value=label.get_untracked() maxlength="100"
                 on:input=move |event| label.set(event_target_value(&event)) /></label>
             {individual.then(|| view! { <Check value=lock label="Mark as nonconvertible" /> })}
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save row"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save row"</button>
         </form>
         <div class="worksheet-tools">
             {(individual && assigned && !spent).then(|| view! {
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |_| page.change(Change::LeaveOpen(level, row_key),
                     "Slot left open.", Some(act_id(row_key)), true)>"Leave slot open"</button>
             })}
-            <button class="btn" disabled=move || spent || busy.get()
+            <button class="btn" aria-disabled=busy disabled=spent
                 on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                 if individual { "Remove this slot?" } else { "Remove this spell?" },
                 if individual { "This reduces the level’s capacity by one slot.".into() }
@@ -1615,7 +1615,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
     let minimum = RwSignal::new(item.minimum);
     let source = RwSignal::new(item.source.clone());
     let conditions = RwSignal::new(item.conditions.clone());
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let key = item.key;
     let current_spell = item.spell.clone();
     view! {
@@ -1636,11 +1636,11 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                 } /></label>
             <label>"Conditions"<textarea maxlength="500" rows="3" prop:value=conditions.get_untracked()
                 on:input=move |event| conditions.set(event_target_value(&event)) /></label>
-            <button class="btn btn-primary" type="submit" disabled=busy>"Save conversion"</button>
+            <button class="btn btn-primary" type="submit" aria-disabled=busy>"Save conversion"</button>
         </form>
         {(key > 0).then(|| view! {
             <div class="worksheet-tools">
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |event| page.pick(event, Purpose::Conversion(Some(Conversion {
                         key,
                         spell: current_spell.clone(),
@@ -1648,7 +1648,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                         source: source.get_untracked(),
                         conditions: conditions.get_untracked(),
                     })))>"Change spell"</button>
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                     "Remove conversion?", "This removes the reference.".into(), "Remove conversion",
                     Change::RemoveConversion(key), "Conversion removed.", None,
@@ -1732,7 +1732,7 @@ fn StartingLists(page: Page) -> impl IntoView {
             .and_then(|s| s.levels.iter().map(|l| l.number).filter(|&n| n > 0).max())
             .unwrap_or(9)
     });
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     view! {
         <p>"Add the spells that a cleric or druid can cast in place of a prepared spell, up to your highest spell level. You can edit each one. The conversions you already have stay."</p>
         <div class="worksheet-tools">
@@ -1745,7 +1745,7 @@ fn StartingLists(page: Page) -> impl IntoView {
                 let message = format!("{source} references added.");
                 let empty = items.is_empty();
                 view! {
-                    <button class="btn" disabled=move || busy.get() || empty
+                    <button class="btn" aria-disabled=busy disabled=empty
                         on:click=move |_| {
                             page.change(Change::AddConversions(items.clone()), message.clone(), None, true);
                         }>{source}</button>
@@ -1857,14 +1857,14 @@ fn TransferView(page: Page) -> impl IntoView {
                         page.error.update(|e| if !e.is_empty() { e.clear(); });
                     } />
             </label>
-            <button type="submit" class="btn btn-primary" disabled=move || page.session.busy.get() || !page.aliases_ready.get()>"Review import"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=page.session.waits() disabled=move || !page.aliases_ready.get()>"Review import"</button>
         </form>
         <Show when=move || page.session.has_backup()>
             <p class="worksheet-muted">{move || match page.session.backup_roster() {
                 Some(roster) => format!("Previous worksheet: {roster}. The latest reset, import or restore replaced it."),
                 None => "The page had no worksheet before the latest import or restore.".into(),
             }}</p>
-            <button class="btn" disabled=page.session.busy.read_only()
+            <button class="btn" aria-disabled=page.session.waits()
                 on:click=move |_| page.open(Screen::Confirm(restore_previous(page)))>"Restore previous worksheet"</button>
         </Show>
     }
