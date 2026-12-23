@@ -2423,3 +2423,32 @@ async function checkInactiveResults(page: Page, width: number) {
   await layer.locator(".quick-search-row.inactive-hit").filter({ hasText: "Domino Effect" }).click();
   await checkNotice();
 }
+
+installedTest("Back to results shows the pages that Show more results added, at the same row (#956)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/search?q=fire");
+  await waitResults(page, "fire");
+  const hits = page.locator(".results > .hit");
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  await expect(hits).toHaveCount(50);
+  await page.getByRole("button", { name: "Show more results" }).click();
+  await expect(hits).toHaveCount(100);
+  const row = hits.nth(80);
+  await row.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const left = await offset();
+  expect(left).toBeGreaterThan(1000);
+
+  await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goBack();
+  await waitResults(page, "fire");
+  await expect(hits).toHaveCount(100);
+  await expect.poll(offset).toBe(left);
+  await expect(row).toBeInViewport();
+
+  // Another search starts at its first page.
+  await page.locator("#search-input").fill("ice");
+  await waitResults(page, "ice");
+  await expect(hits).toHaveCount(50);
+});

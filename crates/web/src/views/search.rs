@@ -1322,7 +1322,9 @@ pub fn Search() -> impl IntoView {
     // from outside (back or forward) and replaces the box.
     let written = StoredValue::new(text.get_untracked());
     let typing_gen = RwSignal::new(0u64);
-    let pages = RwSignal::new(1usize);
+    // How many pages of results the history entry showed, so Back finds the rows it left (#956).
+    let left_pages = || route::kept_shown().map_or(1, |pages| pages.max(1) as usize);
+    let pages = RwSignal::new(left_pages());
     // Whether the folded Book sections row is open. The flag is part of the URL, so Back from a
     // section returns with the row open; a toggle replaces the entry instead of adding one. A
     // memo of its own keeps a toggle from re-running the search. Typing or a filter writes a
@@ -1427,7 +1429,7 @@ pub fn Search() -> impl IntoView {
             }
             let include = reveal.get();
             if previous.as_ref() != Some(&current) {
-                pages.update_untracked(|p| *p = 1);
+                pages.update_untracked(|p| *p = left_pages());
             }
             let page_limit = pages.get_untracked() * PAGE;
             let id = seq.get_value() + 1;
@@ -1764,6 +1766,8 @@ pub fn Search() -> impl IntoView {
         if push {
             navigate(&route);
         } else {
+            // Another search in the same history entry starts at its first page.
+            route::keep_shown(1);
             replace(&route);
         }
     };
@@ -2572,7 +2576,10 @@ pub fn Search() -> impl IntoView {
                 {section_block}
                 <ol class="results" on:keydown=on_results_keydown>{items}</ol>
                 {full.then(|| view! {
-                    <p><button class="btn" type="button" on:click=move |_| pages.update(|p| *p += 1)>
+                    <p><button class="btn" type="button" on:click=move |_| {
+                        pages.update(|p| *p += 1);
+                        route::keep_shown(pages.get_untracked() as u32);
+                    }>
                         "Show more results"
                     </button></p>
                 })}
