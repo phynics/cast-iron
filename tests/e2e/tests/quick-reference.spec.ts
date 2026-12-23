@@ -933,6 +933,18 @@ test("Fractional bonuses keeps custom labels until Reset or reload and restores 
   await expect(levels).toHaveValue("1");
 });
 
+// #968: typing 3 into the field that held 1 gave 13.
+test("Fractional bonuses replaces the levels when the reader taps the field and types", async ({ page }, info) => {
+  await page.goto("#/quick/fractional-bonuses");
+  await chooseClass(page, 1, "Rogue");
+  const levels = fractionalRow(page, 1).getByRole("spinbutton", { name: "Levels" });
+  if (info.project.name === "mobile-chromium") await levels.tap();
+  else await levels.click();
+  await page.keyboard.type("3");
+  await expect(levels).toHaveValue("3");
+  await expect(fractionalTotal(page, "BAB").locator("dd").first()).toHaveText("+2");
+});
+
 test("Fractional bonuses filters inactive books, shows Kind · Book, and handles Escape and query clearing", async ({ page }) => {
   await page.goto("#/quick/fractional-bonuses");
 

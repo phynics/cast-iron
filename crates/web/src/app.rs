@@ -220,6 +220,7 @@ pub fn App() -> impl IntoView {
         online_handle.remove();
         offline_handle.remove();
     });
+    views::number_fields::listen();
 
     spawn_local(async move {
         app.theme.set(theme::load().await);

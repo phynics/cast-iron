@@ -40,6 +40,22 @@ fn focus_after_render(id: String) {
     });
 }
 
+/// Runs a change, then scrolls so that the control that made it stays where it was: the change
+/// can take content away above it.
+fn keep_in_place(control: web_sys::Element, change: impl FnOnce()) {
+    let top = control.get_bounding_client_rect().top();
+    change();
+    request_animation_frame(move || {
+        if !control.is_connected() {
+            return;
+        }
+        let moved = control.get_bounding_client_rect().top() - top;
+        if let Some(window) = web_sys::window() {
+            window.scroll_by_with_x_and_y(0.0, moved);
+        }
+    });
+}
+
 fn disclosure_open(event: &web_sys::Event) -> bool {
     event_target::<web_sys::HtmlDetailsElement>(event).open()
 }
@@ -81,9 +97,9 @@ impl Page {
         if !untrack(|| self.session.can_edit()) {
             return;
         }
-        let (profile, first_weapon) = self.session.sheet.with_untracked(|sheet| {
+        let (profile, empty_hand) = self.session.sheet.with_untracked(|sheet| {
             let profile = id.and_then(|id| sheet.weapon(id).cloned().map(|weapon| (id, weapon)));
-            (profile, sheet.weapons.is_empty())
+            (profile, sheet.empty_hand())
         });
         let opener = event
             .target()
@@ -92,7 +108,7 @@ impl Page {
             .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok());
         self.opener.set_value(opener);
         self.status.set(String::new());
-        self.draft.set(Draft::open(profile, off_hand, first_weapon));
+        self.draft.set(Draft::open(profile, off_hand, empty_hand));
     }
 }
 
@@ -143,16 +159,18 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                     <setup::Setup />
                     <setup::BaseValues />
                     <CombatOptions />
-                    <div class="attack-grid">
+                    <div class="attack-grid attack-numbers">
                         {number!(sheet, "Attack adjustment", combat.attack)}
                         {number!(sheet, "Damage adjustment", combat.damage)}
                     </div>
                     <setup::Exceptions />
                     <div class="attack-actions">
-                        <button type="button" class="btn btn-quiet" aria-describedby="attack-clear-help" on:click=move |_| {
-                            sheet.update(Worksheet::clear_turn);
-                            session.expanded.update(|list| list.retain(|(_, source)| !matches!(source, Source::Manual(_))));
-                            page.status.set("Turn cleared.".into());
+                        <button type="button" class="btn" aria-describedby="attack-clear-help" on:click=move |ev: web_sys::MouseEvent| {
+                            keep_in_place(event_target(&ev), move || {
+                                sheet.update(Worksheet::clear_turn);
+                                session.expanded.update(|list| list.retain(|(_, source)| !matches!(source, Source::Manual(_))));
+                                page.status.set("Turn cleared.".into());
+                            });
                         }>"Clear turn"</button>
                         <setup::Reset id="attack-reset" label="Reset worksheet"
                             question="Clear the worksheet and delete all saved weapons? You cannot undo this."
@@ -193,7 +211,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
 /// How long the result must stand still before it is announced: a number is typed digit by digit.
 const ANNOUNCE_DELAY: Duration = Duration::from_millis(900);
 
-/// The routine on one line, which stays in view above the options that change it. It leaves with
+/// The routine in short, which stays in view above the options that change it. It leaves with
 /// the setup column, where the rolls begin. From 64rem the rolls stand beside the options and the
 /// line is not drawn, but a change is announced at every width.
 #[component]
@@ -226,6 +244,7 @@ fn ResultLine() -> impl IntoView {
                     return;
                 }
                 spoken.try_set(next.as_ref().map_or_else(String::new, |(attack, damage)| {
+                    let attack = attack.replace(NO_WEAPON, "no weapon");
                     format!("Attack {attack}, damage {damage}")
                 }));
                 known.try_set_value(Some(next));
@@ -323,9 +342,21 @@ fn CombatOptions() -> impl IntoView {
             ""
         }
     });
-    let requires_bab = Signal::derive(move || {
-        if sheet.with(Worksheet::sequence_bab) < 1 {
+    let low_bab = move || sheet.with(Worksheet::sequence_bab) < 1;
+    let power = Signal::derive(move || {
+        if low_bab() {
             "Requires BAB +1."
+        } else if !sequence.with(|s| s.power_available) {
+            "Requires a melee roll."
+        } else {
+            ""
+        }
+    });
+    let aim = Signal::derive(move || {
+        if low_bab() {
+            "Requires BAB +1."
+        } else if !sequence.with(|s| s.aim_available) {
+            "Requires a ranged roll."
         } else {
             ""
         }
@@ -337,10 +368,10 @@ fn CombatOptions() -> impl IntoView {
                 <output aria-label="Dodge AC bonus" hidden=move || sequence.with(|s| s.dodge == 0)>{move || sequence.with(|s| format!("{:+} dodge AC", s.dodge))}</output>
             </div>
             <div class="attack-grid">
-                {check!(sheet, "Power Attack", combat.power, "attack-power-help", requires_bab)}
+                {check!(sheet, "Power Attack", combat.power, "attack-power-help", power)}
                 {check!(sheet, "Combat Expertise", combat.expertise, "attack-expertise-help", expertise)}
                 {check!(sheet, "Fight defensively", combat.defensive)}
-                {check!(sheet, "Deadly Aim", combat.aim, "attack-aim-help", requires_bab)}
+                {check!(sheet, "Deadly Aim", combat.aim, "attack-aim-help", aim)}
                 {check!(sheet, "Rapid Shot", combat.rapid, "attack-rapid-help", rapid)}
                 {check!(sheet, "Manyshot", combat.many, "attack-many-help", many)}
             </div>
@@ -483,15 +514,17 @@ fn RollRow(routine: Routine, source: Source) -> impl IntoView {
 }
 
 fn math_summary(math: &Breakdown) -> String {
-    format!("{:+} · {}", math.bonus(), math.damage_text())
+    format!("{} · {}", math.attack_text(), math.damage_text())
 }
 
 #[component]
 fn Terms(math: Breakdown) -> impl IntoView {
     let damage = math.damage_text();
-    let terms = |items: Vec<(String, i32)>| {
+    // The conditional terms say so in their label and are not in the total.
+    let terms = |items: Vec<(String, i32)>, conditional: Vec<(String, i32)>| {
         items
             .into_iter()
+            .chain(conditional)
             .map(|(label, value)| {
                 view! {
                     <div><dt>{label}</dt><dd>{format!("{value:+}")}</dd></div>
@@ -501,10 +534,10 @@ fn Terms(math: Breakdown) -> impl IntoView {
     };
     view! {
         <div class="attack-grid attack-terms">
-            <div><h3>"Attack"</h3><dl>{terms(math.attack)}</dl></div>
+            <div><h3>"Attack"</h3><dl>{terms(math.attack, math.conditional_attack)}</dl></div>
             <div><h3>"Damage"</h3><dl>
                 <div><dt>"Base"</dt><dd>{math.base}</dd></div>
-                {terms(math.damage)}
+                {terms(math.damage, math.conditional_damage)}
             </dl></div>
         </div>
         <p class="attack-damage">{damage}</p>
@@ -635,22 +668,29 @@ fn attack_rule_links_use_published_entry_ids() {
 fn CopySummary() -> impl IntoView {
     let sequence = expect_context::<Page>().sequence;
     let status = RwSignal::new("");
-    let summary = move || sequence.with(Sequence::copy_text);
+    let summary = Memo::new(move |_| sequence.with(Sequence::copy_text));
+    // The message is about the text that was copied.
+    crate::views::util::effect(move || {
+        summary.track();
+        status.set("");
+    });
     view! {
         <section class="attack-copy" aria-labelledby="attack-summary">
             <div class="attack-actions attack-heading">
                 <h2 class="sub-head" id="attack-summary">"Routine summary"</h2>
                 <button type="button" class="btn" on:click=move |_| {
-                    let text = summary();
+                    let text = summary.get_untracked();
                     leptos::task::spawn_local(async move {
                         let message = if crate::js::copy_text(&text).await.is_ok() { "Routine copied." }
                             else { "Copy the text from the routine summary below." };
-                        let _ = status.try_set(message);
+                        if summary.try_get_untracked() == Some(text) {
+                            let _ = status.try_set(message);
+                        }
                     });
                 }>"Copy routine"</button>
             </div>
             <p role="status">{move || status.get()}</p>
-            <pre aria-label="Summary to copy" tabindex="0">{summary}</pre>
+            <pre aria-label="Summary to copy" tabindex="0">{move || summary.get()}</pre>
         </section>
     }
 }

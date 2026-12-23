@@ -33,6 +33,7 @@ pub mod list_order;
 pub mod live_list;
 pub mod name_filter;
 pub mod not_found;
+pub(crate) mod number_fields;
 pub mod option_list;
 pub mod progression;
 pub mod quick;

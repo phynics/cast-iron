@@ -53,7 +53,7 @@ pub const TOOLS: &[InteractiveTool] = &[
         slug: "attack-routine",
         name: "Attack routine",
         description: "Build full-attack rolls, weapon profiles, and combat options.",
-        persistence: "Clears on reload",
+        persistence: "Weapons saved on this device",
         target: ToolTarget::AttackRoutine,
     },
     InteractiveTool {

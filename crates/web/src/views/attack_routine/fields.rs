@@ -43,7 +43,13 @@ pub(super) fn Number(
                 }
                 on:change=move |ev| {
                     let target: web_sys::HtmlInputElement = event_target(&ev);
-                    let number = target.value().parse::<i32>().unwrap_or(0).clamp(min, max);
+                    // An empty field is 0. Text that is no number leaves the last number.
+                    let number = match target.value().parse::<i32>() {
+                        Ok(number) => number,
+                        Err(_) if target.check_validity() => 0,
+                        Err(_) => value.get_untracked(),
+                    }
+                    .clamp(min, max);
                     set.run(number);
                     target.set_value(&number.to_string());
                 }
@@ -61,14 +67,18 @@ pub(super) fn Text(
     #[prop(default = false)] required: bool,
     #[prop(default = false)] autofocus: bool,
     #[prop(optional)] error: Option<Signal<Option<&'static str>>>,
+    /// The id of a hint that describes the field but does not make it invalid.
+    #[prop(optional)]
+    hint: Option<Signal<Option<&'static str>>>,
 ) -> impl IntoView {
     let error_id = move || error.and_then(|error| error.get());
+    let description = move || error_id().or_else(|| hint.and_then(|hint| hint.get()));
     view! {
         <label class="attack-field">
             {label}
             <input type="text" maxlength="80" autocomplete="off" placeholder=placeholder
                 required=required autofocus=autofocus
-                aria-invalid=move || error_id().map(|_| "true") aria-describedby=error_id
+                aria-invalid=move || error_id().map(|_| "true") aria-describedby=description
                 prop:value=move || value.get() on:input=move |ev| set.run(event_target_value(&ev)) />
         </label>
     }
