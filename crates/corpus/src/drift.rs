@@ -3703,6 +3703,31 @@ mod tests {
     }
 
     #[test]
+    fn a_section_that_prints_the_other_verb_carries_no_trade() {
+        use TradeOp::{Alters, Replaces};
+        let count = |text, trades| {
+            let section = ("class-skills", "Class Skills", text);
+            described("Text.", &[section], &[], trades).len()
+        };
+        let class_skills = |op| on(op, "Class skills", "class-skills");
+        // The heading names the trade. Alchemical Sapper (alchemist).
+        let alters = "This alters the alchemist's class skills.";
+        assert_eq!(count(alters, vec![class_skills(Alters)]), 0);
+        assert_eq!(count(alters, vec![class_skills(Replaces)]), 1);
+        assert_eq!(
+            count(
+                "This alters the rogue's skills.",
+                vec![class_skills(Replaces)]
+            ),
+            1
+        );
+        // The prose names it too. Sensate (fighter).
+        let replaces = "Bluff and Perception are class skills for a sensate. This replaces the fighter's class skills.";
+        assert_eq!(count(replaces, vec![class_skills(Replaces)]), 0);
+        assert_eq!(count(replaces, vec![class_skills(Alters)]), 1);
+    }
+
+    #[test]
     fn an_alters_trade_may_rest_on_the_opening_text_that_names_it() {
         use TradeOp::{Alters, Replaces};
         const PATRON: &str = "A witch can gain a patron familiar by choosing one at 1st level in place of her standard familiar. In addition, the witch gains her patron spells 1 level later than she normally would.";

@@ -210,9 +210,11 @@ fn says_skills_of_a(trades: &[cast_iron_schema::Trade], sentence: &TradeSentence
 /// or the skill ranks (#940). Print writes that word for either one (Eldritch Scoundrel, Cave
 /// Dweller), so the sentence states such a trade, whatever its printed name.
 pub(crate) fn says_skills_of(trade: &cast_iron_schema::Trade, sentence: &TradeSentence) -> bool {
-    trade.op == sentence.op
-        && is_skill_statistic(trade)
-        && phrase_is_covered(&sentence.phrase, &[name_words("skills")])
+    trade.op == sentence.op && is_skill_statistic(trade) && says_only_skills(sentence)
+}
+
+fn says_only_skills(sentence: &TradeSentence) -> bool {
+    phrase_is_covered(&sentence.phrase, &[name_words("skills")])
 }
 
 fn is_skill_statistic(trade: &cast_iron_schema::Trade) -> bool {
@@ -508,7 +510,7 @@ pub(crate) fn placements(entry: &RuleEntry) -> Vec<(&Block, Place)> {
                 stack.pop();
             }
             let title = plain_text(content);
-            let kind = if is_scaffold_heading(&title) {
+            let kind = if is_scaffold_heading(&title) || !statistics_of_heading(&title).is_empty() {
                 HeadingKind::Scaffold
             } else if variant_heading(entry, &title, anchor.as_deref()) {
                 HeadingKind::Variant
@@ -651,6 +653,9 @@ pub(crate) fn proficiency_section_prints_no(entry: &RuleEntry, op: TradeOp) -> b
 /// other one. One exception: a class statistic may rest on a statistic section all the same. The
 /// section "Skill Ranks per Level" of the Herald Caller (cleric) gives the ranks and then prints
 /// "This alters the cleric's class skills."
+///
+/// A section that prints the other verb about the same thing contradicts the trade: under "This
+/// alters the alchemist's class skills." a `replaces` trade on them is drift.
 pub(crate) fn place_names_trade(entry: &RuleEntry, blocks: &[Block], trade: &Trade) -> bool {
     let name = name_words(&trade.printed);
     let prose_names = |place: &[Block]| {
@@ -684,7 +689,14 @@ pub(crate) fn place_names_trade(entry: &RuleEntry, blocks: &[Block], trade: &Tra
         if !(statistic_heading && names_statistic) && !prints_no(entry, section.own, trade.op) {
             return false;
         }
-        name_in_phrase(&name, &section.title) || prose_names(section.own)
+        let other_verb = bare_unnamed_sentences_in(section.own, entry.fields.trades(), None)
+            .iter()
+            .any(|sentence| {
+                sentence.op != trade.op
+                    && (name_in_phrase(&name, &sentence.phrase)
+                        || (is_skill_statistic(trade) && says_only_skills(sentence)))
+            });
+        !other_verb && (name_in_phrase(&name, &section.title) || prose_names(section.own))
     })
 }
 
@@ -746,6 +758,27 @@ mod tests {
         let mut report = Report::default();
         check_features(&corpus, &mut report);
         report.problems
+    }
+
+    #[test]
+    fn a_statistic_section_after_the_features_may_print_a_trade() {
+        let body = |title: &str| {
+            vec![
+                heading(Some("shattering-strike"), "Shattering Strike (Ex)"),
+                text("This ability replaces bravery."),
+                heading(Some("other"), title),
+                text("This alters the fighter's saving throws."),
+            ]
+        };
+        let entry = |title: &str| {
+            let trades = vec![
+                by(TradeOp::Replaces, "Bravery", &["shattering-strike"]),
+                Trade::unresolved(TradeOp::Alters, "Saving throws"),
+            ];
+            archetype(body(title), vec![("shattering-strike", None)], trades)
+        };
+        assert_eq!(problems(entry("Saving Throws")), Vec::<String>::new());
+        assert_eq!(problems(entry("Iron Will")).len(), 1);
     }
 
     fn body() -> Vec<Block> {
