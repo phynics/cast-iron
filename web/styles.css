@@ -5752,7 +5752,7 @@ html:has(.quick-search[open]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-4);
+  gap: var(--space-2);
   margin: var(--space-3) 0 0;
 }
 
@@ -5813,18 +5813,14 @@ html:has(.quick-search[open]) {
 }
 
 .filter-menu {
+  container: filter-menu / inline-size;
   flex: 1 1 10rem;
   min-width: 0;
-  max-width: 22rem;
 }
 
 /* A list with many menus (#910). A phone shows the leading menus and puts the rest behind `More
    filters`; from 48rem they are all in the row. The wrapper has no box of its own, so its menus are
    items of the row. */
-.filter-row:has(.filter-extra) {
-  row-gap: var(--space-2);
-}
-
 .filter-extra {
   display: none;
 }
@@ -5834,6 +5830,15 @@ html:has(.quick-search[open]) {
 }
 
 @media (min-width: 48rem) {
+  .filter-row {
+    column-gap: var(--space-4);
+  }
+
+  .filter-menu,
+  .list-sort {
+    max-width: 22rem;
+  }
+
   .filter-more {
     display: none;
   }
@@ -5866,7 +5871,6 @@ html:has(.quick-search[open]) {
 
 .list-sort {
   flex: 1 1 10rem;
-  max-width: 22rem;
 }
 
 .filter-range {
@@ -5924,11 +5928,45 @@ html:has(.quick-search[open]) {
   font-weight: 600;
 }
 
+/* One line. When `{Group}: {value}` does not fit, the two parts break into two lines and the box
+   shows the second, the value; for `2 chosen` it shows the first, the group and the number. A part
+   that is too long by itself ends in an ellipsis. */
 .filter-btn-text {
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+}
+
+.filter-btn-count {
+  align-items: flex-start;
+}
+
+.filter-btn-text > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.filter-btn-text > span > span {
   white-space: nowrap;
+}
+
+/* A menu is under 10rem only where large text leaves the whole row less: the text wraps in full. */
+@container filter-menu (max-width: 9.99rem) {
+  .filter-btn {
+    padding-block: var(--space-1);
+  }
+
+  .filter-btn-text {
+    height: auto;
+  }
+
+  .filter-btn-text > span > span {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
 }
 
 .companion-filters .filter-menu {
@@ -5936,6 +5974,10 @@ html:has(.quick-search[open]) {
 }
 
 .companion-filters .filter-btn-text {
+  height: auto;
+}
+
+.companion-filters .filter-btn-text > span > span {
   white-space: normal;
   overflow-wrap: break-word;
 }

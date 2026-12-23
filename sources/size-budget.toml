@@ -58,4 +58,6 @@ largest_file_bytes = 30970000
 # copy that a closing page leaves for the next start. Added 18,335 bytes. Measured 3,926,131 bytes.
 # Deity and template kinds (#673): four filter menus, their previews, and the chapter address that
 # opens an entry or the book for a row that left Contents. Added 7,645 bytes. Measured 3,933,776 bytes.
-wasm_bytes = 3938000
+# The filter button drops its group, not its value, where the text does not fit (#673): the text in
+# two parts. Measured 3,938,576 bytes.
+wasm_bytes = 3942000

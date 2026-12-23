@@ -654,7 +654,7 @@ fn more_filters(
             <div class="filter-menu filter-more">
                 <button type="button" class="filter-btn" class:filter-btn-on=move || on.get() != 0
                     aria-expanded=move || open.get().to_string() on:click=toggle>
-                    <span class="filter-btn-text">{text}</span>
+                    <span class="filter-btn-text"><span>{text}</span></span>
                     {icons::chevron_down("filter-btn-chevron")}
                 </button>
             </div>

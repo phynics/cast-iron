@@ -255,7 +255,25 @@ pub fn dismiss_on_change(menu: MenuState, spec: MenuSpec, pick: Box<dyn Fn() -> 
     });
 }
 
-/// The button. Its visible text is its accessible name. `text` is `None` while the choices
+/// A button's text in the two parts that a narrow button chooses between, and whether it keeps the
+/// first. A value says more than its group (`All alignments`, `Neutral Good`), but a number needs
+/// the group (`Alignment: 2`). The parts together are always the whole text.
+fn split_label(text: &str) -> (String, String, bool) {
+    let Some(colon) = text.find(": ") else {
+        return (String::new(), text.to_string(), false);
+    };
+    let value = colon + 2;
+    let number = text[value..].strip_suffix(" chosen").filter(|number| {
+        number
+            .chars()
+            .all(|digit| digit.is_ascii_digit() || digit == ',')
+    });
+    let at = number.map_or(value, |number| value + number.len());
+    (text[..at].into(), text[at..].into(), number.is_some())
+}
+
+/// The button. Its whole text is its accessible name, also where a narrow button shows a part of
+/// it (`split_label`). `text` is `None` while the choices
 /// load, which disables it.
 #[component]
 pub fn FilterMenuButton(
@@ -279,6 +297,13 @@ pub fn FilterMenuButton(
             }
         });
     }
+    let label = Memo::new(move |_| {
+        split_label(
+            &text
+                .get()
+                .unwrap_or_else(|| format!("{}: Loading…", spec.group)),
+        )
+    });
     view! {
         <button
             id=button_id(&spec)
@@ -303,8 +328,12 @@ pub fn FilterMenuButton(
                 }
             }
         >
-            <span class="filter-btn-text">
-                {move || text.get().unwrap_or_else(|| format!("{}: Loading…", spec.group))}
+            <span class="filter-btn-text" class:filter-btn-count=move || label.with(|label| label.2)>
+                <span>
+                    <span>{move || label.with(|label| label.0.clone())}</span>
+                    <wbr />
+                    <span>{move || label.with(|label| label.1.clone())}</span>
+                </span>
             </span>
             {icons::chevron_down("filter-btn-chevron")}
         </button>
@@ -779,6 +808,14 @@ mod tests {
         );
         let two = ["Evocation".to_string(), "Illusion".to_string()];
         assert_eq!(multi_trigger_text(&schools, &two), "School: 2 chosen");
+        for (text, head, tail, first) in [
+            ("School: 2 chosen", "School: 2", " chosen", true),
+            ("School: All schools", "School: ", "All schools", false),
+            ("Domain: The chosen", "Domain: ", "The chosen", false),
+            ("Loading", "", "Loading", false),
+        ] {
+            assert_eq!(split_label(text), (head.into(), tail.into(), first));
+        }
         // Ratings without a gap read as a range.
         let cr = MenuSpec {
             field: "cr",
