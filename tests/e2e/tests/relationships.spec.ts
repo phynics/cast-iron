@@ -402,6 +402,35 @@ test("every feat chain folds its branches when it has more than 20 feats", async
   expect(new Set(hrefs).size).toBe(below);
 });
 
+test("every feat chain row stands in from its head and names the other feat of the chain that it needs (#976)", async ({ page }) => {
+  const encoded = encodeURIComponent("ref/feat/dodge");
+  await page.goto(`#/feats/chains?open=${encoded}`);
+  const item = page.locator(".chain-head", { has: page.locator('.chain-open a[href="#/entry/ref/feat/dodge"]') });
+  const rows = item.locator("ul.chain-fold > li");
+  const greater = rows.filter({ hasText: /^Greater Spring Attack/ });
+  await expect(greater).toContainText("Also needs Improved Spring Attack");
+  // Mobility needs no other feat of the chain.
+  const mobility = rows.filter({ hasText: /^Mobility/ }).first();
+  await expect(mobility).toBeVisible();
+  await expect(mobility.locator(".chain-needs")).toHaveCount(0);
+  expect((await mobility.boundingBox())!.x).toBeGreaterThan((await item.boundingBox())!.x + 8);
+
+  // The smallest screen with large text: three steps in, the names still have room.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await mobility.locator("> details > summary").click();
+  const spring = mobility.locator("> details > ul > li").filter({ hasText: /^Spring Attack/ }).first();
+  await spring.locator("> details > summary").click();
+  await expect(spring.locator("> details > ul > li").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const widths = await spring.locator("> details > ul > li").evaluateAll((all) => all.map((li) => li.getBoundingClientRect().width));
+  expect(Math.min(...widths)).toBeGreaterThan(200);
+
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.goto("#/entry/ref/feat/spring-attack");
+  await expect(page.getByText("Each indented feat is a prerequisite of the feat it sits under. Spring Attack is at the top.", { exact: true })).toBeVisible();
+});
+
 test("every feat chain opens from ?open= and keeps the chain open on Back", async ({ page }) => {
   const head = entries.find((e) => e.kind === "feat" && e.title === "Improved Unarmed Strike" &&
     related(e, "prerequisite").length === 0 && entries.some((o) => related(o, "prerequisite").some((r: any) => r.target === e.id)))!;

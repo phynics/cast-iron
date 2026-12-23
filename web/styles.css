@@ -4152,7 +4152,8 @@ main,
   margin: 0;
 }
 
-.chain ul {
+.chain ul,
+.chain-head .chain {
   margin-left: var(--space-2);
   padding-left: var(--space-4);
   border-left: 2px solid var(--line);
@@ -4186,10 +4187,27 @@ main,
 }
 
 .chain-heads {
+  container: chain-heads / inline-size;
   list-style: none;
   padding: 0;
   margin: 0;
   border-top: var(--border);
+}
+
+/* Narrow, or large text: a step in is short, because a chain is up to five steps deep. */
+@container chain-heads (max-width: 29.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    margin-left: 0;
+    padding-left: var(--space-3);
+  }
+}
+
+@container chain-heads (max-width: 17.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    padding-left: var(--space-1);
+  }
 }
 
 .chain-head {
@@ -4224,6 +4242,21 @@ main,
   text-align: right;
 }
 
+/* The other feat of the chain that a row needs, on a line of its own under the name. */
+.chain-needs {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--step--1);
+  line-height: var(--leading-tight);
+  overflow-wrap: break-word;
+}
+
+summary > .chain-needs {
+  flex: 0 0 100%;
+  /* Under the name: the width of the chevron and its gap. */
+  padding-inline-start: calc(1rem + var(--space-3));
+}
+
 .chain-open,
 .chain-go {
   margin: 0;
@@ -4238,7 +4271,7 @@ main,
 }
 
 .chain-head .chain {
-  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .coverage-more {

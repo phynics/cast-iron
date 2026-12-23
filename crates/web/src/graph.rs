@@ -415,6 +415,32 @@ impl Relations {
         self.reach(feat, false)
     }
 
+    /// The feats that `child` needs besides `parent` and that build on `parent` themselves: the
+    /// steps of the chain between the two. Only the last step of each route, since a feat needs what
+    /// its steps need. Empty when `parent` alone leads to `child`. An either-or prerequisite is no
+    /// step, because the reader may take the other feat.
+    pub fn steps_between(&self, parent: &EntryId, child: &EntryId) -> Vec<EntryId> {
+        let steps: Vec<(EntryId, Vec<EntryId>)> = self
+            .prerequisite_edges(child)
+            .into_iter()
+            .filter(|(id, label)| label.is_none() && id != parent && id != child)
+            .map(|(id, _)| {
+                let above = self.ancestors(&id);
+                (id, above)
+            })
+            .filter(|(_, above)| above.contains(parent))
+            .collect();
+        steps
+            .iter()
+            .filter(|(id, _)| {
+                !steps
+                    .iter()
+                    .any(|(other, above)| other != id && above.contains(id))
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     fn reach(&self, start: &EntryId, upward: bool) -> Vec<EntryId> {
         let mut seen: HashSet<&EntryId> = HashSet::new();
         seen.insert(start);
@@ -1160,6 +1186,39 @@ mod tests {
         let tree = r.dependents_tree(&id("c/head"), &|a, b| a.cmp(b));
         assert_eq!(tree.next[0].next[0].id, id("c/both"));
         assert_eq!(tree.next[1].next[0].id, id("c/both"));
+    }
+
+    #[test]
+    fn the_steps_between_two_feats_are_the_last_ones_that_build_on_the_first() {
+        // Greater names Dodge, Mobility and Spring; Spring names Dodge and Mobility.
+        let edges = [
+            ("c/mobility", "c/dodge", None),
+            ("c/spring", "c/dodge", None),
+            ("c/spring", "c/mobility", None),
+            ("c/greater", "c/dodge", None),
+            ("c/greater", "c/mobility", None),
+            ("c/greater", "c/spring", None),
+            ("c/greater", "c/other", None),
+            ("c/choice", "c/dodge", None),
+            ("c/choice", "c/spring", Some(RelationLabel::Or)),
+        ];
+        let r = Relations::new(RelationIndex {
+            counts: BTreeMap::new(),
+            edges: edges
+                .iter()
+                .map(|(s, t, label)| RelationEdge(id(s), Prerequisite, id(t), *label))
+                .collect(),
+        });
+        let steps = |child: &str| r.steps_between(&id("c/dodge"), &id(child));
+        assert!(steps("c/mobility").is_empty());
+        assert_eq!(steps("c/spring"), [id("c/mobility")]);
+        assert_eq!(steps("c/greater"), [id("c/spring")]);
+        // An either-or feat is no step that the reader has to take.
+        assert!(steps("c/choice").is_empty());
+        assert!(
+            r.steps_between(&id("c/spring"), &id("c/greater"))
+                .is_empty()
+        );
     }
 
     #[test]

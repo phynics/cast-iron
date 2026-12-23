@@ -739,14 +739,14 @@ fn feat_panels(
         let chain = relations.prerequisite_chain(&entry.id);
         if !chain.next.is_empty() {
             let n = relations.ancestors(&entry.id).len();
-            let tree = chain_tree(library, &chain, false);
+            let tree = chain_tree(library, &chain);
             let title = entry.title.clone();
             out.push(
                 view! {
                     <section class="rel" aria-labelledby="rel-chain">
                         <h2 id="rel-chain">"Prerequisite chain "<span class="rel-count">{fmt::count(n)}</span></h2>
                         <p class="hint">
-                            {format!("Each feat is a prerequisite of the one above it. {title} is at the top.")}
+                            {format!("Each indented feat is a prerequisite of the feat it sits under. {title} is at the top.")}
                         </p>
                         <ul class="chain chain-root">
                             <li>
