@@ -1660,7 +1660,7 @@ test("Quick search on a spell list names the class and the chosen schools, and o
   await openQuickSearch(page);
   await expect(quickField(page)).toHaveAttribute("placeholder", "Search Wizard spells");
   await page.getByRole("button", { name: "Remove scope: Wizard spells", exact: true }).click();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search spells, feats, rules…");
+  await expect(quickField(page)).toHaveAttribute("placeholder", "Search the rules");
   await closeQuickSearch(page);
 
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration");

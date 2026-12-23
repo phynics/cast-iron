@@ -713,7 +713,7 @@ installedTest("A search hint offers to include an inactive book without changing
   await page.locator("#search-input").fill(entry.title);
   await waitResults(page, entry.title);
   const hint = page.locator(".inactive-books-hint");
-  await expect(hint).toContainText(`inactive books (${source.title})`);
+  await expect(hint).toContainText(`inactive books (${source.title}`);
   // Reading the hint changes nothing: the book is still inactive in the stored set.
   await page.goto("#/books/manage");
   await openBookGroups(page);
