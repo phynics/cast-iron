@@ -463,16 +463,15 @@ pub fn ChapterView(
             });
         });
         // The chapter page arrives after `books.json` loads, so the frame's own anchor scroll
-        // may run before the row exists. Repeat it when the content is on screen.
+        // may run before the row exists. Repeat it when the content is on screen. The same goes
+        // for the offset that Back restores, which wins over the anchor (#956).
         crate::views::util::effect(move || {
             let wanted = anchor
                 .clone()
                 .or_else(|| current.with(|route| route.anchor().map(|a| a.into_owned())));
             let ready = lookup.with(|state| matches!(state, Some(Ok(Some(_)))));
             if let (true, Some(anchor)) = (ready, wanted) {
-                request_animation_frame(move || {
-                    crate::route::scroll_to_anchor(&anchor);
-                });
+                go_to_row(anchor);
             }
         });
     }
@@ -867,12 +866,21 @@ fn resolve_target(
     });
     crate::views::util::effect(move || {
         if let Some(path) = resolved.get() {
-            request_animation_frame(move || {
-                crate::route::scroll_to_anchor(&toc_id(&path));
-            });
+            go_to_row(toc_id(&path));
         }
     });
     resolved
+}
+
+/// Scrolls to a row that is on screen now, or to the offset that Back restores.
+fn go_to_row(anchor: String) {
+    request_animation_frame(move || {
+        if crate::route::restores_offset() {
+            crate::route::finish_restore();
+        } else {
+            crate::route::scroll_to_anchor(&anchor);
+        }
+    });
 }
 
 /// One row of the contents. Every branch is expanded: a nested list carries its children, so the

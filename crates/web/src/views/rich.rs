@@ -1259,7 +1259,10 @@ pub fn RichBody(
     };
     if let Some(anchor) = anchor {
         request_animation_frame(move || {
-            route::scroll_to_anchor(&anchor);
+            // Back returns to the offset instead (#956).
+            if !route::restores_offset() {
+                route::scroll_to_anchor(&anchor);
+            }
         });
     }
     super::link_preview::prose(content, companion_sheet)

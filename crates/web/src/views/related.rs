@@ -538,6 +538,7 @@ fn AddonBody(
                     <p class="error" role="alert">{error.to_string()}</p>
                 }.into_fresh(),
                 Some(Ok(entry)) => {
+                    crate::route::finish_restore();
                     let sources = source_line(
                         &entry.sources,
                         &library,

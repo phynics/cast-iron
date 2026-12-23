@@ -391,9 +391,10 @@ fn Reader(library: Library) -> impl IntoView {
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
 
-    // After each route change: scroll to the anchor or the top, and move focus to <main>
-    // so that screen readers announce the new page. Search edits its own route while the user
-    // types, so a change from one search route to another leaves scroll and focus alone.
+    // After each route change: scroll to the anchor or the top, or on Back and Forward to where
+    // the reader left the page, and move focus to <main> so that screen readers announce the new
+    // page. Search edits its own route while the user types, so a change from one search route to
+    // another leaves scroll and focus alone.
     Effect::new(move |previous: Option<Route>| {
         let route = current.get();
         let first = previous.is_none();
@@ -453,16 +454,16 @@ fn Reader(library: Library) -> impl IntoView {
             let worksheet_focus =
                 route == Route::Spellcasting && views::spellcasting::consume_row_focus();
             match (route.anchor(), route.section(), restore) {
-                (Some(anchor), _, _) => {
+                // Back and Forward return to the offset, also when the address names a place
+                // (#956). A section still takes focus on its heading and marks its stop.
+                (Some(_), _, Some(y)) | (None, None, Some(y)) => route::restore_offset(y),
+                (Some(anchor), _, None) => {
                     route::scroll_to_anchor(&anchor);
                 }
                 // The page is not in the document yet on a first load: it jumps itself when it
                 // has rendered (`EntryView`). The jump moves focus to the section's heading,
                 // unless the reader has focused a control since.
-                (None, Some(section), _) => {
-                    route::scroll_to_section_with(section, moves_focus);
-                }
-                (None, None, Some(y)) => route::restore_offset(y),
+                (None, Some(section), _) => route::arrive_at_section(section, moves_focus),
                 (None, None, None) => route::open_at_start(),
             }
             route::activate_arrival_scroll();
