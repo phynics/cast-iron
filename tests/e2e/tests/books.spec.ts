@@ -1305,6 +1305,22 @@ installedTest("Typing bestiary leaves the books that hold it, opens their groups
   await expect(findField(page)).toHaveValue("BÉSTIARY");
 });
 
+installedTest("Find a book also finds the books of a series and of a named group (#973)", async ({ page }) => {
+  await page.goto("#/books");
+  const series = sources.find((source) =>
+    source.series_kind === "adventure-path" && source.series &&
+    sources.some((other) => other.series === source.series && !fold(other.title).includes(fold(source.series!))))!.series!;
+  const volumes = sources.filter((source) => fold(source.title).includes(fold(series)) || fold(source.series ?? "").includes(fold(series)));
+  await findField(page).fill(series.toLowerCase());
+  await expect(findStatus(page)).toContainText(volumes.length === 1 ? "1 book matches" : `${grouped(volumes.length)} books match`);
+  const shown = (await rowIds(page.locator("main"))) as string[];
+  expect([...shown].sort()).toEqual(volumes.map((source) => source.id).sort());
+
+  await findField(page).fill("adventure paths");
+  const path = sources.find((source) => source.series_kind === "adventure-path" && tierOf(source) === "Adventures")!;
+  await expect(page.locator(`.book-directory-item[data-book-id="${path.id}"]`)).toBeVisible();
+});
+
 installedTest("A search keeps book order inside a group and never sorts alphabetically", async ({ page }) => {
   await page.goto("#/books");
   const before = (await rowIds(page.locator('.book-tier[data-tier="Rulebooks"]'))) as string[];

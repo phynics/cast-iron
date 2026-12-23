@@ -12,18 +12,23 @@ use crate::diagnostics::{self, InstallRecord};
 use crate::js;
 use crate::store::{self, ActiveLibrary, PendingInstall};
 use cast_iron_schema::{ContentManifest, ManifestFile};
-use futures::future::join_all;
+use futures::future::{Either, join_all, select};
 use plan::{
-    CONCURRENCY, Failure, FailureKind, InstallPlan, MAX_ATTEMPTS, Phase, Progress, backoff_ms,
-    validate_manifest, verify_file,
+    CONCURRENCY, DamagedFile, Failure, FailureKind, InstallPlan, MAX_ATTEMPTS, Phase, Progress,
+    backoff_ms, validate_manifest, verify_file,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use web_sys::Cache;
 
 pub use plan::PlanError;
 
 /// Called as the installer moves: the phase it is in and the files and bytes verified so far.
 pub type Report<'a> = &'a dyn Fn(Phase, Progress);
+
+/// How often the progress of a running download is reported. A file of 20 MB then moves the bar
+/// while it arrives, and a fast connection does not redraw for every chunk.
+const PROGRESS_TICK_MS: u32 = 400;
 
 /// Path of the copy of the manifest that is stored with a version, relative to `content/`.
 pub fn stored_manifest_path(version: &str) -> String {
@@ -32,22 +37,23 @@ pub fn stored_manifest_path(version: &str) -> String {
 
 /// Fetches and validates `content/manifest.json` from the network.
 pub async fn fetch_manifest() -> Result<ContentManifest, Failure> {
-    let bytes = content_cache::fetch_network("manifest.json")
+    let bytes = content_cache::fetch_network("manifest.json", Rc::new(|_: u64| ()))
         .await
         .map_err(|e| match e {
             FetchError::Network(_) => Failure::new(
                 FailureKind::Network,
-                "Cannot reach the library. Check your connection and try again.",
+                "Couldn’t reach the library. Check your connection and try again.",
+                format!("manifest.json: {e}"),
             ),
-            FetchError::Status(code) => Failure::new(
-                FailureKind::Network,
-                format!("The library manifest is not available (HTTP {code})."),
-            ),
+            FetchError::Status(_) => {
+                Failure::plain(FailureKind::Server, format!("manifest.json: {e}"))
+            }
         })?;
     let manifest: ContentManifest = serde_json::from_slice(&bytes).map_err(|e| {
         Failure::new(
             FailureKind::Integrity,
-            format!("The library manifest is not valid: {e}"),
+            plan::DAMAGED_LIST,
+            format!("manifest.json is not valid: {e}"),
         )
     })?;
     validate_manifest(&manifest)?;
@@ -72,14 +78,17 @@ pub async fn check_for_update(active_version: &str) -> Result<UpdateCheck, Failu
 }
 
 /// Downloads, verifies, and activates a library. Safe to call again after a failure:
-/// files that are already cached and verify are skipped.
+/// files that are already cached and verify are skipped. Fails as [`FailureKind::Busy`], before it
+/// changes anything, when another tab is downloading.
 pub async fn install(
     manifest: &ContentManifest,
     report: Report<'_>,
 ) -> Result<ActiveLibrary, Failure> {
     let version = manifest.content_version.clone();
-    let plan = RefCell::new(InstallPlan::new(manifest.clone())?);
+    let plan = Rc::new(RefCell::new(InstallPlan::new(manifest.clone())?));
     let say = |phase: Phase| report(phase, plan.borrow().progress());
+    // Held until this function returns, whatever the outcome.
+    let _lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
 
     let started = diagnostics::now();
     let started_at = js::now_ms();
@@ -114,7 +123,7 @@ pub async fn install(
     let needed = plan.borrow().remaining_bytes();
     let estimate = js::storage_estimate().await;
     plan::check_space(needed, estimate.usage, estimate.quota)
-        .map_err(|e| Failure::new(FailureKind::Quota, e.to_string()))?;
+        .map_err(|e| Failure::new(FailureKind::Quota, e.to_string(), ""))?;
 
     say(Phase::Downloading);
     let first_failure: RefCell<Option<Failure>> = RefCell::new(None);
@@ -127,7 +136,11 @@ pub async fn install(
                 return;
             };
             let file = plan.borrow().file(index).clone();
-            match download_file(&cache, &file).await {
+            let received: Rc<dyn Fn(u64)> = {
+                let plan = Rc::clone(&plan);
+                Rc::new(move |bytes: u64| plan.borrow_mut().mark_received(index, bytes))
+            };
+            match download_file(&cache, &file, received).await {
                 Ok(()) => {
                     plan.borrow_mut().mark_verified(index);
                     say(Phase::Downloading);
@@ -139,13 +152,14 @@ pub async fn install(
             }
         }
     };
-    join_all((0..CONCURRENCY).map(|_| worker())).await;
+    let downloads = join_all((0..CONCURRENCY).map(|_| worker()));
+    with_ticks(downloads, || say(Phase::Downloading)).await;
     if let Some(failure) = first_failure.into_inner() {
         return Err(failure);
     }
 
     let stored = serde_json::to_vec(manifest)
-        .map_err(|e| Failure::new(FailureKind::Storage, e.to_string()))?;
+        .map_err(|e| Failure::plain(FailureKind::Storage, e.to_string()))?;
     content_cache::put(&cache, &stored_manifest_path(&version), &stored)
         .await
         .map_err(storage_message)?;
@@ -190,6 +204,39 @@ pub async fn install(
     Ok(active)
 }
 
+/// Runs `work` to its end and calls `tick` every [`PROGRESS_TICK_MS`] on the way.
+async fn with_ticks<T>(work: impl Future<Output = T>, tick: impl Fn()) -> T {
+    futures::pin_mut!(work);
+    loop {
+        let pause = js::sleep(PROGRESS_TICK_MS);
+        futures::pin_mut!(pause);
+        let turn = select(work, pause).await;
+        match turn {
+            Either::Left((done, _)) => return done,
+            Either::Right(((), rest)) => {
+                tick();
+                work = rest;
+            }
+        }
+    }
+}
+
+fn another_tab() -> Failure {
+    Failure::plain(FailureKind::Busy, "")
+}
+
+/// What the cache already holds of `manifest`, by the names of its keys. Zero files when the cache
+/// is missing. The install screen shows it before the reader resumes an interrupted download.
+pub async fn kept_progress(manifest: &ContentManifest) -> Progress {
+    let urls = match content_cache::open_existing(&manifest.content_version).await {
+        Ok(Some(cache)) => content_cache::cached_paths(&cache)
+            .await
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    plan::kept_files(manifest, &urls)
+}
+
 /// How many library files the cache of `version` holds. Zero when the cache is missing. It
 /// lists the cache's keys and reads no body, so a paused update can show its progress at once;
 /// the installer re-verifies each file when it resumes.
@@ -204,8 +251,12 @@ pub async fn cached_file_count(version: &str) -> usize {
 }
 
 /// Drops a partly downloaded version that is no longer offered: its cache and its marker.
-/// The marker goes only if it names this version, so a newer download is never forgotten.
+/// The marker goes only if it names this version, so a newer download is never forgotten. Another
+/// tab that is downloading keeps its files.
 pub async fn discard_pending(version: &str) {
+    let Some(_lock) = js::hold_install_lock().await else {
+        return;
+    };
     let _ = content_cache::delete(&content_cache::cache_name(version)).await;
     if let Ok(Some(pending)) = store::pending_install().await
         && pending.content_version == version
@@ -225,63 +276,127 @@ pub async fn remove_other_caches(keep: &str) {
     }
 }
 
-/// What a verification pass covered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VerifyReport {
-    pub files: usize,
-    pub bytes: u64,
-}
-
-/// Re-reads every manifest file from the Cache API and re-hashes it.
-pub async fn verify_installed(
+/// Re-reads every manifest file from the Cache API and re-hashes it. Goes on after a damaged file,
+/// so a repair can fetch all of them at once.
+pub async fn damaged_files(
     manifest: &ContentManifest,
     report: Report<'_>,
-) -> Result<VerifyReport, Failure> {
-    let cache = content_cache::open_existing(&manifest.content_version)
-        .await
-        .map_err(storage_message)?
-        .ok_or_else(|| {
-            Failure::new(
-                FailureKind::Integrity,
-                "The library cache is missing from this device.",
-            )
-        })?;
-    let total = manifest.files.len();
+) -> Result<Vec<DamagedFile>, Failure> {
+    let cache = installed_cache(manifest).await?;
+    let mut damaged = Vec::new();
     let mut bytes_done = 0u64;
     for (index, file) in manifest.files.iter().enumerate() {
-        let bytes = content_cache::read(&cache, &file.path)
-            .await
-            .map_err(storage_message)?
-            .ok_or_else(|| {
-                Failure::new(
-                    FailureKind::Integrity,
-                    format!("{} is missing from storage.", file.path),
-                )
-            })?;
-        let sha = js::sha256_hex(&bytes)
-            .await
-            .map_err(|e| Failure::new(FailureKind::Storage, e))?;
-        verify_file(file, bytes.len() as u64, &sha).map_err(|e| {
-            Failure::new(
-                FailureKind::Integrity,
-                format!("{} failed verification: {e}.", file.path),
-            )
-        })?;
+        let problem = match content_cache::read(&cache, &file.path).await {
+            Ok(Some(bytes)) => {
+                let sha = js::sha256_hex(&bytes).await.map_err(unreadable)?;
+                verify_file(file, bytes.len() as u64, &sha)
+                    .err()
+                    .map(|e| format!("{} failed verification: {e}.", file.path))
+            }
+            Ok(None) => Some(format!("{} is missing from storage.", file.path)),
+            Err(e) => Some(format!("{} cannot be read: {e}.", file.path)),
+        };
+        if let Some(detail) = problem {
+            damaged.push(DamagedFile { index, detail });
+        }
         bytes_done += file.bytes;
         report(
             Phase::Verifying,
             Progress {
                 files_done: index + 1,
-                files_total: total,
+                files_total: manifest.files.len(),
                 bytes_done,
                 bytes_total: manifest.total_bytes,
             },
         );
     }
-    Ok(VerifyReport {
-        files: total,
-        bytes: manifest.total_bytes,
-    })
+    Ok(damaged)
+}
+
+/// The last step before an activation: every file must verify.
+async fn verify_installed(manifest: &ContentManifest, report: Report<'_>) -> Result<(), Failure> {
+    let damaged = damaged_files(manifest, report).await?;
+    if damaged.is_empty() {
+        Ok(())
+    } else {
+        Err(Failure::plain(
+            FailureKind::Integrity,
+            plan::damage_detail(&damaged),
+        ))
+    }
+}
+
+/// Downloads the `damaged` files of the installed library again. Each new file verifies before it
+/// replaces the stored one and is read back after that; the other files and the record of the
+/// active library stay as they are. The caller has asked the server first whether it still offers
+/// this version: a library that was replaced there has no files to fetch.
+pub async fn repair(
+    manifest: &ContentManifest,
+    damaged: &[DamagedFile],
+    report: Report<'_>,
+) -> Result<(), Failure> {
+    let _lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
+    let cache = installed_cache(manifest).await?;
+    let mut progress = Progress {
+        files_total: damaged.len(),
+        bytes_total: damaged
+            .iter()
+            .map(|each| manifest.files[each.index].bytes)
+            .sum(),
+        ..Progress::default()
+    };
+    report(Phase::Downloading, progress);
+    for each in damaged {
+        let file = &manifest.files[each.index];
+        // A repair that stopped halfway has already replaced some of them.
+        if !cached_file_is_good(&cache, file).await {
+            let arrived = Rc::new(Cell::new(0u64));
+            let received: Rc<dyn Fn(u64)> = {
+                let arrived = Rc::clone(&arrived);
+                Rc::new(move |bytes: u64| arrived.set(bytes))
+            };
+            let tick = || {
+                let mut now = progress;
+                now.bytes_done += arrived.get().min(file.bytes);
+                report(Phase::Downloading, now);
+            };
+            with_ticks(download_file(&cache, file, received), tick).await?;
+            if !cached_file_is_good(&cache, file).await {
+                return Err(Failure::plain(
+                    FailureKind::Storage,
+                    format!("{} does not verify after it was stored.", file.path),
+                ));
+            }
+        }
+        progress.files_done += 1;
+        progress.bytes_done += file.bytes;
+        report(Phase::Downloading, progress);
+    }
+    Ok(())
+}
+
+/// The cache of a library that is installed. A cache that is gone has nothing to repair: the next
+/// start finds it missing and offers the whole download.
+async fn installed_cache(manifest: &ContentManifest) -> Result<Cache, Failure> {
+    let version = &manifest.content_version;
+    content_cache::open_existing(version)
+        .await
+        .map_err(unreadable)?
+        .ok_or_else(|| {
+            Failure::new(
+                FailureKind::Storage,
+                "The library’s files are gone from this device. Reload the page to continue.",
+                format!("The cache for library {version} is missing."),
+            )
+        })
+}
+
+fn unreadable(detail: String) -> Failure {
+    Failure::new(
+        FailureKind::Storage,
+        "This browser couldn’t read its stored library. Reload the page and try again.",
+        detail,
+    )
 }
 
 /// The boot check. Confirms that the active library's cache exists and holds every file of the
@@ -351,14 +466,18 @@ async fn cached_file_is_good(cache: &Cache, file: &ManifestFile) -> bool {
 }
 
 /// Fetches one file with retries, verifies it, and only then puts it in the cache.
-async fn download_file(cache: &Cache, file: &ManifestFile) -> Result<(), Failure> {
-    let mut last = Failure::new(FailureKind::Network, "no attempt was made");
+async fn download_file(
+    cache: &Cache,
+    file: &ManifestFile,
+    received: Rc<dyn Fn(u64)>,
+) -> Result<(), Failure> {
+    let mut last = Failure::plain(FailureKind::Network, "no attempt was made");
     for attempt in 1..=MAX_ATTEMPTS {
-        match fetch_verified(file).await {
+        match fetch_verified(file, Rc::clone(&received)).await {
             Ok(bytes) => {
                 return content_cache::put(cache, &file.path, &bytes)
                     .await
-                    .map_err(storage_message);
+                    .map_err(|e| storage_message(format!("{}: {e}", file.path)));
             }
             Err(failure) => last = failure,
         }
@@ -366,41 +485,43 @@ async fn download_file(cache: &Cache, file: &ManifestFile) -> Result<(), Failure
             js::sleep(backoff_ms(attempt)).await;
         }
     }
-    Err(Failure::new(
-        last.kind,
-        format!(
-            "{}: {} (after {MAX_ATTEMPTS} attempts)",
-            file.path, last.message
-        ),
-    ))
+    last.detail = format!(
+        "{}: {} (after {MAX_ATTEMPTS} attempts)",
+        file.path, last.detail
+    );
+    Err(last)
 }
 
-async fn fetch_verified(file: &ManifestFile) -> Result<Vec<u8>, Failure> {
-    let bytes = content_cache::fetch_network(&file.path)
+async fn fetch_verified(
+    file: &ManifestFile,
+    received: Rc<dyn Fn(u64)>,
+) -> Result<Vec<u8>, Failure> {
+    let bytes = content_cache::fetch_network(&file.path, received)
         .await
-        .map_err(|e| Failure::new(FailureKind::Network, e.to_string()))?;
+        .map_err(|e| {
+            let kind = match e {
+                FetchError::Network(_) => FailureKind::Network,
+                FetchError::Status(_) => FailureKind::Server,
+            };
+            Failure::plain(kind, e.to_string())
+        })?;
     let sha = js::sha256_hex(&bytes)
         .await
-        .map_err(|e| Failure::new(FailureKind::Storage, e))?;
+        .map_err(|e| Failure::plain(FailureKind::Storage, e))?;
     verify_file(file, bytes.len() as u64, &sha)
-        .map_err(|e| Failure::new(FailureKind::Integrity, e.to_string()))?;
+        .map_err(|e| Failure::plain(FailureKind::Integrity, e.to_string()))?;
     Ok(bytes)
 }
 
-fn storage_message(message: String) -> Failure {
-    let kind = if message.contains("Quota") {
+fn storage_message(detail: String) -> Failure {
+    let kind = if detail.contains("Quota") {
         FailureKind::Quota
     } else {
         FailureKind::Storage
     };
-    let text = if kind == FailureKind::Quota {
-        format!("The browser ran out of storage space: {message}")
-    } else {
-        format!("The browser could not store the library: {message}")
-    };
-    Failure::new(kind, text)
+    Failure::plain(kind, detail)
 }
 
 fn storage_failure(error: store::StoreError) -> Failure {
-    Failure::new(FailureKind::Storage, error.to_string())
+    Failure::plain(FailureKind::Storage, error.to_string())
 }

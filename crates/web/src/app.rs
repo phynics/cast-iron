@@ -23,7 +23,7 @@ use crate::views::{
     entry::Entry,
     header_action::{HeaderAction, InstallGuide},
     home::Home,
-    installer::InstallerScreen,
+    installer::{InstallNotice, InstallerScreen, OtherTabScreen},
     legal::Legal,
     live_list::{self, LiveList},
     not_found::NotFound,
@@ -44,8 +44,10 @@ pub enum Boot {
     Starting,
     /// No usable library. `notice` says why, when a library was expected.
     Install {
-        notice: Option<String>,
+        notice: Option<InstallNotice>,
     },
+    /// No usable library yet, and another tab is downloading it. This tab waits for that one.
+    OtherTab,
     Ready(Library),
     BookSelection {
         active: ActiveLibrary,
@@ -79,6 +81,8 @@ pub struct AppCtx {
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
     pub shell_update: RwSignal<Option<String>>,
+    /// A library update just finished. The Reader that opens on the new library takes this.
+    pub library_updated: RwSignal<bool>,
     /// The shell version that the controlling service worker reports, once it answers. The
     /// report link reads it; Settings asks the same worker for the same value.
     pub app_version: RwSignal<Option<String>>,
@@ -100,14 +104,39 @@ impl AppCtx {
                     message,
                 },
                 Err(error) => Boot::Install {
-                    notice: Some(format!(
-                        "The library was installed but cannot be opened: {error}"
-                    )),
+                    notice: Some(InstallNotice {
+                        text: "The library was downloaded, but it can’t be opened. Download it again to continue.",
+                        detail: Some(error.to_string()),
+                    }),
                 },
             });
             // The installer's focused status line is gone with the screen, and the Reader does
             // not move focus on its first route, so focus would fall to the body (#12).
             request_animation_frame(focus_main);
+        });
+    }
+
+    /// Shows that another tab is downloading the first library.
+    pub fn show_other_tab(self) {
+        self.boot.set(Boot::OtherTab);
+        // The button that had focus is gone with the installer.
+        request_animation_frame(focus_main);
+    }
+
+    /// Waits for the tab that downloads the library, then decides again what to show.
+    pub fn follow_other_tab(self) {
+        spawn_local(async move {
+            if !js::install_lock_free().await {
+                js::sleep(2_000).await;
+            }
+            let boot = boot_check().await;
+            if self
+                .boot
+                .with_untracked(|shown| matches!(shown, Boot::OtherTab))
+            {
+                self.boot.set(boot);
+                request_animation_frame(focus_main);
+            }
         });
     }
 
@@ -144,11 +173,17 @@ async fn boot_check() -> Boot {
     match store::active_library().await {
         Err(error) => Boot::Fatal(error.to_string()),
         Ok(None) => {
-            let interrupted = store::pending_install().await.ok().flatten().is_some();
+            if store::pending_install().await.ok().flatten().is_none() {
+                return Boot::Install { notice: None };
+            }
+            // The marker means a download that stopped, or one that another tab is still running.
+            let text = match js::install_lock_held().await {
+                Some(true) => return Boot::OtherTab,
+                Some(false) => "An earlier download did not finish.",
+                None => "An earlier download did not finish, or another tab is still downloading.",
+            };
             Boot::Install {
-                notice: interrupted.then(|| {
-                    "An earlier download did not finish. Files that were already verified are kept, so it continues where it stopped.".to_string()
-                }),
+                notice: Some(InstallNotice { text, detail: None }),
             }
         }
         Ok(Some(active)) => match Library::load(&active).await {
@@ -158,9 +193,10 @@ async fn boot_check() -> Boot {
                 message,
             },
             Err(error) => Boot::Install {
-                notice: Some(format!(
-                    "The stored library is incomplete ({error}). Download it again to continue."
-                )),
+                notice: Some(InstallNotice {
+                    text: "The library on this device is incomplete. Download it again to continue.",
+                    detail: Some(error.to_string()),
+                }),
             },
         },
     }
@@ -208,6 +244,7 @@ pub fn App() -> impl IntoView {
         recents: RwSignal::new(Vec::new()),
         app_check: RwSignal::new(AppCheck::Idle),
         shell_update: RwSignal::new(None),
+        library_updated: RwSignal::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
     };
@@ -274,6 +311,7 @@ pub fn App() -> impl IntoView {
                 <div class="app app-loading" role="status">"Loading Cast Iron…"</div>
             }.into_any(),
             Boot::Install { notice } => view! { <InstallerScreen notice /> }.into_any(),
+            Boot::OtherTab => view! { <OtherTabScreen /> }.into_any(),
             Boot::Ready(library) => view! { <Reader library /> }.into_any(),
             Boot::BookSelection { active, message } => view! { <BookSelectionRecovery active message /> }.into_any(),
             Boot::Fatal(engine) => view! { <StorageFailure engine /> }.into_any(),
@@ -378,11 +416,36 @@ fn focus_main() {
     }
 }
 
+/// Follows the book choice of another tab: each time this page gets the focus or comes back into
+/// view it reads the stored set again.
+fn follow_book_choice(library: Library) {
+    let read = move || {
+        let library = library.clone();
+        spawn_local(async move { library.refresh_selection().await });
+    };
+    let shown = read.clone();
+    let focus = window_event_listener(leptos::ev::focus, move |_| read());
+    // It fires on the document and bubbles to the window.
+    let visible = window_event_listener_untyped("visibilitychange", move |_| {
+        let hidden = web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| document.hidden());
+        if !hidden {
+            shown();
+        }
+    });
+    on_cleanup(move || {
+        focus.remove();
+        visible.remove();
+    });
+}
+
 /// The frame around every screen once a library is ready.
 #[component]
 fn Reader(library: Library) -> impl IntoView {
     let updates = crate::updates::UpdateCtx::provide(library.active().clone());
     crate::reading_place::install(library.version());
+    follow_book_choice(library.clone());
     provide_context(library);
     provide_context(updates);
     let app = use_app();

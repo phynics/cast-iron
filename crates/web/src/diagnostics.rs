@@ -748,6 +748,10 @@ pub fn record_search_painted(
                 };
                 push_keep_first(list, sample, MAX_SEARCHES);
             });
+            // A launch that ends without Diagnostics being opened must still count its searches.
+            if matches!(kind, SearchKind::Results) {
+                spawn_persist();
+            }
         });
     });
 }

@@ -339,6 +339,16 @@ test.describe("iOS Safari", () => {
     await expect(button).toBeFocused();
   });
 
+  test("The install screen shows the Home Screen advice above Download", async ({ page }) => {
+    await page.goto("./");
+    const download = page.getByRole("button", { name: "Download", exact: true });
+    await expect(download).toBeVisible();
+    const advice = page.locator(".install-guidance");
+    await expect(advice).toBeVisible();
+    await expect(advice).toContainText("open Cast Iron from your Home Screen before downloading");
+    expect((await advice.boundingBox())!.y).toBeLessThan((await download.boundingBox())!.y);
+  });
+
   test("Settings offers the same guidance and returns focus to its button", async ({ page }) => {
     await installLibrary(page);
     await page.goto("#/settings");
