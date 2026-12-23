@@ -6,6 +6,7 @@ use crate::spellcasting::{
 };
 use crate::views::{fresh::IntoFresh, icons, quick_search::wrap_tab_focus, spells, util};
 use cast_iron_schema::{EntryId, EntryKind, SpellLists};
+use cast_iron_search::normalize;
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::JsCast;
 
@@ -1179,11 +1180,11 @@ pub(super) fn ChoiceMenu(
         });
     };
     let filtered = Memo::new(move |_| {
-        let needle = query.with(|query| query.trim().to_lowercase());
+        let needle = query.with(|query| normalize(query));
         options.with(|options| {
             options
                 .iter()
-                .filter(|(_, title)| needle.is_empty() || title.to_lowercase().contains(&needle))
+                .filter(|(_, title)| needle.is_empty() || normalize(title).contains(&needle))
                 .cloned()
                 .collect::<Vec<_>>()
         })

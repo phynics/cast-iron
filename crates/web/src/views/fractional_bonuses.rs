@@ -7,6 +7,7 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
+use cast_iron_search::normalize;
 use leptos::{prelude::*, task::spawn_local};
 use std::num::NonZeroU16;
 use wasm_bindgen::JsCast;
@@ -209,7 +210,7 @@ fn class_choices(library: &crate::library::Library) -> Vec<ClassChoice> {
             };
             ClassChoice {
                 id: entry.id.clone(),
-                search: entry.title.to_lowercase(),
+                search: normalize(&entry.title),
                 title: entry.title.clone(),
                 detail,
             }
@@ -455,7 +456,7 @@ fn class_picker(
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
     let matches = Memo::new(move |_| {
-        let needle = query.with(|query| query.trim().to_lowercase());
+        let needle = query.with(|query| normalize(query));
         choices.with_value(|choices| {
             choices
                 .iter()

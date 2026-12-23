@@ -13,6 +13,7 @@ use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::{effect, set_title};
 use cast_iron_schema::{EntryId, SpellLists};
+use cast_iron_search::normalize;
 use leptos::{prelude::*, task::spawn_local};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use wasm_bindgen::JsCast;
@@ -1228,7 +1229,7 @@ fn Book(page: Page) -> impl IntoView {
                         }
                     });
                     if selected.is_none() || level.is_some() {
-                        rows.push((id.clone(), level, page.title(&spell).to_lowercase()));
+                        rows.push((id.clone(), level, normalize(&page.title(&spell))));
                     }
                 }
                 cast_iron_sort::sort_by(&mut rows, |a, b| {
@@ -1242,8 +1243,7 @@ fn Book(page: Page) -> impl IntoView {
         })
     });
     let matches = Memo::new(move |_| {
-        let (title, level) =
-            filter.with(|f| (f.title.trim().to_lowercase(), f.level.parse::<u8>().ok()));
+        let (title, level) = filter.with(|f| (normalize(&f.title), f.level.parse::<u8>().ok()));
         rows.with(|rows| {
             rows.iter()
                 .filter(|(_, number, name)| {

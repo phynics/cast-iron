@@ -20,7 +20,7 @@ use crate::views::util::{addon_name, kind_name, local_resource, set_title};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, CORRECTION_MAX_HITS, FilterCounts, Filters, Hit, HitSummary, Query,
-    SearchIndex,
+    SearchIndex, normalize,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -661,10 +661,10 @@ fn publication_page(
     show_all: bool,
     choices: &BTreeMap<Tier, bool>,
 ) -> PublicationPage {
-    let filter = filter.trim().to_lowercase();
+    let filter = normalize(filter);
     let selected_set: BTreeSet<&str> = cast_iron_sort::set_of(selected.iter().map(String::as_str));
     let name_matches =
-        |source: &SourceInfo| filter.is_empty() || source.title.to_lowercase().contains(&filter);
+        |source: &SourceInfo| filter.is_empty() || normalize(&source.title).contains(&filter);
     let with_results = sources.iter().filter(|s| count_of(&s.id) > 0).count();
     let tiers_with_results: BTreeSet<Tier> =
         cast_iron_sort::set_of(sources.iter().filter(|s| count_of(&s.id) > 0).map(Tier::of));
@@ -3768,6 +3768,11 @@ mod tests {
         assert_eq!(page.ids(), ["apg"]);
         assert_eq!(page.matches, 1);
         assert_eq!(page.more, 0);
+        // A phone types a curly apostrophe; the title prints a straight one (#975).
+        for typed in ["player's", "player\u{2019}s", "players guide"] {
+            let page = page_of(&sources, &counts, &[], typed, false);
+            assert_eq!(page.ids(), ["apg"], "{typed}");
+        }
         let none = page_of(&sources, &counts, &[], "bestiary", false);
         assert!(
             none.ids().is_empty(),
