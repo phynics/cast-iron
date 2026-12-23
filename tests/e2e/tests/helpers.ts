@@ -1270,7 +1270,7 @@ export async function seedHome(
   }: {
     recents?: { id: string; title: string }[];
     stars?: { id: string; title: string; kind: string }[];
-    continuePoints?: { source: string; entry_id: string; read_at: number }[];
+    continuePoints?: { source: string; entry_id: string; read_at: number; place?: object }[];
   },
 ) {
   // Stage on Legal, not Settings: Settings has its own storage and service worker reads in flight

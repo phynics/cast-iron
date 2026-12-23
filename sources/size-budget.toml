@@ -54,4 +54,6 @@ largest_file_bytes = 30970000
 # The attack routine saves its weapons, keeps its result in view and shows its uses (#920): reading and
 # writing the weapon record (about 25 KB), its load and save, the use picker and the result line.
 # Added 54,771 bytes. Measured 3,907,796 bytes.
-wasm_bytes = 3912000
+# Continue reading opens at the place in the entry (#921): the place, its search in the page and the
+# copy that a closing page leaves for the next start. Added 18,335 bytes. Measured 3,926,131 bytes.
+wasm_bytes = 3930000

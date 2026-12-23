@@ -381,6 +381,7 @@ fn focus_main() {
 #[component]
 fn Reader(library: Library) -> impl IntoView {
     let updates = crate::updates::UpdateCtx::provide(library.active().clone());
+    crate::reading_place::install(library.version());
     provide_context(library);
     provide_context(updates);
     let app = use_app();
@@ -437,7 +438,7 @@ fn Reader(library: Library) -> impl IntoView {
             route::stay_at_entry();
             None
         } else {
-            route::arrive_at_entry()
+            route::arrive_at_entry(&route)
         };
         // A newer navigation cancels this frame (the route signal bumps the generation when it
         // changes), and a control the reader focused since keeps focus: the frame then scrolls
@@ -462,7 +463,7 @@ fn Reader(library: Library) -> impl IntoView {
                     route::scroll_to_section_with(section, moves_focus);
                 }
                 (None, None, Some(y)) => route::restore_offset(y),
-                (None, None, None) => route::scroll_to_top(),
+                (None, None, None) => route::open_at_start(),
             }
             route::activate_arrival_scroll();
             if moves_focus && !first && !to_search && !section_jump && !worksheet_focus {
