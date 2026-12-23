@@ -18,6 +18,22 @@ test("Home blurbs describe the lists as they are", async ({ page }) => {
   await page.goto("#/");
   await expect(page.getByText("Class variants, with a filter by class", { exact: true })).toBeVisible();
   await expect(page.getByText("Standard and alternate traits of every race", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bloodlines, domains, rage powers, and other class choices", { exact: true })).toBeVisible();
+});
+
+test("Compact spell rows are shorter than Expanded ones on a wide screen too (#976)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard/3");
+  const row = page.locator(".spell-row:has(.spell-gist)").first();
+  await expect(row).toBeVisible();
+  const height = async () => (await row.boundingBox())!.height;
+  const expanded = await height();
+  await page.locator(".level-nav").getByRole("button", { name: "Compact rows" }).click();
+  await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "compact");
+  const compact = await height();
+  expect(compact).toBeGreaterThanOrEqual(44);
+  expect(compact).toBeLessThan(expanded - 8);
 });
 
 test("A long kind opens one letter group, focuses it, and Back returns to it", async ({ page }) => {

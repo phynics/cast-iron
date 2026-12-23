@@ -56,7 +56,7 @@ pub fn blurb(kind: EntryKind) -> &'static str {
         EntryKind::Haunt => "Haunts and how to destroy them",
         EntryKind::Deity => "Deities, by alignment, domain, and pantheon",
         EntryKind::Template => "Changes that make a new creature out of another",
-        EntryKind::ClassOption => "Options chosen in place of a class feature",
+        EntryKind::ClassOption => "Bloodlines, domains, rage powers, and other class choices",
     }
 }
 
@@ -494,6 +494,8 @@ mod tests {
             assert!(!blurb(kind).is_empty());
             assert!(!blurb(kind).ends_with('.'), "one line, no full stop");
         }
+        // Most class options are choices that a feature grants, not replacements of one (#976).
+        assert!(!blurb(EntryKind::ClassOption).contains("in place of"));
     }
 
     #[test]
