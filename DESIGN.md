@@ -96,6 +96,7 @@ Rules that apply to every role:
 
 - Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding.
 - Keyboard focus uses the global `:focus-visible` ring (3 px `--focus`). Do not remove it. Below 48 rem the fixed bottom tab bar must not cover a focused control: `html` sets `scroll-padding-bottom` to `--nav-h` plus the safe-area inset plus `--space-3`, so the browser scrolls a focus target clear of the bar. A sideways scroller that sits beside a control (the scope row beside `Filters`) scrolls a focused item fully into view (`on:focusin`, `scrollIntoView` with `inline: nearest`).
+- A press never drops the focus to the page body (#983). A button that is only busy keeps its place and the focus: it is `aria-disabled` and ignores presses. A press that takes its own button away first moves the focus to what it changed, or to the nearest heading (`focus_guard.rs` holds the helpers). `disabled` is for a control that cannot be used and does not have the focus. On a letter page the rows keep a `scroll-margin-top` as high as the letter bar, so Shift+Tab never puts a row behind it.
 - Selected state never relies on color alone: filters add a check mark. Navigation may mark the current page with `aria-current`; it never shows filter state.
 - Use `aria-pressed` for a toggle that keeps its place (the star), and `aria-current` for a link to the current page.
 - A selected value appears once, in its control. Filter state is route state. Icons are inline SVG with `aria-hidden="true"`, never text glyphs.
@@ -248,9 +249,9 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 | Page | H1 focus |
 |---|---|
-| Home, Manage books, kind lists, spell hub, spell lists, Feat chains | The page can focus its H1. |
+| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine | The page can focus its H1. |
 | Spellcasting | The frame ordinarily focuses `<main>`. Returning from a spell page restores focus to the originating control, with the spell level heading and then the H1 as fallbacks. |
-| Tools, Attack routine, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
+| Tools, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
 | Search | The H1 is plain. Search focuses its field. |
 
 ### Focus on route change

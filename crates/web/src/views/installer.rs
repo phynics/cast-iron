@@ -102,6 +102,7 @@ pub fn InstallPanel(
             RwSignal::new(Progress::default()),
         ),
     };
+    // `aria-disabled`, so that a check that starts by itself does not take the focus (#983).
     let disabled = move || updates.is_some_and(|ctx| ctx.checking.get() || !app.online.get());
     let primary = move || updates.is_none() || app.shell_update.get().is_none();
     let manifest = RwSignal::new(manifest);
@@ -140,6 +141,9 @@ pub fn InstallPanel(
     }
 
     let start = move || {
+        if untrack(disabled) {
+            return;
+        }
         if let Some(status) = status_ref.get_untracked() {
             let _ = status.focus();
         }
@@ -230,7 +234,7 @@ pub fn InstallPanel(
                     }
                     // Settings keeps the guidance visible when the button becomes progress.
                     InstallMode::Update => view! {
-                        <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| start()>"Download library update"</button>
+                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| start()>"Download library update"</button>
                     }.into_any(),
                 },
                 Phase::Failed(failure) => {
@@ -247,7 +251,10 @@ pub fn InstallPanel(
                         {keeps.then(|| view! {
                             <p>"Files that were verified are kept, so a retry continues where it stopped."</p>
                         })}
-                        <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| {
+                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| {
+                            if untrack(disabled) {
+                                return;
+                            }
                             if matches!(phase.get_untracked(), Phase::Failed(ref f) if f.kind == FailureKind::Schema) {
                                 manifest.set(None);
                             }

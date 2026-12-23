@@ -472,11 +472,12 @@ main {
   cursor: pointer;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-2);
 }
 
-.btn:disabled {
+/* A busy button is `aria-disabled` and ignores presses: `disabled` would drop the focus. */
+.btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -487,7 +488,7 @@ main {
   border-color: var(--accent);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent);
   filter: brightness(1.08);
 }
@@ -1031,7 +1032,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   position: static;
 }
 
-:root[data-short="bars"] .letter-group {
+:root[data-short="bars"] :is(.letter-group, .letter-group :is(a, button, summary)) {
   scroll-margin-top: 0;
 }
 
@@ -1050,7 +1051,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   font-weight: 500;
 }
 
-.btn-quiet:hover:not(:disabled) {
+.btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--ink);
   border-color: var(--ink-muted);
 }
@@ -1331,6 +1332,12 @@ mark {
   scroll-margin-top: calc(var(--pinned-top) + var(--letter-h));
 }
 
+/* Shift+Tab up the list: the root's scroll padding clears the masthead, and this clears the letter
+   bar under it, so the row that takes the focus is not behind the bar (#983). */
+.letter-group :is(a, button, summary) {
+  scroll-margin-top: calc(var(--letter-h) + var(--space-1));
+}
+
 @media (min-width: 48rem) {
   .letter-nav {
     height: auto;
@@ -1348,6 +1355,10 @@ mark {
   /* At most two wrapped rows fit at this width; the heading clears both. */
   .letter-group {
     scroll-margin-top: calc(var(--pinned-top) + 2 * var(--letter-h) + var(--space-1));
+  }
+
+  .letter-group :is(a, button, summary) {
+    scroll-margin-top: calc(2 * var(--letter-h) + var(--space-1));
   }
 }
 

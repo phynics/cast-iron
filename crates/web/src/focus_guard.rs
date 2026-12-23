@@ -6,8 +6,18 @@
 //! navigation generation and the element that had focus when the frame was scheduled;
 //! [`FocusTicket::verdict`] answers when the frame fires. The decision is pure ([`decide`]) and
 //! has native tests; only the two reads of the document live here.
+//!
+//! The same ticket serves a control that goes away or is disabled by its own press (#983). The
+//! browser then drops the focus to the body, and the next Tab starts again at the top of the
+//! page. The rule, in the order to try:
+//!
+//! 1. A control that is only busy stays: `aria-disabled` and a press that does nothing.
+//! 2. When the target is on the page already, call [`focus_by_id`] before the change.
+//! 3. When the change draws the target, call [`focus_after_render`] with the change, or take a
+//!    ticket at the press and give it the targets when the work is done.
 
 use std::cell::Cell;
+use wasm_bindgen::JsCast;
 
 thread_local! {
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -76,6 +86,38 @@ impl FocusTicket {
             focused_element().as_ref(),
         )
     }
+
+    /// In the next frame, focuses the first of `ids` that is on the page, and scrolls it into
+    /// view. A reader who has moved on since the ticket was taken keeps their place.
+    pub fn focus_after_render(self, ids: Vec<String>) {
+        leptos::prelude::request_animation_frame(move || {
+            if self.verdict() == Verdict::Proceed {
+                let _ = ids.iter().any(|id| focus_by_id(id));
+            }
+        });
+    }
+}
+
+/// Focuses `id` in the next frame, when the change that is being made has been drawn.
+pub fn focus_after_render(id: String) {
+    FocusTicket::take().focus_after_render(vec![id]);
+}
+
+/// Focuses the element with this id. False when the page has none, or when it cannot take the
+/// focus.
+pub fn focus_by_id(id: &str) -> bool {
+    let Some(element) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(id))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return false;
+    };
+    let _ = element.focus();
+    element
+        .owner_document()
+        .and_then(|document| document.active_element())
+        .is_some_and(|active| active == *element)
 }
 
 /// The element that has focus, or `None` when nothing has (the body or the document element).

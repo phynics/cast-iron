@@ -353,6 +353,9 @@ fn LibraryCheck() -> impl IntoView {
     let verify = {
         let library = library.clone();
         move |_: leptos::ev::MouseEvent| {
+            if untrack(busy) {
+                return;
+            }
             let manifest = library.manifest().clone();
             damaged.set(Vec::new());
             replaced.set(false);
@@ -436,7 +439,8 @@ fn LibraryCheck() -> impl IntoView {
 
     view! {
         <p>
-            <button class="btn" type="button" on:click=verify prop:disabled=busy>
+            <button class="btn" type="button" on:click=verify
+                aria-disabled=move || busy().then_some("true")>
                 "Verify library"
             </button>
         </p>
@@ -525,6 +529,8 @@ fn VersionSection() -> impl IntoView {
         let _ = updates.updated.try_set(false);
     });
     let library_heading = NodeRef::<leptos::html::H3>::new();
+    // The buttons that wait for this stay `aria-disabled` and ignore a press: `disabled` would
+    // drop the focus of a reader who has just pressed one (#983).
     let checking = move || {
         !app.online.get()
             || updates.checking.get()
@@ -532,7 +538,12 @@ fn VersionSection() -> impl IntoView {
             || matches!(app_check.get(), AppCheck::Checking | AppCheck::Reloading)
     };
 
+    let reloading = move || updates.checking.get() || app_check.get() == AppCheck::Reloading;
+
     let check_now = move |_| {
+        if untrack(checking) {
+            return;
+        }
         updates.check_now(false);
         app_check.set(AppCheck::Checking);
         spawn_local(async move {
@@ -580,8 +591,11 @@ fn VersionSection() -> impl IntoView {
                 {move || app.shell_update.get().map(|label| view! {
                     <div data-testid="app-update">
                         <p><strong>"Update ready"</strong>" · "{label}</p>
-                        <button class="btn btn-primary" type="button" prop:disabled=move || updates.checking.get() || app_check.get() == AppCheck::Reloading
+                        <button class="btn btn-primary" type="button" aria-disabled=move || reloading().then_some("true")
                             on:click=move |_| {
+                                if untrack(reloading) {
+                                    return;
+                                }
                                 app_check.set(AppCheck::Reloading);
                                 js::apply_shell_update();
                                 spawn_local(async move {
@@ -622,13 +636,16 @@ fn VersionSection() -> impl IntoView {
                                     <p role="status" data-testid="update-paused">{paused.label()}</p>
                                     <button class="btn" class:btn-primary=move || app.shell_update.with(Option::is_none)
                                         type="button" on:click=move |_| {
+                                            if untrack(checking) {
+                                                return;
+                                            }
                                             // This heading survives even when a different offer replaces Resume.
                                             if let Some(heading) = library_heading.get_untracked() {
                                                 let _ = heading.focus();
                                             }
                                             updates.check_now(true);
                                         }
-                                        prop:disabled=checking>
+                                        aria-disabled=move || checking().then_some("true")>
                                         "Resume"
                                     </button>
                                     <p class="muted">{move || if app.online.get() {
@@ -670,7 +687,8 @@ fn VersionSection() -> impl IntoView {
             </section>
 
             <p class="update-check">
-                <button class="btn" type="button" on:click=check_now prop:disabled=checking>
+                <button class="btn" type="button" on:click=check_now
+                    aria-disabled=move || checking().then_some("true")>
                     "Check now"
                 </button>
                 <span class="muted">{move || if app.online.get() {

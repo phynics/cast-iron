@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::attack_routine::*;
-use crate::focus_guard::{FocusTicket, Verdict};
+use crate::focus_guard::{focus_after_render, focus_by_id};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::dialog_entries::DialogEntries;
@@ -25,21 +25,8 @@ use editor::{Draft, WeaponEditor};
 use fields::*;
 pub(crate) use session::Session;
 
-fn focus_after_render(id: String) {
-    let ticket = FocusTicket::take();
-    request_animation_frame(move || {
-        if ticket.verdict() != Verdict::Proceed {
-            return;
-        }
-        if let Some(element) = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|doc| doc.get_element_by_id(&id))
-            .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = element.focus();
-        }
-    });
-}
+/// The id of the page's H1, which can take the focus.
+const TITLE: &str = "attack-routine-title";
 
 /// Runs a change, then scrolls so that the control that made it stays where it was: the change
 /// can take content away above it.
@@ -151,11 +138,15 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     view! {
         <div class="attack-worksheet">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1>"Attack routine"</h1>
+            <h1 id=TITLE tabindex="-1">"Attack routine"</h1>
             <p class="subtle">"Your weapons are saved offline on this device. The rest of the worksheet clears on reload."</p>
             <p class="error attack-alert" role="alert">{move || session.error()}</p>
             <button type="button" class="btn" hidden=move || !session.can_retry()
-                on:click=move |_| session.retry()>"Retry"</button>
+                on:click=move |_| {
+                    // The button goes away when the retry works.
+                    focus_by_id(TITLE);
+                    session.retry();
+                }>"Retry"</button>
             {move || corrupt.get().map(|(message, raw)| crate::views::saved_record::recovery(
                 "Your saved weapons can't be read",
                 "Copy the saved data below if you want to keep a copy, then delete the saved weapons to start fresh.",
@@ -205,8 +196,12 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                     <div class="attack-actions attack-heading">
                         <h2 class="sub-head" id="attack-sequence">"Attack sequence"</h2>
                         <button type="button" class="btn"
-                            disabled=move || !sheet.with(|s| s.roles().has_overrides())
+                            // Its own press uses it up, so it keeps the focus (#983).
+                            aria-disabled=move || (!sheet.with(|s| s.roles().has_overrides())).then_some("true")
                             on:click=move |_| {
+                                if !sheet.with_untracked(|s| s.roles().has_overrides()) {
+                                    return;
+                                }
                                 sheet.update(|sheet| sheet.roles_mut().restore_all());
                                 page.status.set("Roll assignments restored.".into());
                             }>"Restore assignments"</button>

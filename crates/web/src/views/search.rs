@@ -2650,10 +2650,14 @@ pub fn Search() -> impl IntoView {
                 view! {
                     <span aria-hidden="true">" · "</span>
                     <button type="button" class="count-action"
-                        on:click=move |_| change_filters(&|s| {
-                            s.facets.clear();
-                            s.sources.clear();
-                        })>
+                        on:click=move |_| {
+                            change_filters(&|s| {
+                                s.facets.clear();
+                                s.sources.clear();
+                            });
+                            // The action goes away with the filter (#983).
+                            focus_search_element(".result-count");
+                        }>
                         {scope.show_all_label()}
                     </button>
                 }
@@ -2672,9 +2676,13 @@ pub fn Search() -> impl IntoView {
                     <span>{MISSING_BOOK_LINE}</span>
                     <button class="count-action" type="button"
                         aria-label="Remove the missing book from this search"
-                        on:click=move |_| change_filters(&|s| {
-                            s.sources.retain(|id| known.source(id).is_some());
-                        })>
+                        on:click=move |_| {
+                            change_filters(&|s| {
+                                s.sources.retain(|id| known.source(id).is_some());
+                            });
+                            // The hint goes away with the book (#983).
+                            focus_search_element(".result-count");
+                        }>
                         "Remove it"
                     </button>
                 </p>
@@ -2730,7 +2738,9 @@ pub fn Search() -> impl IntoView {
             s.kinds.clear();
             s.sources.clear();
             s.facets.clear();
-        })
+        });
+        // The button goes away with the filters (#983).
+        focus_search_element("#filters-panel");
     };
 
     // Below 56rem the filter panel opens in the page flow under the scope row. Opening moves

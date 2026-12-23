@@ -17,6 +17,7 @@ import {
   pathToEntry,
   quickField,
   searchIcon,
+  seedHome,
   waitHomeIdle,
   waitReady,
   writeMeta,
@@ -437,6 +438,81 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
   await expect(status).toHaveText(/^(Granted\. The browser will not clear|Not granted\. On iPhone, add Cast Iron to the Home Screen)/);
   if (/^Not granted/.test(await status.innerText())) await expect(request).toBeFocused();
   else await expect(status).toBeFocused();
+});
+
+test("Keyboard focus stays on the page when a press takes its button away or keeps it busy (#983)", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Home: Undo goes away and the star that it put back has the focus.
+  const spell = corpusEntry("spell", "Fireball");
+  const other = corpusEntry("feat", "Dodge");
+  await seedHome(page, { stars: [spell, other].map(({ id, title, kind }) => ({ id, title, kind })) });
+  const star = page.locator(".home-bookmarks").getByRole("button", { name: `Star ${spell.title}`, exact: true });
+  await star.focus();
+  await page.keyboard.press("Space");
+  await expect(star).toHaveCount(0);
+  await expect(page.locator(".home-bookmarks .star-btn")).toBeFocused();
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await undo.focus();
+  await page.keyboard.press("Enter");
+  await expect(star).toBeFocused();
+  await expect(undo).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: `Restored “${spell.title}” to Starred.` })).toHaveCount(1);
+
+  // Manage books: the preset that is current again.
+  await page.goto("#/books/manage");
+  const preset = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
+  await preset("Paizo Rulebooks").focus();
+  await page.keyboard.press("Space");
+  await expect(preset("Paizo Rulebooks")).toHaveAttribute("aria-pressed", "true");
+  await undo.focus();
+  await page.keyboard.press("Enter");
+  await expect(preset("Paizo Everything")).toBeFocused();
+  await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
+
+  // Settings: a busy button ignores presses and keeps the focus.
+  await page.goto("#/settings");
+  const check = page.getByRole("button", { name: "Check now", exact: true });
+  await expect(check).toBeEnabled();
+  await check.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("update-status")).toHaveText("The library is up to date.");
+  await expect(check).toBeEnabled({ timeout: 40_000 });
+  await expect(check).toBeFocused();
+  const verify = page.getByRole("button", { name: "Verify library", exact: true });
+  await verify.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("verify-status")).toContainText("Library verified.", { timeout: 120_000 });
+  await expect(verify).toBeEnabled();
+  await expect(verify).toBeFocused();
+});
+
+test("Keyboard focus going up a letter page stays clear of the letter bar (#983)", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "WebKit leaves links out of the Tab order by default.");
+  await installLibrary(page);
+  await waitControlled(page);
+  for (const [width, height] of [[390, 844], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("#/browse/kind/feat?l=C");
+    const rows = page.locator(`#${letterId("C")} .entry-list a`);
+    await expect(rows.first()).toBeVisible();
+    // The arrival moves the focus to the heading of the letter. Wait for it.
+    await expect(page.locator(`#${letterId("C")} .letter-head`)).toBeFocused();
+    await rows.nth(40).focus();
+    await expect(rows.nth(40)).toBeFocused();
+    for (let step = 0; step < 30; step++) {
+      await page.keyboard.press("Shift+Tab");
+      const { top, bar } = await page.evaluate(() => ({
+        top: document.activeElement!.getBoundingClientRect().top,
+        bar: document.querySelector(".letter-nav")!.getBoundingClientRect().bottom,
+      }));
+      expect(top, `step ${step} at ${width} px`).toBeGreaterThanOrEqual(bar - 1);
+    }
+    await page.goto("#/legal");
+  }
 });
 
 // The levels of the headings of the page, in document order. The masthead is no part of it.
