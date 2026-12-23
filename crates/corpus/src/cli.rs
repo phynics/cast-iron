@@ -2,7 +2,7 @@
 //! `corpus-fmt`. Each command takes the arguments after its name, prints its result,
 //! and returns an error message for a non-zero exit.
 
-use crate::{Corpus, check, format_corpus, migrate, migrate_trades};
+use crate::{Corpus, check, format_corpus, migrate, migrate_family_kinds, migrate_trades};
 use std::fs;
 use std::path::PathBuf;
 
@@ -24,6 +24,10 @@ cast-iron-corpus <command>
   migrate-features [DIR]
         Declare corpus format 4 (feature facts, #540) in corpus.toml and change nothing else.
         It acts only from format 3, and a rerun finds nothing to do.
+  migrate-family-kinds [DIR]
+        Give the deity and creature template entries the kinds `deity` and `template` (#673):
+        only their `kind` line changes. Entries of those directories that lack the printed
+        labels of the family are listed and stay. Safe to repeat.
   migrate-trades [DIR] [--review FILE]
         Lower the trades of archetypes and class options to format 2, resolving each to a
         feature of a base class only where the printed name proves it, and write the trades
@@ -182,6 +186,12 @@ pub fn run_migrate_features(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+pub fn run_migrate_family_kinds(args: &[String]) -> Result<(), String> {
+    let args = parse("migrate-family-kinds", args, &[], &[])?;
+    print!("{}", migrate_family_kinds(&args.dir)?);
+    Ok(())
+}
+
 pub fn run_migrate_trades(args: &[String]) -> Result<(), String> {
     let args = parse("migrate-trades", args, &[], &["--review"])?;
     let review = args
@@ -231,6 +241,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Some("migrate") => run_migrate(&args[1..]),
         Some("migrate-layout") => run_migrate_layout(&args[1..]),
         Some("migrate-features") => run_migrate_features(&args[1..]),
+        Some("migrate-family-kinds") => run_migrate_family_kinds(&args[1..]),
         Some("migrate-trades") => run_migrate_trades(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");

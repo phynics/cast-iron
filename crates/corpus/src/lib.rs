@@ -43,6 +43,7 @@ mod inline;
 mod layout;
 mod load;
 mod migrate;
+mod migrate_families;
 mod migrate_trades;
 #[cfg(test)]
 mod testkit;
@@ -78,4 +79,5 @@ pub use fmt::{Change, FmtReport, format_corpus};
 pub use layout::{SplitReport, layout_of, migrate_layout, split_books};
 pub use load::{Corpus, Stored, list_files};
 pub use migrate::{MIGRATIONS, Migration, migrate, migrate_features, migrate_with};
+pub use migrate_families::migrate_family_kinds;
 pub use migrate_trades::{TradesReport, migrate_trades};
