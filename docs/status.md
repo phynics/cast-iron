@@ -9,7 +9,7 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 | | |
 |---|---|
 | Corpus | `phynics/cast-iron-data` tag `v0.1.81`, commit `44835cd465a7580b403da123098389ff8b15b2d1` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-81.md). |
-| Content version | `va473ea6b2d5185c4` on main; `v411cd808c673e0e0` on [release](status/2026-12-22-release-6ee1e92c-shell-update-and-spellcasting.md) |
+| Content version | `v88e6c8851cc47630` on main; `v411cd808c673e0e0` on [release](status/2026-12-22-release-6ee1e92c-shell-update-and-spellcasting.md) |
 | Library | 31,810 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 9 on main ([compact catalog and spell lists](decisions/2026-12-16-compact-library.md)) and on release |
 | `INDEX_FORMAT_VERSION` | [3 on main and release](decisions/2026-12-16-search-index-v3-postings.md) |
