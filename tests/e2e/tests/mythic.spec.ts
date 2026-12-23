@@ -193,4 +193,6 @@ test("A base spell stacks its mythic version only while Mythic Adventures is act
   // The mythic version's own page names its base.
   await page.goto(`#/entry/${mythic}`);
   await expect(page.getByRole("link", { name: "Mythic version of Magic Missile", exact: true })).toBeVisible();
+  // It is a mythic version here as it is in search, not a `Rule` (#985).
+  await expect(page.locator(".entry-meta")).toContainText(/^Mythic·/);
 });

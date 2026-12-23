@@ -36,7 +36,7 @@ use crate::views::section_switcher::SectionSwitcher;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
-    addon_base_phrase, kind_name, local_resource, recovery_details, set_title,
+    addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
 };
 use cast_iron_schema::headings::{FeatureHead, feature_heads};
 use cast_iron_schema::{
@@ -1410,6 +1410,7 @@ fn options_inserts(
 /// The kind in the metadata line: the list it opens and what it says. A trait names its
 /// category and a racial trait whether it is standard or alternate; every other kind names itself.
 /// No list holds the rules, so a rule has no route: `Rule` opened Books, which lists none (#976).
+/// A rule that adds to another entry says how, as search does: `Mythic`, not `Rule` (#985).
 fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
     match &entry.fields {
         TypedFields::Trait(fields) if !fields.category.trim().is_empty() => (
@@ -1430,8 +1431,17 @@ fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
                 }
             ),
         ),
+        _ if entry.kind == EntryKind::Rule => {
+            let addon = entry
+                .relations
+                .iter()
+                .find(|relation| relation.kind == RelationKind::Addon)
+                .and_then(|relation| relation.label);
+            let label = addon.map_or_else(|| kind_name(entry.kind), addon_name);
+            (None, label.to_string())
+        }
         _ => (
-            (entry.kind != EntryKind::Rule).then(|| Route::browse_kind(entry.kind)),
+            Some(Route::browse_kind(entry.kind)),
             kind_name(entry.kind).to_string(),
         ),
     }
@@ -1599,7 +1609,8 @@ fn EntryStar(
 mod tests {
     use super::*;
     use cast_iron_schema::{
-        FeatFields, RacialTraitFields, SpellFields, StatRow, Trade, TradeRow, TraitFields,
+        FeatFields, RacialTraitFields, Relation, RelationLabel, SpellFields, StatRow, Trade,
+        TradeRow, TraitFields,
     };
 
     #[test]
@@ -1859,5 +1870,14 @@ mod tests {
         // A rule has no list, so its kind is not a link (#976).
         let (route, label) = kind_link(&of_kind(EntryKind::Rule, TypedFields::None));
         assert_eq!((route.is_none(), label.as_str()), (true, "Rule"));
+        // The mythic rules of a spell are a rule that adds to it (#985).
+        let mut mythic = of_kind(EntryKind::Rule, TypedFields::None);
+        mythic.relations = vec![Relation {
+            kind: RelationKind::Addon,
+            target: EntryId::parse("ref/spell/fireball").unwrap(),
+            label: Some(RelationLabel::Mythic),
+        }];
+        let (route, label) = kind_link(&mythic);
+        assert_eq!((route.is_none(), label.as_str()), (true, "Mythic"));
     }
 }
