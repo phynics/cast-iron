@@ -2,7 +2,7 @@
 title: "Settings names the corpus tag and the app release date"
 date: 2026-11-07
 status: partly-superseded
-superseded_by: ["2026-11-23-settings-has-seven-sections-and-one-update-row"]
+superseded_by: ["2026-11-23-settings-has-seven-sections-and-one-update-row", "2026-12-23-release-notes-travel-with-the-files-they-describe"]
 issues: [258]
 prs: []
 area: install-offline
