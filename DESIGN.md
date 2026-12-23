@@ -47,7 +47,7 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 | `--step-0` | 1rem | Body text |
 | `--step-1` | 1.25rem | `h3`; Books group headings |
 | `--step-2` | 1.5625rem | `h2` |
-| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1` |
+| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1`. The title of an entry (`.entry-head h1`) is `--step-3` at every width |
 
 Entry body text (`.rich`) is the one size outside the scale: `1.0625rem` with a `1.6` line height.
 

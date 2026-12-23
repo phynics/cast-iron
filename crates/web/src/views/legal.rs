@@ -327,8 +327,16 @@ const LINKS: [&str; 6] = [
 
 /// The reason group that a reader sees (#995). The recorded reasons hold record ids, issue numbers
 /// and converter terms, so they show only under `Details for maintainers`. A reason that no group
-/// names is counted under `Other reasons`; its text never shows here.
-fn plain_reason(reason: &str) -> &'static str {
+/// names is counted under `Other reasons`; its text never shows here. `None` marks a row whose
+/// content is in the library, taken from an earlier data source: nothing is left out there.
+fn plain_reason(reason: &str) -> Option<&'static str> {
+    if reason.starts_with("PSRD carry-over") || reason.starts_with("legacy alias") {
+        return None;
+    }
+    Some(left_out_reason(reason))
+}
+
+fn left_out_reason(reason: &str) -> &'static str {
     if let Some(category) = reason
         .strip_prefix("converter coverage [")
         .and_then(|rest| rest.split_once(']'))
@@ -347,7 +355,7 @@ fn plain_reason(reason: &str) -> &'static str {
             "Other reasons"
         };
     }
-    const STARTS: [(&str, &str); 9] = [
+    const STARTS: [(&str, &str); 7] = [
         ("out of scope", "Outside the scope of this library"),
         ("Paizo Blog", "Outside the scope of this library"),
         (
@@ -363,8 +371,6 @@ fn plain_reason(reason: &str) -> &'static str {
             "Product Identity and outbound-link",
             "Links to pages that are not in this library",
         ),
-        ("PSRD carry-over", "Kept from an earlier data source"),
-        ("legacy alias", "Kept from an earlier data source"),
         ("converter ", "Could not be converted cleanly"),
     ];
     // `1 footnote that …, removed`: the corpus counts the notes that it took out of an entry.
@@ -408,12 +414,12 @@ fn exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
     summarize(rows.iter().map(|row| (row.reason.as_str(), row.records)))
 }
 
-/// The exclusions in the groups that a reader sees. The paths and the records still add up to the
-/// whole report.
+/// The exclusions in the groups that a reader sees. The paths and the records add up to the whole
+/// report without the rows whose content is in the library.
 fn plain_exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
     summarize(
         rows.iter()
-            .map(|row| (plain_reason(&row.reason), row.records)),
+            .filter_map(|row| Some((plain_reason(&row.reason)?, row.records))),
     )
 }
 
@@ -434,9 +440,9 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
         .iter()
         .map(|p| u64::from(p.included_entries))
         .sum();
-    let excluded_paths = report.excluded.len();
-    let excluded_records: u64 = report.excluded.iter().map(|e| u64::from(e.records)).sum();
     let exclusions = plain_exclusion_summary(&report.excluded);
+    let excluded_paths: usize = exclusions.iter().map(|row| row.paths).sum();
+    let excluded_records: u64 = exclusions.iter().map(|row| u64::from(row.records)).sum();
     let labels = report
         .by_kind
         .iter()
@@ -1107,10 +1113,6 @@ mod tests {
                 "Outside the scope of this library",
             ),
             (
-                "PSRD carry-over; no canonical record replaces the legacy entry",
-                "Kept from an earlier data source",
-            ),
-            (
                 "converter findings, by severity: high 523, medium 335",
                 "Could not be converted cleanly",
             ),
@@ -1124,20 +1126,23 @@ mod tests {
             ),
             ("some new reason about ref/x/y", "Other reasons"),
         ] {
-            assert_eq!(plain_reason(reason), plain, "{reason}");
+            assert_eq!(plain_reason(reason), Some(plain), "{reason}");
             // A plain reason is a group of its own.
             assert_eq!(reason_group(plain), plain);
         }
     }
 
     #[test]
-    fn the_plain_summary_counts_every_path_and_record() {
+    fn the_plain_summary_counts_every_path_and_record_that_is_left_out() {
         let rows = vec![
             exclusion("converter coverage [layout-container] x: one", 7),
             exclusion("converter coverage [presentation-icon] y: two", 1),
             exclusion("1 footnote removed. Entry ref/a/b", 0),
             exclusion("1 paragraph removed. Entry ref/c/d", 0),
             exclusion("not seen before", 3),
+            // The library holds these two.
+            exclusion("PSRD carry-over; no record replaces the legacy entry", 70),
+            exclusion("legacy alias targets were planned", 4),
         ];
         let summary = plain_exclusion_summary(&rows);
         let counts: Vec<_> = summary
