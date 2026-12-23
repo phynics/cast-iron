@@ -31,6 +31,7 @@ pub fn option_groups(corpus: &Corpus, entries: &[RuleEntry]) -> OptionGroupIndex
             singular: group.singular.clone(),
             feature: group.feature.clone(),
             feature_by_class: group.feature_by_class.clone(),
+            level: group.level,
             classes: group
                 .classes
                 .iter()

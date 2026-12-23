@@ -1027,6 +1027,7 @@ mod tests {
                 classes: vec![],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let planned = plan(&c);

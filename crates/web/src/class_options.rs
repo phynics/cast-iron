@@ -15,12 +15,16 @@ pub fn group_of<'a>(index: &'a OptionGroupIndex, id: &EntryId) -> Option<&'a Opt
 
 /// The groups a class takes, with the number of entries that `eligible` accepts. Empty groups
 /// are left out, so a class page never opens a list with nothing in it.
+///
+/// The groups without a level come first, in slug order, then those with one from the lowest
+/// level (#993). The first group is the one that a class page shows when its address names none,
+/// so a rogue's page opens at the rogue talents, not at the advanced ones.
 pub fn groups_for_class<'a>(
     index: &'a OptionGroupIndex,
     class: &EntryId,
     eligible: impl Fn(&EntryId) -> bool,
 ) -> Vec<(&'a OptionGroup, usize)> {
-    index
+    let mut found: Vec<(&'a OptionGroup, usize)> = index
         .groups
         .iter()
         .filter(|group| group.classes.contains(class))
@@ -28,7 +32,14 @@ pub fn groups_for_class<'a>(
             let count = group.entries.iter().filter(|id| eligible(id)).count();
             (count > 0).then_some((group, count))
         })
-        .collect()
+        .collect();
+    cast_iron_sort::sort_by_key(&mut found, |(group, _)| group.level);
+    found
+}
+
+/// `From level 10`: the class level from which an option of a group with a level can be chosen.
+pub fn from_level(level: u8) -> String {
+    format!("From level {level}")
 }
 
 /// The ids of one group that `allowed` accepts. An unknown slug has no ids.
@@ -126,6 +137,7 @@ mod tests {
             singular: singular.into(),
             feature: None,
             feature_by_class: Default::default(),
+            level: None,
             classes: classes.iter().map(|value| id(value)).collect(),
             entries: entries.iter().map(|value| id(value)).collect(),
         }
@@ -182,6 +194,94 @@ mod tests {
         assert_eq!(groups[0].1, 1);
         assert!(groups_for_class(&index, &wizard, |_| false).is_empty());
         assert!(groups_for_class(&index, &id("ref/class/rogue"), |_| true).is_empty());
+    }
+
+    #[test]
+    fn the_groups_with_a_level_come_last_from_the_lowest_level() {
+        // The witch takes four groups, two of them from a higher level. The index is in slug
+        // order, where `witch-grand-hex` is the first.
+        let witch = "ref/class/witch";
+        let mut index = OptionGroupIndex {
+            groups: ["grand-hex", "hex", "major-hex", "patron"]
+                .iter()
+                .map(|name| {
+                    let entry = format!("ref/{name}/a");
+                    group(
+                        &format!("witch-{name}"),
+                        name,
+                        name,
+                        &[witch],
+                        &[entry.as_str()],
+                    )
+                })
+                .collect(),
+        };
+        let order = |index: &OptionGroupIndex, eligible: &dyn Fn(&EntryId) -> bool| {
+            groups_for_class(index, &id(witch), eligible)
+                .into_iter()
+                .map(|(group, _)| group.slug.clone())
+                .collect::<Vec<_>>()
+        };
+        // Without a level the order is the index's, as before.
+        assert_eq!(
+            order(&index, &|_| true),
+            [
+                "witch-grand-hex",
+                "witch-hex",
+                "witch-major-hex",
+                "witch-patron"
+            ]
+        );
+        index.groups[0].level = Some(18);
+        index.groups[2].level = Some(10);
+        assert_eq!(
+            order(&index, &|_| true),
+            [
+                "witch-hex",
+                "witch-patron",
+                "witch-major-hex",
+                "witch-grand-hex"
+            ]
+        );
+        // A tier whose books are all off has no place in the order.
+        assert_eq!(
+            order(&index, &|option| option.as_str() != "ref/major-hex/a"),
+            ["witch-hex", "witch-patron", "witch-grand-hex"]
+        );
+        assert_eq!(from_level(10), "From level 10");
+    }
+
+    #[test]
+    fn an_option_that_moved_to_a_tier_is_found_in_that_group_alone() {
+        let mut index = OptionGroupIndex {
+            groups: vec![
+                group(
+                    "advanced-rogue-talent",
+                    "Advanced rogue talents",
+                    "Advanced rogue talent",
+                    &["ref/class/rogue", "ref/class/unchained-rogue"],
+                    &["ref/talent/opportunist"],
+                ),
+                group(
+                    "rogue-talent",
+                    "Rogue talents",
+                    "Rogue talent",
+                    &["ref/class/rogue", "ref/class/unchained-rogue"],
+                    &["ref/talent/fast-stealth"],
+                ),
+            ],
+        };
+        index.groups[0].level = Some(10);
+        let found = group_of(&index, &id("ref/talent/opportunist")).unwrap();
+        assert_eq!(
+            (found.singular.as_str(), found.level),
+            ("Advanced rogue talent", Some(10))
+        );
+        // A saved link to `group=rogue-talent` still opens that group, now without the option.
+        assert_eq!(
+            group_ids(&index, "rogue-talent", |_| true),
+            HashSet::from(["ref/talent/fast-stealth".to_string()])
+        );
     }
 
     #[test]

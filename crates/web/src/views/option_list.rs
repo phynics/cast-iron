@@ -6,8 +6,9 @@
 //! The choices are the route's (`?s=options&group=<slug>&find=<text>&source=<book>&level=<n>`):
 //! a chip or a menu choice is one more history entry, typing replaces the current one, and the
 //! page is not rebuilt for any of it, so Back undoes a choice and a shared link opens the same
-//! list. The options of a group are read from the one or two shards that hold them when the group
-//! is shown, and kept for the page's life.
+//! list. A group whose options start at a higher level says so above the list (#993). The options
+//! of a group are read from the one or two shards that hold them when the group is shown, and kept
+//! for the page's life.
 
 use crate::class_options;
 use crate::class_sections::Section;
@@ -350,6 +351,16 @@ pub fn OptionsSection(
         move || groups[shown.get()].label.to_lowercase()
     };
 
+    // The level that a higher tier starts at, such as the advanced talents of a rogue (#993).
+    let from_level = {
+        let groups = groups.clone();
+        move || {
+            groups[shown.get()].level.map(|level| {
+                view! { <p class="hint opt-level">{class_options::from_level(level)}</p> }
+            })
+        }
+    };
+
     // Chips.
     let chips = groups
         .iter()
@@ -591,6 +602,7 @@ pub fn OptionsSection(
                 <ul class="opt-chips">{chips}</ul>
             </nav>
             <div class="opt-list">
+                {from_level}
                 <form class="search-form list-filter" role="search" on:submit=|event| event.prevent_default()>
                     <label class="sr-only" for=FIND_ID>"Filter this list by name"</label>
                     <input

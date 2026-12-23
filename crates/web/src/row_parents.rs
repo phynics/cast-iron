@@ -330,6 +330,7 @@ mod tests {
                 singular: "Rage power".into(),
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
                 classes: vec![],
                 entries: vec![id("ref/ragepower/lesser-spirit")],
             }],

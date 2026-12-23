@@ -95,8 +95,8 @@ pub mod validate;
 /// and `by` of [`Trade`] (corpus format 4, #540): both are omitted when empty, and no reader of
 /// these types denies unknown fields. So is `ability_type` of [`ClassOptionFields`] (#540,
 /// owner ruling 63): omitted when absent, ignored by a reader that does not know it. The same applies to
-/// [`OptionGroup::feature`] (#754) and [`OptionGroup::feature_by_class`] (#770), and to
-/// [`RuleEntry::affliction`] and [`RuleEntry::trap`] (#670).
+/// [`OptionGroup::feature`] (#754), [`OptionGroup::feature_by_class`] (#770) and
+/// [`OptionGroup::level`] (#993), and to [`RuleEntry::affliction`] and [`RuleEntry::trap`] (#670).
 ///
 /// 9: binary catalog, dictionary-encoded spell facts and search index v3. Older
 /// shells must reject the offer before downloading any of these files.
@@ -1211,6 +1211,10 @@ pub struct OptionGroup {
     /// Explicit granting heading overrides keyed by the full class id (#770).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub feature_by_class: std::collections::BTreeMap<String, String>,
+    /// The class level from which an option of the group can be chosen, for a group that the
+    /// book prints as a higher tier of another one (`Advanced Talents`, `Major Hex`; #993).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     /// Class entries that take the group, sorted by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<EntryId>,
@@ -2601,6 +2605,7 @@ mod tests {
             singular: "Inquisition".into(),
             feature: None,
             feature_by_class: Default::default(),
+            level: None,
             classes: Vec::new(),
             entries: Vec::new(),
         };
@@ -2636,6 +2641,19 @@ mod tests {
             serde_json::from_str::<OptionGroup>(&none).unwrap().feature,
             None
         );
+        // The level of a higher tier (#993) is additive in the same way.
+        assert_eq!(
+            serde_json::from_str::<OptionGroup>(&none).unwrap().level,
+            None
+        );
+        group.feature_by_class.clear();
+        group.level = Some(10);
+        let tier = serde_json::to_string(&group).unwrap();
+        assert!(
+            tier.ends_with(r#""feature":"domain","level":10}"#),
+            "{tier}"
+        );
+        assert_eq!(serde_json::from_str::<OptionGroup>(&tier).unwrap(), group);
         // An older client's `OptionGroup` has no `feature` and no `deny_unknown_fields`.
         #[derive(Deserialize)]
         struct Before {
