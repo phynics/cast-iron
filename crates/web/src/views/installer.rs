@@ -6,7 +6,9 @@ use crate::install::{
     self,
     plan::{FailureKind, Phase, Progress},
 };
+use crate::pwa::use_install;
 use crate::views::icons;
+use crate::views::util::recovery_details;
 use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -19,9 +21,17 @@ pub enum InstallMode {
     Update,
 }
 
-/// The first-run screen. `notice` explains why the app is here when a library was expected.
+/// Why the installer is on screen when a library was expected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallNotice {
+    pub text: &'static str,
+    /// The technical text, for a bug report.
+    pub detail: Option<String>,
+}
+
+/// The masthead, heading and footer that the screens before the first library share.
 #[component]
-pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
+fn InstallerFrame(children: Children) -> impl IntoView {
     view! {
         <div class="app app-install">
             <header class="app-header">
@@ -36,8 +46,7 @@ pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
                     "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
                     "It needs to download its library once. After that it works without a connection."
                 </p>
-                {notice.map(|text| view! { <p class="notice" role="status">{text}</p> })}
-                <InstallPanel mode=InstallMode::Fresh />
+                {children()}
             </main>
             <footer class="app-footer">
                 <p>
@@ -47,6 +56,36 @@ pub fn InstallerScreen(notice: Option<String>) -> impl IntoView {
         </div>
     }
 }
+
+/// The first-run screen.
+#[component]
+pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
+    view! {
+        <InstallerFrame>
+            {notice.map(|notice| view! {
+                <p class="notice" role="status">{notice.text}</p>
+                {notice.detail.map(recovery_details)}
+            })}
+            <InstallPanel mode=InstallMode::Fresh />
+        </InstallerFrame>
+    }
+}
+
+/// The first-run screen of a second tab while the first one downloads. It offers no download of
+/// its own and goes on by itself when the other tab is done or gone.
+#[component]
+pub fn OtherTabScreen() -> impl IntoView {
+    use_app().follow_other_tab();
+    view! {
+        <InstallerFrame>
+            <p class="notice" role="status" data-testid="install-other-tab">
+                "Another tab is downloading the library. Keep that tab open. This page continues on its own when the download ends."
+            </p>
+        </InstallerFrame>
+    }
+}
+
+const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. The Home Screen app may need its own library download, and stars saved in Safari may not carry over.";
 
 /// Fetches the manifest (unless given one), offers the download, runs it, and reports progress.
 #[component]
@@ -66,6 +105,9 @@ pub fn InstallPanel(
     let disabled = move || updates.is_some_and(|ctx| ctx.checking.get() || !app.online.get());
     let primary = move || updates.is_none() || app.shell_update.get().is_none();
     let manifest = RwSignal::new(manifest);
+    // What an interrupted first download left behind. An update shows its own in Settings.
+    let kept = RwSignal::new(Progress::default());
+    let device = use_install();
     // Pressing Download or Retry unmounts the button that had focus, so the status line (always
     // mounted) takes it, and so does the error on a failure (#12).
     let status_ref = NodeRef::<leptos::html::Div>::new();
@@ -81,10 +123,15 @@ pub fn InstallPanel(
         spawn_local(async move {
             match install::fetch_manifest().await {
                 Ok(found) => {
-                    manifest.set(Some(found));
-                    phase.set(Phase::Offer);
+                    if mode == InstallMode::Fresh {
+                        let _ = kept.try_set(install::kept_progress(&found).await);
+                    }
+                    let _ = manifest.try_set(Some(found));
+                    let _ = phase.try_set(Phase::Offer);
                 }
-                Err(failure) => phase.set(Phase::Failed(failure)),
+                Err(failure) => {
+                    let _ = phase.try_set(Phase::Failed(failure));
+                }
             }
         });
     };
@@ -114,8 +161,9 @@ pub fn InstallPanel(
     // value equal to the last one.
     let announce = Memo::new(move |_| match phase.get() {
         Phase::Downloading => match progress.get().percent() / 10 * 10 {
-            0 | 100 => Phase::Downloading.label().to_string(),
-            tens => format!("{}: {tens}%", Phase::Downloading.label()),
+            0 => Phase::Downloading.label().to_string(),
+            // The last bytes still have to verify, so 100% waits for the next phase.
+            tens => format!("{}: {}%", Phase::Downloading.label(), tens.min(90)),
         },
         Phase::Done => "The library is installed and ready for offline use.".to_string(),
         Phase::Checking | Phase::Offer | Phase::Failed(_) => String::new(),
@@ -141,34 +189,62 @@ pub fn InstallPanel(
             {move || match phase.get() {
                 Phase::Checking => view! { <p class="status" role="status">"Checking the library…"</p> }.into_any(),
                 Phase::Offer => match mode {
-                    InstallMode::Fresh => view! {
-                        <p>"Download the library once. After that, you can use it offline."</p>
-                        <button class="btn btn-primary" type="button" on:click=move |_| start()>"Download"</button>
-                        <details class="recovery-details install-ios-note">
-                            <summary>
-                                {icons::chevron_right("disclosure-chevron")}
-                                <span>"On iPhone?"</span>
-                            </summary>
-                            <p class="install-guidance">
-                                "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. "
-                                "The Home Screen app may need its own library download, and stars saved in Safari may not carry over."
-                            </p>
-                        </details>
-                    }.into_any(),
+                    InstallMode::Fresh => {
+                        let kept = kept.get();
+                        let resume = kept.files_done > 0;
+                        // In Safari on iPhone the advice decides where to download, so it comes
+                        // first. Elsewhere it is an aside, and an installed app is past it.
+                        let before = !device.standalone() && device.ios_safari();
+                        let aside = !device.standalone() && !device.ios_safari();
+                        view! {
+                            {if resume {
+                                view! {
+                                    <p data-testid="install-kept">{format!(
+                                        "{} of {} files ({}) are already on this device.",
+                                        kept.files_done,
+                                        kept.files_total,
+                                        fmt::bytes(kept.bytes_done)
+                                    )}</p>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <p>"Download the library once. After that, you can use it offline."</p>
+                                }.into_any()
+                            }}
+                            {before.then(|| view! {
+                                <p class="install-guidance"><strong>"On iPhone?"</strong>" "{IOS_GUIDANCE}</p>
+                            })}
+                            <button class="btn btn-primary" type="button" on:click=move |_| start()>
+                                {if resume { "Resume" } else { "Download" }}
+                            </button>
+                            {aside.then(|| view! {
+                                <details class="recovery-details install-ios-note">
+                                    <summary>
+                                        {icons::chevron_right("disclosure-chevron")}
+                                        <span>"On iPhone?"</span>
+                                    </summary>
+                                    <p class="install-guidance">{IOS_GUIDANCE}</p>
+                                </details>
+                            })}
+                        }.into_any()
+                    }
                     // Settings keeps the guidance visible when the button becomes progress.
                     InstallMode::Update => view! {
                         <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| start()>"Download library update"</button>
                     }.into_any(),
                 },
                 Phase::Failed(failure) => {
-                    let label = if failure.kind == FailureKind::Schema || manifest.get().is_none() {
+                    let listed = manifest.with(Option::is_some);
+                    let label = if failure.kind == FailureKind::Schema || !listed {
                         "Check again"
                     } else {
                         "Retry"
                     };
+                    let keeps = listed && failure.keeps_files();
+                    let detail = failure.detail;
                     view! {
                         <p class="error" role="alert" tabindex="-1" node_ref=error_ref>{failure.message}</p>
-                        {(failure.kind == FailureKind::Integrity).then(|| view! {
+                        {keeps.then(|| view! {
                             <p>"Files that were verified are kept, so a retry continues where it stopped."</p>
                         })}
                         <button class="btn" class:btn-primary=primary prop:disabled=disabled type="button" on:click=move |_| {
@@ -177,6 +253,7 @@ pub fn InstallPanel(
                             }
                             start();
                         }>{label}</button>
+                        {(!detail.is_empty()).then(|| recovery_details(detail))}
                     }.into_any()
                 }
                 Phase::Done => ().into_any(),

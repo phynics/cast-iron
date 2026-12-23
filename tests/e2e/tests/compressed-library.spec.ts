@@ -82,8 +82,10 @@ test("A corrupted gzip file stops the update and the old library stays active", 
   await page.goto("#/settings");
   await page.getByRole("button", { name: "Check now", exact: true }).click();
   await page.getByRole("button", { name: "Download library update" }).click();
-  const error = page.getByRole("alert").filter({ hasText: bad.split("/").pop()! });
-  await expect(error).toContainText(/checksum|hash|sha/i, { timeout: 120_000 });
+  await expect(page.getByRole("alert").filter({ hasText: "Part of the library is damaged." })).toBeVisible({ timeout: 120_000 });
+  const details = page.getByTestId("library-update").locator("details.recovery-details");
+  await expect(details).toContainText(bad.split("/").pop()!);
+  await expect(details).toContainText(/checksum/);
 
   // The stored file failed its hash three times, nothing was activated, and the old library reads.
   expect((await server.requests()).filter((p) => p === `content/${bad}`).length).toBe(3);

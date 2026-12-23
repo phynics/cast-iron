@@ -169,7 +169,8 @@ test("App update waits for a successful shell download and reports failures sepa
   await context.setOffline(false);
   await server.hook("content/manifest.json", "status", { status: 500 });
   await check.click();
-  await expect(page.getByTestId("update-status")).toContainText("Couldn’t check the library");
+  // The server's problem is not the reader's connection (#972).
+  await expect(page.getByTestId("update-status")).toHaveText("Couldn’t check the library. The server has a problem. Try again later.");
   await expect(app).toHaveText("No app update found.");
   await server.unhook("content/manifest.json");
 

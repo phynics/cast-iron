@@ -120,8 +120,13 @@ test("Download integrity is verified", async ({ page, server, guard }) => {
 
   await page.goto("./");
   await page.getByRole("button", { name: "Download" }).click();
-  const error = page.getByRole("alert").filter({ hasText: shardName(0) });
-  await expect(error).toContainText(/checksum|hash|sha/i, { timeout: 60_000 });
+  const error = page.getByRole("alert").filter({ hasText: "Part of the library is damaged. Try again." });
+  await expect(error).toBeVisible({ timeout: 60_000 });
+  // The sentence is plain; the file and the checksum are behind the disclosure (#972).
+  await expect(error).not.toContainText(/checksum|\.json/);
+  const details = page.locator("details.recovery-details").filter({ hasText: "Details for a bug report" });
+  await expect(details).toContainText(shardName(0));
+  await expect(details).toContainText(/checksum/);
   // The failure takes focus: the Download button and the status line it used are gone or idle.
   await expect(error).toBeFocused();
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
@@ -187,9 +192,11 @@ test("Interrupted installation can recover safely", async ({ openProfile, server
   expect(verified).not.toContain(`content/${slow}`);
   expect(verified.length).toBeGreaterThan(5);
 
-  // Resume downloads only what is missing.
+  // The screen says what is kept, and Resume downloads only what is missing.
+  await expect(page.getByTestId("install-kept")).toContainText(
+    `${expectedCached} of ${manifest.files.length} files`);
   await server.clearLog();
-  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
   await waitReady(page);
   const fetched = contentPaths(await server.requests());
   expect(fetched).toEqual([slow]);
@@ -222,4 +229,34 @@ test("A request that goes silent is aborted after the stall window and retried (
   expect((await activeLibrary(page)).content_version).toBe(version);
   const cached = new Set((await cacheContents(page))[cacheName]);
   expect(manifest.files.every((f) => cached.has(`content/${f.path}`))).toBe(true);
+});
+
+test("A second tab waits while the first one downloads the library, and opens when it is done (#972)", async ({ page, context, server, guard }) => {
+  guard.allow(/Failed to load resource|net::ERR|NetworkError|Load failed|AbortError|aborted/);
+  // One silent file holds the download. The installer aborts it after `STALL_WINDOW_MS` and tries
+  // again, so taking the hook away lets the download finish. A shorter window saves test time.
+  await page.addInitScript(() => {
+    const setTimeoutReal = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) =>
+      setTimeoutReal(handler, ms === 15_000 ? 8_000 : ms, ...args)) as typeof window.setTimeout;
+  });
+  const silent = entryShards[1];
+  await server.hook(`content/${silent}`, "stall");
+  await page.goto("./");
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect.poll(async () => (await server.state()).stalled).toBeGreaterThan(0);
+
+  const second = await context.newPage();
+  await second.goto("./");
+  await expect(second.getByTestId("install-other-tab")).toContainText("Another tab is downloading the library.");
+  await expect(second.locator(".app-install")).not.toContainText("did not finish");
+  await expect(second.locator(".app-install").getByRole("button")).toHaveCount(0);
+  expect(await activeLibrary(second)).toBeNull();
+
+  await server.unhook(`content/${silent}`);
+  await waitReady(page);
+  await waitReady(second);
+  // The second tab downloaded nothing of its own.
+  const fetched = contentPaths(await server.requests()).filter((p) => p !== silent);
+  expect(new Set(fetched).size).toBe(fetched.length);
 });

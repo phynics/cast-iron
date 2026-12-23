@@ -123,12 +123,64 @@ impl Progress {
     }
 }
 
+/// The files of `manifest` that a cache already holds, from the addresses of its keys. It proves
+/// nothing about their bytes: the installer checks each file before it uses one.
+pub fn kept_files(manifest: &ContentManifest, urls: &[String]) -> Progress {
+    let start = format!("/content/{}/", manifest.content_version);
+    let kept: std::collections::HashSet<&str> = urls
+        .iter()
+        .filter_map(|url| url.find(&start).map(|at| &url[at + "/content/".len()..]))
+        .collect();
+    let mut progress = Progress {
+        files_total: manifest.files.len(),
+        bytes_total: manifest.total_bytes,
+        ..Progress::default()
+    };
+    for file in &manifest.files {
+        if kept.contains(file.path.as_str()) {
+            progress.files_done += 1;
+            progress.bytes_done += file.bytes;
+        }
+    }
+    progress
+}
+
+/// A stored library file that is gone, cannot be read, or fails its check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DamagedFile {
+    /// Its row in `manifest.files`.
+    pub index: usize,
+    /// The path and what is wrong with the file, for a bug report.
+    pub detail: String,
+}
+
+/// The most damaged files that a bug report names one by one.
+const NAMED_FILES: usize = 5;
+
+/// The technical lines of the damaged files, for a bug report. A long list is cut.
+pub fn damage_detail(damaged: &[DamagedFile]) -> String {
+    let mut text = String::new();
+    for file in damaged.iter().take(NAMED_FILES) {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&file.detail);
+    }
+    if damaged.len() > NAMED_FILES {
+        text.push_str(&format!(" And {} more files.", damaged.len() - NAMED_FILES));
+    }
+    text
+}
+
 /// Work scheduling over a validated manifest. Index `i` identifies `manifest.files[i]`.
 #[derive(Debug, Clone)]
 pub struct InstallPlan {
     manifest: ContentManifest,
     verified: Vec<bool>,
     claimed: Vec<bool>,
+    /// Bytes that the current attempt for each file has received. They move the progress bar and
+    /// prove nothing: only `verified` counts a file as done.
+    received: Vec<u64>,
 }
 
 impl InstallPlan {
@@ -139,6 +191,7 @@ impl InstallPlan {
             manifest,
             verified: vec![false; n],
             claimed: vec![false; n],
+            received: vec![0; n],
         })
     }
 
@@ -157,6 +210,11 @@ impl InstallPlan {
     /// Records a file that is in the cache and verified, including one found there on resume.
     pub fn mark_verified(&mut self, index: usize) {
         self.verified[index] = true;
+    }
+
+    /// Records how many bytes of a file have arrived. A new attempt starts again from zero.
+    pub fn mark_received(&mut self, index: usize, bytes: u64) {
+        self.received[index] = bytes;
     }
 
     /// Hands out the next file that is neither verified nor taken, or `None` when none is left.
@@ -180,12 +238,18 @@ impl InstallPlan {
             .sum()
     }
 
+    /// The files that are verified, and the bytes that are verified or have arrived. The bytes go
+    /// up while one large file downloads.
     pub fn progress(&self) -> Progress {
         let done = self.verified.iter().filter(|&&d| d).count();
+        let arriving: u64 = (0..self.file_count())
+            .filter(|&index| !self.verified[index])
+            .map(|index| self.received[index].min(self.file(index).bytes))
+            .sum();
         Progress {
             files_done: done,
             files_total: self.file_count(),
-            bytes_done: self.manifest.total_bytes - self.remaining_bytes(),
+            bytes_done: self.manifest.total_bytes - self.remaining_bytes() + arriving,
             bytes_total: self.manifest.total_bytes,
         }
     }
@@ -232,39 +296,106 @@ pub fn check_space(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
-    /// The manifest or a file could not be fetched.
+    /// The manifest or a file could not be fetched: no answer, or the answer stopped.
     Network,
+    /// The server answered with an error status.
+    Server,
     /// The manifest is for another content format.
     Schema,
     Quota,
-    /// A file did not match its size or checksum.
+    /// A file did not match its size or checksum, or the manifest is not valid.
     Integrity,
     /// The Cache API or IndexedDB refused a write or read.
     Storage,
+    /// Another tab holds the install lock.
+    Busy,
 }
 
+/// Why an install stopped: a plain sentence for the reader, and the technical text (a path, a
+/// checksum, the browser's own words) for a bug report. `detail` is empty when there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     pub kind: FailureKind,
     pub message: String,
+    pub detail: String,
 }
 
 impl Failure {
-    pub fn new(kind: FailureKind, message: impl Into<String>) -> Self {
+    /// A failure with a message of its own.
+    pub fn new(kind: FailureKind, message: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
             kind,
             message: message.into(),
+            detail: detail.into(),
         }
+    }
+
+    /// A failure with the usual sentence of its kind.
+    pub fn plain(kind: FailureKind, detail: impl Into<String>) -> Self {
+        let message = match kind {
+            FailureKind::Network => "The download stopped. Check your connection and try again.",
+            FailureKind::Server => "The server can’t send the library right now. Try again later.",
+            FailureKind::Schema => {
+                "This library needs a newer version of the app. Reload the app, then try again."
+            }
+            FailureKind::Quota => {
+                "This device has no space left for the library. Free some space and try again."
+            }
+            FailureKind::Integrity => "Part of the library is damaged. Try again.",
+            FailureKind::Storage => {
+                "This browser couldn’t save the library on this device. Try again."
+            }
+            FailureKind::Busy => {
+                "Another Cast Iron tab is downloading the library. Keep that tab open until it finishes."
+            }
+        };
+        Self::new(kind, message, detail)
+    }
+
+    /// Whether the files that arrived before this failure stay for the next try, which is worth
+    /// saying only when the files themselves were the problem.
+    pub fn keeps_files(&self) -> bool {
+        matches!(
+            self.kind,
+            FailureKind::Network | FailureKind::Server | FailureKind::Integrity
+        )
     }
 }
 
 impl From<PlanError> for Failure {
     fn from(error: PlanError) -> Self {
-        let kind = match error {
-            PlanError::SchemaMismatch { .. } => FailureKind::Schema,
-            _ => FailureKind::Integrity,
-        };
-        Failure::new(kind, error.to_string())
+        let detail = error.to_string();
+        match error {
+            PlanError::SchemaMismatch { found, expected } if found > expected => {
+                Failure::plain(FailureKind::Schema, detail)
+            }
+            PlanError::SchemaMismatch { .. } => Failure::new(
+                FailureKind::Schema,
+                "The library on the server is too old for this version of the app. Try again later.",
+                detail,
+            ),
+            _ => Failure::new(FailureKind::Integrity, DAMAGED_LIST, detail),
+        }
+    }
+}
+
+/// The manifest is the library's list of files, and the only word for it in the interface.
+pub const DAMAGED_LIST: &str = "The library’s list of files is damaged. Try again later.";
+
+/// What Settings says when a check for a newer library fails. Only a missing answer is about the
+/// reader's connection.
+pub fn update_check_message(kind: FailureKind) -> &'static str {
+    match kind {
+        FailureKind::Schema => {
+            "This library needs a different app version. Check for an app update."
+        }
+        FailureKind::Integrity => {
+            "Couldn’t check the library. Its list of files is damaged on the server. Try again later."
+        }
+        FailureKind::Server => {
+            "Couldn’t check the library. The server has a problem. Try again later."
+        }
+        _ => "Couldn’t check the library. Check your connection and try again.",
     }
 }
 
@@ -541,6 +672,109 @@ mod tests {
     }
 
     #[test]
+    fn a_large_file_moves_the_bytes_before_it_is_verified() {
+        let mut plan = InstallPlan::new(manifest()).unwrap();
+        plan.mark_verified(0);
+        plan.mark_received(4, 450);
+        let p = plan.progress();
+        assert_eq!((p.files_done, p.bytes_done, p.percent()), (1, 550, 55));
+        // What is left to fetch, and with it the space check, counts verified files only.
+        assert_eq!(plan.remaining_bytes(), 900);
+        // A second attempt starts again, and an answer that is too long never overstates.
+        plan.mark_received(4, 0);
+        assert_eq!(plan.progress().bytes_done, 100);
+        plan.mark_received(4, 5_000);
+        assert_eq!(plan.progress().bytes_done, 700);
+        // A verified file counts once.
+        plan.mark_verified(4);
+        assert_eq!(plan.progress().bytes_done, 700);
+        assert!(!plan.is_complete());
+    }
+
+    #[test]
+    fn kept_files_are_the_rows_that_the_cache_names() {
+        let m = manifest();
+        let url = |path: &str| format!("https://example.org/cast-iron/content/{path}");
+        let mut urls: Vec<String> = m.files[..2].iter().map(|f| url(&f.path)).collect();
+        urls.push(url(&m.files[4].path));
+        // The stored manifest and a file of another version are no rows of this library.
+        urls.push(url("v0123456789abcdef/manifest.json"));
+        urls.push(url("v9/entries/spell-000.json"));
+        let kept = kept_files(&m, &urls);
+        assert_eq!(
+            (
+                kept.files_done,
+                kept.files_total,
+                kept.bytes_done,
+                kept.bytes_total
+            ),
+            (3, 5, 800, 1000)
+        );
+        assert_eq!(kept_files(&m, &[]).files_done, 0);
+    }
+
+    #[test]
+    fn a_bug_report_names_the_first_damaged_files_and_counts_the_rest() {
+        let damaged = |n: usize| -> Vec<DamagedFile> {
+            (0..n)
+                .map(|index| DamagedFile {
+                    index,
+                    detail: format!("file-{index} is missing."),
+                })
+                .collect()
+        };
+        assert_eq!(damage_detail(&damaged(1)), "file-0 is missing.");
+        assert_eq!(
+            damage_detail(&damaged(2)),
+            "file-0 is missing. file-1 is missing."
+        );
+        let long = damage_detail(&damaged(8));
+        assert!(long.contains("file-4 is missing."), "{long}");
+        assert!(!long.contains("file-5"), "{long}");
+        assert!(long.ends_with("And 3 more files."), "{long}");
+    }
+
+    #[test]
+    fn a_failure_keeps_the_technical_text_out_of_its_sentence() {
+        for kind in [
+            FailureKind::Network,
+            FailureKind::Server,
+            FailureKind::Schema,
+            FailureKind::Quota,
+            FailureKind::Integrity,
+            FailureKind::Storage,
+            FailureKind::Busy,
+        ] {
+            let failure = Failure::plain(kind, "v1/x: checksum mismatch");
+            assert!(!failure.message.contains("checksum"), "{}", failure.message);
+            assert_eq!(failure.detail, "v1/x: checksum mismatch");
+        }
+        let mut m = manifest();
+        m.total_bytes = 5;
+        let failure = Failure::from(validate_manifest(&m).unwrap_err());
+        assert_eq!(failure.kind, FailureKind::Integrity);
+        assert_eq!(failure.message, DAMAGED_LIST);
+        assert!(failure.detail.contains("5 bytes"), "{}", failure.detail);
+        m.schema_version = SCHEMA_VERSION + 1;
+        let failure = Failure::from(validate_manifest(&m).unwrap_err());
+        assert!(failure.message.contains("Reload the app"));
+    }
+
+    #[test]
+    fn only_a_missing_answer_blames_the_connection() {
+        assert!(update_check_message(FailureKind::Network).contains("connection"));
+        for kind in [
+            FailureKind::Server,
+            FailureKind::Integrity,
+            FailureKind::Schema,
+        ] {
+            assert!(!update_check_message(kind).contains("connection"));
+        }
+        assert!(update_check_message(FailureKind::Server).contains("The server has a problem"));
+        assert!(update_check_message(FailureKind::Integrity).contains("list of files is damaged"));
+    }
+
+    #[test]
     fn progress_has_a_one_line_summary() {
         let p = Progress {
             files_done: 3,
@@ -592,6 +826,6 @@ mod tests {
     fn phases_report_busy() {
         assert!(Phase::Downloading.is_busy());
         assert!(!Phase::Offer.is_busy());
-        assert!(!Phase::Failed(Failure::new(FailureKind::Network, "x")).is_busy());
+        assert!(!Phase::Failed(Failure::plain(FailureKind::Network, "x")).is_busy());
     }
 }

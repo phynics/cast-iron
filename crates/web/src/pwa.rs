@@ -183,6 +183,11 @@ impl InstallCtx {
         self.standalone
     }
 
+    /// Safari on iPhone or iPad, where the Home Screen app keeps a library of its own.
+    pub fn ios_safari(&self) -> bool {
+        self.ios_safari
+    }
+
     pub fn capability(&self) -> InstallCapability {
         if self.native.get() {
             InstallCapability::Native

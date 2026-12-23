@@ -17,6 +17,8 @@ use wasm_bindgen::JsCast;
 pub enum HeaderActionKind {
     Install,
     UpdatingLibrary,
+    /// A library update that the reader started has finished.
+    LibraryUpdated,
     /// An update is waiting. `app` and `library` say which; at least one of them is true.
     /// `paused` means the library update was started and stopped; it needs `library`.
     Update {
@@ -32,6 +34,7 @@ impl HeaderActionKind {
         match self {
             Self::Install => "Install",
             Self::UpdatingLibrary => "Updating",
+            Self::LibraryUpdated => "Updated",
             Self::Update {
                 app: false,
                 paused: true,
@@ -47,6 +50,7 @@ impl HeaderActionKind {
         match self {
             Self::Install => "Install Cast Iron as an app",
             Self::UpdatingLibrary => "Updating library. Open Settings",
+            Self::LibraryUpdated => "Library updated. Open Settings",
             Self::Update {
                 app: true,
                 library: false,
@@ -71,6 +75,7 @@ impl HeaderActionKind {
         match self {
             Self::Install => None,
             Self::UpdatingLibrary => Some("Updating library."),
+            Self::LibraryUpdated => Some("Library updated."),
             Self::Update {
                 app: true,
                 library: false,
@@ -94,17 +99,19 @@ impl HeaderActionKind {
         match self {
             Self::Install => install.request(opener),
             // The header never applies an update by surprise: it opens the controls that do.
-            Self::Update { .. } | Self::UpdatingLibrary => open_updates(),
+            Self::Update { .. } | Self::UpdatingLibrary | Self::LibraryUpdated => open_updates(),
         }
     }
 }
 
 /// The action that applies right now, if any. An update outranks Install: it is the one the
-/// reader can apply now, and the header has room for only one button.
+/// reader can apply now, and the header has room for only one button. An update that just finished
+/// comes between them.
 fn choose_action(
     app_update: bool,
     library_update: bool,
     library_paused: bool,
+    library_updated: bool,
     install_should_show: bool,
 ) -> Option<HeaderActionKind> {
     if app_update || library_update {
@@ -113,6 +120,8 @@ fn choose_action(
             library: library_update,
             paused: library_update && library_paused,
         })
+    } else if library_updated {
+        Some(HeaderActionKind::LibraryUpdated)
     } else {
         install_should_show.then_some(HeaderActionKind::Install)
     }
@@ -134,7 +143,13 @@ pub fn HeaderAction() -> impl IntoView {
                 offer.as_ref().is_some_and(|update| update.paused.is_some()),
             )
         });
-        choose_action(ready, available, paused, install.show_in_header())
+        choose_action(
+            ready,
+            available,
+            paused,
+            updates.updated.get(),
+            install.show_in_header(),
+        )
     });
     view! {
         // Announced once, when the update becomes ready. The button is not a live region, so it
@@ -163,7 +178,11 @@ fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
                 kind.activate(install, opener);
             }
         >
-            {icons::header_action(update)}
+            {if kind == HeaderActionKind::LibraryUpdated {
+                icons::check().into_any()
+            } else {
+                icons::header_action(update).into_any()
+            }}
             <span class="header-action-label">{kind.label()}</span>
         </button>
     }
@@ -191,28 +210,41 @@ mod tests {
 
     #[test]
     fn update_outranks_install_in_the_one_header_slot() {
-        assert_eq!(choose_action(false, false, false, false), None);
+        assert_eq!(choose_action(false, false, false, false, false), None);
         assert_eq!(
-            choose_action(false, false, false, true),
+            choose_action(false, false, false, false, true),
             Some(HeaderActionKind::Install)
         );
         assert_eq!(
-            choose_action(true, false, false, false),
+            choose_action(true, false, false, false, false),
             Some(update(true, false))
         );
         assert_eq!(
-            choose_action(true, false, false, true),
+            choose_action(true, false, false, false, true),
             Some(update(true, false))
         );
         assert_eq!(
-            choose_action(false, true, false, true),
+            choose_action(false, true, false, false, true),
             Some(update(false, true)),
             "a library update shows even when Install would"
         );
         assert_eq!(
-            choose_action(false, true, false, false),
+            choose_action(false, true, false, false, false),
             Some(update(false, true))
         );
+    }
+
+    #[test]
+    fn a_finished_update_shows_until_something_waits() {
+        let done = HeaderActionKind::LibraryUpdated;
+        assert_eq!(choose_action(false, false, false, true, true), Some(done));
+        assert_eq!(
+            choose_action(true, false, false, true, true),
+            Some(update(true, false))
+        );
+        assert_eq!(done.label(), "Updated");
+        assert_eq!(done.aria_label(), "Library updated. Open Settings");
+        assert_eq!(done.status(), Some("Library updated."));
     }
 
     #[test]
@@ -238,7 +270,10 @@ mod tests {
         );
         assert_eq!(paused(false).status(), Some("Library update paused."));
         assert_eq!(paused(true).label(), "Update ready");
-        assert_eq!(choose_action(false, true, true, true), Some(paused(false)));
+        assert_eq!(
+            choose_action(false, true, true, false, true),
+            Some(paused(false))
+        );
         assert_eq!(HeaderActionKind::Install.status(), None);
         assert_eq!(update(false, true).status(), Some("Library update ready."));
         assert_eq!(update(true, true).status(), Some("Updates ready."));
