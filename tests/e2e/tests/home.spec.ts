@@ -167,8 +167,8 @@ test("From 48rem up the header content shares the wide column with Home", async 
   expect(Math.abs(narrow.last - 374), "last control right at 390").toBeLessThanOrEqual(1);
 });
 
-test("From 48rem up Settings, Legal and the footer start at the brand's left edge", async ({ page }) => {
-  for (const hash of ["#/settings", "#/legal"]) {
+test("From 48rem up Settings, Legal, Dice and the footer start at the brand's left edge", async ({ page }) => {
+  for (const hash of ["#/settings", "#/legal", "#/quick/dice"]) {
     await page.goto(hash);
     for (const width of [1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
@@ -199,6 +199,21 @@ test("From 48rem up Settings, Legal and the footer start at the brand's left edg
   const narrow = await columnEdges(page);
   expect(narrow.footer[0].left, "footer left at 390").toBeCloseTo(16, 0);
   expect(narrow.title, "h1 left at 390").toBeLessThanOrEqual(24);
+});
+
+test("At 390 px titles, headings and small labels keep their order of size (#986)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const size = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  for (const hash of ["#/quick", "#/settings", "#/legal", "#/browse/book/core-rulebook", "#/quick/fractional-bonuses"]) {
+    await page.goto(hash);
+    await expect(page.locator("main h2").first()).toBeVisible();
+    expect(await size("main h1"), `${hash} h1`).toBeGreaterThan(await size("main h2") + 2);
+  }
+  await page.goto("#/");
+  await expect(page.locator("main h2.sub-head").first()).toBeVisible();
+  expect(await size("main h2.sub-head")).toBeLessThan(await size("main h2:not(.sub-head)"));
+  expect(await size("main h2.sub-head")).toBeCloseTo(14, 0);
 });
 
 test("Starred cells sit over the category card columns, in reading order", async ({ page }) => {

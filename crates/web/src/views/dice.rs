@@ -426,7 +426,10 @@ pub fn Dice() -> impl IntoView {
             </div>
             <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
             <p class="sr-only dice-status" role="status"></p>
-            <div class="dice-result" role="status" aria-live="polite" aria-atomic="true"></div>
+            // The first roll takes the hint away.
+            <div class="dice-result" role="status" aria-live="polite" aria-atomic="true">
+                <p class="hint">"Tap a die to add it, then tap Roll."</p>
+            </div>
         </div>
     }
 }

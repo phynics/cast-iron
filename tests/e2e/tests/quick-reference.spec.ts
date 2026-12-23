@@ -90,6 +90,8 @@ test("Tools lists its rule groups in order with chips from the source constant",
     const list = section.locator("ul.jump-list");
     await expect(list.locator("a.jump")).toHaveCount(groupSizes[i]);
     await expect(list.locator("a.jump")).toHaveText(chips.filter((c) => c.group === name).map((c) => c.label));
+    // A chip is a rectangle with an edge, so it looks like a control (#986).
+    await expect(list.locator("a.jump").first()).toHaveCSS("border-top-width", "1px");
   }
   // A page of links: it copies no rule text.
   expect(await page.locator("main").innerText()).not.toMatch(/penalty|DC \d/i);
@@ -156,6 +158,11 @@ async function checkDisclosure(summary: Locator, content: Locator) {
 
 test("Attack routine uses the shared Rules disclosure and weapon editor backdrop offline", async ({ page }) => {
   await page.goto("#/quick/attack-routine");
+  // The two buttons that add an exception do not touch (#986).
+  await page.locator("summary", { hasText: /^Exceptions and weapon profiles$/ }).click();
+  const secondary = (await page.locator("#attack-add-secondary").boundingBox())!;
+  const named = (await page.locator("#attack-add-named").boundingBox())!;
+  expect(named.y - (secondary.y + secondary.height)).toBeGreaterThanOrEqual(4);
   const addWeapon = page.getByRole("button", { name: "Add weapon", exact: true });
   await addWeapon.click();
   const editor = page.getByRole("dialog");
@@ -185,6 +192,15 @@ test("Spell review offers a keyboard disclosure and keeps focus on return from t
   await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
   await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
+  // A quiet button is accent text, so it does not read as one of the muted labels (#986).
+  const colors = await page.getByRole("button", { name: "Transfer worksheet", exact: true }).evaluate((el) => {
+    const probe = el.parentElement!.appendChild(document.createElement("span"));
+    probe.style.color = "var(--accent)";
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return { button: getComputedStyle(el).color, accent };
+  });
+  expect(colors.button).toBe(colors.accent);
 
   const level = page.getByRole("region", { name: "1st level", exact: true });
   await level.getByRole("button", { name: /^Prepare / }).click();

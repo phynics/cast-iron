@@ -27,6 +27,13 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
   await page.goto("#/spells/Wizard/3");
   const row = page.locator(".spell-row:has(.spell-gist)").first();
   await expect(row).toBeVisible();
+  // The links above the rows end where the rows end (#986).
+  const right = async (selector: string) => {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    return box.x + box.width;
+  };
+  expect(Math.abs(await right("main .page-link") - await right(".spell-rows"))).toBeLessThan(2);
+  expect(await right(".lvl-density")).toBeLessThanOrEqual(await right(".spell-rows") + 9);
   const height = async () => (await row.boundingBox())!.height;
   const expanded = await height();
   await page.locator(".level-nav").getByRole("button", { name: "Compact rows" }).click();

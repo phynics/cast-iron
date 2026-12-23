@@ -226,18 +226,22 @@ pub(super) fn Exceptions() -> impl IntoView {
                             </div>
                         }.into_fresh()
                     }) />
-                <button type="button" class="btn" id="attack-add-secondary" on:click=move |_| sheet.update(|s| {
-                    let id = s.id();
-                    s.roles_mut().secondary.push((id, None));
-                })>"Add secondary natural attack"</button>
+                <div class="attack-actions">
+                    <button type="button" class="btn" id="attack-add-secondary" on:click=move |_| sheet.update(|s| {
+                        let id = s.id();
+                        s.roles_mut().secondary.push((id, None));
+                    })>"Add secondary natural attack"</button>
+                </div>
             </div>
             <div>
                 <KeyedRows ids=read(sheet, |s| s.roles().manual.iter().map(|extra| extra.id).collect())
                     row=Callback::new(move |id| view! { <ManualAttack id=id /> }.into_fresh()) />
-                <button type="button" class="btn" id="attack-add-named" on:click=move |_| sheet.update(|s| {
-                    let id = s.id();
-                    s.roles_mut().manual.push(Additional { id, ..Additional::default() });
-                })>"Add named attack"</button>
+                <div class="attack-actions">
+                    <button type="button" class="btn" id="attack-add-named" on:click=move |_| sheet.update(|s| {
+                        let id = s.id();
+                        s.roles_mut().manual.push(Additional { id, ..Additional::default() });
+                    })>"Add named attack"</button>
+                </div>
             </div>
             <div class="attack-actions">
                 <button type="button" class="btn" id=add_modifier_id(None) on:click=move |_| add_modifier(page, Scope::Primary)>
