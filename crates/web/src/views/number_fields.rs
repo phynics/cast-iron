@@ -12,10 +12,32 @@ use wasm_bindgen::JsCast;
 pub(crate) fn listen() {
     // The pointer went down on a field that did not have the focus.
     let first_tap = Rc::new(Cell::new(false));
+    // The window lost the focus while a number field had it. When the reader comes back, the browser
+    // reports that field again, and it must neither select nor scroll.
+    let away = Rc::new(Cell::new(false));
+    window_event_listener_untyped("blur", {
+        let away = away.clone();
+        move |_| away.set(focused().and_then(number_field).is_some())
+    });
     for name in ["pointerdown", "focusin", "click", "beforeinput"] {
-        let first_tap = first_tap.clone();
-        window_event_listener_untyped(name, move |event| on_event(&event, &first_tap));
+        let (first_tap, away) = (first_tap.clone(), away.clone());
+        window_event_listener_untyped(name, move |event| {
+            if name != "focusin" || !away.take() {
+                on_event(&event, &first_tap);
+            }
+        });
     }
+}
+
+fn focused() -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.active_element()
+}
+
+fn number_field(element: web_sys::Element) -> Option<web_sys::HtmlInputElement> {
+    element
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .ok()
+        .filter(|input| input.type_() == "number")
 }
 
 /// Selects the value after the browser has finished with the event, because WebKit puts the caret
@@ -25,11 +47,8 @@ fn select_soon(input: web_sys::HtmlInputElement) {
     let value = input.value();
     set_timeout(
         move || {
-            let focused = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.active_element());
             // A key that came first has the caret where it left it.
-            if focused.as_ref() == Some(input.as_ref()) && input.value() == value {
+            if focused().as_ref() == Some(input.as_ref()) && input.value() == value {
                 input.select();
                 crate::views::util::scroll_nearest(&input);
             }
@@ -41,17 +60,14 @@ fn select_soon(input: web_sys::HtmlInputElement) {
 fn on_event(event: &web_sys::Event, first_tap: &Cell<bool>) {
     let Some(input) = event
         .target()
-        .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .filter(|input| input.type_() == "number")
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(number_field)
     else {
         return;
     };
     match event.type_().as_str() {
         "pointerdown" => {
-            let focused = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.active_element());
-            first_tap.set(focused != Some(input.into()));
+            first_tap.set(focused() != Some(input.into()));
         }
         "focusin" => select_soon(input),
         // The tap that gave the focus puts the caret after the `focusin`, and drops the selection.

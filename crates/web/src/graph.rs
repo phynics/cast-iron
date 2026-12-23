@@ -624,7 +624,7 @@ pub fn filter_list<'a>(
                 .spells
                 .iter()
                 .filter_map(|&pos| ListedSpell::at(lists, pos))
-                .filter(|spell| needle.is_empty() || normalize(&spell.title).contains(&needle))
+                .filter(|spell| needle.is_empty() || normalize(spell.title).contains(&needle))
                 .filter(|spell| schools.is_empty() || schools.iter().any(|s| s == spell.school()))
                 .collect();
             (!spells.is_empty()).then_some((l.level, spells))
