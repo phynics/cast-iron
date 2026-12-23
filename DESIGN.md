@@ -404,7 +404,7 @@ Setup, Add class and Edit class share the class choice (`Class (spell list)`) an
 `#/entry/<id>` is the entry page. From the top at 390 px, the shipped order is:
 
 1. The breadcrumb (see Breadcrumbs).
-2. The head: the `h1` with the star beside it, the metadata line (kind, the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification).
+2. The head: the `h1` with the star beside it, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification).
 3. Notices: a book that is turned off, a revision in force, and a collision of revisions.
 4. The original-text disclosure of a revised entry.
 5. On a class page, the summary card and the section switcher, and `On this page` where the page keeps it. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).

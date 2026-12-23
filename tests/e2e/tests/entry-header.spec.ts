@@ -198,6 +198,15 @@ test("A trait names its category in the metadata line and its detail in the fact
   }
 });
 
+test("A rule names its kind as plain text in the metadata line, because no list holds the rules (#976)", async ({ page }) => {
+  const rule = firstEntry("a rule", (entry) => entry.kind === "rule" && !(entry.relations ?? []).length);
+  await page.goto(`#/entry/${rule.id}`);
+  await expect(page.getByTestId("entry-title")).toHaveText(rule.title);
+  const meta = page.locator(".entry-meta");
+  await expect(meta).toContainText(/^Rule·/);
+  await expect(meta.getByRole("link", { name: "Rule", exact: true })).toHaveCount(0);
+});
+
 test("An archetype names its class in the metadata line and what it replaces in the facts line", async ({ page }) => {
   await page.goto("#/entry/ref/arc-alchemist/aerochemist");
   const meta = page.locator(".entry-meta");
