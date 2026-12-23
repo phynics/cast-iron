@@ -2,7 +2,12 @@
 # this value; a changed value brings it back. Columns are separated by tabs.
 # Add a row only after a print check or an owner ruling on print (docs/cross-checking.md).
 id	field	corpus	note
+ref/disease/sleeping-sickness	frequency	1/day	Heart of the Jungle p. 8 prints this frequency (phynics/cast-iron#668)
+ref/disease/sleeping-sickness	save	Fortitude DC 14	Heart of the Jungle p. 8 prints DC 14; Pathfinder #38 p. 84 prints DC 17 (phynics/cast-iron#668)
+ref/eq-poison/sweetdream	title	Sweetdream	Adventurer's Armory 2 p. 18 prints this title (phynics/cast-iron#668)
+ref/eq-poison/widows-kiss	frequency	1/day	Agents of Evil p. 22 prints this frequency (phynics/cast-iron#668)
 ref/magic-wondrous/belt-of-physical-perfection-6	cost	77,000 gp	Ultimate Equipment p. 210 and Core Rulebook p. 502 print this cost (phynics/cast-iron-data#584)
+ref/monster/herald-tarrasque	alignment	chaotic evil	Inner Sea Gods p. 304 prints CE; Bestiary p. 262 prints N (phynics/cast-iron#668)
 ref/spell/abjuring-step	title	Abjuring Step	Ultimate Combat p. 221 prints this title (phynics/cast-iron-data#283)
 ref/spell/agonizing-rebuke	levels.mesmerist	3	Occult Adventures p. 45 prints two levels; the higher one stays (phynics/cast-iron-data#282)
 ref/spell/alter-summoned-monster	levels.unchained summoner		No printing gives this level: pathfinder-unchained p. 39 (phynics/cast-iron-data#284)

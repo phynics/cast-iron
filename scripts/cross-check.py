@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the corpus with local snapshots of the community sheets (#668).
+"""Compare the corpus with local snapshots of the approved outside datasets (#668).
 
 Research only: not part of the build or CI. It reads local files, makes no network
 request and edits nothing outside the output directory. Every row it writes is a
@@ -7,8 +7,10 @@ candidate, never an error: `docs/cross-checking.md` says what to do with it.
 
     python3 -I scripts/cross-check.py CORPUS_DIR SNAPSHOT_DIR [OUTPUT_DIR] [--kind KIND]
 
-SNAPSHOT_DIR holds `spells.csv`, `feats.csv`, `magicitems.csv` and `afflictions.csv`.
-The CSV files are untrusted data and are only parsed.
+SNAPSHOT_DIR holds the community sheets `spells.csv`, `feats.csv`, `magicitems.csv` and
+`afflictions.csv`, and checkouts of the two approved repositories: `open-reference/` (creatures)
+and `pf1e-content/` (trait and racial trait titles). A kind without its snapshot is skipped, and
+the summary says so. The files are untrusted data and are only parsed.
 """
 
 import argparse
@@ -17,6 +19,7 @@ import csv
 import difflib
 import hashlib
 import io
+import json
 import re
 import subprocess
 import sys
@@ -26,11 +29,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KNOWN = Path(__file__).with_name("cross-check-known.tsv")
-WITNESS = "community sheets"
 COLUMNS = ("id", "field", "corpus", "witness", "witnesses", "print", "book", "page", "action",
            "class", "title", "match")
+SHEETS, PSRD, FOUNDRY = "community sheets", "PSRD data", "Foundry module"
 KINDS = {"spell": "spells.csv", "feat": "feats.csv", "item": "magicitems.csv",
-         "affliction": "afflictions.csv"}
+         "affliction": "afflictions.csv", "creature": "open-reference",
+         "trait": "pf1e-content/src/packs/pf-traits",
+         "racial_trait": "pf1e-content/src/packs/pf-racial-traits"}
+WITNESSES = {"creature": PSRD, "trait": FOUNDRY, "racial_trait": FOUNDRY}
 
 # Classes of a difference (docs/cross-checking.md). Format-only and coverage differences are
 # counted in the summary and not written as rows.
@@ -393,8 +399,8 @@ def body_cost(entry):
 class Report:
     """Candidate rows and per-field, per-class counts of one kind."""
 
-    def __init__(self, known):
-        self.rows, self.known = [], known
+    def __init__(self, known, witness=SHEETS):
+        self.rows, self.known, self.witness_name = [], known, witness
         self.counts = collections.Counter()
         self.used = set()
 
@@ -410,7 +416,7 @@ class Report:
         if cls not in SILENT:
             self.rows.append({
                 "id": entry["id"], "field": field, "corpus": clean(corpus),
-                "witness": clean(witness), "witnesses": WITNESS, "print": "",
+                "witness": clean(witness), "witnesses": self.witness_name, "print": "",
                 "book": entry["book"], "page": entry["page"], "action": "", "class": cls,
                 "title": entry["name"].title, "match": how})
 
@@ -656,8 +662,139 @@ def compare_items(report, pairs, vocabularies, _context):
             compare_value(report, entry, field, mine, theirs, normalise, how, vocabularies[field])
 
 
+# `Save: ...` in a stat block, or `**Save:** ...` on a poison item.
+AFFLICTION_LINE = re.compile(
+    r"^\**(Type|Contracted|Save|Save DC|Fortitude DC|Onset|Frequency|Cure):?\**:?\s+(.+?)\\?$", re.M)
+DELIVERY = ("contact", "ingested", "inhaled", "injury")
+AFFLICTION_TYPES = ("poison", "disease", "curse")
+
+
+def affliction_values(body):
+    """The printed rows of an affliction: the first value of each label."""
+    found = {}
+    for label, value in AFFLICTION_LINE.findall(body):
+        found.setdefault(label.lower(), LINK.sub(r"\1", value))
+    if "save" not in found:
+        if "fortitude dc" in found:
+            found["save"] = "Fortitude DC " + found["fortitude dc"]
+        elif "save dc" in found:
+            found["save"] = "DC " + found["save dc"]
+    return found
+
+
+def delivery(text):
+    """The ways of contact that a type names, in any layout."""
+    return " or ".join(word for word in DELIVERY if re.search(rf"\b{word}\b", plain(text)))
+
+
+def affliction_type(text):
+    return " ".join(word for word in AFFLICTION_TYPES if re.search(rf"\b{word}\b", plain(text)))
+
+
+def affliction_save(text):
+    """`fortitude dc 17`: the ability a DC is based on and other notes are prose."""
+    text = re.sub(r"\bfort\b\.?", "fortitude", plain(text))
+    text = re.sub(r"\bref\b\.?", "reflex", text)
+    found = re.search(r"\b(?:(fortitude|reflex|will)\s+)?(?:save\s+)?dc\s*(\d+)", text)
+    return " ".join(part for part in found.groups() if part) if found else text
+
+
+def cure(text):
+    """`2 consecutive saves`; a sentence after the first full stop is prose."""
+    text = SEE_NOTE.sub("", plain(re.split(r"\.\s", text or "")[0]))
+    return re.sub(r"\bsaves?\b", "save", text)
+
+
+def frequency(text):
+    """`Once per round` is `1/round`."""
+    text = re.sub(r"\bfor(?=\d)", "for ", plain(text))
+    return units(re.sub(r"^once per (\d*)", r"1/\1", text))
+
+
+def compare_afflictions(report, pairs, vocabularies, _context):
+    """The sheet writes `-` for a value it does not state."""
+    for row, entry, how in pairs:
+        data, values = row["data"], affliction_values(entry["body"])
+        kind = " ".join((values.get("type", ""), values.get("contracted", "")))
+        for field, normalise in (("type", affliction_type), ("delivery", delivery)):
+            mine, theirs = normalise(kind), normalise(data.get("type", ""))
+            if mine != theirs:
+                report.add(entry, field, mine, theirs,
+                           COVERAGE if not theirs else EMPTY if not mine else CONFLICT, how)
+        for field, normalise in (("save", affliction_save), ("onset", units),
+                                 ("frequency", frequency), ("cure", cure)):
+            theirs = data.get(field, "")
+            theirs = "" if plain(theirs) in ("-", "none", "") else theirs
+            if len(theirs) > 40 and clean(values.get(field, "")) != clean(theirs) \
+                    and plain(values.get(field, "")).startswith(plain(theirs)):
+                report.add(entry, field, values[field], theirs, DEFECT, how)  # a cut-off cell
+                continue
+            compare_value(report, entry, field, values.get(field, ""), theirs, normalise, how)
+
+
+ALIGNMENTS = {"L": "lawful", "N": "neutral", "C": "chaotic", "G": "good", "E": "evil"}
+SIZES = "Fine|Diminutive|Tiny|Small|Medium|Large|Huge|Gargantuan|Colossal"
+CREATURE_TYPES = ("aberration", "animal", "construct", "dragon", "fey", "magical beast",
+                  "monstrous humanoid", "humanoid", "ooze", "outsider", "plant", "undead", "vermin")
+# The line above an NPC's stat block: `LG Medium humanoid (elf)`.
+NPC_LINE = re.compile(rf"^(LG|NG|CG|LN|N|CN|LE|NE|CE) ({SIZES}) ([a-z]+(?: [a-z]+)?)", re.M)
+
+
+def alignment(text):
+    """`CE` and `chaotic evil`; a note such as `(but see below)` stays."""
+    return re.sub(r"\b[LNC]?[GNE]\b|\b[LC]N\b",
+                  lambda m: " ".join(ALIGNMENTS[letter] for letter in m[0]), text or "").lower()
+
+
+def creature_size(text):
+    """`Large (10 ft.)`: the space is another value."""
+    return plain(re.sub(r"\s*\(.*", "", text or ""))
+
+
+# `Dragon, Primal, Brine, Adult` is `Adult Brine Dragon`.
+DRAGON = re.compile(r"Dragon, (?:Primal|Imperial), (.+), (\w+)")
+
+
+def challenge(text):
+    """`&mdash` is the witness's dash: the creature has no CR of its own."""
+    text = plain(text).replace("&mdash", "-")
+    return "" if text in ("-", "") else text
+
+
+def creature_values(entry):
+    """The typed fields, else the line above the stat block of an NPC."""
+    values = {key: entry["fields"].get(key, "") for key in
+              ("cr", "creature_type", "size", "alignment")}
+    line = NPC_LINE.search(LINK.sub(r"\1", entry["body"]))
+    if line:
+        kind = next((t for t in CREATURE_TYPES if line[3].startswith(t)), "")
+        for key, value in (("alignment", alignment(line[1])), ("size", line[2]),
+                           ("creature_type", kind)):
+            values[key] = values[key] or value
+    return values
+
+
+def compare_creatures(report, pairs, _vocabularies, _context):
+    for row, entry, how in pairs:
+        values = creature_values(entry)
+        for field, column, normalise in (("cr", "cr", challenge), ("creature_type", "type", plain),
+                                         ("size", "size", creature_size),
+                                         ("alignment", "alignment", alignment)):
+            theirs = row["data"].get(column) or ""
+            if field == "alignment" and re.fullmatch(r"[A-Z][a-z]+", theirs):
+                report.add(entry, field, values[field], theirs, DEFECT, how)
+                continue
+            compare_value(report, entry, field, values[field],
+                          theirs if normalise(theirs) else "", normalise, how)
+
+
+def titles_only(_report, _pairs, _vocabularies, _context):
+    """The kind is compared by name."""
+
+
 COMPARE = {"spell": compare_spells, "feat": compare_feats, "item": compare_items,
-           "affliction": lambda report, pairs, vocabularies, context: None}
+           "affliction": compare_afflictions, "creature": compare_creatures,
+           "trait": titles_only, "racial_trait": titles_only}
 
 
 # --- input ----------------------------------------------------------------------------------
@@ -671,7 +808,7 @@ def read_corpus(directory):
     for path in sorted((directory / "entries").rglob("*.md")):
         head, _, body = path.read_text(encoding="utf-8")[4:].partition("\n+++\n")
         data = tomllib.loads(head)
-        if data["kind"] not in KINDS:
+        if data["kind"] not in KINDS and data["kind"] != "race":
             continue
         fields = data.get("fields", {})
         mythic = data["kind"] == "feat" and "Mythic" in fields.get("feat_types", [])
@@ -681,10 +818,95 @@ def read_corpus(directory):
             "body": body, "source_ids": data.get("source_ids", []),
             "relations": data.get("relations", []),
             "revision": any(r["kind"] == "revision" for r in data.get("relations", [])),
+            "parent": data.get("parent"), "tags": data.get("tags", []),
+            "carried": {p["dataset"] for p in data.get("provenance", [])} == {"psrd-data"},
             "book": "; ".join(publications.get(s["publication"], s["publication"])
                               for s in sources),
             "page": "; ".join(s.get("page", "-") for s in sources)})
     return entries, publications
+
+
+GENERIC_AFFLICTION = re.compile(r"(poison|disease|curse|venom)\b", re.I)
+
+
+def affliction_name(title):
+    """The sheet writes `Aranea Poison` where the corpus writes `Aranea Venom`."""
+    return Name(re.sub(r"\bvenom\b", "poison", title, flags=re.I))
+
+
+def affliction_entries(entries):
+    """Affliction entries, and the poisons and drugs that the corpus files as items.
+
+    A creature's `Poison (Ex)` takes the creature's name, as the sheet names it.
+    """
+    titles = {e["id"]: e["name"].title for e in entries["creature"]}
+    found = []
+    for entry in entries["affliction"]:
+        title = entry["name"].title
+        word = GENERIC_AFFLICTION.match(title)
+        if word and entry["parent"] in titles:
+            title = f"{BRACKET.sub('', titles[entry['parent']])} {word[1]}"
+        found.append(entry | {"name": affliction_name(title)})
+    for entry in entries["item"]:
+        if {"type", "save"} <= affliction_values(entry["body"]).keys():
+            found.append(entry | {"name": affliction_name(entry["name"].title)})
+    # The glossary copy of a poison gives way to the poison's own entry.
+    own = {e["name"].keys[0] for e in found if not e["carried"]}
+    return [e for e in found if not (e["carried"] and e["name"].keys[0] in own)]
+
+
+# A racial trait on a race page: `**Fearless:** ...` or a heading.
+RACE_LABEL = re.compile(r"^(?:\*\*([^*\n]+?):?\*\*:?|#{2,6} (.+?)(?: \{#[^}]*\})?)(?=\s|$)", re.M)
+
+
+def racial_trait_name(title, races):
+    """Without `(Ex)` or the race in brackets: the race is the group."""
+    return Name(BRACKET.sub(lambda m: "" if norm(m[1]) in {"ex", "su", "sp", *races} else m[0],
+                            title))
+
+
+def racial_trait_entries(entries):
+    """Racial trait entries, and the labels on the race pages, grouped by race.
+
+    One entry stands for a trait of a race: only its name is compared.
+    """
+    races = {norm(e["name"].title): e for e in entries["race"]}
+    found = []
+    for entry in entries["racial_trait"]:
+        parts = [r["target"] for r in entry["relations"] if r["kind"] == "part"]
+        groups = {race for race, page in races.items() if page["id"] in parts}
+        groups |= {norm(tag) for tag in entry["tags"]} & set(races)
+        found.append(entry | {"groups": groups})
+    for race, entry in races.items():
+        for label in dict.fromkeys(a or b for a, b in RACE_LABEL.findall(entry["body"])):
+            found.append(entry | {"name": Name(label), "groups": {race}})
+    kept, seen = [], set()
+    for entry in found:
+        name = racial_trait_name(entry["name"].title, races)
+        groups = {g for g in entry["groups"] if (g, name.keys[1]) not in seen}
+        seen |= {(g, name.keys[1]) for g in groups}
+        if groups:
+            kept.append(entry | {"name": name, "groups": groups})
+    return kept
+
+
+def named_on_race_page(rows, missing, entries):
+    """The missing racial traits whose name stands in the text of their race's page."""
+    pages = {norm(e["name"].title): f" {norm(LINK.sub(r'\1', e['body']))} "
+             for e in entries["race"]}
+    return [n for n in missing if any(f" {norm(BRACKET.sub('', rows[n]['name'].title))} "
+                                      in pages.get(group, "") for group in rows[n]["groups"])]
+
+
+def corpus_side(kind, entries):
+    """The entries that a witness of this kind is compared with."""
+    if kind == "affliction":
+        return affliction_entries(entries)
+    if kind == "racial_trait":
+        return racial_trait_entries(entries)
+    if kind == "creature":
+        return [entry | {"groups": set(entry["source_ids"])} for entry in entries["creature"]]
+    return entries[kind]
 
 
 def read_sheet(path, kind, publications):
@@ -704,6 +926,49 @@ def read_sheet(path, kind, publications):
         rows.append({"name": Name(title, mythic), "data": data,
                      "source": SOURCE_ALIASES.get(source, by_title.get(source))})
     return rows, hashlib.sha256(raw).hexdigest()
+
+
+def read_open_reference(directory):
+    """(creature rows, sha256 of the two files read). `path` tells two same names apart."""
+    books = json.loads((directory / "docs/data/meta.json").read_bytes())
+    path = directory / "docs/data" / books["version"] / "lists/creatures.json"
+    raw = path.read_bytes()
+    table = json.loads(raw)
+    rows = []
+    for values in table["rows"]:
+        data = dict(zip(table["cols"], values))
+        rows.append({"name": Name(DRAGON.sub(r"\2 \1 Dragon", data["name"])), "data": data,
+                     "groups": {books["books"][data["book"]]["slug"]}})
+    return rows, hashlib.sha256(raw).hexdigest()
+
+
+def read_foundry(directory, kind):
+    """(rows, sha256 over the file names and file hashes). Only names and tags are read."""
+    total, rows = hashlib.sha256(), []
+    for path in sorted(directory.glob("*.json")):
+        raw = path.read_bytes()
+        total.update(f"{hashlib.sha256(raw).hexdigest()}  {path.name}\n".encode())
+        data = json.loads(raw)
+        row = {"name": Name(data["name"]), "data": {}}
+        if kind == "racial_trait":
+            tags = {norm(value) for tag in data["system"].get("tags", []) for value in tag}
+            row["groups"] = tags - {"pfs"}
+            row["name"] = racial_trait_name(data["name"], row["groups"])
+        rows.append(row)
+    return rows, total.hexdigest()
+
+
+def read_witness(snapshots, kind, publications):
+    path = snapshots / KINDS[kind]
+    if kind == "creature":
+        return read_open_reference(path)
+    if kind in ("trait", "racial_trait"):
+        return read_foundry(path, kind)
+    rows, digest = read_sheet(path, kind, publications)
+    if kind == "affliction":
+        for row in rows:
+            row["name"] = affliction_name(row["name"].title)
+    return rows, digest
 
 
 def tree_hash(directory):
@@ -792,6 +1057,29 @@ def marks(key):
                                           "iv", "v", "vi", "vii", "viii", "ix"))
 
 
+def compare_names(report, rows, entries):
+    """Match inside each group (a book, a race), or once when the kind has no groups.
+
+    Returns ({row: (entry, pass)}, {row: [candidate ids]}, [missing rows]).
+    """
+    groups = sorted(set().union(*[row.get("groups", {None}) for row in rows], set()),
+                    key=lambda group: group or "")
+    matched, ambiguous, missing = {}, {}, set()
+    for group in groups:
+        my_rows = [n for n, row in enumerate(rows) if group in row.get("groups", {None})]
+        my_entries = [n for n, entry in enumerate(entries)
+                      if group is None or group in entry["groups"]]
+        some_rows, some_entries = [rows[n] for n in my_rows], [entries[n] for n in my_entries]
+        found, unclear = match(some_rows, some_entries)
+        lost = title_conflicts(report, some_rows, some_entries, found, unclear)
+        matched |= {my_rows[r]: (my_entries[e], how) for r, (e, how) in found.items()}
+        ambiguous |= {my_rows[r]: ids for r, ids in unclear.items()}
+        missing |= {my_rows[r] for r in lost}
+    # A row in several groups is found when one group has it.
+    missing -= matched.keys() | ambiguous.keys()
+    return matched, ambiguous, sorted(missing)
+
+
 def tsv(columns, rows):
     lines = ["\t".join(columns)]
     lines += ["\t".join(clean(row[c]) for c in columns) for row in rows]
@@ -802,7 +1090,7 @@ def write(path, text):
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def run(corpus, snapshots, output, kinds, known_path=KNOWN):
+def run(corpus, snapshots, output, kinds, known_path=KNOWN, absent=()):
     entries, publications = read_corpus(corpus)
     known = read_known(known_path)
     output.mkdir(parents=True, exist_ok=True)
@@ -810,18 +1098,27 @@ def run(corpus, snapshots, output, kinds, known_path=KNOWN):
     inputs = [("corpus commit", corpus_commit(corpus, tree)), ("corpus tree sha256", tree)]
     summary, used = [], set()
     for kind in kinds:
-        rows, digest = read_sheet(snapshots / KINDS[kind], kind, publications)
+        rows, digest = read_witness(snapshots, kind, publications)
         inputs.append((KINDS[kind] + " sha256", digest))
-        report = Report(known)
-        mine = entries[kind]
-        matched, ambiguous = match(rows, mine)
+        report = Report(known, WITNESSES.get(kind, SHEETS))
+        mine = corpus_side(kind, entries)
+        matched, ambiguous, missing = compare_names(report, rows, mine)
         pairs = [(rows[r], mine[e], how) for r, (e, how) in sorted(matched.items())]
-        COMPARE[kind](report, pairs, vocabularies_of(mine, rows), {"feats": entries["feat"]})
-        missing = title_conflicts(report, rows, mine, matched, ambiguous)
-        names = [{"name": rows[n]["name"].title, "class": "missing entry", "candidates": ""}
-                 for n in missing]
-        names += [{"name": rows[n]["name"].title, "class": "ambiguous",
-                   "candidates": " ".join(ids)} for n, ids in ambiguous.items()]
+        # An entry that was imported from the PSRD data cannot be checked against it.
+        compared = [p for p in pairs if not (kind == "creature" and p[1]["carried"])]
+        mentioned = named_on_race_page(rows, missing, entries) if kind == "racial_trait" else []
+        missing = [n for n in missing if n not in mentioned]
+        COMPARE[kind](report, compared, vocabularies_of(mine, rows), {"feats": entries["feat"]})
+        shown = lambda n: rows[n]["name"].title + (
+            f" [{', '.join(sorted(rows[n]['groups']))}]" if rows[n].get("groups") else "")
+        # The entries of the same base title help a reader: `Bastard (Kingmaker)`.
+        bases = collections.defaultdict(set)
+        for e in mine:
+            bases[e["name"].keys[2]].add(e["id"])
+        names = [{"name": shown(n), "class": "missing entry", "candidates": " ".join(sorted(
+            bases.get(rows[n]["name"].keys[2], ())) if kind == "trait" else ())} for n in missing]
+        names += [{"name": shown(n), "class": "ambiguous", "candidates": " ".join(ids)}
+                  for n, ids in ambiguous.items()]
         names.sort(key=lambda r: (r["class"], r["name"], r["candidates"]))
         report.rows.sort(key=lambda r: (r["id"], r["field"], r["witness"]))
         write(output / f"{kind}.tsv", tsv(COLUMNS, report.rows))
@@ -832,12 +1129,18 @@ def run(corpus, snapshots, output, kinds, known_path=KNOWN):
         summary.append(f"witness rows\t{len(rows)}")
         summary.append(f"corpus entries\t{len(mine)}")
         summary += [f"matched by {name}\t{passes[name]}" for name in PASSES]
+        if len(compared) < len(pairs):
+            summary.append("not compared, imported from this witness\t"
+                           f"{len(pairs) - len(compared)}")
+        if mentioned:
+            summary.append(f"named in the text of the race page\t{len(mentioned)}")
         summary.append(f"ambiguous\t{len(ambiguous)}")
         summary.append(f"missing entry\t{len(missing)}")
         summary.append(f"candidate rows\t{len(report.rows)}")
         summary.append("field\tclass\tcount")
         summary += [f"{f}\t{c}\t{n}" for (f, c), n in sorted(report.counts.items())]
     header = [f"{name}\t{value}" for name, value in inputs]
+    header += [f"skipped, no snapshot\t{kind} ({KINDS[kind]})" for kind in absent]
     if set(kinds) == set(KINDS):
         stale = sorted(known - used)
         summary.append(f"\nknown differences that matched no row\t{len(stale)}")
@@ -848,13 +1151,17 @@ def run(corpus, snapshots, output, kinds, known_path=KNOWN):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("corpus", type=Path, help="corpus directory")
-    parser.add_argument("snapshots", type=Path, help="directory of the sheet CSV files")
+    parser.add_argument("snapshots", type=Path, help="directory of the witness snapshots")
     parser.add_argument("output", type=Path, nargs="?", default=ROOT / "generated/cross-check")
     parser.add_argument("--kind", choices=sorted(KINDS), action="append",
                         help="compare only this kind (repeatable)")
     args = parser.parse_args(argv)
-    kinds = [k for k in KINDS if not args.kind or k in args.kind]
-    run(args.corpus, args.snapshots, args.output, kinds)
+    kinds = [k for k in KINDS if k in (args.kind or KINDS)]
+    absent = [k for k in kinds if not (args.snapshots / KINDS[k]).exists()]
+    if args.kind and absent:
+        parser.error(f"no snapshot {', '.join(KINDS[k] for k in absent)} in {args.snapshots}")
+    run(args.corpus, args.snapshots, args.output, [k for k in kinds if k not in absent],
+        absent=absent)
     print((args.output / "summary.txt").read_text(encoding="utf-8"))
 
 
