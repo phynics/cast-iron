@@ -40,10 +40,12 @@ fn number_field(element: web_sys::Element) -> Option<web_sys::HtmlInputElement> 
         .filter(|input| input.type_() == "number")
 }
 
-/// Selects the value after the browser has finished with the event, because WebKit puts the caret
-/// after the `click`. A selection can also stop WebKit's own scroll to a field that gets the focus
-/// out of view, so the field is brought into view here.
-fn select_soon(input: web_sys::HtmlInputElement) {
+/// Selects the value now, for a key that follows at once, and again after the browser has finished
+/// with the event, because WebKit puts the caret after the `click`. A selection can also stop
+/// WebKit's own scroll to a field that gets the focus out of view, so the field is brought into
+/// view here.
+fn select(input: web_sys::HtmlInputElement) {
+    input.select();
     let value = input.value();
     set_timeout(
         move || {
@@ -69,12 +71,12 @@ fn on_event(event: &web_sys::Event, first_tap: &Cell<bool>) {
         "pointerdown" => {
             first_tap.set(focused() != Some(input.into()));
         }
-        "focusin" => select_soon(input),
+        "focusin" => select(input),
         // The tap that gave the focus puts the caret after the `focusin`, and drops the selection.
         // A later tap in the field that has the focus is the reader's own caret, and stays.
         "click" => {
             if first_tap.take() {
-                select_soon(input);
+                select(input);
             }
         }
         // A number field does not read `+2` as a number. The sign says nothing, so it is left out.
