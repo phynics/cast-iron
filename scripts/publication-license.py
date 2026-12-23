@@ -33,15 +33,38 @@ def has_license_basis(entry, cup_sources):
     )
 
 
+def is_topic_page(entry):
+    """Return whether an entry is a topic page, the only kind of entry without a source.
+
+    A topic page is a rules page with the tag `topic-index` that only lists entries of
+    several books (`crates/schema/src/topics.rs`; `corpus-check` holds the whole rule).
+    """
+
+    def lists_entries(value):
+        if isinstance(value, dict):
+            return value.get("t") == "entry_link" or any(map(lists_entries, value.values()))
+        return isinstance(value, list) and any(map(lists_entries, value))
+
+    return (
+        entry.get("kind") == "rule"
+        and "topic-index" in entry.get("tags", [])
+        and not entry["source_ids"]
+        and not entry.get("sources")
+        and lists_entries(entry.get("body", []))
+    )
+
+
 def entry_issues(entry, known_sources, cup_sources):
     """Return the screen's source and license diagnostics for one entry.
 
     The two checks are independent: a source missing from the reviewed catalog
     reports only `Unreviewed source`, and a missing license basis reports only
-    `Missing OGL reference`.
+    `Missing OGL reference`. A topic page has no source, and it still needs the
+    license basis.
     """
     issues = []
-    if not entry["source_ids"] or not set(entry["source_ids"]) <= known_sources:
+    has_sources = bool(entry["source_ids"]) or is_topic_page(entry)
+    if not has_sources or not set(entry["source_ids"]) <= known_sources:
         issues.append(f"Unreviewed source: {entry['id']}")
     if not has_license_basis(entry, cup_sources):
         issues.append(f"Missing OGL reference: {entry['id']}")

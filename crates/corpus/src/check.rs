@@ -1708,6 +1708,7 @@ pub fn check(corpus: &Corpus) -> Report {
     check_relations(corpus, &mut report);
     check_third_party_sharing(corpus, &mut report);
     crate::check_memberships::check_uncited_memberships(corpus, &mut report);
+    crate::check_topics::check_topic_pages(corpus, &mut report);
     check_unfielded_feat_labels(corpus, &mut report);
     check_unsettled_stat_sets(corpus, &mut report);
     note_unmarked_heading_cuts(corpus, &mut report);
@@ -1837,7 +1838,8 @@ fn check_third_party_sharing(corpus: &Corpus, report: &mut Report) {
             .iter()
             .any(|source| !is_third_party(source));
 
-        if !has_third_party {
+        // A topic page is an index of several books: a row that a book setting hides is expected.
+        if !has_third_party && !cast_iron_schema::topics::is_topic_page(entry) {
             for link in &entry.links {
                 let Some(target) = corpus.entries.get(link.target.as_str()) else {
                     continue;
@@ -3606,6 +3608,26 @@ mod tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    #[test]
+    fn a_topic_page_may_list_a_third_party_topic() {
+        let row = |target: &str| Block::EntryLink {
+            target: EntryId::parse(target).unwrap(),
+            title: target.rsplit('/').next().unwrap().into(),
+        };
+        let mut page = rule(
+            "ref/rule/topics",
+            vec![row("ref/rule/a"), row("ref/rule/tp")],
+        );
+        page.source_ids.clear();
+        page.tags = vec![cast_iron_schema::topics::TOPIC_TAG.into()];
+        let target = in_publication(rule("ref/rule/tp", vec![]), "third-party");
+        let mut c = corpus(vec![page, rule("ref/rule/a", vec![]), target]);
+        add_third_party(&mut c, "third-party", None);
+        let report = check(&c);
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     }
 
     #[test]

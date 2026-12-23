@@ -1,15 +1,15 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { corpusEntry, isMember, memberBooks, count, featLeadsTo, installLibrary, letterId, listLetters, num, openBookGroups, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
+import { corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openBookGroups, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
 const thirdParty = new Set<string>(
   corpus.catalog.sources.filter((row: any) => row.third_party).map((row: any) => row.id as string),
 );
-/** The catalog rows the default active set shows: every entry with a member book that is not third party. */
+/** The catalog rows the default active set shows: every entry with a book that is not third party. */
 const activeStubs = corpus.catalog.entries.filter(
-  (stub: any) => memberBooks(stub).some((book) => !thirdParty.has(book)),
+  (stub: any) => visibleWithout(stub, thirdParty),
 );
 const activeIds = new Set(activeStubs.map((stub: any) => stub.id as string));
 
