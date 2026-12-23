@@ -3,6 +3,7 @@
 import csv
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -220,6 +221,124 @@ class RunTests(unittest.TestCase):
         path = self.root / "corpus/entries/spell/lamp.md"
         path.write_text(path.read_text().replace("level = 2", "level = 4"))
         self.assertIn("ref/spell/lamp", [r["id"] for r in self.rows(self.run_once("b"))])
+
+
+class AfflictionTests(unittest.TestCase):
+    BLOCK = "::: statblock\nType: Poison (Sting-injury)\nSave: Fortitude DC 12\nCure: 1 save\n:::\n"
+    BOLD = "**Type:** Poison (Ingested)\n\n**Save:** Fortitude DC 12\n\n**Onset:** 1 day\n"
+
+    def compare(self, body, **data):
+        report = cc.Report(set())
+        subject = entry("ref/x/a", "Lamp Poison", body=body, book="", page="")
+        cc.compare_afflictions(report, [(row("Lamp Poison", data=data), subject, "title")], {}, {})
+        return {r["field"]: (r["corpus"], r["witness"], r["class"]) for r in report.rows}
+
+    def test_both_layouts_are_read(self):
+        self.assertEqual(cc.affliction_values(self.BLOCK)["save"], "Fortitude DC 12")
+        self.assertEqual(cc.affliction_values(self.BOLD)["onset"], "1 day")
+        self.assertEqual(cc.affliction_values("Fortitude DC: 14\n")["save"], "Fortitude DC 14")
+        line = "**Type** poison, ingested; **Save** Fortitude DC 13\\\n**Cure** 1\nsave\n"
+        self.assertEqual(cc.affliction_values(line),
+                         {"type": "poison, ingested", "save": "Fortitude DC 13", "cure": "1 save"})
+
+    def test_a_second_save_is_a_difference(self):
+        self.assertEqual(cc.affliction_save("Will DC 9 (see text)"), cc.affliction_save("Will DC 9"))
+        self.assertEqual(cc.affliction_save("Will DC 9 (negates; DC 12 to avoid effects)"),
+                         cc.affliction_save("Will DC 9 negates, Will DC 12 to avoid effects"))
+        self.assertNotEqual(cc.affliction_save("Will DC 9"),
+                            cc.affliction_save("Will DC 9 negates, Fort DC 9 partial"))
+
+    def test_a_layout_difference_is_silent_and_a_value_is_not(self):
+        same = {"type": "poison, injury", "save": "Fort DC 12", "onset": "-", "cure": "1 save."}
+        self.assertEqual(self.compare(self.BLOCK, **same), {})
+        found = self.compare(self.BLOCK, **{**same, "type": "poison, contact", "save": "Fort DC 13"})
+        self.assertEqual(found, {"delivery": ("injury", "contact", cc.CONFLICT),
+                                 "save": ("Fortitude DC 12", "Fort DC 13", cc.CONFLICT)})
+
+    def test_frequency_layouts(self):
+        self.assertEqual(cc.frequency("Once per minute for 6 minutes"),
+                         cc.frequency("1/minute for6 minutes"))
+        self.assertNotEqual(cc.frequency("1/round for 6 rounds"),
+                            cc.frequency("1/round for 1d6 rounds"))
+
+    def test_a_creature_poison_takes_the_creature_name_and_a_copy_gives_way(self):
+        base = {"body": self.BLOCK, "carried": False, "parent": None}
+        found = cc.affliction_entries({
+            "creature": [entry("ref/x/lamp", "Lamp Beast (Giant)")],
+            "affliction": [entry("ref/x/a", "Poison (Ex)", **{**base, "parent": "ref/x/lamp"}),
+                           entry("ref/x/n", "Curse of Tin (Su)", **{**base, "parent": "ref/x/lamp"}),
+                           entry("ref/x/copy", "Tin Venom", **{**base, "carried": True})],
+            "item": [entry("ref/x/b", "Tin Venom", **base),
+                     entry("ref/x/c", "Tin Key", **{**base, "body": "A key."})]})
+        self.assertEqual([(e["id"], e["name"].title) for e in found],
+                         [("ref/x/a", "Lamp Beast Poison"), ("ref/x/n", "Curse of Tin (Su)"),
+                          ("ref/x/b", "Tin poison")])
+
+
+class CreatureTests(unittest.TestCase):
+    def test_values_come_from_the_fields_or_the_npc_line(self):
+        npc = entry("ref/x/a", "Lamp Guard", fields={"cr": "2"},
+                    body="Human [fighter](ref/class/fighter) 3\\\nLG Medium [humanoid](ref/x/h) (human)\n")
+        self.assertEqual(cc.creature_values(npc), {
+            "cr": "2", "alignment": "lawful good", "size": "Medium", "creature_type": "humanoid"})
+
+    def test_normalisers(self):
+        self.assertEqual(cc.alignment("CE"), "chaotic evil")
+        self.assertEqual(cc.alignment("N (but see below)"), "neutral (but see below)")
+        self.assertEqual(cc.creature_size("Large (10 ft.)"), "large")
+        self.assertEqual(cc.challenge("&mdash"), "")
+
+
+class GroupTests(unittest.TestCase):
+    def test_names_match_inside_their_group(self):
+        entries = [entry("ref/x/a", "Lamp", groups={"one"}), entry("ref/x/b", "Lamp", groups={"two"})]
+        rows = [row("Lamp", groups={"two"}), row("Lamp", groups={"three"}),
+                row("Lamp", groups={"one", "three"}), row("Lamp", groups=set())]
+        matched, ambiguous, missing = cc.compare_names(cc.Report(set()), rows, entries)
+        self.assertEqual(({r: e for r, (e, _) in matched.items()}, ambiguous, missing),
+                         ({0: 1, 2: 0}, {}, [1, 3]))
+
+    def test_racial_traits_are_read_from_the_race_page(self):
+        page = entry("ref/race/tin", "Tin Folk", tags=[], relations=[],
+                     body="**Bright:** Tin.\n\n**Tin Voice**\\\nLoud.\n\n### Rust Proof {#rust-proof}\n\nSome have a hollow chest.\n")
+        entries = {"race": [page], "racial_trait": [
+            entry("ref/x/bright", "Bright (Ex)", tags=["tin folk"], relations=[])]}
+        found = cc.racial_trait_entries(entries)
+        self.assertEqual([(e["id"], e["name"].title) for e in found],
+                         [("ref/x/bright", "Bright"), ("ref/race/tin", "Tin Voice"),
+                          ("ref/race/tin", "Rust Proof")])
+        rows = [row("Hollow Chest", groups={"tin folk"}), row("Silent", groups={"tin folk"})]
+        self.assertEqual(cc.named_on_race_page(rows, [0, 1], entries), [0])
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_open_reference(self):
+        lists = self.root / "docs/data/v1/lists"
+        lists.mkdir(parents=True)
+        (self.root / "docs/data/meta.json").write_text(json.dumps(
+            {"version": "v1", "books": [{"slug": "book"}]}))
+        (lists / "creatures.json").write_text(json.dumps(
+            {"cols": ["name", "book", "cr"], "rows": [["Dragon, Primal, Tin, Adult", 0, "9"]]}))
+        rows, _ = cc.read_open_reference(self.root)
+        self.assertEqual([(r["name"].title, r["groups"], r["data"]["cr"]) for r in rows],
+                         [("Adult Tin Dragon", {"book"}, "9")])
+
+    def test_foundry(self):
+        (self.root / "a.json").write_text(json.dumps(
+            {"name": "Bright (Ex) (Tin Folk)", "system": {"tags": [["Tin Folk"], ["PFS"]]}}))
+        rows, _ = cc.read_foundry(self.root, "racial_trait")
+        self.assertEqual([(r["name"].title, r["groups"]) for r in rows], [("Bright", {"tin folk"})])
+
+    def test_an_absent_snapshot_is_named_in_the_summary(self):
+        corpus(self.root / "corpus")
+        cc.run(self.root / "corpus", self.root, self.root / "out", [], absent=["creature"])
+        self.assertIn("skipped, no snapshot\tcreature (open-reference)",
+                      (self.root / "out/summary.txt").read_text())
 
 
 class CommittedKnownTests(unittest.TestCase):
