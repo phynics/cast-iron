@@ -5,6 +5,7 @@ pub mod backlinks;
 pub mod book_slots;
 pub mod corpus_build;
 pub mod corpus_coverage;
+mod creature_rows;
 mod equipment_rows;
 pub mod feat_rows;
 pub mod gzip;
