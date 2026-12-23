@@ -1921,12 +1921,14 @@ mark {
   margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
 }
 
-/* Metadata: one text line. Kind and book stay links; more books open on demand. */
+/* Metadata: one text line. Kind and book stay links; more books open on demand. A line that wraps
+   puts its rows 44 px apart, so the hit area of a link (`.meta-link::after`) ends where the one
+   below it begins and never covers it (#978). A line that fits keeps its height. */
 .entry-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0 var(--space-2);
+  gap: calc(var(--touch) - 1lh) var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--ink-muted);
   font-size: var(--step--1);
@@ -2005,14 +2007,15 @@ mark {
   inset: calc((var(--touch) - 1lh) / -2) -0.35rem;
 }
 
+/* The open list keeps the same 44 px from link to link, and from the summary to the first link. */
 .meta-more ul {
   list-style: none;
-  margin: var(--space-1) 0 0;
+  margin: calc((var(--touch) - 1lh) / 2) 0 0;
   padding: 0;
 }
 
 .meta-more li {
-  padding-block: var(--space-1);
+  padding-block: calc((var(--touch) - 1lh) / 2);
 }
 
 .bookmark-control {
@@ -3692,7 +3695,13 @@ main,
   margin-bottom: var(--space-1);
 }
 
+/* The gap between the rows keeps the hit areas of the link and `Copy link` apart where large text
+   puts them on two lines, as in `.entry-meta`. */
 .aon-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: calc(var(--touch) - 1lh) 0.3em;
   margin: 0 0 var(--space-2);
   color: var(--ink-muted);
   font-size: var(--step--1);

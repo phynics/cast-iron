@@ -288,7 +288,8 @@ installedTest("Mobile entry header is compact: one metadata line and an icon sta
   // A long book title may wrap once; wrapped pills used to take three rows.
   const meta = page.locator(".entry-meta");
   const lineHeight = await meta.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-  expect((await meta.boundingBox())!.height).toBeLessThan(lineHeight * 2.6);
+  // Its second line sits 44 px below the first, so that the links keep their hit areas (#978).
+  expect((await meta.boundingBox())!.height).toBeLessThan(lineHeight * 3.2);
 });
 
 // The first result row may start no lower than 280 px at 390 px (330 px with the hint of an

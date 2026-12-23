@@ -222,3 +222,24 @@ test("A racial trait names its kind and its race in the metadata line", async ({
   await page.goto(`#/entry/${standard.id}`);
   await expect(meta.getByRole("link", { name: "Standard racial trait", exact: true })).toBeVisible();
 });
+
+test("A metadata line that wraps keeps the hit areas of its links apart (#978)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/entry/ref/trait/attuned-to-the-ancestors-organized-play-4-3");
+  const links = page.locator(".entry-meta .meta-link");
+  await expect(links).toHaveCount(2);
+  const read = () => links.evaluateAll((els) => els.map((el) => {
+    const box = el.getBoundingClientRect();
+    const x = box.x + Math.min(20, box.width / 2);
+    // The points a finger can hit: the first line's edges and centre, and 20 px above and below them.
+    const owned = [-20, 0, 20].map((dy) => document.elementFromPoint(x, box.y + box.height / 2 + dy)?.closest("a") === el);
+    return { top: box.top, bottom: box.bottom, owned };
+  }));
+  const [kind, book] = await read();
+  expect(book.top, "the long book title starts on a line of its own").toBeGreaterThan(kind.bottom);
+  expect(kind.owned, "the kind link owns its 44 px").toEqual([true, true, true]);
+  // The book title can take two lines itself, so only its own middle is certain.
+  expect(book.owned[1], "the book link owns its middle").toBe(true);
+  await links.first().click();
+  await expect(page).toHaveURL(/#\/browse\/kind\/trait/);
+});
