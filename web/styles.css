@@ -6199,6 +6199,12 @@ html:has(.quick-search[open]) {
     max-width: 22rem;
   }
 
+  /* Wide enough for `Alignment: All alignments`: the six menus of the creature list take two rows
+     that are about equal, not a full one and a short one (#976). */
+  .filter-menu {
+    flex-basis: 12rem;
+  }
+
   .filter-more {
     display: none;
   }
@@ -6387,8 +6393,20 @@ html:has(.quick-search[open]) {
   margin: var(--space-2) 0 var(--space-3);
   border: var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  /* A shadow at the lower edge while more rows are below it: a row that ends exactly at the edge
+     would read as the last one (#976). The same technique as the tables'. */
+  background:
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% calc(1rem + 2px) no-repeat local,
+    linear-gradient(to top, var(--shadow-edge), transparent) bottom / 100% 1rem no-repeat scroll,
+    var(--surface);
   container: filter-panel / inline-size;
+}
+
+/* The ratings read as one scale, so a wide screen shows them all. */
+@media (min-width: 48rem) {
+  .filter-panel:has(> .filter-range) {
+    max-height: 70dvh;
+  }
 }
 
 .filter-panel[hidden] {
