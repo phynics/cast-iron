@@ -43,7 +43,13 @@ pub(super) fn Number(
                 }
                 on:change=move |ev| {
                     let target: web_sys::HtmlInputElement = event_target(&ev);
-                    let number = target.value().parse::<i32>().unwrap_or(0).clamp(min, max);
+                    // An empty field is 0. Text that is no number leaves the last number.
+                    let number = match target.value().parse::<i32>() {
+                        Ok(number) => number,
+                        Err(_) if target.check_validity() => 0,
+                        Err(_) => value.get_untracked(),
+                    }
+                    .clamp(min, max);
                     set.run(number);
                     target.set_value(&number.to_string());
                 }
