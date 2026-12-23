@@ -246,6 +246,25 @@ impl MenuState {
     }
 }
 
+/// Keeps one panel of a filter row open: a menu that opens closes the others. The panels stand under
+/// the row one after another, so a second one would open below the first and out of view (#976).
+pub fn one_open(menus: &[MenuState]) {
+    for (i, menu) in menus.iter().enumerate() {
+        let open = menu.open;
+        let mut others = menus.to_vec();
+        others.remove(i);
+        crate::views::util::effect(move || {
+            if open.get() {
+                for other in &others {
+                    if other.open.get_untracked() {
+                        other.close();
+                    }
+                }
+            }
+        });
+    }
+}
+
 impl Default for MenuState {
     fn default() -> Self {
         Self::new()

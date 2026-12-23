@@ -24,6 +24,7 @@ use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, menu_button, multi_trigger_text,
+    one_open,
 };
 use crate::views::icons;
 use crate::views::name_filter::name_field;
@@ -335,6 +336,7 @@ fn page(
         panels.push(panel);
         states.push(state);
     }
+    one_open(&states);
     let extra = more_filters(
         buttons.split_off(leading),
         states.split_off(leading),

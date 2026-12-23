@@ -18,6 +18,7 @@ use crate::route::{ArchFilter, OptionChoice, Route, push, replace, use_route};
 use crate::short_view::{Pinned, pinned};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, dismiss_on_change, focus_by_id, menu_button, menu_panel,
+    one_open,
 };
 use crate::views::icons;
 use crate::views::util::{Shared, sort_key};
@@ -414,6 +415,7 @@ pub fn OptionsSection(
     // archetype list; this page has no rebuild to read the focus request, so it is read here.
     let book_menu = MenuState::new();
     let level_menu = MenuState::new();
+    one_open(&[book_menu, level_menu]);
     for (menu, spec, pick) in [
         (
             book_menu,

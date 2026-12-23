@@ -20,7 +20,7 @@ use crate::views::book_tier::{Tier, group_is_open, remember_group};
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
 use crate::views::filter_menu::{
-    FilterMenuButton, FilterMenuPanel, MenuOption, MenuSpec, MenuState, current_option,
+    FilterMenuButton, FilterMenuPanel, MenuOption, MenuSpec, MenuState, current_option, one_open,
     take_focus_request, trigger_text,
 };
 use crate::views::icons;
@@ -1226,6 +1226,7 @@ fn filter_menu(
     library: &Library,
     kind: EntryKind,
     spec: MenuSpec,
+    state: MenuState,
     applied: &[(String, String)],
     source: Option<String>,
     focus: bool,
@@ -1243,7 +1244,6 @@ fn filter_menu(
                 })
         })
     };
-    let state = MenuState::new();
     let value = applied
         .iter()
         .find(|(field, _)| field == spec.field)
@@ -1336,6 +1336,7 @@ fn class_option_menu(
     library: &Library,
     kind: EntryKind,
     spec: MenuSpec,
+    state: MenuState,
     applied: &[(String, String)],
     source: Option<String>,
     focus: bool,
@@ -1383,7 +1384,6 @@ fn class_option_menu(
             Ok(options)
         })
     };
-    let state = MenuState::new();
     let value_for_text = wanted.clone();
     let text = Signal::derive(move || {
         values.with(|loaded| match loaded {
@@ -1455,17 +1455,20 @@ fn Lenses(
     let library = use_library();
     let mut buttons = Vec::new();
     let mut panels = Vec::new();
+    let mut states = Vec::new();
     let mut links = Vec::new();
     for lens in all {
         match lens {
             Lens::Menu(spec) => {
                 let menu_focus = focus == Some(spec.field);
+                let (state, source) = (MenuState::new(), source.clone());
+                states.push(state);
                 let (button, panel) = if kind == EntryKind::ClassOption
                     && spec.field == categories::CLASS_OPTION_GROUP_MENU.field
                 {
-                    class_option_menu(&library, kind, spec, &applied, source.clone(), menu_focus)
+                    class_option_menu(&library, kind, spec, state, &applied, source, menu_focus)
                 } else {
-                    filter_menu(&library, kind, spec, &applied, source.clone(), menu_focus)
+                    filter_menu(&library, kind, spec, state, &applied, source, menu_focus)
                 };
                 buttons.push(button);
                 panels.push(panel);
@@ -1483,6 +1486,7 @@ fn Lenses(
             }
         }
     }
+    one_open(&states);
     let companions = animal_companion::is_list(kind, &applied);
     if companions {
         let overview = animal_companion::overview_id();
