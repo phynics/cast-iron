@@ -210,6 +210,8 @@ struct Page {
     touched: StoredValue<bool>,
     /// Whether Back put the dialog away with input in it. The form stays built behind the page.
     kept: RwSignal<bool>,
+    /// Whether the page has the dialog open. The browser can close it without the page.
+    shown: StoredValue<bool>,
 }
 
 impl Page {
@@ -239,6 +241,7 @@ impl Page {
 
     /// Hides the dialog and gives focus back.
     fn hide(self) {
+        self.shown.set_value(false);
         if let Some(dialog) = self.dialog.get_untracked()
             && dialog.open()
         {
@@ -320,12 +323,14 @@ impl Page {
     fn show(self) {
         let ticket = crate::focus_guard::FocusTicket::take();
         request_animation_frame(move || {
-            if self.screen.try_with_untracked(Option::is_some) != Some(true) {
+            if self.screen.try_with_untracked(Option::is_some) != Some(true)
+                || self.kept.get_untracked()
+            {
                 return;
             }
             if let Some(dialog) = self.dialog.get_untracked() {
                 if !dialog.open() {
-                    let _ = dialog.show_modal();
+                    self.shown.set_value(dialog.show_modal().is_ok());
                 } else if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
                     // A field of the new screen already has focus: its text must reach it (#927).
                     return;
@@ -490,6 +495,7 @@ pub fn Spellcasting() -> impl IntoView {
         entries: DialogEntries::of_tool(&[VISIT]),
         touched: StoredValue::new(false),
         kept: RwSignal::new(false),
+        shown: StoredValue::new(false),
     };
     page.entries
         .watch(move |level| page.back_to(level), move || page.resume());

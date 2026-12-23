@@ -238,10 +238,10 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
             aria-labelledby="worksheet-dialog-title" aria-modal="true"
             on:cancel=move |event: web_sys::Event| { event.prevent_default(); put_away(); }
             on:close=move |_| {
-                // A browser can close the dialog on a second close request without asking.
-                if page.dialog.get_untracked().is_some_and(|dialog| !dialog.open())
-                    && page.screen.with_untracked(Option::is_some)
-                    && !page.kept.get_untracked() {
+                // A browser can close the dialog on a second close request without asking. After a
+                // close by the page this event comes late, when a next screen may be about to show.
+                if page.shown.get_value()
+                    && page.dialog.get_untracked().is_some_and(|dialog| !dialog.open()) {
                     page.back_to(0);
                 }
             }
