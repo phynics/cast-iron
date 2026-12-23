@@ -1899,6 +1899,7 @@ pub(crate) fn AzList(
                             // The whole collapsed row is the one link to this letter.
                             <a class="letter-head-link" href=href aria-label=group_name>
                                 {label.clone()}<span class="letter-count">{format!(" {count}")}</span>
+                                {icons::chevron_right("letter-head-chevron")}
                             </a>
                         </h2>
                     </section>

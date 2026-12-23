@@ -1316,6 +1316,13 @@ mark {
   text-decoration: none;
 }
 
+/* The chevron says that the closed band is a link, and not a heading without rows (#976). */
+.letter-head-chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+
 .letter-head-link:hover {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
 }

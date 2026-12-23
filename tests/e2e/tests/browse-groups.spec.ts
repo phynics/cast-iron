@@ -61,6 +61,7 @@ test("A long kind opens one letter group, focuses it, and Back returns to it", a
   await expect(page.locator('.letter-btn[aria-current="true"]')).toHaveText("F");
   // Only the selected group holds entry links; the other letters stay collapsed.
   await expect(page.locator(".letter-group .letter-head-link").first()).toBeVisible();
+  await expect(page.locator(".letter-head-link .letter-head-chevron").first()).toBeVisible();
 
   // A duplicated title sits inside a SourceVariants disclosure, so follow the entry href.
   const link = group.locator(`a[href="#/entry/${fireball.id}"]`);
