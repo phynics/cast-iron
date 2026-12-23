@@ -997,3 +997,20 @@ fn spell_combat_allows_secondary_naturals_and_keeps_extra_attack_in_sync() {
     );
     assert_eq!(bonuses(&inactive), [10, 10, 5]);
 }
+
+#[test]
+fn the_headline_has_every_bonus_and_the_damage_of_the_first_roll() {
+    assert_eq!(Worksheet::default().sequence().headline(), None);
+    let (mut sheet, _) = armed();
+    let line = |sheet: &Worksheet| sheet.sequence().headline().unwrap();
+    assert_eq!(line(&sheet), ("+10/+5".into(), "1d6 +4".into()));
+    sheet.combat.power = true;
+    assert_eq!(line(&sheet), ("+8/+3".into(), "1d6 +8".into()));
+    // Another roll with other damage: the line says which roll it shows.
+    let club = sheet.add_weapon(Weapon {
+        base: "1d8".into(),
+        ..weapon("Club", Family::Ordinary)
+    });
+    sheet.roles_mut().pick(Source::Primary(1), Some(club));
+    assert_eq!(line(&sheet).1, "1d6 +8 (roll 1)");
+}

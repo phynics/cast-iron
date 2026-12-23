@@ -363,7 +363,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Attack routine
 
-`#/quick/attack-routine` opens from Tools. Setup comes before the sequence on small screens and sits beside it on wide screens. The first weapon defaults to the primary slot. Base values starts open when the relevant values are zero and opens on a switch to Flurry. During a full attack with Two weapons, Primary weapon and Off hand share a row at phone widths. Each numbered roll shows its bonus and damage disclosure before the weapon and use controls. A profile can supply critical range and multiplier text, which follows damage in the roll and copied summary. The independent primary attack has its own heading and comes just before the copyable routine summary. The worksheet lives in memory while a reader follows rule links and clears on reload.
+`#/quick/attack-routine` opens from Tools. Setup comes before the sequence on small screens and sits beside it on wide screens. The first weapon defaults to the primary slot. Base values starts open when the relevant values are zero and opens on a switch to Flurry. During a full attack with Two weapons, Primary weapon and Off hand share a row at phone widths. Each numbered roll shows its bonus and damage disclosure before the weapon and use controls. The use is a group of radio buttons with every possible use in view, and an improvised throw says its penalty in the label (`Thrown · Improvised −4`); a single possible use is muted text. While the setup column is on screen below 64rem, `.attack-result` sticks under the masthead with every attack bonus and the damage of the first roll on one line, or on two where large text leaves the column under 14rem. It leaves where the rolls begin, and from 64rem, where the rolls stand beside the setup, it is not drawn. One polite live region announces a changed result after it has stood still for 0.9 s. A profile can supply critical range and multiplier text, which follows damage in the roll and copied summary. The independent primary attack has its own heading and comes just before the copyable routine summary. The weapons are saved on the device, as the Spellcasting worksheet is, and `Reset worksheet` deletes them after a question. The rest lives in memory while a reader follows rule links and clears on reload.
 
 `Rules` opens a native disclosure with the shared chevron and a 44 px minimum target. The links inside open the relevant entries.
 
@@ -376,6 +376,8 @@ The pool line groups dice from largest to smallest, for example `2d20 + d8`. Eac
 ### Spellcasting
 
 `#/quick/spellcasting` opens from Tools. The spell review uses a native `School and spell lists` disclosure with the shared chevron and a 44 px minimum target. `Open spell page` uses a right chevron. The entry reached from the worksheet offers `Back to Spellcasting` with a left arrow and restores focus to the worksheet control that opened the spell.
+
+Its forms use text fields with a `--control-edge` border, and radio buttons and checkboxes of 1.2rem in `--accent` inside label rows of at least 44 px. A group of radio buttons is a `fieldset` with the card border and radius, a weight 600 legend and a hairline between its rows.
 
 ### Entry page
 

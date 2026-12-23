@@ -1,11 +1,16 @@
 import { installedTest as test, expect, type Page } from "./fixtures";
-import { installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const byLabel = (page: Page, name: string) => page.getByLabel(name, { exact: true });
 const selectBox = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const rows = (page: Page) => page.locator(".attack-rolls > li");
 const copied = (page: Page) => page.getByLabel("Summary to copy");
+/** The visible choices of a roll's use, or of a weapon's default use. */
+const use = (page: Page, group: string, name: string) =>
+  page.getByRole("group", { name: group, exact: true }).getByRole("radio", { name, exact: true });
+const improvised = "Thrown · Improvised −4";
+const result = (page: Page) => page.locator(".attack-result");
 const editor = (page: Page) => page.getByRole("dialog");
 const details = (section: string) => `summary:has-text("${section}")`;
 
@@ -239,13 +244,16 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await byLabel(page, "Base attack bonus (BAB)").fill("6");
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).nth(0)).toContainText("+10 · 1d6 +4");
-  await button(page, "Roll 2 use, Melee").click();
-  await expect(rows(page).nth(1)).toContainText("Improvised −4");
+  // Both uses are in view, and the penalty is stated before the choice.
+  await expect(use(page, "Roll 2 use", "Melee")).toBeChecked();
+  await expect(use(page, "Roll 2 use", improvised)).toBeVisible();
+  await use(page, "Roll 2 use", improvised).check();
   await expect(rows(page).nth(1)).toContainText("+0 · 1d6 +4");
   await page.getByLabel("Power Attack", { exact: true }).check();
   await page.getByLabel("Extra attack", { exact: true }).check();
   await expect(rows(page)).toHaveCount(3);
-  await expect(rows(page).nth(2)).toContainText("Thrown · Improvised −4");
+  await expect(use(page, "Roll 3 use", improvised)).toBeChecked();
+  await expect(use(page, "Roll 2 use", "Melee")).toBeChecked();
   await expect(rows(page).nth(0)).toContainText("+8 · 1d6 +8");
   await expect(page.locator(".attack-follow-up")).toContainText("+8 · 1d6 +8");
   await expect(copied(page)).toContainText("Axe [Thrown, Improvised −4]");
@@ -270,7 +278,7 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   await expect(copied(page)).toContainText("Axe [Thrown, Improvised −4]");
   await expect(last.getByText("Improvised throw", { exact: true })).toBeVisible();
   await button(page, "Restore assignments").click();
-  await expect(last).toContainText("Melee");
+  await expect(use(page, "Roll 3 use", "Melee")).toBeChecked();
   await expect(last.getByText("Power Attack", { exact: true }).first()).toBeVisible();
 
   await button(page, "Clear turn").click();
@@ -294,7 +302,8 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   }
   await page.reload();
   await expect(page.getByRole("heading", { name: "Attack routine", level: 1 })).toBeVisible();
-  await expect(copied(page)).toContainText("Choose a weapon");
+  // The weapon is saved and is the primary weapon again. The base values are not saved.
+  await expect(copied(page)).toHaveText("1. Axe [Melee] +0 (1d6) · Primary");
   if (screenshotDir) {
     const initial = await page.locator(".attack-worksheet").evaluate((worksheet: HTMLElement) => {
       const walker = document.createTreeWalker(worksheet, NodeFilter.SHOW_ALL);
@@ -456,7 +465,9 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await expect(rows(page).last()).toContainText("+4 · 1d6");
   const rapid = rows(page).filter({ has: page.locator(".attack-role", { hasText: /^Rapid Shot$/ }) });
   await rapid.getByLabel(/^Roll \d weapon$/).selectOption({ label: "Axe · 1d6 · Ordinary" });
-  await expect(rapid.getByRole("button", { name: /use, Thrown/ })).toBeDisabled();
+  // One possible use is no choice.
+  await expect(rapid.locator(".attack-use")).toHaveText(improvised);
+  await expect(rapid.getByRole("radio")).toHaveCount(0);
   await byLabel(page, "Roll 1 weapon").selectOption({ label: "Crossbow · 1d6 · Crossbow" });
   await expect(manyshot).toBeDisabled();
   await expect(manyshot).not.toBeChecked();
@@ -494,13 +505,14 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
 
   // An explicit projectile choice can outlive an edit to the assigned profile.
   await rapid.getByLabel(/^Roll \d weapon$/).selectOption({ label: "Crossbow · 1d6 · Crossbow" });
-  await rapid.getByRole("button", { name: /use, Projectile/ }).click();
-  await rapid.getByRole("button", { name: /use, Thrown/ }).click();
+  await expect(rapid.getByRole("radio", { name: "Projectile", exact: true })).toBeChecked();
+  await rapid.getByRole("radio", { name: improvised, exact: true }).check();
+  await rapid.getByRole("radio", { name: "Projectile", exact: true }).check();
   await rapid.locator(".attack-calculation > summary").click();
   await rapid.getByRole("button", { name: "Edit weapon", exact: true }).click();
   await editor(page).getByLabel("Weapon type").selectOption({ label: "Ordinary" });
   await button(page, "Save changes").click();
-  await expect(rapid.getByRole("button", { name: /use, Thrown · Improvised −4/ })).toBeDisabled();
+  await expect(rapid.locator(".attack-use")).toHaveText(improvised);
   await expect(copied(page)).toContainText("Crossbow [Thrown, Improvised −4]");
 });
 
@@ -548,10 +560,10 @@ test("Changing weapon family resets scaling for every use", async ({ page }) => 
   await dialog.locator(details("Ability modifiers")).click();
   const scaling = dialog.getByLabel("Damage scaling");
   await scaling.selectOption({ label: "Half" });
-  await button(page, "Default use, Projectile").click();
+  await use(page, "Default use", "Melee").check();
   await scaling.selectOption({ label: "1½ ×" });
   await expect(dialog.getByLabel("Weapon preview")).toHaveText("+10 · 1d6 +6");
-  await button(page, "Default use, Melee").click();
+  await use(page, "Default use", improvised).check();
   await scaling.selectOption({ label: "Half" });
   await expect(dialog.getByLabel("Weapon preview")).toHaveText("+5 · 1d6 +2");
 
@@ -559,10 +571,10 @@ test("Changing weapon family resets scaling for every use", async ({ page }) => 
   await dialog.getByLabel("STR dmg cap").fill("2");
   await expect(scaling.locator("option:checked")).toHaveText("Auto");
   await expect(dialog.getByLabel("Weapon preview")).toHaveText("+9 · 1d6 +2");
-  await button(page, "Default use, Projectile").click();
+  await use(page, "Default use", "Melee").check();
   await expect(scaling.locator("option:checked")).toHaveText("Auto");
   await expect(dialog.getByLabel("Weapon preview")).toHaveText("+10 · 1d6 +4");
-  await button(page, "Default use, Melee").click();
+  await use(page, "Default use", improvised).check();
   await expect(scaling.locator("option:checked")).toHaveText("Auto");
   await expect(dialog.getByLabel("Weapon preview")).toHaveText("+5 · 1d6 +4");
   await button(page, "Save changes").click();
@@ -697,8 +709,169 @@ test("Extra damage rows, natural attacks, focus preservation, and 200% mobile la
   const reset = button(page, "Reset worksheet");
   await expect(reset).toHaveAttribute("aria-controls", "attack-reset-confirm");
   await reset.click();
-  await button(page, "Clear worksheet and profiles").click();
+  await button(page, "Clear worksheet and weapons").click();
   await expect(baseValues).toHaveJSProperty("open", true);
   await expect(reset).toBeFocused();
   await expect(copied(page)).toContainText("Choose a weapon");
+});
+
+test("The result line stays in view while an option changes, covers no control, and is announced once", async ({ page }) => {
+  await setup(page, "11", "4", "3");
+  await add(page, "Longsword", "Ordinary", "Primary weapon");
+  await expect(result(page)).toBeHidden(); // Beside the options on a wide screen: the rolls show it.
+  const said = page.locator("#attack-announcement");
+  await expect(said).toHaveText("Attack +15/+10/+5, damage 1d6 +4");
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (window as any).attackAnnouncements = log;
+    const region = document.getElementById("attack-announcement")!;
+    new MutationObserver(() => log.push(region.textContent!)).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  const announced = () => page.evaluate(() => (window as any).attackAnnouncements as string[]);
+
+  const power = byLabel(page, "Power Attack");
+  for (const { width, height, text } of [
+    { width: 390, height: 844, text: "" },
+    { width: 320, height: 640, text: "" },
+    { width: 320, height: 640, text: "200%" },
+    { width: 844, height: 390, text: "" },
+  ]) {
+    const at = `${width}x${height} ${text}`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+    await expect(result(page)).toHaveText("+15/+10/+5 1d6 +4");
+    // A control that already has the focus would not scroll.
+    await page.evaluate(() => { (document.activeElement as HTMLElement).blur(); window.scrollTo(0, 0); });
+    for (const control of [power, byLabel(page, "Attack adjustment"), byLabel(page, "Extra attack"), button(page, "Clear turn")]) {
+      await control.focus();
+      const [bar, box, nav] = await Promise.all([
+        result(page).boundingBox(), control.boundingBox(),
+        page.getByRole("navigation", { name: "Primary" }).boundingBox(),
+      ]);
+      const onScreen = nav!.y > height / 2 ? nav!.y : height;
+      expect(bar!.y, `line below the top edge at ${at}`).toBeGreaterThanOrEqual(-1);
+      expect(bar!.y + bar!.height, `line on screen at ${at}`).toBeLessThanOrEqual(onScreen);
+      const clear = box!.y >= bar!.y + bar!.height - 1 || box!.y + box!.height <= bar!.y + 1;
+      expect(clear, `line clear of the control at ${at}`).toBe(true);
+    }
+    await power.focus();
+    const before = await page.evaluate(() => window.scrollY);
+    await page.keyboard.press("Space");
+    await expect(result(page)).toHaveText("+12/+7/+2 1d6 +10");
+    await expect(result(page)).toBeInViewport({ ratio: 0.99 });
+    await expect(power).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY), `scroll at ${at}`).toBe(before);
+    const clipped = await result(page).locator("strong, span").evaluateAll((parts) => parts.some((el) => el.scrollWidth > el.clientWidth + 1));
+    expect(clipped, `attack and damage whole at ${at}`).toBe(false);
+    await page.keyboard.press("Space");
+    await expect(result(page)).toHaveText("+15/+10/+5 1d6 +4");
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Typing two digits is one announcement, and there is none for a change that is taken back.
+  await page.waitForTimeout(1200);
+  const earlier = (await announced()).length;
+  await byLabel(page, "Damage adjustment").fill("");
+  await byLabel(page, "Damage adjustment").pressSequentially("12", { delay: 60 });
+  await expect(said).toHaveText("Attack +15/+10/+5, damage 1d6 +16");
+  expect((await announced()).length).toBe(earlier + 1);
+
+  // The line leaves where the rolls begin.
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await button(page, "Copy routine").scrollIntoViewIfNeeded();
+  await expect(result(page)).not.toBeInViewport();
+});
+
+test("Saved weapons survive a reload and a library update, and one tab never overwrites another", async ({ page, context, server }) => {
+  test.setTimeout(240_000);
+  await setup(page, "6", "4", "3");
+  await add(page, "Axe", "Thrown-capable", "Primary weapon");
+  await button(page, "Edit primary weapon").click();
+  await use(page, "Default use", "Thrown").check();
+  await button(page, "Save changes").click();
+  await add(page, "Bow", "Bow", "Keep current assignments");
+  const saved = () => page.evaluate(() => new Promise<string | null>((resolve, reject) => {
+    const open = indexedDB.open("cast-iron");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const get = open.result.transaction("meta").objectStore("meta").get("attack_routine_weapons");
+      get.onsuccess = () => { open.result.close(); resolve(get.result ?? null); };
+    };
+  }));
+  await expect.poll(async () => JSON.parse((await saved())!).weapons.length).toBe(2);
+  expect(JSON.parse((await saved())!).version).toBe(1);
+
+  await page.reload();
+  await expect(copied(page)).toContainText("1. Axe [Thrown]");
+  await expect(byLabel(page, "Primary weapon").locator("option")).toContainText(["Choose a weapon", "Removed weapon", "Axe", "Bow"]);
+
+  // Another tab adds a weapon. This tab's next change is refused, and Retry loads the other tab's.
+  const other = await context.newPage();
+  await other.goto("#/quick/attack-routine");
+  await add(other, "Club", "Ordinary", "Keep current assignments");
+  await expect.poll(async () => (await saved())!.includes("Club")).toBe(true);
+  await add(page, "Dagger", "Ordinary", "Keep current assignments");
+  await expect(page.getByRole("alert").filter({ hasText: "changed in another tab" })).toBeVisible();
+  await expect(button(page, "Add weapon")).toBeDisabled();
+  expect((await saved())!).not.toContain("Dagger");
+  await button(page, "Retry").click();
+  await expect(button(page, "Add weapon")).toBeEnabled();
+  await expect(byLabel(page, "Primary weapon")).toContainText("Club");
+  await expect(byLabel(page, "Primary weapon")).not.toContainText("Dagger");
+  await other.close();
+
+  const replacement = buildUpdatedLibrary("ATTACK-UPDATE");
+  try {
+    await server.overlay(replacement.dir);
+    await context.setOffline(false);
+    await page.goto("#/settings");
+    await button(page, "Check now").click();
+    await button(page, "Download library update").click();
+    await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);
+    await context.setOffline(true);
+    await page.goto("#/quick/attack-routine");
+    await page.reload();
+    await expect(copied(page)).toContainText("1. Axe [Thrown]");
+    await expect(byLabel(page, "Primary weapon")).toContainText("Club");
+  } finally {
+    replacement.cleanup();
+  }
+
+  // The reader clears them, after a question.
+  await button(page, "Reset worksheet").click();
+  await expect(page.getByText("Clear the worksheet and delete all saved weapons? You cannot undo this.")).toBeVisible();
+  await button(page, "Clear worksheet and weapons").click();
+  await expect.poll(async () => JSON.parse((await saved())!).weapons).toEqual([]);
+  await page.reload();
+  await expect(copied(page)).toContainText("Choose a weapon");
+});
+
+test("Saved weapons that cannot be read are kept until the reader deletes them", async ({ page }) => {
+  const newer = JSON.stringify({ version: 9, weapons: [{ name: "Future blade" }] });
+  const record = (value?: string) => page.evaluate((next) => new Promise<string | null>((resolve, reject) => {
+    const open = indexedDB.open("cast-iron");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("meta", "readwrite");
+      const store = tx.objectStore("meta");
+      if (next !== undefined) store.put(next, "attack_routine_weapons");
+      const get = store.get("attack_routine_weapons");
+      tx.oncomplete = () => { open.result.close(); resolve(get.result ?? null); };
+    };
+  }), value);
+  await record(newer);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your saved weapons can't be read" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Worksheet", exact: true })).toBeHidden();
+  await page.getByText("Details for a bug report").click();
+  await expect(page.locator(".recovery-details")).toContainText("Future blade");
+  expect(await record()).toBe(newer);
+
+  await button(page, "Delete saved weapons").click();
+  await button(page, "Delete weapons").click();
+  await expect(button(page, "Add weapon")).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Your saved weapons can't be read" })).toHaveCount(0);
+  await add(page, "Axe", "Ordinary", "Primary weapon");
+  await expect.poll(async () => (await record())!.includes("Axe")).toBe(true);
 });

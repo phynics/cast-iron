@@ -42,6 +42,7 @@ pub mod recent;
 pub mod recent_searches;
 pub mod related;
 pub mod rich;
+pub mod saved_record;
 pub mod scope;
 pub mod search;
 pub mod section_switcher;
