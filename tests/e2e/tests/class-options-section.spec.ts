@@ -204,6 +204,7 @@ test("The options of a higher tier have their own group, which says from which l
   expect(tiers.map((group) => group.level)).toEqual([undefined, 10, 18]);
   // The hexes come first, whatever the order of the groups in the library, and state no level.
   await openClass(page, WITCH, "?s=options", 390);
+  await expect(chips(page).getByRole("link").first()).toBeVisible();
   const labels = await chips(page).getByRole("link").allTextContents();
   const place = tiers.map((group) => labels.findIndex((text) => labelled(group.label).test(text)));
   expect(place).toEqual([...place].sort((a, b) => a - b));
