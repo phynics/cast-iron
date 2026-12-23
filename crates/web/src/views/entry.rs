@@ -1315,7 +1315,7 @@ fn EntryView(
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
         {aon_line(entry.aon.as_deref())}
-        <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes /></div>
+        <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes replaced=hide_body /></div>
         <BookPosition library=library.clone() id=entry.id.clone() book=book.clone() />
         <aside class=if fold_refs { "entry-refs entry-refs-fold" } else { "entry-refs" } aria-label="Entry links">
             {has_references.then(|| view! {

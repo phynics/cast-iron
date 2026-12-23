@@ -148,6 +148,25 @@ test("Elephant active: revised, removed and merged feats show one effective entr
   await expect(page.locator(`a[href="#/entry/${POWER_ATTACK}/teitr"]`)).toHaveCount(0);
 });
 
+test("Elephant active: a merged or removed feat keeps its add-on rules for the original feat only", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await onlyBooks(page, [CORE, ELEPHANT, "pathfinder-unchained"]);
+  for (const feat of [MOBILITY, POWER_ATTACK]) {
+    await page.goto(`#/entry/${feat}`);
+    await expect(page.locator(".revision-notice")).toBeVisible();
+    const rel = page.locator(".entry-rel");
+    await expect(rel.locator("details.rel-disclosure")).toHaveCount(1);
+    await expect(rel.locator(".rel-original-only")).toHaveText("The rules below apply only to the original feat.");
+    // The feat is not in force, so nothing is required for it (#985).
+    await expect(page.locator("#rel-prereq")).toHaveCount(0);
+  }
+  // A revised feat is in force and has no such line.
+  await page.goto(`#/entry/${DODGE}`);
+  await expect(page.locator(".revision-notice")).toContainText("Revised by");
+  await expect(page.locator(".rel-original-only")).toHaveCount(0);
+});
+
 test("A revision's own page names its base and marks it Inactive when the base's book is off", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);

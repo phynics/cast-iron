@@ -691,15 +691,20 @@ fn feat_panels(
     library: &Library,
     entry: &RuleEntry,
     relations: Option<&Relations>,
+    replaced: bool,
 ) -> Vec<AnyView> {
     let mut out = Vec::new();
+    // A feat that a revision removed or merged has no requirements in force. The printed ones are
+    // in the original text above.
     let text = match &entry.fields {
-        TypedFields::Feat(f) => f.prerequisites.clone().filter(|t| !t.trim().is_empty()),
+        TypedFields::Feat(f) if !replaced => {
+            f.prerequisites.clone().filter(|t| !t.trim().is_empty())
+        }
         _ => None,
     };
     let named: Vec<_> = prerequisite_links(entry)
         .into_iter()
-        .filter(|(id, _)| library.is_entry_active(id))
+        .filter(|(id, _)| !replaced && library.is_entry_active(id))
         .collect();
     // The body prints a `Prerequisites` line for most feats, so the panel lists the feats it names
     // and nothing else. A feat whose body prints none keeps the line here, so no text is lost.
@@ -1035,7 +1040,13 @@ fn spell_panel(entry: &RuleEntry, lists: Option<&SpellLists>) -> Option<AnyView>
 
 /// The panels for one entry, in the order a reader needs them, or nothing.
 #[component]
-pub fn Related(library: Library, entry: RuleEntry, indexes: Indexes) -> impl IntoView {
+pub fn Related(
+    library: Library,
+    entry: RuleEntry,
+    indexes: Indexes,
+    /// Whether a revision in force removed the entry or merged it into another.
+    replaced: bool,
+) -> impl IntoView {
     let relations = indexes.relations.as_deref();
     let all_relations = indexes.all_relations.as_deref();
     let lists = indexes.spell_lists.as_deref();
@@ -1061,7 +1072,16 @@ pub fn Related(library: Library, entry: RuleEntry, indexes: Indexes) -> impl Int
             panels.extend(mythic_panel(&library, &entry.id, all_relations));
             panels.extend(changes_panel(&library, &entry.id, all_relations));
             panels.extend(stamina_panel(&library, &entry.id, all_relations));
-            panels.extend(feat_panels(&library, &entry, relations));
+            if replaced && !panels.is_empty() {
+                panels.insert(
+                    0,
+                    view! {
+                        <p class="hint rel-original-only">"The rules below apply only to the original feat."</p>
+                    }
+                    .into_fresh(),
+                );
+            }
+            panels.extend(feat_panels(&library, &entry, relations, replaced));
         }
         EntryKind::Spell => {
             panels.extend(mythic_panel(&library, &entry.id, all_relations));
