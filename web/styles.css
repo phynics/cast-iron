@@ -7112,6 +7112,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 @media (min-width: 64rem) {
   .attack-layout { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
 }
+/* A label that takes two lines leaves the fields of its row on one line. */
+.attack-numbers { align-items: end; }
 .attack-worksheet :is(button, input, select, summary, textarea) { font: inherit; }
 .attack-worksheet [hidden] { display: none; }
 .attack-worksheet :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
@@ -7132,15 +7134,17 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 .attack-worksheet :disabled { opacity: 0.7; }
 .attack-field { display: grid; align-content: start; gap: 0.15rem; min-inline-size: 0; }
-/* The routine on one line. It stays under the masthead while the options are on screen and leaves
-   with their column, where the rolls begin. From 64rem the rolls stand beside the options. */
+/* The routine in short. It stays under the masthead while the options are on screen and leaves
+   with their column, where the rolls begin. From 64rem the rolls stand beside the options.
+   Nothing is cut: the damage takes a line of its own where both do not fit, and each can wrap. */
 .attack-result {
   position: sticky;
   top: var(--header-h);
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   margin: 0 0 var(--space-2);
   padding: var(--space-2) var(--space-3);
   background: var(--surface-2);
@@ -7149,22 +7153,15 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
-.attack-result > * {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.attack-result > strong { flex: none; max-inline-size: 70%; }
-/* Large text: always two lines, so that a longer damage does not move the page. */
+.attack-result > * { min-inline-size: 0; overflow-wrap: anywhere; }
+/* Large text: never on one line, so that a longer damage does not move the page. */
 @container attack-layout (max-width: 14rem) {
-  .attack-result { flex-direction: column; align-items: stretch; gap: 0; }
-  .attack-result > strong { max-inline-size: 100%; }
+  .attack-result { flex-direction: column; align-items: stretch; }
 }
 .attack-alert:empty { display: none; }
-/* The masthead and the line must not cover a control that takes the focus. */
+/* The masthead and the result, on two lines, must not cover a control that takes the focus. */
 @media (max-width: 63.99rem) {
-  html:has(.attack-result:not([hidden])) { scroll-padding-top: calc(4.5em + 3.25rem); }
+  html:has(.attack-result:not([hidden])) { scroll-padding-top: calc(4.5em + 4.75rem); }
 }
 @media (min-width: 64rem) {
   .attack-result { display: none; }
