@@ -1007,12 +1007,29 @@ fn sentence_uncovered(
     trades: &[&cast_iron_schema::Trade],
 ) -> bool {
     use crate::trade_sentences::{name_words, phrase_is_covered};
-    let names: Vec<Vec<String>> = trades
+    let mut names: Vec<Vec<String>> = trades
         .iter()
         .filter(|trade| trade.op == sentence.op)
         .map(|trade| name_words(&trade.printed))
         .collect();
+    if trades
+        .iter()
+        .any(|trade| trade.op == sentence.op && is_skill_statistic(trade))
+    {
+        names.push(name_words("skills"));
+    }
     !phrase_is_covered(&sentence.phrase, &names)
+}
+
+/// A trade on the class skills or the skill ranks (#940). Print writes "This alters the rogue's
+/// skills." for either one (Eldritch Scoundrel, Cave Dweller), so such a trade states that word,
+/// whatever its printed name.
+fn is_skill_statistic(trade: &cast_iron_schema::Trade) -> bool {
+    use cast_iron_schema::class_statistics::{CLASS_SKILLS, SKILL_RANKS};
+    trade
+        .feature
+        .as_ref()
+        .is_some_and(|feature| matches!(feature.anchor.as_str(), CLASS_SKILLS | SKILL_RANKS))
 }
 
 /// A trade is stated when a sentence of its op holds its name.
@@ -1020,11 +1037,14 @@ fn trade_stated(
     trade: &cast_iron_schema::Trade,
     sentences: &[crate::trade_sentences::TradeSentence],
 ) -> bool {
-    use crate::trade_sentences::{name_in_phrase, name_words};
+    use crate::trade_sentences::{name_in_phrase, name_words, phrase_is_covered};
     let name = name_words(&trade.printed);
-    sentences
-        .iter()
-        .any(|sentence| sentence.op == trade.op && name_in_phrase(&name, &sentence.phrase))
+    let skills = [name_words("skills")];
+    sentences.iter().any(|sentence| {
+        sentence.op == trade.op
+            && (name_in_phrase(&name, &sentence.phrase)
+                || (is_skill_statistic(trade) && phrase_is_covered(&sentence.phrase, &skills)))
+    })
 }
 
 fn sentence_list(sentences: &[crate::trade_sentences::TradeSentence]) -> String {
@@ -3609,6 +3629,11 @@ mod tests {
                 ],
             ),
             (
+                "Cave Dweller: the sentence says only skills",
+                &[("skills", "Skills", "This alters the barbarian's skills.")],
+                vec![on(Alters, "Class skills", "class-skills")],
+            ),
+            (
                 "Herald Caller: the section prints a sentence about the other statistic",
                 &[(
                     "skill-ranks-per-level",
@@ -3678,6 +3703,20 @@ mod tests {
             let drift = described("Text.", &[], &[], trades.clone());
             assert_eq!(drift.len(), trades.len(), "{name}: {drift:?}");
         }
+    }
+
+    #[test]
+    fn only_a_skill_statistic_states_the_word_skills() {
+        use TradeOp::{Alters, Replaces};
+        let count = |trade| {
+            let section = ("skills", "Skills", "This alters the barbarian's skills.");
+            described("Text.", &[section], &[], vec![trade]).len()
+        };
+        assert_eq!(count(on(Alters, "Class skills", "class-skills")), 0);
+        assert_eq!(count(on(Alters, "Skill ranks", "skill-ranks")), 0);
+        // The sentence is uncovered, and the trade is unstated.
+        assert_eq!(count(on(Alters, "Alignment", "alignment")), 2);
+        assert_eq!(count(on(Replaces, "Class skills", "class-skills")), 2);
     }
 
     #[test]

@@ -282,6 +282,10 @@ format.
 - **`Skills` alone proves nothing.** Cad, Gladiator, Sensei and Sohei print class skills under that
   heading, and Eldritch Scoundrel means class skills and skill ranks. `migrate-trades` leaves a trade
   with that name unresolved. Write the feature by hand.
+- **A printed sentence may say only "skills".** Eldritch Scoundrel prints "This alters the rogue's
+  skills." and Cave Dweller "This alters the barbarian's skills." A trade on `class-skills` or
+  `skill-ranks` states that word and covers the sentence, whatever its printed name. A trade on
+  another feature does not.
 - A reserved anchor is not a heading, so it is no link target: `ref/class/rogue#class-skills` fails as a
   link. A heading without an explicit anchor has a `sec-` key (`sec-class-skills` on the pages of the NPC
   classes) and takes nothing away.
