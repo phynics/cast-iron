@@ -13,12 +13,34 @@ spec = importlib.util.spec_from_file_location('promote_release', Path(__file__).
 promote = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(promote)
 SHA = 'd48eaa3c8dce901b80a777600ae09238647c41cd'
+CHANGELOG = '''
+[[release]]
+version = "1.2.0"
+date = "2027-01-05"
+corpus = "v0.1.90"
+app = ["A note."]
+library = []
+'''
 
 
 class PromotionTests(unittest.TestCase):
     def invoke(self, *, push=False, conclusion='success', failed_ancestor=None,
-               remote='git@github.com:phynics/cast-iron.git', sha=SHA, ci_sha=SHA):
+               remote='git@github.com:phynics/cast-iron.git', sha=SHA, ci_sha=SHA,
+               version='1.2.0', changelog=CHANGELOG, tags=()):
+        files = {
+            'Cargo.toml': f'[workspace.package]\nversion = "{version}"\n',
+            'sources/changelog.toml': changelog,
+            'sources/corpus.toml': 'tag = "v0.1.90"\n',
+        }
+        self.message = io.StringIO()
+
         def output(*args):
+            if args[:2] == ('git', 'show'):
+                commit, path = args[2].split(':')
+                self.assertEqual(commit, sha)
+                return files[path]
+            if args[:4] == ('git', 'ls-remote', '--tags', 'origin'):
+                return ''.join(f'{SHA}\t{ref}' for ref in args[4:] if ref in tags)
             if args[:4] == ('git', 'remote', 'get-url', '--push'):
                 return remote
             if args[:3] == ('gh', 'run', 'list'):
@@ -33,7 +55,7 @@ class PromotionTests(unittest.TestCase):
         argv = ['promote-release.py', sha] + (['--push'] if push else [])
         with patch('sys.argv', argv), patch.object(promote, 'run', side_effect=output), \
                 patch.object(promote.subprocess, 'run', side_effect=execute) as commands, \
-                patch('builtins.print'), redirect_stderr(io.StringIO()):
+                patch('builtins.print'), redirect_stderr(self.message):
             try:
                 promote.main()
             finally:
@@ -84,6 +106,33 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.invoke(push=True, sha='main')
         self.assert_no_push()
+
+    def refuse(self, reason, **release):
+        with self.assertRaises(SystemExit):
+            self.invoke(push=True, **release)
+        self.assertIn(reason, self.message.getvalue())
+        self.assert_no_push()
+
+    def test_a_released_version_stops_before_push(self):
+        self.refuse('v1.2.0 is already released', tags=['refs/tags/v1.2.0'])
+        # The tag of another release is no obstacle.
+        self.invoke(push=True, tags=['refs/tags/v1.1.0'])
+
+    def test_a_version_without_its_own_block_stops_before_push(self):
+        self.refuse('starts with 1.2.0, not with 1.3.0', version='1.3.0')
+
+    def test_a_block_without_a_date_stops_before_push(self):
+        self.refuse('has no date', changelog=CHANGELOG.replace('date = "2027-01-05"\n', ''))
+
+    def test_a_block_without_notes_stops_before_push(self):
+        self.refuse('has no notes', changelog=CHANGELOG.replace('"A note."', ''))
+        # Library notes alone are enough: a release can change only the rules.
+        self.invoke(push=True, changelog=CHANGELOG.replace('"A note."', '')
+                    .replace('library = []', 'library = ["A rule."]'))
+
+    def test_a_block_for_another_corpus_stops_before_push(self):
+        self.refuse('names corpus v0.1.89, but sources/corpus.toml pins v0.1.90',
+                    changelog=CHANGELOG.replace('v0.1.90', 'v0.1.89'))
 
 
 if __name__ == '__main__':
