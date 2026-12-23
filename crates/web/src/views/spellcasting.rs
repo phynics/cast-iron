@@ -66,7 +66,8 @@ thread_local! {
         RefCell::new(crate::lru::Lru::new(100));
 }
 
-fn plain_click(event: &web_sys::MouseEvent) -> bool {
+/// Whether a click on a link opens it in this tab.
+pub fn plain_click(event: &web_sys::MouseEvent) -> bool {
     !event.default_prevented()
         && event.button() == 0
         && !event.ctrl_key()

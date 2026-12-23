@@ -48,6 +48,7 @@ pub mod printings;
 pub mod pwa;
 pub mod rating;
 pub mod reading;
+pub mod reading_place;
 pub mod report;
 pub mod revisions;
 pub mod route;

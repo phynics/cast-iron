@@ -11,6 +11,7 @@
 //! [`stores_to_create`] and [`upgrade`]. Never edit an earlier step.
 
 use crate::js;
+use crate::reading_place::Place;
 use cast_iron_schema::{AliasIndex, EntryId, EntryKind};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::cell::RefCell;
@@ -164,6 +165,10 @@ pub struct ContinuePoint {
     pub entry_id: EntryId,
     /// Milliseconds since the Unix epoch.
     pub read_at: f64,
+    /// Where the reader left the entry (#921). `None` is the top. A record from before the field
+    /// has none, and a release that does not know it reads the record without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
 }
 
 /// Newest first, with the source as a stable tie-break.
@@ -177,20 +182,36 @@ pub fn sort_continue_points(points: &mut [ContinuePoint]) {
 
 /// Records that the reader reached `entry_id` in `source` at `read_at`. One point per book: an
 /// older point for the same book is replaced, and the list stays newest first. Re-reading a book
-/// moves it to the front instead of adding a second row.
+/// moves it to the front instead of adding a second row. A visit to the entry that the point already
+/// names keeps its place, which is only replaced when the reader leaves (#921).
 pub fn upsert_continue_point(
     points: &mut Vec<ContinuePoint>,
     source: &str,
     entry_id: EntryId,
     read_at: f64,
 ) {
+    let place = place_of(points, source, &entry_id).and_then(Option::take);
     points.retain(|point| point.source != source);
     points.push(ContinuePoint {
         source: source.to_string(),
         entry_id,
         read_at,
+        place,
     });
     sort_continue_points(points);
+}
+
+/// The place of the point that names this entry in this book. `None` when the book has no point, or
+/// the reader has gone on to another entry since.
+fn place_of<'a>(
+    points: &'a mut [ContinuePoint],
+    source: &str,
+    entry_id: &EntryId,
+) -> Option<&'a mut Option<Place>> {
+    points
+        .iter_mut()
+        .find(|point| point.source == source && point.entry_id == *entry_id)
+        .map(|point| &mut point.place)
 }
 
 /// The most recently read book, or `None` when no book has a point. The newest time wins; the
@@ -230,6 +251,7 @@ pub fn resolve_continue_points(
             source,
             entry_id,
             read_at: point.read_at,
+            place: point.place.clone(),
         });
     }
     sort_continue_points(&mut out);
@@ -751,6 +773,38 @@ pub async fn record_continue_point(
     read_at: f64,
     version: &str,
 ) -> Result<ContinueWrite> {
+    let (source, entry_id) = (source.to_string(), entry_id.clone());
+    edit_continue_points(
+        version,
+        Box::new(move |points| upsert_continue_point(points, &source, entry_id, read_at)),
+    )
+    .await
+}
+
+/// Records where the reader left `entry_id` in `source` (#921). It changes nothing when that is no
+/// longer the book's point: the reader has cleared it or opened another entry of the book.
+pub async fn record_place(
+    source: &str,
+    entry_id: &EntryId,
+    place: Option<Place>,
+    version: &str,
+) -> Result<ContinueWrite> {
+    let (source, entry_id) = (source.to_string(), entry_id.clone());
+    edit_continue_points(
+        version,
+        Box::new(move |points| {
+            if let Some(stored) = place_of(points, &source, &entry_id) {
+                *stored = place;
+            }
+        }),
+    )
+    .await
+}
+
+type PointsEdit = Box<dyn FnOnce(&mut Vec<ContinuePoint>)>;
+
+/// Changes the stored points in one transaction, unless the Reader's library is not the active one.
+async fn edit_continue_points(version: &str, edit: PointsEdit) -> Result<ContinueWrite> {
     let tx = Tx::begin(&[META], true).await?;
     let store = tx.store(META)?;
     let active = from_js::<ActiveLibrary>(
@@ -777,7 +831,7 @@ pub async fn record_continue_point(
     )?
     .unwrap_or_default();
     let mut points = stored;
-    upsert_continue_point(&mut points, source, entry_id.clone(), read_at);
+    edit(&mut points);
     request(
         store
             .put_with_key(&to_js(&points)?, &JsValue::from_str(KEY_CONTINUE_POINTS))
@@ -1403,7 +1457,37 @@ mod tests {
             source: source.into(),
             entry_id: id(entry),
             read_at: at,
+            place: None,
         }
+    }
+
+    #[test]
+    fn a_place_stays_with_its_entry_and_goes_with_another() {
+        let place = Place {
+            headings: vec!["h-spells".into()],
+            block: 2,
+            share: 5000,
+        };
+        let mut points = vec![point("a", "ref/rule/a1", 10.0)];
+        *place_of(&mut points, "a", &id("ref/rule/a1")).unwrap() = Some(place.clone());
+        // Opened again: the place stays until the reader leaves.
+        upsert_continue_point(&mut points, "a", id("ref/rule/a1"), 20.0);
+        assert_eq!(points[0].place, Some(place.clone()));
+        // An alias keeps it.
+        let resolved = resolve_continue_points(&points, |_| Some(id("ref/rule/new")), |_, _| true);
+        assert_eq!(resolved[0].place, Some(place));
+        // The next entry of the book starts without one, and the one that was left has none to set.
+        upsert_continue_point(&mut points, "a", id("ref/rule/a2"), 30.0);
+        assert_eq!(points[0].place, None);
+        assert!(place_of(&mut points, "a", &id("ref/rule/a1")).is_none());
+    }
+
+    #[test]
+    fn a_point_without_a_place_is_the_record_that_older_releases_write() {
+        let old = r#"{"source":"a","entry_id":"ref/rule/a","read_at":10.0}"#;
+        let read: ContinuePoint = serde_json::from_str(old).unwrap();
+        assert_eq!(read, point("a", "ref/rule/a", 10.0));
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
     }
 
     #[test]
