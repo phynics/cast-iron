@@ -37,4 +37,6 @@ file holds what that page and the code do not say.
   alone. The ninja and the slayer can take some advanced rogue talents, but through an option of their
   own, which stays in their list.
 - **`SCHEMA_VERSION` does not change for this key.** An older reader ignores it and shows the group
-  without its level.
+  without its level. It also keeps the slug order, so it opens the Options section of a rogue at the
+  advanced talents. Release the order in the client no later than the first library that has a
+  level.
