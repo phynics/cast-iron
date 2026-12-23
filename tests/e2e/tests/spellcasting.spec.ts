@@ -1541,9 +1541,9 @@ test("a failed save keeps the focus and a press during a save changes nothing (#
         classes: [{ id: 1, name: "Cleric", style: "individual", list: "Cleric", show_book: false }],
         levels: [{
           number: 1, pools: [],
-          rows: [{ key: 1, class_id: 1, spell: bless.id, spent: false, notes: { label: "", nonconvertible: false, kind: "standard" } }],
+          rows: [{ key: 2, class_id: 1, spell: bless.id, spent: false, notes: { label: "", nonconvertible: false, kind: "standard" } }],
         }],
-        book: [], conversions: [], next_key: 2,
+        book: [], conversions: [], next_key: 3,
       },
     },
   }));
