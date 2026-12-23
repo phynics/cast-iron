@@ -3718,7 +3718,7 @@ main,
   margin-inline-end: calc(-1 * var(--space-2));
 }
 
-/* Density "compact": name and school, then one fact line at every width. The line ends in an
+/* Density "compact": name and school, then one fact line. The line ends in an
    ellipsis when it overflows, and no part takes a flex share. */
 .spell-list[data-density="compact"] .spell-row-meta {
   display: block;
@@ -3741,6 +3741,36 @@ main,
 .spell-list[data-density="compact"] .spell-row-meta .spell-fact.sep::before {
   content: "·" / "";
   margin: 0 var(--space-2);
+}
+
+/* Expanded is two lines from 40 rem, so compact is one line there: name, facts, school. The facts of
+   most rows start at the same place. */
+@container spell-rows (min-width: 34rem) {
+  .spell-list[data-density="compact"] .spell-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .spell-list[data-density="compact"] .spell-row-head {
+    display: contents;
+  }
+
+  .spell-list[data-density="compact"] .spell-name {
+    flex: 0 0 auto;
+    min-width: 15rem;
+    max-width: 60%;
+  }
+
+  .spell-list[data-density="compact"] .spell-row-meta {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .spell-list[data-density="compact"] .spell-school {
+    order: 2;
+  }
 }
 
 .tier-head {

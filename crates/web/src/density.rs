@@ -11,7 +11,8 @@ pub const SETTINGS_RADIO_GROUP: &str = "spell-density-settings";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Density {
-    /// Two lines at every width: name and school, then one fact line that ellipsises.
+    /// Two lines on a phone: name and school, then one fact line that ellipsises. One line where
+    /// the list is 34 rem or wider, so it is always shorter than Expanded (#976).
     Compact,
     /// The #179 default: three lines on a phone, two from 40 rem.
     #[default]
