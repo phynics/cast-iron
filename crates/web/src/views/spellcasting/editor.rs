@@ -1651,7 +1651,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                 <button class="btn" aria-disabled=busy
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                     "Remove conversion?", "This removes the reference.".into(), "Remove conversion",
-                    Change::RemoveConversion(key), "Conversion removed.", None,
+                    Change::RemoveConversion(key), "Conversion removed.", Some("worksheet-conversions".into()),
                 )))>"Remove conversion"</button>
             </div>
         })}

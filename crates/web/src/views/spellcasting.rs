@@ -1129,7 +1129,7 @@ fn Conversions(page: Page) -> impl IntoView {
     view! {
         <Show when=move || page.mode.get() == Mode::Prepare || references.with(|r| !r.is_empty())>
             <section class="worksheet-level" aria-labelledby="worksheet-conversions">
-                <h2 id="worksheet-conversions">"Conversions"</h2>
+                <h2 id="worksheet-conversions" tabindex="-1">"Conversions"</h2>
                 <p class="worksheet-muted">"For casting a different spell from a prepared slot, such as a cleric’s cure spells or a druid’s summons. To convert, use the Expend action of the slot."</p>
                 <Show when=move || page.mode.get() == Mode::Prepare>
                     <div class="worksheet-tools">
