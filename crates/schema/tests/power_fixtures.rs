@@ -24,6 +24,8 @@
 //! nothing). The tests for them show only what the validator can: the shape of the run, that a
 //! capital is no validation rule, and that a canonical run passes.
 
+#![allow(clippy::disallowed_methods)]
+
 use cast_iron_schema::power::{
     ACTION_EFFECT_LABELS, ActionGroupProblem, ActionMapping, Candidate, EFFECT_LABELS,
     NON_POWER_LABELS, PowerProblem, action_effect_group, candidates, is_non_power_label,

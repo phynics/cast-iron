@@ -199,18 +199,11 @@ impl Discovery {
     /// Kind totals over the rows a caller also counts. A revision selection hides the revision
     /// row and a removed or merged base, so neither inflates a chip total.
     pub fn kind_counts_counted(&self, counted: impl Fn(&str) -> bool) -> Vec<(EntryKind, usize)> {
-        EntryKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind,
-                    self.entries_of_kind(kind)
-                        .filter(|stub| counted(stub.id.as_str()))
-                        .count(),
-                )
-            })
-            .filter(|(_, count)| *count > 0)
-            .collect()
+        count_kinds(
+            self.entries()
+                .filter(|stub| counted(stub.id.as_str()))
+                .map(|stub| stub.kind),
+        )
     }
     pub async fn search(&self, query: &Query) -> Result<Vec<Hit>, LibraryError> {
         let (index, masks) = self.index_and_masks().await?;
@@ -364,10 +357,48 @@ impl Discovery {
     }
 }
 
+/// Totals per kind in `EntryKind::ALL` order, without empty kinds. One pass: the caller's tests
+/// for a row (a set lookup among 31,000 ids) run once for each entry, not once for each kind.
+fn count_kinds(kinds: impl Iterator<Item = EntryKind>) -> Vec<(EntryKind, usize)> {
+    let mut totals = [0usize; EntryKind::ALL.len()];
+    for kind in kinds {
+        if let Some(at) = EntryKind::ALL.iter().position(|known| *known == kind) {
+            totals[at] += 1;
+        }
+    }
+    EntryKind::ALL
+        .into_iter()
+        .zip(totals)
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn kinds_are_counted_in_the_fixed_order_without_the_empty_ones() {
+        let found = [
+            EntryKind::Trait,
+            EntryKind::Spell,
+            EntryKind::Rule,
+            EntryKind::Spell,
+        ];
+        assert_eq!(
+            count_kinds(found.into_iter()),
+            [
+                (EntryKind::Rule, 1),
+                (EntryKind::Spell, 2),
+                (EntryKind::Trait, 1)
+            ]
+        );
+        assert!(count_kinds(std::iter::empty()).is_empty());
+        // Every kind has a total of its own, the first and the last of the order included.
+        let all = count_kinds(EntryKind::ALL.into_iter());
+        assert_eq!(all, EntryKind::ALL.map(|kind| (kind, 1)));
+    }
 
     #[test]
     fn the_same_revision_reuses_the_cached_ids() {

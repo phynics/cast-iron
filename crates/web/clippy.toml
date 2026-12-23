@@ -1,0 +1,12 @@
+# The WASM holds one sort and one JSON reader. Both rules had come back by hand before this file:
+# docs/decisions/2026-11-22-one-stable-sort-helper.md, docs/decisions/2026-12-23-one-json-reader-in-the-wasm.md
+disallowed-methods = [
+    { path = "slice::sort", reason = "use cast_iron_sort::sort" },
+    { path = "slice::sort_by", reason = "use cast_iron_sort::sort_by" },
+    { path = "slice::sort_by_key", reason = "use cast_iron_sort::sort_by_key" },
+    { path = "slice::sort_by_cached_key", reason = "use cast_iron_sort::sort_by_cached_key" },
+    { path = "slice::sort_unstable", reason = "use cast_iron_sort::sort" },
+    { path = "slice::sort_unstable_by", reason = "use cast_iron_sort::sort_by" },
+    { path = "slice::sort_unstable_by_key", reason = "use cast_iron_sort::sort_by_key" },
+    { path = "serde_json::from_str", reason = "use serde_json::from_slice(text.as_bytes()), the reader the library uses" },
+]

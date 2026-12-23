@@ -601,14 +601,14 @@ impl Transfer {
             "Worksheet data is too large.",
         )?;
         let head: VersionOnly =
-            serde_json::from_str(text).map_err(|_| "Invalid worksheet data.")?;
+            serde_json::from_slice(text.as_bytes()).map_err(|_| "Invalid worksheet data.")?;
         let transfer = match head.version {
             1 => {
-                let v1: TransferV1 =
-                    serde_json::from_str(text).map_err(|_| "Invalid worksheet data.")?;
+                let v1: TransferV1 = serde_json::from_slice(text.as_bytes())
+                    .map_err(|_| "Invalid worksheet data.")?;
                 Self::from_v1(v1.worksheet)?
             }
-            2 => serde_json::from_str(text).map_err(|_| "Invalid worksheet data.")?,
+            2 => serde_json::from_slice(text.as_bytes()).map_err(|_| "Invalid worksheet data.")?,
             _ => return Err("Unsupported worksheet version."),
         };
         transfer.validate()?;
@@ -769,13 +769,13 @@ impl Saved {
         let Some(raw) = raw else {
             return Ok(Self::default());
         };
-        if let Ok(saved) = serde_json::from_str::<Self>(raw) {
+        if let Ok(saved) = serde_json::from_slice::<Self>(raw.as_bytes()) {
             saved
                 .validate()
                 .map_err(|error| format!("The saved worksheet is invalid. {error}"))?;
             return Ok(saved);
         }
-        if let Ok(v1) = serde_json::from_str::<SavedV1>(raw) {
+        if let Ok(v1) = serde_json::from_slice::<SavedV1>(raw.as_bytes()) {
             let convert = |t: TransferV1| -> Result<Transfer, String> {
                 if t.version != 1 {
                     return Err(
@@ -807,7 +807,7 @@ impl Saved {
                 .map_err(|error| format!("The saved worksheet is invalid. {error}"))?;
             return Ok(saved);
         }
-        if let Ok(versions) = serde_json::from_str::<SavedVersionOnly>(raw) {
+        if let Ok(versions) = serde_json::from_slice::<SavedVersionOnly>(raw.as_bytes()) {
             for v in [
                 versions.current.map(|v| v.version),
                 versions

@@ -2,6 +2,9 @@
 //! with title boosts, prefix matching, filters, and highlighted snippets.
 //! Compiles for native and `wasm32-unknown-unknown`.
 
+// Tests do not ship in the WASM, so `clippy.toml` does not bind them.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 mod build;
 mod correct;
 mod excerpts;
