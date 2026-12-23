@@ -12,6 +12,9 @@
 //!   primary book ([`EntryStub::source`]).
 //! - An entry is **visible** while any member book is active. Turning one book off never hides an
 //!   entry that another active book also prints.
+//! - A **topic page** (#989) only lists topics of several books, so it is a member of none and no
+//!   row names a book for it. It is visible while a book of any listed topic is active
+//!   ([`EntryStub::listed_books`]).
 //! - Placement in `books.json` (a chapter, a page-ordered list, the catch-all) is presentation:
 //!   Contents, the chapter pages and the reading footer. It decides neither membership nor
 //!   visibility.
@@ -40,9 +43,13 @@ impl<'a> BookMembership<'a> {
         !self.disabled.contains(book)
     }
 
-    /// Whether the reader sees the entry: any member book is active.
+    /// Whether the reader sees the entry: any member book is active, or the book of any topic
+    /// that a topic page lists.
     pub fn is_visible(&self, stub: &EntryStub) -> bool {
-        members(stub).iter().any(|book| self.book_active(book))
+        members(stub)
+            .iter()
+            .chain(&stub.listed_books)
+            .any(|book| self.book_active(book))
     }
 
     /// The ids of the visible entries, in one pass. Discovery tests every hit, row and relation
@@ -56,18 +63,24 @@ impl<'a> BookMembership<'a> {
         )
     }
 
-    /// The member book a row names for this entry under the current choice.
-    pub fn row_book<'s, K: Ord>(&self, stub: &'s EntryStub, rank: impl Fn(&str) -> K) -> &'s str {
-        preferred_book(
-            &stub.source,
+    /// The member book a row names for this entry under the current choice. `None` for a topic
+    /// page, which is in no book.
+    pub fn row_book<'s, K: Ord>(
+        &self,
+        stub: &'s EntryStub,
+        rank: impl Fn(&str) -> K,
+    ) -> Option<&'s str> {
+        let first = members(stub).first()?;
+        Some(preferred_book(
+            first,
             members(stub).iter().map(String::as_str),
             |book| self.book_active(book),
             rank,
-        )
+        ))
     }
 }
 
-/// Every book the entry belongs to, the primary one first. Never empty.
+/// Every book the entry belongs to, the primary one first. Empty for a topic page only.
 pub fn members(stub: &EntryStub) -> &[String] {
     stub.member_books()
 }
@@ -92,16 +105,16 @@ pub fn chosen_book<'s>(stub: &'s EntryStub, chosen: &[String]) -> Option<&'s str
 /// replaces its original in place, and the row keeps naming the revision's book), else the book
 /// a book filter chose when the entry belongs to it, else `active_choice`, the member book the
 /// reader's active books select (`BookMembership::row_book`). Search rows, Quick search rows and
-/// browse rows all name their book through this.
+/// browse rows all name their book through this. `None` when the entry is in no book.
 pub fn listed_book<'s>(
     revised_by: Option<&'s str>,
     stub: &'s EntryStub,
     chosen: &[String],
-    active_choice: impl FnOnce() -> &'s str,
-) -> &'s str {
+    active_choice: impl FnOnce() -> Option<&'s str>,
+) -> Option<&'s str> {
     revised_by
         .or_else(|| chosen_book(stub, chosen))
-        .unwrap_or_else(active_choice)
+        .or_else(active_choice)
 }
 
 /// The book an effective-revision pass set on a search hit, if it did. The index records the
@@ -305,14 +318,14 @@ mod tests {
     fn a_revision_book_beats_the_filter_and_the_active_choice() {
         let dodge = stub("ref/feat/dodge", &["core", "um"]);
         let chosen = vec!["um".to_string()];
-        let active = || "core";
+        let active = || Some("core");
         // An effective revision names its own book, even under a filter that names another.
         assert_eq!(
             listed_book(Some("elephant"), &dodge, &chosen, active),
-            "elephant"
+            Some("elephant")
         );
-        assert_eq!(listed_book(None, &dodge, &chosen, active), "um");
-        assert_eq!(listed_book(None, &dodge, &[], active), "core");
+        assert_eq!(listed_book(None, &dodge, &chosen, active), Some("um"));
+        assert_eq!(listed_book(None, &dodge, &[], active), Some("core"));
     }
 
     #[test]
@@ -330,15 +343,54 @@ mod tests {
         let both_off = off(&["mythic", "core"]);
         assert_eq!(
             BookMembership::new(&none_off).row_book(&acrobatic, rank),
-            "mythic"
+            Some("mythic")
         );
         assert_eq!(
             BookMembership::new(&mythic_off).row_book(&acrobatic, rank),
-            "core"
+            Some("core")
         );
         assert_eq!(
             BookMembership::new(&both_off).row_book(&acrobatic, rank),
-            "mythic"
+            Some("mythic")
         );
+    }
+
+    /// `Specific Rulesets`: a page that lists rules of two books and is in neither.
+    fn topic_page() -> EntryStub {
+        EntryStub {
+            source: String::new(),
+            listed_books: vec!["ultimate-combat".into(), "inner-sea-taverns".into()],
+            ..stub("ref/rule/specific-rulesets", &["core"])
+        }
+    }
+
+    #[test]
+    fn a_topic_page_is_visible_while_the_book_of_any_listed_topic_is_active() {
+        let page = topic_page();
+        let taverns_off = off(&["inner-sea-taverns"]);
+        assert!(BookMembership::new(&taverns_off).is_visible(&page));
+        let both_off = off(&["inner-sea-taverns", "ultimate-combat"]);
+        assert!(!BookMembership::new(&both_off).is_visible(&page));
+        // A book of no listed topic decides nothing.
+        let core_off = off(&["core"]);
+        assert!(BookMembership::new(&core_off).is_visible(&page));
+    }
+
+    #[test]
+    fn a_topic_page_is_in_no_book_and_names_none() {
+        let page = topic_page();
+        let none_off = BTreeSet::new();
+        assert!(members(&page).is_empty());
+        assert!(!is_member(&page, "ultimate-combat"));
+        assert!(!is_member(&page, ""));
+        assert_eq!(BookMembership::new(&none_off).row_book(&page, rank), None);
+        assert_eq!(
+            chosen_book(&page, &["ultimate-combat".to_string()]),
+            None,
+            "a book filter finds the members of the book"
+        );
+        assert_eq!(listed_book(None, &page, &[], || None), None);
+        assert_eq!(revision_source(&page, ""), None);
+        assert!(count_by_book(&[page]).is_empty());
     }
 }

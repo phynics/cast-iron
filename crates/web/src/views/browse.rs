@@ -1070,6 +1070,18 @@ pub fn Books() -> impl IntoView {
         let (rows, library) = (rows.clone(), library.clone());
         move || groups_view(&rows, &render.found(matched.get()), &library)
     };
+    let topics = {
+        let library = library.clone();
+        let revision = library.selection_revision();
+        move || {
+            revision.get();
+            // Find a book looks for books, and a topic page is in none.
+            if matched.get().is_some() {
+                return ().into_any();
+            }
+            topic_group(&library)
+        }
+    };
     let found = move || matched.get().map_or(0, |ids| ids.len());
     view! {
         <div class="wide">
@@ -1088,6 +1100,7 @@ pub fn Books() -> impl IntoView {
             </div>
             {find.status(found)}
             {groups}
+            {topics}
         </div>
     }
 }
@@ -1127,16 +1140,7 @@ pub(crate) fn tier_section(
     library: Library,
     found: bool,
 ) -> AnyView {
-    let label = tier.label();
     let total = ids.len();
-    let slug = label.to_ascii_lowercase().replace(' ', "-");
-    let heading_id = format!("book-tier-{slug}");
-    let list_id = format!("book-tier-list-{slug}");
-    let labelled_by = heading_id.clone();
-    let controls = list_id.clone();
-    let starts_open = found || group_is_open(tier);
-    let open = RwSignal::new(starts_open);
-    let built = RwSignal::new(starts_open);
     let revision = library.selection_revision();
     let active_ids = ids;
     let count_text = move || {
@@ -1150,8 +1154,40 @@ pub(crate) fn tier_section(
             .count();
         group_count_text(active, total)
     };
+    group_section(
+        "book-tier",
+        tier.label(),
+        Box::new(count_text),
+        found || group_is_open(tier),
+        Box::new(move |open| {
+            if !found {
+                remember_group(tier, open);
+            }
+        }),
+        Box::new(items),
+    )
+}
+
+/// The heading and the rows of one group on Books or Manage books. See [`tier_section`] for how it
+/// opens; `remember` hears each choice of the reader. `class` names the section, because only a
+/// group of books is a `book-tier`.
+fn group_section(
+    class: &'static str,
+    label: &'static str,
+    count_text: Box<dyn Fn() -> String + Send>,
+    starts_open: bool,
+    remember: Box<dyn Fn(bool) + Send>,
+    items: Box<dyn Fn() -> AnyView + Send>,
+) -> AnyView {
+    let slug = label.to_ascii_lowercase().replace(' ', "-");
+    let heading_id = format!("book-tier-{slug}");
+    let list_id = format!("book-tier-list-{slug}");
+    let labelled_by = heading_id.clone();
+    let controls = list_id.clone();
+    let open = RwSignal::new(starts_open);
+    let built = RwSignal::new(starts_open);
     view! {
-        <section class="book-tier" aria-labelledby=labelled_by data-tier=label>
+        <section class=class aria-labelledby=labelled_by data-tier=label>
             <h2 class="book-group-head" id=heading_id>
                 <button type="button" class="tier-toggle" aria-controls=controls
                     aria-expanded=move || if open.get() { "true" } else { "false" }
@@ -1161,13 +1197,11 @@ pub(crate) fn tier_section(
                         if next {
                             built.set(true);
                         }
-                        if !found {
-                            remember_group(tier, next);
-                        }
+                        remember(next);
                     }>
                     {icons::tier_chevron()}
                     <span class="tier-name">{label}</span>
-                    <span class="tier-active">{count_text}</span>
+                    <span class="tier-active">{move || count_text()}</span>
                 </button>
             </h2>
             <ul class="book-directory" id=list_id hidden=move || !open.get()>
@@ -1176,6 +1210,64 @@ pub(crate) fn tier_section(
         </section>
     }
     .into_any()
+}
+
+thread_local! {
+    /// Whether the reader left `Rules by topic` open on this visit.
+    static TOPICS_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The topic pages that the reader sees, A to Z (#989). They only list rules of several books, so
+/// no book holds them and no book's Contents leads to them.
+fn topic_pages(entries: &[EntryStub], visible: impl Fn(&EntryStub) -> bool) -> Vec<&EntryStub> {
+    let mut pages: Vec<&EntryStub> = entries
+        .iter()
+        .filter(|stub| !stub.listed_books.is_empty() && visible(stub))
+        .collect();
+    cast_iron_sort::sort_by_cached_key(&mut pages, |stub| sort_key(&stub.title));
+    pages
+}
+
+/// The last group of Books: the topic pages, one link row each with no book. Nothing at all while
+/// the reader sees no topic page.
+fn topic_group(library: &Library) -> AnyView {
+    let pages: Vec<(String, String)> = topic_pages(&library.catalog().entries, |stub| {
+        library.is_stub_active(stub)
+    })
+    .into_iter()
+    .map(|stub| (Route::entry(stub.id.clone()).href(), stub.title.clone()))
+    .collect();
+    if pages.is_empty() {
+        return ().into_any();
+    }
+    let count = fmt::pluralize(pages.len(), "page", "pages");
+    let items = move || {
+        pages
+            .iter()
+            .cloned()
+            .map(|(href, title)| {
+                view! {
+                    <li class="topic-item">
+                        <a class="book-card" href=href>
+                            <span class="book-card-text">
+                                <span class="cat-name">{title}</span>
+                            </span>
+                            {icons::book_chevron()}
+                        </a>
+                    </li>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    group_section(
+        "topic-tier",
+        "Rules by topic",
+        Box::new(move || count.clone()),
+        TOPICS_OPEN.get(),
+        Box::new(|open| TOPICS_OPEN.set(open)),
+        Box::new(items),
+    )
 }
 
 /// The facets with one value changed: `value` replaces the field's value, and `None` removes the
@@ -2299,7 +2391,9 @@ fn BrowseList(
     // select, so it never names a disabled primary book that another member keeps visible.
     let chosen: Vec<String> = source.iter().cloned().collect();
     let row_source = |stub: &EntryStub| -> String {
-        crate::membership::listed_book(None, stub, &chosen, || library.row_book(stub)).to_owned()
+        crate::membership::listed_book(None, stub, &chosen, || library.row_book(stub))
+            .unwrap_or_default()
+            .to_owned()
     };
     let multi_source = stubs
         .first()
@@ -2769,6 +2863,35 @@ mod tests {
             parent: None,
             shard: "entries/class-000.json".into(),
         }
+    }
+
+    #[test]
+    fn rules_by_topic_lists_the_visible_topic_pages_from_a_to_z() {
+        let page = |id: &str, title: &str, books: &[&str]| EntryStub {
+            kind: EntryKind::Rule,
+            source: String::new(),
+            listed_books: books.iter().map(|book| book.to_string()).collect(),
+            ..stub(id, title)
+        };
+        let entries = [
+            page("ref/rule/b", "Specific Rulesets", &["uc", "taverns"]),
+            page("ref/rule/c", "Optional Magic Rules", &["um"]),
+            page("ref/rule/d", "basics", &["core"]),
+            stub("ref/class/fighter", "Fighter"),
+        ];
+        let titles = |off: &[&str]| -> Vec<String> {
+            let disabled = off.iter().map(|book| book.to_string()).collect();
+            let choice = crate::membership::BookMembership::new(&disabled);
+            topic_pages(&entries, |stub| choice.is_visible(stub))
+                .iter()
+                .map(|stub| stub.title.clone())
+                .collect()
+        };
+        assert_eq!(
+            titles(&["taverns"]),
+            ["basics", "Optional Magic Rules", "Specific Rulesets"]
+        );
+        assert_eq!(titles(&["um", "uc", "taverns"]), ["basics"]);
     }
 
     #[test]

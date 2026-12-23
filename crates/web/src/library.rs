@@ -552,15 +552,15 @@ impl Library {
 
     /// The member book a row names for this entry under the current active books: its first
     /// book while that is active, else the highest-priority active one. It borrows from the
-    /// stub, so it allocates nothing.
-    pub fn row_book<'s>(&self, stub: &'s EntryStub) -> &'s str {
+    /// stub, so it allocates nothing. `None` for a topic page, which is in no book.
+    pub fn row_book<'s>(&self, stub: &'s EntryStub) -> Option<&'s str> {
         BookMembership::new(&self.0.disabled_books.borrow())
             .row_book(stub, |book| self.source(book).map_or(Tier::Other, Tier::of))
     }
 
     /// [`Self::row_book`] for an entry id, or `None` when the catalog has no such entry.
     pub fn entry_row_book(&self, id: &EntryId) -> Option<&str> {
-        self.stub(id).map(|stub| self.row_book(stub))
+        self.stub(id).and_then(|stub| self.row_book(stub))
     }
 
     pub async fn set_book_active(

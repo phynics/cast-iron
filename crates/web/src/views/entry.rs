@@ -708,7 +708,8 @@ fn EntryView(
             let meta = stub.map(|s| {
                 let kind = kind_name(s.kind);
                 let book = library
-                    .source(library.row_book(s))
+                    .row_book(s)
+                    .and_then(|id| library.source(id))
                     .map(|source| source.title.as_str());
                 match book {
                     Some(book) if !book.is_empty() => format!("{kind} · {book}"),
@@ -1309,17 +1310,20 @@ fn EntryView(
             {facts}
         </header>
         {disabled_book.then(|| {
-            // Every member book is off. The first is the primary one.
-            let books = library.stub(&entry.id).map_or(&[][..], crate::membership::members);
+            // Every member book is off. The first is the primary one. A topic page has none: the
+            // books of its topics are off, and the link names no book to look for.
+            let stub = library.stub(&entry.id);
+            let books = stub.map_or(&[][..], crate::membership::members);
+            let listed = stub.map_or(0, |stub| stub.listed_books.len());
             let first = books.first().map_or("", |id| {
                 library.source(id).map_or(id.as_str(), |source| source.title.as_str())
             });
             view! {
                 <p class="notice disabled-book-notice">
-                    {off_sentence(first, books.len().saturating_sub(1))}
+                    {off_sentence(first, books.len().saturating_sub(1), listed > 0)}
                     " Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
                     {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
-                    {(books.len() > 1).then_some("Turning on any one of the books lists it again. ")}
+                    {(books.len() + listed > 1).then_some("Turning on any one of the books lists it again. ")}
                     <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
                 </p>
             }
@@ -1367,8 +1371,11 @@ fn EntryView(
 }
 
 /// The first sentence of the turned-off notice: the entry's primary book by name, and how many
-/// `others` print it (#917).
-fn off_sentence(first: &str, others: usize) -> String {
+/// `others` print it (#917). A topic page is in no book, so its sentence is about its topics (#989).
+fn off_sentence(first: &str, others: usize, topic_page: bool) -> String {
+    if topic_page {
+        return "Every topic on this page is in a book that is turned off.".to_string();
+    }
     match others {
         0 => format!("This entry's book, {first}, is turned off."),
         n => format!(
@@ -1637,16 +1644,20 @@ mod tests {
     #[test]
     fn the_turned_off_notice_names_the_first_book_and_counts_the_others() {
         assert_eq!(
-            off_sentence("Bestiary", 0),
+            off_sentence("Bestiary", 0, false),
             "This entry's book, Bestiary, is turned off."
         );
         assert_eq!(
-            off_sentence("Bestiary", 1),
+            off_sentence("Bestiary", 1, false),
             "This entry's books, Bestiary and 1 other, are turned off."
         );
         assert_eq!(
-            off_sentence("Bestiary", 3),
+            off_sentence("Bestiary", 3, false),
             "This entry's books, Bestiary and 3 others, are turned off."
+        );
+        assert_eq!(
+            off_sentence("", 0, true),
+            "Every topic on this page is in a book that is turned off."
         );
     }
 

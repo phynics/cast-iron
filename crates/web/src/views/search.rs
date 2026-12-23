@@ -16,7 +16,9 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::quick_search::{QuickSearch, STARTERS, focus_results_field};
 use crate::views::scope::{FilterPill, Scope, ScopePill};
-use crate::views::util::{addon_name, kind_name, local_resource, scroll_nearest, set_title};
+use crate::views::util::{
+    addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title,
+};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
@@ -1640,7 +1642,13 @@ pub fn Search() -> impl IntoView {
                     |hit| {
                         EntryId::parse(hit.id.clone())
                             .ok()
-                            .and_then(|id| library.entry_row_book(&id).map(str::to_owned))
+                            .and_then(|id| {
+                                // A topic page is in no book. Turning on the book of its first
+                                // topic shows the page, so the hint names that book.
+                                let stub = library.stub(&id)?;
+                                let listed = || stub.listed_books.first().map(String::as_str);
+                                library.row_book(stub).or_else(listed).map(str::to_owned)
+                            })
                             .unwrap_or_else(|| hit.source.clone())
                     },
                     |id| library.source(id).map_or(Tier::Other, Tier::of),
@@ -3345,21 +3353,21 @@ fn hit_view(
     // The row names the book that revised it, else the book the reader filtered by, else one
     // member book: the first while it is active, else the best active one (`Library::row_book`).
     // The entry header applies the same rule to the full `source_ids`.
-    let source_id = entry_id
-        .as_ref()
-        .and_then(|id| library.stub(id))
-        .map(|stub| {
-            crate::membership::listed_book(
-                crate::membership::revision_source(stub, &hit.source),
-                stub,
-                chosen,
-                || library.row_book(stub),
-            )
-        })
-        .unwrap_or(&hit.source);
-    let source = library
-        .source(source_id)
-        .map_or_else(|| source_id.to_string(), |s| s.title.clone());
+    let source_id = match entry_id.as_ref().and_then(|id| library.stub(id)) {
+        Some(stub) => crate::membership::listed_book(
+            crate::membership::revision_source(stub, &hit.source),
+            stub,
+            chosen,
+            || library.row_book(stub),
+        ),
+        None => Some(hit.source.as_str()),
+    };
+    let book = source_id.map(|id| {
+        library
+            .source(id)
+            .map_or(id, |source| source.title.as_str())
+    });
+    let meta = kind_and_book(&row_kind, book);
     let title = marked(&hit.title, &hit.title_matches);
     let snippet = marked(&hit.snippet.text, &hit.snippet.matches);
     let has_snippet = !hit.snippet.text.is_empty();
@@ -3377,7 +3385,7 @@ fn hit_view(
         <li class="hit" class:inactive-hit=inactive>
             <a class="hit-link" href=href aria-describedby=described_by>
                 <span class="hit-title">{title}</span>
-                <span class="hit-meta">{row_kind}" · "{source}{inactive.then_some(" · Inactive")}</span>
+                <span class="hit-meta">{meta}{inactive.then_some(" · Inactive")}</span>
                 {has_tags.then(|| view! {
                     <span class="hit-tags">{tags_view}</span>
                 })}

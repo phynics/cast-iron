@@ -103,6 +103,14 @@ pub fn at_least_64rem() -> ReadSignal<bool> {
     wide
 }
 
+/// The `Kind · Book` line of a row. An entry that is in no book (a topic page) shows its kind alone.
+pub fn kind_and_book(kind: &str, book: Option<&str>) -> String {
+    match book {
+        Some(book) => format!("{kind} · {book}"),
+        None => kind.to_string(),
+    }
+}
+
 /// Singular display name of a kind, for chips and result lines.
 pub fn kind_name(kind: EntryKind) -> &'static str {
     match kind {
@@ -218,6 +226,15 @@ pub fn active_count_line(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_of_no_book_shows_its_kind_alone() {
+        assert_eq!(
+            kind_and_book("Rule", Some("Ultimate Combat")),
+            "Rule · Ultimate Combat"
+        );
+        assert_eq!(kind_and_book("Rule", None), "Rule");
+    }
 
     #[test]
     fn count_lines_say_which_set_they_count() {
