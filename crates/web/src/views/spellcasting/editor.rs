@@ -131,6 +131,28 @@ impl Confirm {
 }
 
 impl Screen {
+    /// Whether the screen takes input that a save keeps. A search for a spell is none.
+    pub(super) fn is_form(&self) -> bool {
+        match self {
+            Self::Setup
+            | Self::AddClass
+            | Self::EditClass(_)
+            | Self::FillClass(_)
+            | Self::AddLevel
+            | Self::AddSlot(_)
+            | Self::Capacity(..)
+            | Self::Notes(..)
+            | Self::Conversion(_)
+            | Self::Transfer => true,
+            Self::Classes
+            | Self::Pick(_)
+            | Self::Review(..)
+            | Self::Read(_)
+            | Self::StartingLists
+            | Self::Confirm(_) => false,
+        }
+    }
+
     fn heading(&self, page: Page) -> (String, String) {
         let heading = match self {
             Self::Setup => "Set up spellcasting",
@@ -205,10 +227,32 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
             }
         });
     });
+    let put_away = move || {
+        let inside = page
+            .screen
+            .with_untracked(|screen| matches!(screen, Some(Screen::Review(..))));
+        page.back_to(u32::from(inside));
+    };
     view! {
         <dialog class="quick-search worksheet-dialog" node_ref=page.dialog
             aria-labelledby="worksheet-dialog-title" aria-modal="true"
-            on:cancel=move |event: web_sys::Event| { event.prevent_default(); close_or_back(); }
+            on:cancel=move |event: web_sys::Event| { event.prevent_default(); put_away(); }
+            on:close=move |_| {
+                // A browser can close the dialog on a second close request without asking.
+                if page.dialog.get_untracked().is_some_and(|dialog| !dialog.open())
+                    && page.screen.with_untracked(Option::is_some)
+                    && !page.kept.get_untracked() {
+                    page.back_to(0);
+                }
+            }
+            on:input=move |_| page.touched.set_value(true)
+            on:change=move |_| page.touched.set_value(true)
+            on:click=move |event: web_sys::MouseEvent| {
+                if event.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|target| target.closest(".worksheet-choice-list button").is_ok_and(|button| button.is_some())) {
+                    page.touched.set_value(true);
+                }
+            }
             on:keydown=move |event: web_sys::KeyboardEvent| {
                 if event.key() == "Escape" {
                     event.prevent_default();

@@ -1024,3 +1024,50 @@ test("Saved weapons that cannot be read are kept until the reader deletes them",
   await add(page, "Axe", "Ordinary", "Primary weapon");
   await expect.poll(async () => (await record())!.includes("Axe")).toBe(true);
 });
+
+test("Back closes the weapon form, stays in the tool and keeps the input (#971)", async ({ page }) => {
+  const tool = /#\/quick\/attack-routine$/;
+  const name = editor(page).getByLabel("Weapon name");
+  await setup(page, "1", "3", "1");
+  const base = await page.evaluate(() => history.length);
+
+  // An untouched form closes and leaves nothing behind.
+  await button(page, "Add weapon").click();
+  await expect(name).toBeFocused();
+  await page.goBack();
+  await expect(editor(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await expect(button(page, "Continue editing")).toBeHidden();
+
+  // A form with input is put away. The same button, the notice and Forward show it again.
+  await button(page, "Add weapon").click();
+  await name.fill("Longsword");
+  await page.goBack();
+  await expect(editor(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await button(page, "Add weapon").click();
+  await expect(name).toHaveValue("Longsword");
+  await page.goBack();
+  await expect(editor(page)).toBeHidden();
+  await button(page, "Continue editing").click();
+  await expect(name).toHaveValue("Longsword");
+  await page.goBack();
+  await expect(editor(page)).toBeHidden();
+  await page.goForward();
+  await expect(name).toHaveValue("Longsword");
+  await expect(editor(page).getByText("This weapon is not saved yet.")).toBeVisible();
+
+  // Escape drops the input. It takes the history entry of the form with it.
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeHidden();
+  await expect(button(page, "Continue editing")).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
+
+  // So does Save: one Back leaves the tool.
+  await add(page, "Longsword", "Ordinary", "Primary weapon");
+  await expect(rows(page).first()).toContainText("1d6");
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
+  expect(await page.evaluate(() => history.length)).toBe(base + 1);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+});

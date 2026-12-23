@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 enum Assignment {
     #[default]
     Keep,
@@ -26,6 +26,10 @@ pub(super) struct Draft {
     assignment: Assignment,
     from_off_hand: bool,
     next_extra_id: u32,
+    /// The weapon and its assignment as the form opened, to tell whether there is input to lose.
+    start: (Weapon, Assignment),
+    /// Whether the form is shown again after Back put it away.
+    resumed: bool,
 }
 
 impl Draft {
@@ -42,14 +46,43 @@ impl Draft {
             item.id = index as u32 + 1;
         }
         let next_extra_id = weapon.extra.len() as u32 + 1;
+        let assignment = Assignment::fill(empty_hand);
         Self {
             open: true,
             id,
+            start: (weapon.clone(), assignment),
             weapon,
             from_off_hand,
-            assignment: Assignment::fill(empty_hand),
+            assignment,
             next_extra_id,
+            resumed: false,
         }
+    }
+
+    fn is_changed(&self) -> bool {
+        self.weapon != self.start.0 || self.assignment != self.start.1
+    }
+
+    /// Closes the form without a save. Input stays for [`Self::resume`]; returns whether there is
+    /// any.
+    fn put_away(&mut self) -> bool {
+        self.open = false;
+        let kept = self.is_changed();
+        if !kept {
+            *self = Self::default();
+        }
+        kept
+    }
+
+    /// Whether the form is put away with input. `exists` tells whether the worksheet still has the
+    /// weapon that it edits.
+    pub(super) fn is_kept(&self, exists: impl Fn(WeaponId) -> bool) -> bool {
+        !self.open && self.is_changed() && self.id.is_none_or(exists)
+    }
+
+    pub(super) fn resume(&mut self) {
+        self.open = true;
+        self.resumed = true;
     }
 }
 
@@ -89,6 +122,25 @@ pub(super) fn WeaponEditor() -> impl IntoView {
             .with(|d| d.weapon.unusual_crit())
             .then_some("attack-weapon-crit-hint")
     });
+    let close = move |message: String| {
+        page.status.set(message);
+        draft.set(Draft::default());
+    };
+    let cancel = move || close("Weapon edit discarded.".into());
+    // Back, and the close request of a phone.
+    let put_away = move || {
+        if !draft.with_untracked(|draft| draft.open) {
+            return;
+        }
+        if draft.try_update(Draft::put_away) == Some(true) {
+            page.status
+                .set("Weapon not saved. Choose Continue editing to go on.".into());
+        } else {
+            cancel();
+        }
+    };
+    let entries = DialogEntries::of_tool(&[]);
+    entries.watch(move |_| put_away(), move || page.resume());
 
     crate::views::util::effect(move || {
         let open = draft.with(|draft| draft.open);
@@ -97,6 +149,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 confirming.set(false);
                 submitted.set(false);
                 if dialog.show_modal().is_ok() {
+                    entries.set(1);
                     let details = dialog.query_selector_all("details").ok();
                     if let Some(details) = details {
                         for i in 0..details.length() {
@@ -111,6 +164,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 }
             } else if !open && dialog.open() {
                 dialog.close();
+                entries.set(0);
                 let opener = page.opener.get_value();
                 if !opener.is_some_and(|control| {
                     control.is_connected()
@@ -128,10 +182,6 @@ pub(super) fn WeaponEditor() -> impl IntoView {
         }
     });
 
-    let close = move |message: String| {
-        page.status.set(message);
-        draft.set(Draft::default());
-    };
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
         let mut transaction = draft.get_untracked();
@@ -170,7 +220,6 @@ pub(super) fn WeaponEditor() -> impl IntoView {
         page.session.persist();
         close(message);
     };
-    let cancel = move || close("Weapon edit discarded.".into());
     let existing = move || draft.with(|d| d.id.is_some());
     let preview = Memo::new(move |_| {
         draft.with(|d| {
@@ -269,7 +318,20 @@ pub(super) fn WeaponEditor() -> impl IntoView {
         <dialog node_ref=dialog class="attack-dialog" aria-labelledby="weapon-editor-title"
             on:cancel=move |event: web_sys::Event| {
                 event.prevent_default();
-                cancel();
+                put_away();
+            }
+            on:keydown=move |event: web_sys::KeyboardEvent| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    cancel();
+                }
+            }
+            on:close=move |_| {
+                // A browser can close the dialog on a second close request without asking.
+                if dialog.get_untracked().is_some_and(|dialog| !dialog.open()) {
+                    put_away();
+                    entries.set(0);
+                }
             }>
             <form novalidate on:submit=save>
                 <div class="attack-dialog-head attack-actions attack-heading">
@@ -288,6 +350,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 </div>
                 <div class="attack-dialog-body">
                     <p class="subtle" hidden=move || !existing()>{affected}</p>
+                    <p class="subtle" hidden=move || !draft.with(|d| d.resumed)>"This weapon is not saved yet. Save it or cancel before you open another."</p>
                     {text_field!(draft, "Weapon name", weapon.name, required=true, autofocus=true, error=name_error)}
                     <small id="attack-weapon-name-error" role="alert">{move || name_error.get().map(|_| "Enter a weapon name.")}</small>
                     <div class="attack-grid">
@@ -498,5 +561,32 @@ pub(super) fn TimingField(value: Signal<Timing>, set: Callback<Timing>) -> impl 
             set=Callback::new(move |index| {
                 if let Some(timing) = Timing::ALL.get(index) { set.run(*timing); }
             }) />
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn back_keeps_a_changed_weapon_form_and_drops_an_unchanged_one() {
+        let mut draft = Draft::open(None, false, Some(Hand::Primary));
+        assert!(!draft.put_away());
+        assert!(!draft.is_kept(|_| true));
+
+        let mut draft = Draft::open(None, false, Some(Hand::Primary));
+        draft.weapon.name = "Longsword".into();
+        assert!(draft.put_away());
+        assert!(draft.is_kept(|_| false));
+        draft.resume();
+        assert!(draft.open && draft.weapon.name == "Longsword");
+        assert!(!draft.is_kept(|_| true));
+
+        // The edit of a weapon that is gone has nowhere to go.
+        let mut draft = Draft::open(Some((WeaponId(3), Weapon::default())), false, None);
+        draft.weapon.enhancement = 1;
+        assert!(draft.put_away());
+        assert!(draft.is_kept(|id| id == WeaponId(3)));
+        assert!(!draft.is_kept(|_| false));
     }
 }

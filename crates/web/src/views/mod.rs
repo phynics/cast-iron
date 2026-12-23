@@ -16,6 +16,7 @@ pub mod class_card;
 pub mod continue_reading;
 pub mod crumbs;
 pub mod diagnostics;
+mod dialog_entries;
 pub(crate) mod dice;
 pub mod entry;
 pub mod entry_contents;

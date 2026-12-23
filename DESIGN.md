@@ -180,7 +180,7 @@ A sheet is a modal `<dialog>`. Filter menus and other disclosures stay in the pa
 - **`.install-sheet`:** the iOS install guide, `Add Cast Iron to your Home Screen`. Three steps with an icon each (Share, Add to Home Screen, Add), then a `Done` `.btn`. It is at most 22rem wide, a `--surface` box with the card radius and a dimmed backdrop. Esc and `Done` close it and return focus to the control that opened it.
 - **`.panic-notice`:** the notice that a panic shows (`Cast Iron hit an error and may have stopped following your taps. Your library and bookmarks are safe. Reload to carry on.`). It is an `alertdialog` on `--error-bg` with an `--error` border, built from plain DOM outside the reactive tree, with a `.btn-primary` `Reload` that takes focus. Esc does not close it; only a reload does.
 
-- **`.attack-dialog`** opens a single weapon draft over the shared `--backdrop`. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows the bow’s printed STR rating for composite bows, a hypothetical primary roll, and collapsed ability and bonus choices. The footer keeps Cancel and Save in reach. Escape discards the draft. Closing returns focus to the control that opened it.
+- **`.attack-dialog`** opens a single weapon draft over the shared `--backdrop`. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows the bow’s printed STR rating for composite bows, a hypothetical primary roll, and collapsed ability and bonus choices. The footer keeps Cancel and Save in reach. Escape and Cancel discard the draft. Back closes the dialog and keeps a changed draft: a line above the worksheet says that a weapon is not saved, and `Continue editing` opens it again. Closing returns focus to the control that opened it.
 
 ## Shell
 
@@ -255,7 +255,9 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 ### Focus on route change
 
-After each route change the frame scrolls (to the anchor, the section, the offset that Back restores, or the top) and then moves focus to `<main id="main" tabindex="-1">`, so a screen reader announces the new page. A reader's own later focus wins: the page scrolls and leaves focus alone.
+After each route change the frame scrolls and then moves focus to `<main id="main" tabindex="-1">`, so a screen reader announces the new page. A reader's own later focus wins: the page scrolls and leaves focus alone.
+
+A new visit scrolls to the anchor or section in the address, or to the top. Back and Forward scroll to the offset where the reader left the page, also when the address names a place. The disclosures of an entry page, the whole Starred list on Home and the added pages of search results are open again as they were left. Back closes a full-screen layer or dialog, one level at a time, and stays on the page (decision `docs/decisions/2026-12-23-back-returns-to-the-offset-and-closes-a-dialog.md`).
 
 The frame leaves focus alone in these cases:
 
@@ -388,6 +390,8 @@ The pool line groups dice from largest to smallest, for example `2d20 + d8`. Eac
 ### Spellcasting
 
 `#/quick/spellcasting` opens from Tools. The spell review uses a native `School and spell lists` disclosure with the shared chevron and a 44 px minimum target. `Open spell page` uses a right chevron. The entry reached from the worksheet offers `Back to Spellcasting` with a left arrow and restores focus to the worksheet control that opened the spell.
+
+Back closes the dialog, or returns from the rules of a spell to the search that found it. A form with input goes out of sight and keeps it: the status line says `Your changes are not saved yet.` and offers `Continue editing`. Escape and `Close` discard the form.
 
 Its forms use text fields with a `--control-edge` border, and radio buttons and checkboxes of 1.2rem in `--accent` inside label rows of at least 44 px. A group of radio buttons is a `fieldset` with the card border and radius, a weight 600 legend and a hairline between its rows.
 

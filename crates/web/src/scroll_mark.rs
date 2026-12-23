@@ -16,7 +16,7 @@ const LINE: f64 = 0.2;
 
 /// A scroll of no more than this, in pixels, is a nudge: the reader has not left the section that
 /// they chose. It is about one line of text.
-const NUDGE: f64 = 24.0;
+pub const NUDGE: f64 = 24.0;
 
 /// The positions of one layout, in pixels. They change only when the layout does.
 #[derive(Debug, Clone, Default, PartialEq)]

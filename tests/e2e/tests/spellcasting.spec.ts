@@ -162,10 +162,12 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await modalButton(page, "Remove slot").click();
   await modalButton(page, "Remove slot").click();
   await expect(slot(page, 2)).toHaveCount(0);
+  // The dialog took the place of the spell page in the history. Forward opens no dialog again.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
   await page.goForward();
-  await expect(back).toBeVisible();
-  await page.goBack();
-  await expect(page.locator("main#main")).toBeFocused();
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Spellcasting" })).toBeVisible();
 });
 
 test("shared and hybrid pools, reusable cantrips, spellbook and recoverable transfers", async ({ page }, info) => {
@@ -1380,4 +1382,57 @@ test("a phone held sideways shows the first result of the picker and the error o
     await expect(alert).not.toBeEmpty();
     await expect(alert).toBeInViewport({ ratio: 0.99 });
   }
+});
+
+test("Back closes one level of the dialog, stays in the tool and keeps a form's input (#971)", async ({ page }) => {
+  const tool = /#\/quick\/spellcasting$/;
+  const plain = () => expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
+  await page.goto("#/quick");
+  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
+
+  // An untouched form closes.
+  const count = dialog(page).getByRole("spinbutton", { name: /Slots/i });
+  await button(page, "Set up worksheet").click();
+  await expect(count).toBeVisible();
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await expect(button(page, "Continue editing")).toHaveCount(0);
+
+  // A form with input is put away, and comes back with it.
+  await button(page, "Set up worksheet").click();
+  await dialog(page).getByRole("radio", { name: /Prepared/ }).check();
+  await count.fill("3");
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await expect(page.getByRole("status").filter({ hasText: "Your changes are not saved yet." })).toBeVisible();
+  await button(page, "Continue editing").click();
+  await expect(count).toHaveValue("3");
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await page.goForward();
+  await expect(count).toHaveValue("3");
+  await modalButton(page, "Close").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(button(page, "Continue editing")).toHaveCount(0);
+  await plain();
+
+  // The rules of a spell lie over the search that found it.
+  await setup(page);
+  await plain();
+  await slot(page, 1).getByRole("button", { name: /^Prepare / }).click();
+  await candidate(page, bless.title);
+  await page.goBack();
+  await expect(dialog(page).getByRole("searchbox", { name: "Find a spell" })).toHaveValue(bless.title);
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+
+  // A save from the second level takes both history entries with it: one Back leaves the tool.
+  await assign(page, 1, bless.title);
+  await expect(dialog(page)).toBeHidden();
+  await plain();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });

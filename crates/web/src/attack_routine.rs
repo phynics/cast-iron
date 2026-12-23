@@ -94,7 +94,7 @@ pub(crate) struct ExtraDamage {
 }
 
 /// The field names are the saved names. A new field reads as its default from an older record.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Weapon {
     pub(crate) name: String,

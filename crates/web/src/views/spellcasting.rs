@@ -8,6 +8,7 @@ use crate::spellcasting::{
     Change, Conversion, Level, MAX_CLASSES, MAX_COUNT, MAX_REFERENCES, SlotKind, Style, Worksheet,
 };
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::dialog_entries::DialogEntries;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::{effect, set_title};
@@ -204,6 +205,11 @@ struct Page {
     error: RwSignal<String>,
     dialog: NodeRef<leptos::html::Dialog>,
     opener: StoredValue<Option<web_sys::HtmlElement>, LocalStorage>,
+    entries: DialogEntries,
+    /// Whether the reader has put something into the form that the dialog shows.
+    touched: StoredValue<bool>,
+    /// Whether Back put the dialog away with input in it. The form stays built behind the page.
+    kept: RwSignal<bool>,
 }
 
 impl Page {
@@ -231,7 +237,8 @@ impl Page {
         });
     }
 
-    fn close(self) {
+    /// Hides the dialog and gives focus back.
+    fn hide(self) {
         if let Some(dialog) = self.dialog.get_untracked()
             && dialog.open()
         {
@@ -242,7 +249,56 @@ impl Page {
             self.opener.set_value(None);
         }
         self.error.set(String::new());
+    }
+
+    /// Closes the dialog and drops what it holds. A form that Back put away is not on screen, so
+    /// it stays when a button of the page saves something.
+    fn close(self) {
+        if self.kept.get_untracked() {
+            return;
+        }
+        self.hide();
         self.screen.set(None);
+        self.entries.set(0);
+    }
+
+    /// Back, and the close request of a phone, which close one level at a time. `level` is the one
+    /// that stays. A form with input goes out of sight and keeps it (#971).
+    fn back_to(self, level: u32) {
+        match self.screen.get_untracked() {
+            Some(Screen::Review(pick, _)) if level > 0 => self.open(Screen::Pick(pick)),
+            Some(screen) if self.touched.get_value() && screen.is_form() => {
+                self.kept.set(true);
+                self.hide();
+                self.entries.set(0);
+                self.session
+                    .status
+                    .set("Your changes are not saved yet.".into());
+            }
+            _ => self.close(),
+        }
+    }
+
+    /// Shows the form that Back put away. Returns false when there is none.
+    fn resume(self) -> bool {
+        if !self.kept.get_untracked() {
+            return false;
+        }
+        self.kept.set(false);
+        if self.opener.with_value(Option::is_none) {
+            // No button of the page opened the form, so focus goes to the heading after it.
+            let heading = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id("worksheet-heading"))
+                .and_then(|heading| heading.dyn_into::<web_sys::HtmlElement>().ok());
+            self.opener.set_value(heading);
+        }
+        self.session.status.set(String::new());
+        self.error
+            .set("This form is not saved yet. Save it or close it to go on.".into());
+        self.entries.set(1);
+        self.show();
+        true
     }
 
     fn open(self, screen: Screen) {
@@ -250,7 +306,18 @@ impl Page {
             return;
         }
         self.error.set(String::new());
+        self.touched.set_value(false);
+        // The rules of a spell lie over the search that found it.
+        self.entries.set(if matches!(screen, Screen::Review(..)) {
+            2
+        } else {
+            1
+        });
         self.screen.set(Some(screen));
+        self.show();
+    }
+
+    fn show(self) {
         let ticket = crate::focus_guard::FocusTicket::take();
         request_animation_frame(move || {
             if self.screen.try_with_untracked(Option::is_some) != Some(true) {
@@ -273,7 +340,7 @@ impl Page {
     }
 
     fn open_from(self, event: web_sys::MouseEvent, screen: Screen) {
-        if self.screen.with_untracked(Option::is_none) {
+        if self.screen.with_untracked(Option::is_none) || self.kept.get_untracked() {
             let opener = event
                 .target()
                 .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
@@ -281,7 +348,9 @@ impl Page {
                 .and_then(|button| button.dyn_into::<web_sys::HtmlElement>().ok());
             self.opener.set_value(opener);
         }
-        self.open(screen);
+        if !self.resume() {
+            self.open(screen);
+        }
     }
 
     fn change(self, change: Change, message: impl Into<String>, focus: Option<String>, undo: bool) {
@@ -374,8 +443,17 @@ impl Page {
             );
         });
         route::remember_scroll();
-        self.close();
-        route::push_flagged(&Route::entry(spell), FROM_WORKSHEET);
+        // The spell page takes the entry of the dialog over, so Back returns to the worksheet.
+        let over = self.entries.holds_current();
+        self.hide();
+        self.screen.set(None);
+        let to = Route::entry(spell);
+        if over {
+            route::replace_flagged(&to, FROM_WORKSHEET);
+        } else {
+            route::push_flagged(&to, FROM_WORKSHEET);
+        }
+        self.entries.forget();
     }
 
     fn pick(self, event: web_sys::MouseEvent, purpose: Purpose) {
@@ -409,7 +487,12 @@ pub fn Spellcasting() -> impl IntoView {
         error: RwSignal::new(String::new()),
         dialog: NodeRef::new(),
         opener: StoredValue::new_local(None),
+        entries: DialogEntries::of_tool(&[VISIT]),
+        touched: StoredValue::new(false),
+        kept: RwSignal::new(false),
     };
+    page.entries
+        .watch(move |level| page.back_to(level), move || page.resume());
     session.refresh_on_mount();
     spawn_local(async move {
         let _ = library.ensure_aliases().await;
@@ -484,6 +567,9 @@ pub fn Spellcasting() -> impl IntoView {
                 <p role="status" class="status worksheet-status">{move || session.status.get()}</p>
                 <Show when=move || session.global_undo()>
                     <button class="text-btn" aria-label="Undo last change" disabled=busy on:click=move |_| session.undo()>"Undo"</button>
+                </Show>
+                <Show when=move || page.kept.get()>
+                    <button class="text-btn" on:click=move |_| { page.resume(); }>"Continue editing"</button>
                 </Show>
             </div>
             <p class="error worksheet-alert" role="alert">{move || session.error()}</p>
