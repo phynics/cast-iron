@@ -1,4 +1,4 @@
-import { installedTest as test, expect, type Page } from "./fixtures";
+import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
 import { activeLibrary, buildUpdatedLibrary, installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const byLabel = (page: Page, name: string) => page.getByLabel(name, { exact: true });
@@ -718,7 +718,9 @@ test("Extra damage rows, natural attacks, focus preservation, and 200% mobile la
 test("The result line stays in view while an option changes, covers no control, and is announced once", async ({ page }) => {
   await setup(page, "11", "4", "3");
   await add(page, "Longsword", "Ordinary", "Primary weapon");
-  await expect(result(page)).toBeHidden(); // Beside the options on a wide screen: the rolls show it.
+  // The mobile project starts narrow. On a wide screen the rolls stand beside the options and show it.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(result(page)).toBeHidden();
   const said = page.locator("#attack-announcement");
   await expect(said).toHaveText("Attack +15/+10/+5, damage 1d6 +4");
   await page.evaluate(() => {
@@ -729,6 +731,19 @@ test("The result line stays in view while an option changes, covers no control, 
   });
   const announced = () => page.evaluate(() => (window as any).attackAnnouncements as string[]);
 
+  // WebKit scrolls to the focused control after the call returns.
+  const focusAndSettle = async (control: Locator) => {
+    await control.focus();
+    await expect(control).toBeInViewport();
+    let last = NaN;
+    await expect.poll(async () => {
+      const [was, now] = [last, await page.evaluate(() => new Promise<number>((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => done(window.scrollY)));
+      }))];
+      last = now;
+      return now === was;
+    }).toBe(true);
+  };
   const power = byLabel(page, "Power Attack");
   for (const { width, height, text } of [
     { width: 390, height: 844, text: "" },
@@ -743,7 +758,7 @@ test("The result line stays in view while an option changes, covers no control, 
     // A control that already has the focus would not scroll.
     await page.evaluate(() => { (document.activeElement as HTMLElement).blur(); window.scrollTo(0, 0); });
     for (const control of [power, byLabel(page, "Attack adjustment"), byLabel(page, "Extra attack"), button(page, "Clear turn")]) {
-      await control.focus();
+      await focusAndSettle(control);
       const [bar, box, nav] = await Promise.all([
         result(page).boundingBox(), control.boundingBox(),
         page.getByRole("navigation", { name: "Primary" }).boundingBox(),
@@ -754,7 +769,7 @@ test("The result line stays in view while an option changes, covers no control, 
       const clear = box!.y >= bar!.y + bar!.height - 1 || box!.y + box!.height <= bar!.y + 1;
       expect(clear, `line clear of the control at ${at}`).toBe(true);
     }
-    await power.focus();
+    await focusAndSettle(power);
     const before = await page.evaluate(() => window.scrollY);
     await page.keyboard.press("Space");
     await expect(result(page)).toHaveText("+12/+7/+2 1d6 +10");

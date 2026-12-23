@@ -1,6 +1,7 @@
 //! What the Quick search list shows: the rows, and the keyboard movement through them. No
 //! browser calls, so the rules are tested natively.
 
+use crate::reading_place::Place;
 use crate::store::Recent;
 use crate::views::recent_searches::RecentSearch;
 use crate::views::source_variants::normalized_title;
@@ -35,6 +36,8 @@ pub struct ViewedRow {
     pub detail: String,
     /// The book of the Continue row, which its link carries in its URL.
     pub book: Option<String>,
+    /// Where the reader left the entry of the Continue row (#921).
+    pub place: Option<Place>,
 }
 
 /// One row of the list. Its position is the index that Up and Down move through.
@@ -362,6 +365,7 @@ mod tests {
             title: format!("Viewed {n}"),
             detail: "Rule · Core Rulebook".to_owned(),
             book: None,
+            place: None,
         }
     }
 
@@ -371,6 +375,7 @@ mod tests {
             title: "Continue Core Rulebook".to_owned(),
             detail: "Grapple".to_owned(),
             book: Some("core-rulebook".to_owned()),
+            place: None,
         }
     }
 
@@ -380,6 +385,7 @@ mod tests {
             title: title.to_owned(),
             detail: "Item · Core Rulebook".to_owned(),
             book: None,
+            place: None,
         }
     }
 

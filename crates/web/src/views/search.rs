@@ -3,6 +3,7 @@
 //! a short pause; toggling a filter or leaving Home with a query pushes one.
 
 use crate::fmt;
+use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
 use crate::library::use_library;
 use crate::route::{self, Route, navigate, replace, use_route};
@@ -999,6 +1000,17 @@ fn pointer_is_fine() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// Focuses the search field for typing at the end of its text.
+fn focus_at_end(input: &web_sys::HtmlInputElement, prevent_scroll: bool) {
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(prevent_scroll);
+    let _ = input.focus_with_options(&options);
+    // WebKit puts the caret at the start of a value that was set before the focus, such as the
+    // text that Quick search handed over.
+    let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
+    let _ = input.set_selection_range(end, end);
+}
+
 /// True when the event target is a text field or sits inside a contenteditable region, where
 /// `/` is a character rather than a shortcut.
 fn is_text_entry(target: &web_sys::EventTarget) -> bool {
@@ -1371,19 +1383,32 @@ pub fn Search() -> impl IntoView {
         }
     });
 
+    // Back to an offset further down waits with the focus until the rows are there: WebKit keeps a
+    // focused field in view while the page grows, also after a focus that must not scroll (#949).
+    let late_focus = StoredValue::new_local(None::<FocusTicket>);
     crate::views::util::effect(move || {
         if let Some(input) = input_ref.get()
             && pointer_is_fine()
         {
-            let options = web_sys::FocusOptions::new();
-            options.set_prevent_scroll(route::restores_offset());
-            let _ = input.focus_with_options(&options);
-            // WebKit puts the caret at the start of a value that was set before the focus, such
-            // as the text that Quick search handed over. Typing continues at the end.
-            let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
-            let _ = input.set_selection_range(end, end);
+            if route::restores_offset() {
+                late_focus.set_value(Some(FocusTicket::take()));
+            } else {
+                focus_at_end(&input, false);
+            }
         }
     });
+    let focus_late = move || {
+        if let Some(ticket) = late_focus.try_update_value(Option::take).flatten()
+            && let Some(input) = input_ref.get_untracked()
+        {
+            // The frame that finishes the restore, after its scroll.
+            request_animation_frame(move || {
+                if ticket.verdict() == Verdict::Proceed {
+                    focus_at_end(&input, true);
+                }
+            });
+        }
+    };
 
     // The search itself. Stale answers are dropped by sequence number.
     {
@@ -1427,6 +1452,7 @@ pub fn Search() -> impl IntoView {
                     cached_pages.update_value(|slot| *slot = None);
                     phase.set(Phase::Idle);
                     inactive.set(None);
+                    focus_late();
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;
                     if let Ok(fresh) = discovery
@@ -1658,6 +1684,7 @@ pub fn Search() -> impl IntoView {
                 });
                 // The page was one line high when Back restored its offset.
                 route::finish_restore();
+                focus_late();
             });
             previous_value
         });

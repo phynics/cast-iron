@@ -17,11 +17,13 @@
 use crate::fmt;
 use crate::graph::{BookLookup, node_at};
 use crate::library::{Library, use_library};
-use crate::route::{Route, replace, toc_id, use_route};
+use crate::route::{self, Route, replace, toc_id, use_route};
+use crate::store::ContinuePoint;
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::icons;
 use crate::views::sources::aon_line;
+use crate::views::spellcasting::plain_click;
 use crate::views::util::{Shared, local_resource, recovery_details, set_title};
 use cast_iron_schema::books::{
     ChapterRow, ContentsRow, Hide, chapter_rows as schema_chapter_rows, contents_row,
@@ -226,16 +228,14 @@ pub fn BookView(source: String) -> impl IntoView {
     };
     // The reader's place in this book, read once per mount. The page remounts when Back returns
     // from an entry, so a visit made there shows here without a reload.
-    let saved = RwSignal::new(None::<EntryId>);
+    let saved = RwSignal::new(None::<ContinuePoint>);
     let points_loaded = RwSignal::new(false);
     {
         let library = library.clone();
         let source = source.clone();
         spawn_local(async move {
             let points = continue_reading::load(&library).await;
-            saved.set(
-                continue_reading::for_book(&points, &source).map(|point| point.entry_id.clone()),
-            );
+            saved.set(continue_reading::for_book(&points, &source).cloned());
             points_loaded.set(true);
         });
     }
@@ -317,19 +317,25 @@ pub fn BookView(source: String) -> impl IntoView {
         let library = library.clone();
         let source = source.clone();
         move || {
-            let id = saved.get()?;
-            let stub = library.stub(&id)?;
-            let href = Route::Entry {
-                id,
+            let point = saved.get()?;
+            let stub = library.stub(&point.entry_id)?;
+            let to = Route::Entry {
+                id: point.entry_id,
                 anchor: None,
                 book: Some(source.clone()),
                 section: None,
                 arch: Default::default(),
-            }
-            .href();
+            };
+            let (href, place) = (to.href(), point.place);
+            // A new tab opens the entry at the top: the address does not name the place.
+            let open = move |event: web_sys::MouseEvent| {
+                if plain_click(&event) {
+                    route::continue_at(to.clone(), place.clone());
+                }
+            };
             Some(view! {
                 <p class="continue-reading" data-testid="continue-reading">
-                    <a href=href>"Continue reading: "{stub.title.clone()}</a>
+                    <a href=href on:click=open>"Continue reading: "{stub.title.clone()}</a>
                 </p>
             })
         }

@@ -1,5 +1,5 @@
 import { readCatalog } from "../catalog.cjs";
-import { test as base, expect, type BrowserContext, type Frame, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Frame, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,7 +7,7 @@ import path from "node:path";
 import { TeardownWindow } from "./teardown-window";
 
 export { expect };
-export type { BrowserContext, Page };
+export type { BrowserContext, Locator, Page };
 
 export const ROOT = path.resolve(__dirname, "../../..");
 export const DIST = path.join(ROOT, "dist");

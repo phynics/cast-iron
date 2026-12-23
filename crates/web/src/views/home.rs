@@ -234,7 +234,7 @@ pub fn Home() -> impl IntoView {
                                                 // The section goes with the last star; keep focus on the page.
                                                 let emptied = matches!(&list, Ok(items) if items.is_empty());
                                                 bookmarks.set(Some(list));
-                                                if emptied && let Some(title) = title_ref.get_untracked() {
+                                                if emptied && let Some(title) = title_ref.try_get_untracked().flatten() {
                                                     let _ = title.focus();
                                                 } else if !emptied {
                                                     // The row is gone; the next star, or the last, takes the focus.

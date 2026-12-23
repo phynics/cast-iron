@@ -98,6 +98,7 @@ mod tests {
             source: source.into(),
             entry_id: EntryId::parse(entry).unwrap(),
             read_at,
+            place: None,
         }
     }
 

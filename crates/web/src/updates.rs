@@ -151,17 +151,30 @@ impl UpdateCtx {
         };
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
-            ctx.auto.set(store::auto_update_check_enabled().await);
+            let auto = store::auto_update_check_enabled().await;
+            if ctx.is_gone() {
+                return;
+            }
+            ctx.auto.set(auto);
             if let Some(record) = &record {
                 ctx.last_checked.set(Some(record.last_checked));
                 ctx.show_known(record);
             }
             ctx.restore_paused(record.as_ref()).await;
+            if ctx.is_gone() {
+                return;
+            }
             ctx.checking.set(false);
             ctx.maybe_check();
         });
         ctx.follow_visibility();
         ctx
+    }
+
+    /// Whether the Reader has been replaced, as after an update in another tab. Ask after an await:
+    /// reading a disposed signal panics. The new Reader has its own state and runs its own check.
+    fn is_gone(self) -> bool {
+        self.checking.try_get_untracked().is_none()
     }
 
     /// Runs the automatic check when the rule allows it. Called at app start and whenever the
@@ -195,6 +208,9 @@ impl UpdateCtx {
         let active_version = self.active_version.get_untracked();
         let checked_at = js::now_ms();
         let result = install::check_for_update(&active_version).await;
+        if self.is_gone() {
+            return;
+        }
         // The rate limit counts the attempt, so a failing server is not asked on every focus.
         self.last_checked.set(Some(checked_at));
         self.result.set(match &result {
@@ -294,7 +310,7 @@ impl UpdateCtx {
             return;
         };
         let version = pending.content_version;
-        if version == self.active_version.get_untracked() {
+        if self.is_gone() || version == self.active_version.get_untracked() {
             return;
         }
         let known = record.and_then(|record| record.known_version.as_deref());
