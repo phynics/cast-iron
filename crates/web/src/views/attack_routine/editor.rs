@@ -86,6 +86,19 @@ impl Draft {
     }
 }
 
+/// Takes the focus from the field that has it. A number field reports its value when it loses the
+/// focus, and a closing dialog takes the focus: the value has to arrive before the draft is reset,
+/// or it starts a new draft that the next button shows as unsaved input.
+fn leave_field() {
+    if let Some(field) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.active_element())
+        .and_then(|field| field.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = field.blur();
+    }
+}
+
 #[component]
 pub(super) fn WeaponEditor() -> impl IntoView {
     let page = expect_context::<Page>();
@@ -123,6 +136,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
             .then_some("attack-weapon-crit-hint")
     });
     let close = move |message: String| {
+        leave_field();
         page.status.set(message);
         draft.set(Draft::default());
     };
@@ -132,6 +146,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
         if !draft.with_untracked(|draft| draft.open) {
             return;
         }
+        leave_field();
         if draft.try_update(Draft::put_away) == Some(true) {
             page.status
                 .set("Weapon not saved. Choose Continue editing to go on.".into());

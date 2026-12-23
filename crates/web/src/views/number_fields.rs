@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -15,6 +16,26 @@ pub(crate) fn listen() {
         let first_tap = first_tap.clone();
         window_event_listener_untyped(name, move |event| on_event(&event, &first_tap));
     }
+}
+
+/// Selects the value after the browser has finished with the event, because WebKit puts the caret
+/// after the `click`. A selection can also stop WebKit's own scroll to a field that gets the focus
+/// out of view, so the field is brought into view here.
+fn select_soon(input: web_sys::HtmlInputElement) {
+    let value = input.value();
+    set_timeout(
+        move || {
+            let focused = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.active_element());
+            // A key that came first has the caret where it left it.
+            if focused.as_ref() == Some(input.as_ref()) && input.value() == value {
+                input.select();
+                crate::views::util::scroll_nearest(&input);
+            }
+        },
+        Duration::ZERO,
+    );
 }
 
 fn on_event(event: &web_sys::Event, first_tap: &Cell<bool>) {
@@ -32,12 +53,12 @@ fn on_event(event: &web_sys::Event, first_tap: &Cell<bool>) {
                 .and_then(|document| document.active_element());
             first_tap.set(focused != Some(input.into()));
         }
-        "focusin" => input.select(),
+        "focusin" => select_soon(input),
         // The tap that gave the focus puts the caret after the `focusin`, and drops the selection.
         // A later tap in the field that has the focus is the reader's own caret, and stays.
         "click" => {
             if first_tap.take() {
-                input.select();
+                select_soon(input);
             }
         }
         // A number field does not read `+2` as a number. The sign says nothing, so it is left out.

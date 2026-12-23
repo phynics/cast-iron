@@ -562,6 +562,10 @@ test("A stop is marked when the jump before it has only just run", async ({ page
   await installLibrary(page);
   await openClass(page, WIZARD, 1280, `?s=${FAVORED.slug}`);
   await expect(stop(page, FAVORED.name)).toHaveAttribute("aria-current", "true");
+  // The stop is marked before the page has all its rows. Back returns to the offset that was left,
+  // so the first jump has to be over.
+  await expectAtTop(page, FAVORED.slug, { exact: false });
+  await settled(page);
   // Back arrives `frames` frames after the tap, so that it meets each step that the jump to
   // Features still has to finish. Spells is marked when the mark falls back to the scroll offset.
   for (const frames of [1, 2, 3, 1, 2, 3]) {
