@@ -416,11 +416,36 @@ fn focus_main() {
     }
 }
 
+/// Follows the book choice of another tab: each time this page gets the focus or comes back into
+/// view it reads the stored set again.
+fn follow_book_choice(library: Library) {
+    let read = move || {
+        let library = library.clone();
+        spawn_local(async move { library.refresh_selection().await });
+    };
+    let shown = read.clone();
+    let focus = window_event_listener(leptos::ev::focus, move |_| read());
+    // It fires on the document and bubbles to the window.
+    let visible = window_event_listener_untyped("visibilitychange", move |_| {
+        let hidden = web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| document.hidden());
+        if !hidden {
+            shown();
+        }
+    });
+    on_cleanup(move || {
+        focus.remove();
+        visible.remove();
+    });
+}
+
 /// The frame around every screen once a library is ready.
 #[component]
 fn Reader(library: Library) -> impl IntoView {
     let updates = crate::updates::UpdateCtx::provide(library.active().clone());
     crate::reading_place::install(library.version());
+    follow_book_choice(library.clone());
     provide_context(library);
     provide_context(updates);
     let app = use_app();
