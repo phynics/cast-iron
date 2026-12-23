@@ -3743,8 +3743,8 @@ main,
   margin: 0 var(--space-2);
 }
 
-/* Expanded is two lines from 40 rem, so compact is one line there: name, facts, school. The facts of
-   most rows start at the same place. */
+/* Expanded is two lines on a wide list, so compact is one line there: name, facts, school. The facts
+   of most rows start at the same place. */
 @container spell-rows (min-width: 34rem) {
   .spell-list[data-density="compact"] .spell-row {
     display: flex;

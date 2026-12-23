@@ -34,6 +34,16 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
   const compact = await height();
   expect(compact).toBeGreaterThanOrEqual(44);
   expect(compact).toBeLessThan(expanded - 8);
+  // The saving throw says what it is.
+  const facts = (name: string) => page.locator(".spell-row").filter({ has: page.getByRole("link", { name, exact: true }) }).locator(".spell-row-meta");
+  await expect(facts("Fireball")).toContainText("Save Reflex half");
+  await expect(facts("Fly")).toContainText("Save Will negates (harmless)");
+});
+
+test("The Class menu of the archetypes names a class as its page does (#976)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/browse/kind/archetype?facet=archetype_class:unchained-summoner");
+  await expect(page.getByRole("button", { name: "Class: Unchained Summoner", exact: true })).toBeVisible();
 });
 
 test("A long kind opens one letter group, focuses it, and Back returns to it", async ({ page }) => {
