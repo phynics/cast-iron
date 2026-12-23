@@ -6,10 +6,10 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/d873784d57d2315070ad2dcc587276b2163423b7) |
-| Tag | `v0.1.85` |
-| Commit | `d873784d57d2315070ad2dcc587276b2163423b7` |
-| Tree hash | `3f962ce4a049e95de63b082ecba7e730c0d4d4931fb786fe8a1ff20ae75a4947` |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/192078bf98b529370ef1a53b78c16be7fed02721) |
+| Tag | `v0.1.86` |
+| Commit | `192078bf98b529370ef1a53b78c16be7fed02721` |
+| Tree hash | `168ff2e7b61cc674a8cad4aa18c9dff5d447635e8d9bf0d7bff9f4a87fbabbdf` |
 | Entries | 31,807 |
 | Publications | 445 |
 

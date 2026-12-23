@@ -12,6 +12,7 @@ import {
   openBookGroups,
   searchFor,
   storedMeta,
+  visibleWithout,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -1441,4 +1442,40 @@ installedTest("A book is found by its short title, and a title with punctuation 
   await expect(page.locator(`.book-directory-item[data-book-id="${burnt.id}"]`)).toBeVisible();
   await expect(page.locator(`.book-directory-item[data-book-id="${burnt.id}"] .cat-name`)).toHaveText("#1 Burnt Offerings");
   await expect(page.locator('.book-tier[data-tier="Adventures"] .tier-toggle')).toHaveAttribute("aria-expanded", "true");
+});
+
+// ---- Rules by topic (#989) --------------------------------------------------------------------
+
+installedTest("Rules by topic is the last group: closed, counted, and gone while Find a book is in use", async ({ page }) => {
+  // The pages that list rules of several books. A page is shown while a book of any listed rule is on.
+  const third = sources.filter((source) => source.third_party).map((source) => source.id);
+  const topics = corpus.catalog.entries.filter((stub: any) => stub.listed_books?.length && visibleWithout(stub, third));
+  expect(topics.length).toBeGreaterThan(5);
+  expect(topics.every((stub: any) => stub.source === "")).toBe(true);
+
+  await page.goto("#/books");
+  const group = page.locator(".topic-tier");
+  await expect(group).toHaveCount(1);
+  expect(await page.locator(".book-group-head").last().innerText()).toContain("Rules by topic");
+  const toggle = group.locator(".tier-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toContainText(`${topics.length} pages`);
+  await expect(group.getByRole("link")).toHaveCount(0);
+  await toggle.click();
+  const links = group.getByRole("link");
+  const names = topics.map((stub: any) => stub.title as string).sort((a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  await expect(links).toHaveText(names);
+
+  // The group holds no book, so the field that looks for books leaves it out.
+  await findField(page).fill("bestiary");
+  await expect(group).toHaveCount(0);
+  await findField(page).fill("");
+  await expect(group).toHaveCount(1);
+
+  // A row opens the page, which names no book.
+  const rulesets = topics.find((stub: any) => stub.title === "Specific Rulesets")!;
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await links.filter({ hasText: rulesets.title }).click();
+  await expect(page.getByRole("heading", { level: 1, name: rulesets.title, exact: true })).toBeVisible();
+  await expect(page.locator(".entry-meta a[href*='/book/']")).toHaveCount(0);
 });

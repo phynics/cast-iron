@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus d873784d57d2315070ad2dcc587276b2163423b7
-# tag v0.1.85
-# content v0d9fcdfdcbb7c184
+# corpus 192078bf98b529370ef1a53b78c16be7fed02721
+# tag v0.1.86
+# content v3b4719f8410d25cd
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -263,7 +263,7 @@ query: armor class
 ref/rule/armor-class
 ref/carried/bestiary/rules/monster-creation/building-the-monster
 ref/misc/armor-class
-book-section/core-rulebook/1-7
+book-section/core-rulebook/1-6
 ref/carried/ultimate-equipment/rules/arms-and-armor/armor
 ref/carried/core-rulebook/rules/equipment/armor
 ref/rule/armor
@@ -1566,8 +1566,8 @@ ref/evolution/blindsight
 ref/magic-fleshcraft/blinding-spittle-glands
 ref/carried/bestiary/rules/universal-monster-rules/blindsense
 ref/feat/blinding-critical/stamina
-ref/mercy/blinded
 ref/invtalent/blinding-strike
+ref/mercy/blinded
 ref/feat/blinding-sneak-attack
 ref/ninjatrick/blinding-bomb
 ref/magic-enh/blinding

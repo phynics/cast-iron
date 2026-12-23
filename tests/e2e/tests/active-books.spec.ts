@@ -22,6 +22,7 @@ import {
   waitControlled,
   waitReady,
   waitResults,
+  writeMeta,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -829,4 +830,41 @@ installedTest("Ticking a checkbox inside a filtered view changes the count line,
   await expect(page).toHaveURL(/q=core%20rulebook$/);
   await box.check();
   await expect(line).toHaveText(`${count(paizoBooks.length)} of ${count(allBooks.length)} books active`);
+});
+
+installedTest("A topic page is shown while a book of any listed rule is on (#989)", async ({ page }) => {
+  await installLibrary(page);
+  const topic = corpus.catalog.entries.find((stub: any) => stub.title === "Specific Rulesets")!;
+  const books: string[] = topic.listed_books!;
+  expect(books.length).toBeGreaterThan(1);
+  const row = page.locator(".topic-tier").getByRole("link", { name: topic.title, exact: true });
+  const turnOff = async (ids: string[]) => {
+    await writeMeta(page, "disabled_books", ids);
+    await page.goto("#/books");
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
+    const toggle = page.locator(".topic-tier .tier-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  };
+  const notice = page.locator(".disabled-book-notice");
+
+  // All its books but the last are off: the page stays in the group and in search.
+  await turnOff(books.slice(0, -1));
+  await expect(row).toBeVisible();
+  await page.goto(`#/search?q=${encodeURIComponent(topic.title)}`);
+  const hit = page.locator(`.hit-link[href^="#/entry/${topic.id}"]`);
+  await expect(hit).toHaveCount(1);
+  await page.goto(`#/entry/${topic.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: topic.title, exact: true })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  // The last one goes too: lists and search leave it out, and the page says why.
+  await turnOff(books);
+  await expect(page.locator(".topic-tier").getByRole("link").first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.goto(`#/search?q=${encodeURIComponent(topic.title)}`);
+  await waitResults(page, topic.title);
+  await expect(hit).toHaveCount(0);
+  await page.goto(`#/entry/${topic.id}`);
+  await expect(notice).toContainText("Every topic on this page is in a book that is turned off.");
 });
