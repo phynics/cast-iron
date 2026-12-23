@@ -1164,6 +1164,9 @@ file and line, when:
   hold balanced parentheses and end at whitespace), URI and email autolinks, and escaped text
   (`\&Q`). It does not read a longer word (`&Sword`, `&Séance`) or the upstream token `&Q&`
   (reported as a token) as a marker, and `<&Q>` is plain text, so it counts;
+- a heading holds an escaped link, such as `## \[Divine Gift\](ref/rule/divine-gifts)`: the page shows
+  the brackets and the address (#994). Remove the backslashes, or write the words only. The target of
+  such a link holds a `/` or a `#`, so other escaped brackets stay valid: `## Surge (Su) \[Mythic\]`;
 - a `source_id` is not in `publications.toml`;
 - a `license_ref` is not in `legal.toml` and is not `legal#community-use`;
 - a parent, body link, prerequisite feat, relation target, book node, or alias
