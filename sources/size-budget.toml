@@ -68,4 +68,8 @@ largest_file_bytes = 30970000
 # and the wait for another tab's download, plain failure texts, other forms of a name in the search,
 # one open filter menu, the feats that a chain row needs, Undo in Fractional bonuses, and focus that
 # moves on when a button goes. Added 109,260 bytes. Measured 4,114,379 bytes.
-wasm_bytes = 4118000
+# Third batch of the UI fixes (#985, #986, #991, #995, #998): the trait texts of a race page and the
+# trait that an alternate one replaces, plain exclusion reasons, a theme and density that follow
+# another tab, worksheet buttons that wait for a save and keep the focus, and the reasons and extra
+# slots of the class table. Added 38,769 bytes. Measured 4,153,148 bytes.
+wasm_bytes = 4157000

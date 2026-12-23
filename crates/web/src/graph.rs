@@ -1541,7 +1541,7 @@ mod tests {
             anchor: Some(text.to_lowercase()),
             content: vec![Inline::text(text)],
         };
-        let body = vec![
+        let body = [
             heading("First"),
             Block::List {
                 ordered: false,

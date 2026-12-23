@@ -2288,6 +2288,11 @@ mark {
   text-decoration-thickness: 1px;
 }
 
+/* The bold trait names are single words, and large text makes them wider than a small phone. */
+.race-traits {
+  overflow-wrap: anywhere;
+}
+
 .link-preview {
   position: fixed;
   z-index: 3;
@@ -2595,7 +2600,8 @@ mark {
   padding: 0;
   display: grid;
   gap: var(--space-2);
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  /* Large text makes 14rem wider than a small phone. */
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
 }
 
 .entry-links li {
@@ -2612,7 +2618,9 @@ mark {
 }
 
 .entry-links a {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
   text-decoration: none;
 }
 

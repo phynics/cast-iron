@@ -124,11 +124,25 @@ test("A core race prints its standard traits, and each alternate one says what i
   await expect(arms.locator(".rel-meta")).toHaveText("Replaces the adaptability racial trait");
 
   // The link of a trait still opens its own page, and Back returns to the race.
+  // The app records an offset in the frame after a scroll, so the press waits for two frames.
+  await standard.locator(keenSenses).scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await standard.locator(keenSenses).click();
   await expect(page.getByTestId("entry-title")).toHaveText("Keen Senses");
   await page.goBack();
   await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
   await expect(standard.locator(keenSenses)).toBeInViewport();
+
+  // Long names wrap at 320 px with text at 200%, in the trait list and in the lists of the panel.
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const [race, title] of [["half-elf", "Half-Elf"], ["dwarf", "Dwarf"]]) {
+    await page.goto(`#/entry/ref/race/${race}`);
+    await expect(page.getByTestId("entry-title")).toHaveText(title);
+    await expect(standard.first()).toContainText(": ");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth), race).toBeLessThanOrEqual(0);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  }
 });
 
 test("A reference row puts its kind and book on their own line", async ({ page }) => {

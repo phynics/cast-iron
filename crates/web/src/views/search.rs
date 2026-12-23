@@ -1292,11 +1292,12 @@ fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
 }
 
 /// A facet value as a result row names it. A spell level stands there without the name of its
-/// menu, so it says that it is a level.
+/// menu, so it says that it is a level, and so does a challenge rating.
 fn row_tag(field: &str, value: &str) -> String {
     match (field, value) {
         ("spell_level", "0") => "Cantrip".into(),
         ("spell_level", _) => format!("Level {value}"),
+        ("cr", _) => format!("CR {value}"),
         _ => facet_label(field, value),
     }
 }
@@ -1308,7 +1309,7 @@ fn row_facet_tags(
 ) -> Vec<String> {
     let preferred: &[&str] = match kind {
         "spell" => &["school", "spell_level"],
-        "monster" => &["cr", "creature_type"],
+        "creature" => &["cr", "creature_type"],
         "feat" => &["feat_type"],
         _ => &[],
     };
@@ -3860,7 +3861,7 @@ mod tests {
     }
 
     #[test]
-    fn a_result_row_says_that_a_number_is_a_spell_level() {
+    fn a_result_row_says_what_its_number_is() {
         use std::sync::Arc;
         let facets = |level: &str| {
             [
@@ -3877,6 +3878,16 @@ mod tests {
         assert_eq!(
             row_facet_tags("spell", &facets("0")),
             ["Evocation", "Cantrip"]
+        );
+        let creature = [
+            ("alignment", "chaotic evil"),
+            ("cr", "1/3"),
+            ("creature_type", "humanoid"),
+        ]
+        .map(|(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)));
+        assert_eq!(
+            row_facet_tags("creature", &creature),
+            ["CR 1/3", "Humanoid"]
         );
     }
 
