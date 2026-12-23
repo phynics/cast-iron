@@ -265,13 +265,14 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", "monstrousHumanoid") => "Monstrous Humanoid".into(),
         ("creature_type", _)
         | (
-            "class_type" | "trait_category" | "archetype_class" | "school" | "size" | "alignment"
-            | "creature_subtype" | "affliction_type" | "deity_alignment" | "template_type",
+            "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
+            | "affliction_type" | "deity_alignment" | "template_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
-        // The fallback is for a screen that has the slug and no library data yet.
-        ("group" | "racial_trait_race", _) => {
+        // The fallback is for a screen that has the slug and no library data yet. The words of a
+        // class slug are the title of the class (`unchained-summoner`).
+        ("group" | "racial_trait_race" | "archetype_class", _) => {
             facet_title(field, value).unwrap_or_else(|| capitalize_words(&value.replace('-', " ")))
         }
         _ => value.to_string(),
@@ -3368,6 +3369,11 @@ mod tests {
             "Knight of the Road"
         );
         assert_eq!(facet_label("archetype_class", "the road"), "The Road");
+        // The index holds the slug of the class (#976).
+        assert_eq!(
+            facet_label("archetype_class", "unchained-summoner"),
+            "Unchained Summoner"
+        );
         // Fields that already read well are not touched.
         assert_eq!(facet_label("school", "evocation"), "Evocation");
         assert_eq!(facet_label("cr", "1/2"), "1/2");
