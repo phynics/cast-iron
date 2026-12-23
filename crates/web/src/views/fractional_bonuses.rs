@@ -7,6 +7,7 @@ use crate::library::{LibraryError, use_library};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
+use crate::views::icons;
 use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
 use cast_iron_search::normalize;
@@ -659,6 +660,7 @@ fn class_picker(
                         }
                     }>
                     {move || if has_class() { "Change class" } else { "Choose a class" }}
+                    {icons::chevron_down("worksheet-choice-chevron")}
                 </button>
                 <a class="fractional-class-link" href=class_href>{class_link_label}</a>
             </div>

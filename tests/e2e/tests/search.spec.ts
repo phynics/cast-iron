@@ -2251,7 +2251,7 @@ installedTest("A misspelled query offers one correction, and tapping it finds Ma
   await page.goto("#/search?q=zzzzqqqq");
   await waitResults(page, "zzzzqqqq");
   await expect(page.getByTestId("did-you-mean")).toHaveCount(0);
-  await expect(page.locator(".empty")).toContainText("Check the spelling, use fewer words, or clear a filter.");
+  await expect(page.locator(".empty")).toContainText("Check the spelling, or use fewer words.");
 
   // Queries that find results, and a word that is spelled right, get none.
   for (const text of ["fireball", "magic", "firebal"]) {
@@ -2444,7 +2444,28 @@ installedTest("Desktop results page shows facet tags, zero-result recovery, keyb
 
   await page.goto("#/search?q=fireball&kind=spell");
   await waitResults(page, "fireball");
+  // The tags name a spell level, and a match in a title keeps the color of the title (#986).
   await expect(page.locator(".results .hit-tags .hit-tag").first()).toBeVisible();
+  await expect(page.locator(".results .hit-tag").filter({ hasText: /^Level [1-9]$/ }).first()).toBeVisible();
+  await expect(page.locator(".results .hit-tag").filter({ hasText: /^\d+$/ })).toHaveCount(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const contrast = await page.locator(".results .hit-title mark").first().evaluate((mark) => {
+      const parts = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+      const luminance = (color: string) => {
+        const [r, g, b] = parts(color).map((value) => {
+          const c = value / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const css = getComputedStyle(mark);
+      const [low, high] = [luminance(css.color), luminance(css.backgroundColor)].sort((a, b) => a - b);
+      return { ratio: (high + 0.05) / (low + 0.05), same: css.color === getComputedStyle(mark.parentElement!).color };
+    });
+    expect(contrast.same, colorScheme).toBe(true);
+    expect(contrast.ratio, colorScheme).toBeGreaterThanOrEqual(4.5);
+  }
 
   // ArrowDown from #search-input moves focus into .results .hit-link, and ArrowUp returns.
   await page.locator("#search-input").focus();

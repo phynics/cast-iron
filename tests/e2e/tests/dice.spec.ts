@@ -6,6 +6,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const status = (page: Page) => page.getByRole("status").and(page.locator(".dice-result"));
 const pool = (page: Page) => page.getByRole("group", { name: "Dice pool" });
 const faces = (page: Page) => page.locator(".dice-face");
+const EMPTY_HINT = "Tap a die to add it, then tap Roll.";
 
 async function activate(control: Locator, isMobile: boolean, force = false) {
   if (isMobile) await control.tap({ force });
@@ -68,7 +69,7 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   await expect(clear).toBeDisabled();
   await expect(status(page)).toHaveAttribute("aria-live", "polite");
   await expect(status(page)).toHaveAttribute("aria-atomic", "true");
-  await expect(status(page)).toBeEmpty();
+  await expect(status(page)).toHaveText(EMPTY_HINT);
   await expect(page.locator("main a")).toHaveCount(0);
 
   const picker = page.getByRole("group", { name: "Add dice" });
@@ -159,7 +160,7 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   await page.reload();
   await expect(page.getByRole("heading", { name: "Dice", exact: true, level: 1 })).toBeVisible();
   await expect(pool(page).getByRole("button")).toHaveCount(0);
-  await expect(status(page)).toBeEmpty();
+  await expect(status(page)).toHaveText(EMPTY_HINT);
   await expect(roll).toBeDisabled();
 });
 
@@ -172,7 +173,7 @@ test("Dice supports touch and keyboard quick rolls at the cap with reduced motio
   await expect(d20).toHaveAttribute("aria-disabled", "true");
   await expect(d8).toHaveAttribute("aria-disabled", "true");
   await activate(d8, isMobile, true);
-  await expect(status(page)).toBeEmpty();
+  await expect(status(page)).toHaveText(EMPTY_HINT);
   await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
 
   await hold(d8, isMobile, async () => {

@@ -1262,6 +1262,10 @@ installedTest("Books has a labelled Find a book field beside the Manage books li
   // At most 22rem wide from 48rem; full width on a phone.
   await page.setViewportSize({ width: 1280, height: 900 });
   expect((await field.boundingBox())!.width).toBeLessThanOrEqual(22 * 16 + 1);
+  // The link ends where the rows below it end (#986).
+  const link = (await page.getByRole("link", { name: "Manage books", exact: true }).boundingBox())!;
+  const row = (await page.locator(".book-directory-row").first().boundingBox())!;
+  expect(Math.abs(link.x + link.width - (row.x + row.width))).toBeLessThan(2);
   await page.setViewportSize({ width: 390, height: 800 });
   const phone = (await field.boundingBox())!;
   const column = (await page.locator("main .wide").boundingBox())!;

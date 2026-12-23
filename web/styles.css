@@ -26,6 +26,8 @@
   --ok: #2c6a38;
   --mark-bg: #f5dfa0;
   --mark-ink: #2a2521;
+  /* Under a match in a result title, which keeps the accent color: 4.5:1 or more in both themes. */
+  --mark-title-bg: #f5dfa0;
   --stat-bg: #efe8da;
   --shadow-edge: rgba(42, 37, 33, 0.22);
   --backdrop: rgba(0, 0, 0, 0.45);
@@ -85,6 +87,7 @@
     --ok: #8fcb9d;
     --mark-bg: #6e5410;
     --mark-ink: #fbf3e2;
+    --mark-title-bg: #3d2f0f;
     --stat-bg: #2b2623;
     --shadow-edge: rgba(0, 0, 0, 0.55);
   }
@@ -112,6 +115,7 @@
   --ok: #8fcb9d;
   --mark-bg: #6e5410;
   --mark-ink: #fbf3e2;
+  --mark-title-bg: #3d2f0f;
   --stat-bg: #2b2623;
   --shadow-edge: rgba(0, 0, 0, 0.55);
 }
@@ -842,8 +846,10 @@ progress {
     flex: none;
   }
 
+  /* Larger than an h2 at the usual text size, by the width of the screen. Large text brings it back
+     to `--step-2`, so that a long word of a title is not split. */
   h1 {
-    font-size: var(--step-2);
+    font-size: clamp(var(--step-2), 1.2rem + 3vw, var(--step-3));
   }
 
   .lede {
@@ -1109,6 +1115,12 @@ mark {
 
 .plain {
   display: block;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .empty {
@@ -1921,6 +1933,12 @@ mark {
   overflow-wrap: break-word;
 }
 
+/* The match keeps the color of its title, so an exact match still reads as a link. */
+.hit-title mark {
+  background: var(--mark-title-bg);
+  color: inherit;
+}
+
 .hit-link:hover .hit-title,
 .section-hit-link:hover .hit-title {
   text-decoration: underline;
@@ -1932,20 +1950,17 @@ mark {
   color: var(--ink-muted);
 }
 
+/* Label role: one more muted line, `Evocation · Level 3`, that starts where the line above starts. */
 .hit-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: 0.25rem;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
 }
 
-.hit-tag {
-  display: inline-block;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  font-size: var(--step--2, 0.78rem);
-  color: var(--ink-muted);
+.hit-tag + .hit-tag::before {
+  content: "·" / "";
+  margin-inline: var(--space-1);
 }
 
 .empty-recovery {
@@ -3629,7 +3644,13 @@ main,
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-weight: 600;
+  text-decoration: none;
+}
+
+/* The title of a row looks the same here and on a kind's list. */
+.spell-name:hover,
+.spell-name:focus-visible {
+  text-decoration: underline;
 }
 
 .spell-name:focus-visible {
@@ -3818,8 +3839,10 @@ main,
   color: var(--ink-muted);
 }
 
+/* The controls above the rows end where the rows end. */
 @media (min-width: 48rem) {
-  .spell-rows {
+  .spell-rows,
+  .spell-list-page > :is(.filter-row, .filter-panel, .level-nav) {
     max-width: 48rem;
   }
 }
@@ -6204,6 +6227,7 @@ html:has(.quick-search[open]) {
    `Clear`, and takes no room while no search is on. */
 .book-find-row {
   align-items: flex-end;
+  max-width: var(--book-column);
 }
 
 .book-find {
@@ -7107,6 +7131,13 @@ label.choice-row {
   border-color: var(--control-edge);
 }
 
+/* Quiet buttons stand beside muted labels here, so they are accent text, like `Undo`. */
+.worksheet .btn-quiet,
+.fractional-bonuses .btn-quiet {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .worksheet .btn:active:not(:disabled, .btn-primary, .worksheet-action),
 .worksheet-action:enabled:is(:hover, :active)::before,
 .worksheet-name:is(:hover, :active),
@@ -7544,7 +7575,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   flex: none;
 }
 
-.worksheet-choice-trigger[aria-expanded="true"] .worksheet-choice-chevron {
+.btn[aria-expanded="true"] > .worksheet-choice-chevron {
   transform: rotate(180deg);
 }
 
@@ -7663,6 +7694,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   padding: 0.35em 0.55em;
 }
 .attack-worksheet .btn {
+  font-weight: 600;
   min-block-size: 44px;
   min-inline-size: 44px;
   white-space: normal;
@@ -8048,6 +8080,10 @@ html:has(.fractional-result:not([hidden])) {
   gap: var(--space-2);
 }
 
+.fractional-picker-actions .btn {
+  gap: var(--space-2);
+}
+
 .fractional-class-link {
   display: inline-flex;
   align-items: center;
@@ -8101,7 +8137,6 @@ html:has(.fractional-result:not([hidden])) {
 /* Dice (#883) */
 .dice-page {
   max-inline-size: 30rem;
-  margin-inline: auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -8114,6 +8149,10 @@ html:has(.fractional-result:not([hidden])) {
   background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
+}
+
+.dice-result > .hint {
+  margin: 0;
 }
 
 /* Names the roll, because the pool above it can have changed since. */
@@ -8350,10 +8389,9 @@ html:has(.fractional-result:not([hidden])) {
 .tools-page .jump-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
-  gap: 0 var(--space-4);
 }
 
-/* A chip fills its grid cell, so the hairlines of a row line up when one label wraps. */
+/* A chip fills its grid cell, so the edges of a row line up when one label wraps. */
 .tools-page .jump-list > li {
   display: flex;
   max-width: 100%;
@@ -8371,23 +8409,8 @@ html:has(.fractional-result:not([hidden])) {
   width: 100%;
   max-width: 100%;
   justify-content: flex-start;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
+  padding-block: var(--space-1);
   overflow-wrap: break-word;
-}
-
-.tools-page .jump:hover {
-  background: var(--surface-2);
-  border-color: var(--line);
-}
-
-@media (pointer: fine) {
-  .tools-page .jump {
-    min-height: 2.25rem;
-  }
 }
 
 .tool-persistence {
@@ -8406,7 +8429,7 @@ html:has(.fractional-result:not([hidden])) {
   .home-page section {
     margin-block: var(--space-4);
   }
-  .home-page h2 {
+  .home-page h2:not(.sub-head) {
     font-size: var(--step-1);
   }
   .update-row {
@@ -8497,11 +8520,6 @@ html:has(.fractional-result:not([hidden])) {
   .publication-groups .chip {
     min-height: 2.1rem;
     padding: 0.3rem var(--space-2);
-  }
-  .toc-row > a,
-  .toc-row > span {
-    min-height: 2.15rem;
-    padding-block: 0.25rem;
   }
 }
 
@@ -8599,6 +8617,12 @@ html:has(.fractional-result:not([hidden])) {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+/* The two ways to start have one size. */
+.worksheet .worksheet-empty-actions .btn {
+  padding-inline: var(--space-4);
+  font-size: var(--step-0);
 }
 
 @media (max-width: 36rem) {

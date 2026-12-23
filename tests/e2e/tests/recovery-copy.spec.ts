@@ -249,7 +249,7 @@ test("A book the library does not hold is Book unavailable, with a way out", asy
     await page.goto(address);
     const main = page.locator("main");
     await expect(main.getByRole("heading", { level: 1, name: "Book unavailable", exact: true }), address).toBeVisible();
-    await expect(main.getByRole("alert")).toContainText(BOOK_UNAVAILABLE);
+    await expect(main.getByRole("alert")).toHaveText(BOOK_UNAVAILABLE);
     // The slug is not a title, and the page shows no contents for it.
     expect(await visibleText(page)).not.toMatch(DEVELOPER_WORDS);
     await expect(main.getByText("no chapter order")).toHaveCount(0);
@@ -369,7 +369,8 @@ test("An unknown entry says so in plain words and offers a search, not Settings"
   const main = page.locator("main");
   await expect(main.getByRole("heading", { level: 1, name: "Entry unavailable", exact: true })).toBeVisible();
   await expect(main.getByRole("alert")).toHaveCount(1);
-  await expect(main.getByRole("alert")).toContainText(
+  // The links out stand below the alert, as on every unavailable page (#986).
+  await expect(main.getByRole("alert")).toHaveText(
     "This entry isn't in your library. The link may come from another version of Cast Iron.",
   );
   const text = await visibleText(page);

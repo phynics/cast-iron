@@ -525,16 +525,14 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                     let search = Route::search(search_words(&shown_id)).href();
                     view! {
                         <h1>{title}</h1>
-                        <div class="error" role="alert">
-                            <p>{error.reader_message()}</p>
-                            {unknown.then(|| view! {
-                                <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
-                            })}
-                            {(!unknown).then(|| view! {
-                                <p><a href=Route::Settings.href()>"Open Settings"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
-                                {recovery_details(error.to_string())}
-                            })}
-                        </div>
+                        <p class="error" role="alert">{error.reader_message()}</p>
+                        {unknown.then(|| view! {
+                            <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                        })}
+                        {(!unknown).then(|| view! {
+                            <p><a href=Route::Settings.href()>"Open Settings"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            {recovery_details(error.to_string())}
+                        })}
                     }.into_fresh()
                 }
                 Some(Ok(loaded)) => view! {

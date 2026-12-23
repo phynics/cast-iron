@@ -315,6 +315,27 @@ test("Settings has seven sections in a fixed order, Version & updates holds both
   await expect(page.getByTestId("verify-status")).toHaveAttribute("role", "status");
 });
 
+test("A theme and a row density chosen in one tab show in another open tab (#986)", async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  const other = await context.newPage();
+  await other.goto("#/settings");
+  await expect(other.getByRole("radio", { name: "Match system", exact: true })).toBeChecked();
+  await expect(other.getByRole("radio", { name: "Expanded", exact: true })).toBeChecked();
+
+  await page.getByRole("radio", { name: "Dark", exact: true }).check();
+  await page.getByRole("radio", { name: "Compact", exact: true }).check();
+  await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(other.getByRole("radio", { name: "Dark", exact: true })).toBeChecked();
+  await expect(other.getByRole("radio", { name: "Compact", exact: true })).toBeChecked();
+
+  // And back: the system theme takes the attribute away.
+  await other.getByRole("radio", { name: "Match system", exact: true }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.*/);
+  await expect(page.getByRole("radio", { name: "Match system", exact: true })).toBeChecked();
+});
+
 test("The sections keep their order while an update waits", async ({ page, server }) => {
   const next = buildNewerManifest();
   try {
