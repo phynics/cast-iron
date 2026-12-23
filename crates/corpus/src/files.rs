@@ -156,6 +156,10 @@ pub struct OptionGroupDef {
     /// default for classes without an override (#754).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
+    /// The class level that the granting feature is gained at, for a group that the book prints
+    /// as a higher tier of another one, such as the advanced talents of a rogue (#993).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     /// Explicit granting heading overrides keyed by the full class id (#770).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub feature_by_class: std::collections::BTreeMap<String, String>,
@@ -845,6 +849,7 @@ mod tests {
                 classes: vec!["ref/class/witch".into()],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         groups.groups.insert(
@@ -855,6 +860,7 @@ mod tests {
                 classes: vec!["ref/class/wizard".into()],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let text = write_option_groups(&groups);
@@ -883,6 +889,7 @@ mod tests {
                 classes: vec!["ref/class/inquisitor".into()],
                 feature: Some("domain".into()),
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         groups.groups.insert(
@@ -893,6 +900,7 @@ mod tests {
                 classes: vec!["ref/class/witch".into()],
                 feature: None,
                 feature_by_class: Default::default(),
+                level: None,
             },
         );
         let text = write_option_groups(&groups);
@@ -908,6 +916,33 @@ mod tests {
         let read = read_option_groups(path, before).unwrap();
         assert_eq!(read.groups["hex"].feature, None);
         assert_eq!(write_option_groups(&read), before);
+    }
+
+    #[test]
+    fn an_option_group_level_round_trips_and_stays_absent_when_unset() {
+        let path = Path::new("option-groups.toml");
+        let tier = "[groups.witch-major-hex]\nlabel = \"Witch major hexes\"\nsingular = \"Witch major hex\"\nclasses = [\"ref/class/witch\"]\nfeature = \"major-hex\"\nlevel = 10\n";
+        let read = read_option_groups(path, tier).unwrap();
+        assert_eq!(read.groups["witch-major-hex"].level, Some(10));
+        assert_eq!(write_option_groups(&read), tier);
+
+        // The writer keeps the level before the inline table of overrides.
+        let both = format!("{tier}feature_by_class = {{ \"ref/class/witch\" = \"hex\" }}\n");
+        let read = read_option_groups(path, &both).unwrap();
+        assert_eq!(read.groups["witch-major-hex"].level, Some(10));
+        assert_eq!(write_option_groups(&read), both);
+
+        // A file without the key reads as `None` and writes back byte-identical.
+        let before = "[groups.hex]\nlabel = \"Hexes\"\nsingular = \"Hex\"\nclasses = [\"ref/class/witch\"]\n";
+        let read = read_option_groups(path, before).unwrap();
+        assert_eq!(read.groups["hex"].level, None);
+        assert_eq!(write_option_groups(&read), before);
+
+        // A level is a whole number.
+        for wrong in ["\"10\"", "-1", "300"] {
+            let text = tier.replace("level = 10", &format!("level = {wrong}"));
+            assert!(read_option_groups(path, &text).is_err(), "{wrong}");
+        }
     }
 
     #[test]

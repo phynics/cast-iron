@@ -476,6 +476,7 @@ mod tests {
             singular: singular.into(),
             feature: None,
             feature_by_class: Default::default(),
+            level: None,
             classes: Vec::new(),
             entries: Vec::new(),
         }

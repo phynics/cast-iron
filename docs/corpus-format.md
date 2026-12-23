@@ -550,6 +550,38 @@ The writer emits the inline table in class id order. Both the writer and the com
 omit an empty table, so groups without overrides keep their existing representation
 in TOML and in `option-groups.json`.
 
+### Options from a higher level
+
+Some classes print a second list of options, from a higher level and under its own heading, such as
+the major hexes of the witch. Such a list is an option group of its own with a `level` (#993):
+
+```toml
+[groups.witch-major-hex]
+label = "Witch major hexes"
+singular = "Witch major hex"
+classes = ["ref/class/witch"]
+feature = "major-hex"
+level = 10
+```
+
+`level` is the class level from which the reader can choose an option of the group. Any group can have
+one, and a class can have several such groups. An option moves to the group with its `group` value; its
+id stays. An option that only names a minimum level in its own text stays in its present group.
+
+`corpus-check` applies these rules to a group with `level`, and to no other group:
+
+- each class in `classes` has a granting heading, from `feature` or `feature_by_class`;
+- `level` equals the level that the `features` of each class give for that heading;
+- each option that a list under the heading names belongs to the group. The check reads the lists up
+  to the next heading of any level, and only the link that a list item opens with. Prose that links an
+  option does not count. An option of a group that shares no class with this one is only borrowed and
+  stays in its group. When two groups have the same granting heading, an option can be in either.
+
+The class page lists the groups with a `level` after the others, from the lowest level, and shows
+`From level 10` above the options. The page of such an option shows the same words. The writer emits
+`level` after `feature`. A group without the key keeps its representation in TOML and in
+`option-groups.json`, and an app that does not know the key ignores it.
+
 ## Stored and derived data
 
 The compiler rebuilds everything it can. A stored file exists only when it is
@@ -1182,6 +1214,9 @@ file and line, when:
 - a `class_option` names a group missing from `option-groups.toml`, a declared
   group names a class that does not resolve, a group holds no option, an override names a class
   outside the group, or the applicable granting anchor is missing from the class headings;
+- an option group with a `level` has no granting heading for one of its classes, its level is not the
+  level of that feature in the class, or a list under the heading names an option of another group of
+  the class (see [Options from a higher level](#options-from-a-higher-level));
 - an add-on or revision does not take the id suffix its publication declares, or
   an id under an existing entry ends in a known suffix but holds no matching edge;
 - two publications share a suffix, or a suffix is not one id segment;

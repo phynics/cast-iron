@@ -126,6 +126,7 @@ mod tests {
             singular: singular.into(),
             feature: None,
             feature_by_class: Default::default(),
+            level: None,
             classes: classes.iter().map(|value| id(value)).collect(),
             entries: entries.iter().map(|value| id(value)).collect(),
         }

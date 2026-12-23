@@ -738,8 +738,10 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
         serde_json::from_slice(&fs::read(version.join("option-groups.json")).unwrap()).unwrap();
     assert_eq!(groups["groups"][0]["slug"], "discoveries");
     assert_eq!(groups["groups"][0]["entries"][0], "ref/arcanedisc/example");
-    // A group without `feature` writes no such key (#754), so the file keeps its old bytes.
+    // A group without `feature` or `level` writes no such key (#754, #993), so the file keeps its
+    // old bytes.
     assert!(groups["groups"][0].get("feature").is_none(), "{groups}");
+    assert!(groups["groups"][0].get("level").is_none(), "{groups}");
     let trades: serde_json::Value =
         serde_json::from_slice(&fs::read(version.join("trades.json")).unwrap()).unwrap();
     assert_eq!(
@@ -779,6 +781,69 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
     )
     .unwrap();
     assert_eq!(groups["groups"][0]["feature"], "trap-sense");
+}
+
+#[test]
+fn the_level_of_an_option_group_reaches_the_library() {
+    let corpus = temp("option-level");
+    write_corpus_in(&corpus, 4);
+    let mut witch = class_entry("ref/class/witch", &[("major-hex", "Major Hex")]);
+    witch.body.push(Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content: vec![Inline::text(
+            "Starting at 10th level, a witch can choose a major hex.",
+        )],
+    });
+    witch.fields = TypedFields::Class(cast_iron_schema::ClassFields {
+        features: vec![cast_iron_schema::FeatureFact {
+            anchor: "major-hex".into(),
+            level: Some(10),
+        }],
+        ..Default::default()
+    });
+    let agony = typed_entry(
+        "ref/hex/agony",
+        EntryKind::ClassOption,
+        "Agony",
+        vec![Block::Paragraph {
+            style: ParagraphStyle::Normal,
+            content: vec![Inline::text("The target is nauseated.")],
+        }],
+        TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {
+            group: "witch-major-hex".into(),
+            ..Default::default()
+        }),
+        vec![],
+    );
+    write_entries(&corpus, 4, &[witch, agony]);
+    fs::write(
+        corpus.join("option-groups.toml"),
+        "[groups.witch-major-hex]\nlabel = \"Witch major hexes\"\nsingular = \"Witch major hex\"\nclasses = [\"ref/class/witch\"]\nfeature = \"major-hex\"\nlevel = 10\n",
+    )
+    .unwrap();
+    let out = temp("option-level-out");
+    let outcome = compile_corpus(&corpus, &out, &temp("option-level-reports"), None, None)
+        .unwrap_or_else(|failure| panic!("{}", failure.lines.join("\n")));
+    let groups: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            out.join(&outcome.content_version)
+                .join("option-groups.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        groups["groups"],
+        serde_json::json!([{
+            "slug": "witch-major-hex",
+            "label": "Witch major hexes",
+            "singular": "Witch major hex",
+            "feature": "major-hex",
+            "level": 10,
+            "classes": ["ref/class/witch"],
+            "entries": ["ref/hex/agony"],
+        }])
+    );
 }
 
 #[test]
