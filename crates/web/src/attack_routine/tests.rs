@@ -1014,3 +1014,219 @@ fn the_headline_has_every_bonus_and_the_damage_of_the_first_roll() {
     sheet.roles_mut().pick(Source::Primary(1), Some(club));
     assert_eq!(line(&sheet).1, "1d6 +8 (roll 1)");
 }
+
+#[test]
+fn an_improvised_throw_has_the_critical_of_an_improvised_weapon() {
+    let (mut sheet, axe) = armed();
+    sheet.weapons[0].1.crit = "19-20/x2".into();
+    let source = Source::Primary(0);
+    assert_eq!(
+        math(&sheet.sequence(), source).damage_text(),
+        "1d6 +4 · 19-20/x2"
+    );
+    sheet.roles_mut().set_use(source, axe, Use::Thrown);
+    let sequence = sheet.sequence();
+    let roll = math(&sequence, source);
+    assert_eq!(roll.damage_text(), "1d6 +4 · ×2");
+    assert!(roll.notes.iter().any(|note| note.contains("natural 20")));
+    assert!(
+        sequence
+            .copy_text()
+            .starts_with("1. Axe [Thrown, Improvised −4] +5 (1d6 +4 · ×2)")
+    );
+    // A weapon made for it keeps its own, and a weapon without the text gets none.
+    sheet.weapons[0].1.throwable = true;
+    assert!(
+        math(&sheet.sequence(), source)
+            .damage_text()
+            .ends_with("19-20/x2")
+    );
+    sheet.weapons[0].1.throwable = false;
+    sheet.weapons[0].1.crit.clear();
+    assert_eq!(math(&sheet.sequence(), source).damage_text(), "1d6 +4");
+}
+
+#[test]
+fn a_conditional_modifier_stands_beside_the_totals() {
+    let (mut sheet, _) = armed();
+    let smite = |scope, timing| Modifier {
+        scope,
+        name: "Smite".into(),
+        attack: 4,
+        damage: 3,
+        extra: ExtraDamage {
+            expression: "1d6".into(),
+            timing,
+            ..ExtraDamage::default()
+        },
+    };
+    sheet
+        .modifiers
+        .push((1, smite(Scope::Primary, Timing::Conditional)));
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [10, 5]);
+    let roll = math(&sequence, Source::Primary(0));
+    assert_eq!(roll.attack_text(), "+10, +4 Smite (conditional)");
+    assert_eq!(
+        roll.damage_text(),
+        "1d6 +4 +3 Smite (conditional) + 1d6 Smite (conditional)"
+    );
+    assert_eq!(damage(roll, "Smite"), None);
+    let copy = sequence.copy_text();
+    assert!(copy.starts_with("1. Axe [Melee] +10, +4 Smite (conditional) (1d6 +4 +3 Smite"));
+    let (attack, _) = sequence.headline().unwrap();
+    assert_eq!(attack, "+10/+5, +4 Smite (conditional)");
+
+    // One roll has it: the short result says that not every roll does.
+    sheet.modifiers[0].1.scope = Scope::Roll(Routine::Full, Source::Primary(1));
+    let (attack, _) = sheet.sequence().headline().unwrap();
+    assert_eq!(attack, "+10/+5, +4 Smite (conditional) on some rolls");
+
+    sheet.modifiers[0].1 = smite(Scope::Primary, Timing::Hit);
+    let sequence = sheet.sequence();
+    assert_eq!(bonuses(&sequence), [14, 9]);
+    assert_eq!(
+        math(&sequence, Source::Primary(0)).damage_text(),
+        "1d6 +7 + 1d6 Smite"
+    );
+}
+
+#[test]
+fn a_manyshot_roll_says_that_one_arrow_is_multiplied() {
+    let (mut sheet, _) = armed();
+    sheet.weapons[0].1.set_family(Family::Bow);
+    let one_arrow = |math: &Breakdown| {
+        math.notes
+            .iter()
+            .any(|note| note.starts_with("Only one arrow"))
+    };
+    assert!(!one_arrow(math(&sheet.sequence(), Source::Primary(0))));
+    sheet.combat.many = true;
+    let sequence = sheet.sequence();
+    assert!(one_arrow(math(&sequence, Source::Primary(0))));
+    assert!(!one_arrow(math(&sequence, Source::Primary(1))));
+    assert!(!one_arrow(sequence.follow_up.math.as_ref().unwrap()));
+}
+
+#[test]
+fn a_two_handed_weapon_in_a_one_handed_grip_says_what_the_grip_does() {
+    let (mut sheet, _) = armed();
+    let source = Source::Primary(0);
+    assert_eq!(sheet.grip_note(), None);
+    sheet.weapons[0].1.handling = Handling::Two;
+    sheet.combat.power = true;
+    let note = sheet.grip_note().unwrap();
+    let sequence = sheet.sequence();
+    let roll = math(&sequence, source);
+    assert!(roll.notes.contains(&note));
+    assert_eq!(damage(roll, "STR"), Some(4));
+    assert_eq!(damage(roll, "Power Attack"), Some(4));
+
+    sheet.roles_mut().grip = Grip::Two;
+    let sequence = sheet.sequence();
+    let roll = math(&sequence, source);
+    assert_eq!(sheet.grip_note(), None);
+    assert!(roll.notes.is_empty());
+    assert_eq!(damage(roll, "1½ × STR"), Some(6));
+    assert_eq!(damage(roll, "Power Attack"), Some(6));
+
+    // Hands do not count for natural attacks or for a bow.
+    sheet.choose_routine(Routine::Natural);
+    sheet.roles_mut().grip = Grip::One;
+    assert_eq!(sheet.grip_note(), None);
+    sheet.choose_routine(Routine::Single);
+    sheet.roles_mut().grip = Grip::One;
+    assert!(sheet.grip_note().is_some());
+    sheet.weapons[0].1.set_family(Family::Bow);
+    assert_eq!(sheet.grip_note(), None);
+}
+
+#[test]
+fn an_off_hand_weapon_that_is_not_light_explains_its_penalty() {
+    let (mut sheet, axe) = armed();
+    sheet.roles_mut().grip = Grip::Pair;
+    sheet.roles_mut().off = Some(axe);
+    let explained = |sheet: &Worksheet| {
+        math(&sheet.sequence(), Source::Off(0))
+            .notes
+            .iter()
+            .any(|note| note.contains("not light"))
+    };
+    assert!(explained(&sheet));
+    sheet.weapons[0].1.handling = Handling::Light;
+    assert!(!explained(&sheet));
+}
+
+#[test]
+fn power_attack_and_deadly_aim_need_a_roll_that_they_change() {
+    let mut sheet = Worksheet::default();
+    let available = |sheet: &Worksheet| {
+        let sequence = sheet.sequence();
+        (sequence.power_available, sequence.aim_available)
+    };
+    assert_eq!(available(&sheet), (false, false));
+    let axe = sheet.add_weapon(weapon("Axe", Family::Ordinary));
+    sheet.roles_mut().primary = Some(axe);
+    assert_eq!(available(&sheet), (true, false));
+    // All rolls are thrown, but the attack of opportunity is still a melee attack.
+    sheet
+        .roles_mut()
+        .set_use(Source::Primary(0), axe, Use::Thrown);
+    assert_eq!(available(&sheet), (true, true));
+    sheet.roles_mut().restore_all();
+    sheet.weapons[0].1.set_family(Family::Bow);
+    assert_eq!(available(&sheet), (false, true));
+}
+
+#[test]
+fn a_roll_without_a_weapon_is_a_dash_in_the_headline() {
+    let (mut sheet, axe) = armed();
+    sheet.roles_mut().grip = Grip::Pair;
+    sheet.fighting = Fighting::Basic;
+    let line = |sheet: &Worksheet| sheet.sequence().headline().unwrap();
+    assert_eq!(line(&sheet).0, "+6/—/+1");
+    sheet.roles_mut().off = Some(axe);
+    sheet.roles_mut().primary = None;
+    assert_eq!(line(&sheet), ("—/+6/—".into(), "1d6 +2".into()));
+}
+
+#[test]
+fn a_new_weapon_fills_the_hand_that_is_empty() {
+    let mut sheet = Worksheet::default();
+    assert_eq!(sheet.empty_hand(), Some(Hand::Primary));
+    let axe = sheet.add_weapon(weapon("Axe", Family::Ordinary));
+    sheet.roles_mut().primary = Some(axe);
+    assert_eq!(sheet.empty_hand(), None);
+    sheet.roles_mut().grip = Grip::Pair;
+    assert_eq!(sheet.empty_hand(), Some(Hand::Off));
+    let sword = sheet.add_weapon(weapon("Short sword", Family::Ordinary));
+    sheet.roles_mut().off = Some(sword);
+    assert_eq!(sheet.empty_hand(), None);
+    // A removed weapon leaves its hand empty.
+    sheet.weapons.remove(0);
+    assert_eq!(sheet.empty_hand(), Some(Hand::Primary));
+}
+
+#[test]
+fn unusual_damage_and_critical_text_is_noticed_and_a_half_typed_one_is_not() {
+    let unusual = |base: &str, crit: &str| {
+        let weapon = Weapon {
+            base: base.into(),
+            crit: crit.into(),
+            ..Weapon::default()
+        };
+        (weapon.unusual_base(), weapon.unusual_crit())
+    };
+    for text in ["", "1", "1d", "1d8", "d6", "2D6", "1d8/1d6", "1d6 +2 fire"] {
+        assert!(!unusual(text, "").0, "{text}");
+    }
+    for text in ["banana", "dagger", "-5d0", "1d0", "0d6"] {
+        assert!(unusual(text, "").0, "{text}");
+    }
+    for text in ["", "1", "19-", "19–20/×2", "18-20/x2", "x3", "×3/×4", "20"] {
+        assert!(!unusual("", text).1, "{text}");
+    }
+    for text in ["often", "25-30/x0", "×0"] {
+        assert!(unusual("", text).1, "{text}");
+    }
+}

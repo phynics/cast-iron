@@ -3,7 +3,7 @@
 
 mod calculate;
 pub(crate) mod saved;
-pub(crate) use calculate::{Breakdown, Sequence};
+pub(crate) use calculate::{Breakdown, NO_WEAPON, Sequence};
 
 macro_rules! choices {
     ($name:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
@@ -149,6 +149,28 @@ impl Weapon {
 
     fn monk(&self) -> bool {
         self.family == Family::Monk || self.monk || self.unarmed
+    }
+
+    /// The base damage does not start as dice or a number do. Any text is kept: this is a hint.
+    pub(crate) fn unusual_base(&self) -> bool {
+        let text = self.base.trim();
+        let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
+        let count = &text[..text.len() - rest.len()];
+        let zero = |digits: &str| !digits.is_empty() && digits.chars().all(|c| c == '0');
+        let Some(sides) = rest.strip_prefix(['d', 'D']) else {
+            return count.is_empty() && !text.is_empty();
+        };
+        let after = sides.trim_start_matches(|c: char| c.is_ascii_digit());
+        let digits = &sides[..sides.len() - after.len()];
+        zero(count) || zero(digits) || (digits.is_empty() && !after.is_empty())
+    }
+
+    /// The critical text is no range or multiplier: `often`, `25-30/x0`.
+    pub(crate) fn unusual_crit(&self) -> bool {
+        self.crit
+            .split(['-', '–', '−', '/', '×', 'x', 'X', ' '])
+            .filter(|part| !part.is_empty())
+            .any(|part| !part.parse::<u8>().is_ok_and(|n| (1..=20).contains(&n)))
     }
 
     pub(crate) fn uses(&self) -> &'static [Use] {
@@ -385,6 +407,19 @@ impl Worksheet {
 
     pub(crate) fn twf(&self) -> bool {
         self.routine == Routine::Full && self.roles().grip == Grip::Pair
+    }
+
+    /// The hand that a new weapon fills unless the reader chooses otherwise.
+    pub(crate) fn empty_hand(&self) -> Option<Hand> {
+        let roles = self.roles();
+        let empty = |id: Option<WeaponId>| id.and_then(|id| self.weapon(id)).is_none();
+        if empty(roles.primary) {
+            Some(Hand::Primary)
+        } else if self.twf() && empty(roles.off) {
+            Some(Hand::Off)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn choose_routine(&mut self, routine: Routine) {

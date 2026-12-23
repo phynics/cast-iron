@@ -4,6 +4,9 @@ use super::*;
 pub(crate) struct Breakdown {
     pub(crate) attack: Vec<(String, i32)>,
     pub(crate) damage: Vec<(String, i32)>,
+    /// The terms of `Conditional` modifiers. The totals leave them out and name them beside.
+    pub(crate) conditional_attack: Vec<(String, i32)>,
+    pub(crate) conditional_damage: Vec<(String, i32)>,
     pub(crate) extra: Vec<ExtraDamage>,
     pub(crate) notes: Vec<&'static str>,
     pub(crate) base: String,
@@ -16,6 +19,15 @@ pub(crate) struct Breakdown {
 impl Breakdown {
     pub(crate) fn bonus(&self) -> i32 {
         self.attack.iter().map(|(_, value)| value).sum()
+    }
+
+    /// The attack bonus, then what a condition adds to it: `+12, +4 Smite (conditional)`.
+    pub(crate) fn attack_text(&self) -> String {
+        let mut text = format!("{:+}", self.bonus());
+        for (label, value) in &self.conditional_attack {
+            text.push_str(&format!(", {value:+} {label}"));
+        }
+        text
     }
 
     pub(crate) fn ability_terms(&self) -> [Option<&(String, i32)>; 2] {
@@ -33,6 +45,9 @@ impl Breakdown {
         }
         let mut once = String::new();
         let mut conditional = String::new();
+        for (label, value) in &self.conditional_damage {
+            conditional.push_str(&format!(" {value:+} {label}"));
+        }
         for extra in &self.extra {
             let expression = extra.expression.trim();
             if expression.is_empty() {
@@ -87,27 +102,51 @@ pub(crate) struct Sequence {
     pub(crate) dodge: i32,
     pub(crate) rapid_available: bool,
     pub(crate) many_available: bool,
+    pub(crate) power_available: bool,
+    pub(crate) aim_available: bool,
     pub(crate) melee: bool,
     pub(crate) spell_combat: bool,
 }
 
+/// Stands for the bonus of a roll without a weapon.
+pub(crate) const NO_WEAPON: char = '—';
+
+const ONE_HANDED_GRIP: &str =
+    "Two-handed weapon in a One-handed grip: STR and Power Attack count as for one hand.";
+
 impl Sequence {
-    /// The routine on one line: every attack bonus, and the damage of the first roll that has a
-    /// weapon. The damage names its roll when another roll deals other damage.
+    /// The routine in short: every attack bonus, and the damage of the first roll that has a
+    /// weapon. A roll without a weapon is a dash. The damage names its roll when another roll
+    /// deals other damage.
     pub(crate) fn headline(&self) -> Option<(String, String)> {
-        let rolls: Vec<(usize, &Breakdown)> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, roll)| Some((index + 1, roll.math.as_ref()?)))
-            .collect();
-        let (number, first) = *rolls.first()?;
         let mut attack = String::new();
-        for (_, math) in &rolls {
-            if !attack.is_empty() {
+        let mut rolls: Vec<(usize, &Breakdown)> = Vec::new();
+        let mut conditional: Vec<&(String, i32)> = Vec::new();
+        for (index, roll) in self.rows.iter().enumerate() {
+            if index != 0 {
                 attack.push('/');
             }
+            let Some(math) = &roll.math else {
+                attack.push(NO_WEAPON);
+                continue;
+            };
             attack.push_str(&format!("{:+}", math.bonus()));
+            rolls.push((index + 1, math));
+            for term in &math.conditional_attack {
+                if !conditional.contains(&term) {
+                    conditional.push(term);
+                }
+            }
+        }
+        let (number, first) = *rolls.first()?;
+        for term in conditional {
+            attack.push_str(&format!(", {:+} {}", term.1, term.0));
+            if rolls
+                .iter()
+                .any(|(_, math)| !math.conditional_attack.contains(term))
+            {
+                attack.push_str(" on some rolls");
+            }
         }
         let mut damage = first.damage_text();
         if rolls.iter().any(|(_, math)| math.damage_text() != damage) {
@@ -130,7 +169,7 @@ impl Sequence {
                 let result = roll
                     .math
                     .as_ref()
-                    .map(|math| format!(" {:+} ({})", math.bonus(), math.damage_text()))
+                    .map(|math| format!(" {} ({})", math.attack_text(), math.damage_text()))
                     .unwrap_or_default();
                 format!(
                     "{}. {} [{use_}{improvised}]{result} · {}",
@@ -245,6 +284,24 @@ impl Worksheet {
 
     pub(crate) fn allows_secondary(&self) -> bool {
         matches!(self.routine, Routine::Full | Routine::Natural) || self.spell_combat()
+    }
+
+    /// The profile needs two hands and the grip gives it one. The player resolves the hands, so
+    /// the grip stays and a note says what it does. Spell Combat has a note of its own.
+    fn one_handed_grip(&self, weapon: &Weapon) -> bool {
+        weapon.handling == Handling::Two
+            && !weapon.unarmed
+            && self.roles().grip == Grip::One
+            && !matches!(self.routine, Routine::Natural | Routine::SpellCombat)
+    }
+
+    /// The note that stands beside the grip.
+    pub(crate) fn grip_note(&self) -> Option<&'static str> {
+        self.roles()
+            .primary
+            .and_then(|id| self.weapon(id))
+            .is_some_and(|weapon| weapon.default_use == Use::Melee && self.one_handed_grip(weapon))
+            .then_some(ONE_HANDED_GRIP)
     }
 
     fn slots(&self) -> Vec<Slot> {
@@ -424,6 +481,15 @@ impl Worksheet {
             weapon: self.roles().primary,
             use_: follow_up,
         };
+        // The separate attack also uses these feats, so it counts beside the rolls.
+        let armed = |melee: bool| {
+            slots
+                .iter()
+                .chain(std::iter::once(&follow_up))
+                .any(|slot| (slot.use_ == Use::Melee) == melee && self.has_weapon(slot))
+        };
+        let power_available = armed(true);
+        let aim_available = armed(false);
         Sequence {
             rows: slots
                 .into_iter()
@@ -438,6 +504,8 @@ impl Worksheet {
                 },
             rapid_available: ranged.is_some() && self.routine != Routine::SpellCombat,
             many_available: many.is_some(),
+            power_available,
+            aim_available,
             melee,
             spell_combat: effects.spell_combat,
         }
@@ -581,6 +649,21 @@ impl Worksheet {
             result
                 .notes
                 .push("This profile has no thrown capability. Improvised throw −4.");
+            // Weapon Types: such an attack threatens only on a 20 and deals double damage.
+            if !result.crit.trim().is_empty() {
+                result.crit = "×2".into();
+                result
+                    .notes
+                    .push("An improvised throw threatens only on a natural 20 and deals ×2.");
+            }
+        }
+        if result.arrows {
+            result
+                .notes
+                .push("Only one arrow’s damage is multiplied on a critical hit.");
+        }
+        if melee && !off && !secondary && self.one_handed_grip(weapon) {
+            result.notes.push(ONE_HANDED_GRIP);
         }
         if slot.use_ == Use::Projectile
             && weapon.family == Family::Composite
@@ -628,6 +711,11 @@ impl Worksheet {
                         _ => -4,
                     } + if light { 2 } else { 0 };
                     term(&mut result.attack, "Two-Weapon Fighting", penalty);
+                    if off && !light {
+                        result
+                            .notes
+                            .push("This off-hand weapon is not light, so the penalty is 2 higher.");
+                    }
                 }
             }
             if effects.rapid {
@@ -737,8 +825,14 @@ impl Worksheet {
                 } else {
                     &modifier.name
                 };
-                term(&mut result.attack, label, modifier.attack);
-                term(&mut result.damage, label, modifier.damage);
+                if modifier.extra.timing == Timing::Conditional {
+                    let label = format!("{} (conditional)", label.trim());
+                    term(&mut result.conditional_attack, &label, modifier.attack);
+                    term(&mut result.conditional_damage, &label, modifier.damage);
+                } else {
+                    term(&mut result.attack, label, modifier.attack);
+                    term(&mut result.damage, label, modifier.damage);
+                }
                 let expression = modifier.extra.expression.trim();
                 if !expression.is_empty() {
                     let name = modifier.name.trim();

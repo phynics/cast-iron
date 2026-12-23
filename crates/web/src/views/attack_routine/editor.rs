@@ -8,6 +8,16 @@ enum Assignment {
     Off,
 }
 
+impl Assignment {
+    fn fill(hand: Option<Hand>) -> Self {
+        match hand {
+            Some(Hand::Primary) => Self::Primary,
+            Some(Hand::Off) => Self::Off,
+            None => Self::Keep,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Draft {
     open: bool,
@@ -22,7 +32,7 @@ impl Draft {
     pub(super) fn open(
         profile: Option<(WeaponId, Weapon)>,
         from_off_hand: bool,
-        first_weapon: bool,
+        empty_hand: Option<Hand>,
     ) -> Self {
         let (id, mut weapon) = profile.map_or_else(
             || (None, Weapon::default()),
@@ -37,11 +47,7 @@ impl Draft {
             id,
             weapon,
             from_off_hand,
-            assignment: if first_weapon {
-                Assignment::Primary
-            } else {
-                Assignment::Keep
-            },
+            assignment: Assignment::fill(empty_hand),
             next_extra_id,
         }
     }
@@ -71,6 +77,17 @@ pub(super) fn WeaponEditor() -> impl IntoView {
     let damage_error = Signal::derive(move || {
         (submitted.get() && draft.with(|d| d.weapon.base.trim().is_empty()))
             .then_some("attack-weapon-damage-error")
+    });
+
+    let damage_hint = Signal::derive(move || {
+        draft
+            .with(|d| d.weapon.unusual_base())
+            .then_some("attack-weapon-damage-hint")
+    });
+    let crit_hint = Signal::derive(move || {
+        draft
+            .with(|d| d.weapon.unusual_crit())
+            .then_some("attack-weapon-crit-hint")
     });
 
     crate::views::util::effect(move || {
@@ -177,6 +194,32 @@ pub(super) fn WeaponEditor() -> impl IntoView {
             _ => format!("Used in {count} rolls. Saving updates all uses."),
         }
     };
+    let traits_summary = move || {
+        draft.with(|d| {
+            let weapon = &d.weapon;
+            let handling = if weapon.unarmed {
+                Handling::Light
+            } else {
+                weapon.handling
+            };
+            let mut traits = vec![handling.label()];
+            for (on, label) in [
+                (
+                    weapon.throwable && weapon.family != Family::Thrown,
+                    "Designed to throw",
+                ),
+                (weapon.monk && weapon.family != Family::Monk, "Monk weapon"),
+                (weapon.unarmed, "Unarmed strike"),
+                (weapon.shield, "Shield bash"),
+                (weapon.natural_power, "1½ STR natural attack"),
+            ] {
+                if on {
+                    traits.push(label);
+                }
+            }
+            traits.join(" · ")
+        })
+    };
     let ability_summary = move || {
         draft.with(|d| {
             preview.with(|math| {
@@ -233,9 +276,10 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                     <h2 class="sub-head" id="weapon-editor-title">{move || if existing() { "Edit weapon" } else { "Add weapon" }}</h2>
                     <button type="button" class="btn" hidden=move || !existing()
                         on:click=move |_| {
+                            let empty_hand = sheet.with_untracked(Worksheet::empty_hand);
                             draft.update(|d| {
                                 d.id = None;
-                                d.assignment = Assignment::Keep;
+                                d.assignment = Assignment::fill(empty_hand);
                                 d.weapon.name.push_str(" (copy)");
                             });
                             confirming.set(false);
@@ -249,10 +293,14 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                     <div class="attack-grid">
                         {select!(draft, "Weapon type", Family, |d: &Draft| d.weapon.family, |d: &mut Draft, family| d.weapon.set_family(family))}
                         <div>
-                            {text_field!(draft, "Base damage", weapon.base, required=true, placeholder="1d6", error=damage_error)}
+                            {text_field!(draft, "Base damage", weapon.base, required=true, placeholder="1d6", error=damage_error, hint=damage_hint)}
                             <small id="attack-weapon-damage-error" role="alert">{move || damage_error.get().map(|_| "Enter base damage.")}</small>
+                            <small id="attack-weapon-damage-hint">{move || damage_hint.get().map(|_| "Usually dice or a number, such as 1d6.")}</small>
                         </div>
-                        {text_field!(draft, "Critical range and multiplier (optional)", weapon.crit, placeholder="19–20/×2")}
+                        <div>
+                            {text_field!(draft, "Critical range and multiplier (optional)", weapon.crit, placeholder="19–20/×2", hint=crit_hint)}
+                            <small id="attack-weapon-crit-hint">{move || crit_hint.get().map(|_| "Usually a range and a multiplier, such as 19–20/×2.")}</small>
+                        </div>
                         {number!(draft, "Enhancement", weapon.enhancement, 0, 99)}
                         <div class="attack-field attack-default-use">
                             <span aria-hidden="true">"Default use"</span>
@@ -297,7 +345,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         {move || preview.with(|math| math.notes.iter().map(|note| view! { <small>{*note}</small> }).collect_view())}
                     </div>
                     <details class="attack-editor-section">
-                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon traits"</span></summary>
+                        <summary>{icons::chevron_right("disclosure-chevron")}<span>"Weapon traits"</span><small>{traits_summary}</small></summary>
                         <div class="attack-grid">
                             {select!(draft, "Profile handedness", Handling, |d: &Draft| d.weapon.handling, |d: &mut Draft, value| d.weapon.handling = value)}
                             <div hidden=move || draft.with(|d| d.weapon.family == Family::Thrown)>

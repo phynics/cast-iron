@@ -67,14 +67,18 @@ pub(super) fn Text(
     #[prop(default = false)] required: bool,
     #[prop(default = false)] autofocus: bool,
     #[prop(optional)] error: Option<Signal<Option<&'static str>>>,
+    /// The id of a hint that describes the field but does not make it invalid.
+    #[prop(optional)]
+    hint: Option<Signal<Option<&'static str>>>,
 ) -> impl IntoView {
     let error_id = move || error.and_then(|error| error.get());
+    let description = move || error_id().or_else(|| hint.and_then(|hint| hint.get()));
     view! {
         <label class="attack-field">
             {label}
             <input type="text" maxlength="80" autocomplete="off" placeholder=placeholder
                 required=required autofocus=autofocus
-                aria-invalid=move || error_id().map(|_| "true") aria-describedby=error_id
+                aria-invalid=move || error_id().map(|_| "true") aria-describedby=description
                 prop:value=move || value.get() on:input=move |ev| set.run(event_target_value(&ev)) />
         </label>
     }
