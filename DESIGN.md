@@ -35,7 +35,7 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 - **iOS Dynamic Type.** Safari scales the root size with the system text size only when the font is a system text style, and only the `font` shorthand accepts one. `web/styles.css` sets `font: -apple-system-body` on `html` under `@supports (font: -apple-system-body)`, then restores `font-family` (`--font-text`) and `line-height` (`--leading`), which the shorthand resets. Other browsers do not match the query and keep the 16 px root.
 - **Default size.** At the default iOS text size (Large) `-apple-system-body` is 17 px, not 16 px, so the app is about 6 % larger on an iPhone than elsewhere, and grows or shrinks with Settings › Accessibility › Display & Text Size › Larger Text. No CSS keeps the default at 16 px and still follows the setting: the system text style is a keyword of the `font` shorthand, it cannot be used inside `calc()`, and a `rem` on the root element refers to the browser's initial size, not to the root's own. Do not scale the root by `16/17` or use `zoom`.
 - **Media queries do not see large text.** A media query's `rem` is the browser's default size, so a raised root size (a page that sets `font-size: 200%`, or Dynamic Type) does not move a breakpoint. A rule that must react to large text asks the element's own container (`@container`, whose `rem` is the real root size) or lets the content wrap; the breakpoint table below stays for layout classes.
-- **Value cells wrap between words.** A stat row (`.stat-row`) and a facts row (`.facts > div`) are flex rows that wrap: the term keeps a column (9 rem, 6.5 rem below 30 rem, wider for a longer word) and the value takes at least 9 rem (11 rem for facts) beside it. When both do not fit, the value drops under the term. Values and headings use `overflow-wrap: break-word`, never `anywhere` (it lets a flex item shrink to a letter): a word splits only when it alone is wider than the line.
+- **Value cells wrap between words.** A stat row (`.stat-row`) and a facts row (`.facts > div`) are flex rows that wrap: the term keeps a column (9 rem; below 30 rem, 8.5 rem in a stat block, 7.75 rem on the class card and 6.5 rem for facts; wider for a longer word) and the value takes at least 9 rem (8.25 rem in a stat block below 30 rem, 11 rem for facts) beside it. When both do not fit, the value drops under the term. Values and headings use `overflow-wrap: break-word`, never `anywhere` (it lets a flex item shrink to a letter): a word splits only when it alone is wider than the line.
 - **Masthead.** On a phone the wordmark scales into the space left by the controls so Search stays at the right edge of a single row.
 
 | Token | Size | Used for |
@@ -388,6 +388,10 @@ The pool line groups dice from largest to smallest, for example `2d20 + d8`. Eac
 
 Its forms use text fields with a `--control-edge` border, and radio buttons and checkboxes of 1.2rem in `--accent` inside label rows of at least 44 px. A group of radio buttons is a `fieldset` with the card border and radius, a weight 600 legend and a hairline between its rows.
 
+Setup, Add class and Edit class share the class choice (`Class (spell list)`) and the casting style. In setup, the class sets the style from its own text; a manual choice of the style stays. In Edit class, a style that converts slots says so above Save, and the saved change offers Undo. `Level and slots` fills a class from its table. With several classes, a level heading gives the slots of each class (`Cleric: 1 ready, 2 open · Wizard: 1 open`) and new slots join the rows of their class. In play, a row that spends from a shared pool shows what is left (`3 of 4 slots left`), because the pool's line can be off screen.
+
+`Record a spell` opens at the list of the class that keeps the spellbook and marks recorded spells `In spellbook`. When a domain or school slot has no match on its list, the picker offers `Search all spells`. `Transfer worksheet` names the previous worksheet and restores it; the restore exchanges the two.
+
 ### Entry page
 
 `#/entry/<id>` is the entry page. From the top at 390 px, the shipped order is:
@@ -517,9 +521,9 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 A class page opens with `section.class-card.stat-block`, directly under the metadata line: the spell
 statistics card's ledger and left accent rule. Rows, in order: Hit Die, Base attack (`Good · +1 per
 level`), Good saves, Skill ranks, Class skills, Alignment, Starting wealth, Spellcasting. A row
-appears only with a reliable value, so a prestige class shows four rows and a non-caster has no
-Spellcasting. Class skills lists the names by ability directly in the card. On phones the list
-uses the full width below its label so longer lists leave room for the section switcher above
+appears only with a reliable value, so a prestige class shows four rows (five when its table has
+spell levels of its own) and a non-caster has no Spellcasting. Class skills lists the names by
+ability directly in the card. On phones the list uses the full width below its label so longer lists leave room for the section switcher above
 the bottom navigation. Spellcasting ends with a `.page-link` to the class's spell list. The
 card replaces the printed bold-label paragraphs it shows; it does not repeat them.
 

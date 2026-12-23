@@ -182,7 +182,7 @@ test("Spell review offers a keyboard disclosure and keeps focus on return from t
   await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
   await dialog.getByRole("radio", { name: /^Prepared/ }).check();
   await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
-  await dialog.getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
   await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
 

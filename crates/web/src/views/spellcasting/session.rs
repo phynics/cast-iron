@@ -118,6 +118,15 @@ impl Session {
         })
     }
 
+    /// The classes of the kept copy, such as `Cleric 5`. `None` without a copy, and for the copy
+    /// of a page that had no worksheet.
+    pub fn backup_roster(self) -> Option<String> {
+        self.snapshot.with(|state| {
+            let backup = state.as_ref()?.saved.before_import.as_ref()?;
+            Some(backup.worksheet.as_ref()?.worksheet.roster_summary())
+        })
+    }
+
     pub fn error(self) -> Option<String> {
         self.failure.with(|failure| match failure {
             Some(
@@ -315,13 +324,11 @@ impl Session {
         );
     }
 
-    pub fn undo_import(self) {
+    /// Exchanges the worksheet and the copy that the latest reset, import or restore kept, so the
+    /// worksheet that leaves the page is never lost.
+    pub fn restore_previous(self) {
         self.submit(
-            |saved| {
-                let backup = saved.before_import.take().ok_or("No import to undo.")?;
-                saved.current = backup.worksheet;
-                Ok(())
-            },
+            exchange_backup,
             "Previous worksheet restored.".into(),
             Some("worksheet-heading".into()),
             false,
@@ -435,6 +442,18 @@ impl Session {
     }
 }
 
+fn exchange_backup(saved: &mut Saved) -> Result<(), &'static str> {
+    let backup = saved
+        .before_import
+        .take()
+        .ok_or("There is no previous worksheet.")?;
+    let replaced = std::mem::replace(&mut saved.current, backup.worksheet);
+    saved.before_import = replaced.map(|worksheet| ImportBackup {
+        worksheet: Some(worksheet),
+    });
+    Ok(())
+}
+
 fn row_focus(id: Option<&str>) -> Option<u32> {
     let id = id?;
     id.strip_prefix("worksheet-read-")
@@ -476,6 +495,45 @@ mod tests {
             assert!(session.ready());
             assert!(session.current().is_none());
         });
+    }
+
+    #[test]
+    fn restoring_the_previous_worksheet_keeps_the_replaced_one() {
+        let transfer = |list: &str| {
+            Transfer::new(
+                Worksheet::new_simple(Style::Individual, list.into(), false, 1, 2, false).unwrap(),
+            )
+        };
+        let backup = |worksheet| Some(ImportBackup { worksheet });
+        let (cleric, sorcerer) = (transfer("Cleric"), transfer("Sorcerer"));
+        let mut saved = Saved {
+            current: Some(sorcerer.clone()),
+            before_import: backup(Some(cleric.clone())),
+        };
+        exchange_backup(&mut saved).unwrap();
+        assert_eq!(saved.current, Some(cleric.clone()));
+        assert_eq!(saved.before_import, backup(Some(sorcerer.clone())));
+        exchange_backup(&mut saved).unwrap();
+        assert_eq!(saved.current, Some(sorcerer.clone()));
+
+        // After a reset the page is empty, so there is nothing to keep.
+        let mut saved = Saved {
+            current: None,
+            before_import: backup(Some(cleric.clone())),
+        };
+        exchange_backup(&mut saved).unwrap();
+        assert_eq!(saved.current, Some(cleric));
+        assert_eq!(saved.before_import, None);
+        assert!(exchange_backup(&mut saved).is_err());
+
+        // The copy of a first import is an empty page.
+        let mut saved = Saved {
+            current: Some(sorcerer.clone()),
+            before_import: backup(None),
+        };
+        exchange_backup(&mut saved).unwrap();
+        assert_eq!(saved.current, None);
+        assert_eq!(saved.before_import, backup(Some(sorcerer)));
     }
 
     #[test]

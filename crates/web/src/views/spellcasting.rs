@@ -518,7 +518,10 @@ pub fn Spellcasting() -> impl IntoView {
                         <section class="worksheet-empty">
                             <h2>"Track your daily slots"</h2>
                             <p>"Fill slots from your class table or enter them manually. Add multiple classes as you multiclass."</p>
-                            <p class="muted">"Saved offline on this device."</p>
+                            <p class="muted">"Your worksheet will be saved on this device."</p>
+                            {move || session.backup_roster().map(|roster| view! {
+                                <p>{format!("Your previous worksheet, {roster}, is in Transfer worksheet.")}</p>
+                            })}
                             <div class="actions worksheet-empty-actions">
                                 <button class="btn btn-primary" disabled=move || !session.can_configure(true)
                                     on:click=move |event| page.open_from(event, Screen::Setup)>"Set up worksheet"</button>
@@ -595,7 +598,7 @@ fn WorksheetBody(page: Page) -> impl IntoView {
                 <div class="worksheet-tools">
                     <button class="btn" disabled=move || page.session.busy.get()
                         || page.sheet.with(|s| s.as_ref().is_some_and(|s| s.levels.len() == 10 && !s.is_multiclass()))
-                        on:click=move |event| page.open_from(event, Screen::AddLevel)>"Add a level"</button>
+                        on:click=move |event| page.open_from(event, Screen::AddLevel)>"Add a spell level"</button>
                 </div>
             </Show>
             <Conversions page />
@@ -700,8 +703,12 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                         <button class="btn" disabled=move || busy.get()
                             || level.with(|l| l.as_ref().is_none_or(|l| l.rows.len() >= usize::from(MAX_COUNT)))
                             on:click=move |event| {
-                                let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
-                                page.pick(event, Purpose::Row { class_id: cid, number: 0, row: None });
+                                if page.is_multiclass() {
+                                    page.open_from(event, Screen::AddSlot(0));
+                                } else {
+                                    let cid = page.sheet.with_untracked(|s| s.as_ref().map_or(0, |s| s.primary_class().id));
+                                    page.pick(event, Purpose::Row { class_id: cid, number: 0, row: None });
+                                }
                             }>"Add cantrip"</button>
                     </Show>
                     <Show when=has_individual>
@@ -739,13 +746,13 @@ fn LevelView(page: Page, number: u8) -> impl IntoView {
                     <button class="btn btn-quiet"
                         disabled=move || !can_remove_level(page, number)
                         on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::change(
-                            "Remove this level?",
+                            "Remove this spell level?",
                             format!("Remove {} and its slots from the worksheet.", level_name(number)),
-                            "Remove level",
+                            "Remove spell level",
                             Change::RemoveLevel(number),
-                            "Level removed.",
+                            "Spell level removed.",
                             Some("worksheet-heading".into()),
-                        )))>"Remove level"</button>
+                        )))>"Remove spell level"</button>
                 </div>
             </Show>
         </section>
@@ -858,6 +865,20 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
             "Expend"
         }
     };
+    // The pool's own line can be far above the row, so the row says what is left in it.
+    let pool_left = move || {
+        if number == 0 || preparing() || individual() {
+            return None;
+        }
+        level.with(|level| {
+            let pool = level.as_ref()?.pool(class_id())?;
+            Some(format!(
+                "{} of {} slots left",
+                pool.available(),
+                pool.capacity
+            ))
+        })
+    };
     let slot_kind = move || row.with(|r| r.as_ref().map_or(SlotKind::Standard, |r| r.notes.kind));
     let busy = page.session.busy.read_only();
     view! {
@@ -910,6 +931,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                         if !extra.is_empty() {
                             parts.push(extra);
                         }
+                        parts.extend(pool_left());
                         let is_specialty = matches!(kind, SlotKind::Domain | SlotKind::School);
                         let is_bonus = kind == SlotKind::Bonus;
                         let text = parts.join(" · ");
@@ -997,6 +1019,7 @@ fn Conversions(page: Page) -> impl IntoView {
         <Show when=move || page.mode.get() == Mode::Prepare || references.with(|r| !r.is_empty())>
             <section class="worksheet-level" aria-labelledby="worksheet-conversions">
                 <h2 id="worksheet-conversions">"Conversions"</h2>
+                <p class="worksheet-muted">"For casting a different spell from a prepared slot, such as a cleric’s cure spells or a druid’s summons. To convert, use the Expend action of the slot."</p>
                 <Show when=move || page.mode.get() == Mode::Prepare>
                     <div class="worksheet-tools">
                         <button class="btn" disabled=busy
@@ -1004,7 +1027,6 @@ fn Conversions(page: Page) -> impl IntoView {
                         <button class="btn" disabled=busy
                             on:click=move |event| page.open_from(event, Screen::StartingLists)>"Add a starting list"</button>
                     </div>
-                    <p class="worksheet-muted">"Record each source and its conditions, then use the slot’s Expend action during play."</p>
                 </Show>
                 <ul class="worksheet-rows">
                     <KeyedControls keys=Signal::derive(move || references.with(|items| {

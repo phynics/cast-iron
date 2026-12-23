@@ -25,7 +25,7 @@ async function setup(page: Page, style = "Prepared", count = "2", book = false, 
   await dialog(page).getByRole("radio", { name: new RegExp(style) }).check();
   await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
   if (book) await dialog(page).getByRole("checkbox", { name: "Track a spellbook" }).check();
-  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog(page).getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await modalButton(page, list).click();
   await modalButton(page, "Create worksheet").click();
   await expect(button(page, "Prepare")).toHaveAttribute("aria-pressed", "true");
@@ -228,8 +228,8 @@ test("shared and hybrid pools, reusable cantrips, spellbook and recoverable tran
 
   await page.reload();
   await button(page, "Transfer worksheet").click();
-  await modalButton(page, "Undo import").click();
   await modalButton(page, "Restore previous worksheet").click();
+  await modalButton(page, "Restore").click();
   await expect(level(page, "1st level")).toContainText("0 of 1 slots available");
   await button(page, "Transfer worksheet").click();
   await expect(exportField).toHaveValue(original);
@@ -730,11 +730,11 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
   await modalButton(page, "Close").click();
 
   // Add 2nd level and prepare a 1st-level Cleric spell using "Cleric · 2nd level or lower".
-  await button(page, "Add a level").click();
+  await button(page, "Add a spell level").click();
   await dialog(page).getByRole("button", { name: /^Spell level ·/ }).click();
   await modalButton(page, "2nd level").click();
   await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill("1");
-  await modalButton(page, "Add level").click();
+  await modalButton(page, "Add spell level").click();
   await expect(level(page, "2nd level")).toBeVisible();
 
   await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Prepare / }).click();
@@ -752,14 +752,14 @@ test("active-book filter, lower-level prep, RemoveLevel, pool Expend one and set
   await button(page, "In play").click();
   await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Expend / }).click();
   await button(page, "Prepare").click();
-  await expect(level(page, "2nd level").getByRole("button", { name: "Remove level" })).toBeDisabled();
+  await expect(level(page, "2nd level").getByRole("button", { name: "Remove spell level" })).toBeDisabled();
   await button(page, "In play").click();
   await level(page, "2nd level").locator("[data-slot]").first().getByRole("button", { name: /^Restore / }).click();
   await button(page, "Prepare").click();
-  await level(page, "2nd level").getByRole("button", { name: "Remove level" }).click();
-  await modalButton(page, "Remove level").click();
+  await level(page, "2nd level").getByRole("button", { name: "Remove spell level" }).click();
+  await modalButton(page, "Remove spell level").click();
   await expect(level(page, "2nd level")).toHaveCount(0);
-  await expect(level(page, "1st level").getByRole("button", { name: "Remove level" })).toBeDisabled();
+  await expect(level(page, "1st level").getByRole("button", { name: "Remove spell level" })).toBeDisabled();
   await button(page, "Undo last change").click();
   await expect(level(page, "2nd level")).toBeVisible();
 
@@ -787,11 +787,11 @@ test("level-1 slot picker excludes higher-level spells for the selected caster w
   await setup(page, "Prepared", "2", true, "Wizard");
 
   for (const [levelName, count] of [["2nd level", "1"], ["3rd level", "1"]] as const) {
-    await button(page, "Add a level").click();
+    await button(page, "Add a spell level").click();
     await dialog(page).getByRole("button", { name: /^Spell level ·/ }).click();
     await modalButton(page, levelName).click();
     await dialog(page).getByRole("spinbutton", { name: /Slots/i }).fill(count);
-    await modalButton(page, "Add level").click();
+    await modalButton(page, "Add spell level").click();
     await expect(level(page, levelName)).toBeVisible();
   }
 
@@ -865,7 +865,7 @@ test("level-1 slot picker excludes higher-level spells for the selected caster w
 test("multiclass class fill-in shows ability bonus, domain and school slots with overrides", async ({ page, context }) => {
   await page.goto(spellcasting);
   await button(page, "Set up worksheet").click();
-  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog(page).getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await modalButton(page, "Cleric").click();
   await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
   await dialog(page).getByRole("spinbutton", { name: "Class level" }).fill("3");
@@ -885,7 +885,7 @@ test("multiclass class fill-in shows ability bonus, domain and school slots with
 
   // Add Wizard 1 as a second casting class with Int 16 (+1 1st-level bonus) and School slot.
   await button(page, "Add class").click();
-  await dialog(page).getByRole("button", { name: /^Default spell list ·/ }).click();
+  await dialog(page).getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
   await modalButton(page, "Wizard").click();
   await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
   await dialog(page).getByRole("spinbutton", { name: /Intelligence score|Ability score/i }).fill("16");
@@ -1028,12 +1028,12 @@ test("keyboard choices and multiclass spellbook filters keep their context offli
   await page.keyboard.press("Escape");
   await expect(addClass).toBeFocused();
   await addClass.click();
-  const trigger = dialog(page).getByRole("button", { name: /^Default spell list ·/ });
+  const trigger = dialog(page).getByRole("button", { name: /^Class \(spell list\) ·/ });
   await trigger.press("ArrowDown");
   await expect(modalButton(page, "All spells")).toBeFocused();
   await expect(dialog(page).getByText("Common classes", { exact: true })).toBeVisible();
   await expect(dialog(page).getByText("Other classes", { exact: true })).toBeVisible();
-  const classFilter = dialog(page).getByRole("searchbox", { name: "Filter Default spell list" });
+  const classFilter = dialog(page).getByRole("searchbox", { name: "Find a class" });
   await classFilter.fill("nothing matches this");
   await expect(dialog(page).getByText("No matching choices.")).toBeVisible();
   await classFilter.fill("sUmMoNeR");
@@ -1182,4 +1182,180 @@ test("spellbook explains the record limit and allows removal from a full book", 
   await modalButton(page, "Remove").click();
   await expect(record).toBeEnabled();
   await expect(record).toBeFocused();
+});
+
+async function pickClass(page: Page, name: string) {
+  await dialog(page).getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
+  await modalButton(page, name).click();
+}
+
+test("spontaneous classes start with shared pools, and Edit class corrects a sorcerer saved as prepared", async ({ page }) => {
+  await page.goto(spellcasting);
+  await button(page, "Set up worksheet").click();
+  const style = (name: string) => dialog(page).getByRole("radio", { name: new RegExp("^" + name) });
+  // Each class differs in style from the one before it, so each check waits for its own class table.
+  for (const [name, expected] of [
+    ["Bard", "Spontaneous"], ["Cleric", "Prepared"], ["Oracle", "Spontaneous"], ["Arcanist", "Hybrid"],
+    ["Summoner", "Spontaneous"], ["Wizard", "Prepared"], ["Red Mantis Assassin", "Spontaneous"],
+    ["Investigator", "Prepared"], ["Inquisitor", "Spontaneous"], ["Druid", "Prepared"],
+    ["Sorcerer", "Spontaneous"],
+  ] as const) {
+    await pickClass(page, name);
+    await expect(style(expected), name).toBeChecked();
+  }
+  await expect(dialog(page).getByRole("checkbox", { name: "Include reusable cantrips" })).toBeChecked();
+  await dialog(page).getByRole("spinbutton", { name: "Charisma score" }).fill("14");
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "Cantrips")).toBeVisible();
+
+  // The row says what is left, because the pool's own line can be off screen.
+  await button(page, "Add known spell").click();
+  await candidate(page, magicMissile.title);
+  await modalButton(page, "Add spell").click();
+  await button(page, "In play").click();
+  await expect(slot(page, 1)).toContainText("4 of 4 slots left");
+  for (const left of [3, 2, 1, 0]) {
+    await slot(page, 1).getByRole("button", { name: /^Expend / }).click();
+    await expect(slot(page, 1)).toContainText(`${left} of 4 slots left`);
+  }
+  await expect(level(page, "1st level")).toContainText("0 of 4 slots available (4 includes 1 bonus)");
+
+  const notes = { label: "", nonconvertible: false, kind: "standard" };
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: {
+      version: 2,
+      worksheet: {
+        classes: [{ id: 1, name: "Sorcerer", style: "individual", list: "Sorcerer", show_book: false, class_level: 1 }],
+        levels: [{ number: 1, pools: [], rows: [
+          { key: 2, class_id: 1, spell: magicMissile.id, spent: true, notes },
+          { key: 3, class_id: 1, spell: corpusEntry("spell", "Grease").id, spent: false, notes },
+          { key: 4, class_id: 1, spell: null, spent: false, notes },
+        ] }],
+        book: [], conversions: [], next_key: 5,
+      },
+    },
+  }));
+  await page.reload();
+  await expect(level(page, "1st level")).toContainText("1 ready, 1 open, 1 spent");
+  await button(page, "Prepare").click();
+  await button(page, "Casting setup").click();
+  await modalButton(page, "Edit").click();
+  await expect(style("Prepared")).toBeChecked();
+  await style("Spontaneous").check();
+  await expect(dialog(page)).toContainText("Your slots become shared pools of the same size.");
+  await modalButton(page, "Save").click();
+  await expect(level(page, "1st level")).toContainText("2 of 3 slots available");
+  await expect(slot(page, 1)).toContainText(magicMissile.title);
+  await expect(slot(page, 2)).toContainText("Grease");
+  await expect(slot(page, 3)).toHaveCount(0);
+  await expect(button(page, "Undo last change")).toBeVisible();
+});
+
+test("a corrected level, a cantrip's class and the previous worksheet stay right on a multiclass sheet", async ({ page }) => {
+  const rayOfFrost = corpusEntry("spell", "Ray of Frost");
+  const burningHands = corpusEntry("spell", "Burning Hands");
+  const roster = page.locator(".worksheet-roster");
+  const setLevel = async (name: string, value: string) => {
+    await button(page, "Casting setup").click();
+    await dialog(page).locator("li").filter({ hasText: name }).getByRole("button", { name: "Level and slots", exact: true }).click();
+    await dialog(page).getByRole("spinbutton", { name: "Class level" }).fill(value);
+    await modalButton(page, "Apply slots").click();
+    await expect(roster).toContainText(`${name} ${value}`);
+  };
+  await page.goto(spellcasting);
+  await button(page, "Set up worksheet").click();
+  await pickClass(page, "Cleric");
+  await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
+  await dialog(page).getByRole("spinbutton", { name: "Class level" }).fill("15");
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "8th level")).toBeVisible();
+  await setLevel("Cleric", "5");
+  await expect(level(page, "3rd level").locator("[data-slot]")).toHaveCount(2);
+  for (const name of ["4th level", "5th level", "6th level", "7th level", "8th level"]) {
+    await expect(level(page, name)).toHaveCount(0);
+  }
+
+  await button(page, "Add class").click();
+  await pickClass(page, "Wizard");
+  await expect(dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" })).toBeChecked();
+  await dialog(page).getByRole("spinbutton", { name: "Class level" }).fill("3");
+  await modalButton(page, "Add class").click();
+  await expect(level(page, "1st level").locator(".worksheet-balance")).toHaveText("Cleric: 4 open · Wizard: 3 open");
+  await setLevel("Cleric", "6");
+  const second = level(page, "2nd level").locator("[data-slot]");
+  await expect(second).toHaveText([/Cleric/, /Cleric/, /Cleric/, /Cleric/, /Wizard/, /Wizard/]);
+
+  await level(page, "1st level").locator("[data-slot]").filter({ hasText: "Domain" }).getByRole("button", { name: /^Prepare / }).click();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(burningHands.title);
+  await expect(dialog(page).getByText(/No matching spells/)).toBeVisible();
+  await modalButton(page, "Search all spells").click();
+  await expect(modalButton(page, burningHands.title)).toBeVisible();
+  await expect(modalButton(page, "Spell list · All spells")).toBeFocused();
+  await modalButton(page, "Close").click();
+
+  await button(page, "Add cantrip").click();
+  await dialog(page).getByRole("button", { name: /^Class ·/ }).click();
+  await modalButton(page, "Wizard 3").click();
+  await modalButton(page, "Choose a cantrip").click();
+  await expect(modalButton(page, "Spell list · Wizard · Cantrips")).toBeVisible();
+  await candidate(page, rayOfFrost.title);
+  await modalButton(page, "Add spell").click();
+  const frost = level(page, "Cantrips").locator("[data-slot]").filter({ hasText: rayOfFrost.title });
+  await expect(frost.locator(".worksheet-note")).toHaveText("Wizard");
+  await frost.getByRole("button", { name: /^Edit / }).click();
+  await modalButton(page, "Class · Wizard 3").click();
+  await modalButton(page, "Cleric 6").click();
+  await modalButton(page, "Save row").click();
+  await expect(frost.locator(".worksheet-note")).toHaveText("Cleric");
+
+  // A reset keeps one copy. Restoring it exchanges the two worksheets, in both directions.
+  await button(page, "Casting setup").click();
+  await modalButton(page, "Reset worksheet").click();
+  await modalButton(page, "Reset worksheet").click();
+  await expect(page.getByText("Your previous worksheet, Cleric 6 · Wizard 3, is in Transfer worksheet.")).toBeVisible();
+  await button(page, "Set up worksheet").click();
+  await pickClass(page, "Sorcerer");
+  await expect(dialog(page).getByRole("radio", { name: /^Spontaneous/ })).toBeChecked();
+  await modalButton(page, "Create worksheet").click();
+  await expect(roster).toHaveText("Sorcerer 1");
+  for (const [previous, current] of [["Cleric 6 · Wizard 3", "Sorcerer 1"], ["Sorcerer 1", "Cleric 6 · Wizard 3"]]) {
+    await button(page, "Transfer worksheet").click();
+    await expect(dialog(page)).toContainText(`Previous worksheet: ${previous}.`);
+    await modalButton(page, "Restore previous worksheet").click();
+    await expect(dialog(page)).toContainText(`The current worksheet, ${current}, is kept`);
+    await modalButton(page, "Restore").click();
+    await expect(roster).toHaveText(previous);
+  }
+});
+
+test("recording keeps the spellbook's class list and marks a recorded spell", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(spellcasting);
+  await setup(page, "Prepared", "1", true, "Wizard");
+  await button(page, "Spellbook").click();
+  await button(page, "Record a spell").click();
+  await expect(modalButton(page, "Spell list · Wizard")).toBeVisible();
+  await candidate(page, magicMissile.title);
+  // Every value of the spell table starts at the same place, `Spell resistance` included.
+  await expect(dialog(page).locator("dt", { hasText: /^Spell resistance$/ })).toBeVisible();
+  const starts = await dialog(page).locator(".stat-block dd").evaluateAll(values =>
+    values.map(value => value.getBoundingClientRect().left));
+  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+  await modalButton(page, "Record spell").click();
+  await expect(level(page, "Spellbook").getByRole("button", { name: magicMissile.title, exact: true })).toBeVisible();
+
+  await button(page, "Record a spell").click();
+  await expect(modalButton(page, "Spell list · Wizard")).toBeVisible();
+  await dialog(page).getByRole("searchbox", { name: "Find a spell" }).fill(magicMissile.title);
+  await expect(modalButton(page, magicMissile.title).locator(".worksheet-school")).toContainText("In spellbook");
+  await modalButton(page, magicMissile.title).click();
+  await expect(modalButton(page, "Record spell")).toBeDisabled();
+  await expect(modalButton(page, "Record spell")).toHaveAccessibleDescription("This spell is already in your spellbook.");
+  await modalButton(page, "Close").click();
+
+  await button(page, "Prepare").click();
+  await button(page, "Add a starting list").click();
+  await modalButton(page, "Cleric cure").click();
+  await button(page, "In play").click();
+  await expect(level(page, "Conversions")).toContainText("To convert, use the Expend action of the slot.");
 });
