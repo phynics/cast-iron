@@ -5,8 +5,9 @@
 //! `INDEX_FORMAT_VERSION` do not change. Every ordering is total and breaks ties by term text,
 //! so the same index and query always give the same answer.
 
-use crate::text::scan;
-use crate::{DocView, Filters, SearchIndex};
+use crate::lookups::title_lookups;
+use crate::text::{scan, tokenize};
+use crate::{DocView, Filters, SearchIndex, normalize};
 use std::sync::OnceLock;
 
 /// A query with at most this many results (entries and book sections together) is weak enough to
@@ -22,6 +23,8 @@ const MAX_WORDS: usize = 6;
 const MAX_CHANGED_WORDS: usize = 3;
 /// Replacement words tried per misspelled word.
 const CANDIDATES_PER_WORD: usize = 3;
+/// Shortest half of a word that a reader split in two (`long sword`).
+const MIN_HALF_LEN: usize = 3;
 /// Corrected queries that are searched, in order of total edit distance.
 const MAX_COMBINATIONS: usize = 6;
 
@@ -171,6 +174,13 @@ impl SearchIndex {
         {
             return None;
         }
+        // So does one that a title lookup found (`prone condition` finds Prone).
+        if !self
+            .lookup_doc_ids(&title_lookups(text), |doc| allowed(doc as u32))
+            .is_empty()
+        {
+            return None;
+        }
 
         let names = self.name_terms();
         let last = words.len() - 1;
@@ -243,6 +253,67 @@ impl SearchIndex {
             }
         }
         self.suggest_word_splits(names, &words, &allowed)
+    }
+
+    /// Offers one name for two words that the reader typed apart: `longsword` for `long sword`,
+    /// `greataxe` for `great axe` (#975). Such a query finds many entries, because common words
+    /// match, so [`SearchIndex::suggest_correction_masked`] never sees it.
+    ///
+    /// Two neighbours of three or more letters are joined when the joined word is one that the
+    /// index holds, no title holds every word as typed (the last as a prefix), and a title holds
+    /// the corrected words, all among the documents that `mask` and `filters` keep. An ordinary
+    /// query costs one term lookup per pair of words.
+    pub fn suggest_joined_words_masked(
+        &self,
+        text: &str,
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+    ) -> Option<Correction> {
+        let words = tokenize(text);
+        if words.len() < 2 || words.len() > MAX_WORDS || text.contains('"') {
+            return None;
+        }
+        let allowed = |doc: usize| mask.allows(doc) && self.passes(doc, filters);
+        let named = |words: &[String], last_is_prefix: bool| {
+            self.matching_doc_ids(words, allowed)
+                .into_iter()
+                .any(|doc| self.title_holds(doc, words, last_is_prefix))
+        };
+        let mut checked = false;
+        for i in 0..words.len() - 1 {
+            if words[i].len() < MIN_HALF_LEN || words[i + 1].len() < MIN_HALF_LEN {
+                continue;
+            }
+            let joined = format!("{}{}", words[i], words[i + 1]);
+            if self.postings.terms.binary_search(&joined).is_err() {
+                continue;
+            }
+            if !checked && named(&words, true) {
+                return None;
+            }
+            checked = true;
+            let mut candidate = words[..i].to_vec();
+            candidate.push(joined);
+            candidate.extend_from_slice(&words[i + 2..]);
+            if named(&candidate, false) {
+                return Some(Correction {
+                    text: candidate.join(" "),
+                    distance: 1,
+                });
+            }
+        }
+        None
+    }
+
+    /// Whether the title of `doc` holds every word.
+    fn title_holds(&self, doc: u32, words: &[String], last_is_prefix: bool) -> bool {
+        let title = normalize(&self.meta.docs[doc as usize].title);
+        let last = words.len() - 1;
+        words.iter().enumerate().all(|(i, word)| {
+            title.split(' ').any(|held| {
+                held == word || (last_is_prefix && i == last && held.starts_with(word.as_str()))
+            })
+        })
     }
 
     /// Whether the title or an alias of `doc` holds every word, the last as a prefix.

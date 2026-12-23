@@ -1155,16 +1155,17 @@ fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
                     .chain(table.body.iter())
                     .chain(table.foot.iter())
                 {
-                    for cell in &row.cells {
-                        let s = plain_text(&cell.content);
-                        if !s.is_empty() {
-                            if !out.is_empty() {
-                                out.push(' ');
-                            }
-                            out.push_str(&s);
+                    // One row per line and a bar between the cells, as the compiler writes the
+                    // stored text, so an excerpt shows the row that matched (#974).
+                    out.push('\n');
+                    for (i, cell) in row.cells.iter().enumerate() {
+                        if i > 0 {
+                            out.push_str(" | ");
                         }
+                        out.push_str(&plain_text(&cell.content));
                     }
                 }
+                out.push('\n');
             }
             Block::Quote { content } => append_blocks_text(content, out),
             Block::StatBlock { title, rows } => {

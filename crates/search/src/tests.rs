@@ -2409,3 +2409,226 @@ fn loading_facet_lists_is_lazy_and_does_not_change_index_equality() {
     assert!(index.doc_lists.0.get().is_some());
     assert_eq!(cold, index);
 }
+
+/// Entries that a query with more than the name, or another form of it, must still find (#975).
+fn named_corpus() -> Vec<DocInput> {
+    let guard = "Feats Weapon Focus (longsword), Improved Critical (longsword); +1 flaming burst \
+                 longsword; wolves; knocked prone, a condition; grappled; pinned.";
+    let mut docs = vec![
+        doc(
+            "feat:wf",
+            "Weapon Focus",
+            "feat",
+            "core",
+            "Choose one weapon.",
+            &[],
+        ),
+        doc(
+            "feat:wfm",
+            "Weapon Focus, Mythic",
+            "rule",
+            "core",
+            "Mythic.",
+            &[],
+        ),
+        doc(
+            "item:fb",
+            "Flaming Burst",
+            "item",
+            "core",
+            "Fire on a critical.",
+            &[],
+        ),
+        doc(
+            "item:f",
+            "Flaming",
+            "item",
+            "core",
+            "Sheathed in fire.",
+            &[],
+        ),
+        doc("rule:prone", "Prone", "rule", "core", "Lying down.", &[]),
+        doc(
+            "rule:gc",
+            "Grapple Conditions",
+            "rule",
+            "core",
+            "Two states.",
+            &[],
+        ),
+        doc(
+            "feat:ig",
+            "Improved Grapple",
+            "feat",
+            "core",
+            "A bonus.",
+            &[],
+        ),
+        doc(
+            "mercy:stunned",
+            "Stunned",
+            "class_option",
+            "core",
+            "stunned stunned",
+            &[],
+        ),
+        doc(
+            "rule:stunned",
+            "Stunned",
+            "rule",
+            "core",
+            "Loses its turn.",
+            &[],
+        ),
+        doc(
+            "creature:wolf",
+            "Wolf",
+            "creature",
+            "core",
+            "A pack hunter.",
+            &[],
+        ),
+        doc(
+            "creature:dire",
+            "Dire Wolf",
+            "creature",
+            "core",
+            "A big one.",
+            &[],
+        ),
+        doc(
+            "item:wolfsbane",
+            "Wolfsbane",
+            "item",
+            "core",
+            "A herb.",
+            &[],
+        ),
+        doc("item:long", "Longsword", "item", "core", "A blade.", &[]),
+        doc("item:short", "Short sword", "item", "core", "A blade.", &[]),
+    ];
+    for i in 0..6 {
+        docs.push(doc(
+            &format!("creature:guard{i}"),
+            &format!("Guard {i}"),
+            "creature",
+            if i == 0 { "apg" } else { "core" },
+            &format!("{guard} A long tale of a short sword and a wall."),
+            &[],
+        ));
+    }
+    docs
+}
+
+#[test]
+fn a_query_with_more_than_the_name_puts_the_named_entry_first() {
+    let idx = build(named_corpus());
+    for (text, first) in [
+        ("weapon focus (longsword)", "feat:wf"),
+        ("Weapon Focus (longsw", "feat:wf"),
+        ("+1 flaming burst", "item:fb"),
+        ("+1 flaming burst longsword", "item:fb"),
+        ("prone condition", "rule:prone"),
+        ("grappled", "rule:gc"),
+        ("grappled condition", "rule:gc"),
+        ("pinned", "rule:gc"),
+        ("wolves", "creature:wolf"),
+        ("dire wolves", "creature:dire"),
+        ("stunned", "rule:stunned"),
+        // No entry holds the bracketed word at all.
+        ("weapon focus (zweihander)", "feat:wf"),
+    ] {
+        assert_eq!(ids(&idx, &q(text))[0], first, "{text}");
+    }
+    // Quotes ask for the exact words, and an ordinary query gains nothing.
+    assert!(!ids(&idx, &q("\"weapon focus (longsword)\"")).contains(&"feat:wf".to_string()));
+    assert_eq!(ids(&idx, &q("weapon focus"))[0], "feat:wf");
+    // A plural names whole title words only.
+    assert!(!ids(&idx, &q("wolves")).contains(&"item:wolfsbane".to_string()));
+}
+
+#[test]
+fn the_counts_include_the_entries_that_a_title_lookup_adds() {
+    let idx = build(named_corpus());
+    for text in [
+        "weapon focus (longsword)",
+        "weapon focus (zweihander)",
+        "+1 flaming burst",
+        "prone condition",
+        "pinned",
+        "wolves",
+        "ac",
+    ] {
+        for filters in [
+            Filters::default(),
+            mk_filters(&["creature"], &[], &[]),
+            mk_filters(&[], &["core"], &[]),
+        ] {
+            let mut query = q(text);
+            query.filters = filters.clone();
+            query.limit = usize::MAX;
+            let counts = idx.filter_counts_eligible(text, &filters, all);
+            let found = idx.search(&query).len() as u32;
+            assert_eq!(counts.total, found, "{text} {filters:?}");
+        }
+    }
+}
+
+#[test]
+fn a_title_lookup_highlights_the_name_and_stops_a_correction() {
+    let idx = build(named_corpus());
+    let hits = idx.search(&q("wolves"));
+    assert_eq!(hits[0].title_matches, vec![(0, 4)]);
+    let hits = idx.search(&q("weapon focus (zweihander)"));
+    assert_eq!(hits[0].title_matches, vec![(0, 6), (7, 12)]);
+    assert_eq!(suggest(&idx, "weapon focus (zweihander)"), None);
+}
+
+#[test]
+fn two_words_that_make_one_name_are_offered_joined_even_when_many_entries_match() {
+    let idx = build(named_corpus());
+    let every = idx.eligible_mask(|_| true);
+    let joined = |text: &str, filters: &Filters| {
+        idx.suggest_joined_words_masked(text, filters, &every)
+            .map(|c| c.text)
+    };
+    let none = Filters::default();
+    assert!(ids(&idx, &q("long sword")).len() > CORRECTION_MAX_HITS);
+    assert_eq!(joined("long sword", &none).as_deref(), Some("longsword"));
+    assert_eq!(joined("Long Sword", &none).as_deref(), Some("longsword"));
+    // A title already holds the words as typed, no word joins, or the reader is still typing.
+    assert_eq!(joined("short sword", &none), None);
+    assert_eq!(joined("weapon focus", &none), None);
+    assert_eq!(joined("long swo", &none), None);
+    assert_eq!(joined("longsword", &none), None);
+    assert_eq!(joined("\"long sword\"", &none), None);
+    // The name must be in the scope and in an active book.
+    let creatures = mk_filters(&["creature"], &[], &[]);
+    assert_eq!(joined("long sword", &creatures), None);
+    let off = idx.eligible_mask(|doc| doc.id != "item:long");
+    assert_eq!(
+        idx.suggest_joined_words_masked("long sword", &none, &off),
+        None
+    );
+}
+
+#[test]
+fn an_excerpt_from_a_table_shows_only_the_row_that_matched() {
+    let table = "Level by level.\nAge | Middle | Old\nGrippli | 12 years | +1d4\n\
+                 Kitsune | 15 years | +1d4\nLashunta | 20 years | +1d6\nAfter the table.";
+    let idx = build(vec![doc("a", "Age", "rule", "core", table, &[])]);
+    let snippet = &idx.search(&q("kitsune"))[0].snippet;
+    assert_eq!(snippet.text, "…Kitsune · 15 years · +1d4…");
+    // Each separator is one byte longer than the stored bar, and the marks follow it.
+    let snippet = &idx.search(&q("kitsune years"))[0].snippet;
+    let marks: Vec<&str> = snippet
+        .matches
+        .iter()
+        .map(|&(a, b)| &snippet.text[a..b])
+        .collect();
+    assert_eq!(marks, ["Kitsune", "years"]);
+    // Prose keeps the full window.
+    let snippet = &idx.search(&q("after"))[0].snippet;
+    assert!(snippet.text.ends_with("After the table."));
+    assert!(snippet.text.contains("Lashunta · 20 years"));
+}
