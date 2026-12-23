@@ -9,7 +9,7 @@ use crate::library::Library;
 use crate::route::Route;
 use crate::views::icons;
 use crate::views::rich::plain_text;
-use crate::views::util::{kind_name, local_resource, sort_key};
+use crate::views::util::{kind_and_book, kind_name, local_resource, sort_key};
 use cast_iron_schema::{BacklinkSource, Block, EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -25,8 +25,8 @@ pub struct BacklinkRow {
     pub source: EntryId,
     pub title: String,
     pub kind: EntryKind,
-    /// The publication that owns the source, shown on the row.
-    pub book: String,
+    /// The publication that owns the source, shown on the row. `None` for a topic page.
+    pub book: Option<String>,
     /// The heading in the current entry that the source linked to, when one source reaches
     /// this target through exactly one anchor.
     pub anchor: Option<String>,
@@ -58,10 +58,11 @@ pub fn rows(library: &Library, sources: &[BacklinkSource]) -> Vec<BacklinkRow> {
         let Some(stub) = library.stub(&source) else {
             continue;
         };
-        let book_id = library.row_book(stub);
-        let book = library
-            .source(book_id)
-            .map_or_else(|| "Other".to_string(), |source| source.title.clone());
+        let book = library.row_book(stub).map(|id| {
+            library
+                .source(id)
+                .map_or_else(|| "Other".to_string(), |source| source.title.clone())
+        });
         out.push(BacklinkRow {
             source: stub.id.clone(),
             title: stub.title.clone(),
@@ -227,7 +228,7 @@ fn row_view(
         .href();
         view! { <a class="muted backlink-anchor" href=href>{format!("at {text}")}</a> }
     });
-    let meta = format!("{kind} · {}", row.book);
+    let meta = kind_and_book(kind, row.book.as_deref());
     let _ = library;
     view! {
         <li>
@@ -273,7 +274,7 @@ mod tests {
                 source: EntryId::parse(format!("ref/rule/{i}")).unwrap(),
                 title: format!("Entry {i}"),
                 kind: EntryKind::Rule,
-                book: "Book".into(),
+                book: Some("Book".into()),
                 anchor: None,
             })
             .collect();
@@ -290,7 +291,7 @@ mod tests {
                     source: EntryId::parse(format!("ref/rule/{i}")).unwrap(),
                     title: format!("Entry {i}"),
                     kind: EntryKind::Rule,
-                    book: "Book".into(),
+                    book: Some("Book".into()),
                     anchor: None,
                 })
                 .collect();

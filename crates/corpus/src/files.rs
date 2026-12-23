@@ -598,7 +598,8 @@ pub fn read_exclusions(path: &Path, text: &str) -> Result<Exclusions> {
     Ok(exclusions)
 }
 
-/// `history.toml`: the frozen part of the import report. Never edited.
+/// `history.toml`: the frozen part of the import report. Not edited, except that a page that
+/// becomes a topic page loses its `[[book_order.unplaced]]` row (`check_topics.rs`).
 pub fn write_history(history: &CoverageHistory) -> String {
     toml::to_string(history).expect("history serializes")
 }

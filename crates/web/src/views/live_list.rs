@@ -508,6 +508,7 @@ fn page(
                     &chosen_book,
                     || library.row_book(stub),
                 )
+                .unwrap_or_default()
                 .to_owned()
             };
             let books: Vec<String> = stubs.iter().map(row_source).collect();

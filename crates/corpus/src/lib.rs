@@ -30,6 +30,7 @@ mod check_memberships;
 mod check_powers;
 mod check_printed_trades;
 mod check_residue;
+mod check_topics;
 mod check_trades;
 pub mod cli;
 mod config;

@@ -173,11 +173,14 @@ impl DocLists {
                 .entry(doc.kind.to_string())
                 .or_default()
                 .push(ord);
-            lists
-                .sources
-                .entry(doc.source.to_string())
-                .or_default()
-                .push(ord);
+            // A topic page has no source (#989), so no book counts it.
+            if !doc.source.is_empty() {
+                lists
+                    .sources
+                    .entry(doc.source.to_string())
+                    .or_default()
+                    .push(ord);
+            }
             for book in extra.get(&ord).into_iter().flatten() {
                 lists.sources.entry(book.clone()).or_default().push(ord);
             }

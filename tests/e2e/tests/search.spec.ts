@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, num, offNotice, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
+import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, visibleWithout, num, offNotice, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -10,9 +10,9 @@ const entries = [...corpus.entries.values()];
 const thirdParty = new Set<string>(
   corpus.catalog.sources.filter((row: any) => row.third_party).map((row: any) => row.id as string),
 );
-/** The catalog rows the default active set shows: every entry with a member book that is not third party. */
+/** The catalog rows the default active set shows: every entry with a book that is not third party. */
 const activeStubs = corpus.catalog.entries.filter(
-  (stub: any) => memberBooks(stub).some((book) => !thirdParty.has(book)),
+  (stub: any) => visibleWithout(stub, thirdParty),
 );
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

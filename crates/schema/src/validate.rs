@@ -2,7 +2,7 @@
 
 use crate::{
     Block, BookIndex, BookNode, Catalog, EntryId, EntryKind, EntryStub, Inline, RelationEdge,
-    RelationIndex, RelationKind, RuleEntry, SpellLists, TableRow, TypedFields,
+    RelationIndex, RelationKind, RuleEntry, SpellLists, TableRow, TypedFields, topics,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,6 +40,8 @@ pub fn validate_library(entries: &[RuleEntry], catalog: &Catalog) -> Vec<Validat
     // Membership is one derived fact: each stub carries what its entry's `source_ids` say.
     let stubs: std::collections::BTreeMap<&EntryId, &EntryStub> =
         cast_iron_sort::map_of(catalog.entries.iter().map(|stub| (&stub.id, stub)));
+    let by_id: BTreeMap<&EntryId, &RuleEntry> =
+        cast_iron_sort::map_of(entries.iter().map(|entry| (&entry.id, entry)));
     for entry in entries {
         let Some(stub) = stubs.get(&entry.id) else {
             continue;
@@ -52,6 +54,20 @@ pub fn validate_library(entries: &[RuleEntry], catalog: &Catalog) -> Vec<Validat
                     stub.books, entry.source_ids
                 ),
             ));
+        }
+        // The books of a topic page's topics are the second derived fact (#989).
+        let listed = topics::listed_books(entry, &|id| by_id.get(id).copied());
+        if stub.listed_books != listed {
+            errors.push(error(
+                &entry.id,
+                format!(
+                    "catalog listed books {:?} differ from the books of the listed topics {listed:?}",
+                    stub.listed_books
+                ),
+            ));
+        }
+        if topics::is_topic_page(entry) && listed.is_empty() {
+            errors.push(error(&entry.id, "no listed topic is in a book"));
         }
     }
     check_part_cycles(entries, &mut errors);
@@ -265,7 +281,7 @@ fn validate_entry(
     if entry.title.trim().is_empty() {
         errors.push(error(id, "empty title"));
     }
-    if entry.source_ids.is_empty() {
+    if entry.source_ids.is_empty() && !topics::is_topic_page(entry) {
         errors.push(error(id, "no source"));
     }
     for source in &entry.source_ids {
@@ -518,6 +534,7 @@ mod tests {
                     title: e.title.clone(),
                     source: "cr".into(),
                     books: vec![],
+                    listed_books: vec![],
                     parent: None,
                     shard: "entries/rule-000.json".into(),
                 })
@@ -547,6 +564,73 @@ mod tests {
         );
         catalog.entries[0].books = vec!["cr".into(), "um".into()];
         assert_eq!(validate_library(&entries, &catalog), vec![]);
+    }
+
+    /// `ref/rule/page` lists `ref/rule/a`, and the stub of the page carries the book of `a`.
+    fn topic_library() -> (Vec<RuleEntry>, Catalog) {
+        let mut page = entry("ref/rule/page");
+        page.source_ids.clear();
+        page.tags = vec![topics::TOPIC_TAG.into()];
+        page.body = vec![Block::EntryLink {
+            target: EntryId::parse("ref/rule/a").unwrap(),
+            title: "A".into(),
+        }];
+        let entries = vec![entry("ref/rule/a"), page];
+        let mut catalog = catalog(&entries);
+        catalog.entries[1].source.clear();
+        catalog.entries[1].listed_books = vec!["cr".into()];
+        (entries, catalog)
+    }
+
+    #[test]
+    fn a_topic_page_needs_no_source() {
+        let (entries, catalog) = topic_library();
+        assert_eq!(validate_library(&entries, &catalog), vec![]);
+        assert_eq!(catalog.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_page_without_a_source_that_is_no_topic_page_is_still_an_error() {
+        let no_source = |entries: &[RuleEntry], catalog: &Catalog| {
+            validate_library(entries, catalog)
+                .iter()
+                .any(|e| e.entry == "ref/rule/page" && e.problem == "no source")
+        };
+        let (mut entries, catalog) = topic_library();
+        entries[1].tags.clear();
+        assert!(no_source(&entries, &catalog));
+        let (mut entries, catalog) = topic_library();
+        entries[1].body.clear();
+        assert!(no_source(&entries, &catalog));
+        let (mut entries, catalog) = topic_library();
+        entries[1].kind = EntryKind::Skill;
+        assert!(no_source(&entries, &catalog));
+    }
+
+    #[test]
+    fn a_topic_page_reaches_a_book_and_its_stub_says_which() {
+        let problems = |entries: &[RuleEntry], catalog: &Catalog| {
+            validate_library(entries, catalog)
+                .into_iter()
+                .map(|e| e.problem)
+                .collect::<Vec<_>>()
+        };
+        let (entries, mut catalog) = topic_library();
+        catalog.entries[1].listed_books = vec!["um".into()];
+        let found = problems(&entries, &catalog);
+        assert!(found[0].contains("catalog listed books"), "{found:?}");
+
+        // A page that lists only itself reaches no book.
+        let (mut entries, mut catalog) = topic_library();
+        entries[1].body = vec![Block::EntryLink {
+            target: EntryId::parse("ref/rule/page").unwrap(),
+            title: "Page".into(),
+        }];
+        catalog.entries[1].listed_books.clear();
+        assert_eq!(
+            problems(&entries, &catalog),
+            ["no listed topic is in a book"]
+        );
     }
 
     #[test]

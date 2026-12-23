@@ -215,7 +215,7 @@ async fn load(library: &Library, ids: &[EntryId]) -> Result<Vec<OptionRow>, Stri
         .into_iter()
         .filter_map(|(id, facts)| {
             let stub = library.stub(&id)?;
-            let source = library.row_book(stub).to_string();
+            let source = library.row_book(stub).unwrap_or_default().to_string();
             let book = library
                 .source(&source)
                 .map_or_else(|| source.clone(), |info| info.title.clone());

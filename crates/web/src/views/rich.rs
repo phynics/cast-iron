@@ -706,13 +706,13 @@ impl Renderer {
                 .hub
                 .as_ref()
                 .and_then(|hub| library.entry_row_book(hub));
-            let name = library
-                .source(listed)
-                .map_or(listed, |source| &source.title);
-            Some((
-                listed_book_label(listed, name, hub),
-                !library.is_entry_active(target),
-            ))
+            let label = listed.and_then(|listed| {
+                let name = library
+                    .source(listed)
+                    .map_or(listed, |source| source.title.as_str());
+                listed_book_label(listed, name, hub)
+            });
+            Some((label, !library.is_entry_active(target)))
         });
         let (book, inactive) = credit.unwrap_or((None, false));
         let book = book.map(|book| {
@@ -737,7 +737,7 @@ impl Renderer {
 /// The book an `entry-link` row names after its link (#461): the listed entry's row book, by its
 /// display title. A row never repeats the book of the page it stands on, so a hub that lists
 /// entries of its own book shows no label there. `hub_book` is the page's own row book, when
-/// known.
+/// known. A topic page is in no book, so each of its rows shows one.
 fn listed_book_label(listed: &str, title: &str, hub_book: Option<&str>) -> Option<String> {
     (hub_book != Some(listed)).then(|| title.to_string())
 }

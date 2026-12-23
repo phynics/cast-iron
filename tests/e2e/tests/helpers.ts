@@ -1083,14 +1083,16 @@ export function pathToEntry(nodes: TocNode[], id: string, base: number[] = []): 
 interface MemberStub {
   source: string;
   books?: string[];
+  listed_books?: string[];
 }
 
 /**
  * The books an entry belongs to: `books` on its catalog stub, which the compiler derives from the
  * entry's `source_ids`, else its one `source` (`EntryStub::member_books` in the schema). Book
- * placement in `books.json` plays no part (#394).
+ * placement in `books.json` plays no part (#394). A topic page has no source and is in no book.
  */
 export function memberBooks(stub: MemberStub): string[] {
+  if (!stub.source) return [];
   return stub.books && stub.books.length > 0 ? stub.books : [stub.source];
 }
 
@@ -1124,7 +1126,7 @@ export function latestPrintingGroups(
     const entry = corpus.entries.get(stub.id)!;
     return JSON.stringify([entry.body, entry.fields, entry.tags]);
   };
-  const bookTitle = (stub: any) => (sources.get(stub.source)?.title as string).toLowerCase();
+  const bookTitle = (stub: any) => (sources.get(stub.source)?.title ?? "").toLowerCase();
   const groups = new Map<string, any[]>();
   for (const stub of corpus.catalog.entries) {
     if (kind && stub.kind !== kind) continue;
@@ -1175,10 +1177,13 @@ export function isMember(stub: MemberStub, book: string): boolean {
   return memberBooks(stub).includes(book);
 }
 
-/** True when the reader still sees the entry with the `off` books turned off: any member book is on. */
+/**
+ * True when the reader still sees the entry with the `off` books turned off: any member book is on,
+ * or, for a topic page, the book of any listed topic (`BookMembership::is_visible`).
+ */
 export function visibleWithout(stub: MemberStub, off: Iterable<string>): boolean {
   const disabled = new Set(off);
-  return memberBooks(stub).some((book) => !disabled.has(book));
+  return [...memberBooks(stub), ...(stub.listed_books ?? [])].some((book) => !disabled.has(book));
 }
 
 let cachedPlacements: Map<string, string> | undefined;

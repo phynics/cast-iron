@@ -173,6 +173,7 @@ mod tests {
             title: title.into(),
             source: book.into(),
             books: vec![],
+            listed_books: vec![],
             parent: None,
             shard: "entries/x.json".into(),
         }

@@ -19,7 +19,7 @@ books.toml                      curated chapter order (BookIndex); formats 1 and
 books/<publication-id>.toml     one curated book; format 3 (replaces books.toml)
 legal.toml                      licences, Product Identity, per-publication bases, Section 15, dataset pins
 exclusions.toml                 what the import left out and why; rows are only appended, a later row can supersede one
-history.toml                    frozen results of the import; never edited
+history.toml                    frozen results of the import; not edited (one exception: a topic page)
 aliases.toml                    legacy-to-canonical map (optional, when the library has one)
 option-groups.toml              class-option vocabulary (optional, schema 4)
 membership-exceptions.toml      book memberships that stay without a `[[sources]]` row on purpose (optional; read only by corpus-check)
@@ -102,10 +102,10 @@ class level and the full body below.
 | `kind` | string | `EntryKind` slug: `rule`, `spell`, `feat`, `creature`, `item`, `class`, `prestige_class`, `race`, `skill`, `affliction`, `trap`, `haunt`, `deity`, `template`, `trait`, `racial_trait`, `archetype`, `class_option`. Required. |
 | `title` | string | Display title. Required. |
 | `aon` | string | Optional Archives of Nethys page, as a path relative to `https://aonprd.com/`, such as `FeatDisplay.aspx?ItemName=Power%20Attack`. It names a `*Display.aspx` page with `ItemName`, `FixedName`, or `FinalName`; no scheme, host, leading slash, or fragment. |
-| `source_ids` | array of strings | Publication ids. Every one must exist in `publications.toml`. |
+| `source_ids` | array of strings | Publication ids. Every one must exist in `publications.toml`. Every entry names at least one, except a [topic page](#topic-pages). |
 | `section` | array of strings | Breadcrumb inside the rules hierarchy. |
 | `parent` | string | Containing rules entry; must resolve to another entry. Omitted when absent. |
-| `tags` | array of strings | Stable labels such as `standard_race`. |
+| `tags` | array of strings | Stable labels such as `standard_race`. `topic-index` marks a [topic page](#topic-pages). |
 | `race_group` | string | Optional header key for a `race` entry: `core_race`, `featured_race`, `uncommon_race`, or `other_race`. The first three are the Advanced Race Guide's printed chapters; `other_race` is a race printed outside them. `corpus-check` requires it on every entry of kind `race` once any race carries it, so the corpus pinned before the data still compiles; the pin and that check therefore land in the same change. The key is rejected on every other kind. |
 | `provenance` | array of tables | Optional. `dataset`, `record`, `path` of the upstream record the entry came from. **Frozen history: do not edit it, and leave it out of a new entry.** |
 | `license_refs` | array of strings | Omitted when it equals `[defaults] license_refs` in `corpus.toml` (today `["ogl-1.0a", "legal#community-use"]`). Written only for an entry that differs; an empty list is written as `license_refs = []`. Each value is a licence id from `legal.toml`, or `legal#community-use`. |
@@ -159,6 +159,68 @@ the order shown; the writer leaves out an absent `page` or `via`. `corpus-check`
 
 The compiler carries the rows to the client as the optional `expanded_in` entry field. It is
 additive, so the schema version does not change.
+
+### Topic pages
+
+A topic page is a rules page that only lists topics of several books, such as `Specific Rulesets`.
+No book prints the page, so it names none:
+
+```markdown
++++
+id = "ref/rule/specific-rulesets"
+kind = "rule"
+title = "Specific Rulesets"
+tags = ["topic-index"]
+
+[fields]
+kind = "none"
++++
+
+These rules cover narrow cases.
+
+::: entry-link
+target = "ref/rule/performance-combat"
+title = "Performance Combat"
+:::
+```
+
+A topic page fulfils all of these conditions, and it is the only entry that may leave `source_ids`
+out:
+
+- its `kind` is `rule`;
+- its `tags` hold `topic-index`;
+- it has no `source_ids` and no `[[sources]]` row;
+- its body has at least one `entry-link` block, at the top level or inside a list or a quote.
+
+The tag states the intention. Without it, a page that lost its `source_ids` by mistake would pass.
+
+**The books of the listed topics are derived.** Do not write them. The compiler reads the
+`source_ids` of each entry that an `entry-link` block of the page names, in page order, and keeps each
+book once. A listed topic page gives the books of its own topics, and the compiler reads each page
+once, so a loop ends. A link in a paragraph does not count. The reader sees the page while any of
+these books is active. The page is a member of none of them: no book counts it, no book filter finds
+it, and no row names a book for it. The Books page lists the topic pages in its last group, `Rules by
+topic`, and search finds them.
+
+`corpus-check` fails when:
+
+- an entry has no `source_ids` and no `topic-index` tag;
+- an entry has the tag and misses one of the other conditions (the message says which);
+- the topics that the page lists are in no book, for example because two topic pages list only each
+  other. No reader would ever see the page;
+- a book file places the page. The rule for every placement covers this: a book can place only an
+  entry that names the book in `source_ids`;
+- `membership-exceptions.toml` still has a row for the page and one of its former books;
+- `history.toml` still has a `[[book_order.unplaced]]` row for the page (see [Coverage](#coverage)).
+
+So the change that takes the book away from a page also removes its node from the book file, its
+`[[sources]]` rows and those two rows. The warning about links to third-party content does not apply
+to a topic page, because the page lists topics of several books on purpose. The page keeps its
+`license_refs`.
+
+The keys are not new, so the format number does not change. The app must know topic pages before a
+pin can hold one: a library with a page without a book needs schema 11 (decision
+`2026-12-23-topic-pages-have-no-book`).
 
 ### Typed fields
 
@@ -793,7 +855,10 @@ cannot state, kept as they were at the cut:
 - `[book_order]`, how upstream page numbers placed entries in books.
 
 Do not edit the file. These values describe the import, not the corpus. The
-upstream dataset pins stay in `legal.toml`.
+upstream dataset pins stay in `legal.toml`. There is one exception: when an entry becomes a
+[topic page](#topic-pages), delete its `[[book_order.unplaced]]` row. The row names a book that shows
+the entry without a place, and the page is in no book now. `corpus-check` fails until the row is gone.
+The counts in `[book_order]` stay as they are, because they count what the import did.
 
 `cargo xtask content` derives the report from these files and writes it to
 `coverage.json`.
@@ -1195,6 +1260,8 @@ file and line, when:
   for every node with an entry, in a printed chapter, a catch-all, `Page order` or `Unpaged`
   chapter alike. The message names the line, the book, the node title, its top-level chapter, the entry and its
   `source_ids`. Remove the placement, or add the book to `source_ids` when it prints the entry;
+- an entry names no book and is not a topic page, or a page with the `topic-index` tag breaks a rule
+  of [Topic pages](#topic-pages);
 - a `[[books]]` block has no row in `publications.toml`. A book is a printed publication, so a
   web post or comic issue gets no book;
 - `exclusions.toml` repeats a row, resolves one row twice, has a `resolved` row that matches no
@@ -1212,7 +1279,7 @@ file and line, when:
 book:
 
 - a body link in an entry with no third-party source targets an entry whose `source_ids`
-  are all third-party;
+  are all third-party (a [topic page](#topic-pages) may list such an entry);
 - an entry mixes third-party and Paizo `source_ids`.
 
 The second rule is a heuristic. The corpus has no per-paragraph source attribution. The

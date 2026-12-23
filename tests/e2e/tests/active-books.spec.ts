@@ -244,7 +244,7 @@ const isAdventure = (row: any) =>
 /** An entry that only Adventures-tier books print, so deactivating Adventures hides it. */
 function adventureEntry() {
   const adventures = new Set(corpus.catalog.sources.filter(isAdventure).map((source) => source.id));
-  const stub = corpus.catalog.entries.find((candidate) => memberBooks(candidate).every((book) => adventures.has(book)));
+  const stub = corpus.catalog.entries.find((candidate) => candidate.source && memberBooks(candidate).every((book) => adventures.has(book)));
   if (!stub) throw new Error("The compiled corpus has no entry in an Adventures-tier book.");
   return { id: stub.id, source: corpus.catalog.sources.find((row) => row.id === stub.source)!, entry: corpus.entries.get(stub.id)! };
 }
