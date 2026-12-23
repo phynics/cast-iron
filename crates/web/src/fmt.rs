@@ -1,5 +1,7 @@
 //! Display helpers that do not need the browser.
 
+use crate::js::ShellInfo;
+
 /// `11735022` becomes `11.2 MB`. Uses 1024-based units.
 pub fn bytes(value: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
@@ -133,12 +135,36 @@ pub fn library_release(manifest: &cast_iron_schema::ContentManifest) -> String {
     )
 }
 
-/// Settings: `Released 7 Nov 2026 (5ec392ee…)`. A build without a commit date shows the shell
-/// hash alone.
-pub fn app_label(date: Option<&str>, shell_version: &str) -> String {
-    match date.and_then(day_month_year) {
-        Some(date) => format!("Released {date} ({})", short_hash(shell_version)),
-        None => shell_version.to_string(),
+/// Settings: `1.1.0 · Released 7 Nov 2026`. A worker that reports no version (v1.0.0 and older)
+/// shows its [`app_build`].
+pub fn app_label(shell: &ShellInfo) -> String {
+    let Some(release) = &shell.release else {
+        return app_build(shell);
+    };
+    match shell.date.as_deref().and_then(day_month_year) {
+        Some(date) => format!("{release} · Released {date}"),
+        None => release.clone(),
+    }
+}
+
+/// Which build it is, for Diagnostics: `1.1.0 · Released 7 Nov 2026 (5ec392ee…)`. A build without
+/// a commit date shows its whole shell hash.
+pub fn app_build(shell: &ShellInfo) -> String {
+    let build = match shell.date.as_deref().and_then(day_month_year) {
+        Some(date) => format!("Released {date} ({})", short_hash(&shell.version)),
+        None => shell.version.clone(),
+    };
+    match &shell.release {
+        Some(release) => format!("{release} · {build}"),
+        None => build,
+    }
+}
+
+/// The app version in a problem report: `1.1.0 (5ec392ee12345678)`.
+pub fn app_report(shell: &ShellInfo) -> String {
+    match &shell.release {
+        Some(release) => format!("{release} ({})", shell.version),
+        None => shell.version.clone(),
     }
 }
 
@@ -256,15 +282,34 @@ mod tests {
             "v0.1.6 (v48ce0901…)"
         );
         assert_eq!(corpus_label(None, "v48ce09016271a01a"), "v48ce09016271a01a");
+    }
+
+    #[test]
+    fn the_app_label_names_the_version_and_an_older_worker_its_hash() {
+        let shell = |release: Option<&str>, date: Option<&str>| ShellInfo {
+            version: "5ec392ee12345678".into(),
+            release: release.map(str::to_string),
+            date: date.map(str::to_string),
+        };
+        let day = Some("2026-11-07");
+        let current = shell(Some("1.1.0"), day);
+        assert_eq!(app_label(&current), "1.1.0 · Released 7 Nov 2026");
         assert_eq!(
-            app_label(Some("2026-11-07"), "5ec392ee12345678"),
-            "Released 7 Nov 2026 (5ec392ee…)"
+            app_build(&current),
+            "1.1.0 · Released 7 Nov 2026 (5ec392ee…)"
         );
-        assert_eq!(app_label(None, "5ec392ee12345678"), "5ec392ee12345678");
-        assert_eq!(
-            app_label(Some("not-a-date"), "5ec392ee12345678"),
-            "5ec392ee12345678"
-        );
+        assert_eq!(app_report(&current), "1.1.0 (5ec392ee12345678)");
+        let undated = shell(Some("1.1.0"), None);
+        assert_eq!(app_label(&undated), "1.1.0");
+        assert_eq!(app_build(&undated), "1.1.0 · 5ec392ee12345678");
+
+        let older = shell(None, day);
+        assert_eq!(app_label(&older), "Released 7 Nov 2026 (5ec392ee…)");
+        assert_eq!(app_build(&older), app_label(&older));
+        assert_eq!(app_report(&older), "5ec392ee12345678");
+        for date in [None, Some("not-a-date")] {
+            assert_eq!(app_label(&shell(None, date)), "5ec392ee12345678");
+        }
     }
 
     #[test]

@@ -229,23 +229,27 @@ pub async fn check_shell_update() -> Result<(), String> {
 /// What the selected service worker reports about the app shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellInfo {
+    /// The hash of the shell files, which also names the shell's cache.
     pub version: String,
+    /// The app version, such as `1.1.0`. A worker of v1.0.0 or older does not report one.
+    pub release: Option<String>,
     /// The ISO date of the commit the shell was built from, when git was available.
     pub date: Option<String>,
 }
 
-/// The shell version and build date that the selected service worker reports.
+/// The version and build date that the selected service worker reports.
 pub async fn shell_info(waiting: bool) -> Option<ShellInfo> {
     let value = shell_info_js(waiting).await.ok()?;
     if value.is_null() || value.is_undefined() {
         return None;
     }
     let get = |name: &str| Reflect::get(&value, &JsValue::from_str(name)).ok();
-    let version = get("version")?.as_string()?;
-    let date = get("date")
-        .and_then(|date| date.as_string())
-        .filter(|date| !date.is_empty());
-    Some(ShellInfo { version, date })
+    let text = |name: &str| get(name)?.as_string().filter(|text| !text.is_empty());
+    Some(ShellInfo {
+        version: text("version")?,
+        release: text("release"),
+        date: text("date"),
+    })
 }
 
 /// The window event that fires when the install prompt appears or goes away.

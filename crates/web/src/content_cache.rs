@@ -2,12 +2,13 @@
 //! `cast-iron-content-<version>`. Keys are the document-relative `content/<path>` URLs.
 //! The service worker never touches these caches.
 
+use cast_iron_schema::{APP_NOTES_FILE, ReleaseNotes};
 use futures::future::Either;
-use js_sys::Uint8Array;
+use js_sys::{Promise, Uint8Array};
 use std::cell::Cell;
 use std::rc::Rc;
-use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{AbortController, Cache, CacheStorage, Request, Response};
 
@@ -77,6 +78,36 @@ pub async fn read(cache: &Cache, path: &str) -> Result<Option<Vec<u8>>, String> 
     let found = JsFuture::from(cache.match_with_str(&url(path)))
         .await
         .map_err(|e| describe(&e))?;
+    body(found).await
+}
+
+/// The notes of the app shell whose worker reports `shell` as its version, newest first. A worker
+/// stores its shell before it waits, so the notes of a waiting update need no request. Empty for a
+/// shell without the file (v1.0.0 and older) and when the cache cannot be read.
+pub async fn shell_notes(shell: &str) -> Vec<ReleaseNotes> {
+    let name = format!("cast-iron-shell-{shell}");
+    let read = async {
+        // `open` would create a missing cache.
+        if !settled(storage()?.has(&name)).await?.is_truthy() {
+            return Ok(None);
+        }
+        let cache: Cache = settled(storage()?.open(&name)).await?.unchecked_into();
+        body(settled(cache.match_with_str(APP_NOTES_FILE)).await?).await
+    };
+    let bytes: Result<Option<Vec<u8>>, String> = read.await;
+    bytes
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+async fn settled(promise: Promise) -> Result<JsValue, String> {
+    JsFuture::from(promise).await.map_err(|e| describe(&e))
+}
+
+/// The bytes of what a cache lookup found.
+async fn body(found: JsValue) -> Result<Option<Vec<u8>>, String> {
     if found.is_undefined() {
         return Ok(None);
     }

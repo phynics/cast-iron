@@ -3,6 +3,7 @@
 
 use crate::app::{AppCheck, use_app};
 use crate::book_presets;
+use crate::content_cache;
 use crate::density::{self, Density};
 use crate::fmt;
 use crate::install::{
@@ -18,6 +19,8 @@ use crate::theme::{self, Theme};
 use crate::updates::use_updates;
 use crate::views::icons;
 use crate::views::installer::{InstallMode, InstallPanel};
+use crate::views::release_notes;
+use cast_iron_schema::{ReleaseNotes, notes_since};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
@@ -520,8 +523,21 @@ fn VersionSection() -> impl IntoView {
         &active.content_version,
     );
     let book_count = library.sources().len();
-    let shell = RwSignal::new(None::<Option<js::ShellInfo>>);
-    spawn_local(async move { shell.set(Some(js::shell_info(false).await)) });
+    // The worker and its notes arrive together, so that the row changes once.
+    let shell = RwSignal::new(None::<Option<(js::ShellInfo, Vec<ReleaseNotes>)>>);
+    spawn_local(async move {
+        let found = match js::shell_info(false).await {
+            Some(info) => {
+                let notes = content_cache::shell_notes(&info.version).await;
+                Some((info, notes))
+            }
+            None => None,
+        };
+        let _ = shell.try_set(Some(found));
+    });
+    let library_tag = library.manifest().corpus_tag.clone();
+    let library_notes =
+        release_notes::installed(library.manifest().releases.clone(), library_tag.as_deref());
     let released = fmt::library_date(library.manifest());
     let app_check = app.app_check;
     // The header's "Updated" has done its work once the reader has seen this section.
@@ -572,9 +588,17 @@ fn VersionSection() -> impl IntoView {
                 <p class="muted">"Updates the reader and its offline features."</p>
                 <p><span class="muted">"Installed · "</span><span data-testid="shell-version">{move || match shell.get() {
                     None => "Checking…".to_string(),
-                    Some(Some(info)) => fmt::app_label(info.date.as_deref(), &info.version),
+                    Some(Some((info, _))) => fmt::app_label(&info),
                     Some(None) => "Version unavailable until you reload".to_string(),
                 }}</span></p>
+                {move || shell.get().flatten().map(|(info, notes)| {
+                    let release = info.release.as_deref();
+                    // Without a version, the line above already names the build.
+                    let build = release.map(|_| view! {
+                        <p class="muted" data-testid="shell-build">{format!("Build {}", fmt::short_hash(&info.version))}</p>
+                    });
+                    view! { {build}{release_notes::installed(notes, release)} }
+                })}
                 <p role="status" data-testid="app-check-status">
                     {move || match app_check.get() {
                         AppCheck::Reloading => "Waiting for the new app to take over…",
@@ -588,9 +612,16 @@ fn VersionSection() -> impl IntoView {
                         AppCheck::Failed => "Couldn’t check for an app update. Reload this page while online and try again.",
                     }}
                 </p>
-                {move || app.shell_update.get().map(|label| view! {
+                {move || app.shell_update.get().map(|update| view! {
                     <div data-testid="app-update">
-                        <p><strong>"Update ready"</strong>" · "{label}</p>
+                        <p>
+                            <strong>"Update ready"</strong>" · "
+                            {update.from.map(|from| view! {
+                                {from}<span class="sr-only">" to "</span>{icons::arrow_right("version-arrow")}
+                            })}
+                            {update.label}
+                        </p>
+                        {release_notes::waiting(update.notes, "app")}
                         <button class="btn btn-primary" type="button" aria-disabled=move || reloading().then_some("true")
                             on:click=move |_| {
                                 if untrack(reloading) {
@@ -619,11 +650,16 @@ fn VersionSection() -> impl IntoView {
                 <p class="muted">"Updates the rules, books and search index."</p>
                 <p><span class="muted">"Installed · "</span><span data-testid="library-version">{corpus_label}</span>" · "{released}</p>
                 <p class="muted"><span data-testid="library-size">{fmt::bytes(active.total_bytes)}</span>" on this device · "<span data-testid="library-books">{fmt::count(book_count)}</span>" books"</p>
+                {library_notes}
                 <p role="status" data-testid="update-status">
                     {move || if updates.checking.get() { "Checking the library…" } else if !app.online.get() && updates.result.get() == crate::updates::UP_TO_DATE { "Offline. The library was up to date at the last check." } else { updates.result.get() }}
                 </p>
                 {move || updates.library_update.get().map(|found| {
                     let is_paused = found.paused.is_some();
+                    let changes = release_notes::waiting(
+                        notes_since(&found.notes, library_tag.as_deref()),
+                        "library",
+                    );
                     let mut label = found.label;
                     if found.bytes > 0 {
                         label.push_str(&format!(" · {}", fmt::bytes(found.bytes)));
@@ -631,6 +667,7 @@ fn VersionSection() -> impl IntoView {
                     view! {
                         <div data-testid="library-update">
                             <p><strong>{move || if updates.phase.with(Phase::is_busy) { "Updating" } else { "Update available" }}</strong>" · "{label}</p>
+                            {changes}
                             {if let Some(paused) = found.paused {
                                 view! {
                                     <p role="status" data-testid="update-paused">{paused.label()}</p>

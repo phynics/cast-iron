@@ -1,6 +1,8 @@
 //! The application shell: boot, theme, service worker, offline state, and the Reader frame.
 
+use crate::content_cache;
 use crate::density::{self, Density};
+use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::install;
 use crate::js;
@@ -34,6 +36,7 @@ use crate::views::{
     settings::Settings,
     spells::{self, SpellListView, SpellsHub},
 };
+use cast_iron_schema::{ReleaseNotes, notes_since};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
@@ -80,13 +83,49 @@ pub struct AppCtx {
     pub recents: RwSignal<Vec<Recent>>,
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
-    pub shell_update: RwSignal<Option<String>>,
+    pub shell_update: RwSignal<Option<ShellUpdate>>,
     /// A library update just finished. The Reader that opens on the new library takes this.
     pub library_updated: RwSignal<bool>,
-    /// The shell version that the controlling service worker reports, once it answers. The
-    /// report link reads it; Settings asks the same worker for the same value.
+    /// The app version and shell hash that the controlling service worker reports, once it
+    /// answers. The report link reads it; Settings asks the same worker.
     pub app_version: RwSignal<Option<String>>,
     pub online: RwSignal<bool>,
+}
+
+/// A newer app shell that waits for a reload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellUpdate {
+    /// The installed version, when the update has another number.
+    pub from: Option<String>,
+    pub label: String,
+    /// What the releases after the installed one changed, newest first.
+    pub notes: Vec<ReleaseNotes>,
+}
+
+impl ShellUpdate {
+    /// Asks both workers and reads the notes in the waiting worker's cache. No request.
+    async fn read() -> Self {
+        let Some(waiting) = js::shell_info(true).await else {
+            return Self {
+                from: None,
+                label: "Version and date unavailable".to_string(),
+                notes: vec![],
+            };
+        };
+        let installed = js::shell_info(false).await.and_then(|info| info.release);
+        let notes = content_cache::shell_notes(&waiting.version).await;
+        // The number cannot tell two builds of one release apart, so show the hash.
+        let rebuilt = waiting.release.is_some() && waiting.release == installed;
+        Self {
+            label: if rebuilt {
+                fmt::app_build(&waiting)
+            } else {
+                fmt::app_label(&waiting)
+            },
+            notes: notes_since(&notes, installed.as_deref()),
+            from: installed.filter(|_| !rebuilt && waiting.release.is_some()),
+        }
+    }
 }
 
 pub fn use_app() -> AppCtx {
@@ -288,11 +327,7 @@ pub fn App() -> impl IntoView {
     spawn_local(async move {
         let result = js::register_service_worker(move || {
             spawn_local(async move {
-                let label = js::shell_info(true).await.map_or_else(
-                    || "Version and date unavailable".to_string(),
-                    |info| crate::fmt::app_label(info.date.as_deref(), &info.version),
-                );
-                app.shell_update.set(Some(label));
+                app.shell_update.set(Some(ShellUpdate::read().await));
             });
         })
         .await;
@@ -307,7 +342,7 @@ pub fn App() -> impl IntoView {
     spawn_local(async move {
         for _ in 0..20 {
             if let Some(info) = js::shell_info(false).await {
-                app.app_version.set(Some(info.version));
+                app.app_version.set(Some(fmt::app_report(&info)));
                 return;
             }
             js::sleep(250).await;

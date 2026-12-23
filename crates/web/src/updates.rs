@@ -13,7 +13,7 @@ use crate::install::{
 };
 use crate::js;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
-use cast_iron_schema::ContentManifest;
+use cast_iron_schema::{ContentManifest, ReleaseNotes};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
@@ -68,6 +68,9 @@ pub struct LibraryUpdate {
     pub version: String,
     pub bytes: u64,
     pub label: String,
+    /// What this library and the ones before it changed. Settings leaves out the releases that
+    /// the reader already has.
+    pub notes: Vec<ReleaseNotes>,
     pub manifest: Option<ContentManifest>,
     /// Set when an earlier session started downloading this version and stopped. Nothing
     /// downloads until the reader taps Resume.
@@ -80,6 +83,7 @@ impl LibraryUpdate {
             version: manifest.content_version.clone(),
             bytes: manifest.total_bytes,
             label: crate::fmt::library_release(manifest),
+            notes: manifest.releases.clone(),
             manifest: Some(manifest.clone()),
             paused: None,
         }
@@ -296,6 +300,10 @@ impl UpdateCtx {
                 .or_else(|| matches!(&result, Ok(UpdateCheck::UpToDate)).then_some(active_version)),
             known_bytes: found.as_ref().map_or(0, |update| update.bytes),
             known_label: found.as_ref().map(|update| update.label.clone()),
+            known_notes: found
+                .as_ref()
+                .map(|update| update.notes.clone())
+                .unwrap_or_default(),
         };
         // Keep Reload disabled until the remembered offer is committed.
         let _ = store::set_update_check(&record).await;
@@ -338,6 +346,7 @@ impl UpdateCtx {
                     .known_label
                     .clone()
                     .unwrap_or_else(|| version.clone()),
+                notes: record.known_notes.clone(),
                 manifest: None,
                 paused: None,
             }
@@ -381,6 +390,7 @@ impl UpdateCtx {
             _ => {
                 *slot = Some(LibraryUpdate {
                     label: version.clone(),
+                    notes: vec![],
                     version,
                     bytes: record.map_or(0, |record| record.known_bytes),
                     manifest: None,
