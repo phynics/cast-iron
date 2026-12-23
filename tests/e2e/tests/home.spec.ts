@@ -246,6 +246,27 @@ test("Starred cells sit over the category card columns, in reading order", async
   narrow.slice(1).forEach((cell, i) => expect(cell.top, `390 cell ${i + 1} below`).toBeGreaterThan(narrow[i].top + 1));
 });
 
+test("Undo of a removed star stays in view above the tab bar, whatever the length of the list (#984)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await seedHome(page, { stars: pick(0, 24) });
+  await page.getByRole("button", { name: "See all (24)" }).click();
+  const rows = page.locator(".home-bookmarks > li");
+  await expect(rows).toHaveCount(24);
+  await rows.nth(1).getByRole("button", { name: /^Star / }).click();
+  await expect(rows).toHaveCount(23);
+  const line = page.locator(".home-undo");
+  const undo = line.getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  const bar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
+  const box = (await line.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1);
+  // The star that took the focus is not under the line.
+  const star = (await page.locator(".home-bookmarks button:focus").boundingBox())!;
+  expect(star.y + star.height).toBeLessThanOrEqual(box.y + 1);
+  await undo.click();
+  await expect(rows).toHaveCount(24);
+});
+
 test("Back to Home returns to the offset, and the Starred list stays as the reader left it (#956, #971)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   const offset = () => page.evaluate(() => Math.round(window.scrollY));

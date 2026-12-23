@@ -5090,6 +5090,27 @@ input::placeholder {
   margin-inline-end: calc(-1 * var(--space-2));
   font-size: var(--step-0);
 }
+/* The Undo of a removed star stands after the list, which can be far below the star. It stays at the
+   bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
+.home-undo.has-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: var(--space-1);
+  background: var(--bg);
+}
+/* The next star takes the focus: it must not land under the line. */
+html:has(.home-undo.has-status) {
+  scroll-padding-bottom: calc(var(--touch) + var(--space-5));
+}
+@media (max-width: 47.99rem) {
+  .home-undo.has-status {
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+  html:has(.home-undo.has-status) {
+    scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
+  }
+}
 /* Share a book set (#408): a disclosure on Manage books (#504) with the code, Copy and the field,
    and the question that a code or a link opens. Same rhythm as the presets: a `--book-column` column, hairlines,
    44 px targets, no card or tint. */

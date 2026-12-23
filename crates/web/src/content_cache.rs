@@ -146,13 +146,17 @@ impl std::fmt::Display for FetchError {
 ///
 /// A request that gets no bytes for [`STALL_WINDOW_MS`] is aborted and fails as a network error,
 /// so the installer's retries take over (#768). The bridge streams the body so that this side can
-/// count progress; the decision is [`StallWatch`], which is tested natively.
-pub async fn fetch_network(path: &str) -> Result<Vec<u8>, FetchError> {
+/// count progress; the decision is [`StallWatch`], which is tested natively. `received` gets the
+/// bytes that have arrived so far, from zero at the start of the answer.
+pub async fn fetch_network(path: &str, received: Rc<dyn Fn(u64)>) -> Result<Vec<u8>, FetchError> {
     let controller = AbortController::new().map_err(|e| FetchError::Network(describe(&e)))?;
     let progress = Rc::new(Cell::new(0u64));
     let on_progress = {
         let progress = Rc::clone(&progress);
-        Closure::<dyn Fn()>::new(move || progress.set(progress.get() + 1))
+        Closure::<dyn Fn(f64)>::new(move |bytes: f64| {
+            progress.set(progress.get() + 1);
+            received(bytes as u64);
+        })
     };
     let address = url(path);
     let fetch = js::fetch_bytes(&address, &controller, on_progress.as_ref().unchecked_ref());

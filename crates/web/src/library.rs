@@ -645,25 +645,51 @@ impl Library {
         WriteSlot(&self.0.selection_write_in_flight)
     }
 
-    /// Plans and writes one change. The caller holds the write slot.
+    /// Plans and writes one change, from the set that is stored now: another tab may have changed
+    /// it since this page read it. The caller holds the write slot.
     async fn write_plan<F>(&self, plan: F) -> Result<Planned, LibraryError>
     where
         F: FnOnce(&dyn Fn(&str) -> bool) -> Change,
     {
-        let (change, next) = commit_plan(&self.0.disabled_books.borrow(), plan);
-        if next != *self.0.disabled_books.borrow() {
-            store::set_disabled_books(&next)
-                .await
-                .map_err(|e| LibraryError::Storage(e.to_string()))?;
-            *self.0.disabled_books.borrow_mut() = next;
-            self.0
-                .selection_revision
-                .update(|revision| *revision = revision.wrapping_add(1));
-        }
+        let mut plan = Some(plan);
+        let mut change = Change::default();
+        let mut next = |stored: &BTreeSet<String>| match plan.take() {
+            Some(plan) => {
+                let (planned, next) = commit_plan(stored, plan);
+                change = planned;
+                next
+            }
+            None => stored.clone(),
+        };
+        let stored = store::update_disabled_books(&mut next)
+            .await
+            .map_err(|e| LibraryError::Storage(e.to_string()))?;
+        self.show_selection(stored);
         Ok(Planned {
             change,
             revision: self.0.selection_revision.get_untracked(),
         })
+    }
+
+    /// Takes over the stored set, and starts a new revision when it is another one.
+    fn show_selection(&self, stored: BTreeSet<String>) {
+        if stored == *self.0.disabled_books.borrow() {
+            return;
+        }
+        *self.0.disabled_books.borrow_mut() = stored;
+        let _ = self
+            .0
+            .selection_revision
+            .try_update(|revision| *revision = revision.wrapping_add(1));
+    }
+
+    /// Reads the stored set again, for a page that comes back into view after another tab may have
+    /// changed it. A set that cannot be read leaves the page as it is.
+    pub async fn refresh_selection(&self) {
+        let _slot = self.wait_for_write_slot().await;
+        if let Ok(stored) = store::stored_disabled_books().await {
+            self.show_selection(stored.unwrap_or_default());
+        }
     }
 
     /// The eligibility snapshot for the current active-book selection. Every call at the same

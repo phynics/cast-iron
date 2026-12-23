@@ -7,6 +7,7 @@ import {
   contentCaches,
   corpusEntry,
   deleteMeta,
+  findLibraryFile,
   firstBookPlacement,
   installLibrary,
   openBookGroups,
@@ -115,12 +116,17 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(next.manifest), { timeout: 120_000 });
     // The install panel's status line is gone with the old Reader; focus is on main, not the body.
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("main");
+    // The new Reader says that the update is done, until the reader leaves Settings (#972).
+    const updated = page.locator("header.app-header").getByRole("button", { name: "Library updated. Open Settings" });
+    await expect(updated).toBeVisible();
+    await expect(page.getByTestId("update-status")).toHaveText("Library updated.");
     await expect.poll(async () => contentCaches(await cacheContents(page))).toEqual([`cast-iron-content-${next.version}`]);
     const cached = new Set((await cacheContents(page))[`cast-iron-content-${next.version}`]);
     expect(next.manifest.files.every((f) => cached.has(`content/${f.path}`))).toBe(true);
 
     await page.goto("#/legal");
     await expect(page.locator("#community-use + .legal-text")).toContainText(marker);
+    await expect(updated).toHaveCount(0);
     await page.goto("#/bookmarks");
     await expect(page.locator(".home-bookmarks")).toContainText(entry.title);
     await expect(page.locator(".home-bookmarks")).not.toContainText("not in this library");
@@ -297,6 +303,10 @@ test("Settings has seven sections in a fixed order, Version & updates holds both
   await expect(report).toHaveAttribute("target", "_blank");
   await expect(report).toHaveText("Report a problem");
   await expect(page.locator("section[aria-labelledby=set-books]").getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
+  // Storage says what else the browser can clear, and that it has no copy elsewhere (#984).
+  const storage = page.locator("section[aria-labelledby=set-storage]");
+  await expect(storage).toContainText("Your stars, book choices and worksheets are kept only in this browser on this device.");
+  await expect(page.getByTestId("storage-persisted")).toContainText("the library, stars and settings");
   // Content format is a Diagnostics fact now.
   await expect(page.locator("main")).not.toContainText("Content format");
 
@@ -388,6 +398,7 @@ test("A library update cut off by a reload shows as paused, waits for Resume, an
     await context.setOffline(true);
     await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeDisabled();
     await expect(row).toContainText("Connect to resume.");
+    await expect(row).not.toContainText("Connect to download the library.");
     await context.setOffline(false);
     await expect(row.getByRole("button", { name: "Resume", exact: true })).toBeEnabled();
     expect((await server.requests()).filter((p) => p.startsWith("content/"))).toEqual([]);
@@ -453,5 +464,78 @@ test("A paused update with a missing cache counts nothing, and a stale one is dr
     await expect(page.getByTestId("update-paused")).toHaveCount(0);
   } finally {
     other.cleanup();
+  }
+});
+
+/** Overwrites or deletes stored files of the installed library, as a failing disk would. */
+async function damage(page: import("@playwright/test").Page, overwritten: string[], deleted: string[]) {
+  await page.evaluate(async ({ name, overwritten, deleted }) => {
+    const cache = await caches.open(name);
+    for (const file of overwritten) await cache.put(`content/${file}`, new Response("damaged"));
+    for (const file of deleted) await cache.delete(`content/${file}`);
+  }, { name: `cast-iron-content-${v1}`, overwritten, deleted });
+}
+
+test("Verify library names the damaged files, and Repair library downloads only those (#972)", async ({ page, context, server }) => {
+  test.setTimeout(300_000);
+  const legal = findLibraryFile(distManifest(), "legal.json").path;
+  const shard = distManifest().files.find((file) => /\/entries\/spell-\d+\.json/.test(file.path))!.path;
+  await installLibrary(page);
+  await waitControlled(page);
+  await damage(page, [legal], [shard]);
+  await page.goto("#/settings");
+  const section = page.locator("section[aria-labelledby=set-library]");
+  const status = page.getByTestId("verify-status");
+  const repair = section.getByRole("button", { name: "Repair library", exact: true });
+  await page.getByRole("button", { name: "Verify library", exact: true }).click();
+  await expect(status).toContainText("2 library files are damaged, so some pages may not open.", { timeout: 120_000 });
+  // The paths are for a bug report only.
+  await expect(status).not.toContainText(legal);
+  await expect(section.locator("details.recovery-details")).toContainText(legal);
+  await expect(section.locator("details.recovery-details")).toContainText(`${shard} is missing`);
+
+  await context.setOffline(true);
+  await expect(repair).toBeDisabled();
+  await expect(section).toContainText("Connect to repair the library.");
+  await context.setOffline(false);
+  await expect(repair).toBeEnabled();
+
+  await server.clearLog();
+  await repair.click();
+  await expect(status).toContainText("Library repaired. 2 files were downloaded again and verified.");
+  await expect(status).toBeFocused();
+  await expect(repair).toHaveCount(0);
+  const fetched = (await server.requests()).filter((p) => p.startsWith("content/"));
+  expect(fetched.sort()).toEqual(["content/manifest.json", `content/${legal}`, `content/${shard}`].sort());
+  expect((await activeLibrary(page)).content_version).toBe(v1);
+  await page.getByRole("button", { name: "Verify library", exact: true }).click();
+  await expect(status).toContainText("Library verified.", { timeout: 120_000 });
+});
+
+test("A repair offers the update when the server already has a newer library (#972)", async ({ page, server }) => {
+  test.setTimeout(300_000);
+  const next = buildNewerManifest();
+  try {
+    const legal = findLibraryFile(distManifest(), "legal.json").path;
+    await installLibrary(page);
+    await waitControlled(page);
+    await damage(page, [legal], []);
+    await server.overlay(next.dir);
+    await page.goto("#/settings");
+    await page.getByRole("button", { name: "Verify library", exact: true }).click();
+    const status = page.getByTestId("verify-status");
+    await expect(status).toContainText("1 library file is damaged", { timeout: 120_000 });
+    await server.clearLog();
+    await page.getByRole("button", { name: "Repair library", exact: true }).click();
+    await expect(status).toContainText("The server has a newer library now");
+    await expect(page.getByRole("button", { name: "Repair library", exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("library-update").getByRole("button", { name: "Download library update" })).toBeVisible();
+    await page.getByRole("button", { name: "Go to the library update", exact: true }).click();
+    await expect(page.locator("#set-updates")).toBeFocused();
+    // Only the list of files was read, and the installed library is still the active one.
+    expect((await server.requests()).filter((p) => p.startsWith("content/"))).toEqual(["content/manifest.json"]);
+    expect((await activeLibrary(page)).content_version).toBe(v1);
+  } finally {
+    next.cleanup();
   }
 });

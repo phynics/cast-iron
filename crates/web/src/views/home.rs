@@ -282,7 +282,7 @@ pub fn Home() -> impl IntoView {
                 }
             }}
             // Undo line for an accidental unstar on Home.
-            <p class="undo-line" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
+            <p class="undo-line home-undo" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
                 {move || last_unstarred.with(|item| item.as_ref().map(|b| format!("Removed “{}” from Starred.", b.title_snapshot)).unwrap_or_default())}
                 <button type="button" class="text-btn" hidden=move || last_unstarred.with(Option::is_none) on:click=move |_| {
                     let Some(removed) = last_unstarred.get_untracked() else { return; };

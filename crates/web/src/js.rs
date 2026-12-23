@@ -30,6 +30,12 @@ extern "C" {
     fn gunzip_supported_js() -> bool;
     #[wasm_bindgen(js_name = cacheReadGunzip, catch)]
     async fn cache_read_gunzip_js(cache: &web_sys::Cache, url: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = holdInstallLock, catch)]
+    async fn hold_install_lock_js() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = installLockHeld, catch)]
+    async fn install_lock_held_js() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = installLockFree, catch)]
+    async fn install_lock_free_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = storagePersist, catch)]
     async fn storage_persist_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = storagePersisted, catch)]
@@ -137,6 +143,40 @@ pub async fn cache_read_gunzip(
         return Ok(None);
     }
     Ok(Some(Uint8Array::new(&value).to_vec()))
+}
+
+/// The right to write the library's caches, which one tab has at a time. Dropping it gives it
+/// back. It is empty in a browser without Web Locks, where nothing keeps two tabs apart.
+pub struct InstallLock(Option<Function>);
+
+impl Drop for InstallLock {
+    fn drop(&mut self) {
+        if let Some(release) = &self.0 {
+            let _ = release.call0(&JsValue::UNDEFINED);
+        }
+    }
+}
+
+/// Takes the install lock. `None` when another tab holds it.
+pub async fn hold_install_lock() -> Option<InstallLock> {
+    match hold_install_lock_js().await {
+        Ok(answer) if answer.is_null() => None,
+        Ok(answer) => Some(InstallLock(answer.dyn_into().ok())),
+        Err(_) => Some(InstallLock(None)),
+    }
+}
+
+/// Whether a tab holds the install lock. `None` when the browser cannot say.
+pub async fn install_lock_held() -> Option<bool> {
+    install_lock_held_js()
+        .await
+        .ok()
+        .and_then(|held| held.as_bool())
+}
+
+/// Resolves when no tab holds the install lock any more. False when the browser cannot wait.
+pub async fn install_lock_free() -> bool {
+    install_lock_free_js().await.is_ok()
 }
 
 /// Asks for persistent storage. False when unsupported or refused.

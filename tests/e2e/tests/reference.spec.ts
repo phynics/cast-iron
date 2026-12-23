@@ -554,6 +554,27 @@ test("Rule entries preserve complex formatting: entry-link rows name the listed 
   await check(page, candidate, off);
 });
 
+test("Rule entries preserve complex formatting: an entry-link row keeps the book the page is read in (#973)", async ({ page }) => {
+  const stubs = new Map<string, any>(corpus.catalog.entries.map((stub: any) => [stub.id, stub]));
+  const visible = new Set<string>(activeStubs.map((stub: any) => stub.id as string));
+  const rowsOf = (entry: Entry) => entry.body.filter((block: any) => block.t === "entry_link");
+  const book = (entry: Entry) => stubs.get(entry.id).source as string;
+  const inBook = (entry: Entry, row: any) => memberBooks(stubs.get(row.target)).includes(book(entry));
+  const hub = entries
+    .filter((entry) => visible.has(entry.id) && rowsOf(entry).every((row: any) => stubs.has(row.target)))
+    .find((entry) => rowsOf(entry).some((row: any) => inBook(entry, row)))!;
+  expect(hub, "the corpus keeps an entry whose rows list entries of its own book").toBeTruthy();
+  await page.goto(`#/entry/${hub.id}?book=${book(hub)}`);
+  await expect(page.getByRole("heading", { level: 1, name: hub.title })).toBeVisible();
+  const items = page.locator(".rich .entry-links li");
+  const rows = rowsOf(hub);
+  await expect(items).toHaveCount(rows.length);
+  for (const [at, row] of rows.entries()) {
+    const href = `#/entry/${row.target}${inBook(hub, row) ? `?book=${book(hub)}` : ""}`;
+    await expect(items.nth(at).getByRole("link", { name: row.title, exact: true })).toHaveAttribute("href", href);
+  }
+});
+
 test("Rule entries preserve complex formatting: the largest table keeps its cells and spans", async ({ page }) => {
   let best: { id: string; index: number; table: any; cells: number } | null = null;
   for (const entry of corpus.entries.values()) {
