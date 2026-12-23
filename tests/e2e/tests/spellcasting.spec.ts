@@ -1287,10 +1287,14 @@ test("the class table counts the slots that a class has at its level, and no oth
   await field("Class level").fill("5");
   await field("Wisdom score").fill("18");
   await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(3);
+  // A typed count stays when the style changes.
+  await field("2nd level base slots").fill("6");
   await style("Spontaneous").check();
   await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(0);
+  await expect(field("2nd level base slots")).toHaveValue("6");
   await modalButton(page, "Create worksheet").click();
   await expect(level(page, "1st level")).toContainText("4 of 4 slots available (4 includes 1 bonus)");
+  await expect(level(page, "2nd level")).toContainText("7 of 7 slots available (7 includes 1 bonus)");
 
   // A style chosen before the class stays, and the class still fills the slots.
   await reset();

@@ -374,6 +374,29 @@ impl From<TemplateRow> for LevelTemplate {
     }
 }
 
+/// Puts the counts of `old` into the new `rows`. A level that only `old` has stays while it has a
+/// slot of its own.
+fn keep_counts(rows: &mut Vec<TemplateRow>, old: &[TemplateRow]) {
+    for was in old {
+        if let Some(row) = rows.iter_mut().find(|row| row.level == was.level) {
+            row.base = was.base;
+            row.bonus = was.bonus;
+        } else if was.base > 0 || was.bonus > 0 {
+            let at = rows
+                .iter()
+                .position(|row| row.level > was.level)
+                .unwrap_or(rows.len());
+            rows.insert(
+                at,
+                TemplateRow {
+                    specialty: None,
+                    ..was.clone()
+                },
+            );
+        }
+    }
+}
+
 #[component]
 fn TemplateEditor(
     rows: RwSignal<Vec<TemplateRow>>,
@@ -554,7 +577,8 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
     let picked_book = RwSignal::new(false);
     let counted = Memo::new(move |_| specialty_of(style.get(), specialty.get()));
 
-    let recompute_templates = move || {
+    // `keep_typed` holds on to the counts in the form, for a change that only moves the extra slot.
+    let recompute_templates = move |keep_typed: bool| {
         let score = ability_score
             .with_untracked(|s| s.trim().parse::<u8>().ok())
             .filter(|&v| (1..=99).contains(&v));
@@ -562,12 +586,17 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
         let spec = counted.get_untracked();
         progression.with_untracked(|prog| {
             if let Some(prog) = prog {
-                let computed = prog
+                let computed: Vec<TemplateRow> = prog
                     .templates(lvl, score, spec)
                     .into_iter()
                     .map(TemplateRow::from)
                     .collect();
-                templates.set(computed);
+                templates.update(|rows| {
+                    let old = std::mem::replace(rows, computed);
+                    if keep_typed {
+                        keep_counts(rows, &old);
+                    }
+                });
             } else {
                 templates.set(Vec::new());
             }
@@ -577,10 +606,16 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
     util::effect(move || {
         let _ = class_level.get();
         let _ = ability_score.get();
-        let _ = counted.get();
         let _ = progression.with(Option::is_some);
         if use_class_table.get() {
-            recompute_templates();
+            recompute_templates(false);
+        }
+    });
+    // The extra slot changes with the casting style too, so it leaves the typed counts alone.
+    util::effect(move || {
+        let _ = counted.get();
+        if use_class_table.get_untracked() {
+            recompute_templates(true);
         }
     });
 
@@ -1929,6 +1964,39 @@ mod tests {
             }],
             details: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_style_change_keeps_the_typed_counts_of_each_level() {
+        let row = |level, base, bonus, specialty| TemplateRow {
+            level,
+            base,
+            bonus,
+            specialty,
+        };
+        let domain = Some(SlotKind::Domain);
+        let shape = |rows: &[TemplateRow]| -> Vec<_> {
+            rows.iter()
+                .map(|t| (t.level, t.base, t.bonus, t.specialty))
+                .collect()
+        };
+        // The domain slot goes: 1st level keeps its typed 6. 2nd level had the domain slot alone and
+        // goes too. The reader typed a slot at 3rd level, so that level stays.
+        let old = [
+            row(1, 6, 1, domain),
+            row(2, 0, 0, domain),
+            row(3, 2, 0, domain),
+        ];
+        let mut rows = vec![row(1, 3, 1, None), row(4, 1, 0, None)];
+        keep_counts(&mut rows, &old);
+        assert_eq!(
+            shape(&rows),
+            [(1, 6, 1, None), (3, 2, 0, None), (4, 1, 0, None)]
+        );
+        // The domain slot comes: a level that only it opens appears.
+        let mut rows = vec![row(1, 3, 1, domain), row(2, 0, 0, domain)];
+        keep_counts(&mut rows, &[row(1, 6, 1, None)]);
+        assert_eq!(shape(&rows), [(1, 6, 1, domain), (2, 0, 0, domain)]);
     }
 
     #[test]
