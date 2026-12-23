@@ -1,4 +1,7 @@
 //! Native benchmark: 5,000 synthetic docs, index size, query latency.
+
+#![allow(clippy::disallowed_methods)]
+
 use cast_iron_search::{DocInput, Filters, IndexBuilder, Query, SearchIndex};
 use std::time::Instant;
 

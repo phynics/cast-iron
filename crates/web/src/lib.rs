@@ -12,6 +12,9 @@
 //! The crate compiles for the host too, so the pure logic has native tests. Browser calls
 //! panic if run natively; tests only touch the pure parts.
 
+// Tests do not ship in the WASM, so `clippy.toml` does not bind them.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod also_available;
 mod animal_companion;
 pub mod app;
