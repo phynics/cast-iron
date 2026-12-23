@@ -1203,7 +1203,7 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
   const slots = disclosure.locator(".progression-table");
   await expect(slots).toBeVisible();
   await expect(slots.locator("thead th")).toHaveText(["Level", "0", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"]);
-  await expect(slots.locator("tbody tr")).toHaveCount(20);
+  await expect(slots.locator("tbody tr:not(.head-again)")).toHaveCount(20);
   expect(await overflow()).toBeLessThanOrEqual(0);
   expect(await cuePaints(page, disclosure.locator(".table-wrap")), "Wizard's slot table fits and shows no cue").toBe(false);
 
@@ -1215,13 +1215,13 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
   await expect(monk).toBeVisible();
   await monk.scrollIntoViewIfNeeded();
   expect(await monk.evaluate((el) => el.scrollWidth - el.clientWidth), "Monk's table scrolls").toBeGreaterThan(100);
-  const pinned = monk.locator("tbody tr").nth(9).locator("th").first();
+  const pinned = monk.locator("tbody tr:not(.head-again)").nth(9).locator("th").first();
   await expect(pinned).toHaveText("10th");
   const before = (await pinned.boundingBox())!;
-  const lastBefore = (await monk.locator("tbody tr").nth(9).locator("td").last().boundingBox())!;
+  const lastBefore = (await monk.locator("tbody tr:not(.head-again)").nth(9).locator("td").last().boundingBox())!;
   await monk.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
   const after = (await pinned.boundingBox())!;
-  const lastAfter = (await monk.locator("tbody tr").nth(9).locator("td").last().boundingBox())!;
+  const lastAfter = (await monk.locator("tbody tr:not(.head-again)").nth(9).locator("td").last().boundingBox())!;
   expect(lastAfter.x, "the other columns moved").toBeLessThan(lastBefore.x - 100);
   expect(Math.abs(after.x - before.x), "Level keeps its left edge").toBeLessThanOrEqual(1);
   const background = await pinned.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -1254,7 +1254,7 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
     expect(Math.abs(parts[i].y - (parts[i - 1].y + parts[i - 1].h)), `value ${i} follows the previous line`).toBeLessThanOrEqual(1);
   }
   // A two-part bonus (level 6, +6/+1) stays on one line while it fits.
-  const two = await fighter.locator("tbody tr").nth(5).locator("td").first().locator(".atk").evaluateAll(
+  const two = await fighter.locator("tbody tr:not(.head-again)").nth(5).locator("td").first().locator(".atk").evaluateAll(
     (nodes) => nodes.map((n) => ({ text: n.textContent, y: n.getBoundingClientRect().y })));
   expect(two.map((p) => p.text)).toEqual(["+6/", "+1"]);
   expect(Math.abs(two[0].y - two[1].y), "+6/+1 on one line").toBeLessThanOrEqual(1);
@@ -1263,6 +1263,67 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
     await page.emulateMedia({ colorScheme: scheme });
     expect(await cuePaints(page, fighter), `Fighter ${scheme}: no cue on a table that fits`).toBe(false);
   }
+});
+
+installedTest("Class tables repeat their column names every fifth level, for the eye only (#981)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/entry/ref/class/cleric");
+  const table = page.locator(".progression-table").first();
+  await expect(table).toBeVisible();
+  const names = await table.locator("thead th").allTextContents();
+  const again = table.locator("tr.head-again");
+  await expect(again).toHaveCount(3);
+  // Each repeat has the names of the header, drawn by the stylesheet in cells without text.
+  for (const row of await again.all()) {
+    await expect(row).toHaveAttribute("aria-hidden", "true");
+    expect(await row.textContent()).toBe("");
+    const drawn = await row.locator("td").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-label")!.trim()));
+    expect(drawn).toEqual(names.map((name) => name.trim()));
+    // A row of cells that drew nothing would be about 10 px of padding.
+    expect((await row.boundingBox())!.height).toBeGreaterThan(20);
+  }
+  // They stand above the 6th, 11th and 16th level, and the header row takes their place in print.
+  const above = await again.evaluateAll((rows) => rows.map((row) => row.nextElementSibling!.querySelector("th")!.textContent!.trim()));
+  expect(above).toEqual(["6th", "11th", "16th"]);
+  await page.emulateMedia({ media: "print" });
+  await expect(again.first()).toBeHidden();
+});
+
+installedTest("Rules tables at 390 px wrap their text and keep the row names in view (#981)", async ({ page }) => {
+  await installLibrary(page);
+  const hidden = (wrap: Locator) => wrap.evaluate((el) => el.scrollWidth - el.clientWidth);
+  // Three short columns fit, and so does a column of prose.
+  await page.goto("#/entry/ref/rule/combat-modifiers");
+  const defense = page.locator(".table-wrap").filter({ hasText: "Defender is" });
+  await expect(defense).toBeVisible();
+  expect(await hidden(defense), "Melee and Ranged are both on screen").toBeLessThanOrEqual(0);
+  await page.goto("#/entry/ref/trait/arcane-malignancies");
+  const malignancies = page.locator(".table-wrap").filter({ hasText: "Arcane Malignancy" });
+  await expect(malignancies).toBeVisible();
+  expect(await hidden(malignancies), "the descriptions wrap").toBeLessThanOrEqual(0);
+
+  // At 200% text the values of the same table scroll, and the row names stay beside them.
+  await page.goto("#/entry/ref/rule/combat-modifiers");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await defense.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  const [box, name] = [(await defense.boundingBox())!, (await defense.locator("tbody tr").first().locator("td").first().boundingBox())!];
+  expect(name.x - box.x, "the row name keeps the left edge").toBeLessThanOrEqual(2);
+  expect(name.width, "the row name leaves room for a value").toBeLessThanOrEqual(box.width * 0.6);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+  // A table of 42 columns keeps its first one.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/entry/ref/rule/skill-descriptions");
+  const skills = page.locator(".table-wrap").filter({ hasText: "Untrained" }).first();
+  await expect(skills).toBeVisible();
+  expect(await hidden(skills)).toBeGreaterThan(400);
+  const skill = skills.locator("tbody tr").first().locator("td, th").first();
+  const before = (await skill.boundingBox())!;
+  await skills.evaluate((el) => { el.scrollLeft = 400; });
+  expect(Math.abs((await skill.boundingBox())!.x - before.x), "the skill's name stays").toBeLessThanOrEqual(1);
+  expect(await skill.evaluate((el) => getComputedStyle(el).backgroundColor), "it is opaque").not.toMatch(/rgba|transparent|\//);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
 installedTest("Class progression at 1280 px: the spells table has the core table's type size", async ({ page }) => {

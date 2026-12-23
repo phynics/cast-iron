@@ -142,7 +142,7 @@ Find the row for the change. Run the e2e tests in that area with `--grep`, and r
 | Content updates | whole file (`update.spec.ts`) | `crates/web/src/install.rs`, `crates/web/src/updates.rs`, `crates/web/src/views/settings.rs`, `crates/web/src/views/header_action.rs` |
 | Gzip library files: the reader decodes them through the browser or the Rust fallback, and the installer stores them as they are (precompressed library, slice 2) | whole file (`compressed-library.spec.ts`; also `--project=webkit`) | `crates/web/src/library.rs`, `crates/web/src/gunzip.rs`, `crates/web/src/js.rs`, `crates/web/src/content_cache.rs`, `crates/web/js/bridge.js`, `tests/e2e/server.mjs`, `docs/decisions/2026-11-27-precompressed-library.md` |
 | PWA install metadata | `installable` (`pwa.spec.ts`) | `web/manifest.webmanifest`, `web/index.html` |
-| Mobile layout | whole file (`mobile.spec.ts`; the `mobile-chromium` project only) | `web/styles.css`, `crates/web/src/views/browse.rs` |
+| Mobile layout, class tables and rules tables | whole file (`mobile.spec.ts`; the `mobile-chromium` project only) | `web/styles.css`, `crates/web/src/views/browse.rs`, `crates/web/src/views/rich.rs`, `crates/web/src/views/progression.rs` |
 | Legal and attribution | `Licensing` (`legal.spec.ts`) | `crates/web/src/views/legal.rs` |
 | Report a problem | whole file (`report-problem.spec.ts`; also `mobile-chromium`) | `crates/web/src/report.rs`, `crates/web/src/app.rs`, `.github/ISSUE_TEMPLATE/app-problem.yml` |
 | Publication scope | none: `python3 scripts/check-publication.py` after building the default | `scripts/check-publication.py`, `docs/research/licensing-audit.md` |

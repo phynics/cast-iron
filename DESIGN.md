@@ -507,6 +507,19 @@ a native `details.progression-spells` below the core table: a 44 px summary `Spe
 chevron, closed by default. A non-caster has no disclosure. Do not hide a stat column in a
 disclosure on any other table.
 
+Both parts repeat the column names above every fifth level (`tr.head-again`, muted `--surface-2`),
+because a table of 20 levels is taller than a phone and its header row cannot stick
+(`docs/decisions/2026-12-23-tables-keep-their-names-in-view.md`). The repeats are for the eye: the row
+is `aria-hidden` and its words are generated, so Find in page, a copy and a screen reader meet each name
+once. They are not printed.
+
+#### Rules tables
+
+Any other table takes the width of its box and wraps its text. A value of up to 12 characters stays on one
+line, prose keeps at least 11 rem, and the table scrolls sideways inside its own box only when it still
+does not fit. Its first column names the rows, so it is pinned (opaque, at most 45% of the box, a 1 px edge)
+unless one of its cells spans rows.
+
 #### Relationship sections
 
 Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. They follow the add-on sections in the same stack and the same unboxed form. A feat's `Requirements` lists the feats it names; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel.
@@ -556,7 +569,8 @@ the marked stop in `--accent` with a 2 px underline and `aria-current="true"`. T
 view: it follows scrolling, and scrolling changes no address, history entry or focus and announces
 nothing. A tapped stop is marked at once and stays marked until the reader scrolls away from it. The row does
 not scroll sideways while a pointer is on the bar. It is `position: sticky` under the masthead (`top: var(--pinned-top)`), on an
-opaque `--bg` that runs out to the page gutters, with a short fade under its edge. The whole page
+opaque `--bg` as wide as the column that runs out to the page gutters, with a short fade under its edge;
+its links keep to `--measure`. The whole page
 stays one document, so Find in page and a screen reader's heading list reach every section. A link
 moves the page to the start of its section and focus to that section's heading; the address
 records the stop as `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes`,

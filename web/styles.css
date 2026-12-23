@@ -2687,6 +2687,7 @@ mark {
   margin: 0 0 var(--space-4);
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  container: table-wrap / inline-size;
   border: var(--border);
   border-radius: var(--radius);
   background:
@@ -2697,8 +2698,10 @@ mark {
     var(--surface);
 }
 
+/* A table takes the width of its box while its text can wrap to it, and scrolls only when it still
+   does not fit (#981). */
 .rules-table {
-  width: max-content;
+  width: auto;
   min-width: 100%;
   margin: 0;
   border-collapse: collapse;
@@ -2725,6 +2728,17 @@ mark {
   vertical-align: top;
   border-top: 1px solid var(--line);
   max-width: 26rem;
+  overflow-wrap: break-word;
+}
+
+/* A value such as `10 ft.` stays on one line, and prose keeps a width that reads as lines, so the
+   wrapping falls to the cells that can take it (`cell_class` in `rich.rs`). */
+.rules-table .cell-short {
+  white-space: nowrap;
+}
+
+.rules-table .cell-long {
+  min-width: min(11rem, 60cqi);
 }
 
 .rules-table th + th,
@@ -2751,6 +2765,57 @@ mark {
 
 .rules-table tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+/* The first column names the rows, so it stays in view while the others scroll under it (#981).
+   It is opaque and takes at most 45% of the box. The borders are separate, because a collapsed
+   border does not move with a sticky cell. A cell over several columns scrolls as before. */
+.rules-table.pin-first {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.rules-table.pin-first :is(tbody tr, thead tr:first-child) > :first-child:not([colspan]) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  max-width: min(26rem, 45cqi);
+  border-right: 1px solid var(--line);
+}
+
+.rules-table.pin-first :is(tbody tr, thead tr:first-child) > :first-child:not([colspan]) + * {
+  border-left: 0;
+}
+
+.rules-table.pin-first :is(tbody tr, thead tr:first-child) > .cell-long:first-child {
+  min-width: min(11rem, 40cqi);
+}
+
+.rules-table.pin-first tbody tr > :first-child:not([colspan]) {
+  background: var(--surface);
+}
+
+.rules-table.pin-first tbody tr:nth-child(even) > td:first-child:not([colspan]) {
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+/* Large text on a phone. */
+@container table-wrap (max-width: 13.99rem) {
+  .rules-table th,
+  .rules-table td {
+    padding-inline: var(--space-1);
+  }
+
+  .rules-table.pin-first tr > :first-child:not([colspan]) {
+    white-space: normal;
+    hyphens: auto;
+  }
+
+  /* A long name breaks a word before it takes the room of the first value. */
+  .rules-table.pin-first tr > :first-child:not([colspan], .cell-short) {
+    min-width: 40cqi;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* Class progression: Level stays pinned while the table scrolls, and the spell columns sit in a
@@ -2846,6 +2911,28 @@ mark {
 
 .progression-table tbody tr:nth-child(even) :is(th, td):first-child {
   background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+/* The column names again above every fifth level (`with_heads_again` in `rich.rs`, #981). A sticky
+   row cannot do it: the box that scrolls sideways is the one it would stick to. The words are
+   generated, so Find in page, a copy and a screen reader meet the real header row only. */
+.rules-table.progression-table tbody tr.head-again > td {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+
+.rules-table.progression-table tbody tr.head-again > td:first-child {
+  background: var(--surface-2);
+}
+
+.head-again > td::before {
+  content: attr(data-label);
+}
+
+@media (max-width: 30rem) {
+  .rules-table.progression-table tbody tr.head-again > td {
+    font-size: 0.8125rem;
+  }
 }
 
 .progression-spells {
@@ -2956,7 +3043,6 @@ mark {
   position: sticky;
   top: var(--pinned-top);
   z-index: 4;
-  max-width: var(--measure);
   margin-block: var(--space-3);
   padding-block: var(--space-2);
   /* The page's side padding at each width (`main`), so the bleed ends at the screen edge. */
@@ -3013,9 +3099,12 @@ mark {
   background: linear-gradient(var(--bg), transparent);
 }
 
+/* The links keep to the measure of the text. The bar's background is as wide as the column, so a
+   wide class table does not show beside it (#981). */
 .section-switcher ul {
   position: relative;
   display: flex;
+  max-width: var(--measure);
   /* Keep the sticky row the height assumed by the section scroll margin. */
   overflow-x: auto;
   overscroll-behavior-inline: contain;
@@ -3171,7 +3260,17 @@ mark {
   .bookmark-control,
   .entry-title-row .bookmark-control,
   .link-preview,
-  .letter-nav {
+  .letter-nav,
+  .view-probe {
+    display: none;
+  }
+
+  /* Paper does not scroll, and it repeats the real header row on each page. */
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .head-again {
     display: none;
   }
 }
