@@ -543,7 +543,11 @@ unless one of its cells spans rows.
 
 Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. They follow the add-on sections in the same stack and the same unboxed form. A feat's `Requirements` lists the feats it names; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel. A prestige class has `Feats and skills in the requirements`, chips that link what its `Requirements` section names; the section itself stays in the body and is not printed again, and a class that names nothing has no panel.
 
-A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Racial traits`) shows 8 rows, then `Show all {N}` in the Referenced-by form; `Racial traits` caps each of its groups.
+A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then `Show all {N}` in the Referenced-by form; `Alternate racial traits` caps each of its groups.
+
+**Race pages** (#985). A race that prints its standard racial traits as a list of links shows the text of each trait after its link: `Keen Senses: Half-Elves receive …`, the form of the races that print the texts. The texts are read from the trait entries after the first paint, so the page opens at its usual speed; a page that opens at an anchor or at a kept offset waits for them. The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. A race whose text does not list its standard traits keeps the heading `Racial traits` and the group `Standard racial traits`.
+
+**Reference rows.** A row of `References` and `Referenced from` is the link (and the `at {heading}` link), then the kind and the book on their own muted line (`.rel-meta`), so no line starts with `·`.
 
 #### Class summary card
 

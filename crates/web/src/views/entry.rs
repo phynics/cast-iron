@@ -28,6 +28,7 @@ use crate::views::entry_contents::{ArticleContents, JumpLink, lists_contents, re
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
+use crate::views::race_traits::{self, StandardTraits};
 use crate::views::recent;
 use crate::views::related::{Indexes, Related, needs};
 use crate::views::rich::{RELATED_ANCHOR, RichBody, blocks, muted_line, muted_parts, plain_text};
@@ -385,6 +386,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     set_title(stub_title.as_deref().unwrap_or("Entry"));
     let fetch_id = id.clone();
     let fetch_library = library.clone();
+    let at_place = anchor.is_some() || route::restores_offset();
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
@@ -446,6 +448,9 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             }
         }
         indexes.printings = other_printings(&fetch_library, &entry, &indexes).await;
+        if entry.kind == EntryKind::Race && at_place {
+            race_traits::warm(&fetch_library, &entry, indexes.relations.as_deref()).await;
+        }
         let mut loaded = LoadedEntry {
             entry,
             indexes,
@@ -1200,6 +1205,24 @@ fn EntryView(
         _ => anchor.clone(),
     }
     .map(|anchor| resolve_anchor(&entry, &anchor));
+    // A race page shows the text of each standard racial trait that it lists, and what each
+    // alternate one replaces (#985).
+    let mut rendered_body = rendered_body;
+    if kind == EntryKind::Race && !hide_body {
+        let at_place = live_anchor.is_some() || route::restores_offset();
+        let texts = race_traits::load(&library, &entry, indexes.relations.as_deref(), at_place);
+        indexes.trait_texts = Some(texts);
+        if let Some((at, traits)) = race_traits::listed_in(&library, &rendered_body) {
+            rendered_body.remove(at);
+            indexes.listed_traits = traits.iter().map(|(id, _)| id.clone()).collect();
+            body_inserts.push((
+                at,
+                Callback::new(move |()| {
+                    view! { <StandardTraits traits=traits.clone() texts=texts /> }.into_any()
+                }),
+            ));
+        }
+    }
     if let Some(section) = live.section()
         && live_anchor.is_none()
         && class_sections
