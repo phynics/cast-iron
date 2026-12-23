@@ -336,8 +336,9 @@ const listsWithChoices: ListWithChoices[] = [
   { list: "Feats", address: "#/browse/kind/feat", menu: /^Type: /, choices: [/^Type Teamwork, /, /^Type General, /] },
   { list: "a spell list", address: "#/spells/Wizard", menu: /^School: /, choices: [/^School Evocation, /, /^School Conjuration, /] },
   // The first list is short, with every CR group open. The second has more than 200 rows: closed
-  // groups and a jump bar, so it is a shorter page (#910).
-  { list: "Creatures by CR", address: "#/browse/kind/creature", menu: /^Type: /, choices: [/^Type Dragon, /, /^Type Undead, /], orders: ["Highest CR", "Lowest CR"], places: [1000, 1200] },
+  // groups and a jump bar, so it is a shorter page (#910). Both are far from the limit (116 and
+  // 358 creatures in corpus v0.1.80).
+  { list: "Creatures by CR", address: "#/browse/kind/creature", menu: /^Type: /, choices: [/^Type Plant, /, /^Type Undead, /], orders: ["Highest CR", "Lowest CR"], places: [1000, 1200] },
 ];
 for (const { list, address, menu, choices, orders, places = [1500, 2000] } of listsWithChoices) {
   test(`Back to ${list} with a choice returns to the reader's place, and a choice does not move the page (#945)`, async ({ page }) => {
@@ -418,6 +419,8 @@ for (const { name, address, link } of [
     // The late scroll and the focus call each come within two frames of the rows.
     await frames(page, 6);
     await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
+    // The search field takes the focus without moving the page.
+    if (address.startsWith("#/search")) await expect(page.locator("#search-input")).toBeFocused();
   });
 }
 
