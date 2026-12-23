@@ -12,6 +12,7 @@ use crate::book_slots;
 use crate::corpus_coverage;
 use crate::creature_rows;
 use crate::equipment_rows;
+use crate::family_rows;
 use crate::hazard_rows;
 use crate::pipeline::{
     ALIASES_FILE, Failure, Library, Outcome, canonical_facets, check_no_markup_leaks, failure,
@@ -165,7 +166,8 @@ pub fn build_with_slots(
         .collect(),
     })?;
     let aliases = search_aliases(&entries);
-    let facets = canonical_facets(&entries);
+    let mut facets = canonical_facets(&entries);
+    family_rows::read(&entries, &mut facets, &mut refused_rows);
     check_no_markup_leaks(&entries, &facets, &aliases, &coverage)?;
 
     let datasets: Vec<DatasetRef> = corpus

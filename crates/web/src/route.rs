@@ -36,6 +36,7 @@ use leptos::prelude::*;
 
 use crate::book_source::{Retirement, aliased_book_source, retirement};
 use crate::class_sections::Section;
+use crate::reading_place::{self, Place};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
 /// are the features to keep, in the order chosen, and the one archetype to combine with. The
@@ -1467,12 +1468,15 @@ impl ScrollMemory {
 
     /// Saves the offset `y` for the entry on screen, unless the browser is already on another
     /// history entry. `entry` is the scroll id of the browser's entry, if it has one.
-    fn record(&mut self, entry: Option<u32>, y: f64) {
+    /// Returns whether it did.
+    fn record(&mut self, entry: Option<u32>, y: f64) -> bool {
         if let Some(id) = self.current
             && entry == Some(id)
         {
             self.saved.insert(id, y);
+            return true;
         }
+        false
     }
 }
 
@@ -1485,6 +1489,12 @@ pub fn is_current_arrival() -> bool {
             memory.pending.or(memory.current) == Some(id)
         })
     })
+}
+
+/// Whether the arrival frame of the history entry on screen has scrolled the page.
+pub fn has_arrived() -> bool {
+    current_entry_mark(SCROLL_ID_FIELD)
+        .is_some_and(|id| SCROLL_MEMORY.with(|memory| memory.borrow().current == Some(id)))
 }
 
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
@@ -1503,7 +1513,9 @@ pub fn remember_scroll() {
         return;
     }
     let entry = current_entry_mark(SCROLL_ID_FIELD);
-    SCROLL_MEMORY.with(|memory| memory.borrow_mut().record(entry, y));
+    if SCROLL_MEMORY.with(|memory| memory.borrow_mut().record(entry, y)) {
+        reading_place::scrolled(y);
+    }
 }
 
 /// Activates scroll recording for the history entry once its arrival frame has scrolled (#778).
@@ -1514,8 +1526,13 @@ pub fn activate_arrival_scroll() {
 /// Marks the history entry that a route change has just reached. An entry that this session
 /// visited before (Back or Forward) returns the offset it was left at. A new entry gets a
 /// scroll id in its history state, next to any other field, and returns `None`.
-pub fn arrive_at_entry() -> Option<f64> {
+///
+/// `route` is the page that was reached. A new entry for the page that [`continue_at`] asked for
+/// opens at the place it named (see [`open_at_start`]).
+pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     let offset = arrive_at_entry_unrecorded();
+    let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
+    ARRIVAL_PLACE.set(asked.filter(|_| offset.is_none()).map(|(_, place)| place));
     ARRIVAL_OFFSET.with(|cell| cell.set(offset));
     RESTORED_TO.set(None);
     offset
@@ -1528,6 +1545,28 @@ thread_local! {
     /// Where the arrival frame left the page when it restored that offset. A page that is still
     /// short stops above it.
     static RESTORED_TO: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    /// The page that Continue reading is about to open, and the place in it. It is no part of the
+    /// address, so a copied link does not carry it. The next arrival takes it.
+    static CONTINUE_AT: std::cell::Cell<Option<(Route, Place)>> = const { std::cell::Cell::new(None) };
+    /// The place that the last arrival opens at, until the reader does something else.
+    static ARRIVAL_PLACE: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
+pub fn continue_at(route: Route, place: Option<Place>) {
+    CONTINUE_AT.set(place.map(|place| (route, place)));
+}
+
+/// Scrolls a newly opened page to the place that Continue reading asked for, or to the top. Call it
+/// in the arrival frame. A page that is not in the document yet stays at the top until
+/// [`finish_restore`].
+pub fn open_at_start() {
+    scroll_to_offset(arrival_place().unwrap_or(0.0));
+    RESTORED_TO.set(Some(scrolled_to()));
+}
+
+fn arrival_place() -> Option<f64> {
+    ARRIVAL_PLACE.with_borrow(|place| place.as_ref().and_then(reading_place::offset_of))
 }
 
 /// The offset that the last arrival restored (Back or Forward to an entry left earlier), once.
@@ -1559,6 +1598,14 @@ pub fn finish_restore() {
         {
             forget_restore();
             scroll_to_offset(wanted);
+        } else if let Some(restored) = RESTORED_TO.get()
+            && (scrolled_to() - restored).abs() <= 1.0
+            && let Some(y) = arrival_place()
+            && (y - restored).abs() > 1.0
+        {
+            // The place is kept: rows can still arrive in the block that it names.
+            scroll_to_offset(y);
+            RESTORED_TO.set(Some(scrolled_to()));
         }
     });
 }
@@ -1566,6 +1613,7 @@ pub fn finish_restore() {
 /// Drops a restore that is not finished, because the reader has started something else.
 pub fn forget_restore() {
     ARRIVAL_OFFSET.set(None);
+    ARRIVAL_PLACE.set(None);
     RESTORED_TO.set(None);
 }
 
@@ -1574,7 +1622,7 @@ fn stopped_short(wanted: f64, restored: f64, now: f64) -> bool {
     restored < wanted - 1.0 && (now - restored).abs() <= 1.0
 }
 
-fn scrolled_to() -> f64 {
+pub fn scrolled_to() -> f64 {
     web_sys::window()
         .and_then(|window| window.scroll_y().ok())
         .unwrap_or(0.0)

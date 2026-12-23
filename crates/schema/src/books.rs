@@ -422,6 +422,47 @@ pub fn sections<'a>(book: &'a BookTree, hide: Hide<'_>) -> Vec<BookSection<'a>> 
     out
 }
 
+/// The kinds that left Contents in schema 10 (#673). Addresses saved before name their rows.
+pub fn left_contents(kind: EntryKind) -> bool {
+    matches!(kind, EntryKind::Deity | EntryKind::Template)
+}
+
+/// The deity or template that an old chapter address named, so that it opens that entry now that
+/// Contents has no row for it. `moved` says which entries [`left_contents`]; `anchor` is the stable
+/// anchor of the address, and `None` asks about the chapter itself. The answer is the row's own
+/// entry, or the nearest one above it for a heading row.
+pub fn moved_row_entry(
+    book: &BookTree,
+    moved: Hide<'_>,
+    chapter: &str,
+    anchor: Option<&str>,
+) -> Option<EntryId> {
+    // The chapters as they were listed while these kinds were rules: only the catalog-free
+    // catch-all is left out.
+    let keep = |_: &EntryId| false;
+    let mut rows = chapter_rows(book, &keep);
+    // The named chapter first: anchors are unique only within a chapter.
+    let named = rows.iter().position(|row| row.id == chapter);
+    if let Some(at) = named {
+        rows.swap(0, at);
+    }
+    let path = match anchor {
+        None => rows.get(named.map(|_| 0)?)?.path.clone(),
+        Some(anchor) => rows.iter().find_map(|row| {
+            let node = node_at_path(&book.chapters, &row.path)?;
+            section_anchors(node, &row.path)
+                .into_iter()
+                .find(|(_, own)| own == anchor)
+                .map(|(path, _)| path)
+        })?,
+    };
+    (1..=path.len())
+        .rev()
+        .find_map(|depth| node_at_path(&book.chapters, &path[..depth])?.entry.as_ref())
+        .filter(|entry| moved(entry))
+        .cloned()
+}
+
 /// Where an address opens: a chapter page and the row on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionTarget {
@@ -589,6 +630,40 @@ pub fn resolve_contents_row(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_saved_address_of_a_row_that_left_contents_names_its_entry() {
+        let node = |title: &str, entry: Option<&str>, children: Vec<BookNode>| {
+            serde_json::from_value::<BookNode>(serde_json::json!({
+                "title": title,
+                "entry": entry,
+                "children": children,
+            }))
+            .unwrap()
+        };
+        let book: BookTree = serde_json::from_value(serde_json::json!({
+            "source": "book",
+            "title": "Book",
+            "review": [],
+            "chapters": [node("Gods", None, vec![node(
+                "Abadar",
+                Some("ref/faith/abadar"),
+                vec![node("Boons", None, Vec::new())],
+            )])],
+        }))
+        .unwrap();
+        let moved = |id: &EntryId| id.as_str().starts_with("ref/faith/");
+        let anchors = section_anchors(&book.chapters[0], &[0]);
+        for path in [vec![0, 0], vec![0, 0, 0]] {
+            let found = moved_row_entry(&book, &moved, "gods", Some(&anchors[&path]));
+            assert_eq!(found.unwrap().as_str(), "ref/faith/abadar");
+        }
+        assert_eq!(moved_row_entry(&book, &moved, "gods", None), None);
+        assert_eq!(
+            moved_row_entry(&book, &moved, "gods", Some("row-none")),
+            None
+        );
+    }
+
     use super::*;
 
     fn node(title: &str, entry: Option<&str>, children: Vec<BookNode>) -> BookNode {

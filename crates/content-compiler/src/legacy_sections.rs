@@ -11,7 +11,8 @@
 //! `legacy-sections.json` and reports how many rows still find their row.
 
 use cast_iron_schema::books::{
-    SECTION_ANCHOR_PREFIX, chapter_rows, hidden_from_contents, legacy_anchor_path, locate_section,
+    SECTION_ANCHOR_PREFIX, chapter_rows, hidden_from_contents, left_contents, legacy_anchor_path,
+    locate_section, moved_row_entry,
 };
 use cast_iron_schema::{
     BookIndex, EntryId, EntryKind, LEGACY_SECTIONS_FORMAT, LegacySections, RuleEntry,
@@ -80,6 +81,7 @@ pub fn coverage(
             .get(id)
             .is_some_and(|kind| hidden_from_contents(*kind))
     };
+    let moved = |id: &EntryId| kinds.get(id).is_some_and(|kind| left_contents(*kind));
     let (mut rows, mut found) = (0, 0);
     for (source, table_rows) in &table.books {
         rows += table_rows.len();
@@ -88,7 +90,11 @@ pub fn coverage(
         };
         found += table_rows
             .values()
-            .filter(|anchor| locate_section(book, &hide, anchor, None).is_some())
+            // A row of a deity or a template opens that entry (#673).
+            .filter(|anchor| {
+                moved_row_entry(book, &moved, "", Some(anchor)).is_some()
+                    || locate_section(book, &hide, anchor, None).is_some()
+            })
             .count();
     }
     (rows, found)

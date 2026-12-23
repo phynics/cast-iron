@@ -25,13 +25,15 @@ pub const PRIMARY: [EntryKind; 9] = [
 
 /// The remaining kinds. Archetypes and racial traits are reached from their class or race, and
 /// they are categories of their own for readers who want the whole list.
-pub const MORE: [EntryKind; 6] = [
+pub const MORE: [EntryKind; 8] = [
     EntryKind::Archetype,
     EntryKind::RacialTrait,
     EntryKind::Skill,
     EntryKind::Affliction,
     EntryKind::Trap,
     EntryKind::Haunt,
+    EntryKind::Deity,
+    EntryKind::Template,
 ];
 
 /// One line on what a category holds and how it is browsed.
@@ -52,6 +54,8 @@ pub fn blurb(kind: EntryKind) -> &'static str {
         EntryKind::Affliction => "Diseases, poisons, curses, and other lasting effects",
         EntryKind::Trap => "Traps and their mechanics",
         EntryKind::Haunt => "Haunts and how to destroy them",
+        EntryKind::Deity => "Deities, by alignment, domain, and pantheon",
+        EntryKind::Template => "Changes that make a new creature out of another",
         EntryKind::ClassOption => "Options chosen in place of a class feature",
     }
 }
@@ -171,6 +175,50 @@ pub const RACIAL_TRAIT_RACE_MENU: MenuSpec = MenuSpec {
     list_label: "Racial trait race",
     singular: "race",
     plural: "races",
+};
+
+/// The deity alignment menu, in the order of the alignment grid.
+pub const DEITY_ALIGNMENT_MENU: MenuSpec = MenuSpec {
+    field: "deity_alignment",
+    group: "Alignment",
+    all_label: "All alignments",
+    find_label: "Find an alignment",
+    list_label: "Deity alignment",
+    singular: "alignment",
+    plural: "alignments",
+};
+
+/// The deity domain menu. 35 domains, so it has a find field.
+pub const DEITY_DOMAIN_MENU: MenuSpec = MenuSpec {
+    field: "domain",
+    group: "Domain",
+    all_label: "All domains",
+    find_label: "Find a domain",
+    list_label: "Deity domain",
+    singular: "domain",
+    plural: "domains",
+};
+
+/// The deity pantheon menu, by the pantheon a deity prints.
+pub const PANTHEON_MENU: MenuSpec = MenuSpec {
+    field: "pantheon",
+    group: "Pantheon",
+    all_label: "All pantheons",
+    find_label: "Find a pantheon",
+    list_label: "Pantheon",
+    singular: "pantheon",
+    plural: "pantheons",
+};
+
+/// Whether a template is acquired, inherited or simple.
+pub const TEMPLATE_TYPE_MENU: MenuSpec = MenuSpec {
+    field: "template_type",
+    group: "Type",
+    all_label: "All types",
+    find_label: "Find a type",
+    list_label: "Template type",
+    singular: "type",
+    plural: "types",
 };
 
 /// The creature type menu. Thirteen types, so it has a find field.
@@ -342,6 +390,12 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         EntryKind::ClassOption => vec![Lens::Menu(CLASS_OPTION_GROUP_MENU)],
         EntryKind::RacialTrait => vec![Lens::Menu(RACIAL_TRAIT_RACE_MENU)],
         EntryKind::Affliction => vec![Lens::Menu(AFFLICTION_TYPE_MENU)],
+        EntryKind::Deity => vec![
+            Lens::Menu(DEITY_ALIGNMENT_MENU),
+            Lens::Menu(DEITY_DOMAIN_MENU),
+            Lens::Menu(PANTHEON_MENU),
+        ],
+        EntryKind::Template => vec![Lens::Menu(TEMPLATE_TYPE_MENU)],
         EntryKind::Rule
         | EntryKind::PrestigeClass
         | EntryKind::Skill
@@ -387,6 +441,8 @@ pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
     match kind {
         EntryKind::Feat => ("feat", "feats"),
         EntryKind::Creature => ("creature", "creatures"),
+        EntryKind::Deity => ("deity", "deities"),
+        EntryKind::Template => ("template", "templates"),
         _ => ("entry", "entries"),
     }
 }
@@ -459,7 +515,7 @@ mod tests {
                 "Creatures"
             ]
         );
-        assert_eq!(more.len(), 6);
+        assert_eq!(more.len(), 8);
     }
 
     #[test]

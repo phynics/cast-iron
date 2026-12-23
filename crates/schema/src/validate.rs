@@ -325,6 +325,8 @@ fn validate_entry(
                     | EntryKind::Affliction
                     | EntryKind::Trap
                     | EntryKind::Haunt
+                    | EntryKind::Deity
+                    | EntryKind::Template
                     | EntryKind::Archetype
             )
     );

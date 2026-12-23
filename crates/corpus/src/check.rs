@@ -959,6 +959,8 @@ pub fn fields_match(kind: EntryKind, fields: &TypedFields) -> bool {
                 | EntryKind::Affliction
                 | EntryKind::Trap
                 | EntryKind::Haunt
+                | EntryKind::Deity
+                | EntryKind::Template
                 | EntryKind::Archetype
         ),
     }

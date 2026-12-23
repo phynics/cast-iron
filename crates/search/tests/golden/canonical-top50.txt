@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 146528be8d647f95d8e85aac342d963f007559b0
-# tag v0.1.80
-# content vd4d79b3f26c3c1a2
+# corpus 44835cd465a7580b403da123098389ff8b15b2d1
+# tag v0.1.81
+# content v88e6c8851cc47630
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -319,8 +319,8 @@ ref/feat/blazing-channel
 ref/arcaneschool/necromancy
 ref/magic-armor/elysian-shield
 ref/rule/high-rp-types
-ref/feat/cleansing-burst
 ref/arc-inquisitor/expulsionist
+ref/feat/cleansing-burst
 ref/druiddomain/arctic
 ref/feat/versatile-channeler
 ref/mystery/bones
@@ -712,8 +712,8 @@ ref/feat/combat-reflexes
 ref/talent/opportunist
 ref/feat/suppress-regeneration
 ref/feat/improved-uncivilized-tactics
-ref/feat/potion-glutton
 ref/rule/action-types-and-subtypes
+ref/feat/potion-glutton
 ref/feat/counterpunch
 ref/feat/linnorm-hunter-style
 ref/feat/surprising-strategy
@@ -785,7 +785,7 @@ ref/ninjatrick/fast-stealth
 ref/talent/fast-stealth
 ref/rule/perception-and-stealth
 ref/magic-staff/staff-of-stealth
-book-section/ultimate-intrigue/1-428
+book-section/ultimate-intrigue/1-435
 ref/arc-vigilante/hidden-current
 ref/emotionalfocus/fear
 ref/mystery/shadow
@@ -1264,6 +1264,7 @@ ref/spell/arcane-lock
 ref/rule/arcane-spells
 ref/spell/arcane-eye
 ref/spell/arcane-cannon
+ref/arcana/arcane-deed
 ref/arcana/arcane-accuracy
 ref/arcana/arcane-cloak
 ref/arcana/arcane-redoubt
@@ -1273,7 +1274,6 @@ ref/feat/arcane-shield
 ref/carried/advanced-players-guide/rules/races/half-elves/alternate-racial-traits/arcane-training
 ref/carried/advanced-race-guide/races/half-elves/alternate-racial-rules/alternate-racial-traits/arcane-training
 ref/trait/arcane-dabbler
-ref/arcana/arcane-deed
 ref/feat/arcane-blast
 ref/npc/arcane-pretender
 ref/arcana/arcane-scent
@@ -1374,8 +1374,8 @@ ref/magic-weapon/blightburn-arrow
 ref/eq-weapon/incendiary-arrow
 ref/eq-weapon/smoke-arrow
 ref/eq-weapon/barbed-arrow
-ref/npc/chaos-arrow
 ref/eq-siegeengine/springal-arrow
+ref/npc/chaos-arrow
 ref/carried/ultimate-equipment/rules/magic-arms-and-armor/specific-magic-weapons/slaying-arrow
 ref/carried/core-rulebook/rules/magic-items/weapons/specific-weapons/slaying-arrow
 ref/magic-weapon/sizzling-arrow
@@ -1660,8 +1660,8 @@ ref/spell/deafening-song-bolt
 ref/eq-siegeengine/entangling-bolt
 ref/eq-misc/portable-bolt-trap
 ref/npc/azure-bolt-sorcerer
-ref/trap/lightning-bolt-gallery-trap
 ref/spell/gloomblind-bolts
+ref/trap/lightning-bolt-gallery-trap
 ref/spell/web-bolt
 ref/eq-weapon/bolas-bolts
 ref/eq-weapon/crossbow-bolts
@@ -1861,8 +1861,8 @@ ref/carried/advanced-players-guide/rules/races/half-elves
 ref/carried/advanced-players-guide/rules/races/humans
 ref/carried/advanced-players-guide/rules/races/gnomes
 ref/carried/advanced-players-guide/rules/races/elves
-ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
 ref/rule/class-background-tables
+ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
 ref/rule/cleric-oracle-words
 ref/ability/channel-energy
 ref/ability/domains
@@ -2024,9 +2024,9 @@ ref/feat/worst-case-jinx
 ref/rule/curse-templates
 ref/disease/crypt-fever
 ref/carried/core-rulebook/rules/glossary/special-abilities/curses/mummy-rot
+ref/magic-wondrous/restorative-ointment
 ref/disease/fungal-flu
 ref/affliction/ubashki-ubashki-swarm/ubashki-fever
-ref/magic-wondrous/restorative-ointment
 ref/eq-misc/alchemical-glue
 ref/affliction/great-old-one-xhamen-dor/seeded-infestation
 ref/rule/wounds-threshold-feats

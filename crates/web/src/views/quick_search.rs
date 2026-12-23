@@ -117,6 +117,7 @@ fn viewed_rows(library: &Library, recents: &[Recent]) -> Vec<ViewedRow> {
             title: stub.title.clone(),
             detail,
             book: None,
+            place: None,
         })
     })
 }
@@ -141,6 +142,7 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
         title: format!("Continue {}", source.title),
         detail: stub.title.clone(),
         book: Some(point.source.clone()),
+        place: point.place.clone(),
     })
 }
 
@@ -340,6 +342,8 @@ impl QuickSearch {
                     self.aliases_ready.try_update(|n| *n += 1);
                 });
             }
+            // The row can name the entry under the layer, so its place is written first.
+            crate::reading_place::save();
             spawn_local(async move {
                 let points = continue_reading::load(&library).await;
                 if !library.aliases_loaded()
@@ -457,13 +461,17 @@ impl QuickSearch {
                 section: None,
                 arch: Default::default(),
             }),
-            Row::Continue(viewed) => self.go(Route::Entry {
-                id: viewed.id.clone(),
-                anchor: None,
-                book: viewed.book.clone(),
-                section: None,
-                arch: Default::default(),
-            }),
+            Row::Continue(viewed) => {
+                let to = Route::Entry {
+                    id: viewed.id.clone(),
+                    anchor: None,
+                    book: viewed.book.clone(),
+                    section: None,
+                    arch: Default::default(),
+                };
+                route::continue_at(to.clone(), viewed.place.clone());
+                self.go(to);
+            }
             Row::Viewed(viewed) => self.go(Route::Entry {
                 id: viewed.id.clone(),
                 anchor: None,

@@ -4822,7 +4822,7 @@ ref/npc/winter-witch-baroness	creature	Winter Witch Baroness
 ref/npc/winter-witch-cold-sister	creature	Winter Witch Cold Sister
 ref/npc/wise-sage	creature	Wise Sage
 ref/npc/wrath-priest	creature	Wrath Priest
-ref/carried/advanced-race-guide/races/drow/new-racial-rules/drow-feats/spider-step	feat	Spider Step
+ref/carried/advanced-race-guide/races/drow/new-racial-rules/drow-feats/spider-step	feat	Spider Climber
 ref/carried/mythic-adventures/feats/accursed-hex/mythic	feat	Accursed Hex, Mythic
 ref/carried/mythic-adventures/feats/acrobatic/mythic	feat	Acrobatic, Mythic
 ref/carried/mythic-adventures/feats/alertness/mythic	feat	Alertness, Mythic
@@ -4993,7 +4993,7 @@ ref/feat/dragonflight-flight	feat	Dragonflight Flight
 ref/feat/drink-is-life	feat	Drink Is Life
 ref/feat/dryads-apprentice	feat	Dryad's Apprentice
 ref/feat/dual-path	feat	Dual Path
-ref/feat/dueling-cape	feat	Dueling Cape
+ref/feat/dueling-cape	feat	Dueling Cape Deed
 ref/feat/equipment-trick-anvil	feat	Equipment Trick (Anvil)
 ref/feat/equipment-trick-boot	feat	Equipment Trick (Boot)
 ref/feat/equipment-trick-cloak	feat	Equipment Trick (Cloak)
@@ -5262,7 +5262,6 @@ ref/carried/technology-guide/rules/equipment/gear/technological-gear/on-signals/
 ref/carried/technology-guide/rules/equipment/gear/technological-gear/on-signals/veemod	item	Veemod
 ref/carried/technology-guide/rules/equipment/pharmaceuticals/hemochem	item	Hemochem
 ref/carried/ultimate-combat/rules/mastering-combat/eastern-armor-and-weapons/eastern-armor/lamellar-armor	item	Lamellar Armor
-ref/carried/ultimate-combat/rules/mastering-combat/eastern-armor-and-weapons/eastern-armor/stone-coat	item	Stone Coat
 ref/carried/ultimate-combat/rules/mastering-combat/eastern-armor-and-weapons/eastern-weapons/weapon-descriptions/arrow/whistling	item	Arrow, Whistling
 ref/carried/ultimate-combat/rules/mastering-combat/eastern-armor-and-weapons/eastern-weapons/weapon-descriptions/bamboo-shaft-arrow	item	Bamboo Shaft Arrow
 ref/carried/ultimate-combat/rules/mastering-combat/firearms/firearm-descriptions/firearm-ammunition-and-adventuring-gear/alchemical-cartridges	item	Alchemical Cartridges
@@ -5418,7 +5417,7 @@ ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-i
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/strand-of-prayer-beads	item	Strand of Prayer Beads
 ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-items/volatile-vaporizer	item	Volatile Vaporizer
 ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/bonebreaker-gauntlets	item	Bonebreaker Gauntlets
-ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/gauntlets-of-skill-at-arms	item	Gauntlets of Skill at Arms
+ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/gauntlets-of-skill-at-arms	item	High Elven Bracers
 ref/carried/ultimate-equipment/rules/wondrous-items/wrists/wrists-slot-wondrous-items/vambraces-of-the-genie	item	Vambraces of the Genie
 ref/carried/ultimate-magic/rules/mastering-magic/building-and-modifying-constructs/building-and-modifying-constructs/animated-objects/animated-object	item	Animated Object
 ref/carried/ultimate-magic/rules/mastering-magic/building-and-modifying-constructs/construct-modifications/complex-modifications/bioconstruct-modification	item	Bioconstruct Modification
