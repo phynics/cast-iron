@@ -2,7 +2,7 @@
 title: "Class pages: section switcher"
 date: 2026-11-17
 status: partly-superseded
-superseded_by: ["2026-11-21-prestige-class-requirements-stop", "2026-12-22-class-table-stop-and-scroll-mark"]
+superseded_by: ["2026-11-21-prestige-class-requirements-stop", "2026-12-22-class-table-stop-and-scroll-mark", "2026-12-23-back-returns-to-the-offset-and-closes-a-dialog"]
 issues: [170, 391, 433]
 prs: []
 area: ui
