@@ -28,8 +28,8 @@ use crate::check_statistics::statistics_of_heading;
 use crate::drift::is_sources_line;
 use crate::load::Corpus;
 use crate::trade_sentences::{
-    TradeSentence, level_lead, name_in_phrase, name_words, names_a_trade, prose_mentions,
-    trade_sentences_headed,
+    TradeSentence, level_lead, name_in_phrase, name_words, names_a_trade, phrase_is_covered,
+    prose_mentions, trade_sentences_headed,
 };
 use cast_iron_schema::headings::{keyed_headings, plain_text};
 use cast_iron_schema::{Block, EntryKind, RuleEntry, Trade, TradeOp, class_statistics};
@@ -174,7 +174,9 @@ pub(crate) fn sentences_in(
     paragraph_texts(blocks)
         .iter()
         .flat_map(|paragraph| trade_sentences_headed(paragraph, head))
-        .filter(|sentence| !sentence.bare || names_a_trade(sentence, &stored))
+        .filter(|sentence| {
+            !sentence.bare || names_a_trade(sentence, &stored) || says_skills_of_a(trades, sentence)
+        })
         .collect()
 }
 
@@ -192,8 +194,33 @@ pub(crate) fn bare_unnamed_sentences_in(
     paragraph_texts(blocks)
         .iter()
         .flat_map(|paragraph| trade_sentences_headed(paragraph, head))
-        .filter(|sentence| sentence.bare && !names_a_trade(sentence, &stored))
+        .filter(|sentence| {
+            sentence.bare
+                && !names_a_trade(sentence, &stored)
+                && !says_skills_of_a(trades, sentence)
+        })
         .collect()
+}
+
+fn says_skills_of_a(trades: &[cast_iron_schema::Trade], sentence: &TradeSentence) -> bool {
+    trades.iter().any(|trade| says_skills_of(trade, sentence))
+}
+
+/// Whether `sentence` says "This alters the rogue's skills." and `trade` is about the class skills
+/// or the skill ranks (#940). Print writes that word for either one (Eldritch Scoundrel, Cave
+/// Dweller), so the sentence states such a trade, whatever its printed name.
+pub(crate) fn says_skills_of(trade: &cast_iron_schema::Trade, sentence: &TradeSentence) -> bool {
+    trade.op == sentence.op
+        && is_skill_statistic(trade)
+        && phrase_is_covered(&sentence.phrase, &[name_words("skills")])
+}
+
+fn is_skill_statistic(trade: &cast_iron_schema::Trade) -> bool {
+    use cast_iron_schema::class_statistics::{CLASS_SKILLS, SKILL_RANKS};
+    trade
+        .feature
+        .as_ref()
+        .is_some_and(|feature| matches!(feature.anchor.as_str(), CLASS_SKILLS | SKILL_RANKS))
 }
 
 /// The part of the body that an entry with `features` reads: the whole body, cut only at a

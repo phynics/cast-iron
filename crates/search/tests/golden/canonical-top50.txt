@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus cb4f20d3585c5ca8503f8da038950a5eb5d0c8dc
-# tag v0.1.84
-# content v7aae88457c86a99d
+# corpus d873784d57d2315070ad2dcc587276b2163423b7
+# tag v0.1.85
+# content v0d9fcdfdcbb7c184
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -1633,8 +1633,8 @@ ref/carried/bestiary/rules/universal-monster-rules/blood-rage
 ref/spell/blood-transcription
 ref/spell/blood-rage
 ref/monster/blood-algae-swarm
-ref/magic-wondrous/blood-chest
 ref/feat/blood-ties
+ref/magic-wondrous/blood-chest
 ref/feat/blood-frenzy-style
 query: bolt
 ref/kinetic/bolt

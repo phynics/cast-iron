@@ -7,6 +7,7 @@
 //! disagreement, naming both places, so a hand edit to one copy is noticed.
 
 use crate::check::is_item_slot;
+use crate::check_features::says_skills_of;
 use crate::load::Stored;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{
@@ -1007,29 +1008,13 @@ fn sentence_uncovered(
     trades: &[&cast_iron_schema::Trade],
 ) -> bool {
     use crate::trade_sentences::{name_words, phrase_is_covered};
-    let mut names: Vec<Vec<String>> = trades
+    let names: Vec<Vec<String>> = trades
         .iter()
         .filter(|trade| trade.op == sentence.op)
         .map(|trade| name_words(&trade.printed))
         .collect();
-    if trades
-        .iter()
-        .any(|trade| trade.op == sentence.op && is_skill_statistic(trade))
-    {
-        names.push(name_words("skills"));
-    }
     !phrase_is_covered(&sentence.phrase, &names)
-}
-
-/// A trade on the class skills or the skill ranks (#940). Print writes "This alters the rogue's
-/// skills." for either one (Eldritch Scoundrel, Cave Dweller), so such a trade states that word,
-/// whatever its printed name.
-fn is_skill_statistic(trade: &cast_iron_schema::Trade) -> bool {
-    use cast_iron_schema::class_statistics::{CLASS_SKILLS, SKILL_RANKS};
-    trade
-        .feature
-        .as_ref()
-        .is_some_and(|feature| matches!(feature.anchor.as_str(), CLASS_SKILLS | SKILL_RANKS))
+        && !trades.iter().any(|trade| says_skills_of(trade, sentence))
 }
 
 /// A trade is stated when a sentence of its op holds its name.
@@ -1037,13 +1022,11 @@ fn trade_stated(
     trade: &cast_iron_schema::Trade,
     sentences: &[crate::trade_sentences::TradeSentence],
 ) -> bool {
-    use crate::trade_sentences::{name_in_phrase, name_words, phrase_is_covered};
+    use crate::trade_sentences::{name_in_phrase, name_words};
     let name = name_words(&trade.printed);
-    let skills = [name_words("skills")];
     sentences.iter().any(|sentence| {
-        sentence.op == trade.op
-            && (name_in_phrase(&name, &sentence.phrase)
-                || (is_skill_statistic(trade) && phrase_is_covered(&sentence.phrase, &skills)))
+        (sentence.op == trade.op && name_in_phrase(&name, &sentence.phrase))
+            || says_skills_of(trade, sentence)
     })
 }
 
@@ -3714,9 +3697,9 @@ mod tests {
         };
         assert_eq!(count(on(Alters, "Class skills", "class-skills")), 0);
         assert_eq!(count(on(Alters, "Skill ranks", "skill-ranks")), 0);
-        // The sentence is uncovered, and the trade is unstated.
-        assert_eq!(count(on(Alters, "Alignment", "alignment")), 2);
-        assert_eq!(count(on(Replaces, "Class skills", "class-skills")), 2);
+        // The trade is unstated. The sentence names no stored trade, so another check reports it.
+        assert_eq!(count(on(Alters, "Alignment", "alignment")), 1);
+        assert_eq!(count(on(Replaces, "Class skills", "class-skills")), 1);
     }
 
     #[test]
