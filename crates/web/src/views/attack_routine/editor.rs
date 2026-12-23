@@ -150,11 +150,11 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 }
             }
         });
+        page.session.persist();
         close(message);
     };
     let cancel = move || close("Weapon edit discarded.".into());
     let existing = move || draft.with(|d| d.id.is_some());
-    let default_use = move || draft.with(|d| d.weapon.default_use.label());
     let preview = Memo::new(move |_| {
         draft.with(|d| {
             if d.open {
@@ -254,14 +254,14 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                         </div>
                         {text_field!(draft, "Critical range and multiplier (optional)", weapon.crit, placeholder="19–20/×2")}
                         {number!(draft, "Enhancement", weapon.enhancement, 0, 99)}
-                        <div class="attack-field">
-                            <span>"Default use"</span>
-                            <button type="button" class="btn" aria-label=move || format!("Default use, {}", default_use())
-                                on:click=move |_| draft.update(|d| {
-                                    let uses = d.weapon.uses();
-                                    let index = uses.iter().position(|use_| *use_ == d.weapon.default_use).unwrap_or(0);
-                                    d.weapon.default_use = uses[(index + 1) % uses.len()];
-                                })>{default_use}</button>
+                        <div class="attack-field attack-default-use">
+                            <span aria-hidden="true">"Default use"</span>
+                            <UsePicker label=Signal::derive(|| "Default use".into()) name="attack-default-use".into()
+                                choices=Memo::new(move |_| draft.with(|d| {
+                                    d.weapon.uses().iter().map(|&use_| (use_, d.weapon.improvised(use_))).collect()
+                                }))
+                                value=read(draft, |d| d.weapon.default_use)
+                                set=write(draft, |d, use_| d.weapon.default_use = use_) />
                         </div>
                         <div class="attack-bow-rating" hidden=move || draft.with(|d| d.weapon.family != Family::Composite)>
                             <Number label="STR dmg cap" min=0 max=30
@@ -343,6 +343,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             <button type="button" class="btn" id="attack-confirm-remove-weapon" on:click=move |_| {
                                 if let Some(id) = draft.with_untracked(|d| d.id) {
                                     sheet.update(|s| s.weapons.retain(|(key, _)| *key != id));
+                                    page.session.persist();
                                     page.opener.set_value(None);
                                     close("Weapon removed. Choose replacements for any gaps.".into());
                                 }

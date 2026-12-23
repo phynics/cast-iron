@@ -493,17 +493,18 @@ pub fn Spellcasting() -> impl IntoView {
             {move || match stage.get() {
                 Stage::Corrupt => {
                     let (message, raw) = session.corrupt().unwrap_or_default();
-                    view! {
-                        <section class="recovery-main">
-                            <h2>"Your saved worksheet can't be read"</h2>
-                            <p>"Copy the saved data below if you want to keep a copy, then reset the worksheet to start fresh."</p>
+                    crate::views::saved_record::recovery(
+                        "Your saved worksheet can't be read",
+                        "Copy the saved data below if you want to keep a copy, then reset the worksheet to start fresh.",
+                        view! {
                             <div class="actions">
                                 <button class="btn" disabled=busy
                                     on:click=move |event| page.open_from(event, Screen::Confirm(Confirm::reset(false)))>"Reset worksheet"</button>
                             </div>
-                            {crate::views::util::recovery_details(format!("{message}\n{raw}"))}
-                        </section>
-                    }.into_any()
+                        }.into_any(),
+                        &message,
+                        &raw,
+                    )
                 }
                 Stage::Loading => {
                     if session.busy.get() {

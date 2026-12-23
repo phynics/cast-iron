@@ -1256,7 +1256,7 @@ test("A creature with several stat blocks stands under the lowest rating that th
   }
 });
 
-test("NPCs can be listed alone and left out, and a filter that lacks their data says so", async ({ page }) => {
+test("NPCs can be listed alone and left out, and a filter counts the creatures that lack its value", async ({ page }) => {
   await installLibrary(page);
   const npcs = creatures.filter(isNpc);
   expect(npcs.length).toBeGreaterThan(400);
@@ -1272,17 +1272,45 @@ test("NPCs can be listed alone and left out, and a filter that lacks their data 
   await show.getByRole("checkbox", { name: /^Show Monsters, / }).check();
   await expect(listCount(page)).toHaveText(narrowed(creatureCount - npcs.length));
 
-  // A type leaves out the creatures whose type the library does not know, and counts them.
-  const untyped = creatures.filter((entry) => !entry.fields?.creature_type);
-  const [untypedNpcs, untypedMonsters] = [untyped.filter(isNpc).length, untyped.filter((entry) => !isNpc(entry)).length];
-  expect(untypedNpcs).toBeGreaterThan(0);
-  expect(untypedMonsters).toBeGreaterThan(1);
+  // Every creature has a type, so a type leaves nothing out and says nothing.
+  expect(creatures.filter((entry) => !entry.fields?.creature_type)).toEqual([]);
+  const humanoids = ofCreatureType("humanoid");
   await page.goto("#/browse/kind/creature?facet=creature_type:humanoid");
-  await expect(note).toHaveText(
-    `${count(untypedNpcs)} NPCs and ${count(untypedMonsters)} monsters are not listed: the library has no type for them.`,
-  );
-  await page.goto("#/browse/kind/creature?facet=creature_group:npc&facet=creature_type:humanoid");
-  await expect(note).toContainText(`${count(untypedNpcs)} NPCs are not listed`);
+  await expect(listCount(page)).toHaveText(narrowed(humanoids.length));
+  await expect(note).toBeHidden();
+
+  // A few monsters print no CR or no size. The line counts them, and only them.
+  const unrated = creatures.filter((entry) => crsOf(entry).length === 0);
+  const unsized = creatures.filter((entry) => !sizeOf(entry));
+  expect(unrated.length).toBeGreaterThan(1);
+  expect(unsized.length).toBeGreaterThan(1);
+  expect([...unrated, ...unsized].filter(isNpc)).toEqual([]);
+  const leftOut = (n: number, field: string) => `${count(n)} creatures are not listed: the library has no ${field} for them.`;
+  await page.goto("#/browse/kind/creature?facet=cr:5");
+  await expect(note).toHaveText(leftOut(unrated.length, "CR"));
+  await page.goto("#/browse/kind/creature?facet=creature_group:monster&facet=size:large");
+  await expect(note).toHaveText(leftOut(unsized.length, "size"));
+  // With the monsters left out, nothing is missing.
+  const mediumNpcs = npcs.filter((entry) => sizeOf(entry) === "medium");
+  expect(mediumNpcs.length).toBeGreaterThan(1);
+  await page.goto("#/browse/kind/creature?facet=creature_group:npc&facet=size:medium");
+  await expect(listCount(page)).toHaveText(narrowed(mediumNpcs.length));
+  await expect(note).toBeHidden();
+});
+
+test("A humanoid NPC is listed under Show: NPCs with Type: Humanoid (#910)", async ({ page }) => {
+  await installLibrary(page);
+  const wanted = ofCreatureType("humanoid").filter(isNpc);
+  // One of the NPC store, which has its type from the printed text (#926).
+  const one = wanted.find((entry) => entry.id.startsWith("ref/npc/"))!;
+  await page.goto("#/browse/kind/creature");
+  await (await openMenu(page, "Show")).getByRole("checkbox", { name: /^Show NPCs, / }).check();
+  await (await openMenu(page, "Type")).getByRole("checkbox", { name: `Type Humanoid, ${count(wanted.length)} creatures`, exact: true }).check();
+  await expect(menuButton(page, "Show")).toHaveText("Show: NPCs");
+  await expect(creatureTypeButton(page)).toHaveText("Type: Humanoid");
+  await expect(listCount(page)).toHaveText(narrowed(wanted.length));
+  await page.goto(`${hashOf(page)}&name=${encodeURIComponent(one.title)}`);
+  await expect(page.locator(`main .entry-list a[href="#/entry/${one.id}"]`)).toHaveCount(1);
 });
 
 test("An alignment printed as a choice and a subtype printed as a choice are found under each of them", async ({ page }) => {
