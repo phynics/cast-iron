@@ -8,8 +8,8 @@ Edit this page only where a change makes a line untrue, and add a log file for t
 
 | | |
 |---|---|
-| Corpus | `phynics/cast-iron-data` tag `v0.1.84`, commit `cb4f20d3585c5ca8503f8da038950a5eb5d0c8dc` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-84.md). |
-| Content version | `v7aae88457c86a99d` on main and on [release](status/2026-12-23-release-bdc645c1-corpus-v0-1-84.md) |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.85`, commit `d873784d57d2315070ad2dcc587276b2163423b7` (`sources/corpus.toml`), corpus format 4. See the [pin record](status/2026-12-23-pin-corpus-v0-1-85.md). |
+| Content version | `v0d9fcdfdcbb7c184` on main; `v7aae88457c86a99d` on [release](status/2026-12-23-release-bdc645c1-corpus-v0-1-84.md) |
 | Library | 31,807 entries, 445 publications, 445 books; 0 unreachable entries, 0 broken links |
 | `SCHEMA_VERSION` | 10 on main and on [release](decisions/2026-12-23-deities-and-templates-are-kinds-schema-10.md) |
 | `INDEX_FORMAT_VERSION` | [3 on main and release](decisions/2026-12-16-search-index-v3-postings.md) |
