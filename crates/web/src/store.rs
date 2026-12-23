@@ -576,6 +576,25 @@ pub async fn stored_disabled_books() -> Result<Option<std::collections::BTreeSet
     get_meta(KEY_DISABLED_BOOKS).await
 }
 
+/// Reads the stored set, lets `next` work out the new one, and writes it when it differs, all in
+/// one transaction: two tabs cannot write over each other's choices, however old the page is.
+/// A set that does not decode is an error and stays as it is. Returns the set that is now stored.
+pub async fn update_disabled_books(
+    next: &mut dyn FnMut(&std::collections::BTreeSet<String>) -> std::collections::BTreeSet<String>,
+) -> Result<std::collections::BTreeSet<String>> {
+    let tx = Tx::begin(&[META], true).await?;
+    let store = tx.store(META)?;
+    let key = JsValue::from_str(KEY_DISABLED_BOOKS);
+    let value = request(store.get(&key).map_err(Into::into)).await?;
+    let stored: std::collections::BTreeSet<String> = from_js(value)?.unwrap_or_default();
+    let next = next(&stored);
+    if next != stored {
+        request(store.put_with_key(&to_js(&next)?, &key).map_err(Into::into)).await?;
+    }
+    tx.finish().await?;
+    Ok(next)
+}
+
 pub async fn set_disabled_books(ids: &std::collections::BTreeSet<String>) -> Result<()> {
     set_meta(KEY_DISABLED_BOOKS, ids).await
 }

@@ -59,16 +59,17 @@ export function gunzipSupported() {
 
 /**
  * Fetches `url` past the HTTP cache and streams the body, so that Rust can see whether bytes are
- * still arriving. `onProgress()` runs when the response starts and after every chunk. Rust owns
- * `controller` and aborts it when no bytes arrive (the stall timeout of the installer).
+ * still arriving. `onProgress(length)` runs when the response starts and after every chunk, with
+ * the bytes received so far. Rust owns `controller` and aborts it when no bytes arrive (the stall timeout of the installer).
  * Resolves the body as a Uint8Array, or the HTTP status as a number when the answer is not ok.
  */
 export async function fetchBytes(url, controller, onProgress) {
   const signal = controller.signal;
   // Rust drops `onProgress` once it aborts: never call it after that.
   const progress = () => {
-    if (!signal.aborted) onProgress();
+    if (!signal.aborted) onProgress(length);
   };
+  let length = 0;
   const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) {
     response.body?.cancel().catch(() => {});
@@ -78,7 +79,6 @@ export async function fetchBytes(url, controller, onProgress) {
   if (!response.body) return new Uint8Array(await response.arrayBuffer());
   const reader = response.body.getReader();
   const chunks = [];
-  let length = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -108,6 +108,40 @@ export async function cacheReadGunzip(cache, url) {
   const response = await cache.match(url);
   if (!response) return null;
   return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+// ---- One download at a time ----------------------------------------------------------------
+// The tabs of one browser share the library's cache, so only one of them may download into it.
+// The browser gives the lock back when its tab closes or crashes.
+
+const INSTALL_LOCK = "cast-iron-install";
+
+/**
+ * Takes the install lock for this tab. Resolves the function that gives it back, null when
+ * another tab holds it, or undefined when the browser has no Web Locks or refuses them.
+ */
+export async function holdInstallLock() {
+  if (!navigator.locks?.request) return undefined;
+  return new Promise((resolve) => {
+    navigator.locks
+      .request(INSTALL_LOCK, { ifAvailable: true }, (lock) => {
+        if (!lock) return resolve(null);
+        return new Promise((release) => resolve(release));
+      })
+      .catch(() => resolve(undefined));
+  });
+}
+
+/** True or false when the browser can say whether a tab holds the install lock, else undefined. */
+export async function installLockHeld() {
+  if (!navigator.locks?.query) return undefined;
+  const { held } = await navigator.locks.query();
+  return held.some((lock) => lock.name === INSTALL_LOCK && lock.mode === "exclusive");
+}
+
+/** Resolves when no tab holds the install lock any more. Waiting tabs share it for a moment. */
+export async function installLockFree() {
+  await navigator.locks.request(INSTALL_LOCK, { mode: "shared" }, () => {});
 }
 
 /** Asks for persistent storage. Resolves false when unsupported or refused. */

@@ -6,6 +6,7 @@ use crate::views::{fresh::IntoFresh, icons, rich, sources, util};
 use cast_iron_schema::{
     Block, EntryId, EntryKind, Inline, RuleEntry, SpellLists, StatRow, TypedFields,
 };
+use cast_iron_search::normalize;
 use leptos::{prelude::*, task::spawn_local};
 use std::collections::BTreeSet;
 use wasm_bindgen::JsCast;
@@ -409,7 +410,7 @@ fn scoped_spells(
                 id: id.clone(),
                 #[cfg(test)]
                 title: title.to_owned(),
-                folded: title.to_lowercase(),
+                folded: normalize(title),
             });
         }
     };
@@ -597,7 +598,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         ids
     });
     let matches = Memo::new(move |_| {
-        let needle = query.with(|query| query.trim().to_lowercase());
+        let needle = query.with(|query| normalize(query));
         scoped.with(|rows| {
             rows.iter()
                 .enumerate()
@@ -980,7 +981,7 @@ mod tests {
         excluded: &BTreeSet<EntryId>,
         query: &str,
     ) -> Vec<(EntryId, String)> {
-        let needle = query.trim().to_lowercase();
+        let needle = normalize(query);
         scoped_spells(
             lists,
             fallback,
@@ -1459,5 +1460,25 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// A phone types a curly apostrophe, and the library prints a straight one (#975).
+    #[test]
+    fn the_picker_finds_a_name_with_either_apostrophe_or_none() {
+        let id = EntryId::parse("ref/spell/bulls-strength").unwrap();
+        for query in ["bull's str", "bull\u{2019}s str", "bulls str"] {
+            let found = filter_picker_spells(
+                None,
+                || vec![(id.clone(), "Bull's Strength".to_owned())],
+                |_| true,
+                "",
+                "",
+                None,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                query,
+            );
+            assert_eq!(found.len(), 1, "{query}");
+        }
     }
 }

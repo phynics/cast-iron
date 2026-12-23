@@ -6,10 +6,10 @@
 //! own `content/manifest.json`. It never downloads the library; downloading still needs a tap.
 //! It never blocks a read and failures stay in Settings.
 
-use crate::app::{AppCtx, use_app};
+use crate::app::{AppCtx, Boot, use_app};
 use crate::install::{
     self, UpdateCheck,
-    plan::{Phase, Progress},
+    plan::{Failure, FailureKind, Phase, Progress, update_check_message},
 };
 use crate::js;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
@@ -22,6 +22,8 @@ use wasm_bindgen::closure::Closure;
 /// The shortest gap between automatic checks: one day.
 pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 pub const UP_TO_DATE: &str = "The library is up to date.";
+const UPDATED: &str = "Library updated.";
+const OTHER_TAB: &str = "Another tab is downloading the library update.";
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
 /// asked; a clock that went backwards waits instead of asking again.
@@ -95,15 +97,32 @@ pub(crate) fn start_download(
     phase.set(Phase::Scanning);
     spawn_local(async move {
         let report = move |next: Phase, done: Progress| {
-            phase.set(next);
-            progress.set(done);
+            let _ = phase.try_set(next);
+            let _ = progress.try_set(done);
         };
         match install::install(&found, &report).await {
             Ok(active) => {
-                phase.set(Phase::Done);
+                let _ = phase.try_set(Phase::Done);
+                // The Reader that opens on the new library says so: this one goes away.
+                if app
+                    .boot
+                    .with_untracked(|boot| matches!(boot, Boot::Ready(_)))
+                {
+                    app.library_updated.set(true);
+                }
                 app.activate(active);
             }
-            Err(failure) => phase.set(Phase::Failed(failure)),
+            Err(failure)
+                if failure.kind == FailureKind::Busy
+                    && app
+                        .boot
+                        .with_untracked(|boot| matches!(boot, Boot::Install { .. })) =>
+            {
+                app.show_other_tab();
+            }
+            Err(failure) => {
+                let _ = phase.try_set(Phase::Failed(failure));
+            }
         }
     });
 }
@@ -124,6 +143,9 @@ pub struct UpdateCtx {
     pub phase: RwSignal<Phase>,
     pub progress: RwSignal<Progress>,
     pub result: RwSignal<&'static str>,
+    /// This Reader opened on an update that just finished. The header says so until the reader
+    /// has been to Settings.
+    pub updated: RwSignal<bool>,
     /// The active library's version, which a check compares against the manifest.
     active_version: RwSignal<String>,
     app: AppCtx,
@@ -145,7 +167,8 @@ impl UpdateCtx {
             checking: RwSignal::new(true),
             phase: RwSignal::new(Phase::Offer),
             progress: RwSignal::new(Progress::default()),
-            result: RwSignal::new("Not checked this session."),
+            result: RwSignal::new(""),
+            updated: RwSignal::new(false),
             active_version: RwSignal::new(active.content_version),
             app,
         };
@@ -165,6 +188,12 @@ impl UpdateCtx {
                 return;
             }
             ctx.checking.set(false);
+            // Set after the Reader is on screen, so that the live regions announce the change.
+            if app.library_updated.get_untracked() {
+                app.library_updated.set(false);
+                ctx.updated.set(true);
+                ctx.result.set(UPDATED);
+            }
             ctx.maybe_check();
         });
         ctx.follow_visibility();
@@ -200,26 +229,36 @@ impl UpdateCtx {
         self.checking.set(true);
         spawn_local(async move {
             self.run_check(resume).await;
-            self.checking.set(false);
+            let _ = self.checking.try_set(false);
         });
     }
 
-    async fn run_check(self, resume: bool) {
+    /// The same check, for a caller that needs the answer: a repair asks whether the server still
+    /// offers the installed library. `None` when a check or a download is already running, or when
+    /// the Reader was replaced on the way.
+    pub async fn check(self) -> Option<Result<UpdateCheck, Failure>> {
+        if self.checking.get_untracked() || self.phase.get_untracked().is_busy() {
+            return None;
+        }
+        self.checking.set(true);
+        let answer = self.run_check(false).await;
+        let _ = self.checking.try_set(false);
+        answer
+    }
+
+    async fn run_check(self, resume: bool) -> Option<Result<UpdateCheck, Failure>> {
         let active_version = self.active_version.get_untracked();
         let checked_at = js::now_ms();
         let result = install::check_for_update(&active_version).await;
         if self.is_gone() {
-            return;
+            return None;
         }
         // The rate limit counts the attempt, so a failing server is not asked on every focus.
         self.last_checked.set(Some(checked_at));
         self.result.set(match &result {
             Ok(UpdateCheck::UpToDate) => UP_TO_DATE,
             Ok(UpdateCheck::Available(_)) => "",
-            Err(failure) if failure.kind == install::plan::FailureKind::Schema => {
-                "This library needs a different app version. Check for an app update."
-            }
-            Err(_) => "Couldn’t check the library. Check your connection and try again.",
+            Err(failure) => update_check_message(failure.kind),
         });
         let previous = self.library_update.get_untracked();
         let mut restart = None;
@@ -260,6 +299,9 @@ impl UpdateCtx {
         };
         // Keep Reload disabled until the remembered offer is committed.
         let _ = store::set_update_check(&record).await;
+        if self.is_gone() {
+            return None;
+        }
         if result.is_ok() {
             self.phase.set(Phase::Offer);
             self.library_update.set(found);
@@ -271,6 +313,7 @@ impl UpdateCtx {
                     .set("A different library is available. Choose Download to start it.");
             }
         }
+        Some(result)
     }
 
     /// Stores the switch and follows it at once. A failed write leaves the default for next time.
@@ -318,10 +361,21 @@ impl UpdateCtx {
             install::discard_pending(&version).await;
             return;
         }
+        // Another tab is still downloading it: nothing is paused.
+        if js::install_lock_held().await == Some(true) {
+            if !self.is_gone() {
+                self.result.set(OTHER_TAB);
+                self.follow_other_tab();
+            }
+            return;
+        }
         let paused = PausedProgress {
             files_done: install::cached_file_count(&version).await,
             files_total: pending.files_total as usize,
         };
+        if self.is_gone() {
+            return;
+        }
         self.library_update.update(|slot| match slot {
             Some(update) if update.version == version => update.paused = Some(paused),
             _ => {
@@ -332,6 +386,29 @@ impl UpdateCtx {
                     manifest: None,
                     paused: Some(paused),
                 });
+            }
+        });
+    }
+
+    /// Waits for the tab that downloads the update. If it finished, this Reader opens the new
+    /// library, because the old one's files are gone; if it stopped, the update shows as paused.
+    fn follow_other_tab(self) {
+        spawn_local(async move {
+            if !js::install_lock_free().await {
+                return;
+            }
+            let active = store::active_library().await.ok().flatten();
+            let record = store::update_check().await.ok().flatten();
+            if self.is_gone() {
+                return;
+            }
+            if self.result.get_untracked() == OTHER_TAB {
+                self.result.set("");
+            }
+            let shown = self.active_version.get_untracked();
+            match active {
+                Some(active) if active.content_version != shown => self.app.refresh(shown, active),
+                _ => self.restore_paused(record.as_ref()).await,
             }
         });
     }

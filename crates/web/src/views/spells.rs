@@ -77,18 +77,28 @@ impl Part {
     }
 }
 
+/// The saving throw with the word that says what it is: `Save Will negates`, and `no save` for
+/// `none` (#976).
+fn save_text(text: &str) -> String {
+    match text.strip_prefix("none") {
+        Some(rest) if !rest.starts_with(char::is_alphanumeric) => format!("no save{rest}"),
+        _ if text.is_empty() => String::new(),
+        _ => format!("Save {text}"),
+    }
+}
+
 /// The parts of the second line, in reading order: casting time, saving throw, the gist of the
 /// description, the book. A missing part is left out.
 pub fn meta_parts(detail: Option<&SpellListDetail>, book: Option<&str>) -> Vec<(Part, String)> {
     let mut parts: Vec<(Part, String)> = Vec::new();
     if let Some(d) = detail {
         for (part, text) in [
-            (Part::Fact, &d.casting_time),
-            (Part::Fact, &d.saving_throw),
-            (Part::Gist, &d.gist),
+            (Part::Fact, d.casting_time.clone()),
+            (Part::Fact, save_text(&d.saving_throw)),
+            (Part::Gist, d.gist.clone()),
         ] {
             if !text.is_empty() {
-                parts.push((part, text.clone()));
+                parts.push((part, text));
             }
         }
     }
@@ -560,7 +570,7 @@ fn ListPage(
             })
             .collect_view();
         // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) keeps three lines on a
-        // phone, "compact" always shows two. The CSS under each value selects the layout.
+        // phone, "compact" shows two, and one where the list is wide. The CSS under each value selects the layout.
         view! {
             <div class="spell-list" data-density=move || app.density.get().slug()>{sections}</div>
         }
@@ -761,6 +771,20 @@ mod tests {
         );
         assert!(meta_parts(None, None).is_empty());
         assert!(meta_parts(Some(&SpellListDetail::default()), Some("")).is_empty());
+    }
+
+    #[test]
+    fn a_saving_throw_says_what_it_is() {
+        for (printed, shown) in [
+            ("", ""),
+            ("none", "no save"),
+            ("none, see text", "no save, see text"),
+            ("none or Will negates", "no save or Will negates"),
+            ("Will negates (harmless)", "Save Will negates (harmless)"),
+            ("see text", "Save see text"),
+        ] {
+            assert_eq!(save_text(printed), shown);
+        }
     }
 
     #[test]

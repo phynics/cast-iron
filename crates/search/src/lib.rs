@@ -5,6 +5,7 @@
 mod build;
 mod correct;
 mod excerpts;
+mod lookups;
 mod mask;
 mod metadata;
 mod query;

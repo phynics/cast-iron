@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 5ee1043e4d4a34b9af001868b225eefa4574e66c
-# tag v0.1.82
-# content v15532095807dd37c
+# corpus 527607bf3b3fcaa70c9cc3a77d9077a75dca3fc5
+# tag v0.1.83
+# content v765a01d6a4f57971
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -37,9 +37,9 @@ ref/spell/fire-breath
 ref/carried/monster-codex/rules/fire-giants
 ref/monster/fire-elemental
 ref/spell/fire-storm
+ref/eq-reagent/fire-fragment
 ref/eq-misc/fire-carrier
 ref/eq-material/fire-forged-steel
-ref/eq-reagent/fire-fragment
 ref/monster/giant-fire-fire-giant
 ref/monster/beetle-fire-beetle
 ref/rangertrap/fire-trap
@@ -88,6 +88,7 @@ ref/carried/mythic-adventures/rules/mythic-spells/mythic-spells-in-magic-items
 ref/patron/mercy
 ref/npc/healer
 ref/magic-weapon/perfectionist-shavtoosh
+ref/monster/hobgoblin-hobgoblin-battlefield-zealot
 ref/magic-wondrous/channel-thieving-belt
 ref/magic-wondrous/channel-thieving-belt-greater
 ref/rule/spell-lists-4
@@ -96,13 +97,12 @@ ref/magic-staff/vril-staff
 ref/monster/ogre-ogre-priest
 ref/trait/lapsed-faith
 ref/rule/crafting-magic-items
-ref/monster/hobgoblin-hobgoblin-battlefield-zealot
+ref/monster/serpentfolk-serpentfolk-bone-prophet
 ref/magic-wondrous/pallid-crystal
+ref/monster/lizardfolk-lizardfolk-clutch-mother
 ref/magic-wondrous/dawnflower-sash
 ref/npc/fire-cleric
 ref/trait/bountiful-herb-lore
-ref/monster/lizardfolk-lizardfolk-clutch-mother
-ref/monster/serpentfolk-serpentfolk-bone-prophet
 ref/monster/dragon-planar-paradise-ancient-paradise-dragon
 ref/npc/creeping-death
 ref/magic-wondrous/soothing-lyre
@@ -164,7 +164,6 @@ ref/rule/creature-type-grafts
 ref/sidekick/eidolon
 ref/carried/bestiary/rules/creature-types/creature-types
 ref/carried/ultimate-magic/rules/spellcasting-class-options/summoner
-ref/carried/advanced-race-guide/rules/race-builder/racial-qualities
 ref/arc-ranger/dragon-hunter
 ref/carried/npc-codex/rules/prestige-class-npcs/dragon-disciple
 ref/umr/dragon-blood
@@ -208,6 +207,7 @@ ref/arc-bard/dragon-yapper
 ref/family/dragon-planar-tumult
 ref/family/dragon-planar-rift
 ref/family/dragon-primal-umbral
+ref/family/dragon-planar-havoc
 query: sword
 ref/arc-wizard/sword-binder
 ref/trait/sword-scion
@@ -304,8 +304,8 @@ ref/feat/open-up
 ref/carried/advanced-race-guide/races/hobgoblins/alternate-racial-traits/scarred
 ref/rule/common-terms
 ref/pclass/pathfinder-field-agent
-ref/class/cavalier
 ref/feat/ally-shield
+ref/class/cavalier
 ref/feat/hellknight-aegis
 ref/feat/cleave/stamina
 ref/feat/mounted-shield/stamina
@@ -405,11 +405,11 @@ ref/spell/shock-shield
 ref/magic-staff/staff-of-power
 ref/magic-wondrous/guardian-figurehead
 ref/eq-spellbook/manuscript-of-jack-were-son
-ref/monster/giant-fire-fire-giant-magmablade
 ref/eq-spellbook/tome-of-the-transmuter
+ref/monster/giant-fire-fire-giant-magmablade
 ref/carried/bestiary/monsters/dragon/chromatic/red/adult
-ref/npc/mithral-wizard
 ref/carried/bestiary/monsters/dragon/metallic/copper/adult
+ref/npc/mithral-wizard
 ref/rule/casting-time-um
 ref/carried/bestiary-4/monsters/dragon/outer/time/adult
 query: wizard
@@ -552,8 +552,8 @@ ref/npc/shadow-cleric
 ref/magic-staff/staff-of-stealth
 ref/magic-wondrous/dust-of-disappearance
 ref/patron/deception
-ref/monster/duergar-duergar-high-priest
 ref/rule/swi-cloak
+ref/monster/duergar-duergar-high-priest
 ref/magic-wondrous/cloak-of-the-hunt
 ref/magic-wondrous/lantern-of-revealing
 ref/ragepower/celestial-totem
@@ -817,8 +817,8 @@ ref/rule/avoid-being-noticed
 ref/npc/adventurer-tomb-raider
 ref/carried/game-mastery-guide/monsters/adventurers/tomb-raider
 ref/monster/gargoyle-gargoyle-guardian
-ref/npc/chernasardo-sniper
 ref/feat/owl-style
+ref/npc/chernasardo-sniper
 ref/carried/advanced-race-guide/races/halflings/alternate-racial-rules/alternate-racial-traits/swift-as-shadows
 query: charm
 ref/domain/charm
@@ -919,8 +919,8 @@ ref/rule/elephant-overview
 ref/feat/deadly-stroke
 ref/feat/spear-dancer
 ref/feat/dazzling-display
-ref/arc-fighter/aldori-defender
 ref/feat/dazzling-display/teitr
+ref/arc-fighter/aldori-defender
 ref/feat/disciple-of-the-sword
 query: fly
 ref/skill/fly
@@ -1185,9 +1185,9 @@ ref/magic-weapon/bastards-sting
 ref/arc-antipaladin/fearmonger
 ref/arc-antipaladin/insinuator
 ref/spell/widen-auras
+ref/carried/monster-codex/rules/bugbears/new-rules
 ref/spell/draconic-malice
 ref/feat/champion-of-malevolence
-ref/carried/monster-codex/rules/bugbears/new-rules
 ref/spell/shared-suffering
 ref/arc-antipaladin/iron-tyrant
 ref/arc-antipaladin/knight-of-the-sepulcher
@@ -1338,10 +1338,10 @@ ref/magic-weapon/arrow-splitter
 ref/eq-weapon/arrow-trip
 ref/eq-weapon/arrow-raining
 ref/eq-weapon/arrow-durable
-ref/eq-weapon/arrow-tangleshot
 ref/arc-swashbuckler/arrow-champion
-ref/eq-weapon/arrow-dye
+ref/eq-weapon/arrow-tangleshot
 ref/spell/arrow-eruption
+ref/eq-weapon/arrow-dye
 ref/eq-weapon/arrow-splintercloud
 ref/carried/advanced-players-guide/rules/gear/weapons/arrow/blunt
 ref/eq-weapon/arrow-slow-burn
@@ -1371,10 +1371,10 @@ ref/magic-weapon/hushing-arrow
 ref/rule/scaling-magic-weapons-legacy-arrow
 ref/eq-weapon/thistle-arrow
 ref/magic-weapon/blightburn-arrow
+ref/eq-siegeengine/springal-arrow
 ref/eq-weapon/incendiary-arrow
 ref/eq-weapon/smoke-arrow
 ref/eq-weapon/barbed-arrow
-ref/eq-siegeengine/springal-arrow
 ref/npc/chaos-arrow
 ref/carried/ultimate-equipment/rules/magic-arms-and-armor/specific-magic-weapons/slaying-arrow
 ref/carried/core-rulebook/rules/magic-items/weapons/specific-weapons/slaying-arrow
@@ -1535,7 +1535,6 @@ ref/arc-samurai/sovereign-blade
 ref/magic-weapon/risen-blade
 ref/tech-weapon/plasma-blade
 query: blind
-ref/carried/ultimate-magic/rules/words-of-power/effect-words
 ref/trait/blind-zeal
 ref/feat/blind-fight
 ref/magic-wondrous/blind-helm
@@ -1548,6 +1547,7 @@ ref/rule/sample-diseases
 ref/carried/core-rulebook/rules/glossary/special-abilities
 ref/carried/ultimate-magic/rules/spellcasting-class-options/alchemist
 ref/carried/core-rulebook/rules/magic-items/armor
+ref/carried/ultimate-magic/rules/words-of-power/effect-words
 ref/carried/ultimate-equipment/rules/magic-arms-and-armor/armor-special-abilities
 ref/feat/blinded-master
 ref/rule/blindsight-and-blindsense
@@ -1833,8 +1833,8 @@ ref/rule/alignment
 ref/arc-warpriest/fist-of-the-godclaw
 ref/ability/domains
 ref/npc/temple-priest
-ref/carried/game-mastery-guide/monsters/temple/priest
 ref/arc-unchained-summoner/devil-binder
+ref/carried/game-mastery-guide/monsters/temple/priest
 ref/magic-ring/ring-of-entropy-and-order
 ref/spelldef/chaotic
 ref/magic-staff/lawful-staff
@@ -2383,8 +2383,8 @@ ref/arc-paladin/scion-of-talmandor
 ref/magic-weapon/talonstrike-sword
 ref/magic-wondrous/key-of-the-second-vault
 ref/magic-wondrous/caravan-guardian
-ref/magic-weapon/talon-sword
 ref/faith/easivra
+ref/magic-weapon/talon-sword
 ref/carried/advanced-players-guide/rules/core-classes/druid/druid-archetypes/animal-shamans
 ref/magic-wondrous/plumed-mantle
 ref/rule/f-vangard

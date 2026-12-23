@@ -6,8 +6,8 @@ use crate::book_presets;
 use crate::density::{self, Density};
 use crate::fmt;
 use crate::install::{
-    self,
-    plan::{Phase, Progress},
+    self, UpdateCheck,
+    plan::{DamagedFile, Phase, Progress, damage_detail, update_check_message},
 };
 use crate::js::{self, StorageEstimate};
 use crate::library::use_library;
@@ -48,14 +48,6 @@ fn focus_updates() {
     }
 }
 
-#[derive(Clone)]
-enum VerifyState {
-    Idle,
-    Running(Progress),
-    Passed(install::VerifyReport),
-    Failed(String),
-}
-
 fn format_date(ms: f64) -> String {
     let date = js_sys::Date::new(&JsValue::from_f64(ms));
     let iso = format!(
@@ -67,10 +59,10 @@ fn format_date(ms: f64) -> String {
     fmt::day_month_year(&iso).unwrap_or(iso)
 }
 
-const PERSISTED_GRANTED: &str = "Granted. The browser will not clear the library on its own.";
+const PERSISTED_GRANTED: &str =
+    "Granted. The browser will not clear the library, stars and settings on its own.";
 /// The longest of the row's texts. The row reserves its height, so the answer cannot move the page.
-const PERSISTED_DENIED: &str =
-    "Not granted. The browser may clear the library if the device runs low on space.";
+const PERSISTED_DENIED: &str = "Not granted. The browser may clear the library, stars and settings if the device runs low on space.";
 
 /// What the request answered. The refusal says what to do next, because the browser gives no reason.
 const PERSIST_REQUEST_REFUSED: &str =
@@ -117,24 +109,6 @@ pub fn Settings() -> impl IntoView {
         });
     };
     refresh_storage();
-
-    let verify = RwSignal::new(VerifyState::Idle);
-
-    let run_verify = {
-        let library = library.clone();
-        move |_| {
-            let manifest = library.manifest().clone();
-            verify.set(VerifyState::Running(Progress::default()));
-            spawn_local(async move {
-                let report =
-                    move |_: Phase, progress: Progress| verify.set(VerifyState::Running(progress));
-                verify.set(match install::verify_installed(&manifest, &report).await {
-                    Ok(done) => VerifyState::Passed(done),
-                    Err(failure) => VerifyState::Failed(failure.message),
-                });
-            });
-        }
-    };
 
     // The conversion is retried on the next load, so this is a notice, not an error.
     let conversion_pending = library.migration_refused();
@@ -237,24 +211,7 @@ pub fn Settings() -> impl IntoView {
                 <div><dt>"Entries"</dt><dd data-testid="library-entries">{fmt::count(active.entry_count)}</dd></div>
                 <div><dt>"Installed"</dt><dd>{format_date(active.activated_at)}</dd></div>
             </dl>
-            <p>
-                <button class="btn" type="button" on:click=run_verify
-                    prop:disabled=move || matches!(verify.get(), VerifyState::Running(_))>
-                    "Verify library"
-                </button>
-            </p>
-            <p class="status" role="status" aria-live="polite" data-testid="verify-status">
-                {move || match verify.get() {
-                    VerifyState::Idle => String::new(),
-                    VerifyState::Running(p) => format!("Verifying… {}", p.summary()),
-                    VerifyState::Passed(done) => format!(
-                        "Library verified. All {} files match their checksums ({}).",
-                        done.files,
-                        fmt::bytes(done.bytes)
-                    ),
-                    VerifyState::Failed(message) => format!("Verification failed: {message}"),
-                }}
-            </p>
+            <LibraryCheck />
             {conversion_pending.then(|| view! {
                 <p class="notice" role="status" data-testid="migration-notice">
                     "Saved items will be converted when storage is available."
@@ -295,6 +252,7 @@ pub fn Settings() -> impl IntoView {
 
         <section class="settings-section" aria-labelledby="set-storage">
             <h2 id="set-storage">"Storage"</h2>
+            <p class="muted">"Your stars, book choices and worksheets are kept only in this browser on this device."</p>
             <dl class="facts">
                 <div><dt>"Used"</dt><dd data-testid="storage-usage">{move || match estimate.get() {
                     None => "Checking…".to_string(),
@@ -362,6 +320,192 @@ pub fn Settings() -> impl IntoView {
     }
 }
 
+/// What "Verify library" and "Repair library" are doing.
+#[derive(Clone)]
+enum CheckState {
+    Idle,
+    Verifying(Progress),
+    /// Asking the server whether it still offers the installed library.
+    Asking,
+    Repairing(Progress),
+    Done(String),
+}
+
+const NOT_REPAIRED: &str = "The library was not repaired.";
+const REPAIR_NEEDS_UPDATE: &str = "The server has a newer library now, so these files can’t be downloaded on their own. Update the library to replace them.";
+
+/// The library check and, when files are damaged, their repair. A repair downloads only those
+/// files, and only after the reader asks for it. Until then the library stays in use, and the line
+/// says that some pages may not open.
+#[component]
+fn LibraryCheck() -> impl IntoView {
+    let app = use_app();
+    let updates = use_updates();
+    let library = use_library();
+    let state = RwSignal::new(CheckState::Idle);
+    let damaged = RwSignal::new(Vec::<DamagedFile>::new());
+    // The server offers another version: the repair is an update.
+    let replaced = RwSignal::new(false);
+    let detail = RwSignal::new(String::new());
+    let status = NodeRef::<leptos::html::P>::new();
+    let busy = move || !state.with(|state| matches!(state, CheckState::Idle | CheckState::Done(_)));
+
+    let verify = {
+        let library = library.clone();
+        move |_: leptos::ev::MouseEvent| {
+            if untrack(busy) {
+                return;
+            }
+            let manifest = library.manifest().clone();
+            damaged.set(Vec::new());
+            replaced.set(false);
+            detail.set(String::new());
+            state.set(CheckState::Verifying(Progress::default()));
+            spawn_local(async move {
+                let report = move |_: Phase, progress: Progress| {
+                    let _ = state.try_set(CheckState::Verifying(progress));
+                };
+                let text = match install::damaged_files(&manifest, &report).await {
+                    Ok(files) if files.is_empty() => format!(
+                        "Library verified. All {} files match their checksums ({}).",
+                        manifest.files.len(),
+                        fmt::bytes(manifest.total_bytes)
+                    ),
+                    Ok(files) => {
+                        let bytes: u64 = files
+                            .iter()
+                            .map(|file| manifest.files[file.index].bytes)
+                            .sum();
+                        let text = damaged_line(files.len(), bytes);
+                        let _ = detail.try_set(damage_detail(&files));
+                        let _ = damaged.try_set(files);
+                        text
+                    }
+                    Err(failure) => {
+                        let _ = detail.try_set(failure.detail);
+                        failure.message
+                    }
+                };
+                let _ = state.try_set(CheckState::Done(text));
+            });
+        }
+    };
+
+    let repair = move |_: leptos::ev::MouseEvent| {
+        if let Some(status) = status.get_untracked() {
+            let _ = status.focus();
+        }
+        let manifest = library.manifest().clone();
+        let files = damaged.get_untracked();
+        state.set(CheckState::Asking);
+        spawn_local(async move {
+            let stop = |why: &str, more: &str| {
+                let _ = detail.try_set(format!("{} {more}", damage_detail(&files)));
+                let _ = state.try_set(CheckState::Done(format!("{NOT_REPAIRED} {why}")));
+            };
+            // The files of a library that was replaced can be gone from the server.
+            match updates.check().await {
+                Some(Ok(UpdateCheck::UpToDate)) => {}
+                Some(Ok(UpdateCheck::Available(_))) => {
+                    let _ = replaced.try_set(true);
+                    let _ = state.try_set(CheckState::Done(REPAIR_NEEDS_UPDATE.to_string()));
+                    return;
+                }
+                Some(Err(failure)) => {
+                    stop(update_check_message(failure.kind), &failure.detail);
+                    return;
+                }
+                None => {
+                    stop(
+                        "Another check or download is running. Try again when it ends.",
+                        "",
+                    );
+                    return;
+                }
+            }
+            let report = move |_: Phase, progress: Progress| {
+                let _ = state.try_set(CheckState::Repairing(progress));
+            };
+            match install::repair(&manifest, &files, &report).await {
+                Ok(()) => {
+                    let _ = damaged.try_set(Vec::new());
+                    let _ = detail.try_set(String::new());
+                    let _ = state.try_set(CheckState::Done(repaired_line(files.len())));
+                }
+                Err(failure) => stop(&failure.message, &failure.detail),
+            }
+        });
+    };
+
+    view! {
+        <p>
+            <button class="btn" type="button" on:click=verify
+                aria-disabled=move || busy().then_some("true")>
+                "Verify library"
+            </button>
+        </p>
+        <p class="status" role="status" aria-live="polite" tabindex="-1" node_ref=status data-testid="verify-status">
+            {move || match state.get() {
+                CheckState::Idle => String::new(),
+                CheckState::Verifying(p) => format!("Verifying… {}", p.summary()),
+                CheckState::Asking => "Checking the library on the server…".to_string(),
+                CheckState::Repairing(p) => format!("Repairing… {}", p.summary()),
+                CheckState::Done(text) => text,
+            }}
+        </p>
+        {move || (!damaged.with(Vec::is_empty)).then(|| {
+            let repair = repair.clone();
+            view! {
+                <p>
+                    {move || if replaced.get() {
+                        view! {
+                            <button class="btn btn-primary" type="button" on:click=|_| open_updates()>
+                                "Go to the library update"
+                            </button>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <button class="btn btn-primary" type="button" on:click=repair.clone()
+                                prop:disabled=move || busy() || !app.online.get()
+                                    || updates.checking.get() || updates.phase.with(Phase::is_busy)>
+                                "Repair library"
+                            </button>
+                        }.into_any()
+                    }}
+                </p>
+                <Show when=move || !app.online.get()>
+                    <p class="muted">"Connect to repair the library."</p>
+                </Show>
+            }
+        })}
+        {move || {
+            let detail = detail.get();
+            (!detail.is_empty()).then(|| crate::views::util::recovery_details(detail))
+        }}
+    }
+}
+
+fn damaged_line(files: usize, bytes: u64) -> String {
+    let size = fmt::bytes(bytes);
+    if files == 1 {
+        format!(
+            "1 library file is damaged, so some pages may not open. Repair downloads only that file ({size})."
+        )
+    } else {
+        format!(
+            "{files} library files are damaged, so some pages may not open. Repair downloads only those files ({size})."
+        )
+    }
+}
+
+fn repaired_line(files: usize) -> String {
+    if files == 1 {
+        "Library repaired. 1 file was downloaded again and verified.".to_string()
+    } else {
+        format!("Library repaired. {files} files were downloaded again and verified.")
+    }
+}
+
 /// "Version & updates", always first: the app and the rules library that are installed, what
 /// waits (one row each, with the control that applies it), the automatic-check switch, and the
 /// explicit check.
@@ -380,7 +524,13 @@ fn VersionSection() -> impl IntoView {
     spawn_local(async move { shell.set(Some(js::shell_info(false).await)) });
     let released = fmt::library_date(library.manifest());
     let app_check = app.app_check;
+    // The header's "Updated" has done its work once the reader has seen this section.
+    on_cleanup(move || {
+        let _ = updates.updated.try_set(false);
+    });
     let library_heading = NodeRef::<leptos::html::H3>::new();
+    // The buttons that wait for this stay `aria-disabled` and ignore a press: `disabled` would
+    // drop the focus of a reader who has just pressed one (#983).
     let checking = move || {
         !app.online.get()
             || updates.checking.get()
@@ -388,7 +538,12 @@ fn VersionSection() -> impl IntoView {
             || matches!(app_check.get(), AppCheck::Checking | AppCheck::Reloading)
     };
 
+    let reloading = move || updates.checking.get() || app_check.get() == AppCheck::Reloading;
+
     let check_now = move |_| {
+        if untrack(checking) {
+            return;
+        }
         updates.check_now(false);
         app_check.set(AppCheck::Checking);
         spawn_local(async move {
@@ -436,8 +591,11 @@ fn VersionSection() -> impl IntoView {
                 {move || app.shell_update.get().map(|label| view! {
                     <div data-testid="app-update">
                         <p><strong>"Update ready"</strong>" · "{label}</p>
-                        <button class="btn btn-primary" type="button" prop:disabled=move || updates.checking.get() || app_check.get() == AppCheck::Reloading
+                        <button class="btn btn-primary" type="button" aria-disabled=move || reloading().then_some("true")
                             on:click=move |_| {
+                                if untrack(reloading) {
+                                    return;
+                                }
                                 app_check.set(AppCheck::Reloading);
                                 js::apply_shell_update();
                                 spawn_local(async move {
@@ -465,6 +623,7 @@ fn VersionSection() -> impl IntoView {
                     {move || if updates.checking.get() { "Checking the library…" } else if !app.online.get() && updates.result.get() == crate::updates::UP_TO_DATE { "Offline. The library was up to date at the last check." } else { updates.result.get() }}
                 </p>
                 {move || updates.library_update.get().map(|found| {
+                    let is_paused = found.paused.is_some();
                     let mut label = found.label;
                     if found.bytes > 0 {
                         label.push_str(&format!(" · {}", fmt::bytes(found.bytes)));
@@ -477,13 +636,16 @@ fn VersionSection() -> impl IntoView {
                                     <p role="status" data-testid="update-paused">{paused.label()}</p>
                                     <button class="btn" class:btn-primary=move || app.shell_update.with(Option::is_none)
                                         type="button" on:click=move |_| {
+                                            if untrack(checking) {
+                                                return;
+                                            }
                                             // This heading survives even when a different offer replaces Resume.
                                             if let Some(heading) = library_heading.get_untracked() {
                                                 let _ = heading.focus();
                                             }
                                             updates.check_now(true);
                                         }
-                                        prop:disabled=checking>
+                                        aria-disabled=move || checking().then_some("true")>
                                         "Resume"
                                     </button>
                                     <p class="muted">{move || if app.online.get() {
@@ -502,11 +664,17 @@ fn VersionSection() -> impl IntoView {
                                     <p class="muted">"Saved from your last check. Choose Check now to refresh the file list before downloading."</p>
                                 }.into_any()
                             }}
-                            <p class="muted">{move || if !app.online.get() {
-                                "You’re offline. Connect to download the library."
-                            } else {
-                                "You can read in Cast Iron during the download. Switching tabs may pause it. Closing or reloading stops it. Return here to resume."
-                            }}</p>
+                            {move || {
+                                let text = if app.online.get() {
+                                    Some("You can read in Cast Iron during the download. Switching tabs may pause it. Closing or reloading stops it. Return here to resume.")
+                                } else if is_paused {
+                                    // The line under Resume already says it.
+                                    None
+                                } else {
+                                    Some("You’re offline. Connect to download the library.")
+                                };
+                                text.map(|text| view! { <p class="muted">{text}</p> })
+                            }}
                         </div>
                     }
                 })}
@@ -519,7 +687,8 @@ fn VersionSection() -> impl IntoView {
             </section>
 
             <p class="update-check">
-                <button class="btn" type="button" on:click=check_now prop:disabled=checking>
+                <button class="btn" type="button" on:click=check_now
+                    aria-disabled=move || checking().then_some("true")>
                     "Check now"
                 </button>
                 <span class="muted">{move || if app.online.get() {
@@ -541,8 +710,24 @@ fn VersionSection() -> impl IntoView {
                 <span>"Check for updates automatically"</span>
             </label>
             <p class="muted">
-                "Once a day when online, Cast Iron checks only the rules library. Downloads always wait for\u{00a0}you."
+                "When this is on, Cast Iron checks only the rules library, once a day while you are online. Downloads always wait for\u{00a0}you."
             </p>
         </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_repair_lines_count_the_files() {
+        assert!(damaged_line(1, 2048).starts_with("1 library file is damaged"));
+        assert!(
+            damaged_line(1, 2048).ends_with(&format!("only that file ({}).", fmt::bytes(2048)))
+        );
+        assert!(damaged_line(3, 2048).starts_with("3 library files are damaged"));
+        assert!(repaired_line(1).contains("1 file was"));
+        assert!(repaired_line(3).contains("3 files were"));
     }
 }

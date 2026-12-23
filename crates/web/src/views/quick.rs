@@ -60,7 +60,7 @@ pub const TOOLS: &[InteractiveTool] = &[
         slug: "dice",
         name: "Dice",
         description: "Roll individual dice or a pool.",
-        persistence: "Clears on reload",
+        persistence: "Clears when you leave the page",
         target: ToolTarget::Dice,
     },
     InteractiveTool {
@@ -450,6 +450,9 @@ mod tests {
         assert_eq!(TOOLS[2].route().href(), "#/quick/spellcasting");
         assert_eq!(TOOLS[3].route().href(), "#/quick/fractional-bonuses");
         assert!(TOOLS[2].uses_table_link());
+        // The dice live in their page; the other unsaved tool survives a visit to a rule (#982).
+        assert_eq!(TOOLS[1].persistence, "Clears when you leave the page");
+        assert_eq!(TOOLS[3].persistence, "Clears on reload");
     }
 
     #[test]

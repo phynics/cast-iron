@@ -591,6 +591,21 @@ installedTest("Another change on Manage books ends the share Undo, and a share e
   await expect(undo).toHaveCount(0);
 });
 
+installedTest("On a phone the answer to a code brings its status line and Undo into view (#973)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await installLibrary(page);
+  await applyPreset(page, "Paizo Rulebooks");
+  await page.goto(`#/books/manage?set=${codeFor(paizoBooks)}`);
+  await waitReady(page);
+  await page.getByRole("button", { name: "Use this set", exact: true }).click();
+  const status = page.locator(".share-status");
+  await expect(status).toBeFocused();
+  await expect(shareUndo(page)).toBeInViewport({ ratio: 1 });
+  await shareUndo(page).click();
+  await expect(status).toHaveText("Restored your earlier choice.");
+  await expect(status).toBeFocused();
+});
+
 installedTest("An Undo that was clicked while another change was saving does nothing", async ({ page }) => {
   await installLibrary(page);
   await applyPreset(page, "Paizo Rulebooks");

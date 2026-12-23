@@ -18,6 +18,32 @@ test("Home blurbs describe the lists as they are", async ({ page }) => {
   await page.goto("#/");
   await expect(page.getByText("Class variants, with a filter by class", { exact: true })).toBeVisible();
   await expect(page.getByText("Standard and alternate traits of every race", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bloodlines, domains, rage powers, and other class choices", { exact: true })).toBeVisible();
+});
+
+test("Compact spell rows are shorter than Expanded ones on a wide screen too (#976)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard/3");
+  const row = page.locator(".spell-row:has(.spell-gist)").first();
+  await expect(row).toBeVisible();
+  const height = async () => (await row.boundingBox())!.height;
+  const expanded = await height();
+  await page.locator(".level-nav").getByRole("button", { name: "Compact rows" }).click();
+  await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "compact");
+  const compact = await height();
+  expect(compact).toBeGreaterThanOrEqual(44);
+  expect(compact).toBeLessThan(expanded - 8);
+  // The saving throw says what it is.
+  const facts = (name: string) => page.locator(".spell-row").filter({ has: page.getByRole("link", { name, exact: true }) }).locator(".spell-row-meta");
+  await expect(facts("Fireball")).toContainText("Save Reflex half");
+  await expect(facts("Fly")).toContainText("Save Will negates (harmless)");
+});
+
+test("The Class menu of the archetypes names a class as its page does (#976)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/browse/kind/archetype?facet=archetype_class:unchained-summoner");
+  await expect(page.getByRole("button", { name: "Class: Unchained Summoner", exact: true })).toBeVisible();
 });
 
 test("A long kind opens one letter group, focuses it, and Back returns to it", async ({ page }) => {
@@ -35,6 +61,7 @@ test("A long kind opens one letter group, focuses it, and Back returns to it", a
   await expect(page.locator('.letter-btn[aria-current="true"]')).toHaveText("F");
   // Only the selected group holds entry links; the other letters stay collapsed.
   await expect(page.locator(".letter-group .letter-head-link").first()).toBeVisible();
+  await expect(page.locator(".letter-head-link .letter-head-chevron").first()).toBeVisible();
 
   // A duplicated title sits inside a SourceVariants disclosure, so follow the entry href.
   const link = group.locator(`a[href="#/entry/${fireball.id}"]`);
@@ -1217,6 +1244,58 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?sort=cr");
 });
 
+test("The CR range can be opened again at each end, and its panel holds the whole scale (#976)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await installLibrary(page);
+  await page.goto("#/browse/kind/creature");
+  const ratings = await openMenu(page, "CR");
+  await expect(ratings.getByRole("checkbox", { name: /^CR 30, / })).toBeInViewport({ ratio: 0.99 });
+  expect(await ratings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  // Each button shows its whole text.
+  expect(await page.locator("main .filter-btn-text:visible").evaluateAll((boxes) => boxes
+    .filter((box) => box.firstElementChild!.getBoundingClientRect().height > box.getBoundingClientRect().height + 4)
+    .map((box) => box.textContent))).toEqual([]);
+
+  const [from, to] = [ratings.getByRole("combobox", { name: "From" }), ratings.getByRole("combobox", { name: "To" })];
+  const reads = async (low: string, high: string, button: string) => {
+    await expect(creatureCrButton(page)).toHaveText(button);
+    await expect(from.locator("option:checked")).toHaveText(low);
+    await expect(to.locator("option:checked")).toHaveText(high);
+  };
+  await reads("Any", "Any", "CR: All CRs");
+  await from.selectOption({ label: "10" });
+  await reads("10", "Any", "CR: 10 to 30");
+  // Ends that cross change places.
+  await to.selectOption({ label: "5" });
+  await reads("5", "10", "CR: 5 to 10");
+  // Ticks with a gap are no range.
+  await ratings.getByRole("checkbox", { name: /^CR 7, / }).uncheck();
+  await reads("Mixed", "Mixed", "CR: 5 chosen");
+  await ratings.getByRole("checkbox", { name: /^CR 7, / }).check();
+  await reads("5", "10", "CR: 5 to 10");
+  await from.selectOption({ label: "Any" });
+  await reads("Any", "10", "CR: 1/8 to 10");
+  await to.selectOption({ label: "Any" });
+  await reads("Any", "Any", "CR: All CRs");
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
+});
+
+test("On a phone a creature menu that opens closes the one that was open, and shows its choices (#976)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/kind/creature");
+  const types = await openMenu(page, "Type");
+  await types.getByRole("checkbox", { name: /^Type Dragon, / }).check();
+  await expect(types).toBeVisible();
+  await page.locator("main").getByRole("button", { name: /^More( filters|: )/ }).click();
+  const show = await openMenu(page, "Show");
+  await expect(types).toBeHidden();
+  await expect(menuButton(page, "Type")).toHaveAttribute("aria-expanded", "false");
+  await expect(show.getByRole("checkbox").last()).toBeInViewport({ ratio: 0.99 });
+  // The choice of the closed menu stays.
+  await expect(menuButton(page, "Type")).toHaveText("Type: Dragon");
+});
+
 test("The order by CR has CR groups and a jump bar in number order, with the unrated last both ways", async ({ page }) => {
   await installLibrary(page);
   const lowest = new Set(creatures.map((entry) => crsOf(entry)[0]).filter((cr) => cr !== undefined));
@@ -1660,7 +1739,7 @@ test("Quick search on a spell list names the class and the chosen schools, and o
   await openQuickSearch(page);
   await expect(quickField(page)).toHaveAttribute("placeholder", "Search Wizard spells");
   await page.getByRole("button", { name: "Remove scope: Wizard spells", exact: true }).click();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search spells, feats, rules…");
+  await expect(quickField(page)).toHaveAttribute("placeholder", "Search the rules");
   await closeQuickSearch(page);
 
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration");

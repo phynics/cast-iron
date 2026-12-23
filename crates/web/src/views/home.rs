@@ -1,5 +1,6 @@
 //! Home: saved entries and the category directory.
 
+use crate::focus_guard::FocusTicket;
 use crate::library::use_library;
 use crate::route::{self, Route};
 use crate::store::{self, Bookmark};
@@ -48,6 +49,11 @@ fn focus_star_near(index: usize) {
             }
         });
     });
+}
+
+/// The id of the star of a row in the Starred list.
+fn star_id(id: &EntryId) -> String {
+    format!("home-star-{id}")
 }
 
 /// Lower-cased titles that occur more than once, so those rows can also name their book.
@@ -147,6 +153,8 @@ pub fn Home() -> impl IntoView {
     let star_error = RwSignal::new(None::<String>);
     let unstarring = RwSignal::new(false);
     let last_unstarred = RwSignal::new(None::<Bookmark>);
+    // The title that Undo put back. Only a screen reader needs to hear it: the row is there.
+    let restored = RwSignal::new(None::<String>);
     // Back shows the list as the reader left it (#971).
     let expanded = RwSignal::new(route::kept_shown() == Some(1));
     let starred_library = library.clone();
@@ -177,7 +185,13 @@ pub fn Home() -> impl IntoView {
                     <button
                         class="btn btn-quiet"
                         type="button"
-                        on:click=move |_| third_party_notice.set(false)
+                        on:click=move |_| {
+                            // The notice takes its button away.
+                            if let Some(title) = title_ref.get_untracked() {
+                                let _ = title.focus();
+                            }
+                            third_party_notice.set(false);
+                        }
                     >
                         "Dismiss"
                     </button>
@@ -221,7 +235,7 @@ pub fn Home() -> impl IntoView {
                             let star_name = format!("Star {}", row.title);
                             let library = library.clone();
                             let button = view! {
-                                <button class="btn star-btn is-on" type="button" aria-label=star_name aria-pressed="true" aria-disabled=move || unstarring.get().then_some("true") on:click=move |_| {
+                                <button class="btn star-btn is-on" type="button" id=star_id(&row.id) aria-label=star_name aria-pressed="true" aria-disabled=move || unstarring.get().then_some("true") on:click=move |_| {
                                     if unstarring.get_untracked() { return; }
                                     unstarring.set(true);
                                     let id = id.clone();
@@ -234,6 +248,7 @@ pub fn Home() -> impl IntoView {
                                         match store::delete_bookmarks_matching(matches).await {
                                             Ok(_) => {
                                                 star_error.set(None);
+                                                restored.try_set(None);
                                                 last_unstarred.set(Some(snapshot));
                                                 let list = store::list_bookmarks().await.map_err(|e| e.to_string());
                                                 // The section goes with the last star; keep focus on the page.
@@ -282,25 +297,35 @@ pub fn Home() -> impl IntoView {
                 }
             }}
             // Undo line for an accidental unstar on Home.
-            <p class="undo-line" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
+            <p class="undo-line home-undo" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
                 {move || last_unstarred.with(|item| item.as_ref().map(|b| format!("Removed “{}” from Starred.", b.title_snapshot)).unwrap_or_default())}
                 <button type="button" class="text-btn" hidden=move || last_unstarred.with(Option::is_none) on:click=move |_| {
                     let Some(removed) = last_unstarred.get_untracked() else { return; };
                     let library = undo_library.clone();
+                    // Undo goes away with its own success; the star it put back takes the focus.
+                    let ticket = FocusTicket::take();
                     spawn_local(async move {
                         let target = removed.entry_id.clone();
                         let matches = |stored: &EntryId| library.resolves_to(stored, &target);
                         match store::put_bookmark_unless_matching(&removed, matches).await {
                             Ok(_) => {
+                                restored.try_set(Some(removed.title_snapshot.clone()));
                                 last_unstarred.set(None);
                                 star_error.set(None);
                                 let list = store::list_bookmarks().await.map_err(|e| e.to_string());
                                 bookmarks.set(Some(list));
+                                ticket.focus_after_render(vec![
+                                    star_id(&removed.entry_id),
+                                    "home-title".to_string(),
+                                ]);
                             }
                             Err(error) => star_error.set(Some(format!("Could not restore star: {error}"))),
                         }
                     });
                 }>"Undo"</button>
+            </p>
+            <p class="sr-only" role="status">
+                {move || restored.get().map(|title| format!("Restored “{title}” to Starred."))}
             </p>
             // Teaches the star until the first one exists.
             <Show when=move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())>

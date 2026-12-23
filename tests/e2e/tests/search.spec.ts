@@ -477,6 +477,31 @@ installedTest("Publication filter hides empty books, pages the rest, and keeps s
   await expect.poll(() => chips.count()).toBe(0);
 });
 
+installedTest("Publication filter keeps the focus on a ticked book and shows the start of the new results (#976)", async ({ page }) => {
+  await installLibrary(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("#/search?q=power&kind=feat");
+  await waitResults(page, "power");
+  const box = page.locator(".publication-groups").getByRole("checkbox", { name: /^Core Rulebook, / });
+  await expect(box).toBeVisible();
+  await box.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(page.locator(".result-count")).not.toBeInViewport();
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.url()).toContain("source=core-rulebook");
+  await expect(box).toBeChecked();
+  await expect(page.locator(".result-count")).toBeInViewport();
+  await expect(page.locator(".results .hit").first()).toBeInViewport();
+  // The box moves to the head of its group, and again when the counts arrive.
+  await expect.poll(() => page.locator(".results li.hit:not(.hit-group) .hit-meta").allTextContents()
+    .then((metas) => metas.length > 0 && metas.every((meta) => meta.endsWith("· Core Rulebook")))).toBe(true);
+  await expect(box).toBeFocused();
+  await expect(box).toBeInViewport();
+  // Back undoes the choice at the place that was left.
+  await page.goBack();
+  await expect(box).not.toBeChecked();
+});
+
 installedTest("Publication filter groups publications by product line with Adventures collapsed", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search");
@@ -1574,7 +1599,7 @@ installedTest("The header icon on a list page opens Quick search scoped to that 
   await expect(pill).toHaveCount(0);
   await expect(field).toHaveValue(word);
   await expect(field).toBeFocused();
-  await expect(field).toHaveAttribute("placeholder", "Search spells, feats, rules…");
+  await expect(field).toHaveAttribute("placeholder", "Search the rules");
   await expect(field).toHaveAttribute("aria-label", "Search the rules");
   await expect.poll(async () =>
     (await layer.locator('[role="option"]:not(.quick-search-all) .quick-search-meta').allInnerTexts()).some((meta) => !meta.startsWith("Feat · ")),
@@ -1657,7 +1682,7 @@ installedTest("Back from a scoped search returns to the list, and the scope foll
   await openQuickSearch(page);
   await expect(scopePill(page)).toHaveCount(0);
   await expect(quickSearch(page).getByRole("group", { name: "Search scope" })).toHaveCount(0);
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search spells, feats, rules…");
+  await expect(quickField(page)).toHaveAttribute("placeholder", "Search the rules");
   // Outside a list page a search is unscoped.
   await quickField(page).fill("grapple");
   await page.keyboard.press("Enter");
@@ -1892,7 +1917,7 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   await waitResults(page, "ancient red dragon");
   const hint = page.locator(".inactive-books-hint");
   await expect(hint).toBeVisible();
-  await expect(hint).toContainText(`inactive books (${book.title})`);
+  await expect(hint).toContainText(`inactive books (${book.title}`);
   const saved = await storedMeta(page, "disabled_books");
   expect(saved).toContain(bookId);
   const action = hint.getByRole("button", { name: /^(Show|Hide) inactive matches$/ });
@@ -2282,6 +2307,102 @@ installedTest("A weak query that still finds a few entries shows the correction 
   await waitResults(page, "spirit summoner");
   await expect(page.getByTestId("did-you-mean")).toHaveCount(0);
   expect(await page.locator(".results > .hit").count()).toBeGreaterThan(0);
+});
+
+/** Turns every book off but the Core Rulebook, so most matches are hidden. */
+async function onlyCoreRulebook(page: Page) {
+  await installLibrary(page);
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== "core-rulebook"));
+  await page.reload();
+}
+
+installedTest("Publication filter stays named above the results of a new query, and one tap removes it (#974)", async ({ page }) => {
+  const core = corpus.catalog.sources.find((source: any) => source.id === "core-rulebook")!;
+  const sources = () => new URLSearchParams(new URL(page.url()).hash.split("?")[1] ?? "").getAll("source");
+  await installLibrary(page);
+  await page.goto("#/search?q=fireball&source=core-rulebook");
+  await waitResults(page, "fireball");
+  const pill = page.locator(".search-page").getByRole("button", { name: `Remove filter: ${core.title}`, exact: true });
+  await expect(pill).toBeVisible();
+  await expect(page.locator(".result-count")).toContainText(`in ${core.title}`);
+
+  // A new query and "All entries" both keep the publication, and the page still names it.
+  await page.locator("#search-input").fill("cure");
+  await waitResults(page, "cure");
+  await page.locator("#scope-all").click();
+  expect(sources()).toEqual(["core-rulebook"]);
+  await expect(pill).toBeVisible();
+  await pill.click();
+  await expect(pill).toHaveCount(0);
+  await expect(page.locator("#scope-all")).toBeFocused();
+  await expect.poll(sources).toEqual([]);
+
+  // A phone types the curly apostrophe; the name box folds it as the search does (#975).
+  await waitResults(page, "cure");
+  const group = page.locator('.filters .filter-group:has(legend:text-is("Publication"))');
+  await group.getByRole("searchbox", { name: "Filter publications by name" }).fill("adventurer\u2019s");
+  await expect(group.locator(".chip").first()).toContainText("Adventurer");
+
+  // Escape in the results field keeps the query. The clear button is the way to drop it.
+  await page.locator("#search-input").press("Escape");
+  await expect(page.locator("#search-input")).toHaveValue("cure");
+  expect(new URL(page.url()).hash).toContain("q=cure");
+});
+
+installedTest("The line for hidden matches says that more books hold some (#974)", async ({ page }) => {
+  await onlyCoreRulebook(page);
+  await page.goto("#/search?q=fireball");
+  await waitResults(page, "fireball");
+  await expect(page.locator(".inactive-books-hint")).toContainText(/matches in inactive books \(.+ and [\d,]+ others\)\./);
+  const group = page.locator('.filters .filter-group:has(legend:text-is("Publication"))');
+  await group.getByRole("searchbox", { name: "Filter publications by name" }).fill("zzzz");
+  await expect(group.locator(".publication-summary")).toHaveText("No publication in your active results matches “zzzz”.");
+});
+
+installedTest("Quick search opens a rule at the section that its row names (#974)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await openQuickSearch(page);
+  await quickField(page).fill("flaming burst");
+  await quickOptions(page).filter({ hasText: "Rule — Flaming Burst" }).first().click();
+  await expect(quickSearch(page)).toBeHidden();
+  await expect(page.locator("main").getByRole("heading", { name: /^Flaming Burst/i }).first()).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+});
+
+installedTest("Quick search says when nothing matches, and Escape returns focus to the field (#974)", async ({ page }) => {
+  await onlyCoreRulebook(page);
+  await waitHomeIdle(page);
+  const layer = await openQuickSearch(page);
+  const field = quickField(page);
+  await field.fill("xyzzyq");
+  await expect(layer.getByText("No matches.", { exact: true })).toBeVisible();
+
+  // Escape folds the list that holds the focused button, so the focus goes back to the field.
+  await field.fill("fireball");
+  const show = layer.getByRole("button", { name: /^Show .*from inactive books$/ });
+  await show.focus();
+  await page.keyboard.press("Escape");
+  await expect(layer).toBeVisible();
+  await expect(show).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
+installedTest("A scope without a match offers the kind that has an entry of the typed name first (#974)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/search?q=spring%20attack&kind=haunt");
+  await waitResults(page, "spring attack");
+  await expect(page.getByTestId("empty-recovery").getByRole("link").first()).toHaveText(/^[\d,]+ Feat$/);
+});
+
+installedTest("One name typed as two words gets a correction, although other entries match (#975)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/search?q=long%20sword");
+  await waitResults(page, "long sword");
+  expect(await page.locator(".results > .hit").count()).toBeGreaterThan(3);
+  await expect(page.getByTestId("did-you-mean")).toHaveText("Did you mean longsword?");
 });
 
 installedTest("Equal relevance puts the latest printing of a rule first in its result group (#619)", async ({ page }) => {

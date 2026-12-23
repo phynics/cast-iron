@@ -13,6 +13,7 @@
 use crate::fmt;
 use crate::views::icons;
 use crate::views::util::scroll_nearest;
+use cast_iron_search::normalize;
 use leptos::prelude::*;
 use std::cell::Cell;
 use wasm_bindgen::JsCast;
@@ -72,12 +73,12 @@ pub fn trigger_text(spec: &MenuSpec, current: Option<&MenuOption>) -> String {
     )
 }
 
-/// The options whose label contains `query`, without regard to case, in their given order.
+/// The options whose label contains `query`, folded as the search folds text, in their given order.
 pub fn matching<'a>(options: &'a [MenuOption], query: &str) -> Vec<&'a MenuOption> {
-    let query = query.trim().to_lowercase();
+    let query = normalize(query);
     options
         .iter()
-        .filter(|option| option.label.to_lowercase().contains(&query))
+        .filter(|option| normalize(&option.label).contains(&query))
         .collect()
 }
 
@@ -243,6 +244,25 @@ impl MenuState {
     pub(crate) fn dismiss(self, spec: &MenuSpec) {
         self.close();
         focus_by_id(&button_id(spec));
+    }
+}
+
+/// Keeps one panel of a filter row open: a menu that opens closes the others. The panels stand under
+/// the row one after another, so a second one would open below the first and out of view (#976).
+pub fn one_open(menus: &[MenuState]) {
+    for (i, menu) in menus.iter().enumerate() {
+        let open = menu.open;
+        let mut others = menus.to_vec();
+        others.remove(i);
+        crate::views::util::effect(move || {
+            if open.get() {
+                for other in &others {
+                    if other.open.get_untracked() {
+                        other.close();
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -610,10 +630,10 @@ pub fn MultiFilterMenuPanel(
     let matches = {
         let options = options.clone();
         move || -> Vec<MultiOption> {
-            let query = state.query.get().trim().to_lowercase();
+            let query = normalize(&state.query.get());
             options
                 .iter()
-                .filter(|option| option.label.to_lowercase().contains(&query))
+                .filter(|option| normalize(&option.label).contains(&query))
                 .cloned()
                 .collect()
         }
@@ -800,6 +820,8 @@ mod tests {
         assert_eq!(labels("comb"), ["Combat", "Combination"]);
         assert_eq!(labels("  CRIT "), ["Critical"]);
         assert_eq!(labels("ral"), ["General"]);
+        let creed = [option("Hunter's Creed", 3)];
+        assert_eq!(matching(&creed, "hunter\u{2019}s").len(), 1);
         assert!(labels("xyz").is_empty());
     }
 

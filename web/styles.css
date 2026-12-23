@@ -472,11 +472,12 @@ main {
   cursor: pointer;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-2);
 }
 
-.btn:disabled {
+/* A busy button is `aria-disabled` and ignores presses: `disabled` would drop the focus. */
+.btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -487,7 +488,7 @@ main {
   border-color: var(--accent);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent);
   filter: brightness(1.08);
 }
@@ -507,7 +508,8 @@ input[type="text"] {
   background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
-  padding: var(--space-3) var(--space-4);
+  /* A narrow screen with large text keeps room for the longest word. */
+  padding: var(--space-3) min(var(--space-4), 5vw);
 }
 
 .choice legend {
@@ -1031,7 +1033,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   position: static;
 }
 
-:root[data-short="bars"] .letter-group {
+:root[data-short="bars"] :is(.letter-group, .letter-group :is(a, button, summary)) {
   scroll-margin-top: 0;
 }
 
@@ -1050,7 +1052,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   font-weight: 500;
 }
 
-.btn-quiet:hover:not(:disabled) {
+.btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--ink);
   border-color: var(--ink-muted);
 }
@@ -1316,6 +1318,13 @@ mark {
   text-decoration: none;
 }
 
+/* The chevron says that the closed band is a link, and not a heading without rows (#976). */
+.letter-head-chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+
 .letter-head-link:hover {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
 }
@@ -1329,6 +1338,12 @@ mark {
 .letter-group {
   margin-bottom: var(--space-3);
   scroll-margin-top: calc(var(--pinned-top) + var(--letter-h));
+}
+
+/* Shift+Tab up the list: the root's scroll padding clears the masthead, and this clears the letter
+   bar under it, so the row that takes the focus is not behind the bar (#983). */
+.letter-group :is(a, button, summary) {
+  scroll-margin-top: calc(var(--letter-h) + var(--space-1));
 }
 
 @media (min-width: 48rem) {
@@ -1348,6 +1363,10 @@ mark {
   /* At most two wrapped rows fit at this width; the heading clears both. */
   .letter-group {
     scroll-margin-top: calc(var(--pinned-top) + 2 * var(--letter-h) + var(--space-1));
+  }
+
+  .letter-group :is(a, button, summary) {
+    scroll-margin-top: calc(2 * var(--letter-h) + var(--space-1));
   }
 }
 
@@ -1406,6 +1425,13 @@ mark {
   background: var(--surface-2);
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* An empty field has no clear button, so its placeholder takes that room; a long one ends in an
+   ellipsis instead of half a word. */
+.search-field input[type="search"]:placeholder-shown {
+  padding-inline-end: var(--space-2);
+  text-overflow: ellipsis;
 }
 
 .search-field input[type="search"]::-webkit-search-cancel-button,
@@ -3720,7 +3746,7 @@ main,
   margin-inline-end: calc(-1 * var(--space-2));
 }
 
-/* Density "compact": name and school, then one fact line at every width. The line ends in an
+/* Density "compact": name and school, then one fact line. The line ends in an
    ellipsis when it overflows, and no part takes a flex share. */
 .spell-list[data-density="compact"] .spell-row-meta {
   display: block;
@@ -3743,6 +3769,36 @@ main,
 .spell-list[data-density="compact"] .spell-row-meta .spell-fact.sep::before {
   content: "·" / "";
   margin: 0 var(--space-2);
+}
+
+/* Expanded is two lines on a wide list, so compact is one line there: name, facts, school. The facts
+   of most rows start at the same place. */
+@container spell-rows (min-width: 34rem) {
+  .spell-list[data-density="compact"] .spell-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .spell-list[data-density="compact"] .spell-row-head {
+    display: contents;
+  }
+
+  .spell-list[data-density="compact"] .spell-name {
+    flex: 0 0 auto;
+    min-width: 15rem;
+    max-width: 60%;
+  }
+
+  .spell-list[data-density="compact"] .spell-row-meta {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .spell-list[data-density="compact"] .spell-school {
+    order: 2;
+  }
 }
 
 .tier-head {
@@ -4117,7 +4173,8 @@ main,
   margin: 0;
 }
 
-.chain ul {
+.chain ul,
+.chain-head .chain {
   margin-left: var(--space-2);
   padding-left: var(--space-4);
   border-left: 2px solid var(--line);
@@ -4151,10 +4208,27 @@ main,
 }
 
 .chain-heads {
+  container: chain-heads / inline-size;
   list-style: none;
   padding: 0;
   margin: 0;
   border-top: var(--border);
+}
+
+/* Narrow, or large text: a step in is short, because a chain is up to five steps deep. */
+@container chain-heads (max-width: 29.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    margin-left: 0;
+    padding-left: var(--space-3);
+  }
+}
+
+@container chain-heads (max-width: 17.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    padding-left: var(--space-1);
+  }
 }
 
 .chain-head {
@@ -4189,6 +4263,21 @@ main,
   text-align: right;
 }
 
+/* The other feat of the chain that a row needs, on a line of its own under the name. */
+.chain-needs {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--step--1);
+  line-height: var(--leading-tight);
+  overflow-wrap: break-word;
+}
+
+summary > .chain-needs {
+  flex: 0 0 100%;
+  /* Under the name: the width of the chevron and its gap. */
+  padding-inline-start: calc(1rem + var(--space-3));
+}
+
 .chain-open,
 .chain-go {
   margin: 0;
@@ -4203,7 +4292,7 @@ main,
 }
 
 .chain-head .chain {
-  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .coverage-more {
@@ -5089,6 +5178,27 @@ input::placeholder {
 .undo-line .text-btn {
   margin-inline-end: calc(-1 * var(--space-2));
   font-size: var(--step-0);
+}
+/* The Undo of a removed star, or of a class of Fractional bonuses, stands after the list, which can be
+   far below the press. It stays at the bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
+:is(.home-undo, .fractional-undo).has-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: var(--space-1);
+  background: var(--bg);
+}
+/* The next star takes the focus: it must not land under the line. */
+html:has(:is(.home-undo, .fractional-undo).has-status) {
+  scroll-padding-bottom: calc(var(--touch) + var(--space-5));
+}
+@media (max-width: 47.99rem) {
+  :is(.home-undo, .fractional-undo).has-status {
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+  html:has(:is(.home-undo, .fractional-undo).has-status) {
+    scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
+  }
 }
 /* Share a book set (#408): a disclosure on Manage books (#504) with the code, Copy and the field,
    and the question that a code or a link opens. Same rhythm as the presets: a `--book-column` column, hairlines,
@@ -6171,6 +6281,12 @@ html:has(.quick-search[open]) {
     max-width: 22rem;
   }
 
+  /* Wide enough for `Alignment: All alignments`: the six menus of the creature list take two rows
+     that are about equal, not a full one and a short one (#976). */
+  .filter-menu {
+    flex-basis: 12rem;
+  }
+
   .filter-more {
     display: none;
   }
@@ -6359,8 +6475,20 @@ html:has(.quick-search[open]) {
   margin: var(--space-2) 0 var(--space-3);
   border: var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  /* A shadow at the lower edge while more rows are below it: a row that ends exactly at the edge
+     would read as the last one (#976). The same technique as the tables'. */
+  background:
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% calc(1rem + 2px) no-repeat local,
+    linear-gradient(to top, var(--shadow-edge), transparent) bottom / 100% 1rem no-repeat scroll,
+    var(--surface);
   container: filter-panel / inline-size;
+}
+
+/* The ratings read as one scale, so a wide screen shows them all. */
+@media (min-width: 48rem) {
+  .filter-panel:has(> .filter-range) {
+    max-height: 70dvh;
+  }
 }
 
 .filter-panel[hidden] {
@@ -7790,6 +7918,63 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin-block: 0 var(--space-2);
 }
 
+/* The layers below stay inside the worksheet, under the masthead. */
+.fractional-bonuses {
+  isolation: isolate;
+}
+
+/* The totals in one line, which stays under the masthead. It takes no room and starts where the totals
+   section starts, and that section lies over it. So it shows only when the section has scrolled away,
+   and the page never shows the totals twice. */
+.fractional-result {
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 1;
+  block-size: 0;
+}
+
+.fractional-result > p {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.fractional-bonuses > .fractional-total {
+  position: relative;
+  z-index: 2;
+  margin-block-start: 0;
+}
+
+.fractional-undo.has-status {
+  z-index: 3;
+}
+
+/* The line must not cover a control that takes the focus. */
+html:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 7.5em;
+}
+
+:root[data-short="header"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 3.75em;
+}
+
+:root[data-short="bars"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 0.75em;
+}
+
+:root[data-short="bars"] .fractional-result {
+  display: none;
+}
+
 .fractional-total,
 .fractional-row {
   margin-block: var(--space-3);
@@ -7825,7 +8010,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .fractional-status:empty,
-.fractional-level-hint:empty {
+.fractional-level-hint:empty,
+.fractional-changed:empty {
   display: none;
 }
 
@@ -7908,6 +8094,10 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   accent-color: var(--accent);
 }
 
+.fractional-changed {
+  margin-block: 0 var(--space-2);
+}
+
 /* Dice (#883) */
 .dice-page {
   max-inline-size: 30rem;
@@ -7924,6 +8114,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
+}
+
+/* Names the roll, because the pool above it can have changed since. */
+.dice-rolled {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  overflow-wrap: break-word;
 }
 
 .dice-total {
@@ -7985,6 +8182,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  min-inline-size: 0;
 }
 
 .dice-term {
@@ -8002,6 +8200,22 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   height: 1.25rem;
 }
 
+/* The minus of a die in the pool, which a press takes away. */
+.dice-term .btn {
+  gap: var(--space-1);
+}
+
+.dice-term svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.dice-limit {
+  margin-block: 0 var(--space-3);
+}
+
 .dice-picker {
   display: flex;
   flex-wrap: wrap;
@@ -8017,6 +8231,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .dice-picker [aria-disabled="true"] {
+  opacity: 1;
   color: var(--ink-muted);
   background: var(--surface-2);
 }
@@ -8037,6 +8252,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 .dice-roll {
   inline-size: 100%;
   margin-block-start: var(--space-3);
+  touch-action: manipulation;
 }
 
 /* Tools landing page (#866) */

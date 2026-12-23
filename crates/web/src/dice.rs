@@ -82,6 +82,27 @@ impl Pool {
             .zip(self.counts)
             .filter(|&(_, count)| count > 0)
     }
+
+    /// The dice as the pool line shows them: `2d20 + d8`. Empty for an empty pool.
+    pub fn expression(&self) -> String {
+        let mut text = String::new();
+        for (die, count) in self.groups() {
+            if !text.is_empty() {
+                text.push_str(POOL_SEPARATOR);
+            }
+            text.push_str(&die.term(count));
+        }
+        text
+    }
+
+    /// What a screen reader hears after a change of the pool.
+    pub fn status(&self) -> String {
+        match self.len() {
+            0 => "Pool empty".to_string(),
+            POOL_LIMIT => format!("{}. {POOL_LIMIT} dice maximum", self.expression()),
+            _ => self.expression(),
+        }
+    }
 }
 
 pub struct Roll {
@@ -91,14 +112,13 @@ pub struct Roll {
 }
 
 impl Roll {
+    /// The dice that were rolled. The page's pool can have changed since.
+    pub fn expression(&self) -> String {
+        self.pool.expression()
+    }
+
     pub fn announcement(&self) -> String {
-        let mut text = String::new();
-        for (die, count) in self.pool.groups() {
-            if !text.is_empty() {
-                text.push_str(POOL_SEPARATOR);
-            }
-            text.push_str(&die.term(count));
-        }
+        let mut text = self.expression();
         for (index, (_, face)) in self.faces.iter().enumerate() {
             text.push_str(if index == 0 { ": " } else { ", " });
             text.push_str(&face.to_string());
@@ -152,6 +172,7 @@ mod tests {
         pool.add(Die::D20);
         let terms: Vec<_> = pool.groups().map(|(die, count)| die.term(count)).collect();
         assert_eq!(terms, ["2d20", "d8"]);
+        assert_eq!(pool.expression(), "2d20 + d8");
 
         let mut fixed = [(20, 13), (20, 6), (8, 2)].into_iter();
         let result = roll(&pool, &mut |sides| {
@@ -160,6 +181,10 @@ mod tests {
             value
         });
         assert_eq!(result.total, 24);
+        // The result keeps the name of its own roll when the pool changes.
+        pool.remove(Die::D8);
+        assert_eq!(pool.expression(), "2d20");
+        assert_eq!(result.expression(), "2d20 + d8");
         assert_eq!(result.announcement(), "2d20 + d8: 14, 7, 3, total 24");
         assert_eq!(
             roll(&Pool::one(Die::D8), &mut |_| 7).announcement(),
@@ -181,6 +206,21 @@ mod tests {
         pool.remove(Die::D100);
         pool.add(Die::D4);
         assert_eq!(pool.count(Die::D4), 1);
+    }
+
+    #[test]
+    fn the_pool_status_names_the_dice_an_empty_pool_and_the_limit() {
+        let mut pool = Pool::default();
+        assert_eq!(pool.status(), "Pool empty");
+        pool.add(Die::D20);
+        pool.add(Die::D20);
+        assert_eq!(pool.status(), "2d20");
+        for _ in pool.len()..POOL_LIMIT {
+            pool.add(Die::D6);
+        }
+        assert_eq!(pool.status(), "2d20 + 18d6. 20 dice maximum");
+        pool.remove(Die::D20);
+        assert_eq!(pool.status(), "d20 + 18d6");
     }
 
     #[test]

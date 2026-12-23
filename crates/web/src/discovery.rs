@@ -5,8 +5,8 @@ use crate::library::{Library, LibraryError};
 use cast_iron_schema::SpellLists;
 use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
-    BOOK_SECTION_KIND, Correction, EligibleMask, FilterCounts, Filters, Hit, HitSummary, Query,
-    SearchIndex,
+    BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters, Hit,
+    HitSummary, Query, SearchIndex, normalize,
 };
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -118,6 +118,22 @@ impl DiscoveryCache {
     }
 }
 
+/// The kinds of `hits` that hold an entry titled exactly `text`, best hit first, each with its
+/// number of hits.
+fn kinds_of_name(hits: &[HitSummary], text: &str) -> Vec<(EntryKind, u32)> {
+    let name = normalize(text);
+    let mut kinds: Vec<(EntryKind, u32)> = Vec::new();
+    for hit in hits.iter().filter(|hit| normalize(&hit.title) == name) {
+        if let Some(kind) = EntryKind::from_slug(&hit.kind)
+            && !kinds.iter().any(|(known, _)| *known == kind)
+        {
+            let count = hits.iter().filter(|other| other.kind == hit.kind).count();
+            kinds.push((kind, u32::try_from(count).unwrap_or(u32::MAX)));
+        }
+    }
+    kinds
+}
+
 #[derive(Clone)]
 pub struct Discovery {
     library: Library,
@@ -209,19 +225,47 @@ impl Discovery {
     /// A corrected spelling for a query that finds little, over the entries of the active books
     /// (and, with `sections`, the sections of active books). `None` when nothing needs fixing
     /// or no near name is in an active book. The caller keeps its own filters and scope.
+    ///
+    /// `found` is how many results the caller has. A query that found more than
+    /// [`CORRECTION_MAX_HITS`] is not searched again for a typo; it can still hold one name typed
+    /// as two words (`long sword`), which costs a term lookup per pair of words (#975).
     pub async fn suggest_correction(
         &self,
         text: &str,
         filters: &Filters,
         sections: bool,
+        found: usize,
     ) -> Result<Option<Correction>, LibraryError> {
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
         let (index, masks) = self.index_and_masks().await?;
         let mask = if sections {
             &masks.both
         } else {
             &masks.entries
         };
-        Ok(index.suggest_correction_masked(text, filters, mask))
+        Ok(if found <= CORRECTION_MAX_HITS {
+            index.suggest_correction_masked(text, filters, mask)
+        } else {
+            index.suggest_joined_words_masked(text, filters, mask)
+        })
+    }
+    /// The kinds that hold an entry with exactly the title that `query` types, each with its
+    /// number of matches. It leaves out the kind and facet filters and keeps the publications, so
+    /// a search that found nothing in one kind can offer the kind that has the entry (#974).
+    /// `counted` is the caller's own test for a row, as for the chip counts.
+    pub async fn named_kinds(
+        &self,
+        query: &Query,
+        counted: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(EntryKind, u32)>, LibraryError> {
+        let mut wide = query.clone();
+        wide.filters.kinds.clear();
+        wide.filters.facets.clear();
+        let mut hits = self.search_summaries(&wide).await?;
+        hits.retain(|hit| counted(&hit.id));
+        Ok(kinds_of_name(&hits, &wide.text))
     }
     /// Ranking data for book-section documents in active books, without snippets. A section
     /// document is not an entry id, so it is accepted by its kind and its book's state instead
@@ -376,6 +420,30 @@ mod tests {
         });
         assert!(built.get());
         assert_eq!(ids.as_ref(), &BTreeSet::from(["new".to_string()]));
+    }
+
+    #[test]
+    fn the_kinds_of_a_name_are_those_with_an_entry_of_exactly_that_title() {
+        let hit = |title: &str, kind: &str| HitSummary {
+            ord: 0,
+            id: title.into(),
+            title: title.into(),
+            kind: kind.into(),
+            source: "core".into(),
+            score: 1.0,
+        };
+        let hits = [
+            hit("Spring Attack", "feat"),
+            hit("Spring Attack, Mythic", "rule"),
+            hit("Wolf", "creature"),
+            hit("Dodge", "feat"),
+        ];
+        assert_eq!(
+            kinds_of_name(&hits, " spring  ATTACK "),
+            [(EntryKind::Feat, 2)]
+        );
+        assert!(kinds_of_name(&hits, "spring").is_empty());
+        assert!(kinds_of_name(&hits, "").is_empty());
     }
 
     fn masks_index() -> SearchIndex {

@@ -1,8 +1,8 @@
 ---
 title: "Search: \"Did you mean\" for misspelled names"
 date: 2026-11-16
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-a-query-can-name-an-entry-in-another-form"]
 issues: [166]
 prs: []
 area: search

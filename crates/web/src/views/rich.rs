@@ -302,6 +302,9 @@ struct Renderer {
     /// The entry whose body this is. An `entry-link` row names the listed entry's book, unless
     /// that is this entry's own row book (#461).
     hub: Option<EntryId>,
+    /// The book the reader came from (`?book=`). An `entry-link` row to an entry of that book
+    /// keeps it, so the breadcrumb and previous/next stay with the book.
+    book: Option<String>,
     /// The listed features (corpus format 4, #540). A heading that `feature_of` finds in them
     /// renders as a feature head.
     features: Vec<FeatureFact>,
@@ -382,6 +385,7 @@ impl Renderer {
             at_end: Vec::new(),
             slot_open: false,
             hub: None,
+            book: None,
             features: Vec::new(),
         }
     }
@@ -468,6 +472,7 @@ impl Renderer {
         plan: &Plan<'_>,
     ) -> Vec<AnyView> {
         self.hub = Some(entry.clone());
+        self.book = book.clone();
         let split = footnotes::split(body);
         if split.notes.is_empty() {
             return self.blocks_of(body.iter(), true, Some(plan));
@@ -682,8 +687,19 @@ impl Renderer {
     /// link and not inside it, so the link's name stays the entry title. Without a library in
     /// context, or for an entry the catalog does not know, the row is the bare link.
     fn entry_link_row(&self, target: &EntryId, title: &str) -> AnyView {
-        let href = Route::entry(target.clone()).href();
-        let credit = use_context::<Library>().and_then(|library| {
+        let library = use_context::<Library>();
+        let route = match (&library, &self.book) {
+            (Some(library), Some(book))
+                if library
+                    .stub(target)
+                    .is_some_and(|stub| library.stub_is_in_source(stub, book)) =>
+            {
+                Route::entry_in_book(target.clone(), book.clone())
+            }
+            _ => Route::entry(target.clone()),
+        };
+        let href = route.href();
+        let credit = library.and_then(|library| {
             let stub = library.stub(target)?;
             let listed = library.row_book(stub);
             let hub = self

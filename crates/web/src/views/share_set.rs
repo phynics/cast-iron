@@ -11,9 +11,10 @@
 use crate::book_code::{self, Shared};
 use crate::book_presets;
 use crate::book_share::{self, Offer};
+use crate::focus_guard::{FocusTicket, Verdict, focus_after_render, focus_by_id};
 use crate::library::{Library, use_library};
 use crate::route::{self, Route, replace, use_route};
-use crate::views::active_books::{Recent, focus_and_reveal_after_frame, live_recent};
+use crate::views::active_books::{PAGE_HEADING, Recent, focus_and_reveal_after_frame, live_recent};
 use crate::views::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -24,6 +25,17 @@ use std::sync::{Arc, Mutex};
 
 /// The id of the confirmation heading. Focus moves there when a question appears.
 const CONFIRM_HEADING: &str = "share-confirm-heading";
+
+/// The id of the status line. An answer takes its button away, and the line can be far below: focus
+/// moves there so that the reader sees what happened and where Undo is.
+const STATUS: &str = "share-status";
+
+/// Moves focus to the status line, unless Quick search is open over the page.
+fn show_status() {
+    if !route::current_entry_has_flag(route::QUICK_SEARCH_FIELD) {
+        focus_and_reveal_after_frame(STATUS);
+    }
+}
 
 /// The history-state field that marks the entry that holds a share link. Back and Forward change
 /// the entry without changing the page, so the route alone cannot say that the reader left the
@@ -179,6 +191,8 @@ impl Panel {
     /// The reader cancelled the question on screen. A write that is still saving it answers
     /// nothing now: its books are saved all the same, and the line for them says so.
     fn cancel(&self) {
+        // The question takes its buttons away. The page heading is just above it.
+        focus_by_id(PAGE_HEADING);
         self.next_review();
         self.finish(route::current_entry_mark(LINK_ENTRY));
     }
@@ -216,6 +230,9 @@ impl Panel {
         let review = self.current_review();
         let asked_on = route::current_entry_mark(LINK_ENTRY);
         let panel = self.clone();
+        // The question takes its buttons away. Without a line to show, the page heading above it
+        // takes the focus.
+        let ticket = FocusTicket::take();
         spawn_local(async move {
             // Worked out inside the write, after any earlier write has landed, as a preset is.
             let library = panel.library.clone();
@@ -234,6 +251,7 @@ impl Panel {
             // Whether the question on screen is still the one this write answers. The reader may
             // have reviewed another code, cancelled, or left the entry while it saved.
             let current = panel.current_review() == review;
+            let saved = matches!(&result, Ok(planned) if !planned.change.is_empty());
             match result {
                 Ok(planned) if planned.change.is_empty() => {}
                 // The books changed, whatever the screen shows now: the line follows the books.
@@ -249,8 +267,15 @@ impl Panel {
                 Err(_) => {}
             }
             if current {
+                // Read it first: `finish` can rewrite the address, which ends older tickets.
+                let stayed = ticket.verdict() == Verdict::Proceed;
                 panel.next_review();
                 panel.finish(asked_on);
+                if saved {
+                    show_status();
+                } else if stayed {
+                    focus_after_render(PAGE_HEADING.to_string());
+                }
             }
         });
     }
@@ -277,7 +302,10 @@ impl Panel {
                 return;
             }
             match written {
-                Ok(Some(planned)) => panel.recent.set(Some(Recent::restored(&planned))),
+                Ok(Some(planned)) => {
+                    panel.recent.set(Some(Recent::restored(&planned)));
+                    show_status();
+                }
                 // Another change landed first, so this Undo no longer describes the set.
                 Ok(None) => {}
                 // Nothing changed: the line, and its Undo, stay.
@@ -523,7 +551,7 @@ pub fn share_parts() -> ShareParts {
                 </form>
             </div>
         </details>
-        <div class="undo-line share-status" role="status" class:has-status=move || live_class().is_some()>
+        <div class="undo-line share-status" id=STATUS tabindex="-1" role="status" class:has-status=move || live_class().is_some()>
             {move || live_text().map(|recent| recent.text)}
             {move || live().is_some_and(|recent| recent.has_undo()).then(|| {
                 let panel = undo_panel.clone();

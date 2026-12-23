@@ -1,5 +1,5 @@
 import { test, installedTest, expect, distManifest, loadCorpus, type Page } from "./fixtures";
-import { count, installLibrary, quickField, quickSearch, searchFor, searchIcon, waitControlled, waitHomeIdle, waitReady, activeLibrary } from "./helpers";
+import { count, installLibrary, quickField, quickSearch, searchFor, searchIcon, storedMeta, waitControlled, waitHomeIdle, waitReady, activeLibrary } from "./helpers";
 
 /**
  * Settings, Diagnostics (#423): the numbers that the app records about itself, for the iPhone
@@ -225,6 +225,28 @@ installedTest("Earlier launches are listed, newest first", async ({ page }) => {
   const number = Number(/launch: #(\d+),/.exec(text)![1]);
   expect(number).toBeGreaterThanOrEqual(2);
   expect(text).toMatch(new RegExp(`#${number - 1}: browser tab, online at start yes, Home [\\d.]+ (ms|s), 0 searches`));
+});
+
+installedTest("An earlier launch keeps the count of its searches when Diagnostics was not opened (#984)", async ({ page }) => {
+  await installLibrary(page);
+  await page.reload();
+  await waitReady(page);
+  await waitHomeIdle(page);
+  const searches = () => storedMeta(page, "diagnostics").then((stored) => stored?.launches?.at(-1)?.searches?.length ?? 0);
+  for (const [at, query] of ["grapple", "initiative", "fireball"].entries()) {
+    await searchFor(page, query);
+    await expect.poll(searches).toBeGreaterThan(at);
+  }
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await page.reload();
+  await waitReady(page);
+  await waitHomeIdle(page);
+  await openDiagnostics(page);
+  const { text } = await shown(page);
+  const number = Number(/launch: #(\d+),/.exec(text)![1]);
+  const earlier = new RegExp(`#${number - 1}: browser tab, .*, (\\d+) searches`).exec(text);
+  expect(Number(earlier?.[1]), text).toBeGreaterThanOrEqual(3);
 });
 
 test("A restart with no network is recorded as an offline launch that reached Home", async ({ openProfile, server }) => {

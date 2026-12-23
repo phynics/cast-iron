@@ -205,14 +205,56 @@ test("Dice supports touch and keyboard quick rolls at the cap with reduced motio
   await expect(faces(page)).toHaveCount(20);
 });
 
-test("Dice show a roll that large text would leave above the screen (#979)", async ({ page, isMobile }) => {
+test("Dice keep Roll in place, name the dice that were rolled and tell how the pool changes (#982, #983)", async ({ page, isMobile }) => {
+  if (!isMobile) await page.setViewportSize({ width: 390, height: 844 });
+  const roll = button(page, "Roll");
+  const d6 = button(page, "d6");
+  const d20 = button(page, "d20");
+  const announced = page.locator(".dice-status");
+  const rolled = page.locator(".dice-rolled");
+  const limit = page.getByText("20 dice maximum", { exact: true });
+  const top = async () => Math.round((await roll.boundingBox())!.y);
+  const before = await top();
+  await expect(announced).toHaveAttribute("role", "status");
+  await expect(announced).toBeEmpty();
+
+  // Neither the pool nor two rows of faces move Roll, so a second tap in one place rolls again.
+  for (let i = 0; i < 8; i++) await activate(d6, isMobile);
+  await expect(announced).toHaveText("8d6");
+  expect(await top()).toBe(before);
+  await activate(roll, isMobile);
+  await expect(faces(page)).toHaveCount(8);
+  await expect(rolled).toHaveText("Rolled 8d6");
+  expect(await top()).toBe(before);
+
+  // The result says which dice it belongs to when the pool has changed.
+  await activate(button(page, "Clear pool"), isMobile);
+  await expect(announced).toHaveText("Pool empty");
+  await activate(d20, isMobile);
+  await expect(announced).toHaveText("d20");
+  await expect(rolled).toHaveText("Rolled 8d6");
+  await expect(button(page, "Remove d20").locator("svg")).toBeVisible();
+
+  // The limit is said when it is reached.
+  await expect(limit).toBeHidden();
+  for (let i = 0; i < 19; i++) await activate(d6, isMobile);
+  await expect(limit).toBeVisible();
+  await expect(announced).toHaveText("d20 + 19d6. 20 dice maximum");
+  expect(await top()).toBe(before);
+  await activate(button(page, "Remove d20"), isMobile);
+  await expect(limit).toBeHidden();
+  await expect(announced).toHaveText("19d6");
+});
+
+test("Dice show a roll that large text would leave below the screen (#979)", async ({ page, isMobile }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await activate(button(page, "d20"), isMobile);
   await activate(button(page, "d20"), isMobile);
   const roll = button(page, "Roll");
   await roll.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await expect(status(page)).not.toBeInViewport();
+  const offset = await page.evaluate(() => window.scrollY);
   await activate(roll, isMobile);
   await expect(page.locator(".dice-total")).toBeInViewport({ ratio: 0.99 });
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(offset);
 });

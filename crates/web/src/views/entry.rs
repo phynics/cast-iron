@@ -857,8 +857,15 @@ fn EntryView(
                     }
                 })
                 .collect_view();
+            // A rule has no list to open, so its kind is plain text.
+            let kind_text = match route {
+                Some(route) => {
+                    view! { <a class="meta-link" href=route.href()>{label}</a> }.into_any()
+                }
+                None => view! { <span>{label}</span> }.into_any(),
+            };
             view! {
-                <a class="meta-link" href=route.href()>{label}</a>
+                {kind_text}
                 {parents}
             }
             .into_fresh()
@@ -1400,19 +1407,20 @@ fn options_inserts(
     inserts
 }
 
-/// The kind link of the metadata line: where it goes and what it says. A trait names its
+/// The kind in the metadata line: the list it opens and what it says. A trait names its
 /// category and a racial trait whether it is standard or alternate; every other kind names itself.
-fn kind_link(entry: &RuleEntry) -> (Route, String) {
+/// No list holds the rules, so a rule has no route: `Rule` opened Books, which lists none (#976).
+fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
     match &entry.fields {
         TypedFields::Trait(fields) if !fields.category.trim().is_empty() => (
-            Route::browse_kind_facets(
+            Some(Route::browse_kind_facets(
                 EntryKind::Trait,
                 vec![("trait_category".into(), fields.category.to_lowercase())],
-            ),
+            )),
             format!("{} trait", facet_label("trait_category", &fields.category)),
         ),
         TypedFields::RacialTrait(fields) => (
-            Route::browse_kind(EntryKind::RacialTrait),
+            Some(Route::browse_kind(EntryKind::RacialTrait)),
             format!(
                 "{} racial trait",
                 if fields.alternate {
@@ -1422,14 +1430,10 @@ fn kind_link(entry: &RuleEntry) -> (Route, String) {
                 }
             ),
         ),
-        _ => {
-            let route = if entry.kind == EntryKind::Rule {
-                Route::books()
-            } else {
-                Route::browse_kind(entry.kind)
-            };
-            (route, kind_name(entry.kind).to_string())
-        }
+        _ => (
+            (entry.kind != EntryKind::Rule).then(|| Route::browse_kind(entry.kind)),
+            kind_name(entry.kind).to_string(),
+        ),
     }
 }
 
@@ -1840,7 +1844,8 @@ mod tests {
         );
         let (route, label) = kind_link(&tr);
         assert_eq!(label, "Combat trait");
-        assert!(route.href().contains("facet=trait_category:combat"));
+        let href = route.map(|route| route.href()).unwrap_or_default();
+        assert!(href.contains("facet=trait_category:combat"));
         let uncategorised = of_kind(EntryKind::Trait, TypedFields::Trait(TraitFields::default()));
         assert_eq!(kind_link(&uncategorised).1, "Trait");
         let racial = |alternate| {
@@ -1851,5 +1856,8 @@ mod tests {
         };
         assert_eq!(kind_link(&racial(true)).1, "Alternate racial trait");
         assert_eq!(kind_link(&racial(false)).1, "Standard racial trait");
+        // A rule has no list, so its kind is not a link (#976).
+        let (route, label) = kind_link(&of_kind(EntryKind::Rule, TypedFields::None));
+        assert_eq!((route.is_none(), label.as_str()), (true, "Rule"));
     }
 }

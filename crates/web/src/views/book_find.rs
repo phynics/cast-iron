@@ -5,17 +5,21 @@
 //! the history entry, so no key makes an entry of its own, and the write waits for the next
 //! animation frame, so a fast typist rebuilds the groups once per frame, not once per key.
 //!
-//! A book matches when the text is part of its full title or of its short display title
-//! (`#1 Burnt Offerings`), without regard to case or accents. The find never re-sorts: matches
+//! A book matches when the text is part of its full title, of its short display title
+//! (`#1 Burnt Offerings`) or of its series (`Rise of the Runelords`), without regard to case or
+//! accents. Two words or more also match the group that the book stands in (`adventure paths`,
+//! `player companions`). The find never re-sorts: matches
 //! keep book order inside each group. The matcher and the lines are pure and native-tested; the
 //! groups are drawn by `browse::groups_view`.
 
 use crate::fmt;
 use crate::route::{Route, replace, use_route};
 use crate::views::book_series::display_title;
+use crate::views::book_tier::Tier;
 use crate::views::browse::BookListEntry;
 use crate::views::filter_menu::focus_by_id;
 use crate::views::util::Shared;
+use cast_iron_schema::SeriesKind;
 use cast_iron_search::normalize;
 use cast_iron_sort::set_of;
 use leptos::prelude::*;
@@ -30,9 +34,31 @@ pub fn needle(text: &str) -> String {
     normalize(text)
 }
 
-/// Whether `book` matches the needle: its title or its display title holds it.
+/// Whether `book` matches the needle: its title, its display title or its series holds it, or it
+/// stands in the group that the needle names.
 pub fn matches(book: &BookListEntry, needle: &str) -> bool {
-    normalize(&book.title).contains(needle) || normalize(&display_title(book)).contains(needle)
+    normalize(&book.title).contains(needle)
+        || normalize(&display_title(book)).contains(needle)
+        || book
+            .series
+            .as_deref()
+            .is_some_and(|series| normalize(series).contains(needle))
+        || in_named_group(book, needle)
+}
+
+/// Whether the needle names the group of `book` as Books labels it. One word is not enough:
+/// `campaign` or `adventures` is more often a word of a title, and a group would drown those.
+fn in_named_group(book: &BookListEntry, needle: &str) -> bool {
+    if !needle.contains(' ') {
+        return false;
+    }
+    let tier = Tier::of_parts(book.third_party, book.category.as_deref(), book.series_kind);
+    let label = match (tier, book.series_kind) {
+        (Tier::Adventures, Some(SeriesKind::AdventurePath)) => "Adventure Paths",
+        (Tier::Adventures, Some(SeriesKind::Society)) => "Pathfinder Society",
+        _ => tier.label(),
+    };
+    normalize(label).starts_with(needle)
 }
 
 /// The ids of the books that match, for the group views.
@@ -242,7 +268,6 @@ pub fn matched(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_schema::SeriesKind;
 
     fn book(
         id: &str,
@@ -303,6 +328,32 @@ mod tests {
         assert_eq!(ids(&books, "Academy of Secrets"), ["academy"]);
         // The full title still matches the prefix that the row drops.
         assert_eq!(ids(&books, "pathfinder module"), ["academy"]);
+    }
+
+    #[test]
+    fn the_series_and_the_named_group_match_too() {
+        let mut burnt = book(
+            "burnt",
+            "Pathfinder #1: Burnt Offerings",
+            Some(SeriesKind::AdventurePath),
+            Some("1"),
+        );
+        burnt.series = Some("Rise of the Runelords".into());
+        let mut companion = book("elves", "Elves of Golarion", None, None);
+        companion.category = Some("Player Companion".into());
+        let mut setting = book("inner-sea", "The Inner Sea World Guide", None, None);
+        setting.category = Some("Campaign Setting".into());
+        let mut indie = book("indie", "Book of Monsters", None, None);
+        indie.third_party = true;
+        let books = [burnt, companion, setting, indie];
+        assert_eq!(ids(&books, "runelords"), ["burnt"]);
+        assert_eq!(ids(&books, "Adventure Path"), ["burnt"]);
+        assert_eq!(ids(&books, "player companions"), ["elves"]);
+        assert_eq!(ids(&books, "Campaign Setting"), ["inner-sea"]);
+        assert_eq!(ids(&books, "third party"), ["indie"]);
+        // One word names no group: it looks in the titles and the series only.
+        assert!(ids(&books, "campaign").is_empty());
+        assert!(ids(&books, "adventure").is_empty());
     }
 
     #[test]

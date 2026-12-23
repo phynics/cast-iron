@@ -8,6 +8,7 @@ use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, EntryId, Inline, RelationIndex, RelationKind,
     RelationLabel, SpellListClass, SpellListDetail, SpellLists,
 };
+use cast_iron_search::normalize;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -415,6 +416,32 @@ impl Relations {
         self.reach(feat, false)
     }
 
+    /// The feats that `child` needs besides `parent` and that build on `parent` themselves: the
+    /// steps of the chain between the two. Only the last step of each route, since a feat needs what
+    /// its steps need. Empty when `parent` alone leads to `child`. An either-or prerequisite is no
+    /// step, because the reader may take the other feat.
+    pub fn steps_between(&self, parent: &EntryId, child: &EntryId) -> Vec<EntryId> {
+        let steps: Vec<(EntryId, Vec<EntryId>)> = self
+            .prerequisite_edges(child)
+            .into_iter()
+            .filter(|(id, label)| label.is_none() && id != parent && id != child)
+            .map(|(id, _)| {
+                let above = self.ancestors(&id);
+                (id, above)
+            })
+            .filter(|(_, above)| above.contains(parent))
+            .collect();
+        steps
+            .iter()
+            .filter(|(id, _)| {
+                !steps
+                    .iter()
+                    .any(|(other, above)| other != id && above.contains(id))
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     fn reach(&self, start: &EntryId, upward: bool) -> Vec<EntryId> {
         let mut seen: HashSet<&EntryId> = HashSet::new();
         seen.insert(start);
@@ -577,7 +604,8 @@ impl<'a> ListedSpell<'a> {
 }
 
 /// The spells of one list, grouped by level, narrowed to one level, by a text filter and by
-/// school. The text is a case-insensitive substring of the title; blank keeps everything. No
+/// school. The text is a substring of the title with case, accents and apostrophes folded as the
+/// search does it (a phone types `cat’s`); blank keeps everything. No
 /// school keeps everything; several keep a spell of any of them. Spells keep the list's order
 /// (by title). Levels with no match are left out.
 pub fn filter_list<'a>(
@@ -587,7 +615,7 @@ pub fn filter_list<'a>(
     filter: &str,
     schools: &[String],
 ) -> Vec<(u8, Vec<ListedSpell<'a>>)> {
-    let needle = filter.trim().to_lowercase();
+    let needle = normalize(filter);
     list.levels
         .iter()
         .filter(|l| level.is_none_or(|wanted| wanted == l.level))
@@ -596,7 +624,7 @@ pub fn filter_list<'a>(
                 .spells
                 .iter()
                 .filter_map(|&pos| ListedSpell::at(lists, pos))
-                .filter(|spell| needle.is_empty() || spell.title.to_lowercase().contains(&needle))
+                .filter(|spell| needle.is_empty() || normalize(spell.title).contains(&needle))
                 .filter(|spell| schools.is_empty() || schools.iter().any(|s| s == spell.school()))
                 .collect();
             (!spells.is_empty()).then_some((l.level, spells))
@@ -1163,6 +1191,39 @@ mod tests {
     }
 
     #[test]
+    fn the_steps_between_two_feats_are_the_last_ones_that_build_on_the_first() {
+        // Greater names Dodge, Mobility and Spring; Spring names Dodge and Mobility.
+        let edges = [
+            ("c/mobility", "c/dodge", None),
+            ("c/spring", "c/dodge", None),
+            ("c/spring", "c/mobility", None),
+            ("c/greater", "c/dodge", None),
+            ("c/greater", "c/mobility", None),
+            ("c/greater", "c/spring", None),
+            ("c/greater", "c/other", None),
+            ("c/choice", "c/dodge", None),
+            ("c/choice", "c/spring", Some(RelationLabel::Or)),
+        ];
+        let r = Relations::new(RelationIndex {
+            counts: BTreeMap::new(),
+            edges: edges
+                .iter()
+                .map(|(s, t, label)| RelationEdge(id(s), Prerequisite, id(t), *label))
+                .collect(),
+        });
+        let steps = |child: &str| r.steps_between(&id("c/dodge"), &id(child));
+        assert!(steps("c/mobility").is_empty());
+        assert_eq!(steps("c/spring"), [id("c/mobility")]);
+        assert_eq!(steps("c/greater"), [id("c/spring")]);
+        // An either-or feat is no step that the reader has to take.
+        assert!(steps("c/choice").is_empty());
+        assert!(
+            r.steps_between(&id("c/spring"), &id("c/greater"))
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn chain_heads_are_roots_that_others_depend_on() {
         let r = relations(&[
             ("c/b", Prerequisite, "c/a"),
@@ -1314,6 +1375,19 @@ mod tests {
         broken.classes[0].levels[0].spells.push(99);
         let wizard = find_list(&broken, "Wizard").unwrap();
         assert_eq!(filter_list(&broken, wizard, Some(1), "", &[]).len(), 1);
+    }
+
+    /// A phone types a curly apostrophe, and the library prints a straight one (#975).
+    #[test]
+    fn a_spell_list_filter_finds_a_name_with_either_apostrophe_or_none() {
+        let mut lists = lists();
+        lists.spells[0].1 = "Cat's Grace".into();
+        let wizard = find_list(&lists, "wizard").unwrap();
+        for text in ["cat's grace", "cat\u{2019}s grace", "cats grace"] {
+            let found = filter_list(&lists, wizard, None, text, &[]);
+            assert_eq!(found.len(), 1, "{text}");
+            assert_eq!(found[0].1[0].title, "Cat's Grace", "{text}");
+        }
     }
 
     #[test]

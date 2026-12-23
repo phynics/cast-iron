@@ -18,6 +18,7 @@ import {
   openBookGroups,
   openQuickSearch,
   quickOptions,
+  storedMeta,
   waitControlled,
   waitReady,
   waitResults,
@@ -569,6 +570,33 @@ test("No active books offers a direct recovery path from Home", async ({ page })
   await expect(first).toBeChecked();
 });
 
+installedTest("A tab with an old page changes only the book its reader taps, and follows the other tab on focus (#973)", async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  const [first, second] = corpus.catalog.sources.filter((source) => !source.third_party && source.category === "RPG");
+  const box = (tab: typeof page, source: any) =>
+    tab.getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
+  const old = await context.newPage();
+  await old.goto("#/books/manage");
+  await openBookGroups(old);
+  await expect(box(old, first)).toBeChecked();
+  await page.goto("#/books/manage");
+  await openBookGroups(page);
+
+  // This tab turns one book off. The other tab still shows the page it read before, and turns
+  // off another book: both choices stay.
+  await box(page, first).uncheck();
+  await expect.poll(() => storedMeta(page, "disabled_books")).toContain(first.id);
+  await box(old, second).uncheck();
+  await expect.poll(() => storedMeta(page, "disabled_books")).toContain(second.id);
+  expect(await storedMeta(page, "disabled_books")).toContain(first.id);
+  await expect(box(old, first)).not.toBeChecked();
+
+  // A tab that gets the focus reads the choice of the other one.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(box(page, second)).not.toBeChecked();
+});
+
 installedTest("Invalid book choices recover without removing the library or stars", async ({ page }) => {
   const { entry, book, source } = target();
   await installLibrary(page);
@@ -713,7 +741,7 @@ installedTest("A search hint offers to include an inactive book without changing
   await page.locator("#search-input").fill(entry.title);
   await waitResults(page, entry.title);
   const hint = page.locator(".inactive-books-hint");
-  await expect(hint).toContainText(`inactive books (${source.title})`);
+  await expect(hint).toContainText(`inactive books (${source.title}`);
   // Reading the hint changes nothing: the book is still inactive in the stored set.
   await page.goto("#/books/manage");
   await openBookGroups(page);
