@@ -994,6 +994,8 @@ export const LINKED_KINDS = new Set([
   "affliction",
   "trap",
   "haunt",
+  "deity",
+  "template",
   "trait",
   "racial_trait",
   "archetype",

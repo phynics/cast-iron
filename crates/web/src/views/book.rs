@@ -25,8 +25,8 @@ use crate::views::sources::aon_line;
 use crate::views::util::{Shared, local_resource, recovery_details, set_title};
 use cast_iron_schema::books::{
     ChapterRow, ContentsRow, Hide, chapter_rows as schema_chapter_rows, contents_row,
-    hidden_from_contents, legacy_anchor_path, listed_children, listed_under, resolve_contents_row,
-    resolve_legacy_anchor, section_anchors,
+    hidden_from_contents, left_contents, legacy_anchor_path, listed_children, listed_under,
+    moved_row_entry, resolve_contents_row, resolve_legacy_anchor, section_anchors,
 };
 use cast_iron_schema::{BookNode, BookTree, EntryId, EntryKind, LegacyBook, LegacySections};
 use leptos::prelude::*;
@@ -412,7 +412,15 @@ pub fn ChapterView(
             anchor: Some(old.clone()),
         };
         let chapter = chapter.clone();
+        let table_library = library.clone();
         replace_from_legacy_table(&library, &source, here, move |tree, hide, rows| {
+            let moved = rows
+                .as_ref()
+                .and_then(|book| book.sections.get(&old))
+                .and_then(|anchor| moved_route(&table_library, tree, &chapter, Some(anchor)));
+            if let Some(route) = moved {
+                return route;
+            }
             let target = resolve_legacy_anchor(
                 tree,
                 hide,
@@ -430,6 +438,24 @@ pub fn ChapterView(
         });
     }
     {
+        // An address of a deity or template row, or of a chapter that is one, opens the entry.
+        let (moved_library, moved_source) = (library.clone(), source.clone());
+        let (moved_chapter, moved_anchor) = (chapter.clone(), anchor.clone());
+        crate::views::util::effect(move || {
+            lookup.with(|state| {
+                if let Some(Ok(Some(books))) = state
+                    && let Some(tree) = books.book(&moved_source)
+                    && let Some(route) = moved_route(
+                        &moved_library,
+                        tree,
+                        &moved_chapter,
+                        moved_anchor.as_deref(),
+                    )
+                {
+                    replace(&route);
+                }
+            });
+        });
         // The chapter page arrives after `books.json` loads, so the frame's own anchor scroll
         // may run before the row exists. Repeat it when the content is on screen.
         crate::views::util::effect(move || {
@@ -621,6 +647,42 @@ fn chapter_list_item(
     }
     let mut path = path.to_vec();
     walk(node, source, hide, &mut path, anchors)
+}
+
+/// Where a chapter address opens when what it named left Contents with its kind (#673): the
+/// entry page of a deity or template row, or the book page, with its list links, for a chapter
+/// that holds nothing else. `None` for every other address.
+fn moved_route(
+    library: &Library,
+    tree: &BookTree,
+    chapter: &str,
+    anchor: Option<&str>,
+) -> Option<Route> {
+    let moved = |id: &EntryId| {
+        library
+            .stub(id)
+            .is_some_and(|stub| left_contents(stub.kind))
+    };
+    if let Some(id) = moved_row_entry(tree, &moved, chapter, anchor) {
+        return Some(Route::Entry {
+            id,
+            anchor: None,
+            book: Some(tree.source.clone()),
+            section: None,
+            arch: Default::default(),
+        });
+    }
+    let hide = hides_from_contents(library);
+    let before = |id: &EntryId| hide(id) && !moved(id);
+    let listed = |hide: Hide<'_>| {
+        schema_chapter_rows(tree, hide)
+            .iter()
+            .any(|row| row.id == chapter)
+    };
+    (listed(&before) && !listed(&hide)).then(|| Route::Book {
+        source: tree.source.clone(),
+        chapter: None,
+    })
 }
 
 /// Whether Contents leaves an entry out: the kinds that `hidden_from_contents` names.
@@ -1152,7 +1214,9 @@ mod tests {
                 "Skills",
                 "Afflictions",
                 "Traps",
-                "Haunts"
+                "Haunts",
+                "Deities",
+                "Templates"
             ]
         );
         assert!(!listed.iter().any(|(kind, _)| *kind == EntryKind::Rule));
