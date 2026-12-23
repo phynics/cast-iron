@@ -798,6 +798,140 @@ test("The result line stays in view while an option changes, covers no control, 
   await expect(result(page)).not.toBeInViewport();
 });
 
+// #977: the line under the masthead was cut at 390 px and left out the rolls without a weapon.
+test("The result line is whole on a phone, and a roll without a weapon is a dash", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, "20", "5", "2");
+  const [bab, str] = [await byLabel(page, "Base attack bonus (BAB)").boundingBox(), await byLabel(page, "STR modifier").boundingBox()];
+  expect(str!.x, "BAB and STR side by side").toBeGreaterThan(bab!.x);
+  expect(Math.abs(str!.y - bab!.y), "fields of one row on one line").toBeLessThan(1);
+
+  await add(page, "Longsword", "Ordinary", "Primary weapon");
+  await selectBox(page, "Grip").selectOption({ label: "Two weapons" });
+  await selectBox(page, "Two-weapon feats").selectOption({ label: "Greater TWF" });
+  // The empty off hand takes the new weapon. The closed traits say that it is not light.
+  await button(page, "Add weapon").click();
+  await expect(editor(page).getByLabel("Assign on save")).toHaveValue("off");
+  await expect(editor(page).locator(details("Weapon traits"))).toContainText("One-handed");
+  await editor(page).getByLabel("Weapon name").fill("Short sword");
+  const damage = editor(page).getByLabel("Base damage");
+  await damage.fill("banana");
+  await expect(damage).toHaveAccessibleDescription("Usually dice or a number, such as 1d6.");
+  await damage.fill("1d4");
+  await expect(damage).toHaveAccessibleDescription("");
+  await editor(page).getByLabel("Critical range and multiplier (optional)").fill("19–20/×2");
+  await button(page, "Save weapon").click();
+  await expect(copied(page)).toContainText("Short sword");
+  await byLabel(page, "Extra attack").check();
+  await byLabel(page, "Power Attack").check();
+
+  const bonuses = async () => (await result(page).locator("strong").innerText()).split("/");
+  await expect(rows(page)).toHaveCount(8);
+  expect(await bonuses()).toHaveLength(8);
+  await expect(result(page)).toContainText("(roll 1)");
+  const cut = await result(page).evaluate((line) => [line, ...line.children].some((el) => el.scrollWidth > el.clientWidth + 1));
+  expect(cut, "nothing of the result is cut").toBe(false);
+
+  await button(page, "Edit primary weapon").click();
+  await button(page, "Remove weapon").click();
+  await button(page, "Remove and leave gaps").click();
+  await expect(result(page)).toContainText("—");
+  const left = await bonuses();
+  expect(left).toHaveLength(8);
+  expect(left.filter((bonus) => bonus === "—")).toHaveLength(5);
+});
+
+// #967 and #977.
+test("The totals leave out what a condition adds, and a stale message or a moved button does not mislead", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page, "11", "5", "2");
+  await add(page, "Greatsword", "Ordinary", "Primary weapon");
+  await button(page, "Edit primary weapon").click();
+  await editor(page).getByLabel("Critical range and multiplier (optional)").fill("19-20/x2");
+  await editor(page).locator(details("Weapon traits")).click();
+  await editor(page).getByLabel("Profile handedness").selectOption({ label: "Two-handed" });
+  await button(page, "Save changes").click();
+  const first = rows(page).first().locator(".attack-calculation > summary strong");
+  const gripNote = page.getByText("Two-handed weapon in a One-handed grip", { exact: false });
+  await expect(gripNote).toBeVisible();
+  await expect(first).toHaveText("+16 · 1d6 +5 · 19-20/x2");
+  await expect(byLabel(page, "Deadly Aim")).toBeDisabled();
+  await expect(byLabel(page, "Deadly Aim")).toHaveAccessibleDescription("Requires a ranged roll.");
+
+  // The message is about the text that was copied, so it goes when the text changes.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: { writeText: async () => {} },
+  }));
+  await button(page, "Copy routine").click();
+  await expect(page.getByText("Routine copied.")).toBeVisible();
+  await selectBox(page, "Grip").selectOption({ label: "Two-handed" });
+  await expect(page.getByText("Routine copied.")).toHaveCount(0);
+  await expect(gripNote).toHaveCount(0);
+
+  await use(page, "Roll 1 use", improvised).check();
+  await expect(rows(page).filter({ hasText: "Primary" }).first()).toContainText("1d6 +5 · ×2");
+  await expect(byLabel(page, "Deadly Aim")).toBeEnabled();
+  await button(page, "Restore assignments").click();
+
+  await page.locator(details("Exceptions and weapon profiles")).click();
+  await button(page, "Add hand or weapon modifier").click();
+  const modifier = page.getByRole("group", { name: "Scoped modifier 1" });
+  await modifier.getByLabel("Modifier name").fill("Smite");
+  await modifier.getByLabel("Modifier attack").fill("4");
+  await modifier.getByLabel("Modifier damage").fill("3");
+  await modifier.getByLabel("Extra damage").fill("1d6");
+  await modifier.getByLabel("When it applies").selectOption({ label: "Conditional" });
+  await expect(first).toHaveText("+16, +4 Smite (conditional) · 1d6 +7 +3 Smite (conditional) + 1d6 Smite (conditional) · 19-20/x2");
+  await expect(result(page)).toContainText("+16/+11/+6, +4 Smite (conditional)");
+
+  // The modifier goes from above the button, and the button stays under the finger.
+  const clear = button(page, "Clear turn");
+  await clear.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const before = (await clear.boundingBox())!.y;
+  await clear.click();
+  await expect(modifier).toHaveCount(0);
+  await expect.poll(async () => Math.abs((await clear.boundingBox())!.y - before)).toBeLessThan(2);
+
+  const reset = button(page, "Reset worksheet");
+  await reset.click();
+  await button(page, "Cancel").click();
+  await expect(button(page, "Clear worksheet and weapons")).toBeHidden();
+  await expect(reset).toBeFocused();
+  await expect(copied(page)).toContainText("Greatsword");
+});
+
+// #968: a tap put the caret behind the 0, so `-2` became `0-2` and changed nothing.
+test("Typing into a tapped number field replaces its value, and a second tap places the caret", async ({ page }, info) => {
+  const tap = (field: Locator) => info.project.name === "mobile-chromium" ? field.tap() : field.click();
+  await setup(page, "6", "4", "3");
+  await add(page, "Bow", "Composite bow", "Primary weapon");
+  const adjustment = byLabel(page, "Attack adjustment");
+  await tap(adjustment);
+  await page.keyboard.type("-2");
+  await expect(adjustment).toHaveValue("-2");
+  await expect(rows(page).first()).toContainText("+7 · 1d6");
+  // Not a double tap, which selects the number.
+  await page.waitForTimeout(600);
+  await tap(adjustment);
+  await page.keyboard.press("End");
+  await page.keyboard.type("5");
+  await expect(adjustment).toHaveValue("-25");
+  // Text that is no number leaves the last number.
+  await page.keyboard.type("-");
+  await page.keyboard.press("Tab");
+  await expect(adjustment).toHaveValue("-25");
+  await page.keyboard.type("3");
+  await expect(byLabel(page, "Damage adjustment")).toHaveValue("3");
+
+  await button(page, "Edit primary weapon").click();
+  const cap = editor(page).getByLabel("STR dmg cap");
+  await tap(cap);
+  await page.keyboard.type("+2");
+  await expect(cap).toHaveValue("2");
+  await expect(editor(page).getByLabel("Weapon preview")).toContainText("1d6 +5");
+  await button(page, "Cancel").click();
+});
+
 test("Saved weapons survive a reload and a library update, and one tab never overwrites another", async ({ page, context, server }) => {
   test.setTimeout(240_000);
   await setup(page, "6", "4", "3");
