@@ -1604,9 +1604,24 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
         }
         best_bounds
     };
-    // A match in a table shows its own row: the rows around it are numbers with no header (#974).
+    // A match in a table shows one row: the rows around it are numbers with no header (#974). The
+    // window can start in a row that holds one query word while a later row holds them all.
     if !matched.is_empty()
-        && let Some((row_start, row_end)) = table_row(body, anchor)
+        && table_row(body, anchor).is_some()
+        && let Some((row_start, row_end)) = matched
+            .iter()
+            .filter(|hit| hit.0 >= start && hit.1 <= end)
+            .filter_map(|hit| table_row(body, hit.0))
+            .max_by_key(|&(a, b)| {
+                let mut words: Vec<usize> = matched
+                    .iter()
+                    .filter(|hit| hit.0 >= a && hit.1 <= b.min(end))
+                    .map(|hit| hit.2)
+                    .collect();
+                cast_iron_sort::sort(&mut words);
+                words.dedup();
+                (words.len(), std::cmp::Reverse(a))
+            })
     {
         start = start.max(row_start);
         end = end.min(row_end);

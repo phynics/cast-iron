@@ -2627,6 +2627,13 @@ fn an_excerpt_from_a_table_shows_only_the_row_that_matched() {
         .map(|&(a, b)| &snippet.text[a..b])
         .collect();
     assert_eq!(marks, ["Kitsune", "years"]);
+    // The row that holds both words wins over an earlier row that holds one of them.
+    let rows = "Sizes of kin.\nGrippli | 12 years\nKitsune | 15 years\n";
+    let long = format!("{rows}{}", "Lashunta | 20 years\n".repeat(20));
+    let idx = build(vec![doc("b", "Age", "rule", "core", &long, &[])]);
+    let snippet = &idx.search(&q("kitsune years"))[0].snippet;
+    assert_eq!(snippet.text, "…Kitsune · 15 years…");
+    let idx = build(vec![doc("a", "Age", "rule", "core", table, &[])]);
     // Prose keeps the full window.
     let snippet = &idx.search(&q("after"))[0].snippet;
     assert!(snippet.text.ends_with("After the table."));
