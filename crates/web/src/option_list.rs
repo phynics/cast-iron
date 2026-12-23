@@ -12,6 +12,7 @@ use crate::route::OptionChoice;
 use cast_iron_schema::headings::{granting_heading, plain_text};
 use cast_iron_schema::power::{split_ability_tag, straight_apostrophe};
 use cast_iron_schema::{Block, EntryId, Inline, OptionGroup};
+use cast_iron_search::normalize;
 
 // ---- the feature that grants a choice from a group ----------------------------------------
 
@@ -381,11 +382,11 @@ pub fn narrow_by(
     source: Option<&str>,
     level: Option<u8>,
 ) -> Vec<usize> {
-    let find = find.trim().to_lowercase();
+    let find = normalize(find);
     rows.iter()
         .enumerate()
         .filter(|(_, row)| {
-            (find.is_empty() || row.title.to_lowercase().contains(&find))
+            (find.is_empty() || normalize(&row.title).contains(&find))
                 && source.is_none_or(|wanted| row.source == wanted)
                 && level.is_none_or(|wanted| row.facts.level == Some(wanted))
         })
@@ -1042,6 +1043,8 @@ mod tests {
         assert_eq!(narrow(&rows, &OptionChoice::default()), [0, 1, 2]);
         assert_eq!(narrow(&rows, &choice("bl", None, None)), [0, 1]);
         assert_eq!(narrow(&rows, &choice("  BLEED ", None, None)), [0]);
+        let creed = [option("Hunter's Creed", "core", None, None)];
+        assert_eq!(narrow(&creed, &choice("hunter\u{2019}s", None, None)), [0]);
         assert_eq!(narrow(&rows, &choice("", Some("core"), None)), [0, 2]);
         assert_eq!(narrow(&rows, &choice("", None, Some(2))), [1, 2]);
         assert_eq!(

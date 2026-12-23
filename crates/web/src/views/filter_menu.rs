@@ -13,6 +13,7 @@
 use crate::fmt;
 use crate::views::icons;
 use crate::views::util::scroll_nearest;
+use cast_iron_search::normalize;
 use leptos::prelude::*;
 use std::cell::Cell;
 use wasm_bindgen::JsCast;
@@ -72,12 +73,12 @@ pub fn trigger_text(spec: &MenuSpec, current: Option<&MenuOption>) -> String {
     )
 }
 
-/// The options whose label contains `query`, without regard to case, in their given order.
+/// The options whose label contains `query`, folded as the search folds text, in their given order.
 pub fn matching<'a>(options: &'a [MenuOption], query: &str) -> Vec<&'a MenuOption> {
-    let query = query.trim().to_lowercase();
+    let query = normalize(query);
     options
         .iter()
-        .filter(|option| option.label.to_lowercase().contains(&query))
+        .filter(|option| normalize(&option.label).contains(&query))
         .collect()
 }
 
@@ -610,10 +611,10 @@ pub fn MultiFilterMenuPanel(
     let matches = {
         let options = options.clone();
         move || -> Vec<MultiOption> {
-            let query = state.query.get().trim().to_lowercase();
+            let query = normalize(&state.query.get());
             options
                 .iter()
-                .filter(|option| option.label.to_lowercase().contains(&query))
+                .filter(|option| normalize(&option.label).contains(&query))
                 .cloned()
                 .collect()
         }
@@ -800,6 +801,8 @@ mod tests {
         assert_eq!(labels("comb"), ["Combat", "Combination"]);
         assert_eq!(labels("  CRIT "), ["Critical"]);
         assert_eq!(labels("ral"), ["General"]);
+        let creed = [option("Hunter's Creed", 3)];
+        assert_eq!(matching(&creed, "hunter\u{2019}s").len(), 1);
         assert!(labels("xyz").is_empty());
     }
 

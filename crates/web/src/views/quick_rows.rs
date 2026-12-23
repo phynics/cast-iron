@@ -25,6 +25,9 @@ pub struct Suggestion {
     pub detail: String,
     /// Byte ranges of query matches in `detail` for `<mark>` highlights.
     pub detail_matches: Vec<(usize, usize)>,
+    /// The section that `detail` names, where the row opens the entry. The entry page resolves
+    /// the heading's text, so no lookup reads an entry (#974).
+    pub anchor: Option<String>,
 }
 
 /// One recently viewed entry, resolved for display.
@@ -156,6 +159,30 @@ impl List {
             .iter()
             .flat_map(|group| group.rows.iter())
             .nth(index)
+    }
+}
+
+/// The text of the last row: `See all results for “fireb”`. A phrase that the reader quoted keeps
+/// its own quotes.
+pub fn see_all_label(text: &str) -> String {
+    if text.contains('"') {
+        format!("See all results for {text}")
+    } else {
+        format!("See all results for “{text}”")
+    }
+}
+
+/// What the list says when a lookup found no entry. Matches in inactive books have their own
+/// action under it.
+pub fn no_match_line(scope: Option<&str>, inactive: bool) -> String {
+    let place = match scope {
+        Some(label) => format!(" in {label}"),
+        None => String::new(),
+    };
+    if inactive {
+        format!("No matches{place} in your active books.")
+    } else {
+        format!("No matches{place}.")
     }
 }
 
@@ -356,6 +383,7 @@ mod tests {
             title_matches: Vec::new(),
             detail: "Spell · Core".to_owned(),
             detail_matches: Vec::new(),
+            anchor: None,
         }
     }
 
@@ -444,6 +472,28 @@ mod tests {
                 Row::Entry(suggestion("Fireball")),
                 Row::SeeAll("fireb".to_owned())
             ]
+        );
+    }
+
+    #[test]
+    fn a_quoted_phrase_keeps_its_own_quotes_in_the_see_all_row() {
+        assert_eq!(see_all_label("fireb"), "See all results for “fireb”");
+        assert_eq!(
+            see_all_label("\"magic missile\""),
+            "See all results for \"magic missile\""
+        );
+    }
+
+    #[test]
+    fn a_lookup_without_a_match_names_the_scope_and_the_active_books() {
+        assert_eq!(no_match_line(None, false), "No matches.");
+        assert_eq!(
+            no_match_line(Some("Traits"), false),
+            "No matches in Traits."
+        );
+        assert_eq!(
+            no_match_line(None, true),
+            "No matches in your active books."
         );
     }
 

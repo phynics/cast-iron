@@ -1,4 +1,5 @@
 use crate::build::cap_text;
+use crate::lookups::{TitleLookup, is_condition, title_lookups};
 use crate::text::{Tok, scan};
 use crate::{DocView, FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
 
@@ -12,6 +13,9 @@ const K1: f32 = 1.2;
 const B: f32 = 0.75;
 
 const BOOST_EXACT_TITLE: f32 = 1000.0;
+/// The rule entry of a condition stands above another entry with the same title, such as the
+/// paladin mercy that ends it (#975).
+const BOOST_CONDITION: f32 = 50.0;
 const BOOST_RULE_ALIAS: f32 = 600.0;
 const BOOST_TITLE_WORD_PREFIX: f32 = 500.0;
 const BOOST_RULE_ALIAS_PREFIX: f32 = 450.0;
@@ -24,6 +28,8 @@ const BOOST_FEATURE_ALIAS_PREFIX: f32 = 75.0;
 const BOOST_PHRASE: f32 = 40.0;
 const PROXIMITY_TOP_K: usize = 200;
 const INFLECTION_WEIGHT: f32 = 0.7;
+/// The share of its score that a document keeps when another name of the query found it.
+const OTHER_NAME_SCALE: f32 = 0.85;
 /// A book-section document is a contents row, not a rule: it takes only this share of the title
 /// boost an entry would get (#691). An exact title still lifts a section above every body match,
 /// but a close-scoring entry (the spell `summon` names, the feat `Burn! Burn! Burn!`) stays ahead.
@@ -168,6 +174,15 @@ impl Matcher {
                     .iter()
                     .find_map(|(s, idx)| (s == t).then_some(*idx))
             })
+    }
+
+    /// Marks the words of the other names that the query was looked up by.
+    fn mark_lookups(&mut self, lookups: &[TitleLookup]) {
+        for word in lookups.iter().flat_map(|lookup| &lookup.words) {
+            if !self.is_match(word) {
+                self.stems.push((word.clone(), 0));
+            }
+        }
     }
 
     fn ranges(&self, toks: &[Tok]) -> Vec<(usize, usize)> {
@@ -473,6 +488,12 @@ impl SearchIndex {
                     docs.dedup();
                 }
             }
+            let named = self.lookup_doc_ids(&title_lookups(text), |doc| mask.allows(doc));
+            if !named.is_empty() {
+                docs.extend(named);
+                cast_iron_sort::sort(&mut docs);
+                docs.dedup();
+            }
             docs
         };
         if base.is_empty() {
@@ -676,6 +697,7 @@ impl SearchIndex {
                 }
             }
         }
+        matcher.mark_lookups(&title_lookups(&query.text));
         Highlighter { matcher }
     }
 
@@ -822,36 +844,21 @@ impl SearchIndex {
                 && self.passes(doc, &query.filters)
                 && self.doc_matches_phrases(doc, &phrases)
         };
-        let scored_and_matcher = self.score_docs(&qtokens, accept_doc, timer);
-        let (mut scored, mut matcher) =
-            match (scored_and_matcher, phrases.is_empty() && qtokens.len() == 1) {
-                (Some((mut scored, mut matcher)), true) => {
-                    if let Some(abbr) = expand_abbreviation(&qtokens[0]) {
-                        let abbr_tokens: Vec<String> =
-                            abbr.iter().map(|s| (*s).to_owned()).collect();
-                        if let Some((extra, _)) = self.score_docs(&abbr_tokens, accept_doc, timer) {
-                            merge_abbr_scores(&mut scored, extra);
-                        }
-                        for &word in abbr {
-                            if !matcher.exact.iter().any(|e| e == word) {
-                                matcher.exact.push(word.to_owned());
-                            }
-                        }
-                    }
-                    (scored, matcher)
+        let base = self.score_query(&qtokens, phrases.is_empty(), accept_doc, timer);
+        let lookups = title_lookups(&query.text);
+        let (mut scored, matcher) = if lookups.is_empty() {
+            base?
+        } else {
+            let (mut scored, mut matcher) = base.unwrap_or_else(|| (Vec::new(), empty_matcher()));
+            for lookup in &lookups {
+                let accept_name = |doc: usize| accept_doc(doc) && lookup.fits(&self.meta.docs[doc]);
+                if let Some((named, _)) = self.score_docs(&lookup.words, accept_name, timer) {
+                    merge_other_scores(&mut scored, named);
                 }
-                (Some(pair), false) => pair,
-                (None, true) => {
-                    let abbr = expand_abbreviation(&qtokens[0])?;
-                    let abbr_tokens: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
-                    let (mut scored, matcher) = self.score_docs(&abbr_tokens, accept_doc, timer)?;
-                    for (_, s) in &mut scored {
-                        *s *= 0.85;
-                    }
-                    (scored, matcher)
-                }
-                (None, false) => return None,
-            };
+            }
+            matcher.mark_lookups(&lookups);
+            (scored, matcher)
+        };
         // Top-K proximity reranking for multi-word queries (#793): adjacent occurrences in
         // stored text rank above scattered matches without bumping `INDEX_FORMAT_VERSION`.
         if qtokens.len() >= 2 && scored.len() > 1 {
@@ -866,7 +873,6 @@ impl SearchIndex {
             }
             timer.exit(Phase::Scoring);
         }
-        let _ = &mut matcher;
         timer.enter(Phase::Sort);
         sort_scored(
             &mut scored,
@@ -879,6 +885,58 @@ impl SearchIndex {
         );
         timer.exit(Phase::Sort);
         Some((scored, matcher))
+    }
+
+    /// The documents that hold every query word, and for a known abbreviation those that hold the
+    /// words it stands for. `None` when a word matches no term at all.
+    fn score_query<T: PhaseTimer>(
+        &self,
+        qtokens: &[String],
+        abbreviates: bool,
+        accept: impl Fn(usize) -> bool + Copy,
+        timer: &mut T,
+    ) -> Option<(Vec<(u32, f32)>, Matcher)> {
+        let base = self.score_docs(qtokens, accept, timer);
+        let Some(abbr) = qtokens
+            .first()
+            .filter(|_| abbreviates && qtokens.len() == 1)
+            .and_then(|q| expand_abbreviation(q))
+        else {
+            return base;
+        };
+        let words: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
+        let extra = self.score_docs(&words, accept, timer);
+        let Some((mut scored, mut matcher)) = base else {
+            let (mut scored, matcher) = extra?;
+            for (_, s) in &mut scored {
+                *s *= OTHER_NAME_SCALE;
+            }
+            return Some((scored, matcher));
+        };
+        if let Some((extra, _)) = extra {
+            merge_other_scores(&mut scored, extra);
+        }
+        for word in words {
+            if !matcher.exact.contains(&word) {
+                matcher.exact.push(word);
+            }
+        }
+        Some((scored, matcher))
+    }
+
+    /// The documents that one of `lookups` names and that `accept` allows.
+    pub(crate) fn lookup_doc_ids(
+        &self,
+        lookups: &[TitleLookup],
+        accept: impl Fn(usize) -> bool,
+    ) -> Vec<u32> {
+        let mut docs = Vec::new();
+        for lookup in lookups {
+            docs.extend(self.matching_doc_ids(&lookup.words, |doc| {
+                accept(doc) && lookup.fits(&self.meta.docs[doc])
+            }));
+        }
+        docs
     }
 
     pub(crate) fn view(&self, ord: usize) -> DocView<'_> {
@@ -1021,6 +1079,9 @@ impl SearchIndex {
             let mut boost = 0.0f32;
             if nt == qn {
                 boost = BOOST_EXACT_TITLE;
+                if d.kind.as_ref() == "rule" && is_condition(&nt) {
+                    boost += BOOST_CONDITION;
+                }
             } else {
                 let mut exact_alias = false;
                 let mut prefix_alias = false;
@@ -1066,7 +1127,11 @@ impl SearchIndex {
     }
 
     /// Intersects postings for `qtokens` without computing BM25 scores or title boosts (#790).
-    fn matching_doc_ids(&self, qtokens: &[String], accept: impl Fn(usize) -> bool) -> Vec<u32> {
+    pub(crate) fn matching_doc_ids(
+        &self,
+        qtokens: &[String],
+        accept: impl Fn(usize) -> bool,
+    ) -> Vec<u32> {
         let last = qtokens.len() - 1;
         let n = self.meta.docs.len();
         let mut sets: Vec<Vec<u32>> = Vec::with_capacity(qtokens.len());
@@ -1385,11 +1450,13 @@ fn split_compound<'a>(terms: &[String], q: &'a str) -> Option<(&'a str, &'a str)
     None
 }
 
-fn merge_abbr_scores(base: &mut Vec<(u32, f32)>, extra: Vec<(u32, f32)>) {
+/// Adds the documents that another name of the query found: an abbreviation written out, or a
+/// title lookup. They rank below the same kind of match on the words as typed.
+fn merge_other_scores(base: &mut Vec<(u32, f32)>, extra: Vec<(u32, f32)>) {
     let mut map: std::collections::HashMap<u32, usize> =
         base.iter().enumerate().map(|(i, &(d, _))| (d, i)).collect();
     for (doc, score) in extra {
-        let scaled = score * 0.85;
+        let scaled = score * OTHER_NAME_SCALE;
         if let Some(&idx) = map.get(&doc) {
             if scaled > base[idx].1 {
                 base[idx].1 = scaled;
@@ -1482,21 +1549,28 @@ fn window_bounds(body: &str, anchor: usize) -> (usize, usize) {
     (start, end)
 }
 
+/// The row of table text that holds `at`, as its byte range. The compiler writes a table with one
+/// row per line and ` | ` between the cells. `None` outside a table.
+fn table_row(body: &str, at: usize) -> Option<(usize, usize)> {
+    let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = body[at..].find('\n').map_or(body.len(), |i| at + i);
+    body[start..end].contains(" | ").then_some((start, end))
+}
+
 fn snippet(body: &str, m: &Matcher) -> Snippet {
     let matched: Vec<(usize, usize, usize)> = scan(body)
         .into_iter()
         .filter_map(|t| m.token_index(&t.norm).map(|qi| (t.start, t.end, qi)))
         .collect();
-    let (start, end) = if matched.is_empty() {
-        window_bounds(body, 0)
-    } else if m.exact.len() <= 1 {
-        window_bounds(body, matched[0].0)
+    let mut anchor = matched.first().map_or(0, |m| m.0);
+    let (mut start, mut end) = if m.exact.len() <= 1 || matched.is_empty() {
+        window_bounds(body, anchor)
     } else {
         // Pick the 200-char window covering the most distinct query tokens, breaking ties by
         // tightest span and then earliest offset (#792).
         let mut best_key: Option<(usize, std::cmp::Reverse<usize>, std::cmp::Reverse<usize>)> =
             None;
-        let mut best_bounds = window_bounds(body, matched[0].0);
+        let mut best_bounds = window_bounds(body, anchor);
         let mut seen = vec![0u32; m.exact.len()];
         let mut stamp = 0u32;
         for (i, &(first_start, _, _)) in matched.iter().enumerate() {
@@ -1525,10 +1599,35 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
             if best_key.is_none_or(|b| key > b) {
                 best_key = Some(key);
                 best_bounds = (win_start, win_end);
+                anchor = first_start;
             }
         }
         best_bounds
     };
+    // A match in a table shows one row: the rows around it are numbers with no header (#974). The
+    // window can start in a row that holds one query word while a later row holds them all.
+    if !matched.is_empty()
+        && table_row(body, anchor).is_some()
+        && let Some((row_start, row_end)) = matched
+            .iter()
+            .filter(|hit| hit.0 >= start && hit.1 <= end)
+            .filter_map(|hit| table_row(body, hit.0))
+            .max_by_key(|&(a, b)| {
+                let mut words: Vec<usize> = matched
+                    .iter()
+                    .filter(|hit| hit.0 >= a && hit.1 <= b.min(end))
+                    .map(|hit| hit.2)
+                    .collect();
+                cast_iron_sort::sort(&mut words);
+                words.dedup();
+                (words.len(), std::cmp::Reverse(a))
+            })
+    {
+        start = start.max(row_start);
+        end = end.min(row_end);
+    }
+    // The cell separator of the stored text reads as the app's own `·`, one byte longer.
+    let bars = |at: usize| body[start..at].matches('|').count();
     let (pre, post) = (
         if start > 0 { "…" } else { "" },
         if end < body.len() { "…" } else { "" },
@@ -1537,10 +1636,13 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
     let matches = matched
         .into_iter()
         .filter(|&(a, b, _)| a >= start && b <= end)
-        .map(|(a, b, _)| (a - start + shift, b - start + shift))
+        .map(|(a, b, _)| {
+            let shift = shift + bars(a);
+            (a - start + shift, b - start + shift)
+        })
         .collect();
     Snippet {
-        text: format!("{pre}{}{post}", &body[start..end]),
+        text: format!("{pre}{}{post}", body[start..end].replace('|', "·")),
         matches,
     }
 }
