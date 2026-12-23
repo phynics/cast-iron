@@ -43,13 +43,17 @@ test("A long kind opens one letter group, focuses it, and Back returns to it", a
   if ((await details.count()) > 0 && !(await details.evaluate((element: HTMLDetailsElement) => element.open))) {
     await details.locator("summary").click();
   }
+  await link.scrollIntoViewIfNeeded();
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  const left = await offset();
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: fireball.title })).toBeVisible();
   await expect.poll(() => new URL(page.url()).hash).toContain(`#/entry/${fireball.id}`);
 
+  // Back is at the row that was opened, not at the heading (#946). The heading has the focus.
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/spell?l=F");
-  await expect(page.locator(`#${letterId("F")} .letter-head`)).toBeInViewport();
+  await expect.poll(offset).toBe(left);
   await expect(page.locator(`#${letterId("F")} .letter-head`)).toBeFocused();
   await expect(page.locator(`#${letterId("F")} .entry-list`)).toBeVisible();
   await expect(page.locator('.letter-btn[aria-current="true"]')).toHaveText("F");
