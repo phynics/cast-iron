@@ -286,8 +286,8 @@ pub fn compatible_with(rows: &[Row], row: &Row) -> usize {
 
 /// Narrow `rows` by `choice`. With nothing chosen every row is compatible and none is unchecked.
 /// Otherwise a row is compatible when it touches none of the kept features and conflicts with
-/// none of the chosen archetype's trades ([`combine`]), and it is *unchecked* when the data cannot say (a trade
-/// that names no feature, or no trades data). The chosen archetype itself is left out.
+/// none of the chosen archetype's trades ([`combine`]), and it is *unchecked* when the data cannot
+/// say (a trade that names no feature, or no trades data). The chosen archetype itself is left out.
 pub fn narrow(rows: &[Row], choice: &ArchFilter) -> Shown {
     if choice.is_empty() {
         return Shown {

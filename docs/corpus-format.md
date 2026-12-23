@@ -1366,8 +1366,8 @@ sentence on purpose lists it in `trade-sentence-exceptions.toml`.
 
 ### Trade sentence exceptions
 
-`trade-sentence-exceptions.toml` in the corpus root is optional. Its rows except printed trade
-sentences and sections about a class statistic. A sentence row lists the printed trade
+`trade-sentence-exceptions.toml` in the corpus root is optional. Each row excepts a printed trade
+sentence, or a section about a class statistic. A sentence row names the printed trade
 sentence of a listed feature that states no concrete trade, such as Weretouched's "This alters her
 other class features, as detailed in each relevant class feature." (Advanced Race Guide): a
 cross-reference to the features that follow. It follows `membership-exceptions.toml`. The file is
