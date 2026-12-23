@@ -2956,7 +2956,7 @@ ref/talent/claimed-turf	class_option	Claimed Turf
 ref/talent/climbing-stunt	class_option	Climbing Stunt
 ref/talent/cloying-shades	class_option	Cloying Shades
 ref/talent/coax-information	class_option	Coax Information
-ref/talent/coax-information-unchained-rogue	class_option	Coax Information
+ref/talent/coax-information-unchained-rogue	class_option	Coax Information (Unchained Rogue)
 ref/talent/combat-swipe	class_option	Combat Swipe
 ref/talent/combat-swipe-unchained-rogue	class_option	Combat Swipe (Unchained Rogue)
 ref/talent/combat-trick	class_option	Combat Trick
@@ -3123,7 +3123,7 @@ ref/talent/signature-poison	class_option	Signature Poison
 ref/talent/silencing-strike	class_option	Silencing Strike
 ref/talent/single-minded-appraiser	class_option	Single-Minded Appraiser
 ref/talent/skill-mastery	class_option	Skill Mastery
-ref/talent/skill-mastery-unchained-rogue	class_option	Skill Mastery
+ref/talent/skill-mastery-unchained-rogue	class_option	Skill Mastery (Unchained Rogue)
 ref/talent/sleight-of-hand-stunt	class_option	Sleight of Hand Stunt
 ref/talent/slippery-mind	class_option	Slippery Mind
 ref/talent/slow-reactions	class_option	Slow Reactions
@@ -12694,7 +12694,7 @@ ref/magic-wondrous/talisman-lesser-pentacle	item	Talisman (Lesser, Pentacle)
 ref/magic-wondrous/talisman-lesser-protection-from-flames	item	Talisman (Lesser, Protection from Flames)
 ref/magic-wondrous/talisman-lesser-scarab	item	Talisman (Lesser, Scarab)
 ref/magic-wondrous/talisman-lesser-sealed-summons	item	Talisman (Lesser, Sealed Summons)
-ref/magic-wondrous/talisman-lesser-trickelion	item	Talisman (Lesser, Trickelion)
+ref/magic-wondrous/talisman-lesser-trickelion	item	Talisman (Lesser, Triskelion)
 ref/magic-wondrous/talisman-lesser-warriors-courage	item	Talisman (Lesser, Warrior's Courage)
 ref/magic-wondrous/talisman-of-beast-training	item	Talisman of Beast Training
 ref/magic-wondrous/talisman-of-soul-eating	item	Talisman of Soul-Eating

@@ -64,4 +64,8 @@ largest_file_bytes = 30970000
 # class and its correction in a saved worksheet, conditional parts beside the attack totals, one
 # history helper for full-screen dialogs, open disclosures kept for Back, table headings that
 # repeat, and the short view. Added 65,874 bytes. Measured 4,004,450 bytes.
-wasm_bytes = 4008000
+# Second batch of the UI test fixes (#972 to #976, #982 to #984): the repair of a damaged library
+# and the wait for another tab's download, plain failure texts, other forms of a name in the search,
+# one open filter menu, the feats that a chain row needs, Undo in Fractional bonuses, and focus that
+# moves on when a button goes. Added 108,986 bytes. Measured 4,114,105 bytes.
+wasm_bytes = 4118000

@@ -979,7 +979,7 @@ mod tests {
         OptionRow {
             id: EntryId::parse(format!(
                 "ref/talent/{}",
-                title.to_lowercase().replace(' ', "-")
+                title.to_lowercase().replace(' ', "-").replace('\'', "")
             ))
             .unwrap(),
             title: title.into(),
