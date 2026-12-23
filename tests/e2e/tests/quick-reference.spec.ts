@@ -193,6 +193,8 @@ test("Spell review offers a keyboard disclosure and keeps focus on return from t
   await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
   await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
   // A quiet button is accent text, so it does not read as one of the muted labels (#986).
+  // The pointer stays where `Create worksheet` was, and a hovered quiet button is body text.
+  await page.mouse.move(0, 0);
   const colors = await page.getByRole("button", { name: "Transfer worksheet", exact: true }).evaluate((el) => {
     const probe = el.parentElement!.appendChild(document.createElement("span"));
     probe.style.color = "var(--accent)";
