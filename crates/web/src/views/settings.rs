@@ -59,10 +59,10 @@ fn format_date(ms: f64) -> String {
     fmt::day_month_year(&iso).unwrap_or(iso)
 }
 
-const PERSISTED_GRANTED: &str = "Granted. The browser will not clear the library on its own.";
+const PERSISTED_GRANTED: &str =
+    "Granted. The browser will not clear the library, stars and settings on its own.";
 /// The longest of the row's texts. The row reserves its height, so the answer cannot move the page.
-const PERSISTED_DENIED: &str =
-    "Not granted. The browser may clear the library if the device runs low on space.";
+const PERSISTED_DENIED: &str = "Not granted. The browser may clear the library, stars and settings if the device runs low on space.";
 
 /// What the request answered. The refusal says what to do next, because the browser gives no reason.
 const PERSIST_REQUEST_REFUSED: &str =
@@ -252,6 +252,7 @@ pub fn Settings() -> impl IntoView {
 
         <section class="settings-section" aria-labelledby="set-storage">
             <h2 id="set-storage">"Storage"</h2>
+            <p class="muted">"Your stars, book choices and worksheets are kept only in this browser on this device."</p>
             <dl class="facts">
                 <div><dt>"Used"</dt><dd data-testid="storage-usage">{move || match estimate.get() {
                     None => "Checking…".to_string(),

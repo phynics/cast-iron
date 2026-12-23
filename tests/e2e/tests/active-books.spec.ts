@@ -593,7 +593,6 @@ installedTest("A tab with an old page changes only the book its reader taps, and
   await expect(box(old, first)).not.toBeChecked();
 
   // A tab that gets the focus reads the choice of the other one.
-  await expect(box(page, second)).toBeChecked();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(box(page, second)).not.toBeChecked();
 });

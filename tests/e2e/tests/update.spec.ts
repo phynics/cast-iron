@@ -303,6 +303,10 @@ test("Settings has seven sections in a fixed order, Version & updates holds both
   await expect(report).toHaveAttribute("target", "_blank");
   await expect(report).toHaveText("Report a problem");
   await expect(page.locator("section[aria-labelledby=set-books]").getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
+  // Storage says what else the browser can clear, and that it has no copy elsewhere (#984).
+  const storage = page.locator("section[aria-labelledby=set-storage]");
+  await expect(storage).toContainText("Your stars, book choices and worksheets are kept only in this browser on this device.");
+  await expect(page.getByTestId("storage-persisted")).toContainText("the library, stars and settings");
   // Content format is a Diagnostics fact now.
   await expect(page.locator("main")).not.toContainText("Content format");
 
