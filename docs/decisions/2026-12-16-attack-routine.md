@@ -1,8 +1,8 @@
 ---
 title: "Attack routine worksheet rules and state"
 date: 2026-12-16
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-the-attack-routine-saves-its-weapons-and-keeps-its-result-in-view"]
 issues: [812]
 prs: []
 area: ui
