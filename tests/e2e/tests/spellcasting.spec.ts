@@ -1193,10 +1193,12 @@ test("spontaneous classes start with shared pools, and Edit class corrects a sor
   await page.goto(spellcasting);
   await button(page, "Set up worksheet").click();
   const style = (name: string) => dialog(page).getByRole("radio", { name: new RegExp("^" + name) });
+  // Each class differs in style from the one before it, so each check waits for its own class table.
   for (const [name, expected] of [
     ["Bard", "Spontaneous"], ["Cleric", "Prepared"], ["Oracle", "Spontaneous"], ["Arcanist", "Hybrid"],
     ["Summoner", "Spontaneous"], ["Wizard", "Prepared"], ["Red Mantis Assassin", "Spontaneous"],
-    ["Inquisitor", "Spontaneous"], ["Investigator", "Prepared"], ["Sorcerer", "Spontaneous"],
+    ["Investigator", "Prepared"], ["Inquisitor", "Spontaneous"], ["Druid", "Prepared"],
+    ["Sorcerer", "Spontaneous"],
   ] as const) {
     await pickClass(page, name);
     await expect(style(expected), name).toBeChecked();
