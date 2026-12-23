@@ -72,4 +72,7 @@ largest_file_bytes = 30970000
 # trait that an alternate one replaces, plain exclusion reasons, a theme and density that follow
 # another tab, worksheet buttons that wait for a save and keep the focus, and the reasons and extra
 # slots of the class table. Added 38,769 bytes. Measured 4,153,148 bytes.
-wasm_bytes = 4157000
+# The app side of the format change before v1 (#940, #989, #993): topic pages without a book and
+# their group on Books, the level of an option group, and the note on archetypes that both change
+# class skills or skill ranks. Added 14,463 bytes. Measured 4,168,253 bytes.
+wasm_bytes = 4172000
