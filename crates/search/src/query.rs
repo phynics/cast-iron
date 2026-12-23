@@ -2,6 +2,7 @@ use crate::build::cap_text;
 use crate::lookups::{TitleLookup, is_condition, title_lookups};
 use crate::text::{Tok, for_each_word, scan};
 use crate::{DocView, FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
+use std::collections::BTreeMap;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_PREFIX_TERMS: usize = 512;
@@ -554,6 +555,12 @@ impl SearchIndex {
         };
 
         let mut counts = FilterCounts::default();
+        // Counted under borrowed names, and each name is allocated once at the end. The three
+        // maps have one type, so the WASM holds one copy of the code: kinds and sources leave
+        // the second name empty.
+        let mut kinds: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+        let mut sources: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+        let mut facets: BTreeMap<(&str, &str), u32> = BTreeMap::new();
         // Reused per document so duplicate `(field, value)` pairs count once without allocating
         // a new set for every document.
         let mut seen: Vec<(&str, &str)> = Vec::new();
@@ -564,14 +571,14 @@ impl SearchIndex {
                 counts.total += 1;
             }
             if fail == 0 || Some(fail) == kind_bit {
-                *counts.kinds.entry(doc.kind.to_string()).or_default() += 1;
+                *kinds.entry((doc.kind.as_ref(), "")).or_default() += 1;
             }
             if fail == 0 || Some(fail) == source_bit {
                 if !doc.source.is_empty() {
-                    *counts.sources.entry(doc.source.to_string()).or_default() += 1;
+                    *sources.entry((doc.source.as_ref(), "")).or_default() += 1;
                 }
                 for book in self.extra_sources.get(&ord).into_iter().flatten() {
-                    *counts.sources.entry(book.clone()).or_default() += 1;
+                    *sources.entry((book.as_str(), "")).or_default() += 1;
                 }
             }
             seen.clear();
@@ -591,12 +598,22 @@ impl SearchIndex {
                     None => fail == 0,
                 };
                 if counts_here {
-                    *counts
-                        .facets
-                        .entry((field.to_lowercase(), value.to_string()))
-                        .or_default() += 1;
+                    *facets.entry((field.as_ref(), value.as_ref())).or_default() += 1;
                 }
             }
+        }
+        for ((kind, _), count) in kinds {
+            counts.kinds.insert(kind.to_owned(), count);
+        }
+        for ((source, _), count) in sources {
+            counts.sources.insert(source.to_owned(), count);
+        }
+        for ((field, value), count) in facets {
+            // Two spellings of a field name share one count.
+            *counts
+                .facets
+                .entry((field.to_lowercase(), value.to_owned()))
+                .or_default() += count;
         }
         counts
     }
