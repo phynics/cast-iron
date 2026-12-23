@@ -134,7 +134,7 @@ A summary keeps the 44 px target. The Collections pickers are the exception to t
 
 - `.status`: a live `role="status"` line for loading and progress (`Loading entry…`). The installer's per-tick progress line is a `.status` that is not live (see Installer screen).
 - `.hint`: a smaller muted sentence beside a control (`The filters could not be loaded. Search still works.`).
-- `.undo-line`: the status line after a change on Manage books, or after a star is removed on Home, with an accent `Undo`.
+- `.undo-line`: the status line after a change on Manage books, after a star is removed on Home, or after a class is removed on Fractional bonuses, with an accent `Undo`.
 - `.share-note`: the muted live line after `Copy code` and `Copy link`.
 - `.inactive-books-hint`: the one-sentence hint on the search results page, with a `Show` or `Hide` action when an inactive book holds more matches, or a `Remove it` action when a book in the address is missing from the library.
 
@@ -387,6 +387,12 @@ Focusing a field never navigates. The scope control is never a second field in t
 `#/quick/dice` opens from Tools. The order is the H1, the picker, Roll, the pool line and the result panel. The pool line and the panel grow with the dice, so they stand below Roll: no tap on a die moves Roll under the finger. The panel starts with the dice that were rolled (`Rolled 8d6`), because the pool can change after the roll. A mixed pool shows the total above its face tiles. Each tile centers the number on an outline from the shared SVG icon set. A single die shows one tile. Tiles fade in over 150 ms and appear immediately with reduced motion. One polite live region announces the pool, faces and total in the same order as the result. A roll scrolls the total, or the face of a single die, into view when large text or a short view has it off the screen. The whole panel does not have to show, so that the page moves as little as possible.
 
 The pool line groups dice from largest to smallest, for example `2d20 + d8`. Each group has a minus and removes one die, and the cross clears the pool. A second, visually hidden live region says the pool after each change (`2d20 + d8`, `Pool empty`). A full pool shows `20 dice maximum` under the pool line. The picker orders its buttons d4 to d100, with count badges for the dice in the pool. A tap adds a die. A 500 ms hold, Shift+Enter or Shift+Space rolls one die while keeping the pool, including at the 20-die cap. The wide Roll button rerolls the pool and stays disabled when the pool is empty. Controls have 44 px minimum targets. Pool and result state belong to the page, and the Dice card on Tools says `Clears when you leave the page`.
+
+### Fractional bonuses
+
+`#/quick/fractional-bonuses` opens from Tools and clears on reload. The order is the totals (`Combined base bonuses`), the heading `Classes` with a quiet `Reset`, one card for each class, and `Add class` after the last card. The totals count the classes that are complete, exact to the twelfth, and name the others below: `Not counted yet: Class 2. Enter its levels and progressions.` A dash stands only while no class is complete. When the totals have scrolled away, `.fractional-result` shows them in one line under the masthead (`BAB +7 · Fortitude +5 · Reflex +5 · Will +8 · 1 not counted`); the totals section covers that line while it is in view, so the page never shows them twice.
+
+A progression that differs from the class table says so under its options: `Changed. The class table says Three-quarter.` `Remove class` and `Reset` act at once. When a class with input went away, the Undo line stays at the bottom of the view (`Removed Rogue.`, `Worksheet reset.`), and Undo puts the classes back in their place and keeps what the reader entered since.
 
 ### Spellcasting
 

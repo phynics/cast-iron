@@ -933,6 +933,71 @@ test("Fractional bonuses keeps custom labels until Reset or reload and restores 
   await expect(levels).toHaveValue("1");
 });
 
+// #982: an unfinished class took the totals away, and one press deleted filled classes for good.
+test("Fractional bonuses counts complete classes, names the others and offers Undo", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/quick/fractional-bonuses");
+  const add = page.getByRole("button", { name: "Add class", exact: true });
+  const reset = page.getByRole("button", { name: "Reset", exact: true });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const level = page.locator(".fractional-total-level");
+  const missing = page.locator(".fractional-total .fractional-status");
+  const bab = fractionalTotal(page, "BAB").locator("dd");
+  const line = page.locator(".fractional-result > p");
+
+  await chooseClass(page, 1, "Rogue");
+  await fractionalRow(page, 1).getByRole("spinbutton", { name: "Levels" }).fill("3");
+  await expect(bab).toHaveText(["+2", "Exact 2 1/4"]);
+  await expect(missing).toBeEmpty();
+
+  // Add class stands after the last card. The new card is named, and the totals stay.
+  const last = (await fractionalRow(page, 1).boundingBox())!;
+  expect((await add.boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height);
+  await add.click();
+  await expect(level).toHaveText("Total level: 3");
+  await expect(bab).toHaveText(["+2", "Exact 2 1/4"]);
+  await expect(missing).toHaveText("Not counted yet: Class 2. Enter its levels and progressions.");
+  await expect(page.getByRole("region", { name: "Combined base bonuses" }).getByRole("status"))
+    .toContainText("1 class is not counted.");
+
+  // Down among the cards the totals are one line, clear of the masthead. At the top the section hides it.
+  await add.scrollIntoViewIfNeeded();
+  await expect(line).toHaveText("BAB +2 · Fortitude +1 · Reflex +3 · Will +1 · 1 not counted");
+  const onTop = () => line.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  expect(await onTop()).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(onTop).toBe(false);
+
+  // A choice that differs from the class table says so, until it is put back.
+  const attack = fractionalRow(page, 1).getByRole("group", { name: "Base attack", exact: true });
+  await attack.getByRole("radio", { name: "Full", exact: true }).check();
+  await expect(attack.getByText("Changed. The class table says Three-quarter.", { exact: true })).toBeVisible();
+  await expect(bab.first()).toHaveText("+3");
+
+  // Undo after Reset and after Remove class brings back the classes and the changes to them.
+  await reset.click();
+  await expect(page.locator(".fractional-row")).toHaveCount(1);
+  await expect(bab.first()).toHaveText("—");
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await undo.click();
+  await expect(page.locator(".fractional-row")).toHaveCount(2);
+  await expect(bab.first()).toHaveText("+3");
+  await expect(undo).toBeHidden();
+  await expect(fractionalRow(page, 1).getByRole("button", { name: "Change class", exact: true })).toBeFocused();
+  await fractionalRow(page, 1).getByRole("button", { name: "Remove Rogue", exact: true }).click();
+  await expect(page.locator(".fractional-row")).toHaveCount(1);
+  await undo.click();
+  await expect(fractionalRow(page, 1).getByRole("heading", { name: "Rogue", exact: true })).toBeVisible();
+  await expect(bab.first()).toHaveText("+3");
+
+  // Nothing is lost with an empty class, so nothing is offered.
+  await fractionalRow(page, 2).getByRole("button", { name: "Remove Class 2", exact: true }).click();
+  await expect(undo).toBeHidden();
+});
+
 // #968: typing 3 into the field that held 1 gave 13.
 test("Fractional bonuses replaces the levels when the reader taps the field and types", async ({ page }, info) => {
   await page.goto("#/quick/fractional-bonuses");

@@ -5099,9 +5099,9 @@ input::placeholder {
   margin-inline-end: calc(-1 * var(--space-2));
   font-size: var(--step-0);
 }
-/* The Undo of a removed star stands after the list, which can be far below the star. It stays at the
-   bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
-.home-undo.has-status {
+/* The Undo of a removed star, or of a class of Fractional bonuses, stands after the list, which can be
+   far below the press. It stays at the bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
+:is(.home-undo, .fractional-undo).has-status {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -5109,14 +5109,14 @@ input::placeholder {
   background: var(--bg);
 }
 /* The next star takes the focus: it must not land under the line. */
-html:has(.home-undo.has-status) {
+html:has(:is(.home-undo, .fractional-undo).has-status) {
   scroll-padding-bottom: calc(var(--touch) + var(--space-5));
 }
 @media (max-width: 47.99rem) {
-  .home-undo.has-status {
+  :is(.home-undo, .fractional-undo).has-status {
     bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
-  html:has(.home-undo.has-status) {
+  html:has(:is(.home-undo, .fractional-undo).has-status) {
     scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
   }
 }
@@ -7820,6 +7820,63 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin-block: 0 var(--space-2);
 }
 
+/* The layers below stay inside the worksheet, under the masthead. */
+.fractional-bonuses {
+  isolation: isolate;
+}
+
+/* The totals in one line, which stays under the masthead. It takes no room and starts where the totals
+   section starts, and that section lies over it. So it shows only when the section has scrolled away,
+   and the page never shows the totals twice. */
+.fractional-result {
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 1;
+  block-size: 0;
+}
+
+.fractional-result > p {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.fractional-bonuses > .fractional-total {
+  position: relative;
+  z-index: 2;
+  margin-block-start: 0;
+}
+
+.fractional-undo.has-status {
+  z-index: 3;
+}
+
+/* The line must not cover a control that takes the focus. */
+html:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 7.5em;
+}
+
+:root[data-short="header"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 3.75em;
+}
+
+:root[data-short="bars"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 0.75em;
+}
+
+:root[data-short="bars"] .fractional-result {
+  display: none;
+}
+
 .fractional-total,
 .fractional-row {
   margin-block: var(--space-3);
@@ -7855,7 +7912,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .fractional-status:empty,
-.fractional-level-hint:empty {
+.fractional-level-hint:empty,
+.fractional-changed:empty {
   display: none;
 }
 
@@ -7936,6 +7994,10 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 
 .fractional-rates input {
   accent-color: var(--accent);
+}
+
+.fractional-changed {
+  margin-block: 0 var(--space-2);
 }
 
 /* Dice (#883) */
