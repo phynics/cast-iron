@@ -1253,6 +1253,68 @@ test("spontaneous classes start with shared pools, and Edit class corrects a sor
   await expect(button(page, "Undo last change")).toBeVisible();
 });
 
+test("the class table counts the slots that a class has at its level, and no others (#998)", async ({ page }) => {
+  const field = (name: string) => dialog(page).getByRole("spinbutton", { name });
+  const style = (name: string) => dialog(page).getByRole("radio", { name: new RegExp("^" + name) });
+  const fromTable = dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" });
+  const reset = async () => {
+    await button(page, "Casting setup").click();
+    await modalButton(page, "Reset worksheet").click();
+    await modalButton(page, "Reset worksheet").click();
+    await button(page, "Set up worksheet").click();
+  };
+  await page.goto(spellcasting);
+  await button(page, "Set up worksheet").click();
+
+  // A paladin has no slots before level 4, and at level 4 only a bonus slot.
+  await pickClass(page, "Paladin");
+  const reason = dialog(page).getByRole("status").filter({ hasText: "spell slots" });
+  await expect(reason).toHaveText("This class has no spell slots before level 4.");
+  await modalButton(page, "Create worksheet").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("This class has no spell slots before level 4.");
+  await field("Class level").fill("4");
+  await expect(reason).toHaveText("At class level 4, only an ability score of 12 or higher gives spell slots.");
+  await field("Charisma score").fill("14");
+  await expect(reason).toHaveCount(0);
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level").locator("[data-slot]")).toHaveCount(1);
+  await expect(level(page, "1st level")).toContainText("Bonus");
+
+  // A domain slot belongs to prepared slots only, so it leaves the shared pool.
+  await reset();
+  await pickClass(page, "Cleric");
+  await expect(style("Prepared")).toBeChecked();
+  await field("Class level").fill("5");
+  await field("Wisdom score").fill("18");
+  await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(3);
+  await style("Spontaneous").check();
+  await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(0);
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level")).toContainText("4 of 4 slots available (4 includes 1 bonus)");
+
+  // A style chosen before the class stays, and the class still fills the slots.
+  await reset();
+  await style("Hybrid").check();
+  await pickClass(page, "Oracle");
+  await expect(fromTable).toBeChecked();
+  await expect(style("Hybrid")).toBeChecked();
+  await field("Class level").fill("5");
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level")).toContainText("6 of 6 slots available");
+  await expect(level(page, "2nd level")).toContainText("4 of 4 slots available");
+
+  // A shaman has one spirit magic slot for each spell level.
+  await reset();
+  await pickClass(page, "Shaman");
+  await field("Class level").fill("3");
+  await expect(dialog(page).getByRole("checkbox", { name: "Spirit" })).toHaveCount(2);
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level").locator("[data-slot]")).toHaveText([/Open slot/, /Open slot/, /Spirit/]);
+  await expect(level(page, "2nd level").locator("[data-slot]")).toHaveText([/Open slot/, /Spirit/]);
+  await page.reload();
+  await expect(level(page, "2nd level")).toContainText("Spirit");
+});
+
 test("a corrected level, a cantrip's class and the previous worksheet stay right on a multiclass sheet", async ({ page }) => {
   const rayOfFrost = corpusEntry("spell", "Ray of Frost");
   const burningHands = corpusEntry("spell", "Burning Hands");

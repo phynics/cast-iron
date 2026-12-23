@@ -702,8 +702,8 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         <Show when=move || !lists_loading() && matches.with(Vec::is_empty)>
             <p class="worksheet-muted">"No matching spells. Try another name or spell list."</p>
             <Show when=move || !scope.with(String::is_empty) && current_row().is_some_and(|(_, _, row)|
-                matches!(row.notes.kind, SlotKind::Domain | SlotKind::School))>
-                <p class="worksheet-muted">"A domain or school can add spells that are not on this list."</p>
+                row.notes.kind.is_specialty())>
+                <p class="worksheet-muted">"A domain, school or spirit can add spells that are not on this list."</p>
                 <button type="button" class="btn" on:click=move |_| {
                     scope.set(String::new());
                     limit.set(PAGE_SIZE);

@@ -1025,7 +1025,7 @@ fn Slot(page: Page, number: u8, row_key: u32, level: Memo<Option<Level>>) -> imp
                             parts.push(extra);
                         }
                         parts.extend(pool_left());
-                        let is_specialty = matches!(kind, SlotKind::Domain | SlotKind::School);
+                        let is_specialty = kind.is_specialty();
                         let is_bonus = kind == SlotKind::Bonus;
                         let text = parts.join(" · ");
                         if text.is_empty() {
