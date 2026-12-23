@@ -1809,11 +1809,12 @@ pub fn Search() -> impl IntoView {
     });
     let change_filters = move |edit: &dyn Fn(&mut SearchState)| {
         typing_gen.update_untracked(|g| *g += 1);
-        refiltered.set_value(true);
         let mut next = state.get_untracked();
         next.q = text.get_untracked();
         edit(&mut next);
         next.facets = prune_facets(&next.facets, &next.kinds);
+        // A choice that changes nothing brings no new results, and must not move a later page.
+        refiltered.set_value(next != state.get_untracked());
         write(next, true);
     };
 
