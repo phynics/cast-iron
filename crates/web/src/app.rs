@@ -375,11 +375,12 @@ fn BookSelectionRecovery(active: ActiveLibrary, message: String) -> impl IntoVie
             <p class="error" role="alert">{RECOVERY_WHAT}</p>
             <p>{RECOVERY_NEXT}</p>
             <div class="actions">
-                <button class="btn btn-primary" disabled=move || busy.get() on:click=move |_| {
+                <button class="btn btn-primary" aria-disabled=move || busy.get().then_some("true") on:click=move |_| {
+                    if busy.get_untracked() { return; }
                     busy.set(true);
                     app.activate(retry.clone());
                 }>"Try again"</button>
-                <button class="btn" disabled=move || busy.get() on:click=move |_| {
+                <button class="btn" aria-disabled=move || busy.get().then_some("true") on:click=move |_| {
                     if busy.get_untracked() { return; }
                     busy.set(true);
                     failure.set(false);

@@ -1,6 +1,8 @@
 use crate::class_summary::{ProgressionRates, Rate, SAVE_NAMES, progression_rates};
-use crate::focus_guard::{FocusTicket, Verdict};
-use crate::fractional_bonuses::{ATTACK_RATES, Class, Summary, fraction, integer, summarize};
+use crate::focus_guard::focus_after_render;
+use crate::fractional_bonuses::{
+    ATTACK_RATES, Class, Summary, fraction, integer, not_counted, summarize,
+};
 use crate::library::{LibraryError, use_library};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
@@ -9,9 +11,10 @@ use crate::views::util::{kind_name, set_title};
 use cast_iron_schema::{EntryId, EntryKind};
 use leptos::{prelude::*, task::spawn_local};
 use std::num::NonZeroU16;
-use wasm_bindgen::JsCast;
 
 const RULE: &str = "ref/rule/fractional-base-bonuses";
+/// The id of `Add class`, which takes the focus when the last class is removed.
+const ADD_ID: &str = "fractional-add";
 const BONUS_NAMES: [&str; 4] = ["BAB", SAVE_NAMES[0], SAVE_NAMES[1], SAVE_NAMES[2]];
 
 #[derive(Clone)]
@@ -26,6 +29,8 @@ struct Draft {
     levels: String,
     attack: Option<Rate>,
     saves: [Option<bool>; 3],
+    /// What the table of the chosen class says. A choice that differs from it is marked.
+    printed: Option<ProgressionRates>,
 }
 
 impl Draft {
@@ -41,7 +46,29 @@ impl Draft {
             levels: "1".into(),
             attack: None,
             saves: [None; 3],
+            printed: None,
         }
+    }
+
+    /// The label, else the class, else the place in the list.
+    fn name(&self, position: usize) -> String {
+        let label = self.label.trim();
+        if label.is_empty() {
+            self.title
+                .clone()
+                .unwrap_or_else(|| format!("Class {}", position + 1))
+        } else {
+            label.into()
+        }
+    }
+
+    /// Whether the card is as `Add class` made it, so that nothing is lost with it.
+    fn is_blank(&self) -> bool {
+        self.title.is_none()
+            && self.label.trim().is_empty()
+            && self.levels == "1"
+            && self.attack.is_none()
+            && self.saves == [None; 3]
     }
 
     fn start_load(&mut self, id: EntryId, title: String) -> u32 {
@@ -49,6 +76,7 @@ impl Draft {
         self.title = Some(title);
         self.attack = None;
         self.saves = [None; 3];
+        self.printed = None;
         self.loading = true;
         self.load_error = false;
         self.load_seq += 1;
@@ -56,12 +84,14 @@ impl Draft {
     }
 
     fn finish_load(&mut self, seq: u32, result: Result<ProgressionRates, LibraryError>) {
-        if self.load_seq != seq {
+        // Undo can read the table a second time for the same choice.
+        if self.load_seq != seq || !self.loading {
             return;
         }
         self.loading = false;
         self.load_error = result.is_err();
         if let Ok((attack, saves)) = result {
+            self.printed = Some((attack, saves));
             // Only fill fields the reader has left unset since selecting this class.
             self.attack = self.attack.or(attack);
             for (current, default) in self.saves.iter_mut().zip(saves) {
@@ -78,6 +108,17 @@ impl Draft {
             good_saves: [fortitude?, reflex?, will?],
         })
     }
+}
+
+/// What `Remove class` or `Reset` took away, for Undo.
+#[derive(Clone)]
+struct Taken {
+    text: String,
+    rows: Vec<Draft>,
+    /// The place of the first of them in the list.
+    at: usize,
+    /// The empty class that `Reset` put in their place.
+    fresh: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -109,77 +150,93 @@ impl Session {
             .flatten()
     }
 
-    fn add_row(self, reset: bool) -> u32 {
+    fn new_key(self) -> u32 {
         let key = self.next.get_value();
         self.next.set_value(key + 1);
-        self.rows.update(|rows| {
-            if reset {
-                // Pending reads belong to the discarded keys.
-                rows.clear();
-            }
-            rows.push(Draft::new(key));
-        });
         key
     }
 
-    fn remove(self, key: u32) -> Option<u32> {
-        let pos = self
+    fn add_row(self) -> u32 {
+        let key = self.new_key();
+        self.rows.update(|rows| rows.push(Draft::new(key)));
+        key
+    }
+
+    /// Puts one empty class in the place of all others. Pending reads belong to the discarded keys.
+    fn reset(self) -> Taken {
+        let key = self.new_key();
+        let rows = self.rows.get_untracked();
+        self.rows.set(vec![Draft::new(key)]);
+        Taken {
+            text: "Worksheet reset.".into(),
+            rows,
+            at: 0,
+            fresh: Some(key),
+        }
+    }
+
+    /// Takes a class out. Gives what Undo needs, and the class that stands in its place.
+    fn remove(self, key: u32) -> Option<(Taken, Option<u32>)> {
+        let at = self
             .rows
             .with_untracked(|rows| rows.iter().position(|row| row.key == key))?;
-        self.rows
-            .try_update(|rows| {
-                rows.remove(pos);
-                rows.get(pos).or_else(|| rows.last()).map(|row| row.key)
-            })
-            .flatten()
+        self.rows.try_update(|rows| {
+            let row = rows.remove(at);
+            let next = rows.get(at).or_else(|| rows.last()).map(|row| row.key);
+            let taken = Taken {
+                text: format!("Removed {}.", row.name(at)),
+                rows: vec![row],
+                at,
+                fresh: None,
+            };
+            (taken, next)
+        })
+    }
+
+    /// Puts the classes back where they were. A class that the reader has filled since stays.
+    fn restore(self, taken: Taken) {
+        self.rows.update(|rows| {
+            // After a reset, every empty card goes: the one it left, and the one of a second
+            // reset that took only that one away and so offered nothing of its own.
+            rows.retain(|row| taken.fresh.is_none() || !row.is_blank());
+            let at = taken.at.min(rows.len());
+            for (offset, row) in taken.rows.into_iter().enumerate() {
+                rows.insert(at + offset, row);
+            }
+        });
     }
 
     fn row_name(self, key: u32) -> String {
         self.rows.with(|rows| {
-            let Some((position, row)) = rows.iter().enumerate().find(|(_, row)| row.key == key)
-            else {
-                return String::new();
-            };
-            let label = row.label.trim();
-            if label.is_empty() {
-                row.title
-                    .clone()
-                    .unwrap_or_else(|| format!("Class {}", position + 1))
-            } else {
-                label.into()
-            }
+            rows.iter()
+                .position(|row| row.key == key)
+                .map(|position| rows[position].name(position))
+                .unwrap_or_default()
         })
     }
 
+    /// The total of the classes that are complete. `None` when there is none.
     fn combined(self) -> Option<Summary> {
         self.rows.with(|rows| {
-            if rows.is_empty() {
-                return None;
-            }
-            let classes = rows.iter().map(Draft::class).collect::<Option<Vec<_>>>()?;
-            Some(summarize(classes))
+            let classes: Vec<Class> = rows.iter().filter_map(Draft::class).collect();
+            (!classes.is_empty()).then(|| summarize(classes))
+        })
+    }
+
+    /// The names of the classes that the total leaves out.
+    fn left_out(self) -> Vec<String> {
+        self.rows.with(|rows| {
+            rows.iter()
+                .enumerate()
+                .filter(|(_, row)| row.class().is_none())
+                .map(|(position, row)| row.name(position))
+                .collect()
         })
     }
 }
 
 fn dom_id(prefix: &str, key: u32) -> String {
     format!("{prefix}-{key}")
-}
-
-fn focus_after_render(id: String) {
-    let ticket = FocusTicket::take();
-    request_animation_frame(move || {
-        if ticket.verdict() != Verdict::Proceed {
-            return;
-        }
-        let element = web_sys::window()
-            .and_then(|window| window.document())
-            .and_then(|document| document.get_element_by_id(&id))
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
-        if let Some(element) = element {
-            let _ = element.focus();
-        }
-    });
 }
 
 struct ClassChoice {
@@ -239,7 +296,10 @@ pub fn FractionalBonuses() -> impl IntoView {
         .filter(|id| library.stub(id).is_some())
         .map(|id| Route::entry(id).href());
     let choices = StoredValue::new(class_choices(&library));
+    let library = StoredValue::new_local(library);
     let combined = Memo::new(move |_| session.combined());
+    let left_out = Memo::new(move |_| session.left_out());
+    let undo = RwSignal::new(None::<Taken>);
     let keys = Memo::new(move |_| {
         session
             .rows
@@ -249,7 +309,28 @@ pub fn FractionalBonuses() -> impl IntoView {
         if keys.with(Vec::is_empty) {
             "No classes yet. Add a class to get started."
         } else {
-            "Enter levels and progressions for each class to see the totals."
+            "Enter the levels and progressions of a class to see the totals."
+        }
+    };
+    let put_back = move |_: leptos::ev::MouseEvent| {
+        let Some(taken) = undo.try_update(Option::take).flatten() else {
+            return;
+        };
+        let first = taken.rows.first().map(|row| row.key);
+        // A read that was under way found no card to fill, so it runs again.
+        let waiting: Vec<(u32, u32, EntryId)> = taken
+            .rows
+            .iter()
+            .filter(|row| row.loading)
+            .filter_map(|row| Some((row.key, row.load_seq, row.entry.clone()?)))
+            .collect();
+        session.restore(taken);
+        for (key, seq, id) in waiting {
+            read_class(library, session, key, seq, id);
+        }
+        // Undo goes away with its press.
+        if let Some(first) = first {
+            focus_after_render(dom_id("fractional-choose", first));
         }
     };
     view! {
@@ -262,15 +343,27 @@ pub fn FractionalBonuses() -> impl IntoView {
                 {rule.map(|href| view! { " " <a href=href>"Read the rule"</a> })}
             </p>
             <p class="subtle">"This worksheet clears on reload."</p>
+            // The totals in one line, for a reader who is down among the classes. The section
+            // below covers it until that section has scrolled away. A screen reader has the
+            // status line.
+            <div class="fractional-result" aria-hidden="true" hidden=move || combined.with(Option::is_none)>
+                <p>{move || combined.get().map(|summary| result_line(summary, left_out.with(Vec::len)))}</p>
+            </div>
             <section class="fractional-total" aria-labelledby="fractional-total">
                 <h2 id="fractional-total">"Combined base bonuses"</h2>
                 <p class="sr-only" role="status">{move || {
                     let Some(summary) = combined.get() else {
-                        return guidance().into();
+                        return guidance().to_string();
                     };
                     let level = summary.total_levels;
                     let [bab, fortitude, reflex, will] = summary.bonuses.map(integer);
-                    format!("Level {level}. Base attack +{bab}, Fortitude +{fortitude}, Reflex +{reflex}, Will +{will}.")
+                    // Not the names: a label that is being typed would be read at each key.
+                    let missing = match left_out.with(Vec::len) {
+                        0 => String::new(),
+                        1 => " 1 class is not counted.".to_string(),
+                        count => format!(" {count} classes are not counted."),
+                    };
+                    format!("Level {level}. Base attack +{bab}, Fortitude +{fortitude}, Reflex +{reflex}, Will +{will}.{missing}")
                 }}</p>
                 <p class="subtle fractional-total-level">{move || {
                     combined
@@ -280,28 +373,60 @@ pub fn FractionalBonuses() -> impl IntoView {
                 }}</p>
                 {bonus_values(combined, true)}
                 <p class="subtle fractional-status">
-                    {move || combined.with(Option::is_none).then(guidance)}
+                    {move || if combined.with(Option::is_none) {
+                        guidance().to_string()
+                    } else {
+                        left_out.with(|names| not_counted(names))
+                    }}
                 </p>
             </section>
             <div class="worksheet-heading">
                 <h2>"Classes"</h2>
-                <div class="worksheet-row-actions">
-                    {[
-                        ("Add class", "btn", Some("fractional-add"), false),
-                        ("Reset", "btn btn-quiet", None, true),
-                    ].map(move |(label, style, id, reset)| view! {
-                        <button type="button" class=style id=id on:click=move |_| {
-                            let key = session.add_row(reset);
-                            focus_after_render(dom_id("fractional-choose", key));
-                        }>{label}</button>
-                    })}
-                </div>
+                <button type="button" class="btn btn-quiet" on:click=move |_| {
+                    let taken = session.reset();
+                    if let Some(key) = taken.fresh {
+                        focus_after_render(dom_id("fractional-choose", key));
+                    }
+                    offer_undo(undo, taken);
+                }>"Reset"</button>
             </div>
             {keyed_rows(keys.into(), Callback::new(move |key| {
-                class_row(session, key, choices).into_fresh()
+                class_row(session, key, choices, undo).into_fresh()
             }))}
+            // After the last class, where the next one goes.
+            <button type="button" class="btn" id=ADD_ID on:click=move |_| {
+                let key = session.add_row();
+                focus_after_render(dom_id("fractional-choose", key));
+            }>"Add class"</button>
+            <p class="undo-line fractional-undo" role="status" class:has-status=move || undo.with(Option::is_some)>
+                {move || undo.with(|taken| taken.as_ref().map(|taken| taken.text.clone()))}
+                <button type="button" class="text-btn" hidden=move || undo.with(Option::is_none)
+                    on:click=put_back>"Undo"</button>
+            </p>
         </div>
     }
+}
+
+/// Offers Undo for what was taken away, unless nothing in it was filled in.
+fn offer_undo(undo: RwSignal<Option<Taken>>, taken: Taken) {
+    if taken.rows.iter().any(|row| !row.is_blank()) {
+        undo.set(Some(taken));
+    }
+}
+
+/// `BAB +7 · Fortitude +5 · Reflex +5 · Will +8`, and how many classes are not in it.
+fn result_line(summary: Summary, left_out: usize) -> String {
+    let mut line = String::new();
+    for (name, bonus) in BONUS_NAMES.into_iter().zip(summary.bonuses) {
+        if !line.is_empty() {
+            line.push_str(" · ");
+        }
+        line.push_str(&format!("{name} +{}", integer(bonus)));
+    }
+    if left_out > 0 {
+        line.push_str(&format!(" · {left_out} not counted"));
+    }
+    line
 }
 
 fn bonus_values(summary: Memo<Option<Summary>>, rounded: bool) -> impl IntoView {
@@ -339,7 +464,12 @@ fn bonus_values(summary: Memo<Option<Summary>>, rounded: bool) -> impl IntoView 
     }
 }
 
-fn class_row(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>) -> impl IntoView {
+fn class_row(
+    session: Session,
+    key: u32,
+    choices: StoredValue<Vec<ClassChoice>>,
+    undo: RwSignal<Option<Taken>>,
+) -> impl IntoView {
     // Edits come from the fields themselves. Returning from a rule builds the inputs again
     // from the draft, and Reset builds a row with a new key.
     let (label, levels) = session.rows.with_untracked(|rows| {
@@ -387,10 +517,14 @@ fn class_row(session: Session, key: u32, choices: StoredValue<Vec<ClassChoice>>)
                 <button type="button" class="btn"
                     aria-label=move || format!("Remove {}", name())
                     on:click=move |_| {
-                        let target = session
-                            .remove(key)
-                            .map_or_else(|| "fractional-add".into(), |next| dom_id("fractional-choose", next));
-                        focus_after_render(target);
+                        let Some((taken, next)) = session.remove(key) else {
+                            return;
+                        };
+                        offer_undo(undo, taken);
+                        focus_after_render(next.map_or_else(
+                            || ADD_ID.into(),
+                            |next| dom_id("fractional-choose", next),
+                        ));
                     }>"Remove class"</button>
             </div>
             {class_picker(session, key, choices)}
@@ -436,6 +570,17 @@ fn select_class(
     let Some(seq) = session.edit(key, |row| row.start_load(id.clone(), title)) else {
         return;
     };
+    read_class(library, session, key, seq, id);
+}
+
+/// Reads the progressions of a class for the choice `seq` of a card.
+fn read_class(
+    library: StoredValue<crate::library::Library, LocalStorage>,
+    session: Session,
+    key: u32,
+    seq: u32,
+    id: EntryId,
+) {
     let library = library.get_value();
     spawn_local(async move {
         let result = library
@@ -583,13 +728,30 @@ impl Field {
         }
     }
 
-    fn choice(self, row: &Draft) -> Option<usize> {
+    fn options(self) -> &'static [&'static str] {
         match self {
-            Self::Attack => row
-                .attack
-                .and_then(|rate| ATTACK_RATES.iter().position(|item| *item == rate)),
-            Self::Save(index) => row.saves[index].map(|good| usize::from(!good)),
+            Self::Attack => &["Full", "Three-quarter", "Half"],
+            Self::Save(_) => &["Good", "Poor"],
         }
+    }
+
+    fn option_of(self, (attack, saves): ProgressionRates) -> Option<usize> {
+        match self {
+            Self::Attack => {
+                attack.and_then(|rate| ATTACK_RATES.iter().position(|item| *item == rate))
+            }
+            Self::Save(index) => saves[index].map(|good| usize::from(!good)),
+        }
+    }
+
+    fn choice(self, row: &Draft) -> Option<usize> {
+        self.option_of((row.attack, row.saves))
+    }
+
+    /// The option that the class table gives, when the reader has chosen another one.
+    fn changed_from(self, row: &Draft) -> Option<&'static str> {
+        let printed = self.option_of(row.printed?)?;
+        (self.choice(row)? != printed).then(|| self.options()[printed])
     }
 
     fn set(self, row: &mut Draft, choice: usize) {
@@ -601,15 +763,14 @@ impl Field {
 }
 
 fn rate_choice(session: Session, key: u32, field: Field) -> impl IntoView {
-    let choices: &[&str] = match field {
-        Field::Attack => &["Full", "Three-quarter", "Half"],
-        Field::Save(_) => &["Good", "Poor"],
-    };
     let name = format!("fractional-{key}-{}", field.label());
+    // An id in `aria-describedby` cannot hold a space.
+    let changed_id = name.replace(' ', "-");
+    let described_by = changed_id.clone();
     view! {
-        <fieldset>
+        <fieldset aria-describedby=described_by>
             <legend>{field.label()}</legend>
-            {choices.iter().enumerate().map(|(index, label)| view! {
+            {field.options().iter().enumerate().map(|(index, label)| view! {
                 <label>
                     <input type="radio" name=name.clone()
                         prop:checked=move || session.read(key, |row| field.choice(row)) == Some(Some(index))
@@ -619,6 +780,12 @@ fn rate_choice(session: Session, key: u32, field: Field) -> impl IntoView {
                     {*label}
                 </label>
             }).collect_view()}
+            <p class="hint fractional-changed" id=changed_id>{move || {
+                session
+                    .read(key, |row| field.changed_from(row))
+                    .flatten()
+                    .map(|printed| format!("Changed. The class table says {printed}."))
+            }}</p>
         </fieldset>
     }
 }
@@ -685,13 +852,86 @@ mod tests {
                 .edit(1, |row| row.start_load(wizard(), "Wizard".into()))
                 .unwrap();
             session.remove(1);
-            let replacement = session.add_row(false);
+            let replacement = session.add_row();
             assert_eq!(
                 session.edit(1, |row| row
                     .finish_load(seq, Ok((Some(Rate::Poor), [Some(false); 3])))),
                 None
             );
             assert_eq!(session.read(replacement, |row| row.attack), Some(None));
+        });
+    }
+
+    #[test]
+    fn a_choice_that_differs_from_the_class_table_is_marked_with_what_the_table_says() {
+        let mut row = Draft::new(1);
+        Field::Attack.set(&mut row, 0);
+        assert_eq!(Field::Attack.changed_from(&row), None);
+
+        let seq = row.start_load(wizard(), "Wizard".into());
+        // Chosen before the table was read.
+        Field::Save(0).set(&mut row, 0);
+        row.finish_load(seq, Ok((Some(Rate::Poor), [Some(false), None, Some(true)])));
+        Field::Save(1).set(&mut row, 0);
+        assert_eq!(Field::Attack.changed_from(&row), None);
+        assert_eq!(Field::Save(0).changed_from(&row), Some("Poor"));
+        assert_eq!(Field::Save(1).changed_from(&row), None);
+        Field::Attack.set(&mut row, 0);
+        assert_eq!(Field::Attack.changed_from(&row), Some("Half"));
+        Field::Attack.set(&mut row, 2);
+        assert_eq!(Field::Attack.changed_from(&row), None);
+    }
+
+    #[test]
+    fn totals_count_the_complete_classes_and_undo_puts_classes_back_in_their_place() {
+        Owner::new().with(|| {
+            Session::provide();
+            let session = expect_context::<Session>();
+            assert!(session.combined().is_none());
+            session.edit(1, |row| {
+                let seq = row.start_load(wizard(), "Wizard".into());
+                row.finish_load(
+                    seq,
+                    Ok((Some(Rate::Poor), [Some(false), Some(false), Some(true)])),
+                );
+                row.levels = "4".into();
+            });
+            let second = session.add_row();
+            let summary = session.combined().unwrap();
+            assert_eq!(summary.total_levels, 4);
+            assert_eq!(session.left_out(), ["Class 2"]);
+            assert_eq!(
+                result_line(summary, 1),
+                "BAB +2 · Fortitude +1 · Reflex +1 · Will +4 · 1 not counted"
+            );
+
+            // Remove, then Undo: the first class stands before the second again.
+            let (taken, next) = session.remove(1).unwrap();
+            assert_eq!(taken.text, "Removed Wizard.");
+            assert_eq!(next, Some(second));
+            assert!(session.combined().is_none());
+            session.restore(taken);
+            assert_eq!(session.row_name(1), "Wizard");
+            assert_eq!(session.row_name(second), "Class 2");
+            assert_eq!(session.combined(), Some(summary));
+
+            // Reset, then Undo: the empty class goes, and one that was filled since stays.
+            let taken = session.reset();
+            assert_eq!(session.rows.with(Vec::len), 1);
+            session.restore(taken);
+            assert_eq!(session.rows.with(Vec::len), 2);
+            let taken = session.reset();
+            let fresh = taken.fresh.unwrap();
+            session.edit(fresh, |row| row.label = "Fighter".into());
+            session.restore(taken);
+            assert_eq!(session.row_name(fresh), "Fighter");
+            assert_eq!(session.left_out(), ["Class 2", "Fighter"]);
+
+            // A second Reset finds nothing to take. Undo of the first leaves no empty card.
+            let taken = session.reset();
+            let _ = session.reset();
+            session.restore(taken);
+            assert_eq!(session.rows.with(Vec::len), 3);
         });
     }
 }

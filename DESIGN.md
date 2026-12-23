@@ -96,6 +96,7 @@ Rules that apply to every role:
 
 - Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding.
 - Keyboard focus uses the global `:focus-visible` ring (3 px `--focus`). Do not remove it. Below 48 rem the fixed bottom tab bar must not cover a focused control: `html` sets `scroll-padding-bottom` to `--nav-h` plus the safe-area inset plus `--space-3`, so the browser scrolls a focus target clear of the bar. A sideways scroller that sits beside a control (the scope row beside `Filters`) scrolls a focused item fully into view (`on:focusin`, `scrollIntoView` with `inline: nearest`).
+- A press never drops the focus to the page body (#983). A button that is only busy keeps its place and the focus: it is `aria-disabled` and ignores presses. A press that takes its own button away first moves the focus to what it changed, or to the nearest heading (`focus_guard.rs` holds the helpers). `disabled` is for a control that cannot be used and does not have the focus. On a letter page the rows keep a `scroll-margin-top` as high as the letter bar, so Shift+Tab never puts a row behind it.
 - Selected state never relies on color alone: filters add a check mark. Navigation may mark the current page with `aria-current`; it never shows filter state.
 - Use `aria-pressed` for a toggle that keeps its place (the star), and `aria-current` for a link to the current page.
 - A selected value appears once, in its control. Filter state is route state. Icons are inline SVG with `aria-hidden="true"`, never text glyphs.
@@ -133,7 +134,7 @@ A summary keeps the 44 px target. The Collections pickers are the exception to t
 
 - `.status`: a live `role="status"` line for loading and progress (`Loading entry…`). The installer's per-tick progress line is a `.status` that is not live (see Installer screen).
 - `.hint`: a smaller muted sentence beside a control (`The filters could not be loaded. Search still works.`).
-- `.undo-line`: the status line after a change on Manage books, or after a star is removed on Home, with an accent `Undo`.
+- `.undo-line`: the status line after a change on Manage books, after a star is removed on Home, or after a class is removed on Fractional bonuses, with an accent `Undo`.
 - `.share-note`: the muted live line after `Copy code` and `Copy link`.
 - `.inactive-books-hint`: the one-sentence hint on the search results page, with a `Show` or `Hide` action when an inactive book holds more matches, or a `Remove it` action when a book in the address is missing from the library.
 
@@ -248,9 +249,9 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 | Page | H1 focus |
 |---|---|
-| Home, Manage books, kind lists, spell hub, spell lists, Feat chains | The page can focus its H1. |
+| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine | The page can focus its H1. |
 | Spellcasting | The frame ordinarily focuses `<main>`. Returning from a spell page restores focus to the originating control, with the spell level heading and then the H1 as fallbacks. |
-| Tools, Attack routine, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
+| Tools, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
 | Search | The H1 is plain. Search focuses its field. |
 
 ### Focus on route change
@@ -383,9 +384,15 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Dice
 
-`#/quick/dice` opens from Tools. The result panel follows the H1. A mixed pool shows the total above its face tiles. Each tile centers the number on an outline from the shared SVG icon set. A single die shows one tile. Tiles fade in over 150 ms and appear immediately with reduced motion. One polite live region announces the pool, faces and total in the same order as the result. A roll scrolls the result into view when large text or a short view has it off the screen.
+`#/quick/dice` opens from Tools. The order is the H1, the picker, Roll, the pool line and the result panel. The pool line and the panel grow with the dice, so they stand below Roll: no tap on a die moves Roll under the finger. The panel starts with the dice that were rolled (`Rolled 8d6`), because the pool can change after the roll. A mixed pool shows the total above its face tiles. Each tile centers the number on an outline from the shared SVG icon set. A single die shows one tile. Tiles fade in over 150 ms and appear immediately with reduced motion. One polite live region announces the pool, faces and total in the same order as the result. A roll scrolls the total, or the face of a single die, into view when large text or a short view has it off the screen. The whole panel does not have to show, so that the page moves as little as possible.
 
-The pool line groups dice from largest to smallest, for example `2d20 + d8`. Each group removes one die and the cross clears the pool. The picker orders its buttons d4 to d100, with count badges for the dice in the pool. A tap adds a die. A 500 ms hold, Shift+Enter or Shift+Space rolls one die while keeping the pool, including at the 20-die cap. The wide Roll button rerolls the pool and stays disabled when the pool is empty. Controls have 44 px minimum targets. Pool and result state belong to the page.
+The pool line groups dice from largest to smallest, for example `2d20 + d8`. Each group has a minus and removes one die, and the cross clears the pool. A second, visually hidden live region says the pool after each change (`2d20 + d8`, `Pool empty`). A full pool shows `20 dice maximum` under the pool line. The picker orders its buttons d4 to d100, with count badges for the dice in the pool. A tap adds a die. A 500 ms hold, Shift+Enter or Shift+Space rolls one die while keeping the pool, including at the 20-die cap. The wide Roll button rerolls the pool and stays disabled when the pool is empty. Controls have 44 px minimum targets. Pool and result state belong to the page, and the Dice card on Tools says `Clears when you leave the page`.
+
+### Fractional bonuses
+
+`#/quick/fractional-bonuses` opens from Tools and clears on reload. The order is the totals (`Combined base bonuses`), the heading `Classes` with a quiet `Reset`, one card for each class, and `Add class` after the last card. The totals count the classes that are complete, exact to the twelfth, and name the others below: `Not counted yet: Class 2. Enter its levels and progressions.` A dash stands only while no class is complete. When the totals have scrolled away, `.fractional-result` shows them in one line under the masthead (`BAB +7 · Fortitude +5 · Reflex +5 · Will +8 · 1 not counted`); the totals section covers that line while it is in view, so the page never shows them twice.
+
+A progression that differs from the class table says so under its options: `Changed. The class table says Three-quarter.` `Remove class` and `Reset` act at once. When a class with input went away, the Undo line stays at the bottom of the view (`Removed Rogue.`, `Worksheet reset.`), and Undo puts the classes back in their place and keeps what the reader entered since.
 
 ### Spellcasting
 

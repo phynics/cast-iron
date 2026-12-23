@@ -17,6 +17,7 @@
 //! still has no control.
 
 use crate::book_presets::{self, Change, Preset};
+use crate::focus_guard::FocusTicket;
 use crate::library::{Library, Planned, use_library};
 use crate::route::{self, Route, replace, use_route};
 use crate::views::book_find::{self, Find, Page as FindPage};
@@ -278,6 +279,8 @@ impl Panel {
         };
         self.error.set(None);
         let panel = self.clone();
+        // Undo goes away with its own success; the preset that it put back takes the focus.
+        let ticket = FocusTicket::take();
         spawn_local(async move {
             // Run against the revision that this Undo describes, once every earlier write has
             // landed: a change that was saving when Undo was clicked has since replaced the set.
@@ -286,7 +289,14 @@ impl Panel {
                 .apply_active_plan_at(recent.revision(), move |_| change)
                 .await;
             match written {
-                Ok(Some(planned)) => panel.recent.set(Some(Recent::restored(&planned))),
+                Ok(Some(planned)) => {
+                    panel.recent.set(Some(Recent::restored(&planned)));
+                    let books = book_presets::books_of(panel.library.sources());
+                    let now = book_presets::matching(&books, |id| panel.library.book_active(id));
+                    let mut targets: Vec<String> = now.map(preset_id).into_iter().collect();
+                    targets.push(PRESETS_HEADING.to_string());
+                    ticket.focus_after_render(targets);
+                }
                 // Another change landed first, so this Undo no longer describes the set.
                 Ok(None) => {}
                 // Nothing changed: the line, and its Undo, stay.
@@ -338,6 +348,15 @@ fn toggle_row(row: BookListEntry, panel: Panel) -> AnyView {
     .into_any()
 }
 
+/// The id of the page's H1, which can take the focus.
+pub(crate) const PAGE_HEADING: &str = "manage-books-heading";
+
+const PRESETS_HEADING: &str = "presets-heading";
+
+fn preset_id(preset: Preset) -> String {
+    format!("preset-{}", preset as u8)
+}
+
 /// The presets: 44 px button rows, one pressed when it matches the active set.
 fn preset_list(panel: &Panel) -> impl IntoView + use<> {
     let library = &panel.library;
@@ -362,7 +381,7 @@ fn preset_list(panel: &Panel) -> impl IntoView + use<> {
             let size_id_for_button = size_id.clone();
             view! {
                 <li>
-                    <button type="button" class="preset-row" aria-label=preset.label()
+                    <button type="button" class="preset-row" id=preset_id(preset) aria-label=preset.label()
                         aria-describedby=size_id_for_button
                         aria-pressed=move || if pressed() { "true" } else { "false" }
                         on:click=move |_| apply.apply(preset)>
@@ -390,7 +409,7 @@ pub fn ActiveBooks() -> impl IntoView {
     // Entering moves focus to the heading, after the shell has moved it to `main`. A share link
     // opens with its question, which takes the focus instead.
     if !matches!(use_route().get_untracked(), Route::BooksSet(_)) {
-        focus_after_frame("manage-books-heading");
+        focus_after_frame(PAGE_HEADING);
     }
 
     let rows = book_rows(&library);
@@ -475,7 +494,7 @@ pub fn ActiveBooks() -> impl IntoView {
     view! {
         <div class="wide active-books">
             <div class="head-row">
-                <h1 id="manage-books-heading" tabindex="-1">"Manage books"</h1>
+                <h1 id=PAGE_HEADING tabindex="-1">"Manage books"</h1>
                 <button type="button" class="text-btn" on:click=move |_| done()>"Done"</button>
             </div>
             <p class="muted books-count" aria-live="polite">{line}</p>
@@ -488,8 +507,8 @@ pub fn ActiveBooks() -> impl IntoView {
                 {find.field()}
                 {find.status(found)}
             </div>
-            <section aria-labelledby="presets-heading">
-                <h2 id="presets-heading" class="sub-head">"Presets"</h2>
+            <section aria-labelledby=PRESETS_HEADING>
+                <h2 id=PRESETS_HEADING class="sub-head" tabindex="-1">"Presets"</h2>
                 {presets}
                 <p class="undo-line" role="status" class:has-status=move || live_class().is_some()>
                     {move || live_text().map(|recent| recent.text)}

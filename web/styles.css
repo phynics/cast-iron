@@ -472,11 +472,12 @@ main {
   cursor: pointer;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-2);
 }
 
-.btn:disabled {
+/* A busy button is `aria-disabled` and ignores presses: `disabled` would drop the focus. */
+.btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -487,7 +488,7 @@ main {
   border-color: var(--accent);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent);
   filter: brightness(1.08);
 }
@@ -1031,7 +1032,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   position: static;
 }
 
-:root[data-short="bars"] .letter-group {
+:root[data-short="bars"] :is(.letter-group, .letter-group :is(a, button, summary)) {
   scroll-margin-top: 0;
 }
 
@@ -1050,7 +1051,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   font-weight: 500;
 }
 
-.btn-quiet:hover:not(:disabled) {
+.btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--ink);
   border-color: var(--ink-muted);
 }
@@ -1331,6 +1332,12 @@ mark {
   scroll-margin-top: calc(var(--pinned-top) + var(--letter-h));
 }
 
+/* Shift+Tab up the list: the root's scroll padding clears the masthead, and this clears the letter
+   bar under it, so the row that takes the focus is not behind the bar (#983). */
+.letter-group :is(a, button, summary) {
+  scroll-margin-top: calc(var(--letter-h) + var(--space-1));
+}
+
 @media (min-width: 48rem) {
   .letter-nav {
     height: auto;
@@ -1348,6 +1355,10 @@ mark {
   /* At most two wrapped rows fit at this width; the heading clears both. */
   .letter-group {
     scroll-margin-top: calc(var(--pinned-top) + 2 * var(--letter-h) + var(--space-1));
+  }
+
+  .letter-group :is(a, button, summary) {
+    scroll-margin-top: calc(2 * var(--letter-h) + var(--space-1));
   }
 }
 
@@ -5090,9 +5101,9 @@ input::placeholder {
   margin-inline-end: calc(-1 * var(--space-2));
   font-size: var(--step-0);
 }
-/* The Undo of a removed star stands after the list, which can be far below the star. It stays at the
-   bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
-.home-undo.has-status {
+/* The Undo of a removed star, or of a class of Fractional bonuses, stands after the list, which can be
+   far below the press. It stays at the bottom of the view until the reader reaches its place, above the tab bar on a phone (#984). */
+:is(.home-undo, .fractional-undo).has-status {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -5100,14 +5111,14 @@ input::placeholder {
   background: var(--bg);
 }
 /* The next star takes the focus: it must not land under the line. */
-html:has(.home-undo.has-status) {
+html:has(:is(.home-undo, .fractional-undo).has-status) {
   scroll-padding-bottom: calc(var(--touch) + var(--space-5));
 }
 @media (max-width: 47.99rem) {
-  .home-undo.has-status {
+  :is(.home-undo, .fractional-undo).has-status {
     bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
-  html:has(.home-undo.has-status) {
+  html:has(:is(.home-undo, .fractional-undo).has-status) {
     scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
   }
 }
@@ -7811,6 +7822,63 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin-block: 0 var(--space-2);
 }
 
+/* The layers below stay inside the worksheet, under the masthead. */
+.fractional-bonuses {
+  isolation: isolate;
+}
+
+/* The totals in one line, which stays under the masthead. It takes no room and starts where the totals
+   section starts, and that section lies over it. So it shows only when the section has scrolled away,
+   and the page never shows the totals twice. */
+.fractional-result {
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 1;
+  block-size: 0;
+}
+
+.fractional-result > p {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--step--1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.fractional-bonuses > .fractional-total {
+  position: relative;
+  z-index: 2;
+  margin-block-start: 0;
+}
+
+.fractional-undo.has-status {
+  z-index: 3;
+}
+
+/* The line must not cover a control that takes the focus. */
+html:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 7.5em;
+}
+
+:root[data-short="header"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 3.75em;
+}
+
+:root[data-short="bars"]:has(.fractional-result:not([hidden])) {
+  scroll-padding-top: 0.75em;
+}
+
+:root[data-short="bars"] .fractional-result {
+  display: none;
+}
+
 .fractional-total,
 .fractional-row {
   margin-block: var(--space-3);
@@ -7846,7 +7914,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .fractional-status:empty,
-.fractional-level-hint:empty {
+.fractional-level-hint:empty,
+.fractional-changed:empty {
   display: none;
 }
 
@@ -7929,6 +7998,10 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   accent-color: var(--accent);
 }
 
+.fractional-changed {
+  margin-block: 0 var(--space-2);
+}
+
 /* Dice (#883) */
 .dice-page {
   max-inline-size: 30rem;
@@ -7945,6 +8018,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   background: var(--surface);
   border: var(--border);
   border-radius: var(--radius);
+}
+
+/* Names the roll, because the pool above it can have changed since. */
+.dice-rolled {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  overflow-wrap: break-word;
 }
 
 .dice-total {
@@ -8006,6 +8086,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  min-inline-size: 0;
 }
 
 .dice-term {
@@ -8023,6 +8104,22 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   height: 1.25rem;
 }
 
+/* The minus of a die in the pool, which a press takes away. */
+.dice-term .btn {
+  gap: var(--space-1);
+}
+
+.dice-term svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--ink-muted);
+}
+
+.dice-limit {
+  margin-block: 0 var(--space-3);
+}
+
 .dice-picker {
   display: flex;
   flex-wrap: wrap;
@@ -8038,6 +8135,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .dice-picker [aria-disabled="true"] {
+  opacity: 1;
   color: var(--ink-muted);
   background: var(--surface-2);
 }
@@ -8058,6 +8156,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 .dice-roll {
   inline-size: 100%;
   margin-block-start: var(--space-3);
+  touch-action: manipulation;
 }
 
 /* Tools landing page (#866) */
