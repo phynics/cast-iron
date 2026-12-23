@@ -1,8 +1,8 @@
 ---
 title: "A press that removes its button hands on the focus"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-worksheet-buttons-wait-without-losing-the-focus"]
 issues: [983]
 prs: []
 area: ui

@@ -1,8 +1,8 @@
 ---
 title: "Test scope: owner rules of 2026-11-17"
 date: 2026-11-17
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-full-tests-only-before-a-release-or-after-a-substantial-change"]
 issues: [462]
 prs: []
 area: process

@@ -66,7 +66,7 @@ The helper's rows still follow the Test scope table as it stood before the owner
 2026-11-17, which ask for a branch run only for CI configuration, the toolchain, install, storage and
 offline code, and a format version. Until the helper follows them, merge a reviewed pull request that
 needs only the required `Rust checks` with `gh pr merge --merge --match-head-commit FULL_HEAD_SHA`,
-then run one full CI on `main` after the batch.
+and leave the full CI on `main` for the next release (`AGENTS.md`, "Test scope").
 
 ## Review comments
 

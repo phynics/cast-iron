@@ -1046,12 +1046,15 @@ fn inactive_matches(
 }
 
 /// What to try when nothing matches. A correction already says to check the spelling, and hidden
-/// matches show that the words are spelled right.
-fn empty_advice(corrected: bool, hidden: bool) -> &'static str {
-    match (hidden, corrected) {
-        (true, _) => "Show the inactive matches, use fewer words, or clear a filter.",
-        (false, true) => "Use fewer words, or clear a filter.",
-        (false, false) => "Check the spelling, use fewer words, or clear a filter.",
+/// matches show that the words are spelled right. A filter is named only while one is on.
+fn empty_advice(corrected: bool, hidden: bool, filtered: bool) -> &'static str {
+    match (hidden, corrected, filtered) {
+        (true, _, true) => "Show the inactive matches, use fewer words, or clear a filter.",
+        (true, _, false) => "Show the inactive matches, or use fewer words.",
+        (false, true, true) => "Use fewer words, or clear a filter.",
+        (false, true, false) => "Use fewer words.",
+        (false, false, true) => "Check the spelling, use fewer words, or clear a filter.",
+        (false, false, false) => "Check the spelling, or use fewer words.",
     }
 }
 
@@ -1288,6 +1291,17 @@ fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
     }
 }
 
+/// A facet value as a result row names it. A spell level stands there without the name of its
+/// menu, so it says that it is a level, and so does a challenge rating.
+fn row_tag(field: &str, value: &str) -> String {
+    match (field, value) {
+        ("spell_level", "0") => "Cantrip".into(),
+        ("spell_level", _) => format!("Level {value}"),
+        ("cr", _) => format!("CR {value}"),
+        _ => facet_label(field, value),
+    }
+}
+
 /// Picks 1–2 concise facet metadata tags for a search result row (#794).
 fn row_facet_tags(
     kind: &str,
@@ -1295,14 +1309,14 @@ fn row_facet_tags(
 ) -> Vec<String> {
     let preferred: &[&str] = match kind {
         "spell" => &["school", "spell_level"],
-        "monster" => &["cr", "creature_type"],
+        "creature" => &["cr", "creature_type"],
         "feat" => &["feat_type"],
         _ => &[],
     };
     let mut tags = Vec::new();
     for &field in preferred {
         if let Some((_, value)) = facets.iter().find(|(f, _)| f.as_ref() == field) {
-            let label = facet_label(field, value);
+            let label = row_tag(field, value);
             if !label.is_empty() && !tags.contains(&label) {
                 tags.push(label);
             }
@@ -1313,7 +1327,7 @@ fn row_facet_tags(
     }
     if tags.is_empty() {
         for (field, value) in facets.iter().take(2) {
-            let label = facet_label(field, value);
+            let label = row_tag(field, value);
             if !label.is_empty() && !tags.contains(&label) {
                 tags.push(label);
             }
@@ -2485,10 +2499,8 @@ pub fn Search() -> impl IntoView {
         }
         Phase::LoadingIndex => view! { <p class="empty">"Loading search index…"</p> }.into_any(),
         Phase::Failed(message) => view! {
-            <div class="error" role="alert">
-                <p>{message}</p>
-                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-            </div>
+            <p class="error" role="alert">{message}</p>
+            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
         }
         .into_any(),
         Phase::Done {
@@ -2500,10 +2512,11 @@ pub fn Search() -> impl IntoView {
         } if hits.is_empty() && sections.is_empty() => {
             // Both were set before the phase, by the run that ended with it.
             let hidden = !reveal.get_untracked() && inactive.with_untracked(Option::is_some);
-            let advice = empty_advice(correction.is_some(), hidden);
             let current_state = state.get_untracked();
+            let filtered = current_state.filter_count() > 0;
+            let advice = empty_advice(correction.is_some(), hidden, filtered);
             let did_you_mean = correction.map(|fixed| did_you_mean(&current_state, &fixed));
-            let recovery = (current_state.filter_count() > 0).then(|| {
+            let recovery = filtered.then(|| {
                 let mut kind_links: Vec<(String, String)> = Vec::new();
                 if let Some(c) = counts.get() {
                     let candidates: Vec<(EntryKind, u32)> = EntryKind::ALL
@@ -3825,11 +3838,57 @@ mod tests {
 
     #[test]
     fn an_empty_search_with_hidden_matches_does_not_ask_to_check_the_spelling() {
-        assert!(empty_advice(false, false).starts_with("Check the spelling"));
-        for advice in [empty_advice(true, false), empty_advice(false, true)] {
-            assert!(!advice.contains("spelling"), "{advice}");
+        for filtered in [true, false] {
+            assert!(empty_advice(false, false, filtered).starts_with("Check the spelling"));
+            for advice in [
+                empty_advice(true, false, filtered),
+                empty_advice(false, true, filtered),
+            ] {
+                assert!(!advice.contains("spelling"), "{advice}");
+            }
+            assert!(empty_advice(true, true, filtered).starts_with("Show the inactive matches"));
         }
-        assert!(empty_advice(true, true).starts_with("Show the inactive matches"));
+    }
+
+    #[test]
+    fn an_empty_search_names_a_filter_only_while_one_is_on() {
+        for corrected in [true, false] {
+            for hidden in [true, false] {
+                assert!(empty_advice(corrected, hidden, true).contains("clear a filter"));
+                assert!(!empty_advice(corrected, hidden, false).contains("filter"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_result_row_says_what_its_number_is() {
+        use std::sync::Arc;
+        let facets = |level: &str| {
+            [
+                ("class", "wizard"),
+                ("school", "evocation"),
+                ("spell_level", level),
+            ]
+            .map(|(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)))
+        };
+        assert_eq!(
+            row_facet_tags("spell", &facets("3")),
+            ["Evocation", "Level 3"]
+        );
+        assert_eq!(
+            row_facet_tags("spell", &facets("0")),
+            ["Evocation", "Cantrip"]
+        );
+        let creature = [
+            ("alignment", "chaotic evil"),
+            ("cr", "1/3"),
+            ("creature_type", "humanoid"),
+        ]
+        .map(|(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)));
+        assert_eq!(
+            row_facet_tags("creature", &creature),
+            ["CR 1/3", "Humanoid"]
+        );
     }
 
     #[test]

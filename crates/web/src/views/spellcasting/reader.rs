@@ -686,7 +686,7 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
             <p class="notice">"Swapping keeps this slot expended."</p>
         </Show>
         <Show when=move || current_row().is_some_and(|(_, individual, row)| individual && !row.spent && row.spell.is_some())>
-            <button class="btn" disabled=page.session.busy.read_only() on:click=move |_| {
+            <button class="btn" aria-disabled=page.session.waits() on:click=move |_| {
                 if let Some((level, _, row)) = current_row() {
                     page.change(Change::LeaveOpen(level, row.key), "Slot left open.", Some(super::act_id(row.key)), true);
                 }
@@ -702,8 +702,8 @@ pub(super) fn Picker(page: Page, pick: Pick) -> impl IntoView {
         <Show when=move || !lists_loading() && matches.with(Vec::is_empty)>
             <p class="worksheet-muted">"No matching spells. Try another name or spell list."</p>
             <Show when=move || !scope.with(String::is_empty) && current_row().is_some_and(|(_, _, row)|
-                matches!(row.notes.kind, SlotKind::Domain | SlotKind::School))>
-                <p class="worksheet-muted">"A domain or school can add spells that are not on this list."</p>
+                row.notes.kind.is_specialty())>
+                <p class="worksheet-muted">"A domain, school or spirit can add spells that are not on this list."</p>
                 <button type="button" class="btn" on:click=move |_| {
                     scope.set(String::new());
                     limit.set(PAGE_SIZE);
@@ -841,7 +841,7 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
         {same.map(|reason| view! { <p id="worksheet-swap-reason" class="worksheet-muted">{reason}</p> })}
         <div class="worksheet-tools">
             <button class="btn" on:click=move |_| page.open(Screen::Pick(back.clone()))>"Back to results"</button>
-            <button class="btn btn-primary" disabled=move || same.is_some() || page.session.busy.get()
+            <button class="btn btn-primary" aria-disabled=page.session.waits() disabled=same.is_some()
                 aria-describedby=same.map(|_| "worksheet-swap-reason") on:click=move |_| {
                 if let Some(change) = &change {
                     let undo = matches!(change, Change::Assign(..));

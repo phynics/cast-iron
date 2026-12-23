@@ -1,15 +1,16 @@
 //! The relationship panels of an entry screen: racial traits of a race, archetypes of a class,
 //! the prerequisites, chain, and followers of a feat, spell lists of a spell, and so on.
 //!
-//! Every panel reads the small index files (`relations.json`, `lists.json`) and the catalog. No
-//! panel opens a shard. A library of schema 1 or 2 has neither file; its entries then get no
+//! Every panel reads the small index files (`relations.json`, `lists.json`) and the catalog. The
+//! add-on bodies and the `Replaces` lines of a race's alternate traits come from the shards, after
+//! the panel is on screen. A library of schema 1 or 2 has neither file; its entries then get no
 //! panel, and nothing around them breaks.
 
 use crate::class_sections::Section;
 use crate::fmt;
 use crate::graph::{
     Relations, demote_headings, is_alternate_racial_trait, level_counts, list_of_class_entry,
-    list_total, requirements_blocks,
+    list_total,
 };
 use crate::library::Library;
 use crate::route::Route;
@@ -17,6 +18,7 @@ use crate::views::backlinks::{GROUP_PREVIEW, show_all};
 use crate::views::chains::chain_tree;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
+use crate::views::race_traits::{TraitTexts, replaces_view};
 use crate::views::rich::{blocks, plain_text};
 use crate::views::sources::source_line;
 use crate::views::spells::spells_noun;
@@ -114,6 +116,11 @@ pub struct Indexes {
     /// True when the class page lists its archetypes in its Archetypes section (#170, part D), so
     /// the panel below the text does not list them again.
     pub archetypes_in_page: bool,
+    /// The racial traits that a race page lists in its text (#985), so the panel below the text
+    /// does not list them again.
+    pub listed_traits: Vec<EntryId>,
+    /// The texts of a race's racial traits, for the `Replaces` lines of the panel.
+    pub trait_texts: Option<TraitTexts>,
     /// The other printings of the entry, newest first, for the `Other printings:` line (#650).
     /// Empty for a creature, for an entry no other book prints and for a library without the
     /// relation index.
@@ -178,44 +185,36 @@ fn link(library: &Library, id: &EntryId) -> impl IntoView + use<> {
     view! { <a href=Route::entry(id.clone()).href()>{title_of(library, id)}</a> }
 }
 
-/// A group of links that opens by default when it is short. A group longer than the preview
-/// shows its first rows and offers `Show all {N}`, as a Referenced-by group does.
-fn group_view(heading: String, items: Vec<(EntryId, String)>, open_up_to: usize) -> impl IntoView {
-    group_view_meta(heading, items, open_up_to, None, true)
-}
+/// The most rows a group shows open at first.
+const GROUP_OPEN: usize = 16;
 
-/// A group of links, each with an optional muted line such as an archetype's `Replaces …`.
-/// `capped` keeps the first rows and builds the rest only when `Show all` opens.
-fn group_view_meta(
-    heading: String,
-    items: Vec<(EntryId, String)>,
-    open_up_to: usize,
-    meta: Option<&std::collections::BTreeMap<EntryId, String>>,
-    capped: bool,
-) -> impl IntoView {
+/// A group of links that opens by default when it is short. A group longer than `cap` shows its
+/// first rows and offers `Show all {N}`, as a Referenced-by group does.
+fn group_view(class: &'static str, heading: String, items: Vec<RelRow>, cap: usize) -> AnyView {
     let n = items.len();
-    let cap = if capped { GROUP_PREVIEW } else { n };
-    let items: Vec<RelRow> = items
-        .into_iter()
-        .map(|(id, title)| {
-            let detail = meta.and_then(|meta| meta.get(&id)).cloned();
-            (id, title, detail)
-        })
-        .collect();
     view! {
-        <details class="rel-group" open=n <= open_up_to>
+        <details class="rel-group" open=n <= GROUP_OPEN>
             <summary>
                 {icons::chevron_right("disclosure-chevron")}
                 <span class="rel-group-name">{heading}</span>
                 <span class="rel-count">{fmt::count(n)}</span>
             </summary>
-            {capped_list("rel-chips", items, cap)}
+            {capped_list(class, items, cap)}
         </details>
     }
+    .into_fresh()
+}
+
+/// The muted line under a link: a text that is known, such as an archetype's `Replaces …`, or
+/// what an alternate racial trait replaces, which is known when its text has been read.
+#[derive(Clone)]
+enum Detail {
+    Text(String),
+    Replaces(TraitTexts),
 }
 
 /// A link row with an optional muted line.
-type RelRow = (EntryId, String, Option<String>);
+type RelRow = (EntryId, String, Option<Detail>);
 
 /// A list that shows its first `cap` rows, then `Show all {N}` for the rest. The rest is built
 /// only when the row opens.
@@ -226,11 +225,17 @@ fn capped_list(class: &'static str, mut items: Vec<RelRow>, cap: usize) -> AnyVi
         items
             .into_iter()
             .map(|(id, title, detail)| {
-                let href = Route::entry(id).href();
+                let href = Route::entry(id.clone()).href();
+                let detail = detail.map(|detail| match detail {
+                    Detail::Text(text) => {
+                        view! { <span class="muted rel-meta">{text}</span> }.into_any()
+                    }
+                    Detail::Replaces(texts) => replaces_view(id, texts),
+                });
                 view! {
                     <li>
                         <a href=href>{title}</a>
-                        {detail.map(|detail| view! { <span class="muted rel-meta">{detail}</span> })}
+                        {detail}
                     </li>
                 }
             })
@@ -276,15 +281,30 @@ fn level_pills(list: &SpellListClass) -> impl IntoView + use<> {
     view! { <ol class="lvls">{items}</ol> }
 }
 
-fn race_panel(library: &Library, id: &EntryId, relations: &Relations) -> Option<AnyView> {
-    let parts = relations.sources_of(id, RelationKind::Part);
+/// The racial traits of a race that its text does not list: the alternate ones by book, each with
+/// the printed `Replaces …` line, and before them any standard trait that the text leaves out.
+fn race_panel(
+    library: &Library,
+    id: &EntryId,
+    relations: &Relations,
+    listed: &[EntryId],
+    texts: Option<TraitTexts>,
+) -> Option<AnyView> {
+    let mut parts = relations.sources_of(id, RelationKind::Part);
+    parts.retain(|part| !listed.contains(part));
     if parts.is_empty() {
         return None;
     }
+    let total = parts.len();
     let (alternate, standard): (Vec<&EntryId>, Vec<&EntryId>) = parts
         .into_iter()
         .partition(|p| is_alternate_racial_trait(p));
-    let total = standard.len() + alternate.len();
+    // With alternate traits only, the heading says so once and each group names its book.
+    let mixed = !standard.is_empty();
+    let title = match mixed {
+        true => "Racial traits ",
+        false => "Alternate racial traits ",
+    };
     let standard = group_sorted(
         standard
             .into_iter()
@@ -301,23 +321,30 @@ fn race_panel(library: &Library, id: &EntryId, relations: &Relations) -> Option<
         alternate
             .into_iter()
             .map(|p| {
-                (
-                    p.clone(),
-                    title_of(library, p),
-                    format!("Alternate racial traits, {}", source_title(library, p)),
-                )
+                let book = source_title(library, p);
+                let group = match mixed {
+                    true => format!("Alternate racial traits, {book}"),
+                    false => book,
+                };
+                (p.clone(), title_of(library, p), group)
             })
             .collect(),
     );
     let groups = standard
         .into_iter()
         .chain(alternate)
-        .map(|(heading, items)| group_view(heading, items, 16))
+        .map(|(heading, items)| {
+            let rows: Vec<RelRow> = items
+                .into_iter()
+                .map(|(id, title)| (id, title, texts.map(Detail::Replaces)))
+                .collect();
+            group_view("rel-list", heading, rows, GROUP_PREVIEW)
+        })
         .collect_view();
     Some(
         view! {
             <section class="rel" aria-labelledby="rel-traits">
-                <h2 id="rel-traits">"Racial traits "<span class="rel-count">{fmt::count(total)}</span></h2>
+                <h2 id="rel-traits">{title}<span class="rel-count">{fmt::count(total)}</span></h2>
                 {groups}
             </section>
         }
@@ -393,7 +420,7 @@ fn class_panels(
         let archetypes = relations.sources_of(id, RelationKind::Archetype);
         if !archetypes.is_empty() {
             let total = archetypes.len();
-            let replaces_by_id: std::collections::BTreeMap<EntryId, String> = trades
+            let mut replaces_by_id: std::collections::BTreeMap<EntryId, String> = trades
                 .map(|index| {
                     cast_iron_sort::map_of(index.entries.iter().filter_map(|row| {
                         crate::class_options::replaces_line_of(row)
@@ -409,7 +436,15 @@ fn class_panels(
             )
             .into_iter()
             .map(|(heading, items)| {
-                group_view_meta(heading, items, 16, Some(&replaces_by_id), false)
+                let rows: Vec<RelRow> = items
+                    .into_iter()
+                    .map(|(id, title)| {
+                        let detail = replaces_by_id.remove(&id).map(Detail::Text);
+                        (id, title, detail)
+                    })
+                    .collect();
+                let cap = rows.len();
+                group_view("rel-chips", heading, rows, cap)
             })
             .collect_view();
             out.push(
@@ -691,15 +726,20 @@ fn feat_panels(
     library: &Library,
     entry: &RuleEntry,
     relations: Option<&Relations>,
+    replaced: bool,
 ) -> Vec<AnyView> {
     let mut out = Vec::new();
+    // A feat that a revision removed or merged has no requirements in force. The printed ones are
+    // in the original text above.
     let text = match &entry.fields {
-        TypedFields::Feat(f) => f.prerequisites.clone().filter(|t| !t.trim().is_empty()),
+        TypedFields::Feat(f) if !replaced => {
+            f.prerequisites.clone().filter(|t| !t.trim().is_empty())
+        }
         _ => None,
     };
     let named: Vec<_> = prerequisite_links(entry)
         .into_iter()
-        .filter(|(id, _)| library.is_entry_active(id))
+        .filter(|(id, _)| !replaced && library.is_entry_active(id))
         .collect();
     // The body prints a `Prerequisites` line for most feats, so the panel lists the feats it names
     // and nothing else. A feat whose body prints none keeps the line here, so no text is lost.
@@ -881,11 +921,9 @@ fn requirement_links(
         .collect()
 }
 
+/// Links to the feats and skills that a prestige class names in its Requirements section. The
+/// section itself is in the text, so the panel does not print it again (#985).
 fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
-    let requirements = requirements_blocks(&entry.body);
-    if requirements.is_empty() {
-        return None;
-    }
     let candidates = library
         .discovery()
         .entries()
@@ -893,7 +931,9 @@ fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
         .map(|s| (s.id.clone(), s.title.clone(), s.kind))
         .collect::<Vec<_>>();
     let links = requirement_links(&entry.body, &candidates);
-    let has_links = !links.is_empty();
+    if links.is_empty() {
+        return None;
+    }
     let variants = links
         .into_iter()
         .filter_map(|(id, title)| {
@@ -921,9 +961,8 @@ fn prestige_panel(library: &Library, entry: &RuleEntry) -> Option<AnyView> {
     Some(
         view! {
             <section class="rel rel-requirements" aria-labelledby="rel-requirements">
-                <h2 id="rel-requirements">"Entry requirements, as stated"</h2>
-                <div class="rich">{blocks(&requirements)}</div>
-                {has_links.then(|| view! { <p class="rel-label">"Named feats and skills"</p><ul class="rel-chips">{links}</ul> })}
+                <h2 id="rel-requirements">"Feats and skills in the requirements"</h2>
+                <ul class="rel-chips">{links}</ul>
             </section>
         }
         .into_fresh(),
@@ -1036,14 +1075,28 @@ fn spell_panel(entry: &RuleEntry, lists: Option<&SpellLists>) -> Option<AnyView>
 
 /// The panels for one entry, in the order a reader needs them, or nothing.
 #[component]
-pub fn Related(library: Library, entry: RuleEntry, indexes: Indexes) -> impl IntoView {
+pub fn Related(
+    library: Library,
+    entry: RuleEntry,
+    indexes: Indexes,
+    /// Whether a revision in force removed the entry or merged it into another.
+    replaced: bool,
+) -> impl IntoView {
     let relations = indexes.relations.as_deref();
     let all_relations = indexes.all_relations.as_deref();
     let lists = indexes.spell_lists.as_deref();
     let mut panels: Vec<AnyView> = Vec::new();
     match entry.kind {
         EntryKind::Race => {
-            panels.extend(relations.and_then(|r| race_panel(&library, &entry.id, r)))
+            panels.extend(relations.and_then(|r| {
+                race_panel(
+                    &library,
+                    &entry.id,
+                    r,
+                    &indexes.listed_traits,
+                    indexes.trait_texts,
+                )
+            }));
         }
         EntryKind::Class => {
             panels.extend(changes_panel(&library, &entry.id, all_relations));
@@ -1062,7 +1115,16 @@ pub fn Related(library: Library, entry: RuleEntry, indexes: Indexes) -> impl Int
             panels.extend(mythic_panel(&library, &entry.id, all_relations));
             panels.extend(changes_panel(&library, &entry.id, all_relations));
             panels.extend(stamina_panel(&library, &entry.id, all_relations));
-            panels.extend(feat_panels(&library, &entry, relations));
+            if replaced && !panels.is_empty() {
+                panels.insert(
+                    0,
+                    view! {
+                        <p class="hint rel-original-only">"The rules below apply only to the original feat."</p>
+                    }
+                    .into_fresh(),
+                );
+            }
+            panels.extend(feat_panels(&library, &entry, relations, replaced));
         }
         EntryKind::Spell => {
             panels.extend(mythic_panel(&library, &entry.id, all_relations));

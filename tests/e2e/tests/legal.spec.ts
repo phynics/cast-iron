@@ -9,7 +9,7 @@ const coverage = JSON.parse(fs.readFileSync(path.join(GENERATED, version, "cover
 const entry = corpusEntry("spell", "Fireball");
 const stub = catalog.entries.find((candidate: any) => candidate.id === entry.id)!;
 
-/** The group label the Legal page gives a coverage reason. */
+/** The group of a recorded coverage reason in the maintainer details. */
 function reasonGroup(reason: string) {
   for (const group of ["converter derived exclusion", "converter native exclusion"]) {
     if (reason.startsWith(group)) return group;
@@ -168,15 +168,21 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   const byKind = page.locator("table", { has: page.locator("caption", { hasText: "By category" }) });
   await expect(byKind.locator("tbody tr")).toHaveCount(Object.keys(coverage.by_kind).length);
 
-  // The exclusion summary groups the coverage rows. The groups, paths, and records must add
-  // back to the compiled report without dropping a row.
+  // The exclusion summary gives each reason in plain words: no record id, issue number or
+  // converter term (#995). The paths and records must add back to the compiled report, without the
+  // rows that the library holds from an earlier data source.
   const exclusionGroups = new Set(coverage.excluded.map((row: any) => reasonGroup(row.reason)));
   const exclusionSummary = page.locator("table", { has: page.locator("caption", { hasText: "Exclusions by reason" }) });
-  await expect(exclusionSummary.locator("tbody tr")).toHaveCount(exclusionGroups.size);
+  const plainReasons = await exclusionSummary.locator("tbody th").allTextContents();
+  expect(plainReasons.length).toBeGreaterThan(1);
+  expect(plainReasons.length).toBeLessThan(12);
+  for (const reason of plainReasons) expect(reason).not.toMatch(/ref\/|#\d|[`[\]]|converter|PSRD/);
+  const leftOut = coverage.excluded.filter((row: any) => !/^(PSRD carry-over|legacy alias)/.test(row.reason));
+  expect(leftOut.length).toBeLessThan(coverage.excluded.length);
   const exclusionTotals = await tableTotals(page, "Exclusions by reason");
-  expect(exclusionTotals.reduce((sum, [paths]) => sum + paths, 0)).toBe(coverage.excluded.length);
+  expect(exclusionTotals.reduce((sum, [paths]) => sum + paths, 0)).toBe(leftOut.length);
   expect(exclusionTotals.reduce((sum, [, records]) => sum + records, 0)).toBe(
-    coverage.excluded.reduce((sum: number, row: any) => sum + row.records, 0),
+    leftOut.reduce((sum: number, row: any) => sum + row.records, 0),
   );
 
   // The full tables remain available on demand. The record-level tables sit in the maintainer
@@ -193,6 +199,9 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   await expect(byPublication.locator("tbody tr")).toHaveCount(coverage.by_publication.length);
   await expect(byPublication).toContainText(String(coverage.by_publication[0].included_entries));
 
+  const recorded = maintainers.locator('[data-detail="excluded-reasons"]');
+  await recorded.locator("summary").click();
+  await expect(recorded.locator("tbody tr")).toHaveCount(exclusionGroups.size);
   const excluded = maintainers.locator('[data-detail="excluded"]');
   await excluded.locator("summary").click();
   await expect(excluded.getByText("Upstream path", { exact: true })).toBeVisible();

@@ -148,10 +148,8 @@ fn missing_lists() -> impl IntoView {
 
 fn load_failed(error: &LibraryError) -> impl IntoView + use<> {
     view! {
-        <div class="error" role="alert">
-            <p>{error.to_string()}</p>
-            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-        </div>
+        <p class="error" role="alert">{error.to_string()}</p>
+        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
     }
 }
 
@@ -695,7 +693,7 @@ fn ListPage(
         .then(|| view! { <div class="filter-row">{school_button}{class_page}</div> });
 
     view! {
-        <div class="wide list-page">
+        <div class="wide list-page spell-list-page">
             {spell_crumbs(Some(("Spell lists", Route::Spells)))}
             <h1 tabindex="-1">{heading}</h1>
             <p class="muted list-count" role="status" aria-live="polite">{count_view}</p>

@@ -1253,6 +1253,72 @@ test("spontaneous classes start with shared pools, and Edit class corrects a sor
   await expect(button(page, "Undo last change")).toBeVisible();
 });
 
+test("the class table counts the slots that a class has at its level, and no others (#998)", async ({ page }) => {
+  const field = (name: string) => dialog(page).getByRole("spinbutton", { name });
+  const style = (name: string) => dialog(page).getByRole("radio", { name: new RegExp("^" + name) });
+  const fromTable = dialog(page).getByRole("checkbox", { name: "Fill slots from class progression" });
+  const reset = async () => {
+    await button(page, "Casting setup").click();
+    await modalButton(page, "Reset worksheet").click();
+    await modalButton(page, "Reset worksheet").click();
+    await button(page, "Set up worksheet").click();
+  };
+  await page.goto(spellcasting);
+  await button(page, "Set up worksheet").click();
+
+  // A paladin has no slots before level 4, and at level 4 only a bonus slot.
+  await pickClass(page, "Paladin");
+  const reason = dialog(page).getByRole("status").filter({ hasText: "spell slots" });
+  await expect(reason).toHaveText("This class has no spell slots before level 4.");
+  await modalButton(page, "Create worksheet").click();
+  await expect(dialog(page).getByRole("alert")).toHaveText("This class has no spell slots before level 4.");
+  await field("Class level").fill("4");
+  await expect(reason).toHaveText("At class level 4, only an ability score of 12 or higher gives spell slots.");
+  await field("Charisma score").fill("14");
+  await expect(reason).toHaveCount(0);
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level").locator("[data-slot]")).toHaveCount(1);
+  await expect(level(page, "1st level")).toContainText("Bonus");
+
+  // A domain slot belongs to prepared slots only, so it leaves the shared pool.
+  await reset();
+  await pickClass(page, "Cleric");
+  await expect(style("Prepared")).toBeChecked();
+  await field("Class level").fill("5");
+  await field("Wisdom score").fill("18");
+  await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(3);
+  // A typed count stays when the style changes.
+  await field("2nd level base slots").fill("6");
+  await style("Spontaneous").check();
+  await expect(dialog(page).getByRole("checkbox", { name: "Domain" })).toHaveCount(0);
+  await expect(field("2nd level base slots")).toHaveValue("6");
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level")).toContainText("4 of 4 slots available (4 includes 1 bonus)");
+  await expect(level(page, "2nd level")).toContainText("7 of 7 slots available (7 includes 1 bonus)");
+
+  // A style chosen before the class stays, and the class still fills the slots.
+  await reset();
+  await style("Hybrid").check();
+  await pickClass(page, "Oracle");
+  await expect(fromTable).toBeChecked();
+  await expect(style("Hybrid")).toBeChecked();
+  await field("Class level").fill("5");
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level")).toContainText("6 of 6 slots available");
+  await expect(level(page, "2nd level")).toContainText("4 of 4 slots available");
+
+  // A shaman has one spirit magic slot for each spell level.
+  await reset();
+  await pickClass(page, "Shaman");
+  await field("Class level").fill("3");
+  await expect(dialog(page).getByRole("checkbox", { name: "Spirit" })).toHaveCount(2);
+  await modalButton(page, "Create worksheet").click();
+  await expect(level(page, "1st level").locator("[data-slot]")).toHaveText([/Open slot/, /Open slot/, /Spirit/]);
+  await expect(level(page, "2nd level").locator("[data-slot]")).toHaveText([/Open slot/, /Spirit/]);
+  await page.reload();
+  await expect(level(page, "2nd level")).toContainText("Spirit");
+});
+
 test("a corrected level, a cantrip's class and the previous worksheet stay right on a multiclass sheet", async ({ page }) => {
   const rayOfFrost = corpusEntry("spell", "Ray of Frost");
   const burningHands = corpusEntry("spell", "Burning Hands");
@@ -1435,4 +1501,124 @@ test("Back closes one level of the dialog, stays in the tool and keeps a form's 
   await plain();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+});
+
+/**
+ * Stops each save that `arm()` announces when it is half done: the page's own transaction stays open
+ * until `settle()`. `settle("fail")` aborts it, as a store that gives up does. `saves()` counts every
+ * save since the call.
+ */
+async function holdSaves(page: Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    const put = IDBObjectStore.prototype.put;
+    w.saves = 0;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = put.call(this, value, key);
+      if (this.name === "meta" && key === "spellcasting_worksheet") {
+        w.saves++;
+        if (w.armed) {
+          w.armed = false;
+          w.held = this.transaction;
+          const until = performance.now() + 10_000;
+          const keepAlive = () => {
+            if (w.held && performance.now() < until) this.count().onsuccess = keepAlive;
+          };
+          keepAlive();
+        }
+      }
+      return request;
+    };
+  });
+  return {
+    arm: () => page.evaluate(() => { (window as any).armed = true; }),
+    held: () => page.waitForFunction(() => Boolean((window as any).held)),
+    settle: (result: "fail" | "save") => page.evaluate((result) => {
+      const w = window as any;
+      const transaction = w.held;
+      w.held = null;
+      if (result === "fail") transaction.abort();
+    }, result),
+    saves: (): Promise<number> => page.evaluate(() => (window as any).saves),
+  };
+}
+
+test("a failed save keeps the focus and a press during a save changes nothing (#991)", async ({ page }) => {
+  await page.goto(spellcasting);
+  await setup(page);
+  await expect(button(page, "Prepare")).toBeFocused();
+  const slots = level(page, "1st level").locator("[data-slot]");
+  const add = level(page, "1st level").getByRole("button", { name: "Add open slot", exact: true });
+  const edit = slot(page, 1).getByRole("button", { name: /^Edit / });
+  const retry = button(page, "Retry");
+  const alert = page.getByRole("alert");
+  const heading = page.getByRole("heading", { name: "Spellcasting", level: 1 });
+  const store = await holdSaves(page);
+
+  // The pressed button waits with the focus. It and the other buttons ignore a press.
+  await store.arm();
+  await add.press("Enter");
+  await store.held();
+  await expect(add).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await edit.dispatchEvent("click");
+  await expect(dialog(page)).toBeHidden();
+  await expect(add).toBeFocused();
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(add).toBeEnabled();
+  await expect(add).toBeFocused();
+  await expect(slots).toHaveCount(2);
+
+  // Retry stays for a second failure, and gives the focus to the heading when it goes.
+  await store.arm();
+  await retry.press("Enter");
+  await store.held();
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(slots).toHaveCount(3);
+  await expect(retry).toHaveCount(0);
+  await expect(heading).toBeFocused();
+  expect(await store.saves()).toBe(3);
+
+  // A form closes for its save. The button that opened it has the focus, and Retry has the input.
+  await edit.press("Enter");
+  await dialog(page).getByRole("textbox", { name: "Slot label" }).fill("Kept label");
+  await store.arm();
+  await page.keyboard.press("Enter");
+  await store.held();
+  await expect(dialog(page)).toBeHidden();
+  await store.settle("fail");
+  await expect(alert).toContainText("Could not save the worksheet");
+  await expect(edit).toBeFocused();
+  await retry.press("Enter");
+  await expect(slot(page, 1)).toContainText("Kept label");
+
+  // A save that finds the worksheet of another tab takes the page's buttons away.
+  await writeWorksheetMeta(page, JSON.stringify({
+    current: {
+      version: 2,
+      worksheet: {
+        classes: [{ id: 1, name: "Cleric", style: "individual", list: "Cleric", show_book: false }],
+        levels: [{
+          number: 1, pools: [],
+          rows: [{ key: 2, class_id: 1, spell: bless.id, spent: false, notes: { label: "", nonconvertible: false, kind: "standard" } }],
+        }],
+        book: [], conversions: [], next_key: 3,
+      },
+    },
+  }));
+  await add.press("Enter");
+  await expect(alert).toContainText("changed in another tab");
+  await expect(slots).toHaveCount(0);
+  await expect(alert).toBeFocused();
+  await retry.press("Enter");
+  await expect(slot(page, 1)).toContainText(bless.title);
+  await expect(retry).toHaveCount(0);
+  await expect(heading).toBeFocused();
 });

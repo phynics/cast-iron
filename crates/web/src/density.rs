@@ -1,9 +1,11 @@
 //! Spell-row density: Compact or Expanded. The choice belongs to the device, sits in IndexedDB
 //! with the other reader preferences (key `spell_density`), and survives a reload and offline
 //! use. The list container carries it as `data-density`, so CSS selects the layout and the
-//! rendering logic does not fork.
+//! rendering logic does not fork. A change is mirrored in `localStorage` for the other open tabs.
 
-use crate::store;
+use crate::{store, theme};
+
+const MIRROR_KEY: &str = "cast-iron-spell-density";
 
 /// The radio group under Settings > Appearance. A spell list has no radio group: it switches with
 /// one text button.
@@ -71,8 +73,18 @@ pub async fn load() -> Density {
         .unwrap_or_default()
 }
 
+/// The choice that a tab saved last, readable at once. `None` when no tab has saved one since the
+/// mirror exists; the stored preference may still hold one.
+pub fn mirrored() -> Option<Density> {
+    let slug = theme::mirror()?.get_item(MIRROR_KEY).ok().flatten()?;
+    Density::from_slug(&slug)
+}
+
 /// Saves the choice. A failure is logged and the page keeps the choice for this session.
 pub async fn set(density: Density) {
+    if let Some(storage) = theme::mirror() {
+        let _ = storage.set_item(MIRROR_KEY, density.slug());
+    }
     if let Err(error) = store::set_spell_density(density.slug()).await {
         leptos::logging::warn!("cannot save the spell-row density: {error}");
     }

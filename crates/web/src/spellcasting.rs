@@ -42,11 +42,33 @@ pub enum SlotKind {
     Bonus,
     Domain,
     School,
+    /// The slot for each spell level that a shaman's spirit magic gives.
+    Spirit,
 }
 
 impl SlotKind {
-    pub const ALL: [Self; 4] = [Self::Standard, Self::Bonus, Self::Domain, Self::School];
-    pub const SPECIALTIES: [Option<Self>; 3] = [None, Some(Self::Domain), Some(Self::School)];
+    pub const ALL: [Self; 5] = [
+        Self::Standard,
+        Self::Bonus,
+        Self::Domain,
+        Self::School,
+        Self::Spirit,
+    ];
+    /// The kinds that add one slot for each spell level, from a class choice.
+    pub const SPECIALTIES: [Self; 3] = [Self::Domain, Self::School, Self::Spirit];
+
+    pub fn is_specialty(self) -> bool {
+        Self::SPECIALTIES.contains(&self)
+    }
+
+    /// The key of this kind in a menu, which `from_key` reads.
+    pub fn key(self) -> String {
+        self.label().to_lowercase()
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -54,25 +76,12 @@ impl SlotKind {
             Self::Bonus => "Bonus",
             Self::Domain => "Domain",
             Self::School => "School",
+            Self::Spirit => "Spirit",
         }
     }
 
     pub fn badge(self) -> Option<&'static str> {
-        match self {
-            Self::Standard => None,
-            Self::Bonus => Some("Bonus"),
-            Self::Domain => Some("Domain"),
-            Self::School => Some("School"),
-        }
-    }
-
-    pub fn specialty_label(specialty: Option<Self>) -> &'static str {
-        match specialty {
-            None => "None",
-            Some(Self::Domain) => "Domain (+1/level)",
-            Some(Self::School) => "School (+1/level)",
-            Some(other) => other.label(),
-        }
+        (self != Self::Standard).then(|| self.label())
     }
 }
 
@@ -331,6 +340,25 @@ pub struct ClassProgression {
 }
 
 impl ClassProgression {
+    /// Why the class table gives no slots at a class level for which `templates` is empty.
+    pub fn no_slots(&self, class_level: u8) -> String {
+        let index = usize::from(class_level.saturating_sub(1));
+        let Some(row) = self.levels.get(index) else {
+            return format!("This class table ends at level {}.", self.levels.len());
+        };
+        if let Some(&(spell_level, _)) = row.first() {
+            // A bonus slot of spell level N needs an ability modifier of N.
+            return format!(
+                "At class level {class_level}, only an ability score of {} or higher gives spell slots.",
+                10 + 2 * spell_level
+            );
+        }
+        match self.levels.iter().position(|row| !row.is_empty()) {
+            Some(first) => format!("This class has no spell slots before level {}.", first + 1),
+            None => "This class has no spell slots.".into(),
+        }
+    }
+
     pub fn templates(
         &self,
         class_level: u8,
@@ -483,6 +511,8 @@ fn parse_class_progression_parts(
     );
     let default_specialty = if title.eq_ignore_ascii_case("wizard") {
         Some(SlotKind::School)
+    } else if title.eq_ignore_ascii_case("shaman") {
+        Some(SlotKind::Spirit)
     } else if has_table_specialty {
         Some(SlotKind::Domain)
     } else {
@@ -1027,9 +1057,7 @@ impl Worksheet {
                     && !class.list.starts_with('#')
                     && class.class_level.is_none_or(|l| (1..=20).contains(&l))
                     && class.ability_score.is_none_or(|s| (1..=99).contains(&s))
-                    && class
-                        .specialty
-                        .is_none_or(|k| matches!(k, SlotKind::Domain | SlotKind::School)),
+                    && class.specialty.is_none_or(SlotKind::is_specialty),
                 "Invalid class configuration.",
             )?;
         }
@@ -1184,7 +1212,7 @@ impl Worksheet {
             show_book,
             class_level,
             ability_score,
-            specialty,
+            specialty: specialty.filter(|_| style == Style::Individual),
         });
         Ok(id)
     }
@@ -1259,6 +1287,14 @@ impl Worksheet {
         cantrips: bool,
     ) -> Result<(), &'static str> {
         let style = self.class(class_id).ok_or("Class is missing.")?.style;
+        let mut templates = templates.to_vec();
+        if style != Style::Individual {
+            // Only a caster who prepares a spell in each slot has a slot of these kinds.
+            for template in &mut templates {
+                template.specialty = None;
+            }
+        }
+        let templates = templates.as_slice();
         for template in templates {
             check((1..=9).contains(&template.level), "Invalid spell level.")?;
             let total = template.total();
@@ -1279,7 +1315,7 @@ impl Worksheet {
                     SlotKind::Bonus,
                     usize::from(template.bonus),
                 )?;
-                for spec in [SlotKind::Domain, SlotKind::School] {
+                for spec in SlotKind::SPECIALTIES {
                     let count = usize::from(template.specialty == Some(spec));
                     self.reconcile_kind_rows(class_id, template.level, spec, count)?;
                 }
@@ -1506,7 +1542,7 @@ impl Worksheet {
                 let class = next.class_mut(class_id)?;
                 class.class_level = class_level;
                 class.ability_score = ability_score;
-                class.specialty = specialty;
+                class.specialty = specialty.filter(|_| class.style == Style::Individual);
                 next.apply_templates(class_id, &templates, cantrips)?;
             }
             Change::RemoveClass(class_id) => {
@@ -1864,6 +1900,116 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_class_level_without_slots_says_why() {
+        let slot = |base| TableSlot {
+            base,
+            table_specialty: 0,
+        };
+        // The first rows of the paladin's table: none before level 4, then a bonus slot only.
+        let paladin = ClassProgression {
+            style: Style::Individual,
+            ability: Some("Charisma"),
+            default_specialty: None,
+            show_book: false,
+            has_cantrips: false,
+            levels: vec![
+                vec![],
+                vec![],
+                vec![],
+                vec![(1, slot(0))],
+                vec![(1, slot(1))],
+            ],
+        };
+        for (level, score, reason) in [
+            (1, Some(18), "This class has no spell slots before level 4."),
+            (3, None, "This class has no spell slots before level 4."),
+            (
+                4,
+                None,
+                "At class level 4, only an ability score of 12 or higher gives spell slots.",
+            ),
+            (
+                4,
+                Some(11),
+                "At class level 4, only an ability score of 12 or higher gives spell slots.",
+            ),
+            (6, Some(18), "This class table ends at level 5."),
+        ] {
+            assert!(paladin.templates(level, score, None).is_empty());
+            assert_eq!(paladin.no_slots(level), reason);
+        }
+        assert_eq!(paladin.templates(4, Some(12), None)[0].total(), 1);
+        assert_eq!(paladin.templates(5, None, None)[0].total(), 1);
+    }
+
+    #[test]
+    fn a_shared_pool_holds_no_domain_school_or_spirit_slot() {
+        for kind in SlotKind::SPECIALTIES {
+            let templates = vec![LevelTemplate {
+                level: 1,
+                base: 3,
+                bonus: 1,
+                specialty: Some(kind),
+            }];
+            let sheet = |style| {
+                Worksheet::new(
+                    "Cleric".into(),
+                    style,
+                    "Cleric".into(),
+                    false,
+                    Some(5),
+                    Some(18),
+                    Some(kind),
+                    templates.clone(),
+                    false,
+                )
+                .unwrap()
+            };
+            let prepared = sheet(Style::Individual);
+            assert_eq!(prepared.classes[0].specialty, Some(kind));
+            assert_eq!(prepared.level(1).unwrap().rows.len(), 5);
+            for style in [Style::Known, Style::Hybrid] {
+                let mut pooled = sheet(style);
+                let class = pooled.classes[0].clone();
+                assert_eq!(class.specialty, None);
+                assert_eq!(pooled.level(1).unwrap().pools[0].capacity, 4);
+                pooled = pooled
+                    .apply(Change::FillClass {
+                        class_id: class.id,
+                        class_level: Some(5),
+                        ability_score: Some(18),
+                        specialty: Some(kind),
+                        templates: templates.clone(),
+                        cantrips: false,
+                    })
+                    .unwrap();
+                assert_eq!(pooled.classes[0].specialty, None);
+                assert_eq!(pooled.level(1).unwrap().pools[0].capacity, 4);
+            }
+        }
+    }
+
+    #[test]
+    fn a_class_starts_with_the_extra_slot_that_its_features_give() {
+        for (title, kind) in [
+            ("Wizard", Some(SlotKind::School)),
+            ("Shaman", Some(SlotKind::Spirit)),
+            ("Witch", None),
+        ] {
+            let progression =
+                parse_class_progression_parts(title, &TypedFields::None, &[slot_table(true)])
+                    .unwrap();
+            assert_eq!(progression.default_specialty, kind, "{title}");
+        }
+        for kind in SlotKind::ALL {
+            assert_eq!(SlotKind::from_key(&kind.key()), Some(kind));
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(serde_json::from_str::<SlotKind>(&json).unwrap(), kind);
+        }
+        assert_eq!(SlotKind::from_key("none"), None);
     }
 
     /// A two-level class table with one spell column, and a cantrip column when asked.

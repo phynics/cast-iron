@@ -123,6 +123,20 @@ impl AppCtx {
         request_animation_frame(focus_main);
     }
 
+    /// Takes over the theme and the row density that another tab has just saved.
+    fn follow_appearance(self) {
+        let theme = theme::mirrored();
+        if self.theme.get_untracked() != theme {
+            theme::apply(theme);
+            self.theme.set(theme);
+        }
+        if let Some(density) = density::mirrored()
+            && self.density.get_untracked() != density
+        {
+            self.density.set(density);
+        }
+    }
+
     /// Waits for the tab that downloads the library, then decides again what to show.
     pub fn follow_other_tab(self) {
         spawn_local(async move {
@@ -253,9 +267,12 @@ pub fn App() -> impl IntoView {
 
     let online_handle = window_event_listener(leptos::ev::online, move |_| app.online.set(true));
     let offline_handle = window_event_listener(leptos::ev::offline, move |_| app.online.set(false));
+    // The event fires in the other tabs only: the tab that wrote the choice shows it already.
+    let storage_handle = window_event_listener_untyped("storage", move |_| app.follow_appearance());
     on_cleanup(move || {
         online_handle.remove();
         offline_handle.remove();
+        storage_handle.remove();
     });
     views::number_fields::listen();
 

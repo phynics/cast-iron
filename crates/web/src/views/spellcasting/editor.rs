@@ -296,7 +296,7 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                         Some(Screen::Transfer) => view! { <TransferView page /> }.into_fresh(),
                         Some(Screen::Confirm(confirm)) => view! {
                             <p>{confirm.detail.clone()}</p>
-                            <button class="btn btn-primary" disabled=page.session.busy.read_only() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
+                            <button class="btn btn-primary" aria-disabled=page.session.waits() on:click=move |_| confirm.accept(page)>{confirm.label}</button>
                         }.into_fresh(),
                         None => ().into_fresh(),
                     }
@@ -311,6 +311,7 @@ fn load_progression(
     list_name: String,
     out: RwSignal<Option<ClassProgression>, LocalStorage>,
     loading: RwSignal<bool>,
+    wanted: impl Fn(&str) -> bool + 'static,
     on_loaded: impl Fn(Option<&ClassProgression>) + 'static,
 ) {
     let class_entry = page.lists.with_untracked(|lists| {
@@ -331,6 +332,10 @@ fn load_progression(
             .await
             .ok()
             .and_then(|entry| parse_class_progression(&entry));
+        // The reader can choose another class while this one loads.
+        if !wanted(&list_name) {
+            return;
+        }
         if out.try_set(parsed.clone()).is_some() {
             return;
         }
@@ -369,12 +374,37 @@ impl From<TemplateRow> for LevelTemplate {
     }
 }
 
+/// Puts the counts of `old` into the new `rows`. A level that only `old` has stays while it has a
+/// slot of its own.
+fn keep_counts(rows: &mut Vec<TemplateRow>, old: &[TemplateRow]) {
+    for was in old {
+        if let Some(row) = rows.iter_mut().find(|row| row.level == was.level) {
+            row.base = was.base;
+            row.bonus = was.bonus;
+        } else if was.base > 0 || was.bonus > 0 {
+            let at = rows
+                .iter()
+                .position(|row| row.level > was.level)
+                .unwrap_or(rows.len());
+            rows.insert(
+                at,
+                TemplateRow {
+                    specialty: None,
+                    ..was.clone()
+                },
+            );
+        }
+    }
+}
+
 #[component]
 fn TemplateEditor(
     rows: RwSignal<Vec<TemplateRow>>,
-    specialty: RwSignal<Option<SlotKind>>,
+    specialty: Memo<Option<SlotKind>>,
     ability_score: RwSignal<String>,
     ability_name: Signal<Option<&'static str>>,
+    progression: RwSignal<Option<ClassProgression>, LocalStorage>,
+    class_level: RwSignal<u8>,
 ) -> impl IntoView {
     let score_warning = move || {
         let score: u8 = ability_score.get().trim().parse().ok()?;
@@ -389,6 +419,9 @@ fn TemplateEditor(
         })
     };
     view! {
+        <Show when=move || rows.with(Vec::is_empty)>
+            <p class="notice" role="status">{move || no_slots(progression, class_level.get())}</p>
+        </Show>
         <Show when=move || !rows.with(Vec::is_empty)>
             <div class="worksheet-template-list">
                 <p class="worksheet-muted">"Slots per level (editable overrides):"</p>
@@ -455,37 +488,35 @@ fn TemplateEditor(
     }
 }
 
+/// Why the class table fills no slots, for the form and for the error when it is sent anyway.
+fn no_slots(
+    progression: RwSignal<Option<ClassProgression>, LocalStorage>,
+    class_level: u8,
+) -> Option<String> {
+    progression.with(|prog| prog.as_ref().map(|prog| prog.no_slots(class_level)))
+}
+
+/// The domain, school or spirit slot that counts for a casting style. Shared pools hold none, and
+/// their form does not show the choice.
+fn specialty_of(style: Style, specialty: Option<SlotKind>) -> Option<SlotKind> {
+    specialty.filter(|_| style == Style::Individual)
+}
+
 #[component]
 fn SpecialtyPicker(value: RwSignal<Option<SlotKind>>) -> impl IntoView {
-    let options = SlotKind::SPECIALTIES
-        .into_iter()
-        .map(|opt| {
-            let key = match opt {
-                None => "none",
-                Some(SlotKind::Domain) => "domain",
-                Some(SlotKind::School) => "school",
-                Some(_) => "none",
-            };
-            (key.to_owned(), SlotKind::specialty_label(opt).to_owned())
-        })
+    let options = std::iter::once(("none".to_owned(), "None".to_owned()))
+        .chain(
+            SlotKind::SPECIALTIES
+                .into_iter()
+                .map(|kind| (kind.key(), format!("{} (+1/level)", kind.label()))),
+        )
         .collect::<Vec<_>>();
     view! {
         <ChoiceMenu
-            label="Domain / school slot"
+            label="Domain, school or spirit slot"
             options=Signal::derive(move || options.clone())
-            selected=Signal::derive(move || match value.get() {
-                None => "none".into(),
-                Some(SlotKind::Domain) => "domain".into(),
-                Some(SlotKind::School) => "school".into(),
-                Some(_) => "none".into(),
-            })
-            choose=Callback::new(move |key: String| {
-                value.set(match key.as_str() {
-                    "domain" => Some(SlotKind::Domain),
-                    "school" => Some(SlotKind::School),
-                    _ => None,
-                });
-            })
+            selected=Signal::derive(move || value.get().map_or_else(|| "none".into(), SlotKind::key))
+            choose=Callback::new(move |key: String| value.set(SlotKind::from_key(&key)))
         />
     }
 }
@@ -539,22 +570,33 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
     let manual_level = RwSignal::new(1u8);
     let manual_count = RwSignal::new(3u8);
     let manual_bonus = RwSignal::new(0u8);
-    let touched_manual = RwSignal::new(false);
+    // What the reader set stays when a class is chosen after it. Typed slots also keep the class
+    // table off.
+    let typed_slots = RwSignal::new(false);
+    let picked_style = RwSignal::new(false);
+    let picked_book = RwSignal::new(false);
+    let counted = Memo::new(move |_| specialty_of(style.get(), specialty.get()));
 
-    let recompute_templates = move || {
+    // `keep_typed` holds on to the counts in the form, for a change that only moves the extra slot.
+    let recompute_templates = move |keep_typed: bool| {
         let score = ability_score
             .with_untracked(|s| s.trim().parse::<u8>().ok())
             .filter(|&v| (1..=99).contains(&v));
         let lvl = class_level.get_untracked().clamp(1, 20);
-        let spec = specialty.get_untracked();
+        let spec = counted.get_untracked();
         progression.with_untracked(|prog| {
             if let Some(prog) = prog {
-                let computed = prog
+                let computed: Vec<TemplateRow> = prog
                     .templates(lvl, score, spec)
                     .into_iter()
                     .map(TemplateRow::from)
                     .collect();
-                templates.set(computed);
+                templates.update(|rows| {
+                    let old = std::mem::replace(rows, computed);
+                    if keep_typed {
+                        keep_counts(rows, &old);
+                    }
+                });
             } else {
                 templates.set(Vec::new());
             }
@@ -564,10 +606,16 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
     util::effect(move || {
         let _ = class_level.get();
         let _ = ability_score.get();
-        let _ = specialty.get();
         let _ = progression.with(Option::is_some);
         if use_class_table.get() {
-            recompute_templates();
+            recompute_templates(false);
+        }
+    });
+    // The extra slot changes with the casting style too, so it leaves the typed counts alone.
+    util::effect(move || {
+        let _ = counted.get();
+        if use_class_table.get_untracked() {
+            recompute_templates(true);
         }
     });
 
@@ -578,29 +626,46 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
         {
             name.set(chosen.clone());
         }
-        load_progression(page, chosen, progression, loading_prog, move |prog| {
-            if let Some(prog) = prog {
-                if !touched_manual.get_untracked() {
-                    style.set(prog.style);
-                    book.set(prog.show_book);
-                    cantrips.set(prog.has_cantrips);
-                    specialty.set(prog.default_specialty);
-                    use_class_table.set(true);
+        let wanted = move |name: &str| {
+            list.try_with_untracked(|list| list == name)
+                .unwrap_or_default()
+        };
+        load_progression(
+            page,
+            chosen,
+            progression,
+            loading_prog,
+            wanted,
+            move |prog| {
+                if let Some(prog) = prog {
+                    if !typed_slots.get_untracked() {
+                        if !picked_style.get_untracked() {
+                            style.set(prog.style);
+                        }
+                        if !picked_book.get_untracked() {
+                            book.set(prog.show_book);
+                        }
+                        cantrips.set(prog.has_cantrips);
+                        specialty.set(prog.default_specialty);
+                        use_class_table.set(true);
+                    }
+                } else {
+                    use_class_table.set(false);
                 }
-            } else {
-                use_class_table.set(false);
-            }
-        });
+            },
+        );
     };
 
     let ability_label =
         Signal::derive(move || progression.with(|p| p.as_ref().and_then(|p| p.ability)));
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
 
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
-            if blank && !untrack(|| page.session.can_configure(true)) {
+            if page.session.busy.get_untracked()
+                || (blank && !untrack(|| page.session.can_configure(true)))
+            {
                 return;
             }
             let list_val = list.get_untracked();
@@ -617,12 +682,17 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
             let score = ability_score
                 .with_untracked(|s| s.trim().parse::<u8>().ok())
                 .filter(|&v| (1..=99).contains(&v));
-            let spec = specialty.get_untracked();
-            let (chosen_level, chosen_templates) = if use_class_table.get_untracked()
-                && !templates.with_untracked(Vec::is_empty)
-            {
+            let spec = counted.get_untracked();
+            let level = class_level.get_untracked().clamp(1, 20);
+            let from_table = use_class_table.get_untracked()
+                && progression.with_untracked(Option::is_some);
+            if from_table && templates.with_untracked(Vec::is_empty) {
+                page.error.set(untrack(|| no_slots(progression, level)).unwrap_or_default());
+                return;
+            }
+            let (chosen_level, chosen_templates) = if from_table {
                 (
-                    Some(class_level.get_untracked().clamp(1, 20)),
+                    Some(level),
                     templates.with_untracked(|rows| {
                         rows.iter().cloned().map(LevelTemplate::from).collect::<Vec<_>>()
                     }),
@@ -694,7 +764,7 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev)) />
             </label>
-            <StyleChoice value=style picked=Callback::new(move |()| touched_manual.set(true)) />
+            <StyleChoice value=style picked=Callback::new(move |()| picked_style.set(true)) />
             <Show when=move || loading_prog.get()>
                 <p class="worksheet-muted" role="status">"Loading class progression…"</p>
             </Show>
@@ -712,7 +782,7 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                             <input type="number" min="0" max=MAX_COUNT.to_string() required
                                 prop:value=move || manual_count.get().to_string() on:input=move |event| {
                                     if let Ok(number) = event_target_value(&event).parse() {
-                                        touched_manual.set(true);
+                                        typed_slots.set(true);
                                         manual_count.set(number);
                                     }
                                 } />
@@ -742,20 +812,20 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
                 <Show when=move || style.get() == Style::Individual>
                     <SpecialtyPicker value=specialty />
                 </Show>
-                <TemplateEditor rows=templates specialty ability_score ability_name=ability_label />
+                <TemplateEditor rows=templates specialty=counted ability_score ability_name=ability_label
+                    progression class_level />
             </Show>
             <Check value=cantrips label="Include reusable cantrips" />
             <label class="worksheet-check">
                 <input type="checkbox" prop:checked=move || book.get()
                     on:change=move |event| {
-                        touched_manual.set(true);
+                        picked_book.set(true);
                         book.set(event_target_checked(&event));
                     } />
                 "Track a spellbook"
             </label>
-            <button class="btn btn-primary" type="submit" disabled=move || {
-                if blank { !page.session.can_configure(true) } else { busy.get() }
-            }>
+            <button class="btn btn-primary" type="submit" aria-disabled=busy
+                disabled=move || blank && !page.session.can_configure(true)>
                 {if blank { "Create worksheet" } else { "Add class" }}
             </button>
         </form>
@@ -764,7 +834,7 @@ fn ClassSetup(page: Page, adding: bool) -> impl IntoView {
 
 #[component]
 fn ClassesView(page: Page) -> impl IntoView {
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let classes = Signal::derive(move || {
         page.sheet.with(|sheet| {
             sheet
@@ -773,7 +843,7 @@ fn ClassesView(page: Page) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
-    let can_add = move || classes.with(|classes| classes.len() < MAX_CLASSES) && !busy.get();
+    let can_add = move || classes.with(|classes| classes.len() < MAX_CLASSES);
     view! {
         <ul class="worksheet-rows">
             <KeyedControls keys=classes
@@ -806,9 +876,9 @@ fn ClassesView(page: Page) -> impl IntoView {
                                 {(!meta.is_empty()).then(|| view! { <span class="worksheet-muted worksheet-note">{meta}</span> })}
                             </div>
                             <div class="worksheet-row-actions">
-                                <button type="button" class="btn" disabled=busy
+                                <button type="button" class="btn" aria-disabled=busy
                                     on:click=move |_| page.open(Screen::FillClass(id))>"Level and slots"</button>
-                                <button type="button" class="btn" disabled=busy
+                                <button type="button" class="btn" aria-disabled=busy
                                     on:click=move |_| page.open(Screen::EditClass(id))>"Edit"</button>
                             </div>
                         </li>
@@ -817,9 +887,9 @@ fn ClassesView(page: Page) -> impl IntoView {
             />
         </ul>
         <div class="worksheet-tools">
-            <button type="button" class="btn btn-primary" disabled=move || !can_add()
+            <button type="button" class="btn btn-primary" aria-disabled=busy disabled=move || !can_add()
                 on:click=move |_| page.open(Screen::AddClass)>"Add casting class"</button>
-            <button type="button" class="btn" disabled=busy
+            <button type="button" class="btn" aria-disabled=busy
                 on:click=move |_| page.open(Screen::Confirm(Confirm::reset(true)))>"Reset worksheet"</button>
         </div>
     }
@@ -840,13 +910,12 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
     let style = RwSignal::new(saved_style);
     // Prepared slots and shared pools are stored differently, so this change converts them.
     let converts = move || (saved_style == Style::Individual) != (style.get() == Style::Individual);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let can_remove = move || {
-        !busy.get()
-            && page.sheet.with(|s| {
-                s.as_ref()
-                    .is_some_and(|s| s.classes.len() > 1 && s.class_spent(class_id) == 0)
-            })
+        page.sheet.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.classes.len() > 1 && s.class_spent(class_id) == 0)
+        })
     };
     view! {
         <form class="worksheet-form" on:submit=move |event| {
@@ -885,13 +954,13 @@ fn EditClass(page: Page, class_id: u32) -> impl IntoView {
                 }}</p>
             </Show>
             <Check value=book label="Track a spellbook" />
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save"</button>
         </form>
         <div class="worksheet-tools">
-            <button type="button" class="btn" disabled=busy
+            <button type="button" class="btn" aria-disabled=busy
                 on:click=move |_| page.open(Screen::FillClass(class_id))>"Level and slots"</button>
             <Show when=move || page.is_multiclass()>
-                <button type="button" class="btn" disabled=move || !can_remove()
+                <button type="button" class="btn" aria-disabled=busy disabled=move || !can_remove()
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                         "Remove this class?",
                         "This removes the class and all of its slots from the worksheet.".into(),
@@ -930,29 +999,37 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
     let loading = RwSignal::new(false);
     let templates = RwSignal::new(Vec::<TemplateRow>::new());
     let style = initial.style;
+    let counted = Memo::new(move |_| specialty_of(style, specialty.get()));
 
     let list_name = if initial.list.is_empty() {
         initial.name.clone()
     } else {
         initial.list.clone()
     };
-    load_progression(page, list_name, progression, loading, move |prog| {
-        if let Some(prog) = prog {
-            if specialty.get_untracked().is_none() && initial.class_level.is_none() {
-                specialty.set(prog.default_specialty);
+    load_progression(
+        page,
+        list_name,
+        progression,
+        loading,
+        |_| true,
+        move |prog| {
+            if let Some(prog) = prog {
+                if specialty.get_untracked().is_none() && initial.class_level.is_none() {
+                    specialty.set(prog.default_specialty);
+                }
+                if prog.has_cantrips {
+                    cantrips.set(true);
+                }
             }
-            if prog.has_cantrips {
-                cantrips.set(true);
-            }
-        }
-    });
+        },
+    );
 
     util::effect(move || {
         let lvl = class_level.get().clamp(1, 20);
         let score = ability_score
             .with(|s| s.trim().parse::<u8>().ok())
             .filter(|&v| (1..=99).contains(&v));
-        let spec = specialty.get();
+        let spec = counted.get();
         progression.with(|prog| {
             if let Some(prog) = prog {
                 templates.set(
@@ -967,7 +1044,7 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
 
     let ability_label =
         Signal::derive(move || progression.with(|p| p.as_ref().and_then(|p| p.ability)));
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
 
     view! {
         <p class="worksheet-muted">"One-time fill from the class table. Existing prepared spells and spent slots are kept."</p>
@@ -986,6 +1063,11 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
                 let chosen = templates.with_untracked(|rows| {
                     rows.iter().cloned().map(LevelTemplate::from).collect::<Vec<_>>()
                 });
+                if chosen.is_empty() {
+                    let level = class_level.get_untracked().clamp(1, 20);
+                    page.error.set(untrack(|| no_slots(progression, level)).unwrap_or_default());
+                    return;
+                }
                 if !chosen.iter().any(|t| t.total() > 0) {
                     page.error.set("At least one spell level must have slots.".into());
                     return;
@@ -995,7 +1077,7 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
                         class_id,
                         class_level: Some(class_level.get_untracked().clamp(1, 20)),
                         ability_score: score,
-                        specialty: specialty.get_untracked(),
+                        specialty: counted.get_untracked(),
                         templates: chosen,
                         cantrips: cantrips.get_untracked(),
                     },
@@ -1023,9 +1105,10 @@ fn FillClassView(page: Page, class_id: u32) -> impl IntoView {
                 <Show when=move || style == Style::Individual>
                     <SpecialtyPicker value=specialty />
                 </Show>
-                <TemplateEditor rows=templates specialty ability_score ability_name=ability_label />
+                <TemplateEditor rows=templates specialty=counted ability_score ability_name=ability_label
+                    progression class_level />
                 <Check value=cantrips label="Include reusable cantrips" />
-                <button type="submit" class="btn btn-primary" disabled=busy>"Apply slots"</button>
+                <button type="submit" class="btn btn-primary" aria-disabled=busy>"Apply slots"</button>
             </form>
         </Show>
     }
@@ -1355,7 +1438,7 @@ fn AddLevel(page: Page) -> impl IntoView {
     let count = RwSignal::new(3);
     let bonus = RwSignal::new(0);
     let specialty = RwSignal::new(None::<SlotKind>);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let is_individual = move || {
         page.sheet.with(|s| {
             s.as_ref()
@@ -1392,7 +1475,7 @@ fn AddLevel(page: Page) -> impl IntoView {
                     <SpecialtyPicker value=specialty />
                 </Show>
             </Show>
-            <button type="submit" class="btn btn-primary" disabled=busy>"Add spell level"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Add spell level"</button>
         </form>
     }
 }
@@ -1408,10 +1491,10 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
     });
     let class_id = RwSignal::new(first_class);
     let kind = RwSignal::new(SlotKind::Standard);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let kind_options = SlotKind::ALL
         .into_iter()
-        .map(|k| (k.label().to_lowercase(), k.label().to_owned()))
+        .map(|k| (k.key(), k.label().to_owned()))
         .collect::<Vec<_>>();
     let class_options = Signal::derive(move || {
         page.sheet.with(|s| {
@@ -1462,18 +1545,13 @@ fn AddSlotView(page: Page, level: u8) -> impl IntoView {
                 <ChoiceMenu
                     label="Slot type"
                     options=Signal::derive(move || kind_options.clone())
-                    selected=Signal::derive(move || kind.get().label().to_lowercase())
+                    selected=Signal::derive(move || kind.get().key())
                     choose=Callback::new(move |k: String| {
-                        kind.set(match k.as_str() {
-                            "bonus" => SlotKind::Bonus,
-                            "domain" => SlotKind::Domain,
-                            "school" => SlotKind::School,
-                            _ => SlotKind::Standard,
-                        });
+                        kind.set(SlotKind::from_key(&k).unwrap_or_default());
                     })
                 />
             })}
-            <button type="submit" class="btn btn-primary" disabled=busy>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>
                 {if level == 0 { "Choose a cantrip" } else { "Add open slot" }}
             </button>
         </form>
@@ -1490,7 +1568,7 @@ fn Capacity(page: Page, class_id: u32, level: u8) -> impl IntoView {
     });
     let count = RwSignal::new(total);
     let bonus = RwSignal::new(initial_bonus);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
             event.prevent_default();
@@ -1511,7 +1589,7 @@ fn Capacity(page: Page, class_id: u32, level: u8) -> impl IntoView {
                 <Count value=bonus min=0 label=Signal::derive(|| "Ability bonus") />
             </div>
             <p class="worksheet-muted">"Keep at least as many slots as you have spent."</p>
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save pool size"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save pool size"</button>
         </form>
     }
 }
@@ -1536,7 +1614,7 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
     let kind = RwSignal::new(row.notes.kind);
     let label = RwSignal::new(row.notes.label);
     let lock = RwSignal::new(row.notes.nonconvertible);
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let spent = row.spent;
     let assigned = row.spell.is_some();
     let title = row
@@ -1550,7 +1628,7 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
     };
     let kind_options = SlotKind::ALL
         .into_iter()
-        .map(|k| (k.label().to_lowercase(), k.label().to_owned()))
+        .map(|k| (k.key(), k.label().to_owned()))
         .collect::<Vec<_>>();
     view! {
         <p>{title}</p>
@@ -1572,14 +1650,9 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
                 <ChoiceMenu
                     label="Slot type"
                     options=Signal::derive(move || kind_options.clone())
-                    selected=Signal::derive(move || kind.get().label().to_lowercase())
+                    selected=Signal::derive(move || kind.get().key())
                     choose=Callback::new(move |k: String| {
-                        let next = match k.as_str() {
-                            "bonus" => SlotKind::Bonus,
-                            "domain" => SlotKind::Domain,
-                            "school" => SlotKind::School,
-                            _ => SlotKind::Standard,
-                        };
+                        let next = SlotKind::from_key(&k).unwrap_or_default();
                         kind.set(next);
                         if next == SlotKind::Domain {
                             lock.set(true);
@@ -1590,15 +1663,15 @@ fn Notes(page: Page, level: u8, row_key: u32) -> impl IntoView {
             <label>{if individual { "Slot label" } else { "Spell note" }}<input type="text" value=label.get_untracked() maxlength="100"
                 on:input=move |event| label.set(event_target_value(&event)) /></label>
             {individual.then(|| view! { <Check value=lock label="Mark as nonconvertible" /> })}
-            <button type="submit" class="btn btn-primary" disabled=busy>"Save row"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=busy>"Save row"</button>
         </form>
         <div class="worksheet-tools">
             {(individual && assigned && !spent).then(|| view! {
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |_| page.change(Change::LeaveOpen(level, row_key),
                     "Slot left open.", Some(act_id(row_key)), true)>"Leave slot open"</button>
             })}
-            <button class="btn" disabled=move || spent || busy.get()
+            <button class="btn" aria-disabled=busy disabled=spent
                 on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                 if individual { "Remove this slot?" } else { "Remove this spell?" },
                 if individual { "This reduces the level’s capacity by one slot.".into() }
@@ -1615,7 +1688,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
     let minimum = RwSignal::new(item.minimum);
     let source = RwSignal::new(item.source.clone());
     let conditions = RwSignal::new(item.conditions.clone());
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     let key = item.key;
     let current_spell = item.spell.clone();
     view! {
@@ -1636,11 +1709,11 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                 } /></label>
             <label>"Conditions"<textarea maxlength="500" rows="3" prop:value=conditions.get_untracked()
                 on:input=move |event| conditions.set(event_target_value(&event)) /></label>
-            <button class="btn btn-primary" type="submit" disabled=busy>"Save conversion"</button>
+            <button class="btn btn-primary" type="submit" aria-disabled=busy>"Save conversion"</button>
         </form>
         {(key > 0).then(|| view! {
             <div class="worksheet-tools">
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |event| page.pick(event, Purpose::Conversion(Some(Conversion {
                         key,
                         spell: current_spell.clone(),
@@ -1648,10 +1721,10 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                         source: source.get_untracked(),
                         conditions: conditions.get_untracked(),
                     })))>"Change spell"</button>
-                <button class="btn" disabled=busy
+                <button class="btn" aria-disabled=busy
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
                     "Remove conversion?", "This removes the reference.".into(), "Remove conversion",
-                    Change::RemoveConversion(key), "Conversion removed.", None,
+                    Change::RemoveConversion(key), "Conversion removed.", Some("worksheet-conversions".into()),
                 )))>"Remove conversion"</button>
             </div>
         })}
@@ -1732,7 +1805,7 @@ fn StartingLists(page: Page) -> impl IntoView {
             .and_then(|s| s.levels.iter().map(|l| l.number).filter(|&n| n > 0).max())
             .unwrap_or(9)
     });
-    let busy = page.session.busy.read_only();
+    let busy = page.session.waits();
     view! {
         <p>"Add the spells that a cleric or druid can cast in place of a prepared spell, up to your highest spell level. You can edit each one. The conversions you already have stay."</p>
         <div class="worksheet-tools">
@@ -1745,7 +1818,7 @@ fn StartingLists(page: Page) -> impl IntoView {
                 let message = format!("{source} references added.");
                 let empty = items.is_empty();
                 view! {
-                    <button class="btn" disabled=move || busy.get() || empty
+                    <button class="btn" aria-disabled=busy disabled=empty
                         on:click=move |_| {
                             page.change(Change::AddConversions(items.clone()), message.clone(), None, true);
                         }>{source}</button>
@@ -1857,14 +1930,14 @@ fn TransferView(page: Page) -> impl IntoView {
                         page.error.update(|e| if !e.is_empty() { e.clear(); });
                     } />
             </label>
-            <button type="submit" class="btn btn-primary" disabled=move || page.session.busy.get() || !page.aliases_ready.get()>"Review import"</button>
+            <button type="submit" class="btn btn-primary" aria-disabled=page.session.waits() disabled=move || !page.aliases_ready.get()>"Review import"</button>
         </form>
         <Show when=move || page.session.has_backup()>
             <p class="worksheet-muted">{move || match page.session.backup_roster() {
                 Some(roster) => format!("Previous worksheet: {roster}. The latest reset, import or restore replaced it."),
                 None => "The page had no worksheet before the latest import or restore.".into(),
             }}</p>
-            <button class="btn" disabled=page.session.busy.read_only()
+            <button class="btn" aria-disabled=page.session.waits()
                 on:click=move |_| page.open(Screen::Confirm(restore_previous(page)))>"Restore previous worksheet"</button>
         </Show>
     }
@@ -1891,6 +1964,39 @@ mod tests {
             }],
             details: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_style_change_keeps_the_typed_counts_of_each_level() {
+        let row = |level, base, bonus, specialty| TemplateRow {
+            level,
+            base,
+            bonus,
+            specialty,
+        };
+        let domain = Some(SlotKind::Domain);
+        let shape = |rows: &[TemplateRow]| -> Vec<_> {
+            rows.iter()
+                .map(|t| (t.level, t.base, t.bonus, t.specialty))
+                .collect()
+        };
+        // The domain slot goes: 1st level keeps its typed 6. 2nd level had the domain slot alone and
+        // goes too. The reader typed a slot at 3rd level, so that level stays.
+        let old = [
+            row(1, 6, 1, domain),
+            row(2, 0, 0, domain),
+            row(3, 2, 0, domain),
+        ];
+        let mut rows = vec![row(1, 3, 1, None), row(4, 1, 0, None)];
+        keep_counts(&mut rows, &old);
+        assert_eq!(
+            shape(&rows),
+            [(1, 6, 1, None), (3, 2, 0, None), (4, 1, 0, None)]
+        );
+        // The domain slot comes: a level that only it opens appears.
+        let mut rows = vec![row(1, 3, 1, domain), row(2, 0, 0, domain)];
+        keep_counts(&mut rows, &[row(1, 6, 1, None)]);
+        assert_eq!(shape(&rows), [(1, 6, 1, domain), (2, 0, 0, domain)]);
     }
 
     #[test]

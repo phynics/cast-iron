@@ -28,6 +28,7 @@ use crate::views::entry_contents::{ArticleContents, JumpLink, lists_contents, re
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
+use crate::views::race_traits::{self, StandardTraits};
 use crate::views::recent;
 use crate::views::related::{Indexes, Related, needs};
 use crate::views::rich::{RELATED_ANCHOR, RichBody, blocks, muted_line, muted_parts, plain_text};
@@ -36,7 +37,7 @@ use crate::views::section_switcher::SectionSwitcher;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
-    addon_base_phrase, kind_name, local_resource, recovery_details, set_title,
+    addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
 };
 use cast_iron_schema::headings::{FeatureHead, feature_heads};
 use cast_iron_schema::{
@@ -385,6 +386,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     set_title(stub_title.as_deref().unwrap_or("Entry"));
     let fetch_id = id.clone();
     let fetch_library = library.clone();
+    let at_place = anchor.is_some() || route::restores_offset();
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
@@ -446,6 +448,9 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             }
         }
         indexes.printings = other_printings(&fetch_library, &entry, &indexes).await;
+        if entry.kind == EntryKind::Race && at_place {
+            race_traits::warm(&fetch_library, &entry, indexes.relations.as_deref()).await;
+        }
         let mut loaded = LoadedEntry {
             entry,
             indexes,
@@ -520,16 +525,14 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                     let search = Route::search(search_words(&shown_id)).href();
                     view! {
                         <h1>{title}</h1>
-                        <div class="error" role="alert">
-                            <p>{error.reader_message()}</p>
-                            {unknown.then(|| view! {
-                                <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
-                            })}
-                            {(!unknown).then(|| view! {
-                                <p><a href=Route::Settings.href()>"Open Settings"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
-                                {recovery_details(error.to_string())}
-                            })}
-                        </div>
+                        <p class="error" role="alert">{error.reader_message()}</p>
+                        {unknown.then(|| view! {
+                            <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                        })}
+                        {(!unknown).then(|| view! {
+                            <p><a href=Route::Settings.href()>"Open Settings"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            {recovery_details(error.to_string())}
+                        })}
                     }.into_fresh()
                 }
                 Some(Ok(loaded)) => view! {
@@ -708,8 +711,8 @@ fn EntryView(
                     .source(library.row_book(s))
                     .map(|source| source.title.as_str());
                 match book {
-                    Some(book) if !book.is_empty() => format!(" · {kind} · {book}"),
-                    _ => format!(" · {kind}"),
+                    Some(book) if !book.is_empty() => format!("{kind} · {book}"),
+                    _ => kind.to_string(),
                 }
             });
             let href = Route::Entry {
@@ -723,7 +726,7 @@ fn EntryView(
             view! {
                 <li>
                     <a href=href>{title}</a>
-                    {meta.map(|m| view! { <span class="muted">{m}</span> })}
+                    {meta.map(|m| view! { <span class="muted rel-meta">{m}</span> })}
                 </li>
             }
         })
@@ -1200,6 +1203,24 @@ fn EntryView(
         _ => anchor.clone(),
     }
     .map(|anchor| resolve_anchor(&entry, &anchor));
+    // A race page shows the text of each standard racial trait that it lists, and what each
+    // alternate one replaces (#985).
+    let mut rendered_body = rendered_body;
+    if kind == EntryKind::Race && !hide_body {
+        let at_place = live_anchor.is_some() || route::restores_offset();
+        let texts = race_traits::load(&library, &entry, indexes.relations.as_deref(), at_place);
+        indexes.trait_texts = Some(texts);
+        if let Some((at, traits)) = race_traits::listed_in(&library, &rendered_body) {
+            rendered_body.remove(at);
+            indexes.listed_traits = traits.iter().map(|(id, _)| id.clone()).collect();
+            body_inserts.push((
+                at,
+                Callback::new(move |()| {
+                    view! { <StandardTraits traits=traits.clone() texts=texts /> }.into_any()
+                }),
+            ));
+        }
+    }
     if let Some(section) = live.section()
         && live_anchor.is_none()
         && class_sections
@@ -1315,7 +1336,7 @@ fn EntryView(
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
         {aon_line(entry.aon.as_deref())}
-        <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes /></div>
+        <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes replaced=hide_body /></div>
         <BookPosition library=library.clone() id=entry.id.clone() book=book.clone() />
         <aside class=if fold_refs { "entry-refs entry-refs-fold" } else { "entry-refs" } aria-label="Entry links">
             {has_references.then(|| view! {
@@ -1410,6 +1431,7 @@ fn options_inserts(
 /// The kind in the metadata line: the list it opens and what it says. A trait names its
 /// category and a racial trait whether it is standard or alternate; every other kind names itself.
 /// No list holds the rules, so a rule has no route: `Rule` opened Books, which lists none (#976).
+/// A rule that adds to another entry says how, as search does: `Mythic`, not `Rule` (#985).
 fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
     match &entry.fields {
         TypedFields::Trait(fields) if !fields.category.trim().is_empty() => (
@@ -1430,8 +1452,17 @@ fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
                 }
             ),
         ),
+        _ if entry.kind == EntryKind::Rule => {
+            let addon = entry
+                .relations
+                .iter()
+                .find(|relation| relation.kind == RelationKind::Addon)
+                .and_then(|relation| relation.label);
+            let label = addon.map_or_else(|| kind_name(entry.kind), addon_name);
+            (None, label.to_string())
+        }
         _ => (
-            (entry.kind != EntryKind::Rule).then(|| Route::browse_kind(entry.kind)),
+            Some(Route::browse_kind(entry.kind)),
             kind_name(entry.kind).to_string(),
         ),
     }
@@ -1599,7 +1630,8 @@ fn EntryStar(
 mod tests {
     use super::*;
     use cast_iron_schema::{
-        FeatFields, RacialTraitFields, SpellFields, StatRow, Trade, TradeRow, TraitFields,
+        FeatFields, RacialTraitFields, Relation, RelationLabel, SpellFields, StatRow, Trade,
+        TradeRow, TraitFields,
     };
 
     #[test]
@@ -1859,5 +1891,14 @@ mod tests {
         // A rule has no list, so its kind is not a link (#976).
         let (route, label) = kind_link(&of_kind(EntryKind::Rule, TypedFields::None));
         assert_eq!((route.is_none(), label.as_str()), (true, "Rule"));
+        // The mythic rules of a spell are a rule that adds to it (#985).
+        let mut mythic = of_kind(EntryKind::Rule, TypedFields::None);
+        mythic.relations = vec![Relation {
+            kind: RelationKind::Addon,
+            target: EntryId::parse("ref/spell/fireball").unwrap(),
+            label: Some(RelationLabel::Mythic),
+        }];
+        let (route, label) = kind_link(&mythic);
+        assert_eq!((route.is_none(), label.as_str()), (true, "Mythic"));
     }
 }
