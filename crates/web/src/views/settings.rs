@@ -536,8 +536,11 @@ fn VersionSection() -> impl IntoView {
         let _ = shell.try_set(Some(found));
     });
     let library_tag = library.manifest().corpus_tag.clone();
-    let library_notes =
-        release_notes::installed(library.manifest().releases.clone(), library_tag.as_deref());
+    let library_notes = release_notes::installed(
+        library.manifest().releases.clone(),
+        library_tag.as_deref(),
+        "library",
+    );
     let released = fmt::library_date(library.manifest());
     let app_check = app.app_check;
     // The header's "Updated" has done its work once the reader has seen this section.
@@ -591,14 +594,17 @@ fn VersionSection() -> impl IntoView {
                     Some(Some((info, _))) => fmt::app_label(&info),
                     Some(None) => "Version unavailable until you reload".to_string(),
                 }}</span></p>
-                {move || shell.get().flatten().map(|(info, notes)| {
+                {move || shell.get().map_or_else(|| Some(view! {
+                    // Holds the space of both lines: the answer must not move Install (#666).
+                    <div class="shell-pending"><p>"Build"</p>{release_notes::placeholder()}</div>
+                }.into_any()), |found| found.map(|(info, notes)| {
                     let release = info.release.as_deref();
                     // Without a version, the line above already names the build.
                     let build = release.map(|_| view! {
                         <p class="muted" data-testid="shell-build">{format!("Build {}", fmt::short_hash(&info.version))}</p>
                     });
-                    view! { {build}{release_notes::installed(notes, release)} }
-                })}
+                    view! { {build}{release_notes::installed(notes, release, "app")} }.into_any()
+                }))}
                 <p role="status" data-testid="app-check-status">
                     {move || match app_check.get() {
                         AppCheck::Reloading => "Waiting for the new app to take over…",

@@ -834,6 +834,19 @@ fn read_changelog(path: &Path, version: &str) -> Result<Changelog> {
     Ok(changelog)
 }
 
+/// The newest block must name the pinned corpus, so that a pin cannot go out without its notes.
+fn changelog_names_corpus(changelog: &Changelog, pinned: Option<&str>) -> Result {
+    let named = changelog.newest_corpus();
+    if pinned == Some(named) {
+        return Ok(());
+    }
+    Err(format!(
+        "the newest block of sources/changelog.toml names corpus {named}, but sources/corpus.toml pins {}: \
+         set `corpus` and write the `library` notes (docs/releasing.md, \"Prepare the version and its notes\")",
+        pinned.unwrap_or("no tag")
+    ))
+}
+
 /// Adds the app notes to the shell in `dist` and stamps `sw.js`. The notes come first: they are a
 /// shell file, so the shell hash and the file list of the worker must cover them.
 fn finish_shell(dist: &Path) -> Result {
@@ -1397,7 +1410,8 @@ fn corpus_migrate_trades(args: &[String]) -> Result {
 fn check() -> Result {
     feature_map::check(&root())?;
     docs_index::check(&root())?;
-    read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
+    let changelog = read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
+    changelog_names_corpus(&changelog, read_corpus_pin()?.tag.as_deref())?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",
@@ -2095,6 +2109,17 @@ mod tests {
         read_changelog(&path, APP_VERSION).unwrap();
         let error = read_changelog(&path, "99.0.0").unwrap_err();
         assert!(error.contains("Cargo.toml is 99.0.0"), "{error}");
+    }
+
+    #[test]
+    fn a_corpus_pin_without_its_changelog_line_fails() {
+        let changelog =
+            read_changelog(&root().join("sources/changelog.toml"), APP_VERSION).unwrap();
+        let named = changelog.newest_corpus().to_string();
+        changelog_names_corpus(&changelog, Some(&named)).unwrap();
+        let error = changelog_names_corpus(&changelog, Some("v99.0.0")).unwrap_err();
+        assert!(error.contains("pins v99.0.0"), "{error}");
+        assert!(changelog_names_corpus(&changelog, None).is_err());
     }
 
     #[test]

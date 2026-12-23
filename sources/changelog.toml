@@ -9,9 +9,11 @@
 #   corpus   the corpus tag that the release ships (`tag` in sources/corpus.toml).
 #   app      what changed in the app.
 #   library  what changed in the rules library. Empty exactly when `corpus` is the tag of the
-#            release before.
+#            release before. A compiler change that alters the library under the same tag is
+#            described in `app`: readers find library notes by their corpus tag.
 #
-# Write short, plain sentences: no issue numbers, schema numbers, hashes or Markdown.
+# Write short, plain sentences: no issue numbers, schema numbers, hashes or Markdown, and no
+# words that only maintainers use, such as corpus, manifest or schema.
 # docs/releasing.md ("Prepare the version and its notes") says when to raise the version.
 # `cargo xtask check` validates this file.
 
@@ -21,6 +23,9 @@ corpus = "v0.1.86"
 app = [
   "Settings shows the version number of the app.",
   "Settings shows what changed in the app and the rules library that you have, and what an update changes before you install it.",
+  "Home opens faster, also when you come back to it from another page.",
+  "Searches for an exact phrase in quotation marks answer faster.",
+  "The search results page responds a little faster while you type.",
 ]
 library = []
 

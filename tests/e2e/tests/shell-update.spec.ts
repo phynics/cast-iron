@@ -448,7 +448,7 @@ test("Release notes of the installed app and library show offline, and Diagnosti
   await expect(first).toBeVisible();
   await expect(summary).toBeVisible();
 
-  const older = appRow(page).getByText("Earlier releases", { exact: true });
+  const older = appRow(page).getByText("Earlier app releases", { exact: true });
   await expect(appRow(page).getByRole("heading", { level: 4 })).toHaveCount(0);
   await older.click();
   await expect(appRow(page).getByRole("heading", { level: 4 })).toHaveText(earlier.map((r) => new RegExp(`^${r.version} · `)));
@@ -463,6 +463,34 @@ test("Release notes of the installed app and library show offline, and Diagnosti
     .toBe(`${current.version} (${hash})`);
   await page.goto("#/settings/diagnostics");
   await expect(page.locator("pre").first()).toContainText(new RegExp(`app: ${current.version} · .*${hash.slice(0, 8)}`));
+});
+
+// #666: nothing that arrives late may move Install under a reader's finger.
+test("Release notes of the installed app do not move the sections below when they arrive", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Hold the page's look into the shell cache until the test releases it.
+  await page.addInitScript(() => {
+    const gate = new Promise<void>((resolve) => { (window as any).__releaseNotes = resolve; });
+    const has = CacheStorage.prototype.has;
+    CacheStorage.prototype.has = async function (name: string) {
+      if (name.startsWith("cast-iron-shell-")) await gate;
+      return has.call(this, name);
+    };
+  });
+  await page.goto("#/settings");
+  await page.reload();
+  await waitReady(page);
+  const install = page.getByRole("heading", { level: 2, name: "Install", exact: true });
+  const top = () => install.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  await expect(page.getByTestId("shell-version")).toHaveText("Checking…");
+  await expect(page.getByTestId("library-size")).toBeVisible();
+  await expect(appRow(page).locator("summary")).toBeHidden();
+  const waiting = await top();
+  await page.evaluate(() => (window as any).__releaseNotes());
+  await expect(appRow(page).getByText(`What’s new in ${distRelease()}`, { exact: true })).toBeVisible();
+  expect(await top()).toBeCloseTo(waiting, 0);
 });
 
 test("Release notes of a waiting app update list every skipped release before Reload, without a request", async ({ page, server }) => {

@@ -32,16 +32,26 @@ pub fn version_numbers(version: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+/// What an update changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotesSince {
+    /// The releases after the installed one, newest first.
+    pub releases: Vec<ReleaseNotes>,
+    /// The list goes back to the installed version. It does not when the reader skipped more
+    /// releases than a manifest holds, so `releases` are then only the last ones.
+    pub complete: bool,
+}
+
 /// The releases after `installed`, in the order they came. All of them when the installed version
 /// is not known, because only a release from before the notes has none.
-pub fn notes_since(releases: &[ReleaseNotes], installed: Option<&str>) -> Vec<ReleaseNotes> {
+pub fn notes_since(releases: &[ReleaseNotes], installed: Option<&str>) -> NotesSince {
     let installed = installed.and_then(version_numbers);
-    releases
-        .iter()
-        // `None` sorts before every version.
-        .filter(|release| version_numbers(&release.version) > installed)
-        .cloned()
-        .collect()
+    // `None` sorts before every version.
+    let newer = |release: &&ReleaseNotes| version_numbers(&release.version) > installed;
+    NotesSince {
+        releases: releases.iter().filter(newer).cloned().collect(),
+        complete: !releases.iter().all(|release| newer(&release)),
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +71,7 @@ mod tests {
 
     fn since(versions: &[&str], installed: Option<&str>) -> Vec<String> {
         notes_since(&releases(versions), installed)
+            .releases
             .into_iter()
             .map(|release| release.version)
             .collect()
@@ -85,5 +96,14 @@ mod tests {
         assert!(since(&all, Some("2.0.0")).is_empty());
         assert_eq!(since(&["v0.1.90", "v0.1.86"], Some("v0.1.86")), ["v0.1.90"]);
         assert_eq!(since(&all, None).len(), 4);
+    }
+
+    #[test]
+    fn a_list_that_stops_before_the_installed_version_is_not_complete() {
+        let all = releases(&["v0.1.90", "v0.1.88"]);
+        let complete = |installed| notes_since(&all, installed).complete;
+        assert!(complete(Some("v0.1.88")) && complete(Some("v0.1.89")));
+        assert!(!complete(Some("v0.1.86")));
+        assert!(!complete(None));
     }
 }

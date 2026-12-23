@@ -53,6 +53,11 @@ impl Changelog {
         &self.releases[0].version
     }
 
+    /// The corpus tag of the newest release.
+    pub fn newest_corpus(&self) -> &str {
+        &self.releases[0].corpus
+    }
+
     /// The notes of the app, one item per release. A release that changed only the library has an
     /// empty list, so that the app can say so.
     pub fn app_notes(&self) -> Vec<ReleaseNotes> {

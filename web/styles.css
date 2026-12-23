@@ -762,6 +762,10 @@ progress {
   font-weight: 400;
 }
 
+.shell-pending {
+  visibility: hidden;
+}
+
 .version-arrow {
   margin-inline: var(--space-1);
   vertical-align: text-bottom;

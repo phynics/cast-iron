@@ -36,7 +36,7 @@ use crate::views::{
     settings::Settings,
     spells::{self, SpellListView, SpellsHub},
 };
-use cast_iron_schema::{ReleaseNotes, notes_since};
+use cast_iron_schema::{NotesSince, notes_since};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
@@ -98,8 +98,7 @@ pub struct ShellUpdate {
     /// The installed version, when the update has another number.
     pub from: Option<String>,
     pub label: String,
-    /// What the releases after the installed one changed, newest first.
-    pub notes: Vec<ReleaseNotes>,
+    pub notes: NotesSince,
 }
 
 impl ShellUpdate {
@@ -109,7 +108,7 @@ impl ShellUpdate {
             return Self {
                 from: None,
                 label: "Version and date unavailable".to_string(),
-                notes: vec![],
+                notes: NotesSince::default(),
             };
         };
         let installed = js::shell_info(false).await.and_then(|info| info.release);
