@@ -15,7 +15,7 @@ use crate::library::Library;
 use crate::route::{ArchFilter, Route, push, use_route};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
-    dismiss_on_change, focus_by_id, menu_button, menu_panel, multi_trigger_text,
+    dismiss_on_change, focus_by_id, menu_button, menu_panel, multi_trigger_text, one_open,
 };
 use crate::views::related::source_title;
 use crate::views::util::{Shared, sort_key};
@@ -168,6 +168,7 @@ pub fn ArchetypeList(
     let has_features = !features.is_empty();
     let keep_menu = MenuState::new();
     let with_menu = MenuState::new();
+    one_open(&[keep_menu, with_menu]);
 
     // The buttons.
     let keep_text = {

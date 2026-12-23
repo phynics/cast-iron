@@ -2,7 +2,7 @@
 title: "Spell row density: Compact and Wide"
 date: 2026-11-07
 status: partly-superseded
-superseded_by: ["2026-11-22-spell-row-density-is-a-text-toggle"]
+superseded_by: ["2026-11-22-spell-row-density-is-a-text-toggle", "2026-12-23-compact-spell-rows-are-one-line-on-a-wide-list"]
 issues: [153, 167, 182, 185]
 prs: []
 area: ui

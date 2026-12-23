@@ -477,6 +477,31 @@ installedTest("Publication filter hides empty books, pages the rest, and keeps s
   await expect.poll(() => chips.count()).toBe(0);
 });
 
+installedTest("Publication filter keeps the focus on a ticked book and shows the start of the new results (#976)", async ({ page }) => {
+  await installLibrary(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("#/search?q=power&kind=feat");
+  await waitResults(page, "power");
+  const box = page.locator(".publication-groups").getByRole("checkbox", { name: /^Core Rulebook, / });
+  await expect(box).toBeVisible();
+  await box.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(page.locator(".result-count")).not.toBeInViewport();
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.url()).toContain("source=core-rulebook");
+  await expect(box).toBeChecked();
+  await expect(page.locator(".result-count")).toBeInViewport();
+  await expect(page.locator(".results .hit").first()).toBeInViewport();
+  // The box moves to the head of its group, and again when the counts arrive.
+  await expect.poll(() => page.locator(".results li.hit:not(.hit-group) .hit-meta").allTextContents()
+    .then((metas) => metas.length > 0 && metas.every((meta) => meta.endsWith("· Core Rulebook")))).toBe(true);
+  await expect(box).toBeFocused();
+  await expect(box).toBeInViewport();
+  // Back undoes the choice at the place that was left.
+  await page.goBack();
+  await expect(box).not.toBeChecked();
+});
+
 installedTest("Publication filter groups publications by product line with Adventures collapsed", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search");

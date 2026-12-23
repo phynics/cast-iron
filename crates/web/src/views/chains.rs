@@ -19,23 +19,73 @@ fn title_of(library: &Library, id: &EntryId) -> String {
         .map_or_else(|| id.to_string(), |s| s.title.clone())
 }
 
-/// A chain as nested lists. The root is the feat that the walk started from and is not repeated
-/// by the caller.
-pub fn chain_tree(library: &Library, node: &ChainNode, show_root: bool) -> AnyView {
-    let children = (!node.next.is_empty()).then(|| {
+/// `Also needs Mobility`, for a feat that stands directly under `parent` and also needs a feat that
+/// builds on `parent`: the row then shows where it comes in the chain (#976). `None` when it needs
+/// no such feat.
+fn needs_text(
+    library: &Library,
+    relations: &Relations,
+    parent: &EntryId,
+    feat: &EntryId,
+) -> Option<String> {
+    let names: Vec<String> = relations
+        .steps_between(parent, feat)
+        .iter()
+        .map(|id| title_of(library, id))
+        .collect();
+    needs_line(&names)
+}
+
+fn needs_line(names: &[String]) -> Option<String> {
+    let (last, first) = names.split_last()?;
+    Some(if first.is_empty() {
+        format!("Also needs {last}")
+    } else {
+        format!("Also needs {} and {last}", first.join(", "))
+    })
+}
+
+fn needs_view(text: Option<String>) -> Option<AnyView> {
+    text.map(|text| view! { <span class="muted chain-needs">{text}</span> }.into_any())
+}
+
+/// A chain as nested lists, without its root: the feat that the walk started from.
+pub fn chain_tree(library: &Library, node: &ChainNode) -> AnyView {
+    chain_list(library, node, None, "")
+}
+
+/// The feats under `node`, each with its own list. `below` is the graph of a chain that lists the
+/// feats that build on the root: its rows then say which other feat of the chain they need.
+fn chain_list(
+    library: &Library,
+    node: &ChainNode,
+    below: Option<&Relations>,
+    class: &'static str,
+) -> AnyView {
+    let list = (!node.next.is_empty()).then(|| {
         let items = node
             .next
             .iter()
-            .map(|child| chain_tree(library, child, true))
+            .map(|child| {
+                let needs =
+                    below.and_then(|relations| needs_text(library, relations, &node.id, &child.id));
+                chain_item(library, child, below, needs)
+            })
             .collect_view();
-        view! { <ul>{items}</ul> }
+        view! { <ul class=class>{items}</ul> }
     });
     let cut = node.cut.then(|| {
         view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> }
     });
-    if !show_root {
-        return view! { {children}{cut} }.into_any();
-    }
+    view! { {list}{cut} }.into_any()
+}
+
+fn chain_item(
+    library: &Library,
+    node: &ChainNode,
+    below: Option<&Relations>,
+    needs: Option<String>,
+) -> AnyView {
     let href = Route::entry(node.id.clone()).href();
     let title = title_of(library, &node.id);
     let cycle = node
@@ -45,8 +95,8 @@ pub fn chain_tree(library: &Library, node: &ChainNode, show_root: bool) -> AnyVi
         <li>
             <a href=href>{title}</a>
             {cycle}
-            {children}
-            {cut}
+            {needs_view(needs)}
+            {chain_list(library, node, below, "")}
         </li>
     }
     .into_any()
@@ -102,11 +152,12 @@ pub fn FeatChains() -> impl IntoView {
 /// fully open, as before.
 const FOLD_MORE_THAN: usize = 20;
 
-/// What a folding chain needs to draw a branch: the library for titles, and the number of distinct
-/// feats below each feat that has dependents (the number of the head summary and the marker).
+/// What a folding chain needs to draw a branch: the library for titles, the graph, and the number of
+/// distinct feats below each feat that has dependents (the number of the head summary and the marker).
 #[derive(Clone)]
 struct Fold {
     library: Library,
+    relations: Shared<Relations>,
     below: Shared<HashMap<EntryId, usize>>,
 }
 
@@ -123,17 +174,20 @@ fn count_below(relations: &Relations, node: &ChainNode, out: &mut HashMap<EntryI
     }
 }
 
-/// The rows of `nodes` for a folding chain: a feat with dependents is a closed disclosure and a
-/// feat without is a link.
-fn fold_rows(fold: &Fold, nodes: &[ChainNode]) -> AnyView {
+/// The rows of `nodes`, the feats under `parent`, for a folding chain: a feat with dependents is a
+/// closed disclosure and a feat without is a link.
+fn fold_rows(fold: &Fold, parent: &EntryId, nodes: &[ChainNode]) -> AnyView {
     nodes
         .iter()
-        .map(|node| fold_row(fold, node))
+        .map(|node| {
+            let needs = needs_text(&fold.library, &fold.relations, parent, &node.id);
+            fold_row(fold, node, needs)
+        })
         .collect_view()
         .into_any()
 }
 
-fn fold_row(fold: &Fold, node: &ChainNode) -> AnyView {
+fn fold_row(fold: &Fold, node: &ChainNode, needs: Option<String>) -> AnyView {
     let library = &fold.library;
     let href = Route::entry(node.id.clone()).href();
     let title = title_of(library, &node.id);
@@ -153,6 +207,7 @@ fn fold_row(fold: &Fold, node: &ChainNode) -> AnyView {
             <li>
                 <a href=href>{title}</a>
                 {cycle}
+                {needs_view(needs)}
                 {cut}
             </li>
         }
@@ -163,10 +218,10 @@ fn fold_row(fold: &Fold, node: &ChainNode) -> AnyView {
     let opened = RwSignal::new(false);
     let next = Shared::new(node.next.clone());
     let children = {
-        let fold = fold.clone();
+        let (fold, parent) = (fold.clone(), node.id.clone());
         move || {
             opened.get().then(|| {
-                let rows = fold_rows(&fold, &next);
+                let rows = fold_rows(&fold, &parent, &next);
                 view! { <ul>{rows}</ul> }
             })
         }
@@ -184,6 +239,7 @@ fn fold_row(fold: &Fold, node: &ChainNode) -> AnyView {
                     {icons::chevron_right("disclosure-chevron")}
                     <span class="chain-name">{title}</span>
                     <span class="muted chain-count">{builds_on_it(count)}</span>
+                    {needs_view(needs)}
                 </summary>
                 <p class="chain-go"><a href=href>"Open the feat"</a></p>
                 {children}
@@ -266,16 +322,16 @@ fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
                             count_below(&relations, &tree, &mut below);
                             let fold = Fold {
                                 library: library.clone(),
+                                relations: relations.clone(),
                                 below: Shared::new(below),
                             };
-                            let rows = fold_rows(&fold, &tree.next);
+                            let rows = fold_rows(&fold, &id, &tree.next);
                             let cut = tree.cut.then(|| {
                                 view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> }
                             });
                             view! { <ul class="chain chain-fold">{rows}</ul>{cut} }.into_any()
                         } else {
-                            view! { <ul class="chain">{chain_tree(&library, &tree, false)}</ul> }
-                                .into_any()
+                            chain_list(&library, &tree, Some(&*relations), "chain")
                         }
                     })
                 }
@@ -337,5 +393,22 @@ fn remember_open(address: ReadSignal<Route>, head: &EntryId, open: bool) {
     };
     if target != current {
         route::replace(&Route::FeatChains { open: target });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_names_the_other_feats_of_the_chain_that_it_needs() {
+        let of = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            needs_line(&names).unwrap_or_default()
+        };
+        assert_eq!(of(&[]), "");
+        assert_eq!(of(&["Mobility"]), "Also needs Mobility");
+        assert_eq!(of(&["A", "B"]), "Also needs A and B");
+        assert_eq!(of(&["A", "B", "C"]), "Also needs A, B and C");
     }
 }

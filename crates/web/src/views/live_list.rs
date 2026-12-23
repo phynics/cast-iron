@@ -10,7 +10,7 @@
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{Names, RowFacets, needle};
-use crate::rating::{self, End};
+use crate::rating::{self, End, Shown};
 use crate::revisions::EffectiveRevisions;
 use crate::route::{GroupKey, ListSort, Route, navigate, push, replace, use_route};
 use crate::views::browse::{
@@ -24,6 +24,7 @@ use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, menu_button, multi_trigger_text,
+    one_open,
 };
 use crate::views::icons;
 use crate::views::name_filter::name_field;
@@ -335,6 +336,7 @@ fn page(
         panels.push(panel);
         states.push(state);
     }
+    one_open(&states);
     let extra = more_filters(
         buttons.split_off(leading),
         states.split_off(leading),
@@ -695,39 +697,57 @@ fn sort_select(sort: Memo<ListSort>, on_change: impl Fn(ListSort) + 'static) -> 
 
 /// The ends of the challenge rating range, above the rows of the menu. An end ticks every rating
 /// between the two, so the rows show what the range means, and ticks without a gap move the ends.
+/// `Any` is always a choice: it opens the end again, and two open ends are no filter (#976).
 fn rating_range(chosen: Signal<Vec<String>>, on_change: Callback<Vec<String>>) -> AnyView {
     let select = move |end: End, label: &'static str| {
-        let at = Memo::new(move |_| {
-            chosen
-                .with(|chosen| rating::range_of(chosen))
-                .map(|(low, high)| match end {
-                    End::Low => low,
-                    End::High => high,
-                })
+        let field = NodeRef::<leptos::html::Select>::new();
+        let mixed =
+            Memo::new(move |_| chosen.with(|chosen| rating::shown(chosen, end)) == Shown::Mixed);
+        // Each change of the choices sets the field: a reader's pick can leave it on another rating
+        // than the range has, as when the ends change places. The frame lets `Mixed` arrive first.
+        crate::views::util::effect(move || {
+            let (shown, empty) =
+                chosen.with(|chosen| (rating::shown(chosen, end), chosen.is_empty()));
+            request_animation_frame(move || {
+                let Some(field) = field.try_get_untracked().flatten() else {
+                    return;
+                };
+                let value = match shown {
+                    Shown::Any => String::new(),
+                    Shown::Mixed => "mixed".to_string(),
+                    Shown::At(at) => at.to_string(),
+                };
+                // The last rating of the scale, picked by hand, says the same as `Any` and stays.
+                let same = shown == Shown::Any
+                    && !empty
+                    && field.value() == rating::limit(end).to_string();
+                if !same {
+                    field.set_value(&value);
+                }
+            });
         });
         let options = rating::SCALE
             .iter()
             .enumerate()
             .map(|(i, text)| view! { <option value=i.to_string()>{*text}</option> })
             .collect_view();
-        // No range is `Any`; ticks with a gap are no range either, and say so.
-        let none = move || {
-            if chosen.with(Vec::is_empty) {
-                "Any"
-            } else {
-                "Mixed"
-            }
-        };
         view! {
             <label class="select-field">
                 <span>{label}</span>
-                <select prop:value=move || at.get().map_or(String::new(), |i| i.to_string())
+                <select node_ref=field
                     on:change=move |ev| {
-                        if let Ok(picked) = event_target_value(&ev).parse() {
-                            on_change.run(rating::with_end(&chosen.get_untracked(), end, picked));
+                        let picked = event_target_value(&ev).parse::<usize>().ok();
+                        let now = chosen.get_untracked();
+                        let next = rating::with_end(&now, end, picked);
+                        if next != now {
+                            on_change.run(next);
                         }
                     }>
-                    <option value="" disabled=true>{none}</option>
+                    <option value="">"Any"</option>
+                    // Ticks with a gap are no range, and say so.
+                    {move || mixed.get().then(|| view! {
+                        <option value="mixed" disabled=true>"Mixed"</option>
+                    })}
                     {options}
                 </select>
             </label>

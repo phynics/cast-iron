@@ -1317,6 +1317,13 @@ mark {
   text-decoration: none;
 }
 
+/* The chevron says that the closed band is a link, and not a heading without rows (#976). */
+.letter-head-chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+
 .letter-head-link:hover {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
 }
@@ -3738,7 +3745,7 @@ main,
   margin-inline-end: calc(-1 * var(--space-2));
 }
 
-/* Density "compact": name and school, then one fact line at every width. The line ends in an
+/* Density "compact": name and school, then one fact line. The line ends in an
    ellipsis when it overflows, and no part takes a flex share. */
 .spell-list[data-density="compact"] .spell-row-meta {
   display: block;
@@ -3761,6 +3768,36 @@ main,
 .spell-list[data-density="compact"] .spell-row-meta .spell-fact.sep::before {
   content: "·" / "";
   margin: 0 var(--space-2);
+}
+
+/* Expanded is two lines on a wide list, so compact is one line there: name, facts, school. The facts
+   of most rows start at the same place. */
+@container spell-rows (min-width: 34rem) {
+  .spell-list[data-density="compact"] .spell-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .spell-list[data-density="compact"] .spell-row-head {
+    display: contents;
+  }
+
+  .spell-list[data-density="compact"] .spell-name {
+    flex: 0 0 auto;
+    min-width: 15rem;
+    max-width: 60%;
+  }
+
+  .spell-list[data-density="compact"] .spell-row-meta {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .spell-list[data-density="compact"] .spell-school {
+    order: 2;
+  }
 }
 
 .tier-head {
@@ -4135,7 +4172,8 @@ main,
   margin: 0;
 }
 
-.chain ul {
+.chain ul,
+.chain-head .chain {
   margin-left: var(--space-2);
   padding-left: var(--space-4);
   border-left: 2px solid var(--line);
@@ -4169,10 +4207,27 @@ main,
 }
 
 .chain-heads {
+  container: chain-heads / inline-size;
   list-style: none;
   padding: 0;
   margin: 0;
   border-top: var(--border);
+}
+
+/* Narrow, or large text: a step in is short, because a chain is up to five steps deep. */
+@container chain-heads (max-width: 29.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    margin-left: 0;
+    padding-left: var(--space-3);
+  }
+}
+
+@container chain-heads (max-width: 17.99rem) {
+  .chain ul,
+  .chain-head .chain {
+    padding-left: var(--space-1);
+  }
 }
 
 .chain-head {
@@ -4207,6 +4262,21 @@ main,
   text-align: right;
 }
 
+/* The other feat of the chain that a row needs, on a line of its own under the name. */
+.chain-needs {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--step--1);
+  line-height: var(--leading-tight);
+  overflow-wrap: break-word;
+}
+
+summary > .chain-needs {
+  flex: 0 0 100%;
+  /* Under the name: the width of the chevron and its gap. */
+  padding-inline-start: calc(1rem + var(--space-3));
+}
+
 .chain-open,
 .chain-go {
   margin: 0;
@@ -4221,7 +4291,7 @@ main,
 }
 
 .chain-head .chain {
-  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .coverage-more {
@@ -6210,6 +6280,12 @@ html:has(.quick-search[open]) {
     max-width: 22rem;
   }
 
+  /* Wide enough for `Alignment: All alignments`: the six menus of the creature list take two rows
+     that are about equal, not a full one and a short one (#976). */
+  .filter-menu {
+    flex-basis: 12rem;
+  }
+
   .filter-more {
     display: none;
   }
@@ -6398,8 +6474,20 @@ html:has(.quick-search[open]) {
   margin: var(--space-2) 0 var(--space-3);
   border: var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  /* A shadow at the lower edge while more rows are below it: a row that ends exactly at the edge
+     would read as the last one (#976). The same technique as the tables'. */
+  background:
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% calc(1rem + 2px) no-repeat local,
+    linear-gradient(to top, var(--shadow-edge), transparent) bottom / 100% 1rem no-repeat scroll,
+    var(--surface);
   container: filter-panel / inline-size;
+}
+
+/* The ratings read as one scale, so a wide screen shows them all. */
+@media (min-width: 48rem) {
+  .filter-panel:has(> .filter-range) {
+    max-height: 70dvh;
+  }
 }
 
 .filter-panel[hidden] {
