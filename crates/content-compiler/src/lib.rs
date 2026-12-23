@@ -7,6 +7,7 @@ pub mod corpus_build;
 pub mod corpus_coverage;
 mod creature_rows;
 mod equipment_rows;
+mod family_rows;
 pub mod feat_rows;
 pub mod gzip;
 mod hazard_rows;

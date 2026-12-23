@@ -48,11 +48,35 @@ impl Note {
     }
 }
 
+/// The paragraph a preview reads. A rule's is its first block. A deity and a template open with
+/// labelled rows (`**Acquired:** present`), so theirs is the first paragraph without a label: for
+/// a deity, the one under `Description` when it has that heading.
+fn opening_block(entry: &RuleEntry) -> Option<&Block> {
+    let unlabelled = |block: &&Block| {
+        matches!(block, Block::Paragraph { style: ParagraphStyle::Normal, content }
+            if !matches!(content.first(), Some(Inline::Strong { .. })))
+    };
+    match entry.kind {
+        EntryKind::Deity | EntryKind::Template => {
+            let description = entry
+                .body
+                .iter()
+                .skip_while(|block| {
+                    !matches!(block, Block::Heading { content, .. }
+                        if plain_text(content) == "Description")
+                })
+                .find(unlabelled);
+            description.or_else(|| entry.body.iter().find(unlabelled))
+        }
+        _ => entry
+            .body
+            .iter()
+            .find(|block| !matches!(block, Block::Heading { .. })),
+    }
+}
+
 fn opening_sentence(entry: &RuleEntry) -> Option<String> {
-    let block = entry
-        .body
-        .iter()
-        .find(|block| !matches!(block, Block::Heading { .. }))?;
+    let block = opening_block(entry)?;
     let Block::Paragraph {
         style: ParagraphStyle::Normal,
         content,
@@ -380,7 +404,10 @@ fn rule_target(link: &Element, library: &Library) -> Option<EntryId> {
         Resolution::Canonical(id) | Resolution::Aliased { canonical: id, .. } => id,
         _ => return None,
     };
-    if library.stub(&id)?.kind != EntryKind::Rule {
+    if !matches!(
+        library.stub(&id)?.kind,
+        EntryKind::Rule | EntryKind::Deity | EntryKind::Template
+    ) {
         return None;
     }
     let paragraph = link.closest("p").ok().flatten()?.text_content()?;
@@ -505,4 +532,50 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
             }))}
         </span>
     }.into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deity_and_a_template_preview_their_prose_past_the_labelled_rows() {
+        let paragraph =
+            |parts: serde_json::Value| serde_json::json!({"t": "paragraph", "content": parts});
+        let text = |v: &str| serde_json::json!([{"t": "text", "v": v}]);
+        let label = |v: &str| serde_json::json!([{"t": "strong", "c": [{"t": "text", "v": v}]}]);
+        let heading =
+            serde_json::json!({"t": "heading", "level": 2, "content": text("Description")});
+        let entry = |kind: &str, body: serde_json::Value| -> RuleEntry {
+            serde_json::from_value(serde_json::json!({
+                "id": "ref/faith/x", "kind": kind, "title": "X", "source_ids": ["s"],
+                "body": body, "fields": {"kind": "none"}, "provenance": [], "license_refs": [],
+            }))
+            .unwrap()
+        };
+        let template = entry(
+            "template",
+            serde_json::json!([
+                paragraph(label("Acquired:")),
+                paragraph(text("A cursed creature spreads its curse.")),
+            ]),
+        );
+        assert_eq!(
+            opening_sentence(&template).as_deref(),
+            Some("A cursed creature spreads its curse.")
+        );
+        let deity = entry(
+            "deity",
+            serde_json::json!([
+                paragraph(label("Sub:")),
+                paragraph(text("A boon that a follower gets.")),
+                heading,
+                paragraph(text("The god of river crossings.")),
+            ]),
+        );
+        assert_eq!(
+            opening_sentence(&deity).as_deref(),
+            Some("The god of river crossings.")
+        );
+    }
 }

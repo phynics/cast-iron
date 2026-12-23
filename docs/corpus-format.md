@@ -99,7 +99,7 @@ class level and the full body below.
 | Key | Type | Rule |
 |---|---|---|
 | `id` | string | Permanent `ref/` id. Required. |
-| `kind` | string | `EntryKind` slug: `rule`, `spell`, `feat`, `creature`, `item`, `class`, `prestige_class`, `race`, `skill`, `affliction`, `trap`, `haunt`, `trait`, `racial_trait`, `archetype`, `class_option`. Required. |
+| `kind` | string | `EntryKind` slug: `rule`, `spell`, `feat`, `creature`, `item`, `class`, `prestige_class`, `race`, `skill`, `affliction`, `trap`, `haunt`, `deity`, `template`, `trait`, `racial_trait`, `archetype`, `class_option`. Required. |
 | `title` | string | Display title. Required. |
 | `aon` | string | Optional Archives of Nethys page, as a path relative to `https://aonprd.com/`, such as `FeatDisplay.aspx?ItemName=Power%20Attack`. It names a `*Display.aspx` page with `ItemName`, `FixedName`, or `FinalName`; no scheme, host, leading slash, or fragment. |
 | `source_ids` | array of strings | Publication ids. Every one must exist in `publications.toml`. |
@@ -1850,3 +1850,23 @@ fixed key order, fixed block separation, no timestamps, and no hash-map iteratio
 ### Per-publication legal basis
 
 `legal.toml` may include `[[publication_licenses]]` rows with a publication id, exact title, and license references. These rows record reviewed exceptions to the legacy OGL default and are additive for older readers. A publication without a row remains OGL-based. Paizo blog text used under the Community Use Policy must name `legal#community-use`; when a publication also contains OGL material, it must name both. OGL-based publications still require their exact Section 15 notice or a reviewed `notice_pending` record. The compiler checks row uniqueness, title and publication references, and license references.
+
+## Deity and template filters
+
+A `deity` and a `template` entry have no typed fields. The compiler reads the list filters from the
+labelled rows of the body (#673):
+
+| Filter | Kind | Row | Accepted value |
+|---|---|---|---|
+| `deity_alignment` | deity | `Alignment` | `LG`, `NG`, `CG`, `LN`, `N`, `CN`, `LE`, `NE`, `CE` |
+| `domain` | deity | `Domains` | A comma list of the 35 domains of the game |
+| `pantheon` | deity | `Pantheon` | One name, without a comma or semicolon |
+| `template_type` | template | `Acquired`, `Inherited`, `Simple` | `present` |
+
+A value outside this table is listed in `generated/reports/refused-rows.tsv`; the entry keeps its
+text and the filter does not find it.
+
+`cargo xtask corpus-migrate-family-kinds <dir>` sets the two kinds on an older corpus. In
+`entries/faith/` it converts a `rule` that prints `Alignment`, `Pantheon`, `Areas of Concern` and
+`Favored Weapon`; in `entries/template/`, one that prints `Challenge rating` and `Acquired`,
+`Inherited` or `Simple`. It changes the `kind` line only and lists the entries it leaves out.

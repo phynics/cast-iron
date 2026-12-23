@@ -94,6 +94,12 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
         EntryKind::ClassOption => &[("group", "Group")],
         EntryKind::RacialTrait => &[("racial_trait_race", "Race")],
         EntryKind::Affliction => &[("affliction_type", "Type")],
+        EntryKind::Deity => &[
+            ("deity_alignment", "Alignment"),
+            ("domain", "Domain"),
+            ("pantheon", "Pantheon"),
+        ],
+        EntryKind::Template => &[("template_type", "Template type")],
         _ => &[],
     }
 }
@@ -111,13 +117,17 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578, #592 and #910 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 5] = [
+/// Facet fields that a library compiled before #577, #578, #592, #673 and #910 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 9] = [
     "group",
     "racial_trait_race",
     "affliction_type",
     "creature_group",
     "creature_subtype",
+    "deity_alignment",
+    "domain",
+    "pantheon",
+    "template_type",
 ];
 
 /// Drops the facets of [`NEWER_FACET_FIELDS`] that `index` has no field for, as a link made with
@@ -189,7 +199,7 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
         ),
         // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
         // not know follows them.
-        "size" | "alignment" => {
+        "size" | "alignment" | "deity_alignment" => {
             let order: &[&str] = if field == "size" {
                 &SIZE_ORDER
             } else {
@@ -254,7 +264,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", _)
         | (
             "class_type" | "trait_category" | "archetype_class" | "school" | "size" | "alignment"
-            | "creature_subtype" | "affliction_type",
+            | "creature_subtype" | "affliction_type" | "deity_alignment" | "template_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -344,6 +354,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
     const SPELLS: (&str, &str) = ("spell", "spells");
     const CREATURES: (&str, &str) = ("creature", "creatures");
     const ITEMS: (&str, &str) = ("item", "items");
+    const DEITIES: (&str, &str) = ("deity", "deities");
     let own = |field, group, all_label, find_label, list_label, singular, plural| MenuSpec {
         field,
         group,
@@ -433,6 +444,10 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
             scoped(menus::AFFLICTION_TYPE_MENU),
             ("affliction", "afflictions"),
         ),
+        "deity_alignment" => (scoped(menus::DEITY_ALIGNMENT_MENU), DEITIES),
+        "domain" => (scoped(menus::DEITY_DOMAIN_MENU), DEITIES),
+        "pantheon" => (menus::PANTHEON_MENU, DEITIES),
+        "template_type" => (scoped(menus::TEMPLATE_TYPE_MENU), ("template", "templates")),
         _ => return None,
     })
 }
@@ -1855,8 +1870,13 @@ pub fn Search() -> impl IntoView {
             .map(|(kind, total)| (kind.slug(), *total))
             .collect();
         // A kind may exist only in inactive books. Its count updates on reveal.
+        let held = library.kind_counts();
         let options: Vec<MultiOption> = EntryKind::ALL
             .into_iter()
+            .filter(|kind| {
+                held.iter().any(|(held, _)| held == kind)
+                    || state.with_untracked(|s| s.kinds.contains(kind))
+            })
             .map(|kind| MultiOption {
                 value: kind.slug().to_string(),
                 label: kind.label().to_string(),

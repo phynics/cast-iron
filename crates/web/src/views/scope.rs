@@ -230,6 +230,8 @@ impl Scope {
                 && self.facets.iter().any(|(field, _)| field == "race_group"))
             || (self.kind == EntryKind::ClassOption
                 && self.facets.iter().any(|(field, _)| field == "group"))
+            || (self.kind == EntryKind::Deity
+                && self.facets.iter().any(|(field, _)| field == "pantheon"))
         {
             facets.join(" ")
         } else {

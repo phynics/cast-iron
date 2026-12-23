@@ -98,7 +98,11 @@ pub mod validate;
 ///
 /// 9: binary catalog, dictionary-encoded spell facts and search index v3. Older
 /// shells must reject the offer before downloading any of these files.
-pub const SCHEMA_VERSION: u32 = 9;
+///
+/// 10: deity and template kinds (#673). [`EntryKind::Deity`] and [`EntryKind::Template`] are new
+/// kinds with no typed fields. An older reader fails on the unknown kind values, so the version
+/// rises. Nothing else in the library changes.
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// Name of the relation index, relative to the version directory.
 pub const RELATIONS_FILE: &str = "relations.json";
@@ -232,10 +236,14 @@ pub enum EntryKind {
     /// the derived order of the older kinds does not move; [`EntryKind::ALL`] lists it after
     /// [`EntryKind::Trap`].
     Haunt,
+    /// A deity or other object of worship (schema 10).
+    Deity,
+    /// A creature template (schema 10).
+    Template,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 16] = [
+    pub const ALL: [EntryKind; 18] = [
         EntryKind::Rule,
         EntryKind::Spell,
         EntryKind::Feat,
@@ -248,6 +256,8 @@ impl EntryKind {
         EntryKind::Affliction,
         EntryKind::Trap,
         EntryKind::Haunt,
+        EntryKind::Deity,
+        EntryKind::Template,
         EntryKind::Trait,
         EntryKind::RacialTrait,
         EntryKind::Archetype,
@@ -269,6 +279,8 @@ impl EntryKind {
             EntryKind::Affliction => "affliction",
             EntryKind::Trap => "trap",
             EntryKind::Haunt => "haunt",
+            EntryKind::Deity => "deity",
+            EntryKind::Template => "template",
             EntryKind::Trait => "trait",
             EntryKind::RacialTrait => "racial_trait",
             EntryKind::Archetype => "archetype",
@@ -295,6 +307,8 @@ impl EntryKind {
             EntryKind::Affliction => "Afflictions",
             EntryKind::Trap => "Traps",
             EntryKind::Haunt => "Haunts",
+            EntryKind::Deity => "Deities",
+            EntryKind::Template => "Templates",
             EntryKind::Trait => "Traits",
             EntryKind::RacialTrait => "Racial traits",
             EntryKind::Archetype => "Archetypes",
@@ -2416,6 +2430,8 @@ mod tests {
             (EntryKind::Archetype, "archetype"),
             (EntryKind::ClassOption, "class_option"),
             (EntryKind::Haunt, "haunt"),
+            (EntryKind::Deity, "deity"),
+            (EntryKind::Template, "template"),
         ] {
             assert_eq!(kind.slug(), slug);
             assert_eq!(EntryKind::from_slug(slug), Some(kind));
@@ -2423,7 +2439,7 @@ mod tests {
         }
         assert_eq!(EntryKind::ClassOption.label(), "Class options");
         assert_eq!(EntryKind::Haunt.label(), "Haunts");
-        assert_eq!(EntryKind::ALL.len(), 16);
+        assert_eq!(EntryKind::ALL.len(), 18);
         // Haunts are listed directly after traps, yet declared last: the derived order of the
         // older kinds does not move.
         let traps = EntryKind::ALL

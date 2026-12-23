@@ -110,6 +110,8 @@ pub fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Affliction => "Affliction",
         EntryKind::Trap => "Trap",
         EntryKind::Haunt => "Haunt",
+        EntryKind::Deity => "Deity",
+        EntryKind::Template => "Template",
         EntryKind::Trait => "Trait",
         EntryKind::RacialTrait => "Racial trait",
         EntryKind::Archetype => "Archetype",

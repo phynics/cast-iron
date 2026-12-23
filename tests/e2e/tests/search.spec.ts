@@ -305,13 +305,18 @@ installedTest("Filter menus: Kind is one menu, ticking kinds keeps focus, and Al
   expect(groupNames[1]).toBe("Publication");
 
   const panel = await openKindMenu(page);
-  // Sixteen kinds: opening focuses the find field, and the rows keep the order of the kinds.
+  // Every kind the library holds: opening focuses the find field, and the rows keep the order of the kinds.
   await expect(panel.getByRole("searchbox", { name: "Find a kind" })).toBeFocused();
   const names = await panel.getByRole("checkbox").evaluateAll((inputs) => inputs.map((input) => input.getAttribute("aria-label") ?? ""));
-  expect(names.map((name) => name.replace(/^Kind /, "").replace(/, [\d,]+ entr(?:y|ies)$/, ""))).toEqual([
-    "Rules", "Spells", "Feats", "Creatures", "Items", "Classes", "Prestige classes", "Races", "Skills",
-    "Afflictions", "Traps", "Haunts", "Traits", "Racial traits", "Archetypes", "Class options",
-  ]);
+  const held = new Set(corpus.catalog.entries.map((stub: any) => stub.kind));
+  const inOrder = [
+    ["rule", "Rules"], ["spell", "Spells"], ["feat", "Feats"], ["creature", "Creatures"], ["item", "Items"],
+    ["class", "Classes"], ["prestige_class", "Prestige classes"], ["race", "Races"], ["skill", "Skills"],
+    ["affliction", "Afflictions"], ["trap", "Traps"], ["haunt", "Haunts"], ["deity", "Deities"],
+    ["template", "Templates"], ["trait", "Traits"], ["racial_trait", "Racial traits"],
+    ["archetype", "Archetypes"], ["class_option", "Class options"],
+  ].filter(([kind]) => held.has(kind)).map(([, label]) => label);
+  expect(names.map((name) => name.replace(/^Kind /, "").replace(/, [\d,]+ entr(?:y|ies)$/, ""))).toEqual(inOrder);
   // The menu has no scroll of its own: the sidebar is the scroll area.
   expect(await panel.evaluate((el) => getComputedStyle(el).maxHeight)).toBe("none");
 
