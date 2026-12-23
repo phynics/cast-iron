@@ -354,7 +354,8 @@ test("The article contents of a very long page lists its main sections only, and
   const labels = (await contents.getByRole("link").allInnerTexts()).map((label) => label.trim());
   expect(labels.length).toBeGreaterThanOrEqual(4);
   expect(labels.length).toBeLessThanOrEqual(80);
-  expect(labels).not.toContain("Boost");
+  // The one main section that explains a boost stays. The `Boost` under each word does not.
+  expect(labels.filter((label) => label === "Boost")).toHaveLength(1);
 });
 
 test("Rule entries preserve complex formatting: Animal Tricks credits open their books offline", async ({ page, context }) => {

@@ -1,4 +1,4 @@
-use crate::focus_guard::FocusTicket;
+use crate::focus_guard::{self, FocusTicket};
 use crate::spellcasting::{Change, ImportBackup, Saved, Transfer, Worksheet};
 use crate::views::saved_record::{self, Failure};
 use leptos::{prelude::*, task::spawn_local};
@@ -196,7 +196,10 @@ impl Session {
             return;
         }
         // Only Retry is a press. The page that opens has its own rule for the focus.
-        let ticket = self.retrying.get_untracked().then(FocusTicket::take);
+        let ticket = self.retrying.get_untracked().then(|| {
+            focus_guard::begin_work();
+            FocusTicket::take()
+        });
         self.busy.set(true);
         self.failure.set(None);
         spawn_local(async move {
@@ -433,6 +436,7 @@ impl Session {
         } else {
             None
         };
+        focus_guard::begin_work();
         let mut ticket = Some(FocusTicket::take());
         self.busy.set(true);
         self.pending.set(None);
