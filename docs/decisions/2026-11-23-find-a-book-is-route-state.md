@@ -1,8 +1,8 @@
 ---
 title: "Find a book is route state, narrows by name, and leaves bulk buttons whole"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-find-a-book-matches-the-series-and-the-named-group"]
 issues: [447, 587, 594]
 prs: []
 area: ui
