@@ -312,7 +312,7 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
 }
 
 /// The positioned row is the offset parent of each link. Leave page scrolling to the browser.
-fn reveal_link(row: &web_sys::HtmlElement, link: &web_sys::HtmlElement) {
+pub(super) fn reveal_link(row: &web_sys::HtmlElement, link: &web_sys::HtmlElement) {
     let left = link.offset_left();
     let right = left + link.offset_width();
     if left < row.scroll_left() || right > row.scroll_left() + row.client_width() {

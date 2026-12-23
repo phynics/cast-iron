@@ -6742,6 +6742,7 @@ label.choice-row {
    the archetype list's form. The chips are Navigation (rectangles, never pills) and scroll
    sideways on a phone, so a class with several long group names keeps one row. */
 .opt-chips {
+  position: relative; /* the offset parent of the chips, for `reveal_link` */
   display: flex;
   flex-wrap: nowrap;
   gap: var(--space-2);
