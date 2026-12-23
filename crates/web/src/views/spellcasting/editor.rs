@@ -181,12 +181,29 @@ impl Screen {
     }
 }
 
+/// The dialog's own error line.
+const ERROR_ID: &str = "worksheet-dialog-error";
+
 #[component]
 pub(super) fn Dialog(page: Page) -> impl IntoView {
     let close_or_back = move || match page.screen.get_untracked() {
         Some(Screen::Review(pick, _)) => page.open(Screen::Pick(pick)),
         _ => page.close(),
     };
+    // The error stands at the top of the body, and the button that set it can be a screen below.
+    util::effect(move || {
+        if page.error.with(String::is_empty) {
+            return;
+        }
+        request_animation_frame(|| {
+            if let Some(alert) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.get_element_by_id(ERROR_ID))
+            {
+                util::scroll_nearest(&alert);
+            }
+        });
+    });
     view! {
         <dialog class="quick-search worksheet-dialog" node_ref=page.dialog
             aria-labelledby="worksheet-dialog-title" aria-modal="true"
@@ -209,7 +226,7 @@ pub(super) fn Dialog(page: Page) -> impl IntoView {
                     let context = s.heading(page).1;
                     (!context.is_empty()).then(|| view! { <p class="worksheet-context worksheet-muted">{context}</p> })
                 }))}
-                <p role="alert" class="error worksheet-alert">{move || page.error.get()}</p>
+                <p role="alert" class="error worksheet-alert" id=ERROR_ID>{move || page.error.get()}</p>
                 {move || {
                     if let Some(body) = web_sys::window().and_then(|w| w.document())
                         .and_then(|doc| doc.get_element_by_id("worksheet-dialog-body")) {

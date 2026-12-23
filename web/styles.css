@@ -6572,6 +6572,21 @@ label.choice-row {
   }
 }
 
+/* A phone held sideways (#980): a wide view that is short takes the phone's full-screen form, so
+   the rows get the height that the sheet's margins would hold. A media query is right here: the
+   dialogs keep their one scroll at every text size, and page zoom counts. */
+@media (max-height: 30rem) {
+  .quick-search {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .quick-search[open] {
     animation: quick-search-in 0.16s ease-out;
@@ -7179,12 +7194,32 @@ label.choice-row {
   margin-top: 0;
 }
 
+/* Sideways, the title and the slot line are compact and the find field shares its row with the
+   spell list, so the first results show under them (#980). */
+@media (max-height: 30rem) {
+  #worksheet-dialog-title {
+    margin-block: 0;
+    font-size: var(--step-1);
+  }
+
+  .worksheet-context {
+    margin-block: 0;
+  }
+}
+
 .worksheet-picker,
 .worksheet-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin-block: var(--space-2);
+}
+
+@media (max-height: 30rem) and (min-width: 36rem) {
+  .worksheet-picker:not(.worksheet-book-filters) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
 }
 
 .worksheet-form label:not(.worksheet-check) {

@@ -69,6 +69,7 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 | 56rem | The search results page shows its filter panel as a sidebar and hides the `Filters` button |
 | 64rem | Home takes three columns; a wide entry becomes the grid with its `sources`, `expanded` and `aon` rows |
 | 340 px (container) | The book page's `In this book` rectangles become plain rows and the Contents leader becomes a gap |
+| 30rem (max height) | A dialog in the Quick search form fills the screen, and the spell picker of the Spellcasting worksheet has a compact head with its two fields side by side |
 
 The table lists the changes that the rules in this file depend on, not every query of the stylesheet. Other queries follow the reader's settings: `prefers-color-scheme`, `prefers-reduced-motion`, `forced-colors`, `pointer` and `print`.
 
