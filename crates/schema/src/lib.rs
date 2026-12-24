@@ -50,6 +50,7 @@ pub mod headings;
 pub mod manifest_check;
 pub mod power;
 mod release_notes;
+pub mod stat_layout;
 pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
 pub use equipment::{

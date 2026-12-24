@@ -39,6 +39,9 @@ cargo xtask <command>
   entries-round-trip [dir]   Read every entry shard of a compiled library (default
                              generated/content) with the client's reader, write it again and
                              fail unless the bytes match. `content` runs it after the compile
+  stat-blocks [dir]          Lay out the statistics of every entry of a compiled library (default
+                             generated/content) as the client does and fail when a row, a word or
+                             a link is lost or drawn twice. `content` runs it after the compile
   build-site [--public-url P]
                              Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). The default public URL is
@@ -90,6 +93,11 @@ fn main() -> ExitCode {
             [] => entries_round_trip(&root().join("generated/content")),
             [dir] => entries_round_trip(Path::new(dir)),
             _ => Err("usage: entries-round-trip [content dir]".into()),
+        },
+        Some("stat-blocks") => match &args[1..] {
+            [] => stat_blocks(&root().join("generated/content")),
+            [dir] => stat_blocks(Path::new(dir)),
+            _ => Err("usage: stat-blocks [content dir]".into()),
         },
         Some("published-ids") => published_ids(),
         Some("published-books") => published_books(),
@@ -402,7 +410,8 @@ fn content(args: &[String]) -> Result {
         ],
     )?;
     // The compiler wrote the library. Read every entry back through the client's reader.
-    entries_round_trip(&root().join("generated/content"))
+    entries_round_trip(&root().join("generated/content"))?;
+    stat_blocks(&root().join("generated/content"))
 }
 
 /// The decoded bytes of the library file that `file` lists in `content`.
@@ -479,6 +488,52 @@ fn entries_round_trip(content: &Path) -> Result {
         "entry round trip: {entries} entries in {shards} shards of schema {} read and written back byte for byte",
         manifest.schema_version
     );
+    Ok(())
+}
+
+/// Lays out the statistics of every entry of the library in `content` as the client does, and
+/// fails when a row, a word or a link of a stat block is lost or drawn twice (#1013, #911).
+fn stat_blocks(content: &Path) -> Result {
+    let manifest_path = content.join("manifest.json");
+    let manifest: cast_iron_schema::ContentManifest = serde_json::from_slice(
+        &fs::read(&manifest_path)
+            .map_err(|e| format!("cannot read {}: {e}", manifest_path.display()))?,
+    )
+    .map_err(|e| format!("{} is not a content manifest: {e}", manifest_path.display()))?;
+    let (mut blocks, mut rows) = (0usize, 0usize);
+    let mut faults = Vec::new();
+    for file in &manifest.files {
+        if !file.logical_path().contains("/entries/") {
+            continue;
+        }
+        let entries: Vec<cast_iron_schema::RuleEntry> =
+            serde_json::from_slice(&read_library_file(content, file)?)
+                .map_err(|e| format!("{}: {e}", file.logical_path()))?;
+        for entry in &entries {
+            for block in &entry.body {
+                if let cast_iron_schema::Block::StatBlock { rows: own, .. } = block {
+                    blocks += 1;
+                    rows += own.len();
+                }
+            }
+            faults.extend(
+                cast_iron_schema::stat_layout::faults(&entry.body)
+                    .into_iter()
+                    .map(|fault| format!("{}: {fault}", entry.id)),
+            );
+        }
+    }
+    if blocks == 0 {
+        return Err(format!("{} has no stat block", manifest_path.display()));
+    }
+    if !faults.is_empty() {
+        let shown = faults.iter().take(40).cloned().collect::<Vec<_>>().join("\n");
+        return Err(format!(
+            "the layout of the stat blocks loses or repeats values ({} findings):\n{shown}",
+            faults.len()
+        ));
+    }
+    println!("stat blocks: {rows} rows of {blocks} blocks are each drawn once");
     Ok(())
 }
 
