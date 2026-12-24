@@ -1691,12 +1691,31 @@ pub fn restore_offset(y: f64) {
     reopen_disclosures();
     // The browser can have scrolled there already. The jump before this arrival is over all the same.
     mark_scroll();
-    return_to(y);
+    return_to(y, left_by().as_ref());
 }
 
-fn return_to(y: f64) {
-    if (scrolled_to() - y).abs() > 1.0 {
-        scroll_to_offset(y);
+/// The control that the reader left the page on screen by.
+fn left_by() -> Option<Control> {
+    browser_entry().and_then(|entry| restore(|restore| restore.known(entry)?.control.clone()))
+}
+
+/// Scrolls to the offset `y`, and from there by what the control that the reader left by is away
+/// from its place in the view. The page can have a line above it that it did not have, such as
+/// `Continue reading` on a book page after the first entry. The offset comes first, because a
+/// control in a bar that sticks is at its place at every offset.
+fn return_to(y: f64, control: Option<&Control>) {
+    let scroll = |y: f64| {
+        if (scrolled_to() - y).abs() > 1.0 {
+            scroll_to_offset(y);
+        }
+    };
+    scroll(y);
+    if let Some((control, top)) = control.and_then(|control| Some((find(control)?, control.top?))) {
+        let place = control.get_bounding_client_rect();
+        // One that is not drawn has no place.
+        if place.height() > 0.0 {
+            scroll(scrolled_to() + place.top() - top);
+        }
     }
     mark_section();
 }
@@ -1762,7 +1781,7 @@ fn settle() {
     if let Some((target, control)) = restore(|restore| restore.target(y, js::now_ms())) {
         reopen_disclosures();
         match target {
-            Target::Offset(y) => return_to(y),
+            Target::Offset(y) => return_to(y, control.as_ref()),
             Target::Place(place) => {
                 if let Some(y) = reading_place::offset_of(&place)
                     && (scrolled_to() - y).abs() > 1.0
@@ -1807,6 +1826,13 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
         same.item(nth)
             .is_some_and(|node| node.is_same_node(Some(&pressed)))
     })?;
+    let mut above = pressed.parent_element();
+    let mut in_scrolled_box = false;
+    // The last one is the page itself.
+    while let Some(parent) = above.filter(|parent| parent.tag_name() != "HTML") {
+        in_scrolled_box |= parent.scroll_top() > 0;
+        above = parent.parent_element();
+    }
     // A key press on a link or button arrives as a click of no button.
     let quiet = click
         .dyn_ref::<web_sys::UiEvent>()
@@ -1814,14 +1840,35 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     Some(Control {
         selector,
         nth,
+        of: same.length(),
+        top: (!in_scrolled_box).then(|| pressed.get_bounding_client_rect().top()),
         quiet,
     })
 }
 
+/// The control on the page as it is now. The page can have another link to the same address that it
+/// did not have, such as `Continue reading` over the rows of a book. Then the control is the one
+/// that is nearest to its place in the view.
 fn find(control: &Control) -> Option<web_sys::HtmlElement> {
     use wasm_bindgen::JsCast;
     let same = document().query_selector_all(&control.selector).ok()?;
-    same.item(control.nth)?.dyn_into().ok()
+    let mut nth = control.nth;
+    if let Some(top) = control.top
+        && same.length() != control.of
+    {
+        let mut nearest = f64::INFINITY;
+        for at in 0..same.length() {
+            let place = same
+                .item(at)?
+                .unchecked_into::<web_sys::Element>()
+                .get_bounding_client_rect();
+            let away = (place.top() - top).abs();
+            if place.height() > 0.0 && away < nearest {
+                (nth, nearest) = (at, away);
+            }
+        }
+    }
+    same.item(nth)?.dyn_into().ok()
 }
 
 /// Puts the focus where the reader left it: on the link or button that they left the page by, so
@@ -1858,8 +1905,7 @@ fn place_focus(control: Option<&Control>, heading_first: bool) -> bool {
 /// as long as the reader leaves the focus alone. With `to_main`, `<main>` has the focus while the
 /// page has nothing better.
 pub fn return_focus(heading_first: bool, to_main: bool) {
-    let control =
-        browser_entry().and_then(|entry| restore(|restore| restore.known(entry)?.control.clone()));
+    let control = left_by();
     if !place_focus(control.as_ref(), heading_first) && to_main {
         focus_main();
     }

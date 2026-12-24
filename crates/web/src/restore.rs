@@ -29,6 +29,11 @@ pub struct Control {
     pub selector: String,
     /// Which one of the elements with that selector it is.
     pub nth: u32,
+    /// How many of them the page had.
+    pub of: u32,
+    /// Where its top was in the view. `None` for one in a box that was itself scrolled: that box
+    /// opens at its start again, so the distance says nothing about the page.
+    pub top: Option<f64>,
     /// A mouse or a finger pressed it, so it shows no focus ring when the focus returns to it.
     pub quiet: bool,
 }
@@ -54,7 +59,8 @@ pub enum Target {
     Start { named: bool },
     /// A new visit at the place that Continue reading asked for.
     Place(Place),
-    /// Back or Forward: the offset that the entry was left at.
+    /// Back or Forward: the offset that the entry was left at. The [`Control`] that the reader left
+    /// by goes back to its place in the view, which corrects the offset when a line has come above.
     Offset(f64),
 }
 
@@ -354,6 +360,8 @@ mod tests {
         Control {
             selector: selector.into(),
             nth: 0,
+            of: 1,
+            top: Some(300.0),
             quiet: true,
         }
     }
