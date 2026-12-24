@@ -1642,8 +1642,9 @@ same amount, or the entry gets no number and one line in `refused-rows.tsv`. Wit
 price rows give a number only when they all print the same text.
 
 An entry for one variant of an item (`Ring of Protection (+1)`) states its own price, weight, aura and
-caster level. `corpus-check` warns when such an entry lists the values of the whole family
-(`2,000 gp (+1), 8,000 gp (+2)`). The entry of the family itself keeps the list.
+caster level. `corpus-check` warns when such an entry lists the values of the whole family with each
+name in brackets after its value (`2,000 gp (+1), 8,000 gp (+2)`); it does not read other forms, such
+as `ogre (39,165 gp), troll (59,165 gp)`. The entry of the family itself keeps the list.
 
 An amount is one number with `cp`, `sp`, `gp` or `pp` (`8,000 gp`, `200gp`, `12.5 gp`). These are
 correct text and give no number and no report: a dash, words (`Varies`, `priceless`), bonuses

@@ -2010,13 +2010,15 @@ fn title_variant(title: &str) -> Option<&str> {
     Some(variant.trim())
 }
 
-/// Whether a value is a list with a name in brackets for each part, and `variant` is one of them.
+/// Whether a value names two or more variants in brackets (`3,000 gp (lesser [up to 3rd-level
+/// spells]), 11,000 gp (normal)`), and `variant` is one of them. A name that covers only a part of
+/// the title's brackets (`Cage (huge, aquatic)`, `Huge`) does not match: its value can differ.
 fn lists_variant(value: &str, variant: &str) -> bool {
     let names: Vec<&str> = value
         .split('(')
         .skip(1)
         .filter_map(|part| part.split_once(')'))
-        .map(|(name, _)| name.trim())
+        .map(|(name, _)| name.split('[').next().unwrap_or(name).trim())
         .collect();
     names.len() > 1 && names.iter().any(|name| name.eq_ignore_ascii_case(variant))
 }
@@ -3520,18 +3522,24 @@ mod tests {
             priced("ref/magic-ring/a", "Ring of Protection", family),
             priced("ref/magic-ring/a-1", "Ring of Protection (+1)", family),
             priced("ref/magic-ring/a-2", "Ring of Protection (+2)", "8,000 gp"),
+            priced(
+                "ref/magic-rod/c-lesser",
+                "Rod (lesser)",
+                "3,000 gp (Lesser [up to 3rd-level spells]), 11,000 gp (Normal)",
+            ),
             // One amount with a note is no list.
             priced("ref/magic-ring/b", "Bullet (lesser)", "10 gp (lesser)"),
         ]));
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
         assert!(
-            report.warnings[0].starts_with("1 values of items that are one variant"),
+            report.warnings[0].starts_with("2 values of items that are one variant"),
             "{:?}",
             report.warnings
         );
         assert!(
-            report.warnings[0].contains("`ref/magic-ring/a-1` lists every `price`"),
+            report.warnings[0].contains("`ref/magic-ring/a-1` lists every `price`")
+                && report.warnings[0].contains("`ref/magic-rod/c-lesser` lists every `price`"),
             "{:?}",
             report.warnings
         );
