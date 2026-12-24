@@ -14,6 +14,33 @@ repository source rather than the Trunk distribution. See
 [GitHub's Pages API](https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site)
 and [environment rules](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
 
+## Prepare the version and its notes
+
+Settings shows the app version and what each release changed. Both come from the commit that is
+promoted: the workspace `version` in `Cargo.toml`, and the first block of `sources/changelog.toml`
+(the comment at the top of that file explains its fields).
+
+1. **Raise the version** in the first pull request after a release that changes something a reader
+   can notice. Set `version` in `Cargo.toml`, run `cargo xtask check` once so that `Cargo.lock`
+   follows, and add a block without a date at the top of `sources/changelog.toml`. The second
+   number goes up for new features, the third for fixes and library updates. The first changes only
+   when the owner decides it. A feature that joins a planned fix release raises the second number
+   instead.
+2. **Add a note** to that block in each later pull request that a reader can notice. A corpus pin
+   sets `corpus` to the new tag and writes the `library` notes. Library notes belong to a corpus
+   tag, so a compiler change that alters the library under the same tag is described in `app`.
+3. **Add the date** of the release in the last pull request before the promotion, and read the
+   block once more as a reader. Then start the full CI run on the merged commit.
+
+Every promotion after a tagged release needs a higher version and a dated block with a note, also
+when a reader notices no change. In that case raise the third number and say so in the `app` notes,
+for example "Maintenance only. Nothing changes for you."
+
+`cargo xtask check` validates the file, and fails when its newest block does not name the corpus tag
+of `sources/corpus.toml`. The promotion helper refuses a commit when its version already has a
+`v<version>` tag on GitHub, or when its newest block belongs to another version, has no date, has no
+notes, or names another corpus tag than `sources/corpus.toml`.
+
 ## Promote a tested commit
 
 Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and
@@ -35,8 +62,8 @@ permission to push `release`. Run the commands from the repository root.
    python3 scripts/promote-release.py FULL_MAIN_SHA
    ```
 
-   The helper fetches both branches, checks ancestry and main CI, and prints the
-   range and diff summary. It does not change your checkout. Inspect the full
+   The helper fetches both branches, checks ancestry, the version and its notes,
+   and main CI, and prints the range and diff summary. It does not change your checkout. Inspect the full
    diff with `git diff origin/release FULL_MAIN_SHA`.
 3. Publish the reviewed range:
 
@@ -448,6 +475,15 @@ to 7 pass.
 4. Add a status log entry, `docs/status/YYYY-MM-DD-<slug>.md`, with local, CI, deployment, and live results separately, and update
    the release lines of `docs/status.md`. Record exact app SHA and content version. A successful YAML check or deployment
    alone does not verify existing offline clients or physical devices.
+5. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag marks
+   the version as used, so the next promotion needs a higher one. Write the notes from the block of
+   `sources/changelog.toml`:
+
+   ```sh
+   gh release create v1.1.0 --repo phynics/cast-iron --target FULL_MAIN_SHA --title "Cast Iron 1.1" --notes-file NOTES.md
+   ```
+
+   If a live check fails, do not create the tag. The fix can go out under the same version.
 
 ## Recover a failed release
 
@@ -465,9 +501,17 @@ history and the release guard:
    only when parent 1 is the intended baseline. Resolve conflicts and inspect
    the complete diff. Keep the release workflow, deployment policy, and format
    compatibility fixes. Do not restore the entire repository to an old tree.
-3. Run `cargo xtask check` and the affected built-site/browser checks. For content
+3. Give the fix its own version when the regression shipped under a tagged one. A revert can take
+   the used version and its notes back into the tree, and the helper refuses a used version. Keep
+   `sources/changelog.toml` as it is on `main`, or restore it from there; raise the third number of
+   `version` in `Cargo.toml` above the last `v<version>` tag; and add a dated block for it with a note
+   that says what the fix does for a reader. Do not remove or edit the block of the bad release:
+   readers have it installed. To take back a corpus pin, tag the good content again under a higher
+   corpus tag and pin that one, because `cargo xtask check` refuses a corpus tag that is older than
+   the one in the block below.
+4. Run `cargo xtask check` and the affected built-site/browser checks. For content
    changes, recompile before building and verify upgrade compatibility.
-4. Open and merge a fix PR to `main`, wait for its exact main CI, then promote
+5. Open and merge a fix PR to `main`, wait for its exact main CI, then promote
    that SHA with the helper. Review the entire release range: other integrated
    changes may also be included. Verify fresh and existing profiles again.
 

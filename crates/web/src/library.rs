@@ -812,7 +812,7 @@ impl Library {
             .iter()
             .filter_map(|id| self.stub(id).map(|stub| stub.shard.as_str()))
             .collect();
-        paths.sort_unstable();
+        cast_iron_sort::sort(&mut paths);
         paths.dedup();
         // Where each wanted id sits in `ids` (the first, when an id is listed twice), and what is
         // read for it, by that place. One map of ids keeps the code small: the values are not in a
@@ -1466,6 +1466,7 @@ mod tests {
             datasets: vec![],
             corpus_tag: None,
             corpus_date: None,
+            releases: vec![],
         }
     }
 

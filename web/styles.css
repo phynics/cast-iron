@@ -394,7 +394,8 @@ main {
   font-size: var(--step--1);
 }
 
-.recovery-details > summary {
+.recovery-details > summary,
+.release-notes > summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -403,7 +404,8 @@ main {
   list-style: none;
 }
 
-.recovery-details > summary::-webkit-details-marker {
+.recovery-details > summary::-webkit-details-marker,
+.release-notes > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -727,6 +729,46 @@ progress {
 .update-row .btn {
   width: auto;
   max-width: 100%;
+}
+
+/* What a release changed: one quiet line in the row until the reader opens it. */
+.release-notes {
+  font-size: var(--step--1);
+}
+
+.release-notes > summary {
+  font-weight: 600;
+}
+
+.release-notes ul {
+  margin: 0 0 var(--space-3);
+  padding-inline-start: var(--space-4);
+}
+
+.release-notes li + li {
+  margin-top: var(--space-1);
+}
+
+.release-notes h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: inherit;
+}
+
+.release-notes > summary + h4 {
+  margin-top: 0;
+}
+
+.release-notes h4 .muted {
+  font-weight: 400;
+}
+
+.shell-pending {
+  visibility: hidden;
+}
+
+.version-arrow {
+  margin-inline: var(--space-1);
+  vertical-align: text-bottom;
 }
 
 .update-row .status:empty {
@@ -8157,6 +8199,11 @@ html:has(.fractional-result:not([hidden])) {
 .dice-page {
   max-inline-size: 30rem;
   font-variant-numeric: tabular-nums;
+  /* Holding a die rolls it. Safari knows only the prefixed name, and a hold there also selects
+     the text around the button, so the rule is for the page and not for the buttons. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .dice-result {
@@ -8284,8 +8331,6 @@ html:has(.fractional-result:not([hidden])) {
   flex: 1 0 auto;
   position: relative;
   touch-action: manipulation;
-  user-select: none;
-  -webkit-touch-callout: none;
 }
 
 .dice-picker [aria-disabled="true"] {

@@ -11,6 +11,8 @@
 //! `closure` evaluates the id set for every candidate and rebuilds the mask for the counts, as
 //! before. `mask` builds the mask once, as the client does per book selection, and reuses it.
 
+#![allow(clippy::disallowed_methods)]
+
 use cast_iron_search::{BOOK_SECTION_KIND, Filters, Query, SearchIndex};
 use std::collections::BTreeSet;
 use std::path::PathBuf;

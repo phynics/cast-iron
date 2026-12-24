@@ -12,7 +12,7 @@
 
 use crate::js;
 use crate::reading_place::Place;
-use cast_iron_schema::{AliasIndex, EntryId, EntryKind};
+use cast_iron_schema::{AliasIndex, EntryId, EntryKind, ReleaseNotes};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -129,6 +129,10 @@ pub struct UpdateCheckRecord {
     /// Display metadata only. A fresh manifest is still required before downloading.
     #[serde(default)]
     pub known_label: Option<String>,
+    /// What that library and the ones before it changed, so Settings shows it after a reload and
+    /// offline.
+    #[serde(default)]
+    pub known_notes: Vec<ReleaseNotes>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1642,6 +1646,11 @@ mod tests {
             known_version: Some("vabc".into()),
             known_bytes: 42,
             known_label: Some("v1".into()),
+            known_notes: vec![ReleaseNotes {
+                version: "v0.1.90".into(),
+                date: Some("2027-01-04".into()),
+                notes: vec!["Rules.".into()],
+            }],
         };
         let json = serde_json::to_string(&record).unwrap();
         assert_eq!(
@@ -1654,5 +1663,11 @@ mod tests {
         assert_eq!(read.last_checked, 1.5);
         assert_eq!(read.known_version, None);
         assert_eq!(read.known_bytes, 0);
+        // v1.0.0 stored the offer without notes.
+        let offer =
+            r#"{"last_checked":1.5,"known_version":"vabc","known_bytes":42,"known_label":"v1"}"#;
+        let read: UpdateCheckRecord = serde_json::from_str(offer).unwrap();
+        assert_eq!(read.known_version.as_deref(), Some("vabc"));
+        assert!(read.known_notes.is_empty());
     }
 }

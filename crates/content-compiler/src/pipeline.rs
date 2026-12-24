@@ -9,6 +9,7 @@ use crate::printed_rows::{Refusal, refusals_tsv};
 use crate::publish;
 use crate::reachability::{self, Report as ReachabilityReport};
 use crate::text::{blocks_text, inline_text};
+use cast_iron_corpus::Changelog;
 use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
@@ -118,6 +119,14 @@ pub struct Library {
     /// The legacy section table (`legacy-sections.json`), as the file holds it. [`package`] adds
     /// it to the version directory and the manifest, as it does the alias file.
     pub legacy_sections_file: Option<Vec<u8>>,
+}
+
+/// The UTC day of an annotated corpus tag, when `sources/corpus-dates.tsv` has it.
+fn corpus_date(tag: &str) -> Option<String> {
+    include_str!("../../../sources/corpus-dates.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find_map(|(name, date)| (name == tag).then(|| date.to_owned()))
 }
 
 /// The catalog stub of an entry. Membership is derived here, once, from `source_ids`: the client
@@ -360,6 +369,7 @@ pub fn package(
         .map(|(path, row)| format!("{path}:{}\n", row.sha256))
         .collect();
     let content_version = format!("v{}", &hex(&Sha256::digest(version_lines.as_bytes()))[..16]);
+    let changelog = Changelog::parse(include_str!("../../../sources/changelog.toml"))?;
     let manifest = ContentManifest {
         schema_version: SCHEMA_VERSION,
         content_version: content_version.clone(),
@@ -373,12 +383,11 @@ pub fn package(
             .collect(),
         entry_count: entries.len() as u32,
         datasets,
-        corpus_date: corpus_tag.as_deref().and_then(|tag| {
-            include_str!("../../../sources/corpus-dates.tsv")
-                .lines()
-                .filter_map(|line| line.split_once('\t'))
-                .find_map(|(name, date)| (name == tag).then(|| date.to_owned()))
-        }),
+        corpus_date: corpus_tag.as_deref().and_then(corpus_date),
+        releases: corpus_tag
+            .as_deref()
+            .map(|tag| changelog.library_notes(tag, corpus_date))
+            .unwrap_or_default(),
         corpus_tag,
     };
 

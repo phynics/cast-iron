@@ -75,4 +75,9 @@ largest_file_bytes = 30970000
 # The app side of the format change before v1 (#940, #989, #993): topic pages without a book and
 # their group on Books, the level of an option group, and the note on archetypes that both change
 # class skills or skill ranks. Added 14,463 bytes. Measured 4,168,253 bytes.
-wasm_bytes = 4172000
+# One JSON reader and one sort, and the counts of the search made in one pass (#1003). Lowered from
+# 4,172,000: the four pull requests together removed 24,759 bytes. Measured 4,143,494 bytes.
+# The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
+# manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
+# Measured 4,174,219 bytes.
+wasm_bytes = 4177000
