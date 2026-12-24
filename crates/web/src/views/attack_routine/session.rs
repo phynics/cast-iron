@@ -6,7 +6,7 @@
 
 use leptos::{prelude::*, task::spawn_local};
 
-use crate::attack_routine::{Roster, Routine, Source, Undo, Worksheet, saved::SavedCharacters};
+use crate::attack_routine::{Roster, Undo, Worksheet, saved::SavedCharacters};
 use crate::views::saved_record::{self, Failure};
 
 /// The name is from version 1.0, which saved only weapons.
@@ -19,8 +19,6 @@ pub(crate) struct Session {
     pub(super) sheet: RwSignal<Worksheet>,
     others: RwSignal<Vec<Worksheet>>,
     undo: RwSignal<Option<Undo>>,
-    pub(super) expanded: RwSignal<Vec<(Routine, Source)>>,
-    pub(super) follow_up_open: RwSignal<bool>,
     /// The stored text that this tab last read or wrote. `None` until it is read, and after
     /// another tab has changed it.
     record: RwSignal<Option<Option<String>>>,
@@ -53,8 +51,6 @@ impl Session {
             others: RwSignal::new(Vec::new()),
             undo: RwSignal::new(None),
             known: StoredValue::new(text(&Roster::default())),
-            expanded: RwSignal::new(Vec::new()),
-            follow_up_open: RwSignal::new(false),
             record: RwSignal::new(None),
             loading: RwSignal::new(false),
             saving: RwSignal::new(false),
@@ -99,12 +95,6 @@ impl Session {
         if let Some(undo) = self.undo.try_update(Option::take).flatten() {
             self.set_roster(undo.before);
         }
-    }
-
-    pub(super) fn forget_roll(self, source: Source) {
-        let key = (self.sheet.with_untracked(|s| s.routine), source);
-        self.expanded
-            .update(|list| list.retain(|item| *item != key));
     }
 
     /// Whether the characters may change: the record is read and no other tab has changed it.
@@ -260,8 +250,6 @@ impl Session {
         roster.reset();
         self.set_roster(roster);
         self.undo.set(None);
-        self.expanded.set(Vec::new());
-        self.follow_up_open.set(false);
         self.persist();
     }
 }

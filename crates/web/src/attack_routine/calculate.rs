@@ -23,9 +23,9 @@ impl Breakdown {
 
     /// The attack bonus, then what a condition adds to it: `+12, +4 Smite (conditional)`.
     pub(crate) fn attack_text(&self) -> String {
-        let mut text = format!("{:+}", self.bonus());
+        let mut text = signed(self.bonus());
         for (label, value) in &self.conditional_attack {
-            text.push_str(&format!(", {value:+} {label}"));
+            text.push_str(&format!(", {} {label}", signed(*value)));
         }
         text
     }
@@ -37,51 +37,108 @@ impl Breakdown {
         ]
     }
 
-    pub(crate) fn damage_text(&self) -> String {
+    /// The base damage with its numbers: `1d8+9`.
+    pub(crate) fn damage_total(&self) -> String {
         let flat: i32 = self.damage.iter().map(|(_, value)| value).sum();
-        let mut per_hit = self.base.clone();
+        let mut total = self.base.clone();
         if flat != 0 {
-            per_hit.push_str(&format!(" {flat:+}"));
+            total.push_str(&signed(flat));
         }
-        let mut once = String::new();
-        let mut conditional = String::new();
-        for (label, value) in &self.conditional_damage {
-            conditional.push_str(&format!(" {value:+} {label}"));
-        }
-        for extra in &self.extra {
-            let expression = extra.expression.trim();
-            if expression.is_empty() {
-                continue;
-            }
-            let target = match extra.timing {
-                Timing::Hit => &mut per_hit,
-                Timing::Roll => &mut once,
-                Timing::Conditional => &mut conditional,
-            };
-            if expression.starts_with(['+', '-', '−']) {
-                target.push(' ');
-            } else {
-                target.push_str(" + ");
-            }
-            target.push_str(expression);
-            match extra.timing {
-                Timing::Roll => target.push_str(" (once per roll)"),
-                Timing::Conditional => target.push_str(" (conditional)"),
-                Timing::Hit => {}
-            }
-        }
-        let mut damage = if self.arrows {
-            format!("2 × ({per_hit}){once}{conditional}")
-        } else {
-            format!("{per_hit}{once}{conditional}")
-        };
-        let crit = self.crit.trim();
-        if !crit.is_empty() {
-            damage.push_str(" · ");
-            damage.push_str(crit);
-        }
-        damage
+        total
     }
+
+    /// The damage of extra dice that come with this timing, without the condition or limit.
+    pub(crate) fn extras(&self, timing: Timing) -> impl Iterator<Item = &str> {
+        self.extra
+            .iter()
+            .filter(move |extra| extra.timing == timing)
+            .map(|extra| extra.expression.trim())
+            .filter(|expression| !expression.is_empty())
+    }
+
+    /// What the damage of every hit is: `2 × (1d8+4 + 1d6 fire)`.
+    pub(crate) fn damage_per_hit(&self) -> String {
+        let mut text = self.damage_total();
+        for extra in self.extras(Timing::Hit) {
+            push_extra(&mut text, extra);
+        }
+        if self.arrows {
+            text = format!("2 × ({text})");
+        }
+        text
+    }
+
+    /// The critical range and multiplier as print writes them: `19–20/×2`.
+    pub(crate) fn crit_text(&self) -> String {
+        Self::crit_of(&self.crit)
+    }
+
+    pub(crate) fn crit_of(crit: &str) -> String {
+        let text = crit.trim().replace('-', "–");
+        text.replace(['x', 'X'], "×")
+    }
+
+    /// The damage of a roll in one line. A condition is no part of it.
+    pub(crate) fn damage_line(&self) -> String {
+        self.damage(false)
+    }
+
+    /// The damage of a roll, with what a condition adds to it.
+    pub(crate) fn damage_text(&self) -> String {
+        self.damage(true)
+    }
+
+    fn damage(&self, conditions: bool) -> String {
+        let mut text = self.damage_per_hit();
+        for extra in self.extras(Timing::Roll) {
+            push_extra(&mut text, extra);
+            text.push_str(" (once per roll)");
+        }
+        if conditions {
+            for (label, value) in &self.conditional_damage {
+                text.push_str(&format!(" {} {label}", signed(*value)));
+            }
+            for extra in self.extras(Timing::Conditional) {
+                push_extra(&mut text, extra);
+                text.push_str(" (conditional)");
+            }
+        }
+        let crit = self.crit_text();
+        if !crit.is_empty() {
+            text.push_str(", ");
+            text.push_str(&crit);
+        }
+        text
+    }
+
+    /// What each condition adds: `+4 Smite (conditional), damage +6`.
+    pub(crate) fn conditions(&self) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        let mut damage: Vec<_> = self.conditional_damage.iter().collect();
+        for (label, value) in &self.conditional_attack {
+            let mut line = format!("{} {label}", signed(*value));
+            if let Some(index) = damage.iter().position(|(other, _)| other == label) {
+                line.push_str(&format!(", damage {}", signed(damage.remove(index).1)));
+            }
+            lines.push(line);
+        }
+        for (label, value) in damage {
+            lines.push(format!("Damage {} {label}", signed(*value)));
+        }
+        for extra in self.extras(Timing::Conditional) {
+            lines.push(format!("Damage {extra} (conditional)"));
+        }
+        lines
+    }
+}
+
+fn push_extra(text: &mut String, expression: &str) {
+    text.push_str(if expression.starts_with(['+', '-', '−']) {
+        " "
+    } else {
+        " + "
+    });
+    text.push_str(expression);
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +163,15 @@ impl Roll {
             source => source.label(),
         }
     }
+
+    /// The role where it says more than the number of the roll does.
+    pub(crate) fn tag(&self, haste: bool) -> &'static str {
+        match self.source {
+            Source::Primary(_) | Source::Natural(..) if !self.secondary => "",
+            _ if self.secondary => "Secondary",
+            _ => self.role(haste),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,47 +192,81 @@ pub(crate) struct Sequence {
 pub(crate) const NO_WEAPON: char = '—';
 
 const ONE_HANDED_GRIP: &str =
-    "Two-handed weapon in a One-handed grip: STR and Power Attack count as for one hand.";
+    "Two-handed weapon in one hand: Strength and Power Attack count as for one hand.";
+
+/// The rule of a part of a sum, by the name of the part.
+pub(crate) fn rule(part: &str, roll: &Roll, routine: Routine) -> Option<&'static str> {
+    Some(match part {
+        "Second attack" | "Third attack" | "Fourth attack" => "ref/rule/full-attack",
+        "Dexterity" if roll.use_ == Use::Melee => "ref/feat/weapon-finesse",
+        "Improvised throw" => "ref/rule/weapons",
+        "Two-Weapon Fighting" => "ref/rule/two-weapon-fighting",
+        "Secondary natural attack" => "ref/umr/natural-attacks",
+        "Multiattack" => "ref/feat/multiattack",
+        "Haste" => "ref/spell/haste",
+        "Power Attack" => "ref/feat/power-attack",
+        "Combat Expertise" => "ref/feat/combat-expertise",
+        "Fight defensively" => "ref/misc/fighting-defensively",
+        "Deadly Aim" => "ref/feat/deadly-aim",
+        "Rapid Shot" => "ref/feat/rapid-shot",
+        "Manyshot" => "ref/feat/manyshot",
+        "Spell Combat" => "ref/class/magus",
+        "Flurry base attack" | "Flurry of blows" if routine == Routine::Unchained => {
+            "ref/class/unchained-monk"
+        }
+        "Flurry base attack" | "Flurry of blows" => "ref/class/monk",
+        _ => return None,
+    })
+}
 
 impl Sequence {
-    /// The routine in short: every attack bonus, and the damage of the first roll that has a
-    /// weapon. A roll without a weapon is a dash. The damage names its roll when another roll
-    /// deals other damage.
-    pub(crate) fn headline(&self) -> Option<(String, String)> {
-        let mut attack = String::new();
-        let mut rolls: Vec<(usize, &Breakdown)> = Vec::new();
-        let mut conditional: Vec<&(String, i32)> = Vec::new();
-        for (index, roll) in self.rows.iter().enumerate() {
-            if index != 0 {
-                attack.push('/');
-            }
-            let Some(math) = &roll.math else {
-                attack.push(NO_WEAPON);
-                continue;
-            };
-            attack.push_str(&format!("{:+}", math.bonus()));
-            rolls.push((index + 1, math));
-            for term in &math.conditional_attack {
-                if !conditional.contains(&term) {
-                    conditional.push(term);
-                }
+    /// The attack bonuses: `+10/+5`. A roll without a weapon is a dash.
+    pub(crate) fn bonuses(&self) -> Vec<String> {
+        let bonus = |roll: &Roll| match &roll.math {
+            Some(math) => signed(math.bonus()),
+            None => NO_WEAPON.to_string(),
+        };
+        self.rows.iter().map(bonus).collect()
+    }
+
+    /// What each condition adds, once for all rolls that have it.
+    pub(crate) fn conditions(&self) -> Vec<String> {
+        let maths = || self.rows.iter().filter_map(|roll| roll.math.as_ref());
+        let mut lines: Vec<String> = Vec::new();
+        for line in maths().flat_map(Breakdown::conditions) {
+            if !lines.contains(&line) {
+                lines.push(line);
             }
         }
-        let (number, first) = *rolls.first()?;
-        for term in conditional {
-            attack.push_str(&format!(", {:+} {}", term.1, term.0));
-            if rolls
-                .iter()
-                .any(|(_, math)| !math.conditional_attack.contains(term))
-            {
-                attack.push_str(" on some rolls");
+        for line in &mut lines {
+            if maths().any(|math| !math.conditions().contains(line)) {
+                line.push_str(" on some rolls");
             }
         }
-        let mut damage = first.damage_text();
-        if rolls.iter().any(|(_, math)| math.damage_text() != damage) {
-            damage.push_str(&format!(" (roll {number})"));
+        lines
+    }
+
+    /// The damage of the first roll that has a weapon. It names its roll when another roll deals
+    /// other damage.
+    pub(crate) fn first_damage(&self) -> Option<String> {
+        let mut rolls = (self.rows.iter().enumerate())
+            .filter_map(|(index, roll)| Some((index + 1, roll.math.as_ref()?.damage_line())));
+        let (number, mut first) = rolls.next()?;
+        if rolls.any(|(_, damage)| damage != first) {
+            first.push_str(&format!(" (roll {number})"));
         }
-        Some((attack, damage))
+        Some(first)
+    }
+
+    /// The routine for a screen reader, when it has a weapon.
+    pub(crate) fn spoken(&self) -> Option<String> {
+        let damage = self.first_damage()?;
+        let mut text = self.bonuses().join("/").replace(NO_WEAPON, "no weapon");
+        for line in self.conditions() {
+            text.push_str(", ");
+            text.push_str(&line);
+        }
+        Some(format!("Attack {text}, damage {damage}"))
     }
 
     pub(crate) fn copy_text(&self) -> String {
@@ -231,6 +331,94 @@ fn damage_feat_step(bab: i32) -> i32 {
 }
 
 impl Worksheet {
+    fn with(&self, set: impl FnOnce(&mut Combat)) -> Sequence {
+        let mut sheet = self.clone();
+        set(&mut sheet.combat);
+        sheet.sequence()
+    }
+
+    /// What a feat does to the rolls on screen: `−2 to hit, +4 damage; off hand +2`.
+    pub(crate) fn effect(&self, feat: Feat) -> String {
+        let label = feat.label();
+        match feat {
+            Feat::Rapid => return "−2 to hit, one more roll".into(),
+            Feat::Many => return "Two arrows on the first roll".into(),
+            _ => {}
+        }
+        let sequence = self.with(|combat| combat.set_feat(feat, true));
+        let value = |terms: &[(String, i32)]| {
+            (terms.iter().find(|(name, _)| name == label)).map(|(_, value)| *value)
+        };
+        let rolls: Vec<(&Roll, i32, i32)> = (sequence.rows.iter())
+            .chain(std::iter::once(&sequence.follow_up))
+            .filter_map(|roll| {
+                let math = roll.math.as_ref()?;
+                let hit = value(&math.attack)?;
+                Some((roll, hit, value(&math.damage).unwrap_or_default()))
+            })
+            .collect();
+        let Some((_, hit, damage)) = rolls.first() else {
+            return String::new();
+        };
+        let mut text = format!("{} to hit", signed(*hit));
+        if feat == Feat::Expertise {
+            text.push_str(&format!(", {} AC", signed(-hit)));
+            return text;
+        }
+        text.push_str(&format!(", {} damage", signed(*damage)));
+        if let Some((roll, _, other)) = rolls.iter().find(|(_, _, other)| other != damage) {
+            let who = if roll.secondary {
+                "natural attacks"
+            } else if roll.hand == Hand::Off {
+                "off hand"
+            } else {
+                return text;
+            };
+            text.push_str(&format!("; {who} {}", signed(*other)));
+        }
+        text
+    }
+
+    /// Why a feat does nothing now.
+    pub(crate) fn blocked(&self, feat: Feat, sequence: &Sequence) -> Option<&'static str> {
+        let full = self.routine == Routine::Full;
+        let (open, reason) = match feat {
+            Feat::Power if self.sequence_bab() < 1 => (false, "Needs base attack +1"),
+            Feat::Aim if self.sequence_bab() < 1 => (false, "Needs base attack +1"),
+            Feat::Power => (sequence.power_available, "Needs a melee weapon"),
+            Feat::Expertise => (sequence.melee, "Needs a melee weapon"),
+            Feat::Aim => (sequence.aim_available, "Needs a ranged weapon"),
+            Feat::Rapid if self.routine == Routine::SpellCombat => (false, "Not with Spell Combat"),
+            Feat::Rapid if !self.routine.full() => (false, "Needs a full attack"),
+            Feat::Rapid => (sequence.rapid_available, "Needs a ranged weapon"),
+            Feat::Many if !full => (false, "Needs a full attack"),
+            Feat::Many => (sequence.many_available, "Needs a bow on the first roll"),
+        };
+        (!open).then_some(reason)
+    }
+
+    /// The monk level from which the flurry on screen has the ki attack.
+    pub(crate) fn has_ki(&self) -> bool {
+        let level = self.who.flurry_level();
+        match self.routine {
+            Routine::Original => level >= 4,
+            Routine::Unchained => level >= 3,
+            _ => false,
+        }
+    }
+
+    /// `One more roll at +8`.
+    pub(crate) fn ki_effect(&self) -> String {
+        let sequence = self.with(|combat| combat.ki = true);
+        let math = (sequence.rows.iter())
+            .find(|roll| roll.source == Source::Ki)
+            .and_then(|roll| roll.math.as_ref());
+        math.map_or_else(
+            || "One more roll".into(),
+            |math| format!("One more roll at {}", signed(math.bonus())),
+        )
+    }
+
     pub(crate) fn sequence_bab(&self) -> i32 {
         if self.routine.flurry() {
             self.who.other_bab + self.who.flurry_level()
@@ -694,7 +882,7 @@ impl Worksheet {
         };
         result
             .attack
-            .push((if flurry { "Flurry BAB" } else { "BAB" }.into(), bab));
+            .push((if flurry { "Flurry base attack" } else { "Base attack" }.into(), bab));
         term(
             &mut result.attack,
             if secondary {
@@ -706,7 +894,11 @@ impl Worksheet {
             } else if matches!(slot.source, Source::Manual(_)) {
                 "Chosen step"
             } else {
-                "BAB step"
+                match slot.step {
+                    -5 => "Second attack",
+                    -10 => "Third attack",
+                    _ => "Fourth attack",
+                }
             },
             slot.step,
         );
@@ -718,16 +910,16 @@ impl Worksheet {
         }
         term(&mut result.attack, "Size", self.who.size.attack());
         term(&mut result.attack, "Enhancement", weapon.enhancement);
-        term(&mut result.attack, "Other attack", weapon.other_attack);
+        term(&mut result.attack, "Weapon bonus", weapon.other_attack);
         if self.combat.haste {
             term(&mut result.attack, "Haste", 1);
         }
-        term(&mut result.attack, "Turn adjustment", self.combat.attack);
+        term(&mut result.attack, "Other to hit", self.combat.attack);
         if weapon.improvised(slot.use_) {
             term(&mut result.attack, "Improvised throw", -4);
             result
                 .notes
-                .push("This profile has no thrown capability. Improvised throw −4.");
+                .push("This weapon is not made to be thrown.");
             // Weapon Types: such an attack threatens only on a 20 and deals double damage.
             if !result.crit.trim().is_empty() {
                 result.crit = "×2".into();
@@ -748,14 +940,14 @@ impl Worksheet {
             && weapon.family == Family::Composite
             && self.who.strength < weapon.rating
         {
-            term(&mut result.attack, "Below composite STR rating", -2);
+            term(&mut result.attack, "Below strength rating", -2);
             result
                 .notes
-                .push("STR is below the composite bow’s rating.");
+                .push("Strength is below the rating of the bow.");
         }
         if !follow_up {
             if flurry && self.routine == Routine::Original {
-                term(&mut result.attack, "Original flurry", -2);
+                term(&mut result.attack, "Flurry of blows", -2);
             }
             if flurry
                 && (!weapon.monk()
@@ -774,8 +966,8 @@ impl Worksheet {
             if self.twf() && !secondary && !natural {
                 if self.who.shield_master && weapon.shield {
                     result
-                        .attack
-                        .push(("Shield Master removes TWF penalty".into(), 0));
+                        .notes
+                        .push("Shield Master removes the two-weapon penalty.");
                 } else {
                     // Primary attacks use the opening off-hand profile. An off-hand
                     // override affects only the roll that uses it.
@@ -822,9 +1014,9 @@ impl Worksheet {
         if damage != Ability::None {
             result.damage_ability = Some(result.damage.len());
             let (label, cap) = match (slot.use_, damage, weapon.family) {
-                (Use::Projectile, Ability::Strength, Family::Bow) => ("Bow STR (penalty only)", 0),
+                (Use::Projectile, Ability::Strength, Family::Bow) => ("Strength", 0),
                 (Use::Projectile, Ability::Strength, Family::Composite) => {
-                    ("Composite STR (rating cap)", weapon.rating)
+                    ("Strength", weapon.rating)
                 }
                 _ => (damage.label(), i32::MAX),
             };
@@ -851,13 +1043,13 @@ impl Worksheet {
             if weapon.family == Family::Composite && modifier.max(scaled) > cap {
                 result
                     .notes
-                    .push("Composite bow caps STR damage at its rating.");
+                    .push("The bow adds no more Strength than its rating.");
             }
             result.damage.push((label, scaled.min(cap)));
         }
         term(&mut result.damage, "Enhancement", weapon.enhancement);
-        term(&mut result.damage, "Other damage", weapon.other_damage);
-        term(&mut result.damage, "Turn adjustment", self.combat.damage);
+        term(&mut result.damage, "Weapon bonus", weapon.other_damage);
+        term(&mut result.damage, "Other damage", self.combat.damage);
 
         if melee && self.combat.power {
             let step = damage_feat_step(bab);
@@ -901,9 +1093,9 @@ impl Worksheet {
             };
             if applies {
                 let label = if modifier.name.trim().is_empty() {
-                    "Named modifier"
+                    "Change"
                 } else {
-                    &modifier.name
+                    modifier.name.trim()
                 };
                 if modifier.extra.timing == Timing::Conditional {
                     let label = format!("{} (conditional)", label.trim());

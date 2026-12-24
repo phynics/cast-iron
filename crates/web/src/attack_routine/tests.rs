@@ -208,18 +208,18 @@ fn twf_penalties_shield_master_and_damage_terms_are_independent() {
     assert_eq!(math(&sequence, Source::Off(0)).bonus(), 11);
     assert_eq!(math(&sequence, Source::Primary(0)).bonus(), 8);
     let off = math(&sequence, Source::Off(0));
-    assert_eq!(damage(off, "Half STR"), Some(2));
+    assert_eq!(damage(off, "Half Strength"), Some(2));
     assert_eq!(damage(off, "Power Attack"), Some(3));
     assert_eq!(damage(off, "Enhancement"), Some(1));
     sheet.who.double_slice = true;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Off(0)), "STR"),
+        damage(math(&sheet.sequence(), Source::Off(0)), "Strength"),
         Some(5)
     );
     sheet.who.strength = -3;
     sheet.who.double_slice = false;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Off(0)), "STR"),
+        damage(math(&sheet.sequence(), Source::Off(0)), "Strength"),
         Some(-3)
     );
 
@@ -270,7 +270,7 @@ fn secondary_roles_and_scoped_modifiers_keep_identity() {
     sheet.combat.natural = true;
     let source = Source::Natural(claw, 0);
     assert_eq!(math(&sheet.sequence(), source).bonus(), 11);
-    assert_eq!(damage(math(&sheet.sequence(), source), "Half STR"), Some(2));
+    assert_eq!(damage(math(&sheet.sequence(), source), "Half Strength"), Some(2));
     sheet.who.multiattack = true;
     assert_eq!(math(&sheet.sequence(), source).bonus(), 14);
     sheet.roles_mut().pick(source, Some(axe));
@@ -302,10 +302,10 @@ fn bow_strength_limits_match_in_preview_breakdown_and_copy() {
     use Family::{Bow, Composite};
     use Scaling::{Auto, Half, OneAndHalf};
 
-    const BOW: &str = "Bow STR (penalty only)";
-    const COMPOSITE: &str = "Composite STR (rating cap)";
-    const HALF: &str = "Half Composite STR (rating cap)";
-    const ONE_AND_HALF: &str = "1½ × Composite STR (rating cap)";
+    const BOW: &str = "Strength";
+    const COMPOSITE: &str = "Strength";
+    const HALF: &str = "Half Strength";
+    const ONE_AND_HALF: &str = "1½ × Strength";
     let (mut sheet, id) = armed();
     for (family, strength, rating, scaling, bonus, label, expected, capped) in [
         (Bow, 4, 0, Auto, 9, BOW, 0, false),
@@ -361,13 +361,13 @@ fn bow_strength_limits_match_in_preview_breakdown_and_copy() {
     primary.scaling[Use::Projectile as usize] = Scaling::Auto;
     assert_eq!(bonuses(&sheet.sequence()), [7, 2]);
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Dexterity"),
         Some(3)
     );
     sheet.weapons[0].1.default_use = Use::Melee;
     sheet.weapons[0].1.damage = Ability::Strength;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Strength"),
         Some(-3)
     );
 }
@@ -381,20 +381,20 @@ fn other_projectile_families_and_explicit_choices() {
     assert!(!sheet.sequence().many_available);
     sheet.weapons[0].1.damage = Ability::Dexterity;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Dexterity"),
         Some(3)
     );
     sheet.weapons[0].1.set_family(Family::Sling);
     sheet.weapons[0].1.damage = Ability::Auto;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Strength"),
         Some(-3)
     );
     sheet.weapons[0].1.set_family(Family::Ordinary);
     sheet.weapons[0].1.attack = Ability::Dexterity;
     assert_eq!(bonuses(&sheet.sequence()), [9, 4]);
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "STR"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Strength"),
         Some(-3)
     );
 }
@@ -496,7 +496,7 @@ fn both_flurry_progressions_and_ki_thresholds() {
     let sequence = sheet.sequence();
     assert_eq!(bonuses(&sequence), [4, 4]);
     let primary = math(&sequence, Source::Primary(0));
-    assert_eq!(damage(primary, "STR"), Some(4));
+    assert_eq!(damage(primary, "Strength"), Some(4));
     assert_eq!(damage(primary, "Power Attack"), Some(3));
     sheet.who.monk_level = 4;
     sheet.who.other_bab = 4;
@@ -593,7 +593,7 @@ fn named_flurry_rolls_use_the_chosen_hand_for_scoped_modifiers() {
         assert_eq!(off.bonus(), off_bonus);
         assert_eq!(damage(off, "Primary training"), None);
         assert_eq!(damage(off, "Off-hand training"), Some(5));
-        assert_eq!(damage(off, "STR"), Some(4));
+        assert_eq!(damage(off, "Strength"), Some(4));
         assert_eq!(damage(off, "Power Attack"), Some(3));
         assert!(sequence.copy_text().contains(&format!(
             "Named strike · Axe [Melee] {off_bonus:+} (1d6 +12)"
@@ -698,9 +698,9 @@ fn damage_scaling_can_be_overridden_independently_for_each_use() {
     sheet.weapons[0].1.scaling[Use::Thrown as usize] = Scaling::Half;
     sheet.set_use(Source::Primary(1), axe, Use::Thrown);
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "STR"), Some(4));
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Strength"), Some(4));
     assert_eq!(
-        damage(math(&sequence, Source::Primary(1)), "Half STR"),
+        damage(math(&sequence, Source::Primary(1)), "Half Strength"),
         Some(2)
     );
 }
@@ -856,12 +856,12 @@ fn thrown_weapons_never_get_one_and_half_str_from_two_handed_grip_or_natural_pow
     profile.natural_power = true;
     sheet.set_grip(Grip::Two);
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "STR"), Some(4));
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Strength"), Some(4));
 
     sheet.set_use(Source::Primary(0), spear, Use::Melee);
     let melee_seq = sheet.sequence();
     assert_eq!(
-        damage(math(&melee_seq, Source::Primary(0)), "1½ × STR"),
+        damage(math(&melee_seq, Source::Primary(0)), "1½ × Strength"),
         Some(6)
     );
 }
@@ -892,25 +892,25 @@ fn dex_to_damage_follows_standard_scaling_except_projectile() {
     });
     sheet.combat.natural = true;
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "DEX"), Some(6));
-    assert_eq!(damage(math(&sequence, Source::Off(0)), "Half DEX"), Some(3));
+    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Dexterity"), Some(6));
+    assert_eq!(damage(math(&sequence, Source::Off(0)), "Half Dexterity"), Some(3));
     assert_eq!(
-        damage(math(&sequence, Source::Natural(claw, 0)), "Half DEX"),
+        damage(math(&sequence, Source::Natural(claw, 0)), "Half Dexterity"),
         Some(3)
     );
 
     sheet.who.double_slice = true;
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Off(0)), "DEX"), Some(6));
+    assert_eq!(damage(math(&sequence, Source::Off(0)), "Dexterity"), Some(6));
     assert_eq!(
-        damage(math(&sequence, Source::Natural(claw, 0)), "Half DEX"),
+        damage(math(&sequence, Source::Natural(claw, 0)), "Half Dexterity"),
         Some(3)
     );
 
     sheet.weapons[0].1.set_family(Family::Bow);
     sheet.weapons[0].1.damage = Ability::Dexterity;
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "DEX"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "Dexterity"),
         Some(6)
     );
     let _ = primary_id;
@@ -936,9 +936,9 @@ fn natural_routine_omits_bab_iteratives_and_supports_haste_and_secondary() {
     let [bite, claw, wing] = [bite, claw, wing].map(|id| Source::Natural(id, 0));
     assert_eq!(sources, vec![bite, claw, Source::Extra, wing]);
     assert_eq!(bonuses(&sequence), [20, 20, 20, 15]);
-    assert_eq!(damage(math(&sequence, bite), "1½ × STR"), Some(6));
-    assert_eq!(damage(math(&sequence, claw), "STR"), Some(4));
-    assert_eq!(damage(math(&sequence, wing), "Half STR"), Some(2));
+    assert_eq!(damage(math(&sequence, bite), "1½ × Strength"), Some(6));
+    assert_eq!(damage(math(&sequence, claw), "Strength"), Some(4));
+    assert_eq!(damage(math(&sequence, wing), "Half Strength"), Some(2));
     assert_eq!(sequence.rows[3].role(false), "Secondary natural");
 }
 
@@ -965,7 +965,7 @@ fn spell_combat_allows_secondary_naturals_and_keeps_extra_attack_in_sync() {
     );
     assert_eq!(bonuses(&active), [8, 8, 3, 3]);
     let secondary = math(&active, Source::Natural(bite, 0));
-    assert_eq!(damage(secondary, "Half STR"), Some(2));
+    assert_eq!(damage(secondary, "Half Strength"), Some(2));
     assert!(secondary.notes.is_empty());
 
     sheet.set_grip(Grip::Two);
@@ -1099,7 +1099,7 @@ fn a_two_handed_weapon_in_a_one_handed_grip_says_what_the_grip_does() {
     let sequence = sheet.sequence();
     let roll = math(&sequence, source);
     assert!(roll.notes.contains(&note));
-    assert_eq!(damage(roll, "STR"), Some(4));
+    assert_eq!(damage(roll, "Strength"), Some(4));
     assert_eq!(damage(roll, "Power Attack"), Some(4));
 
     sheet.set_grip(Grip::Two);
@@ -1107,7 +1107,7 @@ fn a_two_handed_weapon_in_a_one_handed_grip_says_what_the_grip_does() {
     let roll = math(&sequence, source);
     assert_eq!(sheet.grip_note(), None);
     assert!(roll.notes.is_empty());
-    assert_eq!(damage(roll, "1½ × STR"), Some(6));
+    assert_eq!(damage(roll, "1½ × Strength"), Some(6));
     assert_eq!(damage(roll, "Power Attack"), Some(6));
 
     // Hands do not count for natural attacks or for a bow.
@@ -1300,7 +1300,7 @@ fn natural_attacks_without_a_weapon_attack_are_primary() {
             .collect::<Vec<_>>()
     };
     let source = Source::Natural(claw, 0);
-    let half = damage(math(&sheet.sequence(), source), "Half STR");
+    let half = damage(math(&sheet.sequence(), source), "Half Strength");
     assert!(half.is_some());
     assert_eq!(own(&sheet).len(), 1);
     // An empty hand: each claw has the full bonus and Strength, whatever the grip is.
@@ -1311,7 +1311,7 @@ fn natural_attacks_without_a_weapon_attack_are_primary() {
         let claws = own(&sheet);
         assert_eq!(claws.len(), 2);
         assert!(claws.iter().all(|c| !c.0 && c.1 == bonus));
-        let full = damage(math(&sheet.sequence(), source), "STR");
+        let full = damage(math(&sheet.sequence(), source), "Strength");
         assert_eq!(full, Some(sheet.who.strength));
     }
     // A weapon in the off hand alone is a weapon attack too.

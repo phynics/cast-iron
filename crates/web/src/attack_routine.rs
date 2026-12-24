@@ -4,7 +4,7 @@
 mod calculate;
 pub(crate) mod saved;
 mod undo;
-pub(crate) use calculate::{Breakdown, NO_WEAPON, Sequence};
+pub(crate) use calculate::{Breakdown, NO_WEAPON, Roll, Sequence, rule};
 pub(crate) use undo::{Roster, Undo};
 
 macro_rules! choices {
@@ -40,15 +40,15 @@ macro_rules! choices {
 
 choices!(Routine {
     Full => "Full attack",
-    Natural => "Full attack · Natural attacks",
+    Natural => "Natural attacks",
     Single => "Single attack",
-    Original => "Flurry · Original monk",
-    Unchained => "Flurry · Unchained monk",
+    Original => "Flurry of blows",
+    Unchained => "Flurry of blows",
     SpellCombat => "Spell Combat",
 });
 choices!(Grip { One => "One-handed", Two => "Two-handed", Pair => "Two weapons" });
 choices!(Handling { One => "One-handed", Light => "Light", Two => "Two-handed" });
-choices!(Fighting { None => "None", Basic => "Two-Weapon Fighting", Improved => "Improved TWF", Greater => "Greater TWF" });
+choices!(Fighting { None => "None", Basic => "Two-Weapon Fighting", Improved => "Improved Two-Weapon Fighting", Greater => "Greater Two-Weapon Fighting" });
 choices!(Flurry { None => "None", Original => "Original monk", Unchained => "Unchained monk" });
 choices!(Size = Medium {
     Fine => "Fine",
@@ -73,9 +73,26 @@ choices!(Family {
     OtherProjectile => "Other projectile",
 });
 choices!(Use { Melee => "Melee", Thrown => "Thrown", Projectile => "Projectile" });
-choices!(Ability { Auto => "Auto", Strength => "STR", Dexterity => "DEX", None => "None" });
+choices!(Ability { Auto => "Auto", Strength => "Strength", Dexterity => "Dexterity", None => "None" });
 choices!(Scaling { Auto => "Auto", Half => "Half", Full => "Full", OneAndHalf => "1½ ×" });
 choices!(Timing { Hit => "Per hit", Roll => "Once per roll", Conditional => "Conditional" });
+
+choices!(Feat {
+    Power => "Power Attack",
+    Aim => "Deadly Aim",
+    Rapid => "Rapid Shot",
+    Many => "Manyshot",
+    Expertise => "Combat Expertise",
+});
+
+/// A number with its sign, as print writes it.
+pub(crate) fn signed(value: i32) -> String {
+    if value < 0 {
+        format!("−{}", -value)
+    } else {
+        format!("+{value}")
+    }
+}
 
 impl Routine {
     pub(crate) fn flurry(self) -> bool {
@@ -233,23 +250,6 @@ impl Weapon {
             &Use::ALL[..2]
         }
     }
-
-    pub(crate) fn choice(&self) -> String {
-        use std::fmt::Write as _;
-
-        let mut label = format!("{} · {} · {}", self.name, self.base, self.family.label());
-        if self.enhancement != 0 {
-            let _ = write!(label, " · {:+} enhancement", self.enhancement);
-        }
-        if self.other_attack != 0 || self.other_damage != 0 {
-            let _ = write!(
-                label,
-                " · {:+} attack / {:+} damage",
-                self.other_attack, self.other_damage
-            );
-        }
-        label
-    }
 }
 
 /// Source identity is independent of visual order and of the assigned profile.
@@ -329,6 +329,30 @@ pub(crate) struct Additional {
     pub(crate) step: i32,
 }
 
+impl Modifier {
+    /// What it adds: `+4 / +6`, `+2 to hit`, `1d6 fire`.
+    pub(crate) fn sum(&self) -> String {
+        let mut text = match (self.attack, self.damage) {
+            (0, 0) => String::new(),
+            (attack, 0) => format!("{} to hit", signed(attack)),
+            (0, damage) => format!("{} damage", signed(damage)),
+            (attack, damage) => format!("{} / {}", signed(attack), signed(damage)),
+        };
+        let extra = self.extra.expression.trim();
+        if !extra.is_empty() {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            text.push_str(extra);
+        }
+        text
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.name.trim().is_empty() && self.sum().is_empty()
+    }
+}
+
 /// The options of one turn.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Combat {
@@ -349,6 +373,28 @@ pub(crate) struct Combat {
     pub(crate) damage: i32,
     pub(crate) casting_penalty: i32,
     pub(crate) spellstrike: Spellstrike,
+}
+
+impl Combat {
+    pub(crate) fn feat(&self, feat: Feat) -> bool {
+        match feat {
+            Feat::Power => self.power,
+            Feat::Aim => self.aim,
+            Feat::Rapid => self.rapid,
+            Feat::Many => self.many,
+            Feat::Expertise => self.expertise,
+        }
+    }
+
+    pub(crate) fn set_feat(&mut self, feat: Feat, on: bool) {
+        *match feat {
+            Feat::Power => &mut self.power,
+            Feat::Aim => &mut self.aim,
+            Feat::Rapid => &mut self.rapid,
+            Feat::Many => &mut self.many,
+            Feat::Expertise => &mut self.expertise,
+        } = on;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -438,6 +484,28 @@ pub(crate) struct Checklist {
     pub(crate) spell_combat: bool,
 }
 
+impl Checklist {
+    pub(crate) fn feat(&self, feat: Feat) -> bool {
+        match feat {
+            Feat::Power => self.power,
+            Feat::Aim => self.aim,
+            Feat::Rapid => self.rapid,
+            Feat::Many => self.many,
+            Feat::Expertise => self.expertise,
+        }
+    }
+
+    pub(crate) fn set_feat(&mut self, feat: Feat, on: bool) {
+        *match feat {
+            Feat::Power => &mut self.power,
+            Feat::Aim => &mut self.aim,
+            Feat::Rapid => &mut self.rapid,
+            Feat::Many => &mut self.many,
+            Feat::Expertise => &mut self.expertise,
+        } = on;
+    }
+}
+
 /// What lasts between sessions, beside the weapons. The field names are the saved names. A new
 /// field reads as its default from an older record.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -520,6 +588,7 @@ impl Worksheet {
             None => self.add_weapon(weapon),
         };
         if natural {
+            self.who.has.natural = true;
             for hand in [&mut self.who.primary, &mut self.who.off] {
                 *hand = hand.filter(|held| *held != id);
             }
@@ -568,18 +637,6 @@ impl Worksheet {
         self.routine == Routine::Full && self.grip() == Grip::Pair
     }
 
-    /// The hand that a new weapon fills unless the reader chooses otherwise.
-    pub(crate) fn empty_hand(&self) -> Option<Hand> {
-        let empty = |id: Option<WeaponId>| id.and_then(|id| self.weapon(id)).is_none();
-        if empty(self.who.primary) {
-            Some(Hand::Primary)
-        } else if self.twf() && empty(self.who.off) {
-            Some(Hand::Off)
-        } else {
-            None
-        }
-    }
-
     pub(crate) fn choose_routine(&mut self, routine: Routine) {
         self.routine = routine;
     }
@@ -602,6 +659,54 @@ impl Worksheet {
             Flurry::Original => self.who.other_bab + level * 3 / 4,
             Flurry::Unchained => self.who.other_bab + level,
         }
+    }
+
+    /// Whether the character attacks with natural attacks.
+    pub(crate) fn has_naturals(&self) -> bool {
+        self.who.has.natural
+    }
+
+    /// The routines that the character has. Everybody has the first two.
+    pub(crate) fn routines(&self) -> Vec<Routine> {
+        let mut list = vec![Routine::Full, Routine::Single];
+        if self.has_naturals() {
+            list.push(Routine::Natural);
+        }
+        match self.who.flurry {
+            Flurry::None => {}
+            Flurry::Original => list.push(Routine::Original),
+            Flurry::Unchained => list.push(Routine::Unchained),
+        }
+        if self.who.has.spell_combat {
+            list.push(Routine::SpellCombat);
+        }
+        list
+    }
+
+    /// Takes from the turn what the character no longer has.
+    pub(crate) fn settle(&mut self) {
+        for &feat in Feat::ALL {
+            if !self.who.has.feat(feat) {
+                self.combat.set_feat(feat, false);
+            }
+        }
+        if !self.has_naturals() {
+            self.combat.natural = false;
+        }
+        let routines = self.routines();
+        if !routines.contains(&self.routine) {
+            // Another kind of monk keeps the flurry.
+            self.routine = routines
+                .into_iter()
+                .find(|routine| self.routine.flurry() && routine.flurry())
+                .unwrap_or_default();
+        }
+    }
+
+    /// The values as nobody has entered them yet.
+    pub(crate) fn has_no_values(&self) -> bool {
+        let who = &self.who;
+        self.base_attack() == 0 && who.strength == 0 && who.dexterity == 0
     }
 
     /// The routine that a character opens with: natural attacks when it holds no weapon.

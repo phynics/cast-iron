@@ -159,6 +159,8 @@ impl Roster {
                     ..turn
                 };
                 if is_new {
+                    // A record of version 1.0 has natural attacks and no list of what is used.
+                    sheet.who.has.natural |= !sheet.who.has.seen && sheet.naturals().next().is_some();
                     sheet.routine = sheet.opening_routine();
                 }
                 sheet
