@@ -19,7 +19,7 @@
 
 [[release]]
 version = "1.2.0"
-corpus = "v0.1.87"
+corpus = "v0.1.88"
 app = [
   "Attack routine keeps your character after a reload.",
   "Back returns to the row that you left, on every page.",
@@ -27,7 +27,13 @@ app = [
   "Spellcasting leaves the focus where you put it while it opens.",
   "Settings says why a library update can come with unchanged rules.",
 ]
-library = []
+library = [
+  "369 alternate racial traits and race heritages from later books are new.",
+  "Archetype filters on class pages catch more clashes between archetypes.",
+  "The Familiar and Animal Companion pages have a heading for each ability.",
+  "29 firearms now list the Firearms weapon group.",
+  "The three Shadow Rat creatures are corrected from the book.",
+]
 
 [[release]]
 version = "1.1.0"
