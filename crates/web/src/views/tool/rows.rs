@@ -576,17 +576,14 @@ pub(crate) fn toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
         // A line stands until its text changes, so that it is said once.
         let text = memo(move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone())));
         live(move || {
-            text.track();
-            match untrack(|| notice.get()) {
-                Some(Notice { text, actions }) => {
-                    let actions: Vec<_> = actions
-                        .into_iter()
-                        .map(|(label, run)| button("text-btn", label, run))
-                        .collect();
-                    view! { <p><span>{text}</span>{actions}</p> }.into_any()
-                }
-                None => ().into_any(),
-            }
+            let Some(text) = text.get() else {
+                return ().into_any();
+            };
+            let actions = untrack(|| notice.get()).map(|notice| notice.actions);
+            let actions: Vec<_> = (actions.into_iter().flatten())
+                .map(|(label, run)| button("text-btn", label, run))
+                .collect();
+            view! { <p><span>{text}</span>{actions}</p> }.into_any()
         })
     });
     let lines: Vec<_> = lines.collect();

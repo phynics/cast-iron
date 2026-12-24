@@ -664,9 +664,9 @@ test("Touch targets are 44 px and the controls have their names", async ({ page 
     const [back, next] = [button(sum, "Previous roll"), button(sum, "Next roll")];
     await expect(back).toHaveAttribute("aria-disabled", "true");
     await next.click();
-    await expect(sum.getByRole("status")).toHaveText("Roll 2 of 2");
+    await expect(sum.locator(".tool-sheet-foot").getByRole("status")).toHaveText("Roll 2 of 2");
     await next.click();
-    await expect(sum.getByRole("status")).toHaveText("Single");
+    await expect(sum.locator(".tool-sheet-foot").getByRole("status")).toHaveText("Single");
     await expect(sum.getByRole("link", { name: "Attacks of opportunity" })).toBeVisible();
     await expect(next).toHaveAttribute("aria-disabled", "true");
   } else {
