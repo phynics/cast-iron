@@ -1,20 +1,20 @@
 name: CI
 
 # Pull requests run only the Rust checks. The full pipeline (content compile and
-# determinism, site build, browser shards) runs on main once a day and on demand; see
-# docs/decisions.md. Release promotion needs a successful full run for the exact
-# main commit, so start one with `gh workflow run ci.yml --ref main` if needed.
+# determinism, site build, browser shards) runs when someone starts it: before a release
+# and after a substantial change (AGENTS.md, "Test scope"). Release promotion needs a
+# successful full run for the exact commit: `gh workflow run ci.yml --ref main`.
 on:
   pull_request:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the push before it. Every other run has a
+# group of its own: a shared group would cancel a release run, or one that waits for it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -25,8 +25,25 @@ jobs:
     name: Rust checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # The changelog check reads the description of the pull request.
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # A pull request is checked out as its merge with main. The changelog check compares
+          # that commit with its first parent.
+          fetch-depth: 2
+      # First, because it takes seconds. The script asks GitHub for the description, so no text
+      # of the pull request reaches a shell, and a rerun of the job reads the current text. An
+      # edit of the description starts no run: `edited` would repeat all Rust checks each time.
+      - name: A change for readers has its line in the changelog
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check-changelog.py --base HEAD^1 --pr "$PR_NUMBER"
       # The browser jobs run in a container whose tag repeats the Playwright version.
       # A lock-file bump that leaves the tag behind would test a different browser
       # build than the package the suite runs, so fail before anything else.
@@ -60,8 +77,10 @@ jobs:
         with:
           path: .cache/sources/cast-iron-data
           key: ${{ steps.corpus.outputs.cache-primary-key }}
-      - name: Release promotion safety checks
-        run: python3 scripts/test-promote-release.py
+      - name: Tests of the release and changelog scripts
+        run: |
+          python3 scripts/test-promote-release.py
+          python3 scripts/test-check-changelog.py
       # A share code names book slots, so sources/published-books.txt may only append to the
       # file on the base branch. The checkout has no history, so fetch the base commit itself.
       - name: Book slots only grow
@@ -76,7 +95,7 @@ jobs:
 
   content:
     name: Content compiler
-    # The full pipeline runs on main only (daily or on demand). Every later job
+    # The full pipeline runs only when it is started by hand. Every later job
     # needs this one, so they are skipped on pull requests as well.
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
