@@ -178,8 +178,8 @@ export class ServerControl {
   reset() {
     return this.post("reset");
   }
-  /** Fault for one path under /cast-iron/: corrupt, stall ({once} stalls only the first request), abort, slow ({ms}), or status ({status}). */
-  hook(relPath: string, mode: "corrupt" | "stall" | "abort" | "slow" | "status", extra: object = {}) {
+  /** Fault for one path under /cast-iron/: corrupt, rewrite ({from, to} in its text), stall ({once} stalls only the first request), abort, slow ({ms}), or status ({status}). */
+  hook(relPath: string, mode: "corrupt" | "rewrite" | "stall" | "abort" | "slow" | "status", extra: object = {}) {
     return this.post("hook", { path: relPath, mode, ...extra });
   }
   unhook(relPath: string) {
@@ -191,9 +191,9 @@ export class ServerControl {
   overlay(dir: string | null) {
     return this.post("overlay", { dir });
   }
-  /** Another shell: its own version and index.html, and with `date` another release date. */
-  shellVersion(version: string, date?: string) {
-    return this.post("shell", { version, date });
+  /** Another shell: its own version and index.html. */
+  shellVersion(version: string) {
+    return this.post("shell", { version });
   }
   /** Another sw.js with the same shell hash, as a deployment that changes only the content gives. */
   shellDate(date: string) {
