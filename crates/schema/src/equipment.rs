@@ -2,7 +2,8 @@
 //!
 //! The corpus does not store them: the compiler reads them from the printed stat blocks of an
 //! item (`docs/decisions/2026-12-22-weapon-and-armor-statistics.md`). An entry can have both
-//! groups, as a shield does.
+//! groups, as a shield does. The one exception is [`WeaponKind`], which print does not state: the
+//! corpus stores it as the reviewed `weapon_kind` of an item.
 //!
 //! The client does not read these keys yet. Without the `printed-fields` feature these fields
 //! of [`crate::RuleEntry`] are zero-sized and skipped, as for [`crate::hazards`].
@@ -42,6 +43,61 @@ pub enum WeaponProficiency {
     Simple,
     Martial,
     Exotic,
+}
+
+/// How a weapon attacks at range, which its printed rows do not say: it decides the Strength
+/// bonus on damage, among other things. A melee weapon that can be thrown is [`Self::Thrown`]
+/// and keeps its [`WeaponClass`]. A weapon without a kind is used in melee, or makes no ranged
+/// attack roll.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WeaponKind {
+    /// Full Strength bonus on damage.
+    Thrown,
+    /// Full Strength bonus on damage.
+    Sling,
+    /// Strength bonus up to the rating of the bow.
+    CompositeBow,
+    /// Only a Strength penalty.
+    Bow,
+    /// No Strength on damage.
+    Crossbow,
+    /// No Strength on damage.
+    Firearm,
+    /// Fired, and none of the above: a blowgun, a wrist launcher, heavy weaponry. No Strength on
+    /// damage, apart from a spear-sling with a strength rating.
+    Projectile,
+}
+
+#[cfg(feature = "printed-fields")]
+impl WeaponKind {
+    pub const ALL: [Self; 7] = [
+        Self::Thrown,
+        Self::Sling,
+        Self::CompositeBow,
+        Self::Bow,
+        Self::Crossbow,
+        Self::Firearm,
+        Self::Projectile,
+    ];
+
+    /// The spelling in the corpus and in the library.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Thrown => "thrown",
+            Self::Sling => "sling",
+            Self::CompositeBow => "composite-bow",
+            Self::Bow => "bow",
+            Self::Crossbow => "crossbow",
+            Self::Firearm => "firearm",
+            Self::Projectile => "projectile",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.slug() == slug)
+    }
 }
 
 /// The group of the weapon table. A ranged weapon is `Ranged`, whatever hands it takes.
@@ -101,6 +157,9 @@ pub enum TypesJoin {
 #[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct WeaponFields {
+    /// Absent from a library of an older corpus, and on a weapon that has no kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WeaponKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proficiency: Option<WeaponProficiency>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -8,7 +8,7 @@ use crate::trades::{read_trades, write_trades};
 use cast_iron_schema::{
     Block, ChallengeRating, Citation, CreatureFields, EntryId, EntryKind, EntryReference,
     Expansion, FeatFields, Inline, ItemFields, Provenance, RaceGroup, Relation, RelationKind,
-    RuleEntry, SpellFields, SpellLevel, TypedFields,
+    RuleEntry, SpellFields, SpellLevel, TypedFields, WeaponKind,
 };
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -325,6 +325,11 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             write_optional_string(out, "slot", &fields.slot);
             write_optional_string(out, "aura", &fields.aura);
             write_optional_string(out, "caster_level", &fields.caster_level);
+            if let Some(kind) = fields.weapon_kind {
+                out.push_str("weapon_kind = ");
+                out.push_str(&tomlutil::string(kind.slug()));
+                out.push('\n');
+            }
             write_pairs(out, "attributes", &fields.attributes);
         }
         TypedFields::Class(fields) => {
@@ -641,6 +646,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             "slot",
             "aura",
             "caster_level",
+            "weapon_kind",
             "attributes",
         ],
         "class" => &[
@@ -772,6 +778,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             slot: optional("slot")?,
             aura: optional("aura")?,
             caster_level: optional("caster_level")?,
+            weapon_kind: weapon_kind(path, table, line("weapon_kind"))?,
             attributes: parse_pairs(path, table, "attributes", line("attributes"))?,
         }),
         "class" => TypedFields::Class(cast_iron_schema::ClassFields {
@@ -817,6 +824,21 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
         }
         "none" => TypedFields::None,
         _ => unreachable!("kind was checked above"),
+    })
+}
+
+/// Reads `weapon_kind` of an item (#1042), one of a closed list.
+fn weapon_kind(path: &Path, table: &toml::Table, line: usize) -> Result<Option<WeaponKind>> {
+    let Some(value) = optional_string(path, table, "weapon_kind", line)? else {
+        return Ok(None);
+    };
+    WeaponKind::from_slug(&value).map(Some).ok_or_else(|| {
+        let known: Vec<&str> = WeaponKind::ALL.iter().map(|kind| kind.slug()).collect();
+        Error::new(
+            path,
+            line,
+            format!("`weapon_kind` {value:?} is not one of {}", known.join(", ")),
+        )
     })
 }
 
@@ -1322,6 +1344,7 @@ mod tests {
                 slot: Some("none".into()),
                 aura: Some("faint".into()),
                 caster_level: Some("3rd".into()),
+                weapon_kind: Some(WeaponKind::CompositeBow),
                 attributes: vec![("Special".into(), "value".into())],
             }),
             TypedFields::Class(cast_iron_schema::ClassFields {
@@ -2174,5 +2197,33 @@ mod tests {
         let aon = text.find("aon = ").unwrap();
         let sources = text.find("[[sources]]").unwrap();
         assert!(aon < sources, "{text}");
+    }
+    #[test]
+    fn a_weapon_kind_is_one_of_a_closed_list() {
+        let read = |value: &str| {
+            let text = format!(
+                "+++\nid = \"ref/eq-weapon/a\"\nkind = \"item\"\ntitle = \"A\"\n\n[fields]\nkind = \"item\"\nweapon_kind = {value}\n+++\n"
+            );
+            read_entry(
+                Path::new("entries/eq-weapon/a.md"),
+                &text,
+                &Config::default(),
+            )
+        };
+        for kind in WeaponKind::ALL {
+            let entry = read(&format!("\"{}\"", kind.slug())).unwrap();
+            let TypedFields::Item(fields) = &entry.fields else {
+                panic!("item fields");
+            };
+            assert_eq!(fields.weapon_kind, Some(kind));
+            // The slug is the spelling of the library too.
+            assert_eq!(
+                toml::Value::try_from(kind).unwrap().as_str(),
+                Some(kind.slug())
+            );
+        }
+        let error = read("\"javelin\"").unwrap_err().to_string();
+        assert!(error.contains("thrown, sling, composite-bow"), "{error}");
+        assert!(read("3").is_err());
     }
 }

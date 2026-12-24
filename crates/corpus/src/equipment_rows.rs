@@ -1,13 +1,16 @@
 //! The values of weapons and armor, read from the stat blocks of an item (#671).
 //!
+//! The compiler writes them into the library, and `corpus-check` reads them to judge the
+//! reviewed `weapon_kind` of an item (#1042).
+//!
 //! The reader is strict, as [`crate::hazard_rows`]: a cell outside its closed list or grammar
 //! gives no value and is reported; a missing label or a printed dash gives no value and no
 //! report. See `docs/corpus-format.md`, "Weapon and armor statistics".
 
 use crate::printed_rows::{Reader, Refusal, Row, is_amount, is_dash, number, stat_blocks};
 use cast_iron_schema::{
-    ArmorClass, ArmorFields, Critical, DamageSize, EntryKind, PhysicalDamage, RuleEntry, TypesJoin,
-    WeaponClass, WeaponDamage, WeaponFields, WeaponProficiency,
+    ArmorClass, ArmorFields, Critical, DamageSize, EntryKind, PhysicalDamage, RuleEntry,
+    TypedFields, TypesJoin, WeaponClass, WeaponDamage, WeaponFields, WeaponProficiency,
 };
 
 /// A stat block with one of these labels states a weapon.
@@ -59,7 +62,7 @@ const SPECIAL: [&str; 22] = [
     "touch",
     "trip",
 ];
-const GROUPS: [&str; 14] = [
+const GROUPS: [&str; 15] = [
     "Axes",
     "Blades, Heavy",
     "Blades, Light",
@@ -67,6 +70,7 @@ const GROUPS: [&str; 14] = [
     "Close",
     "Crossbows",
     "Double",
+    "Firearms",
     "Flails",
     "Hammers",
     "Monk",
@@ -80,6 +84,10 @@ const EXOTIC_KINDS: [&str; 2] = ["firearms", "heavy weaponry"];
 
 /// Sets [`RuleEntry::weapon`] and [`RuleEntry::armor`] of an item from its stat blocks, and
 /// adds the rows it refuses to `refused`. Other kinds and siege engines are left as they are.
+///
+/// The reviewed `weapon_kind` of the corpus moves from the fields into the weapon, so the
+/// library states it once, as `weapon.kind`. An item without weapon statistics keeps it in the
+/// fields, which `corpus-check` refuses.
 pub fn read(entry: &mut RuleEntry, refused: &mut Vec<Refusal>) {
     if entry.kind != EntryKind::Item || entry.id.as_str().starts_with("ref/eq-siegeengine/") {
         return;
@@ -98,7 +106,12 @@ pub fn read(entry: &mut RuleEntry, refused: &mut Vec<Refusal>) {
     let armor = group(entry, &blocks, &ARMOR_MARKERS, "armor", refused)
         .map(|rows| armor(&mut Reader::new(&entry.id, rows, refused)))
         .filter(|fields| *fields != ArmorFields::default());
-    entry.weapon = weapon.map(Box::new);
+    entry.weapon = weapon.map(|mut weapon| {
+        if let TypedFields::Item(fields) = &mut entry.fields {
+            weapon.kind = fields.weapon_kind.take();
+        }
+        Box::new(weapon)
+    });
     entry.armor = armor.map(Box::new);
 }
 
@@ -234,6 +247,8 @@ fn weapon(reader: &mut Reader) -> WeaponFields {
     );
     let capacity = value(reader, &["capacity"], number, "not a whole number");
     WeaponFields {
+        // Reviewed, not printed: [`read`] takes it from the fields.
+        kind: None,
         proficiency,
         class,
         damage,
@@ -551,7 +566,8 @@ fn speed(text: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_corpus::{Config, read_entry};
+    use crate::{Config, read_entry};
+    use cast_iron_schema::WeaponKind;
     use std::path::PathBuf;
 
     fn load(body: &str) -> (RuleEntry, Vec<(String, &'static str)>) {
@@ -582,6 +598,29 @@ mod tests {
     }
 
     #[test]
+    fn the_reviewed_kind_moves_into_the_weapon() {
+        let (mut entry, _) = load(&block(&[
+            "Critical: ×4",
+            "Category: Ranged",
+            "Weapon Group: Firearms",
+        ]));
+        let TypedFields::Item(fields) = &mut entry.fields else {
+            panic!("item fields");
+        };
+        fields.weapon_kind = Some(WeaponKind::Firearm);
+        let mut refused = Vec::new();
+        read(&mut entry, &mut refused);
+        assert!(refused.is_empty(), "{refused:?}");
+        let weapon = entry.weapon.as_deref().unwrap();
+        assert_eq!(weapon.kind, Some(WeaponKind::Firearm));
+        assert_eq!(weapon.groups, ["Firearms"]);
+        let TypedFields::Item(fields) = &entry.fields else {
+            panic!("item fields");
+        };
+        assert_eq!(fields.weapon_kind, None);
+    }
+
+    #[test]
     fn a_double_weapon_reads_both_ends() {
         let body = block(&[
             "Damage: 1d6/1d4 (small), 1d8/1d6 (medium)",
@@ -595,6 +634,7 @@ mod tests {
         ]);
         let (entry, refused) = load(&body);
         let expected = WeaponFields {
+            kind: None,
             proficiency: Some(WeaponProficiency::Exotic),
             class: Some(WeaponClass::TwoHanded),
             damage: vec![
