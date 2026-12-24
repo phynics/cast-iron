@@ -24,17 +24,12 @@
 use crate::files::Publication;
 use crate::load::Stored;
 use cast_iron_schema::books::CATCH_ALL_TITLE;
+pub use cast_iron_schema::books::{PAGE_ORDER_TITLE, UNPAGED_TITLE};
 use cast_iron_schema::{BookIndex, BookNode, BookTree, RuleEntry};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The directory of the curated books.
 pub const BOOKS_DIR: &str = "books";
-
-/// The chapter of a derived book that holds the entries with a page. The client matches the title.
-pub const PAGE_ORDER_TITLE: &str = "Page order";
-
-/// The chapter of a derived book that holds the entries with no page. The client matches the title.
-pub const UNPAGED_TITLE: &str = "Unpaged";
 
 const PAGE_ORDER_REVIEW: &str = "Entries follow their page number. Entries on the same page, and a child nested under its host, are not printed-order evidence.";
 const UNPAGED_REVIEW: &str = "These entries name this publication but their source line gives no page number, so their position is unknown.";

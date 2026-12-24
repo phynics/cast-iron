@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, loadCorpus } from "./fixtures";
-import { bookTrees, chapterIds, type BookTree, type TocNode } from "./helpers";
+import { bookTrees, chapterIds, hasChapterList, type BookTree, type TocNode } from "./helpers";
 
 /**
  * Cases for the saved positional book addresses (`?a=toc-2-26`, `?c=2.26`) that the library's
@@ -66,10 +66,14 @@ function occurrences(node: TocNode, entry: string): number {
   );
 }
 
-/** Published two-level addresses in sorted order: book, then address, so a choice is stable. */
+/**
+ * Published two-level addresses in sorted order: book, then address, so a choice is stable. Only of
+ * books that list chapters: an old address of any other book opens the book page (#1014).
+ */
 function* published(): Generator<{ book: BookTree; anchor: string; stable: string; chapter: number; row: number; chapterId: string; chapterIndex: number }> {
   const table = legacyTable();
   for (const book of [...bookTrees()].sort((a, b) => a.source.localeCompare(b.source))) {
+    if (!hasChapterList(book)) continue;
     const rowsOfChapters = chapterIds(book);
     const rows = Object.entries(table.books[book.source] ?? {}).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
     for (const [anchor, stable] of rows) {
@@ -123,7 +127,7 @@ export function remappedAddress(): PublishedAddress {
 /**
  * A published address whose entry row no node of its book carries now, as when a pin leaves the
  * entry out of the book. The first such address in book and address order. The app opens the chapter
- * (or the top of Contents) for it, with no dead anchor and nothing marked.
+ * (or the book page) for it, with no dead anchor and nothing marked.
  */
 export function goneAddress(): PublishedAddress {
   const present = new Map<string, Set<string>>();

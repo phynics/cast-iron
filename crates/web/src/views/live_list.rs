@@ -28,7 +28,7 @@ use crate::views::filter_menu::{
     one_open,
 };
 use crate::views::icons;
-use crate::views::name_filter::name_field;
+use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
 use crate::views::search::{facet_label, sort_facet_pairs};
 use crate::views::util::{Shared, local_resource, set_title};
@@ -367,7 +367,7 @@ fn page(
         move || {
             let route_with = route_with.clone();
             held.get().then(|| {
-                sort_select(sort, orders, move |order| {
+                sort_select(sort, &orders, move |order| {
                     push(&route_with(
                         applied.get_untracked(),
                         name.get_untracked(),
@@ -398,12 +398,16 @@ fn page(
             || view! { <p class="hint">"The filters could not be loaded. Search still works."</p> },
         )
     };
-    let field = name_field(name.into(), |route, name| match &route {
-        Route::BrowseKind { kind, .. } if categories::filters_in_place(*kind) => {
-            Some(route.with_group(None).with_name(name))
-        }
-        _ => None,
-    });
+    let field = name_field(
+        FILTER_BY_NAME.to_string(),
+        name.into(),
+        |route, name| match &route {
+            Route::BrowseKind { kind, .. } if categories::filters_in_place(*kind) => {
+                Some(route.with_group(None).with_name(name))
+            }
+            _ => None,
+        },
+    );
 
     // ---- the count line ----
     let all_label = format!("Show all {}", kind.label().to_lowercase());
@@ -727,16 +731,18 @@ fn more_filters(
 }
 
 /// The order of the list: a native select, so a phone shows its own picker.
-fn sort_select(
+pub(super) fn sort_select(
     sort: Memo<ListSort>,
-    orders: [ListSort; 2],
+    orders: &[ListSort],
     on_change: impl Fn(ListSort) + 'static,
 ) -> AnyView {
-    let options = [ListSort::Name, orders[0], orders[1]]
-        .into_iter()
-        .map(|order| {
+    let options = std::iter::once(&ListSort::Name)
+        .chain(orders)
+        .map(|&order| {
             let label = match order {
+                ListSort::Name if orders.contains(&ListSort::Page) => "A to Z",
                 ListSort::Name => "Name",
+                ListSort::Page => "Page order",
                 ListSort::RatingUp => "Lowest CR",
                 ListSort::RatingDown => "Highest CR",
                 ListSort::PriceUp => "Lowest price",

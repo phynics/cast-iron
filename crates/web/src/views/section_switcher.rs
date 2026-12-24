@@ -311,6 +311,22 @@ pub fn SectionSwitcher(id: EntryId, book: Option<String>, stops: Vec<Section>) -
     }
 }
 
+/// Keeps the current link of a row that scrolls sideways in sight, now and whenever `track` says
+/// that another one is current: an address can open a part whose link is out of sight.
+pub(super) fn reveal_current(row: NodeRef<leptos::html::Ul>, track: impl Fn() + 'static) {
+    crate::views::util::effect(move || {
+        track();
+        request_animation_frame(move || {
+            if let Some(row) = row.try_get_untracked().flatten()
+                && let Ok(Some(link)) = row.query_selector("a[aria-current]")
+                && let Some(link) = link.dyn_ref::<web_sys::HtmlElement>()
+            {
+                reveal_link(&row, link);
+            }
+        });
+    });
+}
+
 /// The positioned row is the offset parent of each link. Leave page scrolling to the browser.
 pub(super) fn reveal_link(row: &web_sys::HtmlElement, link: &web_sys::HtmlElement) {
     let left = link.offset_left();

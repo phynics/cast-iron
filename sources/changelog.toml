@@ -25,6 +25,7 @@ app = [
   "After you update the rules library, you can filter and sort items by price, filter traps by type and CR and sort them by CR, and filter afflictions by save. These lists have a name field, and their filters take more than one choice.",
   "After you update the rules library, a class page lists the favored class options that each race gives the class, with a link to the race.",
   "An entry lists what it refers to and where it is mentioned as short lines of names, and a long list opens a search that covers only those entries.",
+  "The page of a book lists its entries: a short book in one list in page order, a longer one by kind, with a find field and a choice of A to Z or page order.",
   "Home opens faster, also when you come back to it. Search answers faster, most of all for an exact phrase in quotation marks. The app uses less memory, and reacts sooner to a tap after a start.",
   "Settings shows the version of the app, what changed in the app and the rules library that you have, and what an update changes before you install it. An app update downloads only the files that changed, and checks each of them.",
   "Dice shows the result above the dice, and the whole tool fits the screen of a phone. With the phone held sideways the result stands beside the dice. A tablet or a desktop also lists your last rolls.",

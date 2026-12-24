@@ -171,11 +171,14 @@ pub fn app_report(shell: &ShellInfo) -> String {
 /// The line under a book's title and on its page: `Aug 2009 · 2,994 entries`, or the count alone
 /// when the book has no usable date.
 pub fn book_meta(date: Option<&str>, entries: usize) -> String {
-    let noun = if entries == 1 { "entry" } else { "entries" };
-    let count = format!("{} {noun}", count(entries));
+    book_line(date, &pluralize(entries, "entry", "entries"))
+}
+
+/// [`book_meta`] with a count that is ready to print, such as `14 creatures`.
+pub fn book_line(date: Option<&str>, count: &str) -> String {
     match date.and_then(month_year) {
         Some(when) => format!("{when} · {count}"),
-        None => count,
+        None => count.to_string(),
     }
 }
 

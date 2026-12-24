@@ -21,6 +21,7 @@ import {
   waitHomeIdle,
   waitReady,
   writeMeta,
+  chapterLinks,
 } from "./helpers";
 
 /**
@@ -158,18 +159,17 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   await page.setViewportSize({ width: 390, height: 844 });
   const settle = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))));
 
-  // H1: walking a book's Contents, a focused control never sits under the bottom tab bar.
+  // H1: walking a book's chapters, a focused control never sits under the bottom tab bar.
   await page.goto("#/browse/book/core-rulebook");
-  // The heading appears before the cached Contents load. Starting there can tab into the
+  // The heading appears before the cached chapters load. Starting there can tab into the
   // footer while the list is still empty, and rendering it then pushes the focused link down.
-  const contents = page.getByRole("navigation", { name: "Contents of Core Rulebook" });
-  await expect(contents.getByRole("link").first()).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
   await expect(page.locator("main#main")).toBeFocused();
   await searchIcon(page).focus();
   const nav = page.getByRole("navigation", { name: "Primary" });
   await expect(nav).toBeVisible();
   let scrolled = 0;
-  let reachedContents = false;
+  let reachedChapters = false;
   for (let step = 0; step < 40; step++) {
     await page.keyboard.press(tabKey);
     const state = await page.evaluate(() => {
@@ -177,7 +177,7 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
       const bar = document.querySelector('nav[aria-label="Primary"]')!.getBoundingClientRect();
       return {
         inBar: !!el.closest('nav[aria-label="Primary"]'),
-        inContents: !!el.closest(".book-contents .toc"),
+        inChapters: !!el.closest("ol.book-rows"),
         bottom: el.getBoundingClientRect().bottom,
         barTop: bar.top,
         scrollY: window.scrollY,
@@ -187,9 +187,9 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
     if (state.inBar) continue;
     expect(state.bottom, `focus step ${step} ("${state.name}") ends above the bottom tab bar`).toBeLessThanOrEqual(state.barTop + 0.5);
     scrolled = Math.max(scrolled, state.scrollY);
-    reachedContents ||= state.inContents;
+    reachedChapters ||= state.inChapters;
   }
-  expect(reachedContents, "keyboard focus reaches the book Contents").toBe(true);
+  expect(reachedChapters, "keyboard focus reaches the chapters of the book").toBe(true);
   expect(scrolled).toBeGreaterThan(0);
 
   // M2: a focused scope pill is fully visible, and the Filters button does not cover it.
@@ -639,8 +639,10 @@ test("Large text gives a field and a name the room that the control beside it to
   expect(await overflow(), "Feat chains").toBeLessThanOrEqual(0);
   expect(await cut(".chain-name")).toEqual([]);
   await page.goto("#/browse/book/core-rulebook");
-  await expect(page.locator(".toc-title").first()).toBeVisible();
-  expect(await cut(".toc-row .toc-title")).toEqual([]);
+  await expect(chapterLinks(page).first()).toBeVisible();
+  expect(await overflow(), "a book of chapters").toBeLessThanOrEqual(0);
+  expect(await cut(".book-rows a > span")).toEqual([]);
+  expect(await cut(".book-strip .jump > span")).toEqual([]);
   await page.goto("#/entry/ref/class/wizard");
   await expect(page.locator("h1")).toBeVisible();
   expect(await splitWords(page, "h1")).toEqual([]);

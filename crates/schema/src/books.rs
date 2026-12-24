@@ -8,14 +8,14 @@
 use crate::{Block, BookIndex, BookNode, BookTree, EntryId, EntryKind, LegacyBook, RuleEntry};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Whether Contents leaves out the kinds that the `In this book` links reach.
+/// Whether the chapters leave out the kinds that have a list page of their own.
 ///
 /// The owner decided on 2026-11-07 that Contents does not list the kinds that have their own
 /// list page. Every kind except Rules has one, and the kind links reach each as a list page
 /// filtered to the book, so the exclusion is on.
 pub const LEAVE_OUT_LINKED_KINDS: bool = true;
 
-/// The kinds that `In this book` reaches: every kind with its own list page, which is every kind
+/// The kinds that chapters leave out: every kind with its own list page, which is every kind
 /// except Rules. Rules stay in Contents because they have no list page of their own.
 pub fn linked_kind(kind: EntryKind) -> bool {
     kind != EntryKind::Rule
@@ -149,6 +149,17 @@ pub const CATCH_ALL_TITLE: &str = "New entries (page order)";
 /// reach the reader through their printed chapters, links, or list pages (#363).
 pub fn is_catch_all(node: &BookNode) -> bool {
     node.title == CATCH_ALL_TITLE
+}
+
+/// The compiler's list of the entries of a book by page, and the one of the entries without a page.
+/// A book whose printed chapters are unknown has these two in place of chapters.
+pub const PAGE_ORDER_TITLE: &str = "Page order";
+pub const UNPAGED_TITLE: &str = "Unpaged";
+
+/// Whether a node is such a list or the catch-all. It is no chapter, so the app never names it.
+/// The compiler and the legacy tables still give it an id: saved addresses hold it.
+pub fn is_page_list(node: &BookNode) -> bool {
+    node.title == PAGE_ORDER_TITLE || node.title == UNPAGED_TITLE || is_catch_all(node)
 }
 
 /// The paths of the rows at the top of Contents. Every listed chapter is one row; the catch-all

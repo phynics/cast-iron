@@ -2,7 +2,7 @@
 title: "Books tab and book page"
 date: 2026-11-07
 status: partly-superseded
-superseded_by: ["2026-11-08-manage-books-a-flat-contents-list-and-no-book-page-toggle"]
+superseded_by: ["2026-11-08-manage-books-a-flat-contents-list-and-no-book-page-toggle", "2026-12-24-a-book-page-lists-its-entries"]
 issues: [153, 155, 158, 160]
 prs: []
 area: ui

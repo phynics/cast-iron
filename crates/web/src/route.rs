@@ -150,6 +150,14 @@ pub enum Route {
         source: String,
         chapter: Option<ContentsRow>,
     },
+    /// One kind of a book, on the page of the book (#1014): the open part of its strip, the text of
+    /// its find field and its order. The part that opens first has the address of [`Route::Book`].
+    BookKind {
+        source: String,
+        kind: EntryKind,
+        name: String,
+        sort: ListSort,
+    },
     /// One chapter page of a book. `chapter` is the permanent id: the chapter's anchor or a
     /// slug of its printed title, never its row number. `#/books/<source>/<chapter>` parses
     /// here too, so a hand-written address in the issue's shape still opens the page.
@@ -422,10 +430,19 @@ impl Route {
             },
             ["browse", "book", id] => match percent_decode(id) {
                 Some(source) if retirement(&source).is_some() => retired_book_route(&source),
-                Some(source) if !source.is_empty() => Route::Book {
-                    source: aliased_book_source(&source).to_string(),
-                    chapter: query.and_then(parse_contents_row),
-                },
+                Some(source) if !source.is_empty() => {
+                    let source = aliased_book_source(&source).to_string();
+                    let chapter = query.and_then(parse_contents_row);
+                    match EntryKind::from_slug(&parse_text(query, "kind")) {
+                        Some(kind) if chapter.is_none() => Route::BookKind {
+                            source,
+                            kind,
+                            name: parse_text(query, "name"),
+                            sort: ListSort::parse(&parse_text(query, "sort")),
+                        },
+                        _ => Route::Book { source, chapter },
+                    }
+                }
                 _ => not_found(),
             },
             // A chapter page. The id is one path segment, so it is percent-encoded as a whole;
@@ -634,6 +651,25 @@ impl Route {
                     ),
                     _ => base,
                 }
+            }
+            Route::BookKind {
+                source,
+                kind,
+                name,
+                sort,
+            } => {
+                let mut href = format!(
+                    "#/browse/book/{}?kind={}",
+                    percent_encode(source),
+                    kind.slug()
+                );
+                if !name.trim().is_empty() {
+                    href.push_str(&format!("&name={}", percent_encode(name)));
+                }
+                if let Some(sort) = sort.slug() {
+                    href.push_str(&format!("&sort={sort}"));
+                }
+                href
             }
             Route::BookChapter {
                 source,
@@ -903,15 +939,18 @@ pub enum ListSort {
     PriceUp,
     /// By price, dearest first. Entries without one still come last.
     PriceDown,
+    /// In the order of the pages, on the page of a book. Entries without a page come last.
+    Page,
 }
 
 impl ListSort {
-    pub const ALL: [ListSort; 5] = [
+    pub const ALL: [ListSort; 6] = [
         ListSort::Name,
         ListSort::RatingUp,
         ListSort::RatingDown,
         ListSort::PriceUp,
         ListSort::PriceDown,
+        ListSort::Page,
     ];
 
     /// The `sort=` value. The default order has none.
@@ -922,6 +961,7 @@ impl ListSort {
             ListSort::RatingDown => Some("cr-desc"),
             ListSort::PriceUp => Some("price"),
             ListSort::PriceDown => Some("price-desc"),
+            ListSort::Page => Some("page"),
         }
     }
 
@@ -2558,6 +2598,41 @@ mod tests {
 
     #[test]
     fn book_routes_carry_the_chapter_path_one_based() {
+        let kind = |name: &str, sort| Route::BookKind {
+            source: "inner-sea-gods".into(),
+            kind: EntryKind::ClassOption,
+            name: name.into(),
+            sort,
+        };
+        for (route, href) in [
+            (
+                kind("", ListSort::Name),
+                "#/browse/book/inner-sea-gods?kind=class_option",
+            ),
+            (
+                kind("fire & ash", ListSort::Page),
+                "#/browse/book/inner-sea-gods?kind=class_option&name=fire%20%26%20ash&sort=page",
+            ),
+        ] {
+            assert_eq!(route.href(), href);
+            assert_eq!(Route::parse(href), route);
+        }
+        // An unknown kind opens the book, and a saved row wins over a kind.
+        for (href, chapter) in [
+            ("#/browse/book/b?kind=nonesuch", None),
+            (
+                "#/browse/book/b?c=2&kind=feat",
+                Some(ContentsRow::Position(vec![1])),
+            ),
+        ] {
+            assert_eq!(
+                Route::parse(href),
+                Route::Book {
+                    source: "b".into(),
+                    chapter,
+                }
+            );
+        }
         let plain = Route::Book {
             source: "core-rulebook".into(),
             chapter: None,

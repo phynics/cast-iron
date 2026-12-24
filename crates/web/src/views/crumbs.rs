@@ -119,6 +119,13 @@ pub fn EntryCrumbs(
     book: Option<String>,
     facts: EntryFacts,
 ) -> impl IntoView {
+    // A book that the entry belongs to but whose reading order leaves the kind out still leads back:
+    // its page lists every kind (#1014).
+    let member = book.as_deref().is_some_and(|source| {
+        library
+            .stub(&id)
+            .is_some_and(|stub| library.stub_is_in_source(stub, source))
+    });
     let named = book.filter(|_| library.has_books()).and_then(|source| {
         let title = library.source(&source)?.title.clone();
         Some((source, title))
@@ -145,7 +152,7 @@ pub fn EntryCrumbs(
                 .iter()
                 .position(|tree| tree.source == source)
                 .and_then(|index| library.reading(index))
-                .filter(|reading| reading.contains(&id))
+                .filter(|reading| member || reading.contains(&id))
                 .map_or(Placement::Missing, |reading| Placement::Placed {
                     chapter: reading.chapter(&id).map(|row| {
                         Crumb::new(
