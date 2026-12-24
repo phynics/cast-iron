@@ -3,33 +3,44 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { installedTest as test, distManifest, expect, loadCorpus, ROOT, type Page } from "./fixtures";
 import {
-  buildLibraryWithEntryPatch, closeQuickSearch, findLibraryFile, inlineText, installLibrary,
-  openQuickSearch, quickAllOptions, quickField, quickSearch, waitControlled,
+  buildLibraryWithEntryPatch, closeQuickSearch, findLibraryFile, inlineText, installLibrary, offNotice,
+  openQuickSearch, quickAllOptions, quickField, quickSearch, tableRows, waitControlled,
 } from "./helpers";
 
 const corpus = loadCorpus();
 
-interface Chip {
+interface Rule {
   group: string;
   label: string;
   id: string;
+  /** The heading of the section that the name shows. */
+  section?: string;
+  /** Where `Open the page` goes inside the entry. */
   anchor?: string;
+  /** The bold words that the shown paragraphs start with. */
+  lead?: string;
 }
 
 /**
- * The chips as `crates/web/src/views/quick.rs` lists them, read from the source so that the
+ * The names as `crates/web/src/quick_reference.rs` lists them, read from the source so that the
  * spec follows the constant instead of repeating it. A change to the shape of the constant
  * breaks the count below, and the spec with it.
  */
-function quickChips(): Chip[] {
-  const source = fs.readFileSync(path.join(ROOT, "crates/web/src/views/quick.rs"), "utf8");
-  const constants = new Map<string, Omit<Chip, "group">[]>();
-  const constant = /const (CONDITIONS|ACTIONS|COMBAT_MODIFIERS|EVERY_SESSION): &\[Chip\] = &\[([\s\S]*?)\n\];/g;
+function quickRules(): Rule[] {
+  const source = fs.readFileSync(path.join(ROOT, "crates/web/src/quick_reference.rs"), "utf8");
+  const constants = new Map<string, Omit<Rule, "group">[]>();
+  const constant = /const (CONDITIONS|ACTIONS|COMBAT_MODIFIERS|EVERY_SESSION): &\[Rule\] = &\[([\s\S]*?)\n\];/g;
   for (const [, name, body] of source.matchAll(constant)) {
-    const chips = [...body.matchAll(/chip(?:_at)?\(\s*"([^"]+)",\s*"([^"]+)"(?:,\s*"([^"]+)")?\s*,?\s*\)/g)].map(
-      ([, label, id, anchor]) => ({ label, id, anchor }),
+    const rules = [...body.matchAll(/rule(_at|_table|_from)?\(\s*"([^"]+)",\s*"([^"]+)"(?:,\s*"([^"]+)")?\s*,?\s*\)/g)].map(
+      ([, form, label, id, part]) => ({
+        label,
+        id,
+        section: form === "_from" ? undefined : part,
+        anchor: form === "_at" ? part : undefined,
+        lead: form === "_from" ? part : undefined,
+      }),
     );
-    constants.set(name, chips);
+    constants.set(name, rules);
   }
   const groups: [string, string][] = [
     ["Conditions", "CONDITIONS"],
@@ -37,12 +48,22 @@ function quickChips(): Chip[] {
     ["Combat modifiers", "COMBAT_MODIFIERS"],
     ["Every session", "EVERY_SESSION"],
   ];
-  return groups.flatMap(([group, name]) => (constants.get(name) ?? []).map((chip) => ({ group, ...chip })));
+  return groups.flatMap(([group, name]) => (constants.get(name) ?? []).map((rule) => ({ group, ...rule })));
 }
 
-const chips = quickChips();
+const rules = quickRules();
 const groupNames = ["Conditions", "Actions", "Combat modifiers", "Every session"];
 const groupSizes = [35, 7, 6, 9];
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+const reference = "#/quick/reference";
+const place = (rule: Rule) => `${reference}/${slug(rule.group)}/${slug(rule.label)}`;
+const pageOf = (rule: Rule) => `#/entry/${rule.id}${rule.anchor ? `?a=${rule.anchor}` : ""}`;
+const names = (page: Page) => page.locator("main .quick-name");
+const name = (page: Page, label: string) => page.locator("main").getByRole("button", { name: label, exact: true });
+const text = (page: Page, label: string) => page.locator("main").getByRole("group", { name: label, exact: true });
+const group = (page: Page, label: string) =>
+  page.getByRole("group", { name: "Group", exact: true }).getByRole("radio", { name: label, exact: true });
+const top = async (locator: Locator) => (await locator.boundingBox())!.y;
 
 test.beforeEach(async ({ page, context }) => {
   await installLibrary(page);
@@ -50,92 +71,87 @@ test.beforeEach(async ({ page, context }) => {
   await context.setOffline(true);
 });
 
-const interactiveTools = [
-  {
-    name: "Attack routine",
-    description: "Build full-attack rolls, weapon profiles, and combat options.",
-    href: "#/quick/attack-routine",
-    heading: "Attack routine",
-  },
-  {
-    name: "Dice",
-    description: "Roll individual dice or a pool.",
-    href: "#/quick/dice",
-    heading: "Dice",
-  },
-  {
-    name: "Spellcasting",
-    description: "Prepare spells, track daily slots, and check spells in play.",
-    href: "#/quick/spellcasting",
-    heading: "Spellcasting",
-  },
-  {
-    name: "Fractional bonuses",
-    description: "Combine multiclass BAB and base saves using fractional progressions.",
-    href: "#/quick/fractional-bonuses",
-    heading: "Fractional bonuses",
-  },
+const tools = [
+  { name: "Attack routine", href: "#/quick/attack-routine" },
+  { name: "Dice", href: "#/quick/dice" },
+  { name: "Spellcasting", href: "#/quick/spellcasting" },
+  { name: "Fractional bonuses", href: "#/quick/fractional-bonuses" },
 ] as const;
 
-test("Tools lists its rule groups in order with chips from the source constant", async ({ page }) => {
-  expect(chips.length).toBe(groupSizes.reduce((a, b) => a + b, 0));
+test("Tools has a row for each tool and for each group of Quick reference", async ({ page }) => {
   await page.goto("#/quick");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
   await expect(page).toHaveTitle(/^Tools · Cast Iron$/);
-  await expect(page.locator("main h2")).toHaveText(["Interactive tools", "Quick reference"]);
-  const reference = page.getByRole("region", { name: "Quick reference", exact: true });
-  await expect(reference.locator("h3.sub-head")).toHaveText(groupNames);
-  for (const [i, name] of groupNames.entries()) {
-    const section = reference.locator("section", { has: page.getByRole("heading", { name, level: 3, exact: true }) });
-    const list = section.locator("ul.jump-list");
-    await expect(list.locator("a.jump")).toHaveCount(groupSizes[i]);
-    await expect(list.locator("a.jump")).toHaveText(chips.filter((c) => c.group === name).map((c) => c.label));
-    // A chip is a rectangle with an edge, so it looks like a control (#986).
-    await expect(list.locator("a.jump").first()).toHaveCSS("border-top-width", "1px");
-  }
-  // A page of links: it copies no rule text.
-  expect(await page.locator("main").innerText()).not.toMatch(/penalty|DC \d/i);
-});
-
-test("Tools gives interactive tools a dedicated section with descriptions and opens each offline", async ({ page }) => {
-  await page.goto("#/quick");
-  const toolsSection = page.getByRole("region", { name: "Interactive tools", exact: true });
-  const referenceSection = page.getByRole("region", { name: "Quick reference", exact: true });
-  await expect(toolsSection).toBeVisible();
-  await expect(referenceSection).toBeVisible();
-
-  // Interactive tools sit in their own section above Quick reference, visually distinct from rule chips.
-  const toolsBox = (await toolsSection.boundingBox())!;
-  const refBox = (await referenceSection.boundingBox())!;
-  expect(toolsBox.y + toolsBox.height).toBeLessThanOrEqual(refBox.y + 1);
-  await expect(toolsSection.locator("a.tool-card")).toHaveCount(interactiveTools.length);
-  await expect(toolsSection.locator("a.jump")).toHaveCount(0);
-  await expect(referenceSection.locator("a.tool-card")).toHaveCount(0);
+  await expect(page.locator("main h2")).toHaveText(["Quick reference"]);
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb", exact: true });
   await expect(breadcrumb).toHaveCount(0);
+  // A tool without saved work has its name and nothing else.
+  const rows = page.locator("main a.tool-row");
+  await expect(rows).toHaveText([...tools.map((tool) => tool.name), ...groupNames]);
 
-  for (const tool of interactiveTools) {
-    await page.goto("#/quick");
-    const card = toolsSection.getByRole("link", { name: tool.name, exact: true });
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute("href", tool.href);
-    await expect(card).toHaveAccessibleDescription(tool.description);
-    await expect(card.locator(".tool-name")).toHaveText(tool.name);
-    await expect(card.locator(".tool-desc")).toHaveText(tool.description);
-    await card.click();
-    await expect(page).toHaveURL(new RegExp(`${tool.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
-    await expect(page.getByRole("heading", { name: tool.heading, level: 1 })).toBeVisible();
+  for (const tool of tools) {
+    const row = page.locator("main").getByRole("link", { name: tool.name, exact: true });
+    await expect(row).toHaveAttribute("href", tool.href);
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(tool.href)}$`));
+    await expect(page.getByRole("heading", { name: tool.name, level: 1 })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true }))
       .toHaveAttribute("aria-current", "page");
     await expect(page.locator("main")).toBeFocused();
     await expect(breadcrumb.getByRole("link")).toHaveText(["Tools"]);
-    const toolsCrumb = breadcrumb.getByRole("link", { name: "Tools", exact: true });
-    await expect(toolsCrumb).toHaveAttribute("href", "#/quick");
-    await toolsCrumb.click();
+    await breadcrumb.getByRole("link", { name: "Tools", exact: true }).click();
     await expect(page).toHaveURL(/#\/quick$/);
-    await expect(breadcrumb).toHaveCount(0);
+  }
+  for (const label of groupNames) {
+    await page.locator("main").getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${reference}/${slug(label)}$`));
+    await expect(page.getByRole("heading", { name: "Quick reference", level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(/^Quick reference · Cast Iron$/);
+    await expect(group(page, label)).toBeChecked();
+    await expect(names(page)).toHaveText(rules.filter((rule) => rule.group === label).map((rule) => rule.label));
+    await breadcrumb.getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(page).toHaveURL(/#\/quick$/);
   }
 });
+
+test("Tools shows the saved work of a tool, also after a reload", async ({ page }) => {
+  await page.goto("#/quick/attack-routine");
+  await page.getByRole("button", { name: "Add weapon", exact: true }).click();
+  const form = page.getByRole("dialog");
+  const weapon = "Longsword of the very long and winding name";
+  await form.getByLabel("Weapon name").fill(weapon);
+  await form.getByLabel("Base damage").fill("1d8");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toBeHidden();
+
+  await page.goto("#/quick/spellcasting");
+  await setUpCleric(page);
+  await page.goto("#/quick");
+  const row = (label: string) => page.locator("main a.tool-row").filter({ hasText: label });
+  const value = (label: string) => row(label).locator(".tool-row-value");
+  const check = async () => {
+    await expect(value("Attack routine")).toHaveText(weapon);
+    await expect(value("Spellcasting")).toHaveText("Cleric");
+    await expect(value("Dice")).toBeEmpty();
+    await expect(value("Fractional bonuses")).toBeEmpty();
+  };
+  await check();
+  await page.reload();
+  await check();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+async function setUpCleric(page: Page) {
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
+  await dialog.getByRole("radio", { name: /^Prepared/ }).check();
+  await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
+  await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
+  await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
 
 async function checkDisclosure(summary: Locator, content: Locator) {
   const chevron = summary.locator("svg.disclosure-chevron");
@@ -155,12 +171,7 @@ async function checkDisclosure(summary: Locator, content: Locator) {
 test("Spell review offers a keyboard disclosure and keeps focus on return from the spell page offline", async ({ page }) => {
   await page.goto("#/quick/spellcasting");
   const dialog = page.getByRole("dialog");
-  await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
-  await dialog.getByRole("radio", { name: /^Prepared/ }).check();
-  await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
-  await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
-  await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
-  await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
+  await setUpCleric(page);
   // A quiet button is accent text, so it does not read as one of the muted labels (#986).
   // The pointer stays where `Create worksheet` was, and a hovered quiet button is body text.
   await page.mouse.move(0, 0);
@@ -197,181 +208,271 @@ test("Spell review offers a keyboard disclosure and keeps focus on return from t
   await expect(spell).toBeFocused();
 });
 
-test("Keyboard focus on Tools follows the visible order across interactive tools and quick reference", async ({ page }) => {
-  await page.goto("#/quick");
-  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
-  await page.locator("main").focus();
-
-  const expectedOrder = [
-    ...interactiveTools.map((tool) => tool.name),
-    ...chips.slice(0, 5).map((chip) => chip.label),
-  ];
-  const positions: { name: string; x: number; y: number }[] = [];
-
-  for (const expected of expectedOrder) {
-    await page.keyboard.press("Tab");
-    const focused = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (!el) return null;
-      const nameEl = el.querySelector(".tool-name");
-      const r = el.getBoundingClientRect();
-      return {
-        tag: el.tagName,
-        name: ((nameEl ?? el).textContent ?? "").trim(),
-        x: r.left + window.scrollX,
-        y: r.top + window.scrollY,
-      };
-    });
-    expect(focused).not.toBeNull();
-    expect(focused!.tag).toBe("A");
-    expect(focused!.name).toBe(expected);
-    positions.push({ name: focused!.name, x: focused!.x, y: focused!.y });
-  }
-
-  // Every step advances in visible reading order (same row left-to-right, or lower row).
-  for (let i = 1; i < positions.length; i++) {
-    const prev = positions[i - 1];
-    const curr = positions[i];
-    const sameRow = Math.abs(curr.y - prev.y) < 12;
-    if (sameRow) {
-      expect(curr.x, `${curr.name} sits to the right of ${prev.name}`).toBeGreaterThan(prev.x);
-    } else {
-      expect(curr.y, `${curr.name} sits below ${prev.name}`).toBeGreaterThan(prev.y);
+test("Tools and Quick reference fit the screen and keep 44 px targets with enlarged text", async ({ page }, info) => {
+  const sizes = info.project.name === "mobile-chromium"
+    ? [[390, "100%"], [320, "100%"], [390, "150%"], [390, "200%"], [320, "200%"]] as const
+    : [[1280, "150%"], [1280, "200%"], [768, "200%"]] as const;
+  for (const address of ["#/quick", `${reference}/conditions/shaken`]) {
+    await page.goto(address);
+    await expect(page.locator("main :is(a.tool-row, .quick-panel .rich)").first()).toBeVisible();
+    for (const [width, fontSize] of sizes) {
+      await page.setViewportSize({ width, height: 844 });
+      const problems = await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+        const vw = document.documentElement.clientWidth;
+        const over = document.documentElement.scrollWidth - vw;
+        const problems = over > 0 ? [`page: ${over} px too wide`] : [];
+        for (const el of document.querySelectorAll<HTMLElement>("main :is(a.tool-row, .quick-name, .tool-segments label, .quick-page-link a)")) {
+          const { height, left, right } = el.getBoundingClientRect();
+          if (height < 44) problems.push(`${el.textContent}: height ${height}`);
+          if (left < -1 || right > vw + 1) problems.push(`${el.textContent}: ${left} to ${right}`);
+          if (el.scrollWidth > el.clientWidth + 1) problems.push(`${el.textContent}: ${el.scrollWidth} in ${el.clientWidth}`);
+        }
+        return problems;
+      }, fontSize);
+      expect(problems, `${address} at ${width}px, ${fontSize}`).toEqual([]);
     }
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
   }
 });
 
-test("Tools has no horizontal overflow or clipped controls at enlarged text on desktop and phone", async ({ page }, info) => {
-  const sizes =
-    info.project.name === "mobile-chromium"
-      ? [
-          { width: 390, height: 844, fontSize: "150%" },
-          { width: 390, height: 844, fontSize: "200%" },
-          { width: 320, height: 844, fontSize: "200%" },
-        ]
-      : [
-          { width: 1280, height: 800, fontSize: "150%" },
-          { width: 1280, height: 800, fontSize: "200%" },
-        ];
+/** The words that a name must show: the start of its entry, its section or its paragraphs. */
+function firstWords(rule: Rule): string {
+  const body = corpus.entries.get(rule.id)!.body as any[];
+  let start = 0;
+  if (rule.section) start = body.findIndex((block) => block.t === "heading" && `sec-${slug(inlineText(block.content))}` === rule.section) + 1;
+  if (rule.lead) start = body.findIndex((block) => block.t === "paragraph" && inlineText(block.content).startsWith(rule.lead!));
+  expect(start, `${rule.label}: no such place`).toBeGreaterThanOrEqual(rule.section ? 1 : 0);
+  const block = body[start];
+  const content = block.t === "table" ? tableRows(block)[0].cells[0].content : block.t === "list" ? block.items[0][0].content : block.content;
+  return inlineText(content).replace(/\s+/g, " ").trim().slice(0, 40);
+}
 
-  await page.goto("#/quick");
-  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
-
-  for (const { width, height, fontSize } of sizes) {
-    await page.setViewportSize({ width, height });
-    await page.evaluate((size) => {
-      document.documentElement.style.fontSize = size;
-    }, fontSize);
-
-    const check = await page.evaluate(() => {
-      const vw = document.documentElement.clientWidth;
-      const overflow = document.documentElement.scrollWidth - vw;
-      const problems: string[] = [];
-      const controls = [...document.querySelectorAll<HTMLElement>("main a.tool-card, main a.jump")];
-      for (const el of controls) {
-        const label = (el.querySelector(".tool-name")?.textContent ?? el.textContent ?? "").trim();
-        const r = el.getBoundingClientRect();
-        if (r.height < 44) problems.push(`${label}: height ${r.height.toFixed(1)} < 44`);
-        if (r.left < -1) problems.push(`${label}: left ${r.left.toFixed(1)} < 0`);
-        if (r.right > vw + 1) problems.push(`${label}: right ${r.right.toFixed(1)} > ${vw}`);
-        if (el.scrollWidth > el.clientWidth + 1) {
-          problems.push(`${label}: scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth}`);
-        }
-        if (el.classList.contains("tool-card")) {
-          for (const part of el.querySelectorAll<HTMLElement>(".tool-name, .tool-desc")) {
-            const pr = part.getBoundingClientRect();
-            if (pr.right > r.right + 1 || pr.bottom > r.bottom + 1) {
-              problems.push(`${label} (${part.className}): extends past card`);
-            }
-            if (part.scrollWidth > part.clientWidth + 1) {
-              problems.push(`${label} (${part.className}): clipped horizontally`);
-            }
-          }
-        }
-      }
-      return { overflow, count: controls.length, problems };
-    });
-
-    expect(check.count, `${width}px @ ${fontSize}`).toBe(interactiveTools.length + chips.length);
-    expect(check.overflow, `horizontal overflow at ${width}px @ ${fontSize}`).toBeLessThanOrEqual(0);
-    expect(check.problems, `control checks at ${width}px @ ${fontSize}`).toEqual([]);
-  }
-});
-
-test("Every chip opens its entry, and its anchor where it has one, offline", async ({ page }) => {
-  test.setTimeout(240_000);
-  for (const chip of chips) {
-    const entry = corpus.entries.get(chip.id);
-    expect(entry, `${chip.label}: ${chip.id} is not in the library`).toBeTruthy();
-    await page.goto("#/quick");
-    const link = page.locator("main .jump-list").getByRole("link", { name: chip.label, exact: true });
-    await expect(link, chip.label).toHaveCount(1);
-    const expected = chip.anchor ? `#/entry/${chip.id}?a=${chip.anchor}` : `#/entry/${chip.id}`;
-    await expect(link).toHaveAttribute("href", expected);
-    await link.click();
-    await expect(page, chip.label).toHaveURL(new RegExp(`${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
-    await expect(page.getByRole("heading", { name: entry!.title, level: 1 }), chip.label).toBeVisible();
-    if (chip.anchor) {
-      const heading = page.locator(`#h-${chip.anchor}`);
-      await expect(heading, `${chip.label}: no heading ${chip.anchor} in ${entry!.title}`).toBeVisible();
-      await expect(heading, chip.label).toBeInViewport();
+test("Every name opens its text on a phone, with tables that fit and a link to its page, offline", async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(rules.length).toBe(groupSizes.reduce((a, b) => a + b, 0));
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [index, label] of groupNames.entries()) {
+    const own = rules.filter((rule) => rule.group === label);
+    expect(own).toHaveLength(groupSizes[index]);
+    await page.goto(`${reference}/${slug(label)}`);
+    for (const rule of own) {
+      expect(corpus.entries.has(rule.id), `${rule.label}: ${rule.id} is not in the library`).toBe(true);
+      await name(page, rule.label).click();
+      const panel = text(page, rule.label);
+      await expect(name(page, rule.label)).toHaveAttribute("aria-expanded", "true");
+      await expect(panel.locator(".rich"), rule.label).toContainText(firstWords(rule));
+      await expect(page.locator(".quick-panel")).toHaveCount(1);
+      await expect(panel.getByRole("link", { name: "Open the page", exact: true })).toHaveAttribute("href", pageOf(rule));
+      const wide = await panel.locator(".table-wrap").evaluateAll((tables) =>
+        tables.map((table) => table.scrollWidth - table.clientWidth).filter((over) => over > 0));
+      expect(wide, `${rule.label}: a table scrolls sideways`).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), rule.label).toBeLessThanOrEqual(390);
     }
   }
 });
 
 /**
- * The chips whose target is not the obvious entry, written out here and not read from
- * `quick.rs`: a wrong but valid id in the constant would otherwise pass the sweep above,
- * because the sweep takes its expectations from the same constant. `title` is the entry's
- * heading, `anchorText` the heading that the anchor must reach.
+ * The names whose text is not the whole of an obvious entry, written out here and not read from
+ * the constant: a wrong but valid id would otherwise pass the sweep above, because the sweep takes
+ * its expectations from the same constant. `anchorText` is the heading that `Open the page` reaches.
  */
-const SPECIAL: { label: string; id: string; title: string; anchor?: string; anchorText?: string }[] = [
-  { label: "Broken", id: "ref/rule/broken-and-fragile", title: "Broken and Fragile" },
-  { label: "Dead", id: "ref/misc/dead", title: "Dead" },
-  { label: "Grappled", id: "ref/rule/grapple-conditions", title: "Grapple Conditions" },
-  { label: "Pinned", id: "ref/rule/grapple-conditions", title: "Grapple Conditions" },
-  { label: "Ability damage and drain", id: "ref/rule/ability-damage-drain", title: "Ability Score Damage, Penalty, and Drain" },
+const SPECIAL: { label: string; id: string; title: string; has: string; lacks: string; anchorText?: string }[] = [
+  { label: "Broken", id: "ref/rule/broken-and-fragile", title: "Broken and Fragile", has: "Broken", lacks: "Fragile:" },
+  { label: "Dead", id: "ref/misc/dead", title: "Dead", has: "hit points", lacks: "More" },
+  { label: "Grappled", id: "ref/rule/grapple-conditions", title: "Grapple Conditions", has: "Grappled", lacks: "Pinned:" },
+  { label: "Pinned", id: "ref/rule/grapple-conditions", title: "Grapple Conditions", has: "Pinned", lacks: "Grappled:" },
+  { label: "Attack roll modifiers", id: "ref/rule/combat-modifiers", title: "Combat Modifiers", has: "On higher ground", lacks: "Behind cover" },
   {
-    label: "AC modifiers",
-    id: "ref/rule/combat-modifiers",
-    title: "Combat Modifiers",
-    anchor: "sec-table-8-6-armor-class-modifiers",
+    label: "AC modifiers", id: "ref/rule/combat-modifiers", title: "Combat Modifiers", has: "Behind cover", lacks: "On higher ground",
     anchorText: "Table 8-6: Armor Class Modifiers",
   },
   {
-    label: "What provokes",
-    id: "ref/rule/attacks-of-opportunity",
-    title: "Attacks of Opportunity",
-    anchor: "sec-actions-that-provoke-attacks-of-opportunity",
+    label: "What provokes", id: "ref/rule/attacks-of-opportunity", title: "Attacks of Opportunity", has: "Attack (unarmed)", lacks: "Combat Reflexes",
     anchorText: "Actions That Provoke Attacks of Opportunity",
   },
   {
-    label: "Two-weapon fighting",
-    id: "ref/rule/two-weapon-fighting",
-    title: "Two-Weapon Fighting",
-    anchor: "sec-table-8-7-two-weapon-fighting-penalties",
+    label: "Two-weapon fighting", id: "ref/rule/two-weapon-fighting", title: "Two-Weapon Fighting", has: "Normal penalties", lacks: "Double Weapons",
     anchorText: "Table 8-7: Two-Weapon Fighting Penalties",
   },
+  { label: "Concentration", id: "ref/rule/concentration", title: "Concentration", has: "Cast defensively", lacks: "Injury" },
 ];
 
-test("The special chips open the entries and headings that the design names", async ({ page }) => {
+test("The special names show their own part, and their page opens there", async ({ page }) => {
   for (const want of SPECIAL) {
-    const chip = chips.find((c) => c.label === want.label);
-    expect(chip, `${want.label} is not in quick.rs`).toBeTruthy();
-    expect(chip!.id, `${want.label}: id in quick.rs`).toBe(want.id);
-    expect(chip!.anchor, `${want.label}: anchor in quick.rs`).toBe(want.anchor);
+    const rule = rules.find((rule) => rule.label === want.label);
+    expect(rule, `${want.label} is not in the constant`).toBeTruthy();
+    expect(rule!.id, `${want.label}: id`).toBe(want.id);
     expect(corpus.entries.get(want.id)?.title, `${want.id} in the library`).toBe(want.title);
-    await page.goto("#/quick");
-    await page.locator("main .jump-list").getByRole("link", { name: want.label, exact: true }).click();
-    const url = want.anchor ? `#/entry/${want.id}?a=${want.anchor}` : `#/entry/${want.id}`;
-    await expect(page, want.label).toHaveURL(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    // The address of a name is a shared link too.
+    await page.goto(place(rule!));
+    const panel = text(page, want.label);
+    await expect(panel.locator(".rich"), want.label).toContainText(want.has);
+    await expect(panel.locator(".rich"), want.label).not.toContainText(want.lacks);
+    await expect(name(page, want.label), want.label).toBeInViewport();
+    await panel.getByRole("link", { name: "Open the page", exact: true }).click();
     await expect(page.getByRole("heading", { name: want.title, level: 1 }), want.label).toBeVisible();
-    if (want.anchor) {
-      const heading = page.locator(`#h-${want.anchor}`);
-      await expect(heading, want.label).toHaveText(want.anchorText!);
+    if (want.anchorText) {
+      const heading = page.locator(`#h-${rule!.anchor}`);
+      await expect(heading, want.label).toHaveText(want.anchorText);
       await expect(heading, want.label).toBeInViewport();
     }
   }
+});
+
+test("Back, Forward and a reload keep the group, the open name and the place", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/quick");
+  await page.locator("main").getByRole("link", { name: "Conditions", exact: true }).click();
+  await group(page, "Combat modifiers").check();
+  await expect(page).toHaveURL(new RegExp(`${reference}/combat-modifiers$`));
+  await name(page, "Cover").click();
+  const panel = text(page, "Cover");
+  // A long text shows its start. More shows the rest here.
+  const more = panel.getByRole("button", { name: "More", exact: true });
+  const start = (await panel.locator(".rich").innerText()).length;
+  await more.click();
+  await expect(more).toHaveCount(0);
+  expect((await panel.locator(".rich").innerText()).length).toBeGreaterThan(2 * start);
+  await expect(page).toHaveURL(new RegExp(`${reference}/combat-modifiers/cover\\?all=1$`));
+
+  const link = panel.getByRole("link", { name: "Open the page", exact: true });
+  await link.scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(300);
+  await link.click();
+  await expect(page.getByRole("heading", { name: "Cover", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  await expect(group(page, "Combat modifiers")).toBeChecked();
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThanOrEqual(2);
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Cover", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  await page.reload();
+  await expect(group(page, "Combat modifiers")).toBeChecked();
+  await expect(panel).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(name(page, "Cover")).toBeInViewport();
+  // Everything on the page was one step of the history.
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/quick$/);
+
+  // A link from another version opens the group. One to no group is no page.
+  await page.goto(`${reference}/actions/no-such-rule`);
+  await expect(group(page, "Actions")).toBeChecked();
+  await expect(page.locator(".quick-panel")).toHaveCount(0);
+  await page.goto(`${reference}/no-such-group`);
+  await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
+  await page.goto(reference);
+  await expect(group(page, "Conditions")).toBeChecked();
+});
+
+test("A name stays under the finger, opens one text at a time and closes again", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${reference}/conditions/blinded`);
+  await expect(text(page, "Blinded").locator(".rich")).toBeVisible();
+  // The text of Blinded closes above it.
+  const dazed = name(page, "Dazed");
+  await dazed.scrollIntoViewIfNeeded();
+  await page.evaluate(() => scrollBy(0, 150));
+  const before = await top(dazed);
+  await dazed.click();
+  await expect(text(page, "Dazed").locator(".rich")).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator(".quick-panel")).toHaveCount(1);
+  expect(Math.abs(await top(dazed) - before)).toBeLessThanOrEqual(1);
+
+  // The last name of the view: the page moves so far that its text is in view.
+  const unconscious = name(page, "Unconscious");
+  await unconscious.scrollIntoViewIfNeeded();
+  await unconscious.click();
+  await expect(text(page, "Unconscious").getByRole("link", { name: "Open the page" })).toBeInViewport({ ratio: 0.99 });
+  await expect(unconscious).toBeInViewport({ ratio: 0.99 });
+  await unconscious.click();
+  await expect(page.locator(".quick-panel")).toHaveCount(0);
+  await expect(unconscious).toHaveAttribute("aria-expanded", "false");
+  await expect(page).toHaveURL(new RegExp(`${reference}/conditions$`));
+
+  // Another group starts at its first name, and the groups stay in view.
+  await group(page, "Actions").check();
+  await expect(name(page, "Action types")).toBeInViewport({ ratio: 0.99 });
+  await expect(group(page, "Actions")).toBeInViewport({ ratio: 0.99 });
+});
+
+test("The name of a long text stays in view, and a mark of a note stays on the page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${reference}/actions/standard`);
+  const panel = text(page, "Standard");
+  const table = panel.locator("table").first();
+  await expect(table).toBeVisible();
+  const again = panel.locator(".quick-again");
+  // Behind the name while the name is there.
+  expect(await again.evaluate((el) => {
+    const { left, top, height } = el.getBoundingClientRect();
+    return document.elementFromPoint(left + 20, top + height / 2) === el;
+  })).toBe(false);
+  await panel.locator("tbody tr").nth(12).evaluate((row) => row.scrollIntoView({ block: "center" }));
+  await expect(name(page, "Standard")).not.toBeInViewport();
+  await expect(again).toBeInViewport({ ratio: 0.99 });
+  const bar = (await page.locator("#quick-bar").boundingBox())!;
+  expect(Math.abs(await top(again) - bar.y - bar.height)).toBeLessThanOrEqual(1);
+
+  const mark = panel.locator("a[id^='fnref-']").first();
+  const note = panel.locator(".note").first();
+  await mark.click();
+  await expect(note).toBeInViewport();
+  await note.getByRole("link", { name: /^Back to note/ }).first().click();
+  await expect(mark).toBeInViewport();
+  await expect(page).toHaveURL(new RegExp(`${reference}/actions/standard$`));
+
+  // Another link of the text goes to its page, as on the page of the rule.
+  await page.goto(`${reference}/conditions/shaken`);
+  const link = text(page, "Shaken").locator(".rich a[href^='#/entry/']").first();
+  const href = (await link.getAttribute("href"))!;
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(href)}$`));
+});
+
+test("The keyboard goes from a name to its text and on to the next name", async ({ page }) => {
+  await page.goto(`${reference}/combat-modifiers`);
+  await group(page, "Combat modifiers").focus();
+  await page.keyboard.press("Tab");
+  await expect(name(page, "Attack roll modifiers")).toBeFocused();
+  await name(page, "Cover").focus();
+  await page.keyboard.press("Enter");
+  const panel = text(page, "Cover");
+  await expect(panel.locator(".rich")).toBeVisible();
+  await expect(name(page, "Cover")).toBeFocused();
+  const more = panel.getByRole("button", { name: "More", exact: true });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeFocused();
+  await panel.getByRole("link", { name: "Open the page", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(name(page, "Concealment")).toBeFocused();
+});
+
+test("A rule of a book that is off says so, and a text that cannot be read says so", async ({ page }) => {
+  const id = "ref/misc/shaken";
+  await page.goto(`${reference}/conditions`);
+  const shard = corpus.catalog.entries.find((entry) => entry.id === id)!.shard;
+  const file = findLibraryFile(distManifest(), shard).path;
+  await page.evaluate(async (path) => {
+    for (const key of await caches.keys()) await (await caches.open(key)).delete(`content/${path}`);
+  }, file);
+  await name(page, "Shaken").click();
+  await expect(text(page, "Shaken")).toContainText("Part of the library can't be read on this device.");
+  await expect(text(page, "Shaken").getByRole("link", { name: "Open the page" })).toBeVisible();
+
+  await page.goto("#/books/manage");
+  const book = page.locator(".book-directory-item[data-book-id='core-rulebook']").getByRole("checkbox");
+  await book.uncheck();
+  await expect(book).not.toBeChecked();
+  await expect(book).toBeEnabled();
+  await page.goto(`${reference}/conditions/shaken`);
+  const { text: off } = offNotice(id);
+  await expect(text(page, "Shaken").locator(".disabled-book-notice")).toHaveText(`${off} Manage books`);
 });
 
 test("The Tools tab is the third primary tab and shows its state on the quick page", async ({ page }) => {
@@ -415,8 +516,8 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Tools
   await expect(page.locator("header.app-header nav a[aria-current=page]")).toHaveText("Tools");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  // The last chip of the page is not hidden behind the bar.
-  const last = page.locator("main .jump-list a.jump").last();
+  // The last row of the page is not hidden behind the bar.
+  const last = page.locator("main a.tool-row").last();
   await last.scrollIntoViewIfNeeded();
   const lastBox = (await last.boundingBox())!;
   expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(boxes[0].y);

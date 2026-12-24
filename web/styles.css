@@ -9686,130 +9686,274 @@ html:has(.fractional-result:not([hidden])) {
   }
 }
 
-/* Tools landing page (#866) */
-.tools-interactive > h2 {
-  margin: var(--space-4) 0 var(--space-3);
+/* Tools (#1016): the tools and the groups of Quick reference, below each other or side by side. */
+.tools-page > h1 {
+  margin-block-end: var(--space-3);
 }
 
-.tools-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--space-3);
+.tools-view h2 {
+  margin: var(--space-4) 0.125rem var(--space-2);
+  font-size: 1.0625rem;
 }
 
-.tools-list > li {
-  min-width: 0;
-}
+@container tool (min-width: 40rem) {
+  .tools-view {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: var(--space-5);
+  }
 
-.tool-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  column-gap: var(--space-3);
-  row-gap: var(--space-1);
-  height: 100%;
-  min-height: 4.5rem;
-  padding: var(--space-3) var(--space-4);
-  color: var(--ink);
-  text-decoration: none;
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-}
+  /* The heading stands beside the title, so the two lists start on one line. */
+  .tools-view > section {
+    position: relative;
+  }
 
-.tool-card:hover {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-
-.tool-card:hover .tool-name {
-  color: var(--accent);
-}
-
-.tool-name {
-  font-family: var(--font-display);
-  font-size: var(--step-1);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-  overflow-wrap: break-word;
-}
-
-.tool-chevron {
-  display: inline-flex;
-  align-items: center;
-  padding-top: 0.15rem;
-  color: var(--accent);
-}
-
-.tool-chevron svg {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
-  flex: none;
-}
-
-.tool-desc {
-  grid-column: 1 / -1;
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-  line-height: 1.4;
-  overflow-wrap: break-word;
-}
-
-.tools-reference {
-  margin-top: var(--space-6);
-  padding-top: var(--space-5);
-  border-top: var(--border);
-}
-
-.tools-reference > h2 {
-  margin: 0 0 var(--space-1);
-}
-
-.tools-note {
-  margin: 0 0 var(--space-3);
-  font-size: var(--step--1);
-}
-
-.tools-reference > section:first-of-type > .sub-head {
-  margin-top: var(--space-3);
-}
-
-.tools-page .jump-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
-}
-
-/* A chip fills its grid cell, so the edges of a row line up when one label wraps. */
-.tools-page .jump-list > li {
-  display: flex;
-  max-width: 100%;
-}
-
-/* Condition names are short: on a phone two stand side by side, in reading order across the row.
-   The minimum grows with the text, so a narrow screen with large text keeps one column. */
-@media (max-width: 47.99rem) {
-  .tools-page section[aria-labelledby="quick-conditions"] .jump-list {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+  .tools-view h2 {
+    position: absolute;
+    inset-block-end: 100%;
+    margin-block-start: 0;
   }
 }
 
-.tools-page .jump {
-  width: 100%;
-  max-width: 100%;
-  justify-content: flex-start;
-  padding-block: var(--space-1);
+/* Quick reference (#1016): names in columns, and the open text across all of them below its name.
+   `--quick-bar` is the height of the groups in the bar, which the text and the jumps leave free. */
+.quick-page {
+  overflow-anchor: none;
+}
+
+.quick-top,
+.quick-list {
+  --quick-bar: calc(2.75rem + 2px + 2 * var(--space-2));
+}
+
+.quick-bar {
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 3;
+  background: var(--bg);
+}
+
+.quick-bar .tool-segments {
+  min-block-size: 0;
+  margin: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+}
+
+.quick-bar legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A group takes the room that its words need, and no word breaks. */
+.quick-bar .tool-segments > div {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  background: var(--surface);
+}
+
+.quick-bar .tool-segments label {
+  overflow-wrap: normal;
+}
+
+.quick-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.75rem), 1fr));
+  /* The names after an open text fill the row above it. */
+  grid-auto-flow: dense;
+  overflow: clip;
+  border: var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  scroll-margin-block-start: var(--quick-bar);
+}
+
+.quick-name,
+.quick-panel {
+  min-inline-size: 0;
+  margin: -1px 0 0 -1px;
+  border: var(--border);
+  border-width: 1px 0 0 1px;
+}
+
+.quick-name {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 2.8125rem;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.2;
+  text-align: start;
+  cursor: pointer;
+  scroll-margin-block-start: var(--quick-bar);
+}
+
+.quick-name > span {
+  flex: 1;
+  min-inline-size: 0;
   overflow-wrap: break-word;
 }
 
-.tool-persistence {
+.quick-name:focus-visible {
+  outline-offset: -3px;
+}
+
+.quick-name[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--surface-2);
+  font-weight: 700;
+}
+
+.quick-chevron {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--control-edge);
+}
+
+.quick-name[aria-expanded="true"] > .quick-chevron {
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+
+.quick-panel {
   grid-column: 1 / -1;
-  margin-top: var(--space-1);
-  font-size: var(--step--2);
-  color: var(--ink-dim);
+  padding: 0 var(--space-3);
+  background: var(--surface-2);
+  /* The row of the name stays in view. */
+  scroll-margin-block-start: calc(var(--quick-bar) + 2.8125rem);
+}
+
+.quick-panel:focus {
+  outline: none;
+}
+
+.quick-again {
+  position: sticky;
+  inset-block-start: calc(var(--pinned-top) + var(--quick-bar));
+  z-index: 0;
+  box-sizing: border-box;
+  block-size: 2.25rem;
+  margin-block-start: -2.25rem;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  border-block-end: var(--border);
+  color: var(--accent);
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 2.25rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.quick-panel > :is(.rich, .notice, .muted) {
+  margin-block-start: var(--space-2);
+}
+
+.quick-panel .rich {
+  max-inline-size: 42.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.quick-panel .rich :is(p, ul, ol, blockquote, .table-wrap) {
+  margin-block: 0 var(--space-2);
+}
+
+.quick-panel [id] {
+  scroll-margin-block-start: calc(var(--quick-bar) + 2.25rem);
+}
+
+/* A read takes a moment at most: the word comes only when it is slow. */
+.quick-wait {
+  animation: quick-wait 0.4s step-end;
+}
+
+@keyframes quick-wait {
+  from {
+    opacity: 0;
+  }
+}
+
+.quick-more,
+.quick-page-link a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch);
+}
+
+.quick-more {
+  float: inline-start;
+}
+
+.quick-page-link {
+  max-inline-size: 42.5rem;
+  margin: 0;
+  text-align: end;
+}
+
+/* Large text: the groups wrap. */
+@container tool (max-width: 17rem) {
+  .quick-top,
+  .quick-list {
+    --quick-bar: calc(5.5rem + 3px + 2 * var(--space-2));
+  }
+
+  .quick-bar .tool-segments > div {
+    grid-template-columns: repeat(2, auto);
+  }
+}
+
+@container tool (min-width: 36rem) {
+  .quick-list {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  }
+}
+
+/* The title and the groups in one line. */
+@container tool (min-width: 40rem) {
+  .quick-top {
+    position: sticky;
+    top: var(--pinned-top);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    background: var(--bg);
+  }
+
+  .quick-top .quick-bar {
+    position: static;
+    flex: 1;
+    max-inline-size: 36rem;
+    margin-inline-start: auto;
+  }
+
+  .quick-top h1 {
+    font-size: var(--step-1);
+    white-space: nowrap;
+  }
+}
+
+/* The page has no room for a bar that stays. */
+:root[data-short="bars"] :is(.quick-top, .quick-bar) {
+  position: static;
+}
+
+:root[data-short="bars"] :is(.quick-top, .quick-list) {
+  --quick-bar: 0rem;
 }
 
 /* Home: clearer h1/h2 hierarchy on phones, compact spacing. */

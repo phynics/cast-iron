@@ -127,9 +127,16 @@ impl Session {
         })
     }
 
+    /// The name of the main weapon of the character on screen, for the Tools page. Nothing when the
+    /// record is not read.
+    pub(crate) fn main_weapon(self) -> String {
+        let name = |sheet: &Worksheet| Some(sheet.main_weapon()?.name.trim().to_string());
+        self.sheet.with(name).unwrap_or_default()
+    }
+
     /// Reads the record on a visit, as another tab may have changed it. A write that failed waits
     /// for `Retry`: a read would drop what it holds.
-    pub(super) fn refresh_on_mount(self) {
+    pub(crate) fn refresh_on_mount(self) {
         if !self.saving.get_untracked() && !untrack(|| self.can_retry()) {
             self.load();
         }

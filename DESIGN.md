@@ -214,13 +214,13 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
 | Tools (`#/quick`) | Tools |
-| Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`) | Tools |
+| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`) | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
 ### Breadcrumbs
 
-A breadcrumb lists the pages between a tab destination and the current page. The four interactive tool pages include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
+A breadcrumb lists the pages between a tab destination and the current page. The four interactive tool pages and Quick reference include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
 
 | Page | Breadcrumb |
 |---|---|
@@ -234,7 +234,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | Chapter page | `{Book}` |
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
 | Home, Search, Books, Tools, Settings, Diagnostics, Legal, Not found | none |
-| Attack routine, Dice, Spellcasting, Fractional bonuses | `Tools` |
+| Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses | `Tools` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -252,7 +252,7 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 |---|---|
 | Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine | The page can focus its H1. |
 | Spellcasting | The frame ordinarily focuses `<main>`. Returning from a spell page restores focus to the originating control, with the spell level heading and then the H1 as fallbacks. |
-| Tools, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
+| Tools, Quick reference, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
 | Search | The H1 is plain. Search focuses its field. |
 
 ### Focus on route change
@@ -384,16 +384,25 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Tools
 
-`#/quick` (`views/quick.rs`) opens the Tools landing page (`.wide.tools-page`). Under the `Tools` `h1`, the page splits into two sections:
+`#/quick` (`views/quick.rs`) has one row for each tool: **Attack routine**, **Dice**, **Spellcasting**, **Fractional bonuses**. The saved work of a tool stands on the right of its row, `Longsword +2` or `Cleric 3 / Wizard 4`; from three classes on it is `3 classes`. A long value goes below the name. A tool without saved work, and one that keeps nothing, has its name alone. Under the heading `Quick reference` stands one row for each group. From 40 rem of its own width the page has the two lists side by side.
 
-1. **Interactive tools** (`h2`, `.tools-list`): a responsive grid of `.tool-card` cards for **Attack routine**, **Dice**, **Spellcasting**, and **Fractional bonuses**. Each card holds the tool's short name in display type, a right chevron SVG (`aria-hidden="true"`) in `--accent`, and a brief muted description linked via `aria-describedby` (hidden from the link's accessible name so the name stays the tool's short title). Cards follow the card grammar (`--surface`, `--border`, `--radius`, `--surface-2` and `--accent` edge on hover) and reflow to one column on phones and at enlarged text.
-2. **Quick reference** (`h2`, separated by a hairline rule): a quiet scope note and four rule groups, each an `h3.sub-head` over a `.jump-list` of `.jump` chips: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. The groups are one Rust constant (`GROUPS`): a label, an entry id and, for a few chips, a `sec-` heading anchor inside the entry. The page copies no rules text. A chip opens the entry (and scrolls to the anchor when it has one), so the rule is read where it is maintained. A chip whose id is not in the library is not drawn, a group with no chip left is not drawn, and the Quick reference section is omitted if no group remains. Chips follow the chip roles above: navigation, a rectangle with the card radius, never a pill, never a count. There is no chip row on Home; Starred is the personal list. Below 48rem the conditions, whose names are short, stand in two columns that read across, so the later groups are nearer; where two do not fit (320 px with 200% text) they stand in one.
+### Quick reference
+
+`#/quick/reference` (`views/quick_reference.rs`) shows the rules that a table looks up in play, by name ([decision](docs/decisions/2026-12-24-quick-reference-shows-the-text-of-a-rule.md)).
+
+- **Four groups** in one bar that stays in view: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. With large text the bar has two lines.
+- **Names** stand in columns that read across: two on a phone, more where there is room, one with large text. A name whose rule the library does not hold is not there, and a group without names has no row on Tools.
+- **The text** opens below its name across all columns, one at a time. The next names stay where they were, and the tapped name does not move. A second tap closes the text. When the name has scrolled away its words stand in a line under the groups.
+- **What it says.** The text comes from the installed library, with links, tables and notes as on the page of the rule. A name that is a part of a rule shows that part. A long text shows its start and `More`. `Open the page` goes to the rule.
+- **Quiet states.** `Loading…` shows only when a read takes longer than 0.4 s. A book that is off has the notice of its entry page over the text.
+- The address keeps the group, the open name and `More`. All of it is one step of the history.
+- There is no chip row on Home; Starred is the personal list.
 
 ### Rows and sheets of a tool
 
-The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Attack routine uses them first.
+The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference and Attack routine use them.
 
-- **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens something. A row that acts at once has its name in `--accent` and no chevron.
+- **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens a sheet or a page. A row that acts at once has its name in `--accent` and no chevron.
 - **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar, a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
 - **What cannot be used** is one muted line with its reason, not a disabled control.
 - **Sheets** come from the bottom edge on a phone and stand in the middle from 48 × 40 rem. The title and the last line keep their place while the rest scrolls, and a sheet that changes a result shows it beside its title. A sheet can open another over it. Back closes one sheet, Escape and `Done` too, and a press beside a sheet closes all of them. A form stays open until `Cancel` or `Save`.
@@ -432,7 +441,7 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 - **Announcements.** The result is one polite live region with the dice, the faces and the total. A second, hidden one says the pool after each change (`2d20 + d8`, `Pool empty`). The list is in no live region, so a roll is said once.
 - **Out of view.** A roll scrolls its total into view when large text or a small screen has it off the screen, by the least that shows it.
 
-Pool, result and list belong to the page, and the Dice card on Tools says `Clears when you leave the page`.
+Pool, result and list belong to the page and clear when the reader leaves it.
 
 ### Fractional bonuses
 

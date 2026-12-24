@@ -610,6 +610,14 @@ impl Worksheet {
             .filter_map(|(id, weapon)| Some((*id, weapon.natural?)))
     }
 
+    /// The weapon that the Tools page names: the one in the hand, or what the character has.
+    pub(crate) fn main_weapon(&self) -> Option<&Weapon> {
+        let lead = || self.lead_natural().map(|(id, _)| id);
+        let id = self.who.primary.or_else(lead);
+        id.and_then(|id| self.weapon(id))
+            .or_else(|| self.weapons.first().map(|(_, weapon)| weapon))
+    }
+
     /// The natural attack that stands for all in a single attack: the first primary one.
     fn lead_natural(&self) -> Option<(WeaponId, Natural)> {
         self.naturals()

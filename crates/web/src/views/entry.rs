@@ -1315,23 +1315,7 @@ fn EntryView(
             </div>
             {facts}
         </header>
-        {disabled_book.then(|| {
-            // Every member book is off. The first is the primary one. A topic page has none: the
-            // books of its topics are off, and the link names no book to look for.
-            let stub = library.stub(&entry.id);
-            let books = stub.map_or(&[][..], crate::membership::members);
-            let topic_page = stub.is_some_and(|stub| !stub.listed_books.is_empty());
-            let first = books.first().map_or("", |id| {
-                library.source(id).map_or(id.as_str(), |source| source.title.as_str())
-            });
-            view! {
-                <p class="notice disabled-book-notice">
-                    {off_sentence(first, books.len().saturating_sub(1), topic_page)}
-                    " "
-                    <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
-                </p>
-            }
-        })}
+        {disabled_book.then(|| off_notice(&library, &entry.id))}
         {revision_notice}
         {collision_block}
         {original_disclosure}
@@ -1365,6 +1349,28 @@ fn EntryView(
             })}
         </footer>
     }
+}
+
+/// The notice on an entry when every book of it is turned off, with the way to them. The first book
+/// is the primary one. A topic page has none: the books of its topics are off, and the link names
+/// no book to look for.
+pub(super) fn off_notice(library: &Library, id: &EntryId) -> AnyView {
+    let stub = library.stub(id);
+    let books = stub.map_or(&[][..], crate::membership::members);
+    let topic_page = stub.is_some_and(|stub| !stub.listed_books.is_empty());
+    let first = books.first().map_or("", |id| {
+        library
+            .source(id)
+            .map_or(id.as_str(), |source| source.title.as_str())
+    });
+    view! {
+        <p class="notice disabled-book-notice">
+            {off_sentence(first, books.len().saturating_sub(1), topic_page)}
+            " "
+            <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
+        </p>
+    }
+    .into_any()
 }
 
 /// The sentence of the turned-off notice: the entry's primary book by name, and how many
