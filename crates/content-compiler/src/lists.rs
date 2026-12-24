@@ -12,9 +12,10 @@ use cast_iron_schema::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Longest gist, in characters. An Expanded row on a wide list has room for about 230 of them, so a
-/// gist that is cut here still fills its row and its ellipsis never stands before free space. At this
-/// limit 43 of 3,030 sentences are cut (2,422 at 70), and `lists.json.gz` is 48 KB larger than at 70.
+/// Longest gist, in characters. An Expanded row on a wide list has room for about 230 of them, so nearly
+/// every gist that is cut here still fills its row; one that is cut back before an open parenthesis can
+/// be shorter. At this limit 43 of 3,030 sentences are cut (2,422 at 70), and `lists.json.gz` is 48 KB
+/// larger than at 70.
 const GIST_CHARS: usize = 250;
 
 /// The first sentence of the description, for the second line of a list row. The statistics

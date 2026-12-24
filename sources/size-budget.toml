@@ -95,4 +95,6 @@ largest_file_bytes = 30970000
 # messages, and one cached mask for each limit. Added 27,538 bytes. Measured 4,305,234 bytes.
 # Downloads are hashed outside the WASM memory, and the search index loads from there in steps (#1026):
 # the step loader, the shared load and the pauses between the steps. Added 6,232 bytes. Measured 4,311,466 bytes.
-wasm_bytes = 4315000
+# Spell rows that lead with the summary (#1031): the short wording of the casting times and saves, and the
+# row with its reading order. Added 7,845 bytes. Measured 4,319,311 bytes.
+wasm_bytes = 4323000

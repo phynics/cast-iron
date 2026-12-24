@@ -3955,8 +3955,11 @@ main,
   padding: 0;
 }
 
+/* A book alone on its line, in a library without schools, ends in an ellipsis. */
 .spell-book {
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Large text: the whole name comes first, and the school takes the line below it. At the usual
@@ -4006,7 +4009,8 @@ main,
 }
 
 /* Density "wide" (shown as Expanded): at most three lines. On a phone the first has the name, the
-   school and the book; a book that does not fit wraps to a second line of its box, out of sight. */
+   school and the book; a book that does not fit wraps to a second line of its box, out of sight. Where
+   `content` is set twice, the first one serves a browser that does not know its alternative text. */
 .spell-list[data-density="wide"] .spell-name {
   flex: 0 1 auto;
 }
@@ -4022,6 +4026,7 @@ main,
 }
 
 .spell-list[data-density="wide"] .spell-school ~ .spell-book::before {
+  content: "\a0·\a0";
   content: "\a0·\a0" / "";
 }
 
@@ -4054,7 +4059,7 @@ main,
   height: 1lh;
 }
 
-/* The drawn save. The first declaration serves a browser without alternative text for `content`. */
+/* The drawn save. */
 .spell-list[data-density="wide"] .spell-lead[data-save]::before {
   content: attr(data-save);
   content: attr(data-save) / "";
@@ -4136,7 +4141,7 @@ main,
 @container spell-rows (min-width: 44rem) {
   .spell-list[data-density="wide"] .spell-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 10.5rem 6.5rem 11.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(10.5rem, max-content) 6.5rem 11.5rem;
     column-gap: var(--space-4);
     align-items: baseline;
   }
@@ -4155,10 +4160,8 @@ main,
 
   .spell-list[data-density="wide"] .spell-book {
     grid-area: 1 / 4;
-    overflow: hidden;
     color: var(--ink-muted);
     font-size: var(--step--1);
-    text-overflow: ellipsis;
   }
 
   .spell-list[data-density="wide"] .spell-school ~ .spell-book::before {
@@ -7804,8 +7807,8 @@ label.choice-row {
   line-height: 1.4;
 }
 
-/* The spell picker and the spellbook keep a summary to two lines, so that a list stays short enough to
-   scan. Large text holds only a few words on a line and gets six. */
+/* The spell picker and the spellbook keep a summary to two lines, or one on a wide screen, so that a list
+   stays short enough to scan. Large text holds only a few words on a line and gets six. */
 .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -7816,6 +7819,12 @@ label.choice-row {
 @container worksheet (min-width: 18rem) {
   .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
     -webkit-line-clamp: 2;
+  }
+}
+
+@container worksheet (min-width: 34rem) {
+  .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
+    -webkit-line-clamp: 1;
   }
 }
 

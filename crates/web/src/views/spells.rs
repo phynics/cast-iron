@@ -519,8 +519,8 @@ fn ListPage(
                 }
             })
             .collect_view();
-        // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has three lines,
-        // "compact" two, and one where the list is wide. The CSS under each value selects the layout.
+        // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has at most three
+        // lines, "compact" two, and one where the list is wide. The CSS under each value selects the layout.
         // The note says what a row without a casting time means. A Compact row has no save, which a
         // screen reader hears from the same note.
         let note = (!lists_for_body.details.is_empty()).then(|| {

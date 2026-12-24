@@ -18,8 +18,9 @@ pub fn school_short(school: &str) -> &str {
     }
 }
 
-/// Longest summary in a worksheet row, in characters.
-const REMINDER_CHARS: usize = 70;
+/// Longest summary in a worksheet row, in characters. The library cut a sentence at 70 with its final
+/// period, which a summary does not have, when these rows were laid out.
+const REMINDER_CHARS: usize = 69;
 
 /// The summary where the spellcasting worksheet reminds a reader of a chosen spell: only a whole
 /// sentence, and only a short one, so that the rows of a level stay low.
@@ -90,46 +91,55 @@ fn push_new(list: &mut Vec<&'static str>, item: Option<&'static str>) {
     }
 }
 
-/// The saving throw for a row: `Will save` when a success negates the spell, else with the one other
-/// outcome (`Reflex save, half`). `(harmless)` and `(object)` stay, because they change who saves.
-/// `see text` beside a named save goes. The word `save` is always there (#976).
+/// The saving throw for a row: `Will save` when a success negates the spell, else with the other
+/// outcome (`Reflex save, half`), or `see text` when no single outcome is true. `(harmless)` stays when
+/// it is true of every save, else `(object)`: they say who saves. The printed `see text` beside a named
+/// save goes. The word `save` is always there (#976).
 pub fn saving_throw(printed: &str) -> String {
     if printed.is_empty() {
         return String::new();
     }
     let (mut names, mut outcomes) = (Vec::new(), Vec::new());
     let mut none = false;
+    let mut saves = 0;
     for (i, word) in printed
         .split(|c: char| !c.is_ascii_alphabetic())
         .filter(|w| !w.is_empty())
         .enumerate()
     {
         none |= word == "none" || (i == 0 && word == "no");
-        push_new(&mut names, save_name(word));
+        let name = save_name(word);
+        saves += usize::from(name.is_some());
+        push_new(&mut names, name);
         push_new(&mut outcomes, outcome(word));
     }
-    let names_text = names.join(if none { " or " } else { " and " });
+    let harmless = printed.matches("harmless").count();
+    let who = if harmless > 0 && harmless >= saves {
+        " (harmless)"
+    } else if harmless == 0 && printed.contains("(object") {
+        " (object)"
+    } else {
+        ""
+    };
+    // `Will disbelief, then Fortitude or Will negates` asks for both saves.
+    let either = printed.contains(" or ") && !printed.contains(" then ");
+    let joined = names.join(if none || either { " or " } else { " and " });
     match (names.len(), none) {
         (0, true) if printed.contains("see ") => "No save, see text".into(),
         (0, true) => "No save".into(),
         (0, false) => ["Save: ", printed].concat(),
-        (_, true) => [&names_text, " save or none"].concat(),
+        (_, true) => [&joined, " save or none", who].concat(),
         (1, false) => {
-            let mut text = [&names_text, " save"].concat();
-            if let [one] = outcomes[..]
-                && one != "negates"
-            {
-                text.push_str(", ");
-                text.push_str(one);
-            }
-            if printed.contains("harmless") {
-                text.push_str(" (harmless)");
-            } else if printed.contains("(object") {
-                text.push_str(" (object)");
-            }
-            text
+            let (comma, outcome) = match outcomes[..] {
+                [] => ("", ""),
+                ["negates"] if !printed.contains(" only)") => ("", ""),
+                [one] if one != "negates" => (", ", one),
+                _ => (", ", "see text"),
+            };
+            [&joined, " save", comma, outcome, who].concat()
         }
-        (_, false) => [&names_text, " saves"].concat(),
+        (_, false) if either => [&joined, " save"].concat(),
+        (_, false) => [&joined, " saves"].concat(),
     }
 }
 
@@ -141,9 +151,9 @@ mod tests {
     fn the_worksheet_shows_only_a_short_whole_summary() {
         let whole = "The transmuted creatures move and act more quickly than normal";
         assert_eq!(reminder(whole), Some(whole));
-        let limit = "é".repeat(70);
+        let limit = "é".repeat(69);
         assert_eq!(reminder(&limit), Some(limit.as_str()));
-        assert_eq!(reminder(&"é".repeat(71)), None);
+        assert_eq!(reminder(&"é".repeat(70)), None);
         assert_eq!(reminder("The subject can fly at a speed of 60 feet…"), None);
         assert_eq!(reminder(""), None);
     }
@@ -215,8 +225,34 @@ mod tests {
                 "Will disbelief (if interacted with)",
                 "Will save, disbelief",
             ),
-            // Two outcomes of one save: no outcome is named.
-            ("Reflex half or negates, see text", "Reflex save"),
+            (
+                "Will disbelief (harmless)",
+                "Will save, disbelief (harmless)",
+            ),
+            // No single outcome is true of the save.
+            ("Reflex half or negates, see text", "Reflex save, see text"),
+            ("Will negates (blinding only)", "Will save, see text"),
+            // Only one of the saves is harmless.
+            (
+                "Will negates or Will negates (harmless); see text",
+                "Will save",
+            ),
+            (
+                "Will negates (harmless) or Will half, see text",
+                "Will save, see text",
+            ),
+            (
+                "Will half (harmless) or Will half; see text",
+                "Will save, half",
+            ),
+            (
+                "Will negates or Fortitude negates; see text",
+                "Will or Fort save",
+            ),
+            (
+                "Will disbelief, then Fortitude or Will negates (see text)",
+                "Will and Fort saves",
+            ),
             (
                 "Will disbelief, then Fortitude partial; see text",
                 "Will and Fort saves",
@@ -228,9 +264,12 @@ mod tests {
             ("none or Will negates; see text", "Will save or none"),
             (
                 "Will negates (object) or none, see text",
-                "Will save or none",
+                "Will save or none (object)",
             ),
-            ("no and Will negates (harmless)", "Will save or none"),
+            (
+                "no and Will negates (harmless)",
+                "Will save or none (harmless)",
+            ),
             ("see text", "Save: see text"),
             ("special, see below", "Save: special, see below"),
             ("yes (harmless)", "Save: yes (harmless)"),
