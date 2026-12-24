@@ -3,6 +3,13 @@
 Link the tracking issue with `Closes #N` for completed work or `Refs #N` for partial work.
 Describe the resulting behavior and material limits.
 
+## Reader change
+
+<!-- If a reader can notice the change, copy the line that you added to sources/changelog.toml.
+If not, write "none" and why. CI reads this line when the app or the library changes. -->
+
+Reader change:
+
 ## Verification
 
 Record commands and outcomes. Separate local checks, GitHub CI, deployment,

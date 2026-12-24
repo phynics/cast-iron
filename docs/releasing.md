@@ -34,8 +34,9 @@ and the GitHub release copies it.
 - **Who and when:** the pull request that makes the change adds the line. A corpus pin sets `corpus`
   and writes the `library` lines.
 - **No line needed:** the pull request description says `Reader change: none` and why. Tests,
-  documents, refactoring, and a gain in speed or size that nobody would notice need no line. The
-  reviewer checks this.
+  documents, refactoring, and a gain in speed or size that nobody would notice need no line. CI checks
+  that one of the two is there ([Check the changelog line](#check-the-changelog-line)); the reviewer
+  checks that it is true.
 - **What to write:** one plain sentence for each thing that a reader can now do, see or stop working
   around. Use the names on the screen. Do not say how it works. Leave out issue numbers, formats,
   hashes, and words such as corpus, manifest or schema.
@@ -44,7 +45,7 @@ and the GitHub release copies it.
   stays the same, Settings shows no library notes, so nothing else explains that download.
 - **Before the release:** the release pull request puts the most useful line first, joins lines about
   one thing, and aims for eight lines or fewer in each list.
-- **After the release:** a block whose version has a tag does not change.
+- **After the release:** a block whose version has a tag does not change. CI refuses it.
 
 ## Which record holds what
 
@@ -79,10 +80,11 @@ links the pull requests of the pins that it ships.
 2. **Add a line** in each later pull request, as [above](#what-the-changelog-says).
 3. **Open the release pull request** when everything for the release is merged. It changes the newest
    block and nothing else: the date, the order and the wording. The date is the day it is merged,
-   because Settings also shows the day of the promoted commit.
-4. **Start the full CI run** on the merged commit: `gh workflow run ci.yml --ref main`. Another
-   run on `main` cancels it, and a run can start only for the newest commit, so keep other merges back
-   until it is green. If it fails, merge the fix and run again. Correct the date if the day has changed.
+   because Settings also shows the day of the promoted commit. The promotion stops when the two differ.
+4. **Start the full CI run** on the merged commit, before anything else merges:
+   `gh workflow run ci.yml --ref main`. It tests the commit that `main` has at that moment. Later merges
+   and other runs do not stop it. If it fails, merge the fix and run again. Correct the date if the day
+   has changed.
 
 Every promotion after a tagged release needs a higher version and a dated block with a note, also when a
 reader notices no change. In that case raise the third number and say "Maintenance only. Nothing changes
@@ -94,6 +96,25 @@ readers find library notes by their tag.
 `cargo xtask check` validates the file. It fails when the newest block does not have the workspace
 version or does not name the corpus tag of `sources/corpus.toml`.
 
+### Check the changelog line
+
+`Rust checks` runs `scripts/check-changelog.py` on each pull request. It fails in two cases:
+
+- The pull request changes the app or the library, no note of an unreleased block changed, and the
+  description has no line `Reader change: none`. A new order or a date is not a changed note. The paths
+  that count are at the top of the script. The version files are not among them, and neither are the tests
+  in a crate's `tests/` folder.
+- The block of a version that has a tag changed.
+
+The check reads the description when it runs. An edit of the description alone starts no run, so after you
+add the sentence, run the failed job again: `gh run rerun RUN_ID --failed`. A green result also stays when
+the sentence is removed later, so a reviewer reads the description. To try it before you push:
+
+```sh
+python3 scripts/check-changelog.py            # without a pull request
+python3 scripts/check-changelog.py --pr 1034  # with the description of this one
+```
+
 ## Promote a tested commit
 
 Before the push, all of these must hold:
@@ -101,8 +122,8 @@ Before the push, all of these must hold:
 | Gate | Checked by |
 |---|---|
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
-| The version has no tag; its block has a date, a note and the pinned corpus tag | `promote-release.py` |
-| A successful full CI run on `main` for this exact commit | `promote-release.py` finds a successful run; check that it ran the browser jobs |
+| The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
+| A successful full CI run of this exact commit, on any branch, with green content, site and Chromium jobs | `promote-release.py` |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
 | The whole range is read, including changes from other issues | you |
 
@@ -112,7 +133,8 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
 1. Choose the full SHA of a commit on `main` with a green full **CI** run for exactly that commit. A run
    that several substantial changes shared counts, if it tested this commit ([AGENTS.md](../AGENTS.md),
    "Test scope"). If there is none, start one while `main` still points at the commit:
-   `gh workflow run ci.yml --ref main`. The `Rust checks` of a pull request are not a full run. Review all
+   `gh workflow run ci.yml --ref main`. If `main` has moved on, push a branch that points at the commit and
+   start the run there with `--ref BRANCH`. The `Rust checks` of a pull request are not a full run. Review all
    changes since `release`, including changes from other issues.
 2. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
    and the diff summary. It does not change your checkout.
@@ -136,8 +158,7 @@ force-pushed or deleted, and a `v*` tag cannot be moved or deleted. So check the
 the tag: a wrong tag stays.
 
 Do not open a pull request with base `release`. Its button can create commits that exist only on
-`release` and block the next fast-forward, and it starts a CI run with only the Rust checks that the
-helper could take for the full run. To read the range on GitHub, open
+`release` and block the next fast-forward. To read the range on GitHub, open
 `https://github.com/phynics/cast-iron/compare/release...FULL_MAIN_SHA`.
 
 If `release` ever diverges from `main`, bring its history into `main` with a merge-commit pull request,
@@ -171,8 +192,9 @@ Do not switch to publishing from a branch folder, which would publish the source
 3. Check a profile that had the previous release. In Settings, check for an app update and reload when
    offered. The library update is a separate step. Stars, active books and offline reading must survive
    both, and Settings must show the notes of the release.
-4. If a live check fails, do not create the tag. The fix can go out under the same version
-   ([Recover a failed release](#recover-a-failed-release)).
+4. If a live check fails, do not create the tag. The fix can go out under the same version: promote it
+   with `--replace-failed-release` ([Recover a failed release](#recover-a-failed-release)). Without that
+   option the helper refuses the version that `release` already has, in case the tag was only forgotten.
 5. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
    marks the version as used, so the next promotion needs a higher one:
 
@@ -211,13 +233,10 @@ library.
    the unreleased one. Use a merge commit, so that the release commit becomes part of the history of
    `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
-   commit of `main`, so give it a branch name of its own and start the run there.
-5. Promote the release commit, not the merge, and verify it like any release.
-
-`promote-release.py` refuses step 5 today: it accepts only CI runs on the branch `main`. Until it accepts
-a full run of the exact release commit wherever it ran
-([audit](research/release-process-audit-2026-12-24.md), finding 2), only the first way works. Do not push
-to `release` by hand without the owner's decision.
+   commit of `main`, so keep a branch on it and start the run there:
+   `gh workflow run ci.yml --ref BRANCH`.
+5. Promote the release commit, not the merge, and verify it like any release. The helper runs from your
+   checkout, so use the one on `main`: `release` can hold an older helper.
 
 ## Recover a failed release
 
