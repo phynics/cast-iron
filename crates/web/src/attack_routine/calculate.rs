@@ -880,9 +880,15 @@ impl Worksheet {
         } else {
             weapon.damage
         };
-        result
-            .attack
-            .push((if flurry { "Flurry base attack" } else { "Base attack" }.into(), bab));
+        result.attack.push((
+            if flurry {
+                "Flurry base attack"
+            } else {
+                "Base attack"
+            }
+            .into(),
+            bab,
+        ));
         term(
             &mut result.attack,
             if secondary {
@@ -917,9 +923,7 @@ impl Worksheet {
         term(&mut result.attack, "Other to hit", self.combat.attack);
         if weapon.improvised(slot.use_) {
             term(&mut result.attack, "Improvised throw", -4);
-            result
-                .notes
-                .push("This weapon is not made to be thrown.");
+            result.notes.push("This weapon is not made to be thrown.");
             // Weapon Types: such an attack threatens only on a 20 and deals double damage.
             if !result.crit.trim().is_empty() {
                 result.crit = "×2".into();

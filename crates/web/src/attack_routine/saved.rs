@@ -160,7 +160,8 @@ impl Roster {
                 };
                 if is_new {
                     // A record of version 1.0 has natural attacks and no list of what is used.
-                    sheet.who.has.natural |= !sheet.who.has.seen && sheet.naturals().next().is_some();
+                    sheet.who.has.natural |=
+                        !sheet.who.has.seen && sheet.naturals().next().is_some();
                     sheet.routine = sheet.opening_routine();
                 }
                 sheet
@@ -225,6 +226,7 @@ mod tests {
             ..Worksheet::default()
         };
         wolf.who.name = "Wolf".into();
+        wolf.who.has.natural = true;
         wolf.add_weapon(Weapon {
             name: "Bite".into(),
             natural: Some(Natural::default()),

@@ -146,9 +146,10 @@ pub(super) fn SheetHost() -> impl IntoView {
                         .ok()
                         .flatten()
                         .and_then(|field| field.dyn_into::<web_sys::HtmlElement>().ok());
-                    let inside = document()
-                        .active_element()
-                        .is_some_and(|node| node.closest(".tool-sheet:not([hidden])").is_ok_and(|n| n.is_some()));
+                    let inside = document().active_element().is_some_and(|node| {
+                        node.closest(".tool-sheet:not([hidden])")
+                            .is_ok_and(|n| n.is_some())
+                    });
                     if inside && first.is_none() {
                         return;
                     }

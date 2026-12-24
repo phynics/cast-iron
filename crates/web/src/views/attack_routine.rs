@@ -68,7 +68,10 @@ impl Page {
     /// Every weapon that a hand can hold: its id, its name and its damage.
     fn hand_weapons(self) -> Vec<(WeaponId, String, String)> {
         self.session.sheet.with_untracked(|s| {
-            let list = s.weapons.iter().filter(|(_, weapon)| weapon.natural.is_none());
+            let list = s
+                .weapons
+                .iter()
+                .filter(|(_, weapon)| weapon.natural.is_none());
             list.map(|(id, weapon)| (*id, weapon.name.clone(), weapon_line(weapon)))
                 .collect()
         })
@@ -131,7 +134,11 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                 let Some(source) = chosen.get() else {
                     return (None, s.follow_up.clone());
                 };
-                let index = s.rows.iter().position(|roll| roll.source == source).unwrap_or(0);
+                let index = s
+                    .rows
+                    .iter()
+                    .position(|roll| roll.source == source)
+                    .unwrap_or(0);
                 match s.rows.get(index) {
                     Some(roll) => (Some(index), roll.clone()),
                     None => (None, s.follow_up.clone()),
@@ -232,7 +239,12 @@ fn Rolls() -> impl IntoView {
     let sequence = page.sequence;
     let sources = move || {
         let routine = page.routine.get();
-        sequence.with(|s| s.rows.iter().map(|roll| (routine, roll.source)).collect::<Vec<_>>())
+        sequence.with(|s| {
+            s.rows
+                .iter()
+                .map(|roll| (routine, roll.source))
+                .collect::<Vec<_>>()
+        })
     };
     let row = move |source: Option<Source>| {
         let roll = Memo::new(move |_| {
@@ -248,13 +260,14 @@ fn Rolls() -> impl IntoView {
                 roll.with(|roll| roll.as_ref().map(|(_, roll)| get(roll, haste)))
             }
         };
-        let changed = move || {
-            source.is_some_and(|source| page.session.sheet.with(|s| s.is_changed(source)))
-        };
+        let changed =
+            move || source.is_some_and(|source| page.session.sheet.with(|s| s.is_changed(source)));
         let current = move || {
             page.wide.get()
                 && match source {
-                    Some(source) => page.chosen_roll.with(|(index, roll)| index.is_some() && roll.source == source),
+                    Some(source) => page
+                        .chosen_roll
+                        .with(|(index, roll)| index.is_some() && roll.source == source),
                     None => page.chosen_roll.with(|(index, _)| index.is_none()),
                 }
         };
@@ -454,9 +467,21 @@ fn the_parts_of_a_roll_link_to_published_rules() {
     let roll = Worksheet::default().sequence().follow_up;
     let mut found = 0;
     for part in [
-        "Second attack", "Dexterity", "Improvised throw", "Two-Weapon Fighting", "Secondary natural attack",
-        "Multiattack", "Haste", "Power Attack", "Combat Expertise", "Fight defensively", "Deadly Aim",
-        "Rapid Shot", "Manyshot", "Spell Combat", "Flurry of blows",
+        "Second attack",
+        "Dexterity",
+        "Improvised throw",
+        "Two-Weapon Fighting",
+        "Secondary natural attack",
+        "Multiattack",
+        "Haste",
+        "Power Attack",
+        "Combat Expertise",
+        "Fight defensively",
+        "Deadly Aim",
+        "Rapid Shot",
+        "Manyshot",
+        "Spell Combat",
+        "Flurry of blows",
     ] {
         for &routine in Routine::ALL {
             let id = rule(part, &roll, routine).unwrap();

@@ -42,14 +42,20 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
     if !sheet.with_untracked(|s| s.who.has.seen) {
         sheet.update(|s| s.who.has.seen = true);
     }
-    let feats = [Feat::Power, Feat::Expertise, Feat::Aim, Feat::Rapid, Feat::Many]
-        .map(|feat| {
-            view! {
-                <Switch name=feat.label() value=read(sheet, move |s| s.who.has.feat(feat))
-                    set=write(sheet, move |s, on| { s.who.has.set_feat(feat, on); s.settle(); }) />
-            }
-        })
-        .collect_view();
+    let feats = [
+        Feat::Power,
+        Feat::Expertise,
+        Feat::Aim,
+        Feat::Rapid,
+        Feat::Many,
+    ]
+    .map(|feat| {
+        view! {
+            <Switch name=feat.label() value=read(sheet, move |s| s.who.has.feat(feat))
+                set=write(sheet, move |s, on| { s.who.has.set_feat(feat, on); s.settle(); }) />
+        }
+    })
+    .collect_view();
     let naturals = Memo::new(move |_| sheet.with(Worksheet::has_naturals));
     let body = view! {
         {values(page)}
@@ -104,7 +110,15 @@ pub(super) fn size_sheet(page: Page) -> AnyView {
         Size::Fine => "+8 to hit".into(),
         size => signed(size.attack()),
     };
-    let rows = choices(page, "size", Size::ALL, Size::label, note, |s| s.who.size, |s, size| s.who.size = size);
+    let rows = choices(
+        page,
+        "size",
+        Size::ALL,
+        Size::label,
+        note,
+        |s| s.who.size,
+        |s, size| s.who.size = size,
+    );
     frame("Size", page.short_result(), rows, back(page))
 }
 
@@ -121,9 +135,17 @@ pub(super) fn fighting_sheet(page: Page) -> AnyView {
 }
 
 pub(super) fn flurry_sheet(page: Page) -> AnyView {
-    let rows = choices(page, "flurry", Flurry::ALL, Flurry::label, |_| String::new(), |s| s.who.flurry, |s, flurry| {
-        s.who.flurry = flurry;
-        s.settle();
-    });
+    let rows = choices(
+        page,
+        "flurry",
+        Flurry::ALL,
+        Flurry::label,
+        |_| String::new(),
+        |s| s.who.flurry,
+        |s, flurry| {
+            s.who.flurry = flurry;
+            s.settle();
+        },
+    );
     frame("Flurry of blows", page.short_result(), rows, back(page))
 }

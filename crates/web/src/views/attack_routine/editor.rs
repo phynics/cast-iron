@@ -134,7 +134,13 @@ pub(super) fn weapon_form(page: Page) -> AnyView {
     });
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        let Draft { id, mut weapon, hand, uses, .. } = draft.get_untracked();
+        let Draft {
+            id,
+            mut weapon,
+            hand,
+            uses,
+            ..
+        } = draft.get_untracked();
         for text in [&mut weapon.name, &mut weapon.base, &mut weapon.crit] {
             *text = text.trim().into();
         }
@@ -147,7 +153,9 @@ pub(super) fn weapon_form(page: Page) -> AnyView {
             });
             return;
         }
-        weapon.extra.retain(|entry| !entry.expression.trim().is_empty());
+        weapon
+            .extra
+            .retain(|entry| !entry.expression.trim().is_empty());
         let natural = weapon.natural.is_some();
         sheet.update(|s| {
             let saved = s.save_weapon(id, weapon);
@@ -165,12 +173,19 @@ pub(super) fn weapon_form(page: Page) -> AnyView {
     };
     let existing = move || draft.with(|d| d.id.is_some());
     let opens_natural = draft.with_untracked(|d| d.id.is_none() && d.weapon.natural.is_some());
-    let preview = Memo::new(move |_| draft.with(|d| {
-        if d.open { sheet.with(|s| s.preview(&d.weapon, d.id)) } else { Breakdown::default() }
-    }));
+    let preview = Memo::new(move |_| {
+        draft.with(|d| {
+            if d.open {
+                sheet.with(|s| s.preview(&d.weapon, d.id))
+            } else {
+                Breakdown::default()
+            }
+        })
+    });
     let affected = move || {
         let count = draft.with(|d| d.id).map_or(0, |id| {
-            page.sequence.with(|s| s.rows.iter().filter(|row| row.weapon == Some(id)).count())
+            page.sequence
+                .with(|s| s.rows.iter().filter(|row| row.weapon == Some(id)).count())
         });
         match count {
             0 => String::new(),

@@ -91,9 +91,7 @@ pub fn matches_media(query: &str) -> ReadSignal<bool> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     let (wide, set_wide) = signal(false);
-    let Some(query) =
-        web_sys::window().and_then(|w| w.match_media(query).ok().flatten())
-    else {
+    let Some(query) = web_sys::window().and_then(|w| w.match_media(query).ok().flatten()) else {
         return wide;
     };
     set_wide.set(query.matches());

@@ -248,9 +248,9 @@ fn twf_penalties_shield_master_and_damage_terms_are_independent() {
     assert_eq!(sheet.who.off, Some(axe));
     assert!(
         math(&sheet.sequence(), Source::Primary(0))
-            .attack
+            .notes
             .iter()
-            .any(|(label, _)| label.starts_with("Shield Master"))
+            .any(|note| note.starts_with("Shield Master"))
     );
     assert!(
         math(&sheet.sequence(), Source::Off(0))
@@ -270,7 +270,10 @@ fn secondary_roles_and_scoped_modifiers_keep_identity() {
     sheet.combat.natural = true;
     let source = Source::Natural(claw, 0);
     assert_eq!(math(&sheet.sequence(), source).bonus(), 11);
-    assert_eq!(damage(math(&sheet.sequence(), source), "Half Strength"), Some(2));
+    assert_eq!(
+        damage(math(&sheet.sequence(), source), "Half Strength"),
+        Some(2)
+    );
     sheet.who.multiattack = true;
     assert_eq!(math(&sheet.sequence(), source).bonus(), 14);
     sheet.roles_mut().pick(source, Some(axe));
@@ -334,23 +337,23 @@ fn bow_strength_limits_match_in_preview_breakdown_and_copy() {
             assert_eq!(
                 roll.attack
                     .iter()
-                    .any(|(label, value)| label == "Below composite STR rating" && *value == -2),
+                    .any(|(label, value)| label == "Below strength rating" && *value == -2),
                 bonus == 7
             );
             assert_eq!(
                 roll.notes
-                    .contains(&"Composite bow caps STR damage at its rating."),
+                    .contains(&"The bow adds no more Strength than its rating."),
                 capped
             );
             let dice = if expected == 0 {
                 "1d6".into()
             } else {
-                format!("1d6 {expected:+}")
+                format!("1d6{}", signed(expected))
             };
             assert_eq!(roll.damage_text(), dice);
             assert_eq!(
                 sequence.copy_text().lines().next().unwrap(),
-                format!("1. Bow [Projectile] {bonus:+} ({dice}) · Primary")
+                format!("1. Bow [Projectile] {} ({dice}) · Primary", signed(bonus))
             );
         }
     }
@@ -595,9 +598,11 @@ fn named_flurry_rolls_use_the_chosen_hand_for_scoped_modifiers() {
         assert_eq!(damage(off, "Off-hand training"), Some(5));
         assert_eq!(damage(off, "Strength"), Some(4));
         assert_eq!(damage(off, "Power Attack"), Some(3));
-        assert!(sequence.copy_text().contains(&format!(
-            "Named strike · Axe [Melee] {off_bonus:+} (1d6 +12)"
-        )));
+        assert!(
+            sequence
+                .copy_text()
+                .contains(&format!("Named strike · Axe [Melee] {} (1d6+12)", signed(off_bonus)))
+        );
         sheet.roles_mut().manual[0].hand = Hand::Primary;
         assert_eq!(math(&sheet.sequence(), Source::Manual(manual)), primary);
     }
@@ -698,7 +703,10 @@ fn damage_scaling_can_be_overridden_independently_for_each_use() {
     sheet.weapons[0].1.scaling[Use::Thrown as usize] = Scaling::Half;
     sheet.set_use(Source::Primary(1), axe, Use::Thrown);
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Strength"), Some(4));
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(0)), "Strength"),
+        Some(4)
+    );
     assert_eq!(
         damage(math(&sequence, Source::Primary(1)), "Half Strength"),
         Some(2)
@@ -856,7 +864,10 @@ fn thrown_weapons_never_get_one_and_half_str_from_two_handed_grip_or_natural_pow
     profile.natural_power = true;
     sheet.set_grip(Grip::Two);
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Strength"), Some(4));
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(0)), "Strength"),
+        Some(4)
+    );
 
     sheet.set_use(Source::Primary(0), spear, Use::Melee);
     let melee_seq = sheet.sequence();
@@ -875,7 +886,7 @@ fn dex_to_damage_follows_standard_scaling_except_projectile() {
     sheet.weapons[0].1.damage = Ability::Dexterity;
     sheet.set_grip(Grip::Two);
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "1½ × DEX"),
+        damage(math(&sheet.sequence(), Source::Primary(0)), "1½ × Dexterity"),
         Some(9)
     );
 
@@ -892,8 +903,14 @@ fn dex_to_damage_follows_standard_scaling_except_projectile() {
     });
     sheet.combat.natural = true;
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Primary(0)), "Dexterity"), Some(6));
-    assert_eq!(damage(math(&sequence, Source::Off(0)), "Half Dexterity"), Some(3));
+    assert_eq!(
+        damage(math(&sequence, Source::Primary(0)), "Dexterity"),
+        Some(6)
+    );
+    assert_eq!(
+        damage(math(&sequence, Source::Off(0)), "Half Dexterity"),
+        Some(3)
+    );
     assert_eq!(
         damage(math(&sequence, Source::Natural(claw, 0)), "Half Dexterity"),
         Some(3)
@@ -901,7 +918,10 @@ fn dex_to_damage_follows_standard_scaling_except_projectile() {
 
     sheet.who.double_slice = true;
     let sequence = sheet.sequence();
-    assert_eq!(damage(math(&sequence, Source::Off(0)), "Dexterity"), Some(6));
+    assert_eq!(
+        damage(math(&sequence, Source::Off(0)), "Dexterity"),
+        Some(6)
+    );
     assert_eq!(
         damage(math(&sequence, Source::Natural(claw, 0)), "Half Dexterity"),
         Some(3)
@@ -980,19 +1000,25 @@ fn spell_combat_allows_secondary_naturals_and_keeps_extra_attack_in_sync() {
 
 #[test]
 fn the_headline_has_every_bonus_and_the_damage_of_the_first_roll() {
-    assert_eq!(Worksheet::default().sequence().headline(), None);
+    assert_eq!(Worksheet::default().sequence().spoken(), None);
     let (mut sheet, _) = armed();
-    let line = |sheet: &Worksheet| sheet.sequence().headline().unwrap();
-    assert_eq!(line(&sheet), ("+10/+5".into(), "1d6 +4".into()));
+    let line = |sheet: &Worksheet| {
+        let sequence = sheet.sequence();
+        (
+            sequence.bonuses().join("/"),
+            sequence.first_damage().unwrap(),
+        )
+    };
+    assert_eq!(line(&sheet), ("+10/+5".into(), "1d6+4".into()));
     sheet.combat.power = true;
-    assert_eq!(line(&sheet), ("+8/+3".into(), "1d6 +8".into()));
+    assert_eq!(line(&sheet), ("+8/+3".into(), "1d6+8".into()));
     // Another roll with other damage: the line says which roll it shows.
     let club = sheet.add_weapon(Weapon {
         base: "1d8".into(),
         ..weapon("Club", Family::Ordinary)
     });
     sheet.roles_mut().pick(Source::Primary(1), Some(club));
-    assert_eq!(line(&sheet).1, "1d6 +8 (roll 1)");
+    assert_eq!(line(&sheet).1, "1d6+8 (roll 1)");
 }
 
 #[test]
@@ -1002,28 +1028,28 @@ fn an_improvised_throw_has_the_critical_of_an_improvised_weapon() {
     let source = Source::Primary(0);
     assert_eq!(
         math(&sheet.sequence(), source).damage_text(),
-        "1d6 +4 · 19-20/x2"
+        "1d6+4, 19–20/×2"
     );
     sheet.set_use(source, axe, Use::Thrown);
     let sequence = sheet.sequence();
     let roll = math(&sequence, source);
-    assert_eq!(roll.damage_text(), "1d6 +4 · ×2");
+    assert_eq!(roll.damage_text(), "1d6+4, ×2");
     assert!(roll.notes.iter().any(|note| note.contains("natural 20")));
     assert!(
         sequence
             .copy_text()
-            .starts_with("1. Axe [Thrown, Improvised −4] +5 (1d6 +4 · ×2)")
+            .starts_with("1. Axe [Thrown, Improvised −4] +5 (1d6+4, ×2)")
     );
     // A weapon made for it keeps its own, and a weapon without the text gets none.
     sheet.weapons[0].1.throwable = true;
     assert!(
         math(&sheet.sequence(), source)
             .damage_text()
-            .ends_with("19-20/x2")
+            .ends_with("19–20/×2")
     );
     sheet.weapons[0].1.throwable = false;
     sheet.weapons[0].1.crit.clear();
-    assert_eq!(math(&sheet.sequence(), source).damage_text(), "1d6 +4");
+    assert_eq!(math(&sheet.sequence(), source).damage_text(), "1d6+4");
 }
 
 #[test]
@@ -1049,25 +1075,34 @@ fn a_conditional_modifier_stands_beside_the_totals() {
     assert_eq!(roll.attack_text(), "+10, +4 Smite (conditional)");
     assert_eq!(
         roll.damage_text(),
-        "1d6 +4 +3 Smite (conditional) + 1d6 Smite (conditional)"
+        "1d6+4 +3 Smite (conditional) + 1d6 Smite (conditional)"
     );
     assert_eq!(damage(roll, "Smite"), None);
     let copy = sequence.copy_text();
-    assert!(copy.starts_with("1. Axe [Melee] +10, +4 Smite (conditional) (1d6 +4 +3 Smite"));
-    let (attack, _) = sequence.headline().unwrap();
-    assert_eq!(attack, "+10/+5, +4 Smite (conditional)");
+    assert!(copy.starts_with("1. Axe [Melee] +10, +4 Smite (conditional) (1d6+4 +3 Smite"));
+    let conditions = [
+        "+4 Smite (conditional), damage +3",
+        "Damage 1d6 Smite (conditional)",
+    ];
+    assert_eq!(sequence.conditions(), conditions);
+    assert_eq!(
+        sequence.spoken().unwrap(),
+        format!("Attack +10/+5, {}, damage 1d6+4", conditions.join(", "))
+    );
 
     // One roll has it: the short result says that not every roll does.
     sheet.modifiers[0].1.scope = Scope::Roll(Routine::Full, Source::Primary(1));
-    let (attack, _) = sheet.sequence().headline().unwrap();
-    assert_eq!(attack, "+10/+5, +4 Smite (conditional) on some rolls");
+    assert_eq!(
+        sheet.sequence().conditions(),
+        conditions.map(|line| format!("{line} on some rolls"))
+    );
 
     sheet.modifiers[0].1 = smite(Scope::Primary, Timing::Hit);
     let sequence = sheet.sequence();
     assert_eq!(bonuses(&sequence), [14, 9]);
     assert_eq!(
         math(&sequence, Source::Primary(0)).damage_text(),
-        "1d6 +7 + 1d6 Smite"
+        "1d6+7 + 1d6 Smite"
     );
 }
 
@@ -1161,28 +1196,17 @@ fn a_roll_without_a_weapon_is_a_dash_in_the_headline() {
     let (mut sheet, axe) = armed();
     sheet.set_grip(Grip::Pair);
     sheet.who.fighting = Fighting::Basic;
-    let line = |sheet: &Worksheet| sheet.sequence().headline().unwrap();
+    let line = |sheet: &Worksheet| {
+        let sequence = sheet.sequence();
+        (
+            sequence.bonuses().join("/"),
+            sequence.first_damage().unwrap(),
+        )
+    };
     assert_eq!(line(&sheet).0, "+6/—/+1");
     sheet.who.off = Some(axe);
     sheet.who.primary = None;
-    assert_eq!(line(&sheet), ("—/+6/—".into(), "1d6 +2".into()));
-}
-
-#[test]
-fn a_new_weapon_fills_the_hand_that_is_empty() {
-    let mut sheet = Worksheet::default();
-    assert_eq!(sheet.empty_hand(), Some(Hand::Primary));
-    let axe = sheet.add_weapon(weapon("Axe", Family::Ordinary));
-    sheet.who.primary = Some(axe);
-    assert_eq!(sheet.empty_hand(), None);
-    sheet.set_grip(Grip::Pair);
-    assert_eq!(sheet.empty_hand(), Some(Hand::Off));
-    let sword = sheet.add_weapon(weapon("Short sword", Family::Ordinary));
-    sheet.who.off = Some(sword);
-    assert_eq!(sheet.empty_hand(), None);
-    // A removed weapon leaves its hand empty.
-    sheet.weapons.remove(0);
-    assert_eq!(sheet.empty_hand(), Some(Hand::Primary));
+    assert_eq!(line(&sheet), ("—/+6/—".into(), "1d6+2".into()));
 }
 
 #[test]
@@ -1450,4 +1474,46 @@ fn a_size_has_its_modifier_and_a_character_starts_medium() {
     assert_eq!(sizes, [8, 4, 2, 1, 0, -1, -2, -4, -8]);
     sheet.who.size = Size::Small;
     assert_eq!(bonuses(&sheet.sequence()), [11, 6]);
+}
+
+#[test]
+fn an_option_says_what_it_does_to_the_rolls_on_screen() {
+    let (mut sheet, axe) = armed();
+    let effect = |sheet: &Worksheet, feat| sheet.effect(feat);
+    assert_eq!(effect(&sheet, Feat::Power), "−2 to hit, +4 damage");
+    assert_eq!(effect(&sheet, Feat::Expertise), "−2 to hit, +2 AC");
+    sheet.set_grip(Grip::Two);
+    assert_eq!(effect(&sheet, Feat::Power), "−2 to hit, +6 damage");
+    sheet.set_grip(Grip::Pair);
+    sheet.who.off = Some(axe);
+    assert_eq!(
+        effect(&sheet, Feat::Power),
+        "−2 to hit, +4 damage; off hand +2"
+    );
+    let blocked = |sheet: &Worksheet, feat| sheet.blocked(feat, &sheet.sequence());
+    assert_eq!(blocked(&sheet, Feat::Power), None);
+    assert_eq!(blocked(&sheet, Feat::Rapid), Some("Needs a ranged weapon"));
+    sheet.who.bab = 0;
+    assert_eq!(blocked(&sheet, Feat::Power), Some("Needs base attack +1"));
+}
+
+#[test]
+fn the_turn_loses_what_the_character_no_longer_has() {
+    let (mut sheet, _) = armed();
+    assert_eq!(sheet.routines(), [Routine::Full, Routine::Single]);
+    sheet.who.has.power = true;
+    sheet.who.flurry = Flurry::Original;
+    sheet.combat.power = true;
+    sheet.choose_routine(Routine::Original);
+    sheet.settle();
+    assert!(sheet.combat.power && sheet.routine == Routine::Original);
+    // Another kind of monk keeps the flurry.
+    sheet.who.flurry = Flurry::Unchained;
+    sheet.settle();
+    assert_eq!(sheet.routine, Routine::Unchained);
+    sheet.who.flurry = Flurry::None;
+    sheet.who.has.power = false;
+    sheet.settle();
+    assert_eq!(sheet.routine, Routine::Full);
+    assert_eq!(sheet.combat, Combat::default());
 }

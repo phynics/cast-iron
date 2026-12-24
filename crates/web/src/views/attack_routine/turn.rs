@@ -17,7 +17,9 @@ pub(super) fn Turn() -> impl IntoView {
     let has_haste = is(|s| s.combat.haste);
     let feat_row = move |feat: Feat| {
         let shown = Memo::new(move |_| {
-            sheet.with(|s| s.who.has.feat(feat) && sequence.with(|all| s.blocked(feat, all).is_none()))
+            sheet.with(|s| {
+                s.who.has.feat(feat) && sequence.with(|all| s.blocked(feat, all).is_none())
+            })
         });
         view! {
             <div hidden=move || !shown.get()>
@@ -31,13 +33,14 @@ pub(super) fn Turn() -> impl IntoView {
     let blocked = Memo::new(move |_| {
         sheet.with(|s| {
             let mut list: Vec<(String, &'static str)> = Vec::new();
-            let mut add = |name: String, reason| match list.iter_mut().find(|(_, other)| *other == reason) {
-                Some((names, _)) => {
-                    names.push_str(", ");
-                    names.push_str(&name);
-                }
-                None => list.push((name, reason)),
-            };
+            let mut add =
+                |name: String, reason| match list.iter_mut().find(|(_, other)| *other == reason) {
+                    Some((names, _)) => {
+                        names.push_str(", ");
+                        names.push_str(&name);
+                    }
+                    None => list.push((name, reason)),
+                };
             if s.combat.haste {
                 add("Extra attack".into(), "Does not add to haste");
             } else if !s.routine.full() {
@@ -113,7 +116,11 @@ pub(super) fn Turn() -> impl IntoView {
 
 /// The word of a natural attack: `Primary, 2 attacks`.
 fn natural_line(natural: Natural) -> String {
-    let kind = if natural.secondary { "Secondary" } else { "Primary" };
+    let kind = if natural.secondary {
+        "Secondary"
+    } else {
+        "Primary"
+    };
     match natural.attacks {
         1 => kind.into(),
         count => format!("{kind}, {count} attacks"),
@@ -127,13 +134,23 @@ pub(super) fn Setup() -> impl IntoView {
     let empty = Memo::new(move |_| sheet.with(|s| s.weapons.is_empty()));
     let held = move |hand: Hand| {
         Signal::derive(move || {
-            page.weapon_name(sheet.with(|s| if hand == Hand::Off { s.who.off } else { s.who.primary }))
+            page.weapon_name(sheet.with(|s| {
+                if hand == Hand::Off {
+                    s.who.off
+                } else {
+                    s.who.primary
+                }
+            }))
         })
     };
     let missing = move |hand: Hand| {
         Signal::derive(move || {
             sheet.with(|s| {
-                let id = if hand == Hand::Off { s.who.off } else { s.who.primary };
+                let id = if hand == Hand::Off {
+                    s.who.off
+                } else {
+                    s.who.primary
+                };
                 id.and_then(|id| s.weapon(id)).is_none()
             })
         })
@@ -143,12 +160,19 @@ pub(super) fn Setup() -> impl IntoView {
     let grips = Memo::new(move |_| {
         // A bow has one grip.
         sheet.with(|s| {
-            !(s.who.primary.and_then(|id| s.weapon(id))).is_some_and(|w| w.default_use == Use::Projectile)
+            !(s.who.primary.and_then(|id| s.weapon(id)))
+                .is_some_and(|w| w.default_use == Use::Projectile)
                 || s.grip() == Grip::Pair
         })
     });
     let naturals = Signal::derive(move || {
-        sheet.with(|s| if s.has_naturals() { s.naturals().map(|(id, _)| id.0).collect() } else { Vec::new() })
+        sheet.with(|s| {
+            if s.has_naturals() {
+                s.naturals().map(|(id, _)| id.0).collect()
+            } else {
+                Vec::new()
+            }
+        })
     });
     let natural_row = move |id: u32| {
         let id = WeaponId(id);
@@ -226,9 +250,11 @@ pub(super) fn spellstrike_sheet(page: Page) -> AnyView {
 
 pub(super) fn grip_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
-    let rows = Grip::ALL.iter().map(|&grip| view! {
-        <Pick group="grip" name=grip.label() checked=read(sheet, move |s| s.grip() == grip)
-            pick=write(sheet, move |s, ()| s.set_grip(grip)) />
+    let rows = Grip::ALL.iter().map(|&grip| {
+        view! {
+            <Pick group="grip" name=grip.label() checked=read(sheet, move |s| s.grip() == grip)
+                pick=write(sheet, move |s, ()| s.set_grip(grip)) />
+        }
     });
     let body = view! { <div class="tool-rows">{rows.collect_view()}</div> };
     frame("Grip", page.short_result(), body, done(page))
@@ -237,10 +263,19 @@ pub(super) fn grip_sheet(page: Page) -> AnyView {
 /// The weapons for one hand. A tap uses one, and Edit opens its form.
 pub(super) fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
     let sheet = page.session.sheet;
-    let held = move |s: &Worksheet| if hand == Hand::Off { s.who.off } else { s.who.primary };
+    let held = move |s: &Worksheet| {
+        if hand == Hand::Off {
+            s.who.off
+        } else {
+            s.who.primary
+        }
+    };
     let ids = Signal::derive(move || {
         sheet.with(|s| {
-            let list = s.weapons.iter().filter(|(_, weapon)| weapon.natural.is_none());
+            let list = s
+                .weapons
+                .iter()
+                .filter(|(_, weapon)| weapon.natural.is_none());
             list.map(|(id, _)| id.0).collect::<Vec<_>>()
         })
     });
@@ -316,7 +351,12 @@ pub(super) fn reset_sheet(page: Page) -> AnyView {
             focus_after_render(TITLE.into());
         }>"Delete"</button>
     };
-    frame("Reset everything", (), view! {
-        <p>"Delete every character and weapon on this device? You cannot undo this."</p>
-    }, foot)
+    frame(
+        "Reset everything",
+        (),
+        view! {
+            <p>"Delete every character and weapon on this device? You cannot undo this."</p>
+        },
+        foot,
+    )
 }
