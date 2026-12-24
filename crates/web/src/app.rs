@@ -593,7 +593,7 @@ fn Reader(library: Library) -> impl IntoView {
             if !moves_focus || worksheet_focus {
                 return;
             }
-            if restore.is_some() {
+            if route::restores_offset() {
                 // Between two sections of the page on screen the focus goes with the section.
                 route::return_focus(section_jump, to_main);
             } else if to_main {

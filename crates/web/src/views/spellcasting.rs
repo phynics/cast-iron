@@ -531,12 +531,18 @@ pub fn Spellcasting() -> impl IntoView {
 
     if let Some(origin) = memory.origin {
         let pending = StoredValue::new(Some(origin));
+        // The rows of the last visit are on screen before the read that `refresh_on_mount` starts is
+        // done. A reader who has moved the focus by then keeps it.
+        let arrival = crate::focus_guard::FocusTicket::take();
         effect(move || {
             if !session.busy.get()
                 && session.ready()
                 && let Some(origin) = pending.get_value()
             {
                 pending.set_value(None);
+                if arrival.verdict() == crate::focus_guard::Verdict::ScrollOnly {
+                    return;
+                }
                 focus_after_render(origin.control, origin.level, false);
             }
         });
