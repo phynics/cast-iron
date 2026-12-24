@@ -79,8 +79,7 @@ test("Source variants retain distinct entries in browse and search after book fi
   await page.goto("#/");
   await page.locator(`.home-bookmarks a[href="#/entry/${variants[0].id}"]`).click();
   await expect(page.locator("h1")).toHaveText(title);
-  await expect(page.locator(".disabled-book-notice")).toContainText(offNotice(variants[0].id).text);
-  await expect(page.getByText("It stays in your Starred list.")).toBeVisible();
+  await expect(page.locator(".disabled-book-notice")).toHaveText(`${offNotice(variants[0].id).text} Manage books`);
 });
 
 // ---- List rows name their parent, and the fold joins only printings of one rule (#575) ----

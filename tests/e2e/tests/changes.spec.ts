@@ -68,7 +68,7 @@ test("The Elephant active: the base shows one expanded Changes section", async (
   // Expanded, like a mythic version: the body is already there while the page loads.
   const body = section.locator(".rich");
   await expect(body).toContainText("a monk can select a bonus feat");
-  // The stacked body carries no second stat block or left rule, and the compiled body's own
+  // The stacked body carries no second stat block, and the compiled body's own
   // two printed `Sources:` lines are the only ones in the section.
   await expect(section.locator(".stat-block")).toHaveCount(0);
   await expect(section.getByText(`Sources: ${BOOK}`, { exact: false })).toHaveCount(2);

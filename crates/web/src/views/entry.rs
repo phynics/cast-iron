@@ -909,8 +909,6 @@ fn EntryView(
         }
     };
     let disabled_book = !library.is_entry_active(&entry.id);
-    // The star lives here so the turned-off notice can say whether the entry stays in Starred.
-    let bookmark = RwSignal::new(None::<Bookmark>);
     // The line follows the text on screen. A revision in force supplies its own citations;
     // an unconverted revision with none keeps the base's rows. The original-text disclosure
     // always ends with the base's own line.
@@ -1358,7 +1356,7 @@ fn EntryView(
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
-                <EntryStar id=entry.id.clone() title=plain_title kind bookmark />
+                <EntryStar id=entry.id.clone() title=plain_title kind />
             </div>
             <div class="entry-meta">
                 {kind_meta}
@@ -1373,16 +1371,14 @@ fn EntryView(
             // books of its topics are off, and the link names no book to look for.
             let stub = library.stub(&entry.id);
             let books = stub.map_or(&[][..], crate::membership::members);
-            let listed = stub.map_or(0, |stub| stub.listed_books.len());
+            let topic_page = stub.is_some_and(|stub| !stub.listed_books.is_empty());
             let first = books.first().map_or("", |id| {
                 library.source(id).map_or(id.as_str(), |source| source.title.as_str())
             });
             view! {
                 <p class="notice disabled-book-notice">
-                    {off_sentence(first, books.len().saturating_sub(1), listed > 0)}
-                    " Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
-                    {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
-                    {(books.len() + listed > 1).then_some("Turning on any one of the books lists it again. ")}
+                    {off_sentence(first, books.len().saturating_sub(1), topic_page)}
+                    " "
                     <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
                 </p>
             }
@@ -1429,7 +1425,7 @@ fn EntryView(
     }
 }
 
-/// The first sentence of the turned-off notice: the entry's primary book by name, and how many
+/// The sentence of the turned-off notice: the entry's primary book by name, and how many
 /// `others` print it (#917). A topic page is in no book, so its sentence is about its topics (#989).
 fn off_sentence(first: &str, others: usize, topic_page: bool) -> String {
     if topic_page {
@@ -1616,13 +1612,9 @@ fn search_words(id: &EntryId) -> String {
 }
 
 #[component]
-fn EntryStar(
-    id: EntryId,
-    title: String,
-    kind: EntryKind,
-    bookmark: RwSignal<Option<Bookmark>>,
-) -> impl IntoView {
+fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
     let library = use_library();
+    let bookmark = RwSignal::new(None::<Bookmark>);
     let loaded = RwSignal::new(false);
     let writing = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);

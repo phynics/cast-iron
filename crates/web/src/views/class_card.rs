@@ -1,5 +1,5 @@
-//! The class summary card: the facts a reader checks first, in the spell statistics card's
-//! visual language (`.stat-block`, with its left accent rule).
+//! The class summary card: the facts a reader checks first, as the lines of a stat block
+//! (`.stat-block`), between its two rules.
 //!
 //! The values come from `class_summary`. A row without a reliable value is not drawn.
 
@@ -18,6 +18,7 @@ fn row(label: &'static str, value: impl IntoView + 'static) -> impl IntoView {
     view! {
         <div class="stat-row">
             <dt>{label}</dt>
+            " "
             <dd>{value}</dd>
         </div>
     }
@@ -28,6 +29,7 @@ fn action_row(label: &'static str, value: impl IntoView + 'static) -> impl IntoV
     view! {
         <div class="stat-row stat-row-action">
             <dt>{label}</dt>
+            " "
             <dd>{value}</dd>
         </div>
     }
@@ -102,7 +104,9 @@ pub fn class_card(summary: &ClassSummary, list: Option<SpellListLink>) -> Option
     Some(
         view! {
             <section class="stat-block class-card" aria-label="Class summary">
-                <dl>{hit_die}{attack}{saves}{ranks}{skills}{alignment}{wealth}{casting}</dl>
+                <div class="stat-frame">
+                    <dl class="stat-lines">{hit_die}{attack}{saves}{ranks}{skills}{alignment}{wealth}{casting}</dl>
+                </div>
             </section>
         }
         .into_any(),

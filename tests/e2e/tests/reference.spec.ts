@@ -396,8 +396,18 @@ test("Rule entries preserve complex formatting: stat block", async ({ page }) =>
   await page.goto(`#/entry/${spell.id}`);
   await expect(page.getByRole("heading", { level: 1, name: spell.title })).toBeVisible();
   // A retrying assertion: one allInnerTexts() read can catch the block while it still renders.
-  await expect(page.locator(".stat-block .stat-row dt")).toHaveText(statBlock.rows.map((row: any) => row.label));
+  // School, level and components are lines; the values used in play stand in the strip below them.
+  const lines = page.locator(".stat-block .stat-row dt");
+  await expect(lines).toHaveText(["School", "Level", "Components"]);
+  await expect(page.locator(".stat-block .stat-strip dt").first()).toHaveText("Casting time");
   await expect(page.locator(".stat-block")).toContainText(spell.fields.school);
+  // Every printed row is still there: each word of its value stands in the block.
+  const block = await page.locator(".stat-block").innerText();
+  for (const row of statBlock.rows.filter((row: any) => row.label !== "Level")) {
+    for (const word of inlineText(row.value).split(/[\s()[\],;]+/).filter(Boolean)) {
+      expect(block.toLowerCase(), `${row.label}: ${word}`).toContain(word.toLowerCase());
+    }
+  }
   await expect(page.locator(".rich")).toContainText(expected);
 });
 
