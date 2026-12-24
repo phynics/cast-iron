@@ -13478,6 +13478,81 @@ ref/carried/advanced-race-guide/races/vanaras/alternate-racial-traits/whitecape	
 ref/carried/advanced-race-guide/races/vishkanyas/alternate-racial-traits/sensual	racial_trait	Sensual
 ref/carried/advanced-race-guide/races/vishkanyas/alternate-racial-traits/subtle-appearance	racial_trait	Subtle Appearance
 ref/carried/advanced-race-guide/races/wayangs/alternate-racial-traits/dissolutions-child	racial_trait	Dissolution's Child
+ref/racial-trait/aasimar/alternate-racial-traits/agathion-blooded-idyllkin	racial_trait	Agathion-Blooded (Idyllkin)
+ref/racial-trait/aasimar/alternate-racial-traits/angel-blooded-angelkin	racial_trait	Angel-Blooded (Angelkin)
+ref/racial-trait/aasimar/alternate-racial-traits/archon-blooded-lawbringers	racial_trait	Archon-Blooded (Lawbringers)
+ref/racial-trait/aasimar/alternate-racial-traits/azata-blooded-musetouched	racial_trait	Azata-Blooded (Musetouched)
+ref/racial-trait/aasimar/alternate-racial-traits/crusading-magic	racial_trait	Crusading Magic
+ref/racial-trait/aasimar/alternate-racial-traits/garuda-blooded-plumekith	racial_trait	Garuda-Blooded (Plumekith)
+ref/racial-trait/aasimar/alternate-racial-traits/lost-promise	racial_trait	Lost Promise
+ref/racial-trait/aasimar/alternate-racial-traits/peri-blooded-emberkin	racial_trait	Peri-Blooded (Emberkin)
+ref/racial-trait/aphorite/alternate-racial-traits/eternal-smith	racial_trait	Eternal Smith
+ref/racial-trait/aphorite/alternate-racial-traits/planar-envoy	racial_trait	Planar Envoy
+ref/racial-trait/aphorite/alternate-racial-traits/share-knowledge	racial_trait	Share Knowledge
+ref/racial-trait/aphorite/alternate-racial-traits/urban-memories	racial_trait	Urban Memories
+ref/racial-trait/aquatic-elf/alternate-racial-traits/deep-sea-dweller	racial_trait	Deep Sea Dweller
+ref/racial-trait/aquatic-elf/alternate-racial-traits/surface-features	racial_trait	Surface Features
+ref/racial-trait/aquatic-elf/alternate-racial-traits/surfacer-antagonist	racial_trait	Surfacer Antagonist
+ref/racial-trait/catfolk/alternate-racial-traits/jungle-stalker	racial_trait	Jungle Stalker
+ref/racial-trait/changeling/alternate-racial-traits/annis-born-slag-may	racial_trait	Annis-Born (Slag May)
+ref/racial-trait/changeling/alternate-racial-traits/ash-born-hearth-may	racial_trait	Ash-Born (Hearth May)
+ref/racial-trait/changeling/alternate-racial-traits/blood-born-veil-may	racial_trait	Blood-Born (Veil May)
+ref/racial-trait/changeling/alternate-racial-traits/dreamthief-born-waker-may	racial_trait	Dreamthief-Born (Waker May)
+ref/racial-trait/changeling/alternate-racial-traits/green-born-callow-may	racial_trait	Green-Born (Callow May)
+ref/racial-trait/changeling/alternate-racial-traits/hag-magic	racial_trait	Hag Magic
+ref/racial-trait/changeling/alternate-racial-traits/hag-magic-inner-sea-races	racial_trait	Hag Magic
+ref/racial-trait/changeling/alternate-racial-traits/mute-born-sorrow-may	racial_trait	Mute-Born (Sorrow May)
+ref/racial-trait/changeling/alternate-racial-traits/night-born-moon-may	racial_trait	Night-Born (Moon May)
+ref/racial-trait/changeling/alternate-racial-traits/pyrophile	racial_trait	Pyrophile
+ref/racial-trait/changeling/alternate-racial-traits/sea-born-brine-may	racial_trait	Sea-Born (Brine May)
+ref/racial-trait/changeling/alternate-racial-traits/storm-born-virga-may	racial_trait	Storm-Born (Virga May)
+ref/racial-trait/changeling/alternate-racial-traits/winter-born-snow-may	racial_trait	Winter-Born (Snow May)
+ref/racial-trait/changeling/alternate-racial-traits/witchborn	racial_trait	Witchborn
+ref/racial-trait/darkborn/alternate-racial-traits/blended-view	racial_trait	Blended View
+ref/racial-trait/darkborn/alternate-racial-traits/darklands-guide	racial_trait	Darklands Guide
+ref/racial-trait/darkborn/alternate-racial-traits/poison-minion	racial_trait	Poison Minion
+ref/racial-trait/darkborn/alternate-racial-traits/sure-step	racial_trait	Sure Step
+ref/racial-trait/darkborn/alternate-racial-traits/voice-in-the-darkness	racial_trait	Voice in the Darkness
+ref/racial-trait/dhampir/alternate-racial-traits/heir-to-undying-nobility	racial_trait	Heir to Undying Nobility
+ref/racial-trait/dhampir/alternate-racial-traits/jiang-shi-born-ru-shi	racial_trait	Jiang-Shi-Born (Ru-Shi)
+ref/racial-trait/dhampir/alternate-racial-traits/moroi-born-svetocher	racial_trait	Moroi-Born (Svetocher)
+ref/racial-trait/dhampir/alternate-racial-traits/nosferatu-born-ancient-born	racial_trait	Nosferatu-Born (Ancient-Born)
+ref/racial-trait/dhampir/alternate-racial-traits/vampire-hunter	racial_trait	Vampire Hunter
+ref/racial-trait/dhampir/alternate-racial-traits/vetala-born-ajibachana	racial_trait	Vetala-Born (Ajibachana)
+ref/racial-trait/drow/alternate-racial-traits/champion-of-dark-powers	racial_trait	Champion of Dark Powers
+ref/racial-trait/drow/alternate-racial-traits/daylight-adaptation	racial_trait	Daylight Adaptation
+ref/racial-trait/drow/alternate-racial-traits/defensive-training	racial_trait	Defensive Training
+ref/racial-trait/drow/alternate-racial-traits/psychic-sensitivity	racial_trait	Psychic Sensitivity
+ref/racial-trait/drow/alternate-racial-traits/shade-magic	racial_trait	Shade Magic
+ref/racial-trait/drow/alternate-racial-traits/shadow-sorcery	racial_trait	Shadow Sorcery
+ref/racial-trait/duergar/alternate-racial-traits/magical-taskmaster	racial_trait	Magical Taskmaster
+ref/racial-trait/duskwalker/alternate-racial-traits/abandoned	racial_trait	Abandoned
+ref/racial-trait/duskwalker/alternate-racial-traits/fosterling	racial_trait	Fosterling
+ref/racial-trait/duskwalker/alternate-racial-traits/olethross-agent	racial_trait	Olethros's Agent
+ref/racial-trait/duskwalker/alternate-racial-traits/yamarajs-bailiff	racial_trait	Yamaraj's Bailiff
+ref/racial-trait/dwarf/alternate-racial-traits/barrow-scholar	racial_trait	Barrow Scholar
+ref/racial-trait/dwarf/alternate-racial-traits/barrow-warden	racial_trait	Barrow Warden
+ref/racial-trait/dwarf/alternate-racial-traits/breath-weapon	racial_trait	Breath Weapon
+ref/racial-trait/dwarf/alternate-racial-traits/conservative-diplomacy	racial_trait	Conservative Diplomacy
+ref/racial-trait/dwarf/alternate-racial-traits/deaths-end	racial_trait	Death's End
+ref/racial-trait/dwarf/alternate-racial-traits/deep-tradition	racial_trait	Deep Tradition
+ref/racial-trait/dwarf/alternate-racial-traits/desert-delver	racial_trait	Desert Delver
+ref/racial-trait/dwarf/alternate-racial-traits/healthy	racial_trait	Healthy
+ref/racial-trait/dwarf/alternate-racial-traits/industrious-urbanite	racial_trait	Industrious Urbanite
+ref/racial-trait/dwarf/alternate-racial-traits/iron-citizen	racial_trait	Iron Citizen
+ref/racial-trait/dwarf/alternate-racial-traits/iron-within	racial_trait	Iron Within
+ref/racial-trait/dwarf/alternate-racial-traits/lasting-grudge	racial_trait	Lasting Grudge
+ref/racial-trait/dwarf/alternate-racial-traits/sense-aberration	racial_trait	Sense Aberration
+ref/racial-trait/dwarf/alternate-racial-traits/siege-survivor	racial_trait	Siege Survivor
+ref/racial-trait/dwarf/alternate-racial-traits/slag-child	racial_trait	Slag Child
+ref/racial-trait/dwarf/alternate-racial-traits/spell-smasher	racial_trait	Spell Smasher
+ref/racial-trait/dwarf/alternate-racial-traits/spiritual-support	racial_trait	Spiritual Support
+ref/racial-trait/dwarf/alternate-racial-traits/stoic-negotiator	racial_trait	Stoic Negotiator
+ref/racial-trait/dwarf/alternate-racial-traits/tightfisted	racial_trait	Tightfisted
+ref/racial-trait/dwarf/alternate-racial-traits/treasure-sense	racial_trait	Treasure Sense
+ref/racial-trait/dwarf/alternate-racial-traits/unstoppable	racial_trait	Unstoppable
+ref/racial-trait/dwarf/alternate-racial-traits/viscous-blood	racial_trait	Viscous Blood
+ref/racial-trait/dwarf/alternate-racial-traits/wanderer	racial_trait	Wanderer
 ref/racial-trait/dwarf/attributes	racial_trait	Attributes
 ref/racial-trait/dwarf/darkvision	racial_trait	Darkvision
 ref/racial-trait/dwarf/defensive-training	racial_trait	Defensive Training
@@ -13490,6 +13565,36 @@ ref/racial-trait/dwarf/slow-and-steady	racial_trait	Slow and Steady
 ref/racial-trait/dwarf/stability	racial_trait	Stability
 ref/racial-trait/dwarf/stonecunning	racial_trait	Stonecunning
 ref/racial-trait/dwarf/weapon-familiarity	racial_trait	Weapon Familiarity
+ref/racial-trait/elf/alternate-racial-traits/ageless-patience	racial_trait	Ageless Patience
+ref/racial-trait/elf/alternate-racial-traits/aquatic-mastery	racial_trait	Aquatic Mastery
+ref/racial-trait/elf/alternate-racial-traits/blightborn	racial_trait	Blightborn
+ref/racial-trait/elf/alternate-racial-traits/creepy	racial_trait	Creepy
+ref/racial-trait/elf/alternate-racial-traits/crossbow-training	racial_trait	Crossbow Training
+ref/racial-trait/elf/alternate-racial-traits/devoted-companion	racial_trait	Devoted Companion
+ref/racial-trait/elf/alternate-racial-traits/disinterested-observer	racial_trait	Disinterested Observer
+ref/racial-trait/elf/alternate-racial-traits/draconic-consular	racial_trait	Draconic Consular
+ref/racial-trait/elf/alternate-racial-traits/dragon-magic	racial_trait	Dragon Magic
+ref/racial-trait/elf/alternate-racial-traits/elven-arrogance	racial_trait	Elven Arrogance
+ref/racial-trait/elf/alternate-racial-traits/fey-sighted	racial_trait	Fey-Sighted
+ref/racial-trait/elf/alternate-racial-traits/fey-wisdom	racial_trait	Fey Wisdom
+ref/racial-trait/elf/alternate-racial-traits/frostmelding	racial_trait	Frostmelding
+ref/racial-trait/elf/alternate-racial-traits/human-raised	racial_trait	Human-Raised
+ref/racial-trait/elf/alternate-racial-traits/illustrious-urbanite	racial_trait	Illustrious Urbanite
+ref/racial-trait/elf/alternate-racial-traits/jininese-weapon-mastery	racial_trait	Jininese Weapon Mastery
+ref/racial-trait/elf/alternate-racial-traits/keeper-of-secrets	racial_trait	Keeper of Secrets
+ref/racial-trait/elf/alternate-racial-traits/light-against-darkness	racial_trait	Light against Darkness
+ref/racial-trait/elf/alternate-racial-traits/long-limbed	racial_trait	Long-Limbed
+ref/racial-trait/elf/alternate-racial-traits/memories-beyond-death	racial_trait	Memories Beyond Death
+ref/racial-trait/elf/alternate-racial-traits/moonkissed	racial_trait	Moonkissed
+ref/racial-trait/elf/alternate-racial-traits/natural-swimmer	racial_trait	Natural Swimmer
+ref/racial-trait/elf/alternate-racial-traits/overwhelming-magic	racial_trait	Overwhelming Magic
+ref/racial-trait/elf/alternate-racial-traits/perfect	racial_trait	Perfect
+ref/racial-trait/elf/alternate-racial-traits/retreat-magic	racial_trait	Retreat Magic
+ref/racial-trait/elf/alternate-racial-traits/sense-thoughts	racial_trait	Sense Thoughts
+ref/racial-trait/elf/alternate-racial-traits/slender	racial_trait	Slender
+ref/racial-trait/elf/alternate-racial-traits/sovyrian-born	racial_trait	Sovyrian-Born
+ref/racial-trait/elf/alternate-racial-traits/tongue-of-the-sea	racial_trait	Tongue of the Sea
+ref/racial-trait/elf/alternate-racial-traits/vigilance	racial_trait	Vigilance
 ref/racial-trait/elf/attributes	racial_trait	Attributes
 ref/racial-trait/elf/elven-immunities	racial_trait	Elven Immunities
 ref/racial-trait/elf/elven-magic	racial_trait	Elven Magic
@@ -13499,6 +13604,73 @@ ref/racial-trait/elf/low-light-vision	racial_trait	Low-Light Vision
 ref/racial-trait/elf/medium	racial_trait	Medium
 ref/racial-trait/elf/normal-speed	racial_trait	Normal Speed
 ref/racial-trait/elf/weapon-familiarity	racial_trait	Weapon Familiarity
+ref/racial-trait/fetchling/alternate-racial-traits/bound-to-golarion	racial_trait	Bound to Golarion
+ref/racial-trait/fetchling/alternate-racial-traits/boundary-walker	racial_trait	Boundary Walker
+ref/racial-trait/fetchling/alternate-racial-traits/deep-shadow-explorer	racial_trait	Deep Shadow Explorer
+ref/racial-trait/fetchling/alternate-racial-traits/nidalese-recluse	racial_trait	Nidalese Recluse
+ref/racial-trait/fetchling/alternate-racial-traits/shadow-agent	racial_trait	Shadow Agent
+ref/racial-trait/fetchling/alternate-racial-traits/umbral-escort	racial_trait	Umbral Escort
+ref/racial-trait/fetchling/alternate-racial-traits/unnerving-gaze	racial_trait	Unnerving Gaze
+ref/racial-trait/fetchling/alternate-racial-traits/whispers-from-shadow	racial_trait	Whispers from Shadow
+ref/racial-trait/feyborn/alternate-racial-traits/fey-magic	racial_trait	Fey Magic
+ref/racial-trait/feyborn/alternate-racial-traits/fey-thoughts	racial_trait	Fey Thoughts
+ref/racial-trait/feyborn/alternate-racial-traits/low-light-vision	racial_trait	Low-Light Vision
+ref/racial-trait/gathlain/alternate-racial-traits/arboreal-vitality	racial_trait	Arboreal Vitality
+ref/racial-trait/gathlain/alternate-racial-traits/body-thorns	racial_trait	Body Thorns
+ref/racial-trait/gathlain/alternate-racial-traits/bower-born	racial_trait	Bower Born
+ref/racial-trait/gathlain/alternate-racial-traits/fey-resilience	racial_trait	Fey Resilience
+ref/racial-trait/gathlain/alternate-racial-traits/flighty	racial_trait	Flighty
+ref/racial-trait/gathlain/alternate-racial-traits/honey-whisperer	racial_trait	Honey Whisperer
+ref/racial-trait/gathlain/alternate-racial-traits/intense-curiosity	racial_trait	Intense Curiosity
+ref/racial-trait/gathlain/alternate-racial-traits/natural-bounty	racial_trait	Natural Bounty
+ref/racial-trait/gathlain/alternate-racial-traits/nimbus-of-vitality	racial_trait	Nimbus of Vitality
+ref/racial-trait/gathlain/alternate-racial-traits/otherworldly-gossip	racial_trait	Otherworldly Gossip
+ref/racial-trait/gathlain/alternate-racial-traits/photosynthetic-vision	racial_trait	Photosynthetic Vision
+ref/racial-trait/gathlain/alternate-racial-traits/soaring-agility	racial_trait	Soaring Agility
+ref/racial-trait/gathlain/alternate-racial-traits/sticky-tendrils	racial_trait	Sticky Tendrils
+ref/racial-trait/gathlain/alternate-racial-traits/symbiotic-imbalance	racial_trait	Symbiotic Imbalance
+ref/racial-trait/gathlain/alternate-racial-traits/titled	racial_trait	Titled
+ref/racial-trait/gathlain/alternate-racial-traits/tree-born	racial_trait	Tree-Born
+ref/racial-trait/gathlain/alternate-racial-traits/tree-dialect	racial_trait	Tree Dialect
+ref/racial-trait/gathlain/alternate-racial-traits/whimsical-outlook	racial_trait	Whimsical Outlook
+ref/racial-trait/geniekin/alternate-racial-traits/mostly-human	racial_trait	Mostly Human
+ref/racial-trait/ghoran/alternate-racial-traits/creators-legacy	racial_trait	Creator's Legacy
+ref/racial-trait/ghoran/alternate-racial-traits/disgusting	racial_trait	Disgusting
+ref/racial-trait/ghoran/alternate-racial-traits/fecund-earth	racial_trait	Fecund Earth
+ref/racial-trait/ghoran/alternate-racial-traits/intoxicating-aroma	racial_trait	Intoxicating Aroma
+ref/racial-trait/ghoran/alternate-racial-traits/magical-absorption	racial_trait	Magical Absorption
+ref/racial-trait/ghoran/alternate-racial-traits/martial-recollection	racial_trait	Martial Recollection (Ex)
+ref/racial-trait/ghoran/alternate-racial-traits/natural-camouflage	racial_trait	Natural Camouflage
+ref/racial-trait/ghoran/alternate-racial-traits/occult-scion	racial_trait	Occult Scion
+ref/racial-trait/ghoran/alternate-racial-traits/spelleater	racial_trait	Spelleater
+ref/racial-trait/gillman/alternate-racial-traits/deep-gillman	racial_trait	Deep Gillman
+ref/racial-trait/gillman/alternate-racial-traits/submerged	racial_trait	Submerged
+ref/racial-trait/gillman/alternate-racial-traits/taskmaster	racial_trait	Taskmaster
+ref/racial-trait/gillman/alternate-racial-traits/truthseer	racial_trait	Truthseer
+ref/racial-trait/gillman/alternate-racial-traits/venomkissed	racial_trait	Venomkissed
+ref/racial-trait/gnome/alternate-racial-traits/architectural-ingenuity	racial_trait	Architectural Ingenuity
+ref/racial-trait/gnome/alternate-racial-traits/artistic	racial_trait	Artistic
+ref/racial-trait/gnome/alternate-racial-traits/bleachling	racial_trait	Bleachling
+ref/racial-trait/gnome/alternate-racial-traits/bleachling-magic	racial_trait	Bleachling Magic
+ref/racial-trait/gnome/alternate-racial-traits/dirty-trickster	racial_trait	Dirty Trickster
+ref/racial-trait/gnome/alternate-racial-traits/faerie-dragon-magic	racial_trait	Faerie Dragon Magic
+ref/racial-trait/gnome/alternate-racial-traits/fairy-catcher	racial_trait	Fairy Catcher
+ref/racial-trait/gnome/alternate-racial-traits/fey-fortitude	racial_trait	Fey Fortitude
+ref/racial-trait/gnome/alternate-racial-traits/fey-magic	racial_trait	Fey Magic
+ref/racial-trait/gnome/alternate-racial-traits/fey-tongued	racial_trait	Fey-Tongued
+ref/racial-trait/gnome/alternate-racial-traits/genial-magic	racial_trait	Genial Magic
+ref/racial-trait/gnome/alternate-racial-traits/inquisitive	racial_trait	Inquisitive
+ref/racial-trait/gnome/alternate-racial-traits/intrepid-settler	racial_trait	Intrepid Settler
+ref/racial-trait/gnome/alternate-racial-traits/nature-affinity	racial_trait	Nature Affinity
+ref/racial-trait/gnome/alternate-racial-traits/nosophobia	racial_trait	Nosophobia
+ref/racial-trait/gnome/alternate-racial-traits/shadow-dodger	racial_trait	Shadow Dodger
+ref/racial-trait/gnome/alternate-racial-traits/shadow-foe	racial_trait	Shadow Foe
+ref/racial-trait/gnome/alternate-racial-traits/sound-mimicry	racial_trait	Sound Mimicry
+ref/racial-trait/gnome/alternate-racial-traits/stalker	racial_trait	Stalker
+ref/racial-trait/gnome/alternate-racial-traits/student-of-the-city	racial_trait	Student of the City
+ref/racial-trait/gnome/alternate-racial-traits/utilitarian-magic	racial_trait	Utilitarian Magic
+ref/racial-trait/gnome/alternate-racial-traits/vivacious	racial_trait	Vivacious
+ref/racial-trait/gnome/alternate-racial-traits/wright	racial_trait	Wright
 ref/racial-trait/gnome/attributes	racial_trait	Attributes
 ref/racial-trait/gnome/defensive-training	racial_trait	Defensive Training
 ref/racial-trait/gnome/gnome-magic	racial_trait	Gnome Magic
@@ -13511,7 +13683,37 @@ ref/racial-trait/gnome/obsessive	racial_trait	Obsessive
 ref/racial-trait/gnome/slow-speed	racial_trait	Slow Speed
 ref/racial-trait/gnome/small	racial_trait	Small
 ref/racial-trait/gnome/weapon-familiarity	racial_trait	Weapon Familiarity
+ref/racial-trait/goblin/alternate-racial-traits/junk-tinker	racial_trait	Junk Tinker
+ref/racial-trait/grippli/alternate-racial-traits/defensive-training	racial_trait	Defensive Training
 ref/racial-trait/half-elf/adaptability	racial_trait	Adaptability
+ref/racial-trait/half-elf/alternate-racial-traits/alert-for-betrayal	racial_trait	Alert for Betrayal
+ref/racial-trait/half-elf/alternate-racial-traits/child-of-the-sea	racial_trait	Child of the Sea
+ref/racial-trait/half-elf/alternate-racial-traits/cold-honed	racial_trait	Cold-Honed
+ref/racial-trait/half-elf/alternate-racial-traits/disregarded	racial_trait	Disregarded
+ref/racial-trait/half-elf/alternate-racial-traits/dragon-soul	racial_trait	Dragon Soul
+ref/racial-trait/half-elf/alternate-racial-traits/dreamer	racial_trait	Dreamer
+ref/racial-trait/half-elf/alternate-racial-traits/drow-heritage	racial_trait	Drow Heritage
+ref/racial-trait/half-elf/alternate-racial-traits/drow-trained	racial_trait	Drow-Trained
+ref/racial-trait/half-elf/alternate-racial-traits/elf-scorned	racial_trait	Elf-Scorned
+ref/racial-trait/half-elf/alternate-racial-traits/eye-for-opportunity	racial_trait	Eye for Opportunity
+ref/racial-trait/half-elf/alternate-racial-traits/flexible-half-breed	racial_trait	Flexible Half-Breed
+ref/racial-trait/half-elf/alternate-racial-traits/fraudulent	racial_trait	Fraudulent
+ref/racial-trait/half-elf/alternate-racial-traits/hidden-half-breed	racial_trait	Hidden Half-Breed
+ref/racial-trait/half-elf/alternate-racial-traits/inspire-imitation	racial_trait	Inspire Imitation
+ref/racial-trait/half-elf/alternate-racial-traits/jungle-affinity	racial_trait	Jungle Affinity
+ref/racial-trait/half-elf/alternate-racial-traits/kindred-raised	racial_trait	Kindred-Raised
+ref/racial-trait/half-elf/alternate-racial-traits/lesser-spell-like-abilities	racial_trait	Lesser Spell-Like Abilities
+ref/racial-trait/half-elf/alternate-racial-traits/mismatched	racial_trait	Mismatched
+ref/racial-trait/half-elf/alternate-racial-traits/mordant-envoy	racial_trait	Mordant Envoy
+ref/racial-trait/half-elf/alternate-racial-traits/multidisciplined	racial_trait	Multidisciplined
+ref/racial-trait/half-elf/alternate-racial-traits/reflexive-improvisation	racial_trait	Reflexive Improvisation
+ref/racial-trait/half-elf/alternate-racial-traits/round-ears	racial_trait	Round Ears
+ref/racial-trait/half-elf/alternate-racial-traits/sea-legs	racial_trait	Sea Legs
+ref/racial-trait/half-elf/alternate-racial-traits/sophisticate	racial_trait	Sophisticate
+ref/racial-trait/half-elf/alternate-racial-traits/spell-resistance	racial_trait	Spell Resistance
+ref/racial-trait/half-elf/alternate-racial-traits/starchild	racial_trait	Starchild
+ref/racial-trait/half-elf/alternate-racial-traits/thinblood-resistance	racial_trait	Thinblood Resistance
+ref/racial-trait/half-elf/alternate-racial-traits/weapon-familiarity	racial_trait	Weapon Familiarity
 ref/racial-trait/half-elf/attributes	racial_trait	Attributes
 ref/racial-trait/half-elf/elf-blood	racial_trait	Elf Blood
 ref/racial-trait/half-elf/elven-immunities	racial_trait	Elven Immunities
@@ -13521,6 +13723,30 @@ ref/racial-trait/half-elf/low-light-vision	racial_trait	Low-Light Vision
 ref/racial-trait/half-elf/medium	racial_trait	Medium
 ref/racial-trait/half-elf/multitalented	racial_trait	Multitalented
 ref/racial-trait/half-elf/normal-speed	racial_trait	Normal Speed
+ref/racial-trait/half-orc/alternate-racial-traits/burning-assurance	racial_trait	Burning Assurance
+ref/racial-trait/half-orc/alternate-racial-traits/cliffside-charger	racial_trait	Cliffside Charger
+ref/racial-trait/half-orc/alternate-racial-traits/divided-attention	racial_trait	Divided Attention
+ref/racial-trait/half-orc/alternate-racial-traits/dragon-sight	racial_trait	Dragon Sight
+ref/racial-trait/half-orc/alternate-racial-traits/dragon-slayer	racial_trait	Dragon Slayer
+ref/racial-trait/half-orc/alternate-racial-traits/evader	racial_trait	Evader
+ref/racial-trait/half-orc/alternate-racial-traits/hatred	racial_trait	Hatred
+ref/racial-trait/half-orc/alternate-racial-traits/human-raised	racial_trait	Human-Raised
+ref/racial-trait/half-orc/alternate-racial-traits/inured	racial_trait	Inured
+ref/racial-trait/half-orc/alternate-racial-traits/monstrous-sympathy	racial_trait	Monstrous Sympathy
+ref/racial-trait/half-orc/alternate-racial-traits/orc-atavism	racial_trait	Orc Atavism
+ref/racial-trait/half-orc/alternate-racial-traits/overlooked-mastermind	racial_trait	Overlooked Mastermind
+ref/racial-trait/half-orc/alternate-racial-traits/pain-tolerance	racial_trait	Pain Tolerance
+ref/racial-trait/half-orc/alternate-racial-traits/pariah	racial_trait	Pariah
+ref/racial-trait/half-orc/alternate-racial-traits/projection	racial_trait	Projection
+ref/racial-trait/half-orc/alternate-racial-traits/sea-raider	racial_trait	Sea Raider
+ref/racial-trait/half-orc/alternate-racial-traits/shamanic-enhancement	racial_trait	Shamanic Enhancement
+ref/racial-trait/half-orc/alternate-racial-traits/smog-sight	racial_trait	Smog Sight
+ref/racial-trait/half-orc/alternate-racial-traits/stoic	racial_trait	Stoic
+ref/racial-trait/half-orc/alternate-racial-traits/tenacious	racial_trait	Tenacious
+ref/racial-trait/half-orc/alternate-racial-traits/unflinching-valor	racial_trait	Unflinching Valor
+ref/racial-trait/half-orc/alternate-racial-traits/vigilant-gaze	racial_trait	Vigilant Gaze
+ref/racial-trait/half-orc/alternate-racial-traits/war-leader	racial_trait	War-Leader
+ref/racial-trait/half-orc/alternate-racial-traits/warded-skin	racial_trait	Warded Skin
 ref/racial-trait/half-orc/attributes	racial_trait	Attributes
 ref/racial-trait/half-orc/darkvision	racial_trait	Darkvision
 ref/racial-trait/half-orc/intimidating	racial_trait	Intimidating
@@ -13530,6 +13756,30 @@ ref/racial-trait/half-orc/normal-speed	racial_trait	Normal Speed
 ref/racial-trait/half-orc/orc-blood	racial_trait	Orc Blood
 ref/racial-trait/half-orc/orc-ferocity	racial_trait	Orc Ferocity
 ref/racial-trait/half-orc/weapon-familiarity	racial_trait	Weapon Familiarity
+ref/racial-trait/halfling/alternate-racial-traits/acquisitive	racial_trait	Acquisitive
+ref/racial-trait/halfling/alternate-racial-traits/attentive	racial_trait	Attentive
+ref/racial-trait/halfling/alternate-racial-traits/blessed	racial_trait	Blessed
+ref/racial-trait/halfling/alternate-racial-traits/caretaker	racial_trait	Caretaker
+ref/racial-trait/halfling/alternate-racial-traits/creepy-doll	racial_trait	Creepy Doll
+ref/racial-trait/halfling/alternate-racial-traits/danger-detection	racial_trait	Danger Detection
+ref/racial-trait/halfling/alternate-racial-traits/deep-jungle	racial_trait	Deep Jungle
+ref/racial-trait/halfling/alternate-racial-traits/driven-worker	racial_trait	Driven Worker
+ref/racial-trait/halfling/alternate-racial-traits/evasive-nomad	racial_trait	Evasive Nomad
+ref/racial-trait/halfling/alternate-racial-traits/festive	racial_trait	Festive
+ref/racial-trait/halfling/alternate-racial-traits/fey-quickened	racial_trait	Fey-Quickened
+ref/racial-trait/halfling/alternate-racial-traits/halfling-jinx	racial_trait	Halfling Jinx
+ref/racial-trait/halfling/alternate-racial-traits/human-shadow	racial_trait	Human Shadow
+ref/racial-trait/halfling/alternate-racial-traits/irrepressible	racial_trait	Irrepressible
+ref/racial-trait/halfling/alternate-racial-traits/joyous-companion	racial_trait	Joyous Companion
+ref/racial-trait/halfling/alternate-racial-traits/luckbringer	racial_trait	Luckbringer
+ref/racial-trait/halfling/alternate-racial-traits/resourceful	racial_trait	Resourceful
+ref/racial-trait/halfling/alternate-racial-traits/secretive-survivor	racial_trait	Secretive Survivor
+ref/racial-trait/halfling/alternate-racial-traits/skulker	racial_trait	Skulker
+ref/racial-trait/halfling/alternate-racial-traits/small-quarter-ally	racial_trait	Small Quarter Ally
+ref/racial-trait/halfling/alternate-racial-traits/surreptitious	racial_trait	Surreptitious
+ref/racial-trait/halfling/alternate-racial-traits/underfoot-dodger	racial_trait	Underfoot Dodger
+ref/racial-trait/halfling/alternate-racial-traits/unfettered	racial_trait	Unfettered
+ref/racial-trait/halfling/alternate-racial-traits/unlucky-halfling	racial_trait	Unlucky Halfling
 ref/racial-trait/halfling/attributes	racial_trait	Attributes
 ref/racial-trait/halfling/fearless	racial_trait	Fearless
 ref/racial-trait/halfling/halfling-luck	racial_trait	Halfling Luck
@@ -13539,12 +13789,131 @@ ref/racial-trait/halfling/slow-speed	racial_trait	Slow Speed
 ref/racial-trait/halfling/small	racial_trait	Small
 ref/racial-trait/halfling/sure-footed	racial_trait	Sure-Footed
 ref/racial-trait/halfling/weapon-familiarity	racial_trait	Weapon Familiarity
+ref/racial-trait/hobgoblin/alternate-racial-traits/authoritative	racial_trait	Authoritative
+ref/racial-trait/human/alternate-racial-traits/aquatic-ancestry	racial_trait	Aquatic Ancestry
+ref/racial-trait/human/alternate-racial-traits/awareness	racial_trait	Awareness
+ref/racial-trait/human/alternate-racial-traits/comprehensive-education	racial_trait	Comprehensive Education
+ref/racial-trait/human/alternate-racial-traits/draconic-heritage	racial_trait	Draconic Heritage
+ref/racial-trait/human/alternate-racial-traits/dragon-scholar	racial_trait	Dragon Scholar
+ref/racial-trait/human/alternate-racial-traits/giant-ancestry	racial_trait	Giant Ancestry
+ref/racial-trait/human/alternate-racial-traits/heart-of-the-fey	racial_trait	Heart of the Fey
+ref/racial-trait/human/alternate-racial-traits/imposter-wary	racial_trait	Imposter-Wary
+ref/racial-trait/human/alternate-racial-traits/industrious	racial_trait	Industrious
+ref/racial-trait/human/alternate-racial-traits/innovative	racial_trait	Innovative
+ref/racial-trait/human/alternate-racial-traits/institutional-memory	racial_trait	Institutional Memory
+ref/racial-trait/human/alternate-racial-traits/military-tradition	racial_trait	Military Tradition
+ref/racial-trait/human/alternate-racial-traits/one-of-the-multitude	racial_trait	One of the Multitude
+ref/racial-trait/human/alternate-racial-traits/piety	racial_trait	Piety
+ref/racial-trait/human/alternate-racial-traits/powerful-presence	racial_trait	Powerful Presence
+ref/racial-trait/human/alternate-racial-traits/practiced-hunter	racial_trait	Practiced Hunter
+ref/racial-trait/human/alternate-racial-traits/psychic-defense	racial_trait	Psychic Defense
+ref/racial-trait/human/alternate-racial-traits/rationalize	racial_trait	Rationalize
+ref/racial-trait/human/alternate-racial-traits/reptilian-ancestry	racial_trait	Reptilian Ancestry
+ref/racial-trait/human/alternate-racial-traits/self-made-fate	racial_trait	Self-Made Fate
+ref/racial-trait/human/alternate-racial-traits/social-ties	racial_trait	Social Ties
+ref/racial-trait/human/alternate-racial-traits/tribalistic	racial_trait	Tribalistic
+ref/racial-trait/human/alternate-racial-traits/unstoppable-magic	racial_trait	Unstoppable Magic
+ref/racial-trait/human/alternate-racial-traits/wayfarer	racial_trait	Wayfarer
 ref/racial-trait/human/attributes	racial_trait	Attributes
 ref/racial-trait/human/bonus-feat	racial_trait	Bonus Feat
 ref/racial-trait/human/languages	racial_trait	Languages
 ref/racial-trait/human/medium	racial_trait	Medium
 ref/racial-trait/human/normal-speed	racial_trait	Normal Speed
 ref/racial-trait/human/skilled	racial_trait	Skilled
+ref/racial-trait/ifrit/alternate-racial-traits/brazen-flame	racial_trait	Brazen Flame
+ref/racial-trait/ifrit/alternate-racial-traits/lavasoul-magma-ifrit	racial_trait	Lavasoul (Magma Ifrit)
+ref/racial-trait/ifrit/alternate-racial-traits/sunsoul-solar-ifrit	racial_trait	Sunsoul (Solar Ifrit)
+ref/racial-trait/kitsune/alternate-racial-traits/duplicitous	racial_trait	Duplicitous
+ref/racial-trait/kitsune/alternate-racial-traits/fast-shifter	racial_trait	Fast Shifter (Su)
+ref/racial-trait/kitsune/alternate-racial-traits/keen-kitsune	racial_trait	Keen Kitsune
+ref/racial-trait/kitsune/alternate-racial-traits/multilingual	racial_trait	Multilingual
+ref/racial-trait/kitsune/alternate-racial-traits/skilled	racial_trait	Skilled
+ref/racial-trait/kitsune/alternate-racial-traits/superior-shapeshifter	racial_trait	Superior Shapeshifter
+ref/racial-trait/kobold/alternate-racial-traits/day-raider	racial_trait	Day Raider
+ref/racial-trait/kobold/alternate-racial-traits/dragon-affinity	racial_trait	Dragon Affinity
+ref/racial-trait/kobold/alternate-racial-traits/dragonmaw	racial_trait	Dragonmaw
+ref/racial-trait/kobold/alternate-racial-traits/echo-whistler	racial_trait	Echo Whistler
+ref/racial-trait/kobold/alternate-racial-traits/frightener	racial_trait	Frightener
+ref/racial-trait/kobold/alternate-racial-traits/prehensile-tail	racial_trait	Prehensile Tail
+ref/racial-trait/kobold/alternate-racial-traits/secret-strider	racial_trait	Secret Strider
+ref/racial-trait/kobold/alternate-racial-traits/shoulder-to-shoulder	racial_trait	Shoulder to Shoulder
+ref/racial-trait/kobold/alternate-racial-traits/spellcaster-sneak	racial_trait	Spellcaster Sneak
+ref/racial-trait/kobold/alternate-racial-traits/wild-forest-kobold	racial_trait	Wild Forest Kobold
+ref/racial-trait/kobold/alternate-racial-traits/wyrmcrowned	racial_trait	Wyrmcrowned
+ref/racial-trait/locathah/alternate-racial-traits/blunt-head	racial_trait	Blunt Head
+ref/racial-trait/locathah/alternate-racial-traits/coastal-emissary	racial_trait	Coastal Emissary
+ref/racial-trait/locathah/alternate-racial-traits/deep-dweller	racial_trait	Deep Dweller
+ref/racial-trait/locathah/alternate-racial-traits/powerful-smell	racial_trait	Powerful Smell
+ref/racial-trait/locathah/alternate-racial-traits/strong-limbs	racial_trait	Strong Limbs
+ref/racial-trait/merfolk/alternate-racial-traits/secret-magic	racial_trait	Secret Magic
+ref/racial-trait/merfolk/alternate-racial-traits/unexpected-ally	racial_trait	Unexpected Ally
+ref/racial-trait/nagaji/alternate-racial-traits/serpent-affinity	racial_trait	Serpent Affinity
+ref/racial-trait/orc/alternate-racial-traits/reckless-climber	racial_trait	Reckless Climber
+ref/racial-trait/oread/alternate-racial-traits/gemsoul-crystal-oread	racial_trait	Gemsoul (Crystal Oread)
+ref/racial-trait/oread/alternate-racial-traits/ironsoul-metal-oread	racial_trait	Ironsoul (Metal Oread)
+ref/racial-trait/oread/alternate-racial-traits/isolated	racial_trait	Isolated
+ref/racial-trait/oread/alternate-racial-traits/oread-gem-magic	racial_trait	Oread Gem Magic
+ref/racial-trait/ratfolk/alternate-racial-traits/market-dweller	racial_trait	Market Dweller
+ref/racial-trait/sahuagin/alternate-racial-traits/sahuagin-song	racial_trait	Sahuagin Song
+ref/racial-trait/sahuagin/alternate-racial-traits/stoic-defender	racial_trait	Stoic Defender
+ref/racial-trait/samsaran/alternate-racial-traits/mountaineer	racial_trait	Mountaineer
+ref/racial-trait/shabti/alternate-racial-traits/blank-slate	racial_trait	Blank Slate
+ref/racial-trait/shabti/alternate-racial-traits/facsimile	racial_trait	Facsimile
+ref/racial-trait/shabti/alternate-racial-traits/pharaonic-will	racial_trait	Pharaonic Will
+ref/racial-trait/shabti/alternate-racial-traits/soul-sympathy	racial_trait	Soul Sympathy
+ref/racial-trait/shadowborn/alternate-racial-traits/behind-the-veil	racial_trait	Behind the Veil
+ref/racial-trait/shadowborn/alternate-racial-traits/dimdweller	racial_trait	Dimdweller
+ref/racial-trait/shadowborn/alternate-racial-traits/dusksight	racial_trait	Dusksight
+ref/racial-trait/shadowborn/alternate-racial-traits/shadowhunter	racial_trait	Shadowhunter
+ref/racial-trait/shadowborn/alternate-racial-traits/shadowplay	racial_trait	Shadowplay
+ref/racial-trait/strix/alternate-racial-traits/cautious-brawler	racial_trait	Cautious Brawler
+ref/racial-trait/suli/alternate-racial-traits/trusted-mediator	racial_trait	Trusted Mediator
+ref/racial-trait/svirfneblin/alternate-racial-traits/stalwart-watcher	racial_trait	Stalwart Watcher
+ref/racial-trait/sylph/alternate-racial-traits/secretive	racial_trait	Secretive
+ref/racial-trait/sylph/alternate-racial-traits/smokesoul-fume-sylph	racial_trait	Smokesoul (Fume Sylph)
+ref/racial-trait/sylph/alternate-racial-traits/stormsoul-lightning-sylph	racial_trait	Stormsoul (Lightning Sylph)
+ref/racial-trait/tengu/alternate-racial-traits/deft-swords	racial_trait	Deft Swords
+ref/racial-trait/tiefling/alternate-racial-traits/asura-spawn-faultspawn	racial_trait	Asura-Spawn (Faultspawn)
+ref/racial-trait/tiefling/alternate-racial-traits/bullying	racial_trait	Bullying
+ref/racial-trait/tiefling/alternate-racial-traits/daemon-spawn-grimspawn	racial_trait	Daemon-Spawn (Grimspawn)
+ref/racial-trait/tiefling/alternate-racial-traits/demodand-spawn-foulspawn	racial_trait	Demodand-Spawn (Foulspawn)
+ref/racial-trait/tiefling/alternate-racial-traits/demon-spawn-pitborn	racial_trait	Demon-Spawn (Pitborn)
+ref/racial-trait/tiefling/alternate-racial-traits/devil-spawn-hellspawn	racial_trait	Devil-Spawn (Hellspawn)
+ref/racial-trait/tiefling/alternate-racial-traits/div-spawn-spitespawn	racial_trait	Div-Spawn (Spitespawn)
+ref/racial-trait/tiefling/alternate-racial-traits/kyton-spawn-shackleborn	racial_trait	Kyton-Spawn (Shackleborn)
+ref/racial-trait/tiefling/alternate-racial-traits/light-from-the-darkness	racial_trait	Light from the Darkness
+ref/racial-trait/tiefling/alternate-racial-traits/oni-spawn-hungerseed	racial_trait	Oni-Spawn (Hungerseed)
+ref/racial-trait/tiefling/alternate-racial-traits/pass-for-human	racial_trait	Pass for Human
+ref/racial-trait/tiefling/alternate-racial-traits/qlippoth-spawn-the-motherless	racial_trait	Qlippoth-Spawn (the Motherless)
+ref/racial-trait/tiefling/alternate-racial-traits/rakshasa-spawn-beastbrood	racial_trait	Rakshasa-Spawn (Beastbrood)
+ref/racial-trait/tiefling/alternate-racial-traits/smite-good	racial_trait	Smite Good
+ref/racial-trait/undine/alternate-racial-traits/mistsoul-vapor-undine	racial_trait	Mistsoul (Vapor Undine)
+ref/racial-trait/undine/alternate-racial-traits/rimesoul-frost-undine	racial_trait	Rimesoul (Frost Undine)
+ref/racial-trait/undine/alternate-racial-traits/triton-magic	racial_trait	Triton Magic
+ref/racial-trait/vanara/alternate-racial-traits/acrobatic	racial_trait	Acrobatic
+ref/racial-trait/vanara/alternate-racial-traits/change-size	racial_trait	Change Size (Su)
+ref/racial-trait/vanara/alternate-racial-traits/risky-troublemaker	racial_trait	Risky Troublemaker
+ref/racial-trait/vine-leshy/alternate-racial-traits/agile	racial_trait	Agile
+ref/racial-trait/vine-leshy/alternate-racial-traits/curiosity	racial_trait	Curiosity
+ref/racial-trait/vine-leshy/alternate-racial-traits/grapevine	racial_trait	Grapevine
+ref/racial-trait/vine-leshy/alternate-racial-traits/lashvine	racial_trait	Lashvine
+ref/racial-trait/vine-leshy/alternate-racial-traits/poisonous	racial_trait	Poisonous
+ref/racial-trait/vine-leshy/alternate-racial-traits/seasoned-spirit	racial_trait	Seasoned Spirit
+ref/racial-trait/vine-leshy/alternate-racial-traits/swamp-leshy	racial_trait	Swamp Leshy
+ref/racial-trait/vine-leshy/alternate-racial-traits/writhing-eye	racial_trait	Writhing Eye
+ref/racial-trait/vishkanya/alternate-racial-traits/deceptive	racial_trait	Deceptive
+ref/racial-trait/wayang/alternate-racial-traits/in-the-shadows	racial_trait	In the Shadows
+ref/racial-trait/wayang/alternate-racial-traits/scion-of-shadows	racial_trait	Scion of Shadows
+ref/racial-trait/wayang/alternate-racial-traits/shadow-inheritor	racial_trait	Shadow Inheritor (Su)
+ref/racial-trait/wayang/alternate-racial-traits/shadow-speaker	racial_trait	Shadow Speaker (Su)
+ref/racial-trait/wyrwood/alternate-racial-traits/experimental-body	racial_trait	Experimental Body
+ref/racial-trait/wyrwood/alternate-racial-traits/living-machine	racial_trait	Living Machine
+ref/racial-trait/wyrwood/alternate-racial-traits/repair-magic	racial_trait	Repair Magic
+ref/racial-trait/wyvaran/alternate-racial-traits/evasive-maneuvers	racial_trait	Evasive Maneuvers
+ref/racial-trait/wyvaran/alternate-racial-traits/greed	racial_trait	Greed
+ref/racial-trait/wyvaran/alternate-racial-traits/memories-of-the-forgotten	racial_trait	Memories of the Forgotten
+ref/racial-trait/wyvaran/alternate-racial-traits/neglected-heritage	racial_trait	Neglected Heritage
+ref/racial-trait/wyvaran/alternate-racial-traits/vestigial-wings	racial_trait	Vestigial Wings
 ref/ability/advanced-armor-training	rule	Advanced Armor Training
 ref/ability/advanced-versatile-performances	rule	Advanced Versatile Performances
 ref/ability/advanced-weapon-training	rule	Advanced Weapon Training

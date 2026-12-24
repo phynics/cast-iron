@@ -971,3 +971,14 @@ test("A return to the app keeps the page, and Back from a rule keeps the open su
   await expect(page).toHaveURL(/#\/quick\/attack-routine$/);
   await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
 });
+
+test("Back with the cursor in a number that was just typed leaves the tool, and the app goes on", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await number(page, "Strength modifier").pressSequentially("4");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Attack routine", exact: true }).click();
+  await expect(number(page, "Strength modifier")).toHaveValue(/4/);
+  expect(errors).toEqual([]);
+});
