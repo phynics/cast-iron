@@ -258,7 +258,9 @@ no check reads the case of a subschool. See
 An archetype or class option trades features of its base class: it replaces them or alters
 them. The corpus holds the trades as printed, with an optional reference to the feature each one
 reaches. An archetype's base class is its `archetype` relation target; a class option's base
-classes are the `classes` of its group in `option-groups.toml`.
+classes are the `classes` of its group in `option-groups.toml`. The relation target of an
+archetype can be an entry that is not a class: a familiar archetype trades the abilities of
+`ref/sidekick/familiar`, by the heading anchors of that page.
 
 **Format 2** (#450) writes one flat `trades` list, one inline table per trade, in print order:
 
