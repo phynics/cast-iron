@@ -46,13 +46,16 @@ impl<T> Deref for Shared<T> {
 }
 
 /// Runs a future once and exposes its result: `None` while loading. Works for results that are
-/// not `Send`, such as `Rc` values, because the signal is local to the browser thread.
+/// not `Send`, such as `Rc` values, because the signal is local to the browser thread. Back and
+/// Forward keep the page at its place until the result is drawn (see [`crate::route::LatePart`]).
 pub fn local_resource<T: 'static>(
     future: impl Future<Output = T> + 'static,
 ) -> ReadSignal<Option<T>, LocalStorage> {
     let (read, write) = signal_local(None::<T>);
+    let part = crate::route::late_part();
     spawn_local(async move {
         write.try_set(Some(future.await));
+        drop(part);
     });
     read
 }

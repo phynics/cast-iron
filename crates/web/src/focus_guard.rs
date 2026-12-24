@@ -144,6 +144,19 @@ pub fn focus_by_id(id: &str) -> bool {
         .is_some_and(|active| active == *element)
 }
 
+/// Focuses `<main>` without a scroll, so that a screen reader announces the page.
+pub fn focus_main() {
+    if let Some(main) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("main"))
+        .and_then(|main| main.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = main.focus_with_options(&options);
+    }
+}
+
 /// The element that has focus, or `None` when nothing has (the body or the document element).
 fn focused_element() -> Option<web_sys::Element> {
     let document = web_sys::window()?.document()?;

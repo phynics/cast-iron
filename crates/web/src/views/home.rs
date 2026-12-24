@@ -113,6 +113,7 @@ pub fn Home() -> impl IntoView {
     let returns = route::returns_below_top();
     {
         let library = library.clone();
+        let part = route::late_part();
         spawn_local(async move {
             let result = store::list_bookmarks().await.map_err(|e| e.to_string());
             if let Ok(list) = &result
@@ -121,7 +122,7 @@ pub fn Home() -> impl IntoView {
                 let _ = library.ensure_aliases().await;
             }
             bookmarks.try_set(Some(result));
-            route::finish_restore();
+            drop(part);
         });
     }
     // Defer background search-index pre-warm until after first paint (two rAFs + macrotask
@@ -163,11 +164,13 @@ pub fn Home() -> impl IntoView {
     // The load that turns third-party books off for an existing profile queues this once
     // (#189). Showing it retires the flag, so a reload does not repeat it.
     let third_party_notice = RwSignal::new(false);
+    let part = route::late_part();
     spawn_local(async move {
         let pending = store::third_party_notice().await.ok().flatten().as_deref()
             == Some(store::THIRD_PARTY_NOTICE_PENDING);
         if pending {
             third_party_notice.set(true);
+            drop(part);
             let _ = store::settle_third_party_notice().await;
         }
     });

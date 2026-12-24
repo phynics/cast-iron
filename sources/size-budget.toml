@@ -105,4 +105,6 @@ largest_file_bytes = 30970000
 # Attack routine saves characters (#1016): the saved form with its values and checklist, the reader of
 # the older record, natural attacks as weapons, haste, and undo. Added about 31.6 KB. Measured
 # 4,404,763 bytes.
-wasm_bytes = 4407000
+# One owner for the place after Back (#1033): about 2 KB. Measured without #1016 at 4,374,976 bytes; the
+# limit covers both together with a few KB, and the full CI run on main measures them.
+wasm_bytes = 4411000
