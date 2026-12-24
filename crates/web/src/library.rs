@@ -554,6 +554,20 @@ impl Library {
         membership::is_member(stub, source)
     }
 
+    /// How many entries of each kind a book holds, in the order of [`EntryKind::ALL`], whether or
+    /// not the book is active.
+    pub fn kinds_of_source(&self, source: &str) -> Vec<(EntryKind, usize)> {
+        let mut counts = EntryKind::ALL.map(|kind| (kind, 0));
+        for stub in &self.0.catalog.entries {
+            if self.stub_is_in_source(stub, source)
+                && let Some((_, n)) = counts.iter_mut().find(|(kind, _)| *kind == stub.kind)
+            {
+                *n += 1;
+            }
+        }
+        counts.to_vec()
+    }
+
     /// How many catalog entries each book holds, whether or not the book is active. An entry
     /// counts once for each book that prints it. A book with no entries has no row. The first
     /// call makes one pass over the catalog; later calls reuse the result.

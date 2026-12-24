@@ -31,6 +31,8 @@ import {
   waitReady,
   writeMeta,
   waitResults,
+  chapterLinks,
+  hasChapterList,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -98,17 +100,7 @@ test("Book routes, legacy routes, and separate class categories work offline", a
   const book = bookTrees().find((candidate) => candidate.chapters.some((chapter) => chapter.children?.length))!;
   await page.goto(`#/browse/source/${encodeURIComponent(book.source)}`);
   await expect(page.getByRole("heading", { name: book.title, level: 1 })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(book.title)}`) })).toBeVisible();
-  const topTitles = await page.locator(".toc-top > li").evaluateAll((items) => items.map((item) => {
-    const branch = item.querySelector(":scope > .toc-row .toc-title");
-    const leaf = item.querySelector(":scope > a");
-    return (branch?.textContent ?? leaf?.textContent ?? "").trim();
-  }));
-  expect(topTitles).toEqual(listedChapterTitles(book));
-  // No disclosure: the nested list is in the document as it stands.
-  await expect(page.locator(".toc [aria-expanded], .toc details")).toHaveCount(0);
-  const branchList = page.locator(".toc-top > .toc-branch > .toc-list > li").first();
-  if (await branchList.count()) await expect(branchList).toBeVisible();
+  await expect(chapterLinks(page)).toHaveText(listedChapterTitles(book));
 });
 
 test("Reviewed primary-source passage appears with its attribution in the rules", async ({ page, context }) => {
@@ -230,7 +222,7 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   const row = page.locator("a.book-directory-row").filter({ has: page.locator(".cat-name", { hasText: new RegExp(`^${escape(book.title)}$`) }) });
   await expect(page.locator(".book-tree-root")).toHaveCount(0);
   await row.click();
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(book.title)}`) })).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
 
   // Legacy source routes still reach the book contents when directly bookmarked. One route
   // renders every source the same way, so a spread sample (first, last, and evenly spaced)
@@ -261,20 +253,13 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   for (const source of sample) {
     await page.goto(`#/browse/source/${encodeURIComponent(source.id)}`);
     await expect(page.getByRole("heading", { level: 1, name: source.title })).toBeVisible();
-    await expect(page.locator(".book-contents")).toBeVisible();
-    // A book that holds only kinds with list pages has no rules chapter left to list.
-    if (await page.locator(".toc").count()) await expect(page.locator(".toc")).toBeVisible();
-    else if (await page.locator(".book-in-this-book .jump").count()) await expect(page.locator(".book-in-this-book")).toBeVisible();
-    else await expect(page.getByText("This book has no entries to show.")).toBeVisible();
-    // A web supplement the corpus has no chapter tree for shows the notice instead of a
-    // draft-order line. A book with Contents rows carries the review line; a book with none
-    // says `Everything in this book is listed above.` and has no review line.
-    if (trees.has(source.id)) {
-      if (await page.locator(".toc").count()) {
-        await expect(page.getByText(/draft|checked against/i).first()).toBeVisible();
-      } else if (await page.locator(".book-in-this-book .jump").count()) {
-        await expect(page.getByText("Everything in this book is listed above.")).toBeVisible();
-      }
+    // A web supplement the corpus has no tree for shows the notice instead of a list. A book that
+    // lists chapters opens on them, with the review line; every other book on its entries.
+    const tree = trees.get(source.id);
+    if (tree) {
+      await expect(page.locator(".book-rows a").first()).toBeVisible();
+      await expect(page.locator("ol.book-rows")).toHaveCount(hasChapterList(tree) ? 1 : 0);
+      await expect(page.locator(".review-line")).toHaveCount(hasChapterList(tree) && tree.review.length ? 1 : 0);
     } else {
       await expect(page.getByText("This library has no chapter order for this book.")).toBeVisible();
     }

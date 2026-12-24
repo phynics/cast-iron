@@ -12,7 +12,7 @@
 //! [`ReadingCache`] is therefore keyed by the book only and lives for one [`crate::library::Library`]
 //! instance: a new content version starts with an empty cache.
 
-use cast_iron_schema::books::{ChapterRow, Hide, chapter_rows, is_catch_all};
+use cast_iron_schema::books::{ChapterRow, Hide, chapter_rows, is_catch_all, is_page_list};
 use cast_iron_schema::{BookNode, BookTree, EntryId};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -53,7 +53,13 @@ impl BookReading {
     /// catalog; a caller that changes it cannot reuse this value.
     pub fn new(book: &BookTree, hide: Hide<'_>) -> Self {
         let mut reading = Self {
-            chapters: chapter_rows(book, hide),
+            chapters: chapter_rows(book, hide)
+                .into_iter()
+                .filter(|row| {
+                    let node = row.path.first().and_then(|&at| book.chapters.get(at));
+                    !node.is_some_and(is_page_list)
+                })
+                .collect(),
             ..Self::default()
         };
         let mut path = Vec::new();
@@ -318,6 +324,26 @@ mod tests {
         assert_eq!(order, ["ref/rule/alarm"]);
         assert!(!reading.contains(&id("ref/rule/loose")));
         assert_eq!(reading.chapters.len(), 1);
+    }
+
+    #[test]
+    fn a_list_by_page_is_no_chapter_of_an_entry_and_no_crossing() {
+        let rule = |id: &str| vec![node("Rule", Some(id), vec![])];
+        let tree = BookTree {
+            source: "core".into(),
+            title: "Core".into(),
+            basis: String::new(),
+            review: vec![],
+            chapters: vec![
+                node("Page order", None, rule("ref/rule/a")),
+                node("Unpaged", None, rule("ref/rule/b")),
+            ],
+        };
+        let reading = BookReading::new(&tree, &hide);
+        assert_eq!(reading.chapter(&id("ref/rule/a")), None);
+        let next = reading.neighbors(&id("ref/rule/a")).1.unwrap();
+        assert_eq!(next.entry, id("ref/rule/b"));
+        assert!(!next.crossing);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 ---
 title: "The catch-all chapter is not shown"
 date: 2026-11-09
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-a-book-page-lists-its-entries"]
 issues: [359, 363]
 prs: []
 area: ui

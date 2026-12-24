@@ -6,13 +6,28 @@
 //! already shows.
 
 use crate::route::{Route, replace, use_route};
+use crate::views::util::Shared;
 use leptos::prelude::*;
 
-/// The labelled field. `text` is the name the route holds. `with_name` gives the route that the
+/// What the field of a list page says.
+pub const FILTER_BY_NAME: &str = "Filter this list by name";
+
+/// The labelled field; `label` is also its placeholder. `text` is the name the route holds. `with_name` gives the route that the
 /// new text belongs to, from the route as it is at that moment, not as it was when the field was
 /// drawn: a link pushes the address before the list leaves, so a stale field could otherwise type
 /// into the next page. `None` says that the reader has left the list.
-pub fn name_field(text: Signal<String>, with_name: fn(Route, String) -> Option<Route>) -> AnyView {
+pub fn name_field(
+    label: String,
+    text: Signal<String>,
+    with_name: impl Fn(Route, String) -> Option<Route> + 'static,
+) -> AnyView {
+    // One boxed callback, so the field is compiled once, not once per caller.
+    field(label, text, Shared::new(Box::new(with_name)))
+}
+
+type WithName = Box<dyn Fn(Route, String) -> Option<Route>>;
+
+fn field(label: String, text: Signal<String>, with_name: Shared<WithName>) -> AnyView {
     let route = use_route();
     let typed: StoredValue<Option<String>> = StoredValue::new(None);
     let on_name = move |text: String| {
@@ -21,6 +36,7 @@ pub fn name_field(text: Signal<String>, with_name: fn(Route, String) -> Option<R
         if waiting {
             return;
         }
+        let with_name = with_name.clone();
         request_animation_frame(move || {
             let Some(text) = typed.try_update_value(Option::take).flatten() else {
                 return;
@@ -32,11 +48,11 @@ pub fn name_field(text: Signal<String>, with_name: fn(Route, String) -> Option<R
     };
     view! {
         <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
-            <label class="sr-only" for="list-filter">"Filter this list by name"</label>
+            <label class="sr-only" for="list-filter">{label.clone()}</label>
             <input
                 id="list-filter"
                 type="search"
-                placeholder="Filter this list by name"
+                placeholder=label
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"

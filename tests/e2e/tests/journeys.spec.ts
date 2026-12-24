@@ -13,6 +13,7 @@ import {
   waitControlled,
   waitResults,
   openAllRows,
+  chapterLinks,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -101,7 +102,7 @@ test("Home categories connect races, class options, spell levels, and reference 
   await expect(page.getByRole("heading", { level: 1, name: raceTrait.title })).toBeVisible();
   await expect(page.locator(".entry-meta").getByRole("link", { name: /^(Alternate|Standard) racial trait$/ })).toBeVisible();
 
-  // Class options are not listed in a book's Contents: they are reached from Home.
+  // Class options are not listed in a book's chapters: they are reached from Home.
   const primary = page.getByRole("navigation", { name: "Primary" });
   const classEntry = entries.find((entry) => entry.kind === "class" && firstBookPlacement(entry.id) &&
     entries.some((candidate) => candidate.kind === "archetype" &&
@@ -170,7 +171,7 @@ test("Books navigation opens a rule and keeps previous and next reading usable",
 
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Books" }).click();
   await openBookContents(page, book.title);
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${book.title}`) })).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
   await expect(page.getByText(/draft|checked against/i).first()).toBeVisible();
 
   await openBookEntry(page, book, rule.id);

@@ -119,9 +119,9 @@ try {
       for (let left = await page.locator(toggle).count(); left > 0; left--) await page.locator(toggle).first().click();
     }
     await capture('books', null, '.book-directory-row');
-    // A book row opens the book page; its contents tree is the second screen of the audit.
+    // A book row opens the book page; its chapter list is the second screen of the audit.
     await page.locator('a.book-directory-row', { has:page.locator('.cat-name', { hasText:/^Core Rulebook$/ }) }).click();
-    await capture('book-contents', null, '.toc');
+    await capture('book-contents', null, 'ol.book-rows');
     await capture('class', '#/entry/core-rulebook/classes/fighter', '.entry > .rich');
     await capture('race', '#/entry/core-rulebook/races/dwarves', '.entry > .rich');
     await capture('prestige', '#/entry/core-rulebook/classes/arcane-archer', '.rel-requirements');

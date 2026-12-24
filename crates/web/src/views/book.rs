@@ -1,12 +1,12 @@
-//! The book view: one publication's chapters in the order of the book, as an expanded contents
-//! list, and the previous/next control that an entry shows for its place in a book.
+//! The book view: one publication's page, its chapter pages, and the previous/next control that an
+//! entry shows for its place in a book. The entries of the book page are `views/book_list.rs`.
 //!
 //! Nothing in this module sorts. Every list below follows the draft order in `books.json`.
-//! Contents leaves out every kind that has its own list page and the `In this book` links reach
-//! (see `cast_iron_schema::books::LEAVE_OUT_LINKED_KINDS`); the page keeps every chapter's real
-//! path, so a chapter link and the trail above an entry mean what they meant. A `?c=` address
-//! names its row by identity (`ContentsRow`); an old one that holds a position resolves through
-//! the library's legacy table.
+//! The chapter list and the chapter pages leave out every kind that has its own list page
+//! (see `cast_iron_schema::books::LEAVE_OUT_LINKED_KINDS`); they keep every chapter's real path, so
+//! a chapter link and the trail above an entry mean what they meant. A `?c=` address names its row
+//! by identity (`ContentsRow`); an old one that holds a position resolves through the library's
+//! legacy table.
 //!
 //! A corpus-marked node collapses to one row at any level. Otherwise a node below chapter level
 //! that is itself an entry collapses when its own page lists every entry below it
@@ -14,11 +14,13 @@
 //! its chapter page. Reading order does not change: previous and next still visit every child in
 //! book order.
 
+use crate::book_list::{kinds_by_size, knows_chapters};
 use crate::fmt;
 use crate::graph::{BookLookup, node_at};
 use crate::library::{Library, use_library};
 use crate::route::{self, Route, replace, toc_id, use_route};
 use crate::store::ContinuePoint;
+use crate::views::book_list;
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::icons;
@@ -27,8 +29,8 @@ use crate::views::spellcasting::plain_click;
 use crate::views::util::{Shared, local_resource, recovery_details, set_title};
 use cast_iron_schema::books::{
     ChapterRow, ContentsRow, Hide, chapter_rows as schema_chapter_rows, contents_row,
-    hidden_from_contents, left_contents, legacy_anchor_path, listed_children, listed_under,
-    moved_row_entry, resolve_contents_row, resolve_legacy_anchor, section_anchors,
+    hidden_from_contents, left_contents, legacy_anchor_path, listed_children, moved_row_entry,
+    resolve_contents_row, resolve_legacy_anchor, section_anchors,
 };
 use cast_iron_schema::{BookNode, BookTree, EntryId, EntryKind, LegacyBook, LegacySections};
 use leptos::prelude::*;
@@ -94,7 +96,7 @@ pub fn chapter_rows(book: &BookTree, hide: Hide<'_>) -> Vec<ChapterRow> {
         .collect()
 }
 
-/// The one line under `Contents`. Every book's order is a draft until its evidence is complete
+/// The one line under the chapter list. Every book's order is a draft until its evidence is complete
 /// (PRODUCT.md), so a book with review items says so, quietly; the long notes stay in
 /// `docs/research/book-order-evidence.md`.
 pub const REVIEW_LINE: &str = "Section order not yet fully checked against the printed book";
@@ -103,10 +105,6 @@ pub const REVIEW_LINE: &str = "Section order not yet fully checked against the p
 pub fn review_line(review: &[String]) -> Option<&'static str> {
     (!review.is_empty()).then_some(REVIEW_LINE)
 }
-
-/// The one line under `Contents` when the book has no row to list and `In this book` has the
-/// links.
-pub const ALL_LISTED_ABOVE_LINE: &str = "Everything in this book is listed above.";
 
 /// The one line that a book page shows while the book is turned off. It states what the reader
 /// loses, and nothing else: the choice itself lives on Manage books.
@@ -125,14 +123,8 @@ fn off_line() -> impl IntoView {
     }
 }
 
-/// A heading and a `.jump-list` of `{Kind} {count}` links to the book-filtered kind lists. The
-/// book page (`In this book`) and the chapter page (`In this chapter`) share it.
-fn kind_section(
-    heading: &'static str,
-    head_id: &'static str,
-    counts: &[(EntryKind, usize)],
-    source: &str,
-) -> AnyView {
+/// `In this chapter`: a `.jump-list` of `{Kind} {count}` links to the book-filtered kind lists.
+fn kind_section(counts: &[(EntryKind, usize)], source: &str) -> AnyView {
     let rows = counts
         .iter()
         .map(|&(kind, n)| {
@@ -150,8 +142,8 @@ fn kind_section(
         })
         .collect_view();
     view! {
-        <section class="book-in-this-book" aria-labelledby=head_id>
-            <h2 id=head_id>{heading}</h2>
+        <section class="book-in-this-book" aria-labelledby="chapter-in-this-chapter-head">
+            <h2 id="chapter-in-this-chapter-head">"In this chapter"</h2>
             <ul class="jump-list book-kinds">{rows}</ul>
         </section>
     }
@@ -262,7 +254,12 @@ pub fn BookView(source: String) -> impl IntoView {
             .get(&s.id)
             .copied()
             .unwrap_or(0);
-        fmt::book_meta(s.publication_date.as_deref(), entries)
+        // A book of one kind says which one.
+        let count = match kinds_by_size(&library.kinds_of_source(&s.id)).as_slice() {
+            [(kind, n)] => book_list::kind_count(*kind, *n),
+            _ => fmt::pluralize(entries, "entry", "entries"),
+        };
+        fmt::book_line(s.publication_date.as_deref(), &count)
     });
     // The notices are printed once, at the bottom, each distinct notice once.
     // The publication's Archives of Nethys page, when the harvest stored one. Near the
@@ -285,30 +282,6 @@ pub fn BookView(source: String) -> impl IntoView {
         revision.get();
         !state_library.book_active(&state_source)
     };
-    // The `In this book` links count the catalog entries whose canonical book this is, so they
-    // agree with the Books row and reach that same set whether or not the book is active.
-    let kind_counts = {
-        let mut counts = Vec::with_capacity(EntryKind::ALL.len());
-        for kind in EntryKind::ALL {
-            let n = library
-                .catalog()
-                .entries
-                .iter()
-                .filter(|stub| stub.kind == kind && library.stub_is_in_source(stub, &source))
-                .count();
-            counts.push((kind, n));
-        }
-        kinds_in_book(&counts)
-    };
-    let has_kind_links = !kind_counts.is_empty();
-    let kind_links = has_kind_links.then(|| {
-        kind_section(
-            "In this book",
-            "book-in-this-book-head",
-            &kind_counts,
-            &source,
-        )
-    });
     // The saved place in this book, under the meta line. A point whose entry left the library
     // was already dropped by the load, so this only fails when there is nothing to show.
     let continue_link = {
@@ -344,34 +317,28 @@ pub fn BookView(source: String) -> impl IntoView {
             {meta.map(|line| view! { <p class="muted book-meta-line" data-testid="source-count">{line}</p> })}
             {continue_link}
             {move || book_off().then(off_line)}
-            {kind_links}
-            <section class="book-contents" aria-labelledby="book-contents-head">
-                <h2 id="book-contents-head">"Contents"</h2>
-                {move || {
-                    let source = source.clone();
-                    let library = library.clone();
-                    lookup.with(|state| match state {
-                        None => view! { <p class="status" role="status">"Loading contents…"</p> }.into_any(),
-                        Some(Err(error)) => view! {
-                            <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
-                            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                            {recovery_details(error.to_string())}
+            {move || {
+                let source = source.clone();
+                let library = library.clone();
+                lookup.with(|state| match state {
+                    None => view! { <p class="status" role="status">"Loading contents…"</p> }.into_any(),
+                    Some(Err(error)) => view! {
+                        <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
+                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
+                        {recovery_details(error.to_string())}
+                    }.into_any(),
+                    Some(Ok(None)) => view! {
+                        <p class="notice">"This library has no chapter order. Open Settings to check for a library update."</p>
+                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
+                    }.into_any(),
+                    Some(Ok(Some(books))) => match books.books().iter().position(|b| b.source == source) {
+                        Some(index) => contents(Shared::from_rc(books.clone()), &library, index, target),
+                        None => view! {
+                            <p class="notice">"This library has no chapter order for this book."</p>
                         }.into_any(),
-                        Some(Ok(None)) => view! {
-                            <p class="notice">"This library has no chapter order. Open Settings to check for a library update."</p>
-                            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                        }.into_any(),
-                        Some(Ok(Some(books))) => match books.books().iter().position(|b| b.source == source) {
-                            Some(index) => view! {
-                                <Contents lookup=Shared::from_rc(books.clone()) library book=index target has_kind_links />
-                            }.into_any(),
-                            None => view! {
-                                <p class="notice">"This library has no chapter order for this book."</p>
-                            }.into_any(),
-                        },
-                    })
-                }}
-            </section>
+                    },
+                })
+            }}
             <footer class="colophon">
                 {notices}
                 {aon_line(aon.as_deref())}
@@ -445,15 +412,33 @@ pub fn ChapterView(
         let (moved_chapter, moved_anchor) = (chapter.clone(), anchor.clone());
         crate::views::util::effect(move || {
             lookup.with(|state| {
-                if let Some(Ok(Some(books))) = state
-                    && let Some(tree) = books.book(&moved_source)
-                    && let Some(route) = moved_route(
-                        &moved_library,
-                        tree,
-                        &moved_chapter,
-                        moved_anchor.as_deref(),
-                    )
-                {
+                let Some(Ok(Some(books))) = state else {
+                    return;
+                };
+                let Some(tree) = books.book(&moved_source) else {
+                    return;
+                };
+                // The list by page is no chapter. Its old address opens the book at the entry. A
+                // positional anchor is replaced by a stable one first (see above).
+                if !knows_chapters(tree) {
+                    if moved_anchor
+                        .as_deref()
+                        .is_none_or(|anchor| legacy_anchor_path(anchor).is_none())
+                    {
+                        replace(&Route::Book {
+                            source: tree.source.clone(),
+                            chapter: moved_anchor.clone().map(|anchor| ContentsRow::Stable {
+                                chapter: moved_chapter.clone(),
+                                anchor: Some(anchor),
+                            }),
+                        });
+                    }
+                } else if let Some(route) = moved_route(
+                    &moved_library,
+                    tree,
+                    &moved_chapter,
+                    moved_anchor.as_deref(),
+                ) {
                     replace(&route);
                 }
             });
@@ -504,6 +489,9 @@ pub fn ChapterView(
                                 <p class="notice">"This library has no chapter order for this book."</p>
                             }.into_any();
                         };
+                        if !knows_chapters(tree) {
+                            return ().into_any();
+                        }
                         let hide = hides_from_contents(&library);
                         let rows = chapter_rows(tree, &hide);
                         let Some(row) = rows.iter().find(|row| row.id == chapter) else {
@@ -557,7 +545,7 @@ pub fn ChapterView(
                             {own.map(|href| view! {
                                 <p class="chapter-own"><a class="jump" href=href>"Read this chapter"</a></p>
                             })}
-                            {(!kinds.is_empty()).then(|| kind_section("In this chapter", "chapter-in-this-chapter-head", &kinds, &source))}
+                            {(!kinds.is_empty()).then(|| kind_section(&kinds, &source))}
                             <div class="chapter-sections">{sections}</div>
                         }.into_any()
                     }
@@ -647,7 +635,7 @@ fn chapter_list_item(
 }
 
 /// Where a chapter address opens when what it named left Contents with its kind (#673): the
-/// entry page of a deity or template row, or the book page, with its list links, for a chapter
+/// entry page of a deity or template row, or the book page, with its kinds, for a chapter
 /// that holds nothing else. `None` for every other address.
 fn moved_route(
     library: &Library,
@@ -765,49 +753,110 @@ fn entry_link(node: &BookNode, source: &str, hide: Hide<'_>) -> Option<String> {
     )
 }
 
-/// The review line and the expanded contents list of one book.
-#[component]
-fn Contents(
+/// The parts of one book: its chapters, when they are known, and its entries by kind.
+fn contents(
     lookup: Shared<BookLookup>,
-    library: Library,
+    library: &Library,
     book: usize,
     target: RwSignal<Option<ContentsRow>>,
-    /// Whether `In this book` has a list-page link to offer. A book with no chapters and no
-    /// links has nothing to show, and says so.
-    has_kind_links: bool,
-) -> impl IntoView {
+) -> AnyView {
     let Some(tree) = lookup.book_at(book) else {
         return ().into_any();
     };
-    let label = format!("Contents of {}", tree.title);
-    let hide = hides_from_contents(&library);
     let target = resolve_target(lookup.clone(), library.clone(), book, target);
-    let chapters = chapter_rows(tree, &hide);
-    let review = review_line(&tree.review);
-    if chapters.is_empty() {
-        // No rows: with kind links above, they hold everything and the review line has nothing
-        // to sit over; without them there is nothing to show.
-        return if has_kind_links {
-            view! { <p class="muted">{ALL_LISTED_ABOVE_LINE}</p> }.into_any()
-        } else {
-            view! {
-                {review.map(|line| view! { <p class="muted review-line">{line}</p> })}
-                <p class="muted">"This book has no entries to show."</p>
+    let rows = if knows_chapters(tree) {
+        chapter_rows(tree, &hides_from_contents(library))
+    } else {
+        Vec::new()
+    };
+    let chaptered = !rows.is_empty();
+    // A row of a book without chapters is an entry of its list. A row inside a chapter is on the
+    // page of the chapter.
+    let marked = {
+        let lookup = lookup.clone();
+        Signal::derive(move || {
+            let path = target.get().filter(|_| !chaptered)?;
+            node_at(lookup.book_at(book)?, &path)?.entry.clone()
+        })
+    };
+    if chaptered {
+        let (lookup, library) = (lookup.clone(), library.clone());
+        crate::views::util::effect(move || {
+            let Some(path) = target.get().filter(|path| path.len() > 1) else {
+                return;
+            };
+            if let Some(tree) = lookup.book_at(book)
+                && let Some(ContentsRow::Stable { chapter, anchor }) =
+                    contents_row(tree, &hides_from_contents(&library), &path)
+            {
+                replace(&Route::BookChapter {
+                    source: tree.source.clone(),
+                    chapter,
+                    anchor,
+                });
             }
-            .into_any()
-        };
+        });
     }
-    let items = chapters
-        .into_iter()
-        .map(|chapter| {
-            view! { <TocNode lookup=lookup.clone() library=library.clone() book path=chapter.path.clone() target chapter=Some(chapter) /> }
+    let chapters = chaptered.then(|| {
+        let (lookup, library, count) = (lookup.clone(), library.clone(), rows.len());
+        let view = move || match lookup.book_at(book) {
+            Some(tree) => chapter_list(tree, &library, &rows, target),
+            None => ().into_any(),
+        };
+        (count, Shared::new(Box::new(view) as book_list::ChapterView))
+    });
+    let source = tree.source.clone();
+    book_list::book_list(library, &source, lookup, book, chapters, marked)
+}
+
+/// The chapters of a book, each a row that opens its page. A chapter that the corpus marks to
+/// collapse opens its entry, whose page lists what is under it.
+fn chapter_list(
+    tree: &BookTree,
+    library: &Library,
+    rows: &[ChapterRow],
+    target: RwSignal<Option<Vec<usize>>>,
+) -> AnyView {
+    let hide = hides_from_contents(library);
+    let items = rows
+        .iter()
+        .filter_map(|row| {
+            let node = node_at(tree, &row.path)?;
+            let entry = node_collapses(node, &hide, true)
+                .then(|| entry_link(node, &tree.source, &hide))
+                .flatten();
+            let href = entry.unwrap_or_else(|| {
+                Route::BookChapter {
+                    source: tree.source.clone(),
+                    chapter: row.id.clone(),
+                    anchor: None,
+                }
+                .href()
+            });
+            let path = row.path.clone();
+            let current = move || {
+                target
+                    .with(|target| target.as_ref() == Some(&path))
+                    .then_some("location")
+            };
+            Some(view! {
+                <li>
+                    <a id=toc_id(&row.path) href=href aria-current=current>
+                        <span>{row.title.clone()}</span>
+                        {icons::chevron_right("book-row-chevron")}
+                    </a>
+                </li>
+            })
         })
         .collect_view();
+    // Back can return to a place further down than the page was high while the book loaded.
+    route::finish_restore();
     view! {
-        {review.map(|line| view! { <p class="muted review-line">{line}</p> })}
-        <nav class="toc" aria-label=label>
-            <ol class="toc-list toc-top">{items}</ol>
-        </nav>
+        <section class="book-part" aria-labelledby="book-part-head">
+            <h2 class="sr-only" id="book-part-head">"Chapters"</h2>
+            <ol class="entry-list book-rows">{items}</ol>
+            {review_line(&tree.review).map(|line| view! { <p class="muted review-line">{line}</p> })}
+        </section>
     }
     .into_any()
 }
@@ -857,7 +906,7 @@ fn resolve_target(
         });
     });
     crate::views::util::effect(move || {
-        if let Some(path) = resolved.get() {
+        if let Some(path) = resolved.get().filter(|path| path.len() == 1) {
             go_to_row(toc_id(&path));
         }
     });
@@ -865,7 +914,7 @@ fn resolve_target(
 }
 
 /// Scrolls to a row that is on screen now, or to the offset that Back restores.
-fn go_to_row(anchor: String) {
+pub(super) fn go_to_row(anchor: String) {
     request_animation_frame(move || {
         if crate::route::restores_offset() {
             crate::route::finish_restore();
@@ -875,152 +924,8 @@ fn go_to_row(anchor: String) {
     });
 }
 
-/// One row of the contents. Every branch is expanded: a nested list carries its children, so the
-/// reader sees the whole book at once and no row is a disclosure. A marked node and a nested hub
-/// whose own page lists its children are the exceptions: they keep the title and count and add no
-/// nested list. An unmarked top-level chapter is never collapsed; it opens its chapter page.
-#[component]
-fn TocNode(
-    lookup: Shared<BookLookup>,
-    library: Library,
-    book: usize,
-    path: Vec<usize>,
-    target: RwSignal<Option<Vec<usize>>>,
-    /// Set on a top-level row: this row opens its chapter page instead of a leaf entry.
-    chapter: Option<ChapterRow>,
-) -> impl IntoView {
-    let Some(tree) = lookup.book_at(book) else {
-        return ().into_any();
-    };
-    let Some(node) = node_at(tree, &path) else {
-        return ().into_any();
-    };
-    let title = crate::views::util::section_label(&node.title);
-    let id = toc_id(&path);
-    let chapter_link = chapter.as_ref().map(|chapter| {
-        Route::BookChapter {
-            source: tree.source.clone(),
-            chapter: chapter.id.clone(),
-            anchor: None,
-        }
-        .href()
-    });
-    let hide = |entry: &EntryId| {
-        library
-            .stub(entry)
-            .is_some_and(|stub| hidden_from_contents(stub.kind))
-    };
-    // The rows that Contents lists, as indices into the real children: a path keeps its meaning.
-    let listed = listed_children(node, &hide);
-    let under = listed_under(node, &hide);
-    let is_current = {
-        let path = path.clone();
-        move || target.with(|t| t.as_deref() == Some(path.as_slice()))
-    };
-
-    let collapsed = node_collapses(node, &hide, chapter.is_some());
-    if listed.is_empty() && !collapsed {
-        let link = chapter_link.clone().or_else(|| {
-            lookup.target_of(tree, &path).map(|(entry, anchor)| {
-                Route::Entry {
-                    id: entry,
-                    anchor,
-                    book: Some(tree.source.clone()),
-                    section: None,
-                    arch: Default::default(),
-                }
-                .href()
-            })
-        });
-        let aria_current = is_current.clone();
-        return match link {
-            Some(href) => view! {
-                <li class="toc-leaf">
-                    <a id=id href=href aria-current=move || aria_current().then_some("location")>{title}</a>
-                </li>
-            }
-            .into_any(),
-            None => view! { <li class="toc-leaf"><span id=id>{title}</span></li> }.into_any(),
-        };
-    }
-
-    // A top-level row opens its chapter page. A nested chapter that is itself an entry links to
-    // that entry; a bare heading is a plain row. A collapsed row opens its hub entry when it has
-    // one; a marked heading without an entry keeps its chapter page. The automatic below-chapter
-    // rule means the entry page already carries the list, so the chapter page would repeat it.
-    let entry_link = node
-        .entry
-        .as_ref()
-        .filter(|entry| !hide(entry))
-        .map(|entry| {
-            Route::Entry {
-                id: entry.clone(),
-                anchor: node.anchor.clone(),
-                book: Some(tree.source.clone()),
-                section: None,
-                arch: Default::default(),
-            }
-            .href()
-        });
-    let own_link = if collapsed {
-        entry_link.or(chapter_link.clone())
-    } else {
-        chapter_link.clone().or(entry_link)
-    };
-    let children = (!collapsed).then(|| {
-        let lookup = lookup.clone();
-        let library = library.clone();
-        move || {
-            listed
-                .iter()
-                .map(|&i| {
-                    let mut child = path.clone();
-                    child.push(i);
-                    view! {
-                        <TocNode lookup=lookup.clone() library=library.clone() book path=child target chapter=None />
-                    }
-                })
-                .collect_view()
-        }
-    });
-    // The dotted leader is decorative: it is hidden from assistive technology and from the
-    // link name, and CSS shows it on top-level rows only.
-    let leader = || view! { <span class="toc-leader" aria-hidden="true"></span> };
-    let row = match own_link {
-        Some(href) => view! {
-            <a id=id href=href aria-current=move || is_current().then_some("location")>
-                <span class="toc-title">{title}</span>
-                {leader()}
-            </a>
-        }
-        .into_any(),
-        None => view! {
-            <span id=id aria-current=move || is_current().then_some("location")>
-                <span class="toc-title">{title}</span>
-                {leader()}
-            </span>
-        }
-        .into_any(),
-    };
-    let class = if collapsed {
-        "toc-branch toc-hub"
-    } else {
-        "toc-branch"
-    };
-    view! {
-        <li class=class>
-            <div class="toc-row">
-                {row}
-                <span class="toc-count">{fmt::pluralize(under, "entry", "entries")}</span>
-            </div>
-            {children.map(|children| view! { <ol class="toc-list">{children}</ol> })}
-        </li>
-    }
-    .into_any()
-}
-
 /// The eyebrow of the reading footer: `In the book`, plus `· draft order` while the book has open
-/// order questions (the same source as the review line under `Contents`).
+/// order questions (the same source as the review line under the chapters).
 fn where_line(review: &[String]) -> &'static str {
     if review_line(review).is_some() {
         "In the book · draft order"
@@ -1110,10 +1015,16 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
     }
 }
 
-/// Keeps the Reader frame from scrolling or moving focus when only the chapter in the URL of the
-/// same book changes: that is a toggle, and the reader is already looking at it.
+/// Whether both routes are the page of one book, whatever part of it they open. The router keeps
+/// the page built, and the frame scrolls and leaves focus on the control.
 pub fn same_book(previous: &Route, next: &Route) -> bool {
-    matches!((previous, next), (Route::Book { source: a, .. }, Route::Book { source: b, .. }) if a == b)
+    fn page(route: &Route) -> Option<&str> {
+        match route {
+            Route::Book { source, .. } | Route::BookKind { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+    page(previous).is_some() && page(previous) == page(next)
 }
 
 #[cfg(test)]
@@ -1260,7 +1171,6 @@ mod tests {
         );
         assert!(shows_in_contents(&mixed, &hide));
         assert_eq!(listed_children(&mixed, &hide), vec![1]);
-        assert_eq!(listed_under(&mixed, &hide), 1);
         // A heading with no entry under it, and an entry the catalog does not know, stay.
         assert!(shows_in_contents(&node("Credits", None, vec![]), &hide));
         assert!(shows_in_contents(
@@ -1275,7 +1185,6 @@ mod tests {
         );
         assert!(shows_in_contents(&own, &hide));
         assert!(listed_children(&own, &hide).is_empty());
-        assert_eq!(listed_under(&own, &hide), 1);
     }
 
     #[test]

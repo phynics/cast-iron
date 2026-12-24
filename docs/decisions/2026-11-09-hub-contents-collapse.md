@@ -1,8 +1,8 @@
 ---
 title: "Hub contents collapse"
 date: 2026-11-09
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-a-book-page-lists-its-entries"]
 issues: [358]
 prs: []
 area: ui

@@ -18,6 +18,7 @@ use crate::views::{
     active_books::ActiveBooks,
     attack_routine::{AttackRoutine, Session as AttackRoutineSession},
     book::{BookView, ChapterView, same_book},
+    book_list,
     browse::{Books, BrowseKind, BrowseSource},
     categories::filters_in_place,
     chains::FeatChains,
@@ -514,12 +515,13 @@ fn Reader(library: Library) -> impl IntoView {
     Effect::new(move |previous: Option<Route>| {
         let route = current.get();
         let first = previous.is_none();
-        // Toggling a chapter edits the chapter in the URL of the book that is on screen, which
-        // changes nothing the reader should be moved for.
+        // Typing in the find field of a book page edits this history entry, which changes nothing
+        // the reader should be moved for.
+        let in_book = previous.as_ref().is_some_and(|p| same_book(p, &route));
         let within_search = matches!(
             (&previous, &route),
             (Some(Route::Search { .. }), Route::Search { .. })
-        ) || previous.as_ref().is_some_and(|p| same_book(p, &route))
+        ) || (in_book && route::is_current_arrival())
             // Choosing a school edits the schools in the URL of the spell list that is on screen.
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
             // So does a choice or a name on a kind list that filters in place (#919).
@@ -544,6 +546,10 @@ fn Reader(library: Library) -> impl IntoView {
         // address. The page scrolls, and focus stays on the switcher (or moves to the section's
         // heading), not on <main>.
         let section_jump = previous.as_ref().is_some_and(|p| p.is_section_jump(&route));
+        // Another part or order of the book that is on screen is a new entry of the history. The
+        // page goes back to the start of the list when the reader is past it, and focus stays on
+        // the control.
+        let book_jump = in_book && !within_search;
         // The Search screen focuses its own box, so the frame leaves focus alone there.
         let to_search = matches!(route, Route::Search { .. });
         if let Some(title) = static_title(&route) {
@@ -580,6 +586,7 @@ fn Reader(library: Library) -> impl IntoView {
                 // has rendered (`EntryView`). The jump moves focus to the section's heading,
                 // unless the reader has focused a control since.
                 (None, Some(section), _) => route::arrive_at_section(section, moves_focus),
+                (None, None, None) if book_jump => book_list::back_to_parts(),
                 (None, None, None) => route::open_at_start(),
             }
             // A new entry of a page that stays built starts with the disclosures on screen.
@@ -587,7 +594,13 @@ fn Reader(library: Library) -> impl IntoView {
                 route::keep_disclosures();
             }
             route::activate_arrival_scroll();
-            if moves_focus && !first && !to_search && !section_jump && !worksheet_focus {
+            if moves_focus
+                && !first
+                && !to_search
+                && !section_jump
+                && !book_jump
+                && !worksheet_focus
+            {
                 focus_main();
             }
         });
@@ -697,6 +710,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::BookRemoved(_)
         | Route::BooksManage { .. }
         | Route::Book { .. }
+        | Route::BookKind { .. }
         | Route::BookChapter { .. } => "Books",
         Route::BrowseSource(_) if held.book_pages => "Books",
         Route::Entry {
@@ -773,7 +787,7 @@ fn static_title(route: &Route) -> Option<&'static str> {
 fn RouteView() -> impl IntoView {
     let current = use_route();
     // The Search screen reads and edits its own route, so edits must not rebuild it.
-    // A book edits its own chapter in the URL when a chapter opens, and must not be rebuilt for it.
+    // So does a book page: the open part, the order and the find text are its own state.
     let library = use_library();
     let has_books = library.has_books();
     let revision = library.selection_revision();
@@ -793,7 +807,7 @@ fn RouteView() -> impl IntoView {
     let page = Memo::new(move |previous: Option<&(Route, u64, Option<u32>)>| {
         let route = match current.get() {
             Route::Search { .. } => Route::search(""),
-            Route::Book { source, .. } => Route::Book {
+            Route::Book { source, .. } | Route::BookKind { source, .. } => Route::Book {
                 source,
                 chapter: None,
             },
@@ -890,7 +904,9 @@ fn RouteView() -> impl IntoView {
         Route::BrowseSource(id) => view! { <BrowseSource id /> }.into_fresh(),
         Route::Books { .. } | Route::BookRemoved(_) => view! { <Books /> }.into_fresh(),
         Route::BooksManage { .. } | Route::BooksSet(_) => view! { <ActiveBooks /> }.into_fresh(),
-        Route::Book { source, .. } => view! { <BookView source /> }.into_fresh(),
+        Route::Book { source, .. } | Route::BookKind { source, .. } => {
+            view! { <BookView source /> }.into_fresh()
+        }
         Route::BookChapter {
             source,
             chapter,
@@ -1006,6 +1022,12 @@ mod tests {
             Route::Book {
                 source: "core-rulebook".into(),
                 chapter: Some(cast_iron_schema::books::ContentsRow::Position(vec![1])),
+            },
+            Route::BookKind {
+                source: "core-rulebook".into(),
+                kind: cast_iron_schema::EntryKind::Feat,
+                name: String::new(),
+                sort: Default::default(),
             },
             Route::BookChapter {
                 source: "core-rulebook".into(),

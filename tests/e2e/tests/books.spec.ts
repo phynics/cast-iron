@@ -1,14 +1,17 @@
 import { installedTest, expect, loadCorpus } from "./fixtures";
 import {
+  bookEntryOrder,
   bookPlacements,
   bookReadingOrder,
+  bookStrip,
   bookTrees,
   chapterIds,
-  CONTENTS_HIDDEN_KINDS,
+  chapterLinks,
   installLibrary,
   isMember,
-  listedChapterTitles,
+  hasChapterList,
   listedChapters,
+  listedChapterTitles,
   openBookGroups,
   searchFor,
   storedMeta,
@@ -50,6 +53,38 @@ const monthYear = (date: string | undefined) => {
 /** Entries per book as Books counts them: every catalog entry that belongs to the book, one count per member book. */
 const entriesOf = (source: any): number =>
   corpus.catalog.entries.filter((stub: any) => isMember(stub, source.id)).length;
+
+const core = sources.find((row) => row.id === "core-rulebook")!;
+const KIND_LABELS: Record<string, string> = {
+  spell: "Spells", feat: "Feats", class: "Classes", prestige_class: "Prestige classes", class_option: "Class options",
+  race: "Races", trait: "Traits", item: "Items", creature: "Creatures", archetype: "Archetypes",
+  racial_trait: "Racial traits", skill: "Skills", affliction: "Afflictions", trap: "Traps", haunt: "Haunts",
+  deity: "Deities", template: "Templates", rule: "Rules",
+};
+const members = (book: string, kind: string): any[] =>
+  corpus.catalog.entries.filter((stub: any) => stub.kind === kind && isMember(stub, book));
+/** The kinds a book holds, the largest first; equal counts keep the order of Home, then Rules. */
+const kindsOf = (book: string): [string, number][] =>
+  Object.keys(KIND_LABELS)
+    .map((kind): [string, number] => [kind, members(book, kind).length])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+const pageIn = (book: string, id: string): string | undefined =>
+  (corpus.entries.get(id) as any).sources?.find((row: any) => row.publication === book && row.page)?.page;
+/** Ids in the order of their printed pages; entries of one page keep the order of the book. */
+const byPage = (book: string, stubs: any[]): string[] => {
+  const order = bookEntryOrder(bookTrees().find((tree) => tree.source === book)!);
+  const at = (id: string) => [Number.parseInt(pageIn(book, id) ?? "", 10) || Infinity, order.indexOf(id)];
+  return stubs.map((stub) => stub.id).sort((a, b) => {
+    const [x, y] = [at(a), at(b)];
+    return x[0] === y[0] ? x[1] - y[1] : x[0] - y[0];
+  });
+};
+/** The entries on a book page, without the chapters. */
+const bookRows = (page: any) => page.locator("ul.book-rows > li");
+const rowIdsOf = async (page: any, list = page.locator("ul.book-rows")): Promise<string[]> =>
+  list.locator("li > a").evaluateAll((links: Element[]) =>
+    links.map((link) => decodeURIComponent(link.getAttribute("href")!.slice("#/entry/".length).split("?")[0])));
 
 installedTest.beforeEach(async ({ page }) => {
   await installLibrary(page);
@@ -323,10 +358,10 @@ installedTest("A book row is one link to its book page, with no checkbox, no inl
   await link.click();
   await expect(page).toHaveURL(new RegExp(`#/browse/book/${escape(book.source)}`));
   await expect(page.getByRole("heading", { level: 1, name: book.title, exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(book.title)}`) })).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
 });
 
-installedTest("A book page opens with its title, a meta line and the contents, with no breadcrumb or toggle", async ({ page }) => {
+installedTest("A book page opens with its title, a meta line and its chapters, with no breadcrumb or toggle", async ({ page }) => {
   const book = bookTrees().find((candidate) => candidate.chapters.length > 0)!;
   const source = sources.find((row) => row.id === book.source)!;
   await page.goto(`#/browse/book/${book.source}`);
@@ -338,7 +373,7 @@ installedTest("A book page opens with its title, a meta line and the contents, w
   await expect(page.locator(".book-off-line, .book-active-row")).toHaveCount(0);
   await expect(main.getByRole("checkbox", { name: "Active", exact: true })).toHaveCount(0);
 
-  // Title, then meta, then In this book, then Contents, in that order.
+  // Title, then meta, then the strip, then the first chapter, in that order.
   const entries = entriesOf(source);
   const meta = page.getByTestId("source-count");
   await expect(meta).toHaveText(`${monthYear(source.publication_date)} · ${grouped(entries)} ${entries === 1 ? "entry" : "entries"}`);
@@ -346,34 +381,33 @@ installedTest("A book page opens with its title, a meta line and the contents, w
   const order = [
     await y(main.getByRole("heading", { level: 1 })),
     await y(meta),
-    await y(main.getByRole("heading", { level: 2, name: "In this book", exact: true })),
-    await y(main.getByRole("heading", { level: 2, name: "Contents", exact: true })),
+    await y(bookStrip(page).getByRole("link", { name: /^Chapters / })),
+    await y(chapterLinks(page).first()),
   ];
   expect([...order].sort((a, b) => a - b)).toEqual(order);
 
   // The old explanations are gone.
-  await expect(page.locator(".order-note, .toc-flag, .toc-note")).toHaveCount(0);
+  await expect(page.locator(".order-note, .toc")).toHaveCount(0);
   await expect(page.getByText(/Book contents still need review|How this list was made|Position unverified|check order|New entries \(page order\)/)).toHaveCount(0);
-  // One quiet line under Contents says the order is a draft.
+  // One quiet line under the chapters says the order is a draft.
   const review = page.locator(".review-line");
   await expect(review).toHaveText("Section order not yet fully checked against the printed book");
   expect(await review.evaluate((el) => getComputedStyle(el).fontWeight)).toBe("400");
 });
 
-installedTest("A Contents chapter opens its own page under its book, and Back restores the position", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
+installedTest("A chapter opens its own page under its book, and Back restores the position", async ({ page }) => {
   const book = bookTrees().find((row) => row.source === core.id)!;
   await page.goto(`#/browse/book/${core.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) });
-  await expect(tree).toBeVisible();
   const chapters = listedChapters(book);
+  await expect(chapterLinks(page)).toHaveText(listedChapterTitles(book));
   const last = chapters[chapters.length - 1];
-  const row = tree.locator(".toc-top > li").last();
-  const link = row.locator(":scope > .toc-row a, :scope > a").first();
+  const link = chapterLinks(page).last();
   await expect(link).toHaveAccessibleName(last.title);
   await expect(link).toHaveAttribute("href", new RegExp(`^#/browse/book/${escape(core.id)}/[^/]+$`));
 
-  await row.scrollIntoViewIfNeeded();
+  // A low window, so the short list of chapters scrolls.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await link.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 40));
   const before = await page.evaluate(() => Math.round(window.scrollY));
   expect(before).toBeGreaterThan(200);
@@ -400,14 +434,13 @@ installedTest("A Contents chapter opens its own page under its book, and Back re
 
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`${escape(chapterUrl)}$`));
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) })).toBeVisible();
+  await expect(chapterLinks(page).last()).toBeVisible();
   await expect
     .poll(async () => Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before), { timeout: 5000 })
     .toBeLessThanOrEqual(2);
 });
 
 installedTest("A chapter page opens an entry, and Next continues the book before Back returns to the chapter", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
   const book = bookTrees().find((row) => row.source === core.id)!;
   const first = listedChapters(book)[0];
   const order = bookReadingOrder(book);
@@ -420,9 +453,7 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   const entry = corpus.entries.get(entryId!)!;
 
   await page.goto(`#/browse/book/${core.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) });
-  const row = tree.locator(".toc-top > li").first();
-  await row.locator(":scope > .toc-row a, :scope > a").first().click();
+  await chapterLinks(page).first().click();
   await expect(page.getByTestId("chapter-title")).toBeVisible();
   await expect(page.getByTestId("chapter-title")).toHaveText(first.title);
   const chapterUrl = new URL(page.url()).hash;
@@ -465,11 +496,11 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   await expect(page.getByTestId("chapter-title")).toBeVisible();
 });
 
-/** The breadcrumb of an entry opened from `book` (#571): the book, then the chapter page above the entry, unless the entry is that chapter's own row. */
+/** The breadcrumb of an entry opened from `book` (#571): the book, then the chapter page above the entry, unless the entry is that chapter's own row or the book has no list of chapters. */
 function bookTrail(book: ReturnType<typeof bookTrees>[number], id: string): string[] {
   const path = pathOfEntry(book, id)!;
   const chapter = listedChapters(book).find((row) => row.path.every((part, depth) => path[depth] === part));
-  return !chapter || path.length === chapter.path.length ? [book.title] : [book.title, chapter.title];
+  return !chapter || !hasChapterList(book) || path.length === chapter.path.length ? [book.title] : [book.title, chapter.title];
 }
 
 installedTest("An entry opened without a book lists its kind list, never Home, a tab or a printed section", async ({ page }) => {
@@ -509,7 +540,6 @@ installedTest("A rule with a parent entry lists its parent chain and nothing els
 });
 
 installedTest("An entry opened from a chapter lists its book and its chapter page, and the footer holds no trail", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
   const book = bookTrees().find((row) => row.source === core.id)!;
   const skills = listedChapters(book).find((row) => row.title === "Skills")!;
   expect(skills, "Core Rulebook has a Skills chapter").toBeTruthy();
@@ -545,7 +575,7 @@ installedTest("An add-on that a book places keeps the book trail, so it stays st
       && bookReadingOrder(book).includes(entry.id)
     );
   }) as any;
-  expect(hit, "a book of the corpus places an add-on in its Contents").toBeTruthy();
+  expect(hit, "a book of the corpus places an add-on in its chapters").toBeTruthy();
   const book = bookTrees().find((row) => row.source === placed.get(hit.id))!;
   await page.goto(`#/entry/${hit.id}?book=${book.source}`);
   await expect(page.getByTestId("entry-title")).toBeVisible();
@@ -641,7 +671,7 @@ installedTest("An inactive book shows one off line and no toggle; turning it on 
   await expect(page.getByRole("checkbox", { name: "Active", exact: true })).toHaveCount(0);
   const manage = off.getByRole("link", { name: "Manage books", exact: true });
   await expect(manage).toHaveAttribute("href", "#/books/manage");
-  // Document order: the saved place first, then the off line, then In this book. The saved place
+  // Document order: the saved place first, then the off line, then the parts. The saved place
   // loads after the page, so wait for it before reading the order.
   await expect(page.getByTestId("continue-reading")).toBeVisible();
   const order = await page.locator("main").evaluate((main) => {
@@ -649,7 +679,7 @@ installedTest("An inactive book shows one off line and no toggle; turning it on 
       const found = main.querySelector(selector);
       return found ? Array.from(main.querySelectorAll("*")).indexOf(found) : -1;
     };
-    return [at('[data-testid="continue-reading"]'), at('[data-testid="book-off-line"]'), at(".book-in-this-book")];
+    return [at('[data-testid="continue-reading"]'), at('[data-testid="book-off-line"]'), at("#book-parts")];
   });
   expect(order[0]).toBeGreaterThan(-1);
   expect(order[0]).toBeLessThan(order[1]);
@@ -677,62 +707,216 @@ installedTest("An inactive book shows one off line and no toggle; turning it on 
   await expect(page.locator(".book-active-row")).toHaveCount(0);
 });
 
-installedTest("A book page links each kind it holds to the kind list filtered to the book", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
-  // Home's category order, which is what the section promises.
-  const kindOrder: [string, string][] = [
-    ["spell", "Spells"],
-    ["feat", "Feats"],
-    ["class", "Classes"],
-    ["prestige_class", "Prestige classes"],
-    ["class_option", "Class options"],
-    ["race", "Races"],
-    ["trait", "Traits"],
-    ["item", "Items"],
-    ["creature", "Creatures"],
-    ["archetype", "Archetypes"],
-    ["racial_trait", "Racial traits"],
-    ["skill", "Skills"],
-    ["affliction", "Afflictions"],
-    ["trap", "Traps"],
-    ["haunt", "Haunts"],
-    ["deity", "Deities"],
-    ["template", "Templates"],
-  ];
-  const expected = kindOrder
-    .map(([kind, label]) => {
-      const n = corpus.catalog.entries.filter(
-        (stub: any) => stub.kind === kind && isMember(stub, core.id),
-      ).length;
-      return { kind, label, n };
-    })
-    .filter((row) => row.n > 0);
-  expect(expected.length).toBeGreaterThan(1);
-
+installedTest("A longer book has a strip of its chapters and kinds, the largest kind first, with counts", async ({ page }) => {
   await page.goto(`#/browse/book/${core.id}`);
-  const section = page.locator(".book-in-this-book");
-  await expect(section.getByRole("heading", { level: 2, name: "In this book", exact: true })).toBeVisible();
-  const links = section.locator(".jump");
-  await expect(links).toHaveCount(expected.length);
-  for (const [index, row] of expected.entries()) {
-    const link = links.nth(index);
-    await expect(link.locator(".book-kind-label")).toHaveText(row.label);
-    await expect(link.locator(".book-kind-count")).toHaveText(grouped(row.n));
-    await expect(link).toHaveAttribute("href", `#/browse/kind/${row.kind}?source=${core.id}`);
-  }
-  // Rules has no list page, so it has no link.
-  await expect(section.locator(".jump", { hasText: "Rules" })).toHaveCount(0);
+  const tree = bookTrees().find((row) => row.source === core.id)!;
+  const parts = [`Chapters ${listedChapters(tree).length}`, ...kindsOf(core.id).map(([kind, n]) => `${KIND_LABELS[kind]} ${grouped(n)}`)];
+  const links = bookStrip(page).getByRole("link");
+  await expect(links).toHaveCount(parts.length);
+  for (const [index, name] of parts.entries()) await expect(links.nth(index)).toHaveAccessibleName(name);
+  // The chapters are open first: they have the address of the book.
+  await expect(links.first()).toHaveAttribute("aria-current", "true");
+  await expect(links.first()).toHaveAttribute("href", `#/browse/book/${core.id}`);
+  await expect(bookStrip(page).locator('[aria-current]')).toHaveCount(1);
+  await expect(chapterLinks(page)).toHaveText(listedChapterTitles(tree));
 
-  // The first link opens that kind filtered to the book, with the book pill on top.
-  await links.first().click();
-  const first = expected[0];
-  await expect(page).toHaveURL(new RegExp(`#/browse/kind/${first.kind}\\?source=${escape(core.id)}$`));
-  await expect(page.getByRole("heading", { level: 1, name: first.label })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Remove filter: ${core.title}`, exact: true })).toBeVisible();
+  // A kind opens on the same page, with its own address, and Back returns to the chapters.
+  const feats = bookStrip(page).getByRole("link", { name: /^Feats / });
+  await feats.click();
+  await expect(page).toHaveURL(new RegExp(`#/browse/book/${escape(core.id)}\\?kind=feat$`));
+  await expect(page.getByRole("heading", { level: 1, name: core.title, exact: true })).toBeVisible();
+  await expect(feats).toHaveAttribute("aria-current", "true");
+  await expect(bookStrip(page).locator("[aria-current]")).toHaveCount(1);
+  await expect(bookRows(page)).toHaveCount(members(core.id, "feat").length);
+  // Chapters is no kind: a rule parts it from the kinds, and it has the accent without the fill.
+  const look = (locator: any) => locator.evaluate((element: Element) => {
+    const css = getComputedStyle(element);
+    return { color: css.color, fill: css.backgroundColor, edge: css.borderTopColor, rule: css.borderBottomWidth };
+  });
+  const [chapters, open, kind] = [await look(links.first()), await look(feats), await look(links.nth(1))];
+  expect(chapters.color).toBe(open.fill);
+  expect(chapters.edge).toBe(open.fill);
+  expect(chapters.fill).not.toBe(open.fill);
+  expect(kind.color).not.toBe(chapters.color);
+  await expect(page.locator(".book-strip-chapters")).toHaveCount(1);
+  expect((await look(page.locator(".book-strip-chapters"))).rule).toBe("1px");
+  // A kind is listed A to Z at first, as on the list page of the kind.
+  await expect(page.getByRole("combobox", { name: "Sort", exact: true }).locator("option:checked")).toHaveText("A to Z");
+  const titles = (await bookRows(page).locator("a").allInnerTexts()).filter((title) => !/^(Greater|Improved|Mythic) /.test(title));
+  expect(titles.map((title) => title[0])).toEqual(titles.map((title) => title[0]).sort());
+  await page.goBack();
+  await expect(chapterLinks(page)).toHaveText(listedChapterTitles(tree));
 });
 
+installedTest("The find field and the order of a kind are in the address, and Back returns to them", async ({ page }) => {
+  await page.goto(`#/browse/book/${core.id}?kind=feat`);
+  const feats = members(core.id, "feat");
+  const find = page.getByRole("searchbox", { name: `Find in ${feats.length} feats`, exact: true });
+  const status = page.locator(".book-part-status");
+  await expect(status).toHaveText("");
+  await find.fill("focus");
+  const found = feats.filter((stub: any) => fold(stub.title).includes("focus"));
+  expect(found.length).toBeGreaterThan(1);
+  await expect(bookRows(page)).toHaveCount(found.length);
+  await expect(status).toHaveText(`${found.length} of ${feats.length} feats`);
+  await expect(page).toHaveURL(/\?kind=feat&name=focus$/);
+
+  // The order is a choice, so it is a step of the history; the text stays.
+  const order = page.getByRole("combobox", { name: "Sort", exact: true });
+  await expect(order.locator("option")).toHaveText(["A to Z", "Page order"]);
+  await order.selectOption({ label: "Page order" });
+  await expect(page).toHaveURL(/\?kind=feat&name=focus&sort=page$/);
+  await expect.poll(async () => (await rowIdsOf(page)).join()).toBe(byPage(core.id, found).join());
+
+  await bookRows(page).first().locator("a").click();
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]book=${escape(core.id)}`));
+  await page.goBack();
+  await expect(find).toHaveValue("focus");
+  await expect(order.locator("option:checked")).toHaveText("Page order");
+  await expect(bookRows(page)).toHaveCount(found.length);
+
+  // One Back undoes the order, and the typed text is no step of its own.
+  await page.goBack();
+  await expect(order.locator("option:checked")).toHaveText("A to Z");
+  await expect(find).toHaveValue("focus");
+
+  await find.fill("zzzz");
+  await expect(status).toHaveText('No feats match "zzzz".');
+  await expect(bookRows(page)).toHaveCount(0);
+  // Another kind starts without the text.
+  await bookStrip(page).getByRole("link", { name: /^Races / }).click();
+  await expect(page).toHaveURL(/\?kind=race$/);
+  await expect(bookRows(page)).toHaveCount(members(core.id, "race").length);
+});
+
+installedTest("A book of up to 30 entries is one list in page order, under its kinds, with no strip and no find field", async ({ page }) => {
+  const id = "pathfinder-82-secrets-of-the-sphinx";
+  const held = corpus.catalog.entries.filter((stub: any) => isMember(stub, id));
+  expect(held.length).toBeLessThanOrEqual(30);
+  expect(kindsOf(id).length).toBeGreaterThan(1);
+  await page.goto(`#/browse/book/${id}`);
+  await expect(bookRows(page)).toHaveCount(held.length);
+  await expect(bookStrip(page)).toHaveCount(0);
+  await expect(page.locator("main").getByRole("searchbox")).toHaveCount(0);
+  await expect(page.locator("main").getByRole("combobox")).toHaveCount(0);
+  const heads = page.locator(".book-kind-head");
+  await expect(heads).toHaveCount(kindsOf(id).length);
+  // Each kind is in page order, and every row says the page.
+  for (const [kind] of kindsOf(id)) {
+    const list = page.locator(".book-kind-head", { hasText: new RegExp(`^${KIND_LABELS[kind]}$`) }).locator("+ ul");
+    const ids = byPage(id, members(id, kind));
+    await expect.poll(async () => (await rowIdsOf(page, list)).join()).toBe(ids.join());
+    for (const [at, entry] of ids.entries()) {
+      const page = pageIn(id, entry);
+      if (page) await expect(list.locator("li").nth(at).locator(".row-source")).toContainText(`p. ${page}`);
+    }
+  }
+  // The names that old trees gave their lists are no chapters.
+  await expect(page.locator("main")).not.toContainText(/Page order|Unpaged/);
+});
+
+installedTest("A short book of one kind has no heading: the line under the title names the kind", async ({ page }) => {
+  await page.goto("#/browse/book/bonus-bestiary");
+  const source = sources.find((row) => row.id === "bonus-bestiary")!;
+  const held = members(source.id, "creature");
+  expect(held.length).toBe(entriesOf(source));
+  await expect(page.getByTestId("source-count")).toHaveText(`${monthYear(source.publication_date)} · ${held.length} creatures`);
+  await expect(page.locator(".book-kind-head")).toHaveCount(0);
+  await expect(bookRows(page)).toHaveCount(held.length);
+  // A creature says its challenge rating before its page.
+  await expect(bookRows(page).first().locator(".row-source")).toHaveText(/^CR [\d/]+ · p\. \d+$/);
+});
+
+installedTest("A book without known chapters opens on its largest kind, and no part is called Page order or Unpaged", async ({ page }) => {
+  for (const id of ["inner-sea-gods", "the-elephant-in-the-room-feat-taxes-in-pathfinder"]) {
+    const [first, n] = kindsOf(id)[0];
+    await page.goto(`#/browse/book/${id}`);
+    const open = bookStrip(page).locator("[aria-current]");
+    await expect(open).toHaveAccessibleName(`${KIND_LABELS[first]} ${grouped(n)}`);
+    await expect(bookRows(page)).toHaveCount(n);
+    await expect(bookStrip(page)).not.toContainText(/Chapters|Page order|Unpaged/);
+    await expect(page.locator(".book-strip-chapters")).toHaveCount(0);
+    await expect(page.locator(".review-line")).toHaveCount(0);
+  }
+});
+
+installedTest("Back from an entry returns to the kind at the same scroll position", async ({ page }) => {
+  await page.goto(`#/browse/book/${core.id}?kind=item`);
+  const total = members(core.id, "item").length;
+  await expect(bookRows(page)).toHaveCount(total);
+  const row = bookRows(page).nth(Math.floor(total * 0.7)).locator("a");
+  await row.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, 60));
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  const before = await page.evaluate(() => Math.round(window.scrollY));
+  expect(before).toBeGreaterThan(5000);
+  // The strip is on screen however far the list is scrolled.
+  await expect(bookStrip(page).getByRole("link", { name: /^Items / })).toBeInViewport();
+  await row.evaluate((element) => (element as HTMLAnchorElement).click());
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.goBack();
+  await expect(bookRows(page)).toHaveCount(total);
+  await expect
+    .poll(async () => Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before), { timeout: 5000 })
+    .toBeLessThanOrEqual(2);
+  await expect(row).toBeInViewport();
+  // Another kind starts at its first rows, under the strip.
+  await bookStrip(page).getByRole("link", { name: /^Classes / }).click();
+  await expect(bookRows(page).first()).toBeInViewport();
+});
+
+installedTest("Old addresses of a book page open the entry or the book, and an unknown kind opens the book", async ({ page }) => {
+  // `?c=` named a row of the old contents list, which held the rules of a book. In a book without
+  // chapters the row is an entry: a row of the one list, or of the open kind of a longer book.
+  const cases = ["pathfinder-28-the-infernal-syndrome", "inner-sea-gods"].map((source) => {
+    const tree = bookTrees().find((row) => row.source === source)!;
+    const rules = new Set(members(source, "rule").map((stub: any) => stub.id));
+    return { source, entry: tree.chapters[0].children!.map((node) => node.entry!).filter((id) => rules.has(id)).pop()! };
+  });
+  for (const { source, entry } of cases) {
+    const row = `a=row-${entry.replace(/[^a-z0-9]+/g, "-")}`;
+    for (const address of [`${source}?c=~page-order&${row}`, `${source}/page-order?${row}`]) {
+      await page.goto("#/books");
+      await page.goto(`#/browse/book/${address}`);
+      const marked = page.locator('.book-rows [aria-current="location"]');
+      await expect(marked, address).toHaveAttribute("href", new RegExp(`^#/entry/${escape(entry)}\\?`));
+      await expect(marked).toBeInViewport();
+    }
+  }
+  await page.goto("#/books");
+  await page.goto(`#/browse/book/${cases[0].source}/page-order`);
+  await expect(page).toHaveURL(new RegExp(`#/browse/book/${cases[0].source}$`));
+  for (const address of ["?kind=nonsense", "?kind=archetype"]) {
+    await page.goto("#/books");
+    await page.goto(`#/browse/book/${core.id}${address}`);
+    await expect(chapterLinks(page).first()).toBeVisible();
+  }
+  // A kind that the book does not hold leaves the address too.
+  await expect(page).toHaveURL(new RegExp(`#/browse/book/${core.id}$`));
+});
+
+for (const width of [320, 390, 1280]) {
+  installedTest(`A book page at ${width} px has full-size controls and no sideways scroll, also at 200% text`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`#/browse/book/${core.id}?kind=feat`);
+    await expect(bookRows(page).first()).toBeVisible();
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    for (const control of [bookStrip(page).getByRole("link").first(), page.locator("#list-filter"), page.locator(".book-part select")]) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    // The strip is a row above the list on a phone and a column beside it on a wide screen.
+    const strip = (await bookStrip(page).boundingBox())!;
+    const list = (await page.locator(".book-part").boundingBox())!;
+    if (width >= 1024) expect(strip.x + strip.width).toBeLessThanOrEqual(list.x);
+    else expect(strip.y + strip.height).toBeLessThanOrEqual(list.y + 1);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(await overflow()).toBeLessThanOrEqual(0);
+  });
+}
+
 installedTest("A chapter page links the list-page kinds it holds, counted from its own entries, in Home order", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
   const book = bookTrees().find((row) => row.source === core.id)!;
   const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
   const homeOrder = ["spell", "feat", "class", "prestige_class", "class_option", "race", "trait", "item",
@@ -799,8 +983,7 @@ installedTest("The copyright is printed once, in the colophon at the bottom, eac
   await expect(colophon.locator(".copyright")).toHaveCount(1);
   await expect(colophon.getByRole("link", { name: "Legal and attribution" })).toHaveAttribute("href", "#/legal");
   const colophonY = (await colophon.boundingBox())!.y;
-  expect(colophonY).toBeGreaterThan((await page.locator(".book-in-this-book").boundingBox())!.y);
-  expect(colophonY).toBeGreaterThan((await page.locator(".book-contents").boundingBox())!.y);
+  expect(colophonY).toBeGreaterThan((await page.locator(".book-rows").last().boundingBox())!.y);
   await expect(page.locator(".book > .copyright")).toHaveCount(0);
   // The Archives of Nethys line, when the book has one, follows the notices and precedes Legal.
   if (await colophon.locator(".aon-line").count()) {
@@ -823,80 +1006,26 @@ installedTest("The copyright is printed once, in the colophon at the bottom, eac
   expect(lines.join(" ")).toContain("2010");
 });
 
-installedTest("Contents is one expanded list with no disclosure buttons and no kind that has a list page", async ({ page }) => {
-  const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
-  const leaves = (node: any): string[] => [...(node.entry ? [node.entry] : []), ...(node.children ?? []).flatMap(leaves)];
-  const book = bookTrees().find((candidate) =>
-    candidate.chapters.some((chapter) => leaves(chapter).some((id) => kindOf.get(id) === "rule")),
-  );
-  if (!book) throw new Error("The compiled corpus has no book with a rules chapter.");
+installedTest("A chapter that the corpus marks opens its entry, and every other one its chapter page", async ({ page }) => {
+  const book = bookTrees().find((row) => row.source === "bestiary")!;
+  const rows = listedChapters(book);
+  const at = rows.findIndex((row) => row.title === "Universal Monster Rules");
+  expect(at, "the Bestiary has the chapter Universal Monster Rules").toBeGreaterThan(-1);
+  const hub = rows[at].node;
   await page.goto(`#/browse/book/${book.source}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(book.title)}`) });
-  await expect(tree).toBeVisible();
-
-  // Every branch is expanded except a hub whose own page already lists its children: still no
-  // disclosure, and at least one ordinary branch keeps its rows.
-  await expect(tree.locator("button[aria-expanded], details, summary")).toHaveCount(0);
-  await expect(tree.locator(".toc-branch:not(.toc-hub) > .toc-list").first()).toBeVisible();
-
-  // Only rules entries remain; every kind with a list page is reached through In this book.
-  const hrefs: string[] = await tree.locator('a[href^="#/entry/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href") as string));
-  const kinds = new Set(hrefs.map((href) => kindOf.get(decodeURIComponent(href.slice("#/entry/".length).split("?")[0]))));
-  expect(kinds.has("rule"), "rules stay in Contents").toBe(true);
-  for (const kind of CONTENTS_HIDDEN_KINDS) expect(kinds.has(kind), `${kind} appears in Contents`).toBe(false);
-  expect(kinds.has("feat"), "feats are reached by In this book, not Contents").toBe(false);
-  expect(kinds.has("item"), "items are reached by In this book, not Contents").toBe(false);
-
-  // The top level is every chapter that still has a row, in book order.
-  const titles = (await tree.locator(".toc-top > li > .toc-row .toc-title").allInnerTexts())
-    .map((title) => title.trim());
-  expect(titles).toEqual(listedChapterTitles(book));
-});
-
-installedTest("A top-level chapter collapses only when the corpus marks it", async ({ page }) => {
-  const bestiary = sources.find((row) => row.id === "bestiary")!;
-  const book = bookTrees().find((row) => row.source === bestiary.id)!;
-  const titled = (nodes: any[], title: string): any => {
-    for (const node of nodes) {
-      if (node.title === title) return node;
-      const found = titled(node.children ?? [], title);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const hub = titled(book.chapters, "Universal Monster Rules");
-  expect(hub, "the Bestiary contents carry Universal Monster Rules").toBeTruthy();
-  const count = (node: any): number =>
-    (node.entry ? 1 : 0) + (node.children ?? []).reduce((sum: number, child: any) => sum + count(child), 0);
-
-  await page.goto(`#/browse/book/${bestiary.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(bestiary.title)}`) });
-  await expect(tree).toBeVisible();
-  const row = tree.locator(".toc-top > li").filter({ has: page.getByText("Universal Monster Rules", { exact: true }) }).first();
-
+  const link = chapterLinks(page).nth(at);
+  await expect(link).toHaveText("Universal Monster Rules");
+  await link.click();
   if (hub.collapse) {
-    // The data corpus marks it: one row, the count, and the hub entry that lists the rules.
-    await expect(row).toHaveClass(/toc-hub/);
-    await expect(row.locator(".toc-count")).toHaveText(`${grouped(count(hub))} ${count(hub) === 1 ? "entry" : "entries"}`);
-    await expect(row.locator(".toc-list")).toHaveCount(0);
-    const link = row.locator(":scope > .toc-row a");
-    await expect(link).toHaveAttribute("href", new RegExp(`^#/entry/${escape(hub.entry)}(\\?|$)`));
-    await link.click();
-    await expect(page.getByRole("heading", { level: 1, name: "Universal Monster Rules", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/entry/${escape(hub.entry!)}(\\?|$)`));
     await expect(page.getByRole("link", { name: "Ability Damage and Drain", exact: true }).first()).toBeVisible();
   } else {
-    // Unmarked: the row keeps its chapter page, and that page shows the printed sections.
-    await expect(row).not.toHaveClass(/toc-hub/);
-    await expect(row.locator(":scope > .toc-list")).toBeVisible();
-    const link = row.locator(":scope > .toc-row a");
-    await expect(link).toHaveAttribute("href", new RegExp(`^#/browse/book/${escape(bestiary.id)}/[^/]+$`));
-    await link.click();
     await expect(page.getByTestId("chapter-title")).toHaveText("Universal Monster Rules");
     await expect(page.getByRole("heading", { level: 2, name: "Ability Damage and Drain", exact: true })).toBeVisible();
   }
 });
 
-installedTest("Bestiary 2 Contents lists its Universal Monster Rules chapter with the 28 rules it prints (corpus v0.1.25)", async ({ page }) => {
+installedTest("Bestiary 2 lists its Universal Monster Rules chapter with the 28 rules it prints (corpus v0.1.25)", async ({ page }) => {
   const bestiary2 = sources.find((row) => row.id === "bestiary-2")!;
   const book = bookTrees().find((row) => row.source === bestiary2.id)!;
   const chapter = book.chapters.find((node: any) => node.title === "Universal Monster Rules");
@@ -914,11 +1043,7 @@ installedTest("Bestiary 2 Contents lists its Universal Monster Rules chapter wit
   expect(titles.indexOf("Universal Monster Rules")).toBeGreaterThan(-1);
 
   await page.goto(`#/browse/book/${bestiary2.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(bestiary2.title)}`) });
-  await expect(tree).toBeVisible();
-  const row = tree.locator(".toc-top > li").filter({ has: page.getByText("Universal Monster Rules", { exact: true }) }).first();
-  await expect(row).toBeVisible();
-  await row.locator(":scope > .toc-row a").first().click();
+  await chapterLinks(page).filter({ hasText: /^Universal Monster Rules$/ }).click();
   // Whether the corpus collapses the chapter into a page or keeps it open, every carried rule is reachable from it.
   const rules = page.locator("main").locator('a[href^="#/entry/ref/carried/bestiary/rules/universal-monster-rules/"]');
   await expect(rules.first()).toBeVisible();
@@ -926,74 +1051,7 @@ installedTest("Bestiary 2 Contents lists its Universal Monster Rules chapter wit
   for (const node of carried) expect(hrefs, node.title).toContain(`#/entry/${node.entry}`);
 });
 
-installedTest("A nested hub whose own page lists its children is one Contents row with its count", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
-  const book = bookTrees().find((row) => row.source === core.id)!;
-  const titled = (nodes: any[], title: string): any => {
-    for (const node of nodes) {
-      if (node.title === title) return node;
-      const found = titled(node.children ?? [], title);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const hub = titled(book.chapters, "Using Skills");
-  expect(hub, "the Core Rulebook contents carry Using Skills").toBeTruthy();
-  const count = (node: any): number =>
-    (node.entry ? 1 : 0) + (node.children ?? []).reduce((sum: number, child: any) => sum + count(child), 0);
-
-  await page.goto(`#/browse/book/${core.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) });
-  await expect(tree).toBeVisible();
-  const row = tree.locator(".toc-hub").filter({ has: page.getByText("Using Skills", { exact: true }) });
-  await expect(row).toHaveCount(1);
-  await expect(row.locator(".toc-count")).toHaveText(`${grouped(count(hub))} ${count(hub) === 1 ? "entry" : "entries"}`);
-  await expect(row.locator(".toc-list")).toHaveCount(0);
-
-  // The row links to the hub entry, which already lists the sections below it.
-  const link = row.locator(":scope > .toc-row a");
-  await expect(link).toHaveAttribute("href", new RegExp(`^#/entry/${escape(hub.entry)}(\\?|$)`));
-  await link.click();
-  await expect(page.getByRole("heading", { level: 1, name: "Using Skills", exact: true })).toBeVisible();
-});
-
-installedTest("Top-level chapter rows show a dotted leader, hidden in a narrow contents container", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`#/browse/book/${core.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) });
-  await expect(tree).toBeVisible();
-
-  // An ordinary top-level row opens its chapter page; the leader and the count join the link.
-  // A collapsed hub row is covered by its own test.
-  const row = tree.locator(".toc-top > li:not(.toc-hub) > .toc-row").filter({ has: page.locator("a") }).first();
-  const link = row.locator("a");
-  const title = (await link.locator(".toc-title").innerText()).trim();
-  const leader = row.locator(".toc-leader");
-  await expect(leader).toHaveCount(1);
-  await expect(leader).toBeVisible();
-  expect(await leader.evaluate((el) => getComputedStyle(el).borderBottomStyle)).toBe("dotted");
-  expect((await leader.boundingBox())!.width).toBeGreaterThan(8);
-  await expect(row.locator(".toc-count")).toHaveCount(1);
-  // The leader is decorative: the link keeps the title as its whole accessible name.
-  await expect(link).toHaveAccessibleName(title);
-
-  // Only the top level draws a leader; a nested section keeps a plain gap.
-  const nested = tree.locator(".toc-list .toc-list .toc-leader").first();
-  await expect(nested).toHaveCount(1);
-  expect(await nested.evaluate((el) => getComputedStyle(el).display)).toBe("none");
-
-  // Below a 340 px container the leader is hidden and the row keeps its 44 px target and link.
-  await page.setViewportSize({ width: 320, height: 844 });
-  await expect(leader).toBeHidden();
-  expect(await leader.evaluate((el) => getComputedStyle(el).display)).toBe("none");
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(link).toHaveAttribute("href", new RegExp(`^#/browse/book/${escape(core.id)}/[^/]+$`));
-  await expect(link).toHaveAccessibleName(title);
-});
-
 installedTest("The Core Rulebook has no archetype members, in the corpus or on its book page (#483)", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
   // The expected count is the literal 0, not a number read from the corpus: an archetype that
   // came back as a member (the Deadeye Devotee leak) must fail here, whatever the corpus says.
   const archetypes = corpus.catalog.entries.filter((stub: any) => stub.kind === "archetype");
@@ -1001,37 +1059,13 @@ installedTest("The Core Rulebook has no archetype members, in the corpus or on i
   const members = archetypes.filter((stub: any) => isMember(stub, core.id)).map((stub: any) => stub.id);
   expect(members).toEqual([]);
 
-  // The book page shows no Archetypes line, and the filtered list is empty.
+  // The book page has no Archetypes part, and the filtered list is empty.
   await page.goto(`#/browse/book/${core.id}`);
-  const section = page.locator(".book-in-this-book");
-  await expect(section.getByRole("heading", { level: 2, name: "In this book", exact: true })).toBeVisible();
-  await expect(section.locator(".jump", { hasText: "Feats" })).toBeVisible();
-  await expect(section.locator(".jump", { hasText: "Archetypes" })).toHaveCount(0);
+  await expect(bookStrip(page).getByRole("link", { name: /^Feats / })).toBeVisible();
+  await expect(bookStrip(page).getByRole("link", { name: /^Archetypes / })).toHaveCount(0);
   await page.goto(`#/browse/kind/archetype?source=${core.id}`);
   await expect(page.getByRole("heading", { level: 1, name: "Archetypes" })).toBeVisible();
   await expect(page.locator(".entry-list a[href^='#/entry/']")).toHaveCount(0);
-});
-
-installedTest("The Core Rulebook contents have no feat or item rows, and Feats opens the filtered list", async ({ page }) => {
-  const core = sources.find((row) => row.id === "core-rulebook")!;
-  await page.goto(`#/browse/book/${core.id}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(core.title)}`) });
-  await expect(tree).toBeVisible();
-  await expect(tree.locator("button[aria-expanded], details, summary")).toHaveCount(0);
-
-  const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
-  const hrefs: string[] = await tree.locator('a[href^="#/entry/"]').evaluateAll((links) => links.map((a) => a.getAttribute("href") as string));
-  const kinds = new Set(hrefs.map((href) => kindOf.get(decodeURIComponent(href.slice("#/entry/".length).split("?")[0]))));
-  expect(kinds.has("feat")).toBe(false);
-  expect(kinds.has("item")).toBe(false);
-  expect(kinds.has("spell")).toBe(false);
-
-  const feats = page.locator(".book-in-this-book .jump", { hasText: "Feats" });
-  await expect(feats).toHaveAttribute("href", `#/browse/kind/feat?source=${core.id}`);
-  await feats.click();
-  await expect(page).toHaveURL(new RegExp(`#/browse/kind/feat\\?source=${escape(core.id)}$`));
-  await expect(page.getByRole("heading", { level: 1, name: "Feats" })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Remove filter: ${core.title}`, exact: true })).toBeVisible();
 });
 
 installedTest("The catch-all chapter is not shown on any book page", async ({ page }) => {
@@ -1045,44 +1079,16 @@ installedTest("The catch-all chapter is not shown on any book page", async ({ pa
     await expect(page.getByText("More from this book")).toHaveCount(0);
   }
   // The Core Rulebook keeps a catch-all in the corpus, and its page lists none of its rows.
-  const core = sources.find((row) => row.id === "core-rulebook")!;
   await page.goto(`#/browse/book/${core.id}`);
   await expect(page.getByRole("heading", { level: 1, name: core.title, exact: true })).toBeVisible();
   await expect(page.getByText("New entries (page order)")).toHaveCount(0);
   await expect(page.getByText("More from this book")).toHaveCount(0);
 });
 
-installedTest("A book with no chapter left keeps In this book and says when it has nothing to show", async ({ page }) => {
-  const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
-  const hidden = CONTENTS_HIDDEN_KINDS;
-  const shown = (node: any): boolean => {
-    if (node.title === "New entries (page order)") return false;
-    const entries = (n: any): string[] => [...(n.entry ? [n.entry] : []), ...(n.children ?? []).flatMap(entries)];
-    const all = entries(node);
-    return all.length === 0 || all.some((id) => !hidden.has(kindOf.get(id) as string));
-  };
-  const empty = bookTrees().find((book) => book.chapters.length > 0 && !book.chapters.some(shown));
-  if (!empty) return; // Every installed book still has a listed chapter.
-  const title = corpus.catalog.sources.find((row: any) => row.id === empty.source)?.title ?? empty.title;
-  await page.goto(`#/browse/book/${empty.source}`);
-  await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
-  await expect(page.locator(".toc")).toHaveCount(0);
-  const note = page.getByText("This book has no entries to show.");
-  if (await page.locator(".book-in-this-book .jump").count()) {
-    await expect(page.getByRole("heading", { name: "In this book" })).toBeVisible();
-    await expect(note).toHaveCount(0);
-    // Contents says the links above hold everything, and carries no review line.
-    await expect(page.getByText("Everything in this book is listed above.")).toBeVisible();
-    await expect(page.locator(".review-line")).toHaveCount(0);
-  } else {
-    await expect(note).toBeVisible();
-  }
-});
-
 installedTest("The old Game Mastery Guide address opens the merged book", async ({ page }) => {
   await page.goto("#/browse/book/gamemastery-guide");
   await expect(page.getByRole("heading", { level: 1, name: "Game Mastery Guide", exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Contents of GameMastery Guide" })).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
 });
 
 const titleOf = (id: string) => sources.find((source) => source.id === id)!.title as string;
@@ -1097,7 +1103,7 @@ installedTest("An old address of a deleted book tree opens the printed book (#42
     await page.goto("#/");
     await page.goto(`#/browse/book/${old}`);
     await expect(page.getByRole("heading", { level: 1, name: titleOf(current), exact: true })).toBeVisible();
-    await expect(page.locator(".toc")).toBeVisible();
+    await expect(chapterLinks(page).first()).toBeVisible();
     await expect(page.getByText("This library has no chapter order for this book.")).toHaveCount(0);
   }
 });
@@ -1115,14 +1121,14 @@ installedTest("An old chapter address of a deleted book tree opens the printed b
     await expect(page.getByRole("heading", { level: 1, name: titleOf("core-rulebook"), exact: true }), address).toBeVisible();
     await expect(page.getByText("This chapter isn't in this book.")).toHaveCount(0);
     await expect(page.getByText("This library has no chapter order for this book.")).toHaveCount(0);
-    // The address stays a book page: no chapter heading, and the contents list is shown.
+    // The address stays a book page: no chapter heading, and the chapters are listed.
     await expect(page.getByTestId("chapter-title")).toHaveCount(0);
-    await expect(page.locator(".toc")).toBeVisible();
+    await expect(chapterLinks(page).first()).toBeVisible();
   }
   await page.goto("#/");
   await page.goto("#/browse/book/pathfinder-rpg-bestiary/page-order");
   await expect(page.getByRole("heading", { level: 1, name: titleOf("bestiary"), exact: true })).toBeVisible();
-  await expect(page.locator(".toc")).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
 });
 
 installedTest("An old address of a deleted one-off tree opens Books (#420)", async ({ page }) => {
@@ -1179,56 +1185,13 @@ installedTest("Back from a book page returns to Books at the same scroll positio
     .toBeLessThanOrEqual(2);
 });
 
-installedTest("A book page shows a nested contents list with every branch expanded", async ({ page }) => {
-  const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
-  const hidden = CONTENTS_HIDDEN_KINDS;
-  const shown = (node: any): boolean => {
-    if (node.title === "New entries (page order)") return false;
-    const entries = (n: any): string[] => [...(n.entry ? [n.entry] : []), ...(n.children ?? []).flatMap(entries)];
-    const all = entries(node);
-    return all.length === 0 || all.some((id) => !hidden.has(kindOf.get(id) as string));
-  };
-  const book =
-    bookTrees().find((candidate) =>
-      candidate.chapters.some((chapter) =>
-        (chapter.children ?? []).some((child) => (child.children ?? []).length > 0 && shown(child)) && shown(chapter),
-      ),
-    ) ?? bookTrees().find((candidate) => candidate.chapters.some((chapter) => (chapter.children ?? []).length > 0));
-  if (!book) throw new Error("The compiled corpus has no book with nested contents.");
-
-  await page.goto(`#/browse/book/${book.source}`);
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of ${escape(book.title)}`) });
-  await expect(tree).toBeVisible();
-
-  const listedTop = book.chapters.filter((chapter: any) => shown(chapter));
-  const chapter: any = listedTop.find((candidate: any) => (candidate.children ?? []).some(shown) && (candidate.children ?? []).length > 0);
-  const chapterIndex = listedTop.indexOf(chapter);
-  const chapterRow = tree.locator(".toc-top > li").nth(chapterIndex);
-  await expect(chapterRow.locator(":scope > .toc-row .toc-title")).toContainText(chapter.title);
-
-  // The children are in the document without a click, inside one nested list.
-  const children = chapterRow.locator(":scope > .toc-list > li");
-  await expect(children.first()).toBeVisible();
-  await expect(children).toHaveCount((chapter.children ?? []).filter(shown).length);
-  await expect(tree.locator("details, summary, [aria-expanded]")).toHaveCount(0);
-
-  // A deeper branch that is not collapsed is expanded too. A marked or automatic hub is
-  // covered by its own test.
-  const nested = chapterRow.locator(":scope > .toc-list > li.toc-branch:not(.toc-hub)").first();
-  if (await nested.count()) {
-    await expect(nested.locator(":scope > .toc-list > li").first()).toBeVisible();
-  }
-  // No row on the page carries a flag or a note about its position.
-  await expect(page.locator(".toc-flag, .toc-note")).toHaveCount(0);
-
-  // A `?c=` address marks the row it names, without a disclosure. It names the chapter by its
-  // permanent id, so a pin that moves the row does not change what it opens.
-  const firstListed = listedTop[0];
+installedTest("A `?c=` address marks the chapter it names, by its permanent id", async ({ page }) => {
+  const book = bookTrees().find((row) => row.source === core.id)!;
   const first = chapterIds(book)[0];
   await page.goto(`#/browse/book/${book.source}?c=~${encodeURIComponent(first.id)}`);
-  const firstRow = page.locator(`#toc-${first.path[0] + 1}`);
-  await expect(firstRow).toHaveAttribute("aria-current", "location");
-  await expect(firstRow).toContainText(firstListed.title);
+  const row = page.locator(`#toc-${first.path[0] + 1}`);
+  await expect(row).toHaveAttribute("aria-current", "location");
+  await expect(row).toHaveText(listedChapterTitles(book)[0]);
 });
 
 // ---- Find a book (#587) ---------------------------------------------------------------------
