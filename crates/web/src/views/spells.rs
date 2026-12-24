@@ -14,7 +14,7 @@ use crate::views::filter_menu::{
 };
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
-use crate::views::name_filter::name_field;
+use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::{EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
@@ -587,20 +587,25 @@ fn ListPage(
             })
         })
     };
-    let name_filter = name_field(filter.into(), |route, name| match route {
-        Route::SpellList {
-            class,
-            level,
-            schools,
-            ..
-        } => Some(Route::SpellList {
-            class,
-            level,
-            schools,
-            name,
-        }),
-        _ => None,
-    });
+    let name_filter =
+        name_field(
+            FILTER_BY_NAME.to_string(),
+            filter.into(),
+            |route, name| match route {
+                Route::SpellList {
+                    class,
+                    level,
+                    schools,
+                    ..
+                } => Some(Route::SpellList {
+                    class,
+                    level,
+                    schools,
+                    name,
+                }),
+                _ => None,
+            },
+        );
     let show_all_href = route_with(Vec::new(), String::new()).href();
     let count_view = move || {
         let narrowed = schools.with(|s| !s.is_empty()) || !filter.with(|f| f.trim().is_empty());

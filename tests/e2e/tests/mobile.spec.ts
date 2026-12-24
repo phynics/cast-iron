@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { differingPixels } from "./png-diff";
-import { bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults } from "./helpers";
+import { bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks } from "./helpers";
 
 // Runs in the mobile-chromium project (390 px wide). Layout rules live in docs/decisions.md.
 // Every screen names a target the compiled corpus actually holds; the two libraries differ
@@ -29,7 +29,7 @@ const screens: [string, string][] = [
   ["#/browse/kind/spell", ".entry-list li"],
   ["#/books", ".book-directory-row"],
   ["#/books/manage", ".preset-row"],
-  [`#/browse/source/${encodeURIComponent(source)}`, ".toc"],
+  [`#/browse/source/${encodeURIComponent(source)}`, ".book-rows a"],
   [`#/spells/${encodeURIComponent(listClass)}/${listLevel}`, ".level-group"],
   ["#/feats/chains", ".chain-head"],
   [`#/entry/${statSpell.id}`, ".stat-block"],
@@ -166,23 +166,19 @@ installedTest("Book rows, the book page contents tree and the groups fit the mob
   expect(await overflow()).toBeLessThanOrEqual(0);
 
   await link.click();
-  const tree = page.getByRole("navigation", { name: new RegExp(`Contents of `) });
-  await expect(tree).toBeVisible();
-  // The contents are expanded, with no disclosure to open, and every row is a 44 px target.
-  await expect(tree.locator("details, summary, [aria-expanded]")).toHaveCount(0);
-  const tocRow = tree.locator(".toc-top > li > .toc-row, .toc-top > li.toc-leaf > a").first();
-  await expect(tocRow).toBeVisible();
-  expect((await tocRow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The chapters come first, and every row and part is a 44 px target.
+  const chapter = chapterLinks(page).first();
+  await expect(chapter).toBeVisible();
+  expect((await chapter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await overflow()).toBeLessThanOrEqual(0);
 
-  // The book page has no breadcrumb, its first screen holds the title, the meta line,
-  // In this book and the Contents heading, and nothing overflows.
+  // The book page has no breadcrumb, its first screen holds the title, the meta line, the strip
+  // and the first chapter, and nothing overflows.
   await expect(page.locator("main .crumbs")).toHaveCount(0);
   await expect(page.getByTestId("source-count")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "In this book", exact: true })).toBeVisible();
-  const heading = page.getByRole("heading", { level: 2, name: "Contents", exact: true });
-  await expect(heading).toBeVisible();
-  expect((await heading.boundingBox())!.y).toBeLessThan(844);
+  const parts = bookStrip(page).getByRole("link");
+  for (const part of await parts.all()) expect((await part.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await chapter.boundingBox())!.y).toBeLessThan(844);
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
@@ -1040,10 +1036,9 @@ installedTest("Classes at 390 px: the group headings are one line and the last g
 
 // ---- Book-filtered kind lists (#158) --------------------------------------------------------
 
-installedTest("Book kind links stay rectangles at 390 px and become plain 44 px rows at 320 px", async ({ page }) => {
+installedTest("The kinds of a chapter stay rectangles at 390 px and become plain 44 px rows at 320 px", async ({ page }) => {
   await installLibrary(page);
-  const book = bookTrees().find((candidate) => candidate.source === "core-rulebook") ?? bookTrees()[0];
-  await page.goto(`#/browse/book/${book.source}`);
+  await page.goto("#/browse/book/core-rulebook/equipment");
   const links = page.locator(".book-in-this-book .jump");
   await expect(links.first()).toBeVisible();
   const style = (locator: ReturnType<typeof links.first>) =>

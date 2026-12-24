@@ -1070,7 +1070,7 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   --switcher-h: 0rem;
 }
 
-:root[data-short="bars"] :is(.letter-nav, .section-switcher) {
+:root[data-short="bars"] :is(.letter-nav, .section-switcher, .book-strip) {
   position: relative;
 }
 
@@ -4543,23 +4543,13 @@ summary > .chain-needs {
   margin-bottom: var(--space-4);
 }
 
-/* The book view. The contents list is the query container for its rows. */
-.book .toc {
-  max-width: 48rem;
-  container-type: inline-size;
-}
-
 /* The book page. Its meta line sits right under the title; the colophon closes the page. */
 .book-meta-line {
   margin: 0 0 var(--space-3);
   font-variant-numeric: tabular-nums;
 }
 
-.book-contents > h2 {
-  margin-block: var(--space-5) var(--space-2);
-}
-
-/* The `In this book` kind links: navigation rectangles on the page, plain rows when the
+/* The `In this chapter` kind links of a chapter page: navigation rectangles on the page, plain rows when the
    container is narrow. The section is the query container, so the form follows its width and
    not the viewport. */
 .book-in-this-book {
@@ -4605,6 +4595,173 @@ summary > .chain-needs {
 
   .book-kinds .jump:hover {
     color: var(--ink);
+  }
+}
+
+/* The parts of a book page (#1014): the strip of the Options section, pinned under the masthead, then
+   the open part. The background runs out to the page's side padding, so no row shows beside it. */
+.book-strip {
+  --bleed: var(--space-4);
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 3;
+  margin-inline: calc(-1 * var(--bleed));
+  background: var(--bg);
+  border-bottom: var(--border);
+}
+
+.book-strip > .opt-chips {
+  margin: 0;
+  padding: var(--space-2) var(--bleed);
+  scroll-padding-inline: var(--bleed);
+  scrollbar-width: none;
+}
+
+.book-strip .jump:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Shift+Tab up the list: the root's scroll padding clears the masthead, and this clears the strip. */
+.book-part :is(a, input, select) {
+  scroll-margin-top: calc(var(--touch) + 2 * var(--space-2));
+}
+
+/* The find field and the order, on one line until the text is too large for it. */
+.book-part-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: var(--book-column);
+  margin-block: var(--space-3) var(--space-2);
+}
+
+.book-part-tools > .list-filter {
+  flex: 1 1 min(12rem, 100%);
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.book-part-tools > .list-sort {
+  flex: 0 1 auto;
+}
+
+.book-part-tools > .list-sort > select {
+  flex: 1 1 auto;
+}
+
+.book-part-status {
+  min-height: 0;
+  margin: 0;
+  font-size: var(--step--1);
+}
+
+/* One column: the page numbers stand under each other, and page order reads downward. */
+.book-rows {
+  columns: auto;
+  max-width: var(--book-column);
+}
+
+.book-rows a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.book-rows .row-source {
+  font-variant-numeric: tabular-nums;
+}
+
+.book-rows a[aria-current="location"] {
+  padding-inline-start: var(--space-2);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* A chapter row is one link as wide as the row. */
+ol.book-rows a {
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+ol.book-rows a > span {
+  min-width: 0;
+}
+
+.book-row-chevron {
+  flex: none;
+}
+
+/* The kinds of a short book, in the look of the section headings of a stat block. */
+.book-kind-head {
+  margin: var(--space-4) 0 0;
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: var(--step--1);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 30rem) {
+  .book-strip {
+    --bleed: var(--space-3);
+  }
+}
+
+@media (min-width: 48rem) {
+  .book-strip {
+    --bleed: var(--space-5);
+  }
+}
+
+/* The strip is a column beside the list. A tall one scrolls by itself. */
+@media (min-width: 64rem) {
+  .book-parts:not(.book-parts-alone) {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, var(--book-column));
+    gap: var(--space-6);
+    align-items: start;
+    margin-top: var(--space-4);
+  }
+
+  .book-strip {
+    --bleed: 0rem;
+    top: calc(var(--pinned-top) + var(--space-3));
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
+    overflow-y: auto;
+    border-bottom: 0;
+  }
+
+  .book-strip > .opt-chips {
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    overflow-x: visible;
+  }
+
+  .book-strip .jump {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    white-space: normal;
+  }
+
+  .book-strip .jump:not([aria-current]) {
+    background: none;
+    border-color: transparent;
+  }
+
+  .book-strip .jump:not([aria-current]):hover {
+    background: var(--surface-2);
+  }
+
+  .book-part-tools {
+    margin-block-start: 0;
+  }
+
+  .book-part :is(a, input, select) {
+    scroll-margin-top: 0;
   }
 }
 
@@ -4698,122 +4855,6 @@ summary > .chain-needs {
   margin-top: var(--space-5);
 }
 
-.toc-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.toc-top > li {
-  margin-bottom: var(--space-2);
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-}
-
-.toc-top > .toc-leaf > a {
-  padding-inline: var(--space-3);
-}
-
-.toc-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  min-height: var(--touch);
-  padding: 0 var(--space-3);
-}
-
-.toc-row > a,
-.toc-row > span {
-  display: flex;
-  flex: 1 1 min(6rem, 100%);
-  align-items: center;
-  min-width: 0;
-  min-height: var(--touch);
-  border-radius: var(--radius);
-}
-
-.toc-title {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-
-.toc-top > li > .toc-row .toc-title {
-  font-family: var(--font-display);
-  font-size: var(--step-1);
-  font-weight: 600;
-}
-
-/* The count closes the row. `.toc-row > span` would otherwise grow it like a title. */
-.toc-row > .toc-count {
-  flex: none;
-  min-height: 0;
-  margin-inline-start: auto;
-  font-size: var(--step--1);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-muted);
-}
-
-/* The printed-style dotted leader: top-level chapter rows only, decorative, and a plain gap
-   when the contents container is too narrow for one. */
-.toc-leader {
-  display: none;
-}
-
-.toc-top > li > .toc-row .toc-title {
-  flex: 0 1 auto;
-}
-
-.toc-top > li > .toc-row .toc-leader {
-  display: block;
-  flex: 1 1 var(--space-4);
-  min-width: var(--space-3);
-  height: 0;
-  margin-inline: var(--space-2);
-  align-self: center;
-  border-bottom: 1px dotted var(--line);
-}
-
-@container (max-width: 339px) {
-  .toc-top > li > .toc-row .toc-leader {
-    display: none;
-  }
-}
-
-@container (max-width: 13.99rem) {
-  .toc-top > li > .toc-row .toc-leader {
-    display: none;
-  }
-}
-
-.toc-list .toc-list {
-  margin: 0 var(--space-3) var(--space-2) var(--space-4);
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--line);
-}
-
-.toc-leaf > a,
-.toc-leaf > span {
-  display: flex;
-  align-items: center;
-  min-height: var(--touch);
-  overflow-wrap: anywhere;
-  border-radius: var(--radius);
-}
-
-.toc [aria-current="location"] {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.toc-leaf > a[aria-current="location"],
-.toc-row > [aria-current="location"] {
-  padding-left: var(--space-2);
-}
-
-/* Position in the book, under an entry. */
 .book-bar {
   margin-top: var(--space-6);
   padding-top: var(--space-3);

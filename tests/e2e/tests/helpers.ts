@@ -978,10 +978,7 @@ export function bookSources(): string[] {
   return loadCorpus().catalog.sources.map((source) => source.id);
 }
 
-/**
- * The kinds that the `In this book` links reach: every kind with its own list page, which is
- * every kind except Rules (`EntryKind` in the schema).
- */
+/** The kinds with a list page of their own: every kind except Rules (`EntryKind` in the schema). */
 export const LINKED_KINDS = new Set([
   "spell",
   "feat",
@@ -1002,11 +999,11 @@ export const LINKED_KINDS = new Set([
   "class_option",
 ]);
 /**
- * Whether Contents leaves those kinds out. On since #158 shipped the links (`LEAVE_OUT_LINKED_KINDS`
- * in `views/book.rs`); the tests follow this one switch.
+ * Whether the chapters leave those kinds out. On since #158 (`LEAVE_OUT_LINKED_KINDS` in
+ * `cast_iron_schema::books`); the tests follow this one switch.
  */
 export const CONTENTS_LEAVES_OUT_LINKED_KINDS = true;
-/** The kinds Contents leaves out right now. */
+/** The kinds that chapters leave out right now. */
 export const CONTENTS_HIDDEN_KINDS: Set<string> = CONTENTS_LEAVES_OUT_LINKED_KINDS ? LINKED_KINDS : new Set();
 
 /** Mirror of `is_catch_all` in `views/book.rs`; the app never lists this chapter. */
@@ -1022,7 +1019,20 @@ function shownInContents(node: TocNode, kinds: Map<string, string>): boolean {
   return all.length === 0 || all.some((id) => !CONTENTS_HIDDEN_KINDS.has(kinds.get(id) as string));
 }
 
-/** The top-level rows of Contents with their real tree paths, as `chapter_rows` builds them. */
+/**
+ * The strip of a book page: its chapters, when they are known, and the kinds it holds. A book of up
+ * to 30 entries has no strip.
+ */
+export const bookStrip = (page: Page) => page.getByRole("navigation", { name: "Parts of this book", exact: true });
+
+/** The rows of the chapter list on a book page. */
+export const chapterLinks = (page: Page) => page.locator("ol.book-rows > li > a");
+
+/** Whether the printed chapters are known: other books have only lists by page (`is_page_list`). */
+export const knowsChapters = (book: BookTree) =>
+  book.chapters.some((node) => node.title !== "Page order" && node.title !== "Unpaged");
+
+/** The chapters of a book with their real tree paths, as `chapter_rows` builds them. */
 export function listedChapters(book: BookTree): { path: number[]; node: TocNode; title: string }[] {
   const kinds = new Map(loadCorpus().catalog.entries.map((stub) => [stub.id, stub.kind]));
   return book.chapters
@@ -1045,12 +1055,12 @@ export function chapterIds(book: BookTree): { path: number[]; id: string }[] {
   });
 }
 
-/** The titles the top level of Contents shows, as the page writes them. */
+/** The titles of the chapter list, as the page writes them. */
 export function listedChapterTitles(book: BookTree): string[] {
   return listedChapters(book).map((row) => row.title);
 }
 
-/** Entries of a book in Contents reading order: hidden kinds and the catch-all are skipped. */
+/** Entries of a book in reading order: hidden kinds and the catch-all are skipped. */
 export function bookReadingOrder(book: BookTree): string[] {
   const kinds = new Map(loadCorpus().catalog.entries.map((stub) => [stub.id, stub.kind]));
   const order: string[] = [];
@@ -1189,9 +1199,9 @@ export function visibleWithout(stub: MemberStub, off: Iterable<string>): boolean
 let cachedPlacements: Map<string, string> | undefined;
 /**
  * The first book in `books.json` order that places each entry in any chapter. This is where the
- * Contents footer and the reading steps reach an entry, so a test that opens an entry through a
- * book's Contents asks it. It says nothing about which books the entry belongs to or whether the
- * reader sees it: that is `memberBooks`.
+ * reading footer and steps reach an entry, so a test that opens an entry through its book asks it.
+ * It says nothing about which books the entry belongs to or whether the reader sees it: that is
+ * `memberBooks`.
  */
 export function bookPlacements(): Map<string, string> {
   if (!cachedPlacements) {
@@ -1225,7 +1235,7 @@ export function bookEntryOrder(book: BookTree): string[] {
 
 const tocId = (path: number[]) => `toc-${path.map((index) => index + 1).join("-")}`;
 
-/** Follow the expanded contents row of an entry. */
+/** Opens an entry from its book: through its chapter, or from the open list of its kind. */
 export async function openBookEntry(
   page: Page,
   book: BookTree,
@@ -1234,15 +1244,21 @@ export async function openBookEntry(
 ) {
   const path = pathToEntry(book.chapters, entryId);
   if (!path) throw new Error(`${book.title} does not place ${entryId}.`);
-  const chapter = listedChapters(book).find((row) => pathStartsWith(path, row.path));
-  if (!chapter) throw new Error(`${book.title} has no listed chapter for ${entryId}.`);
   const activate = (locator: import("@playwright/test").Locator) =>
     keys ? locator.press("Enter") : locator.click();
   await openBookContents(page, book.title);
-  // A top-level Contents row opens its chapter page; the entry is one of its links. This is
-  // also the navigation a reader takes, so the test never invents an entry URL.
-  await activate(page.locator(`a#${tocId(chapter.path)}`));
-  await expect(page.getByTestId("chapter-title")).toBeVisible();
+  // This is the navigation a reader takes, so the test never invents an entry URL.
+  if (knowsChapters(book)) {
+    const chapter = listedChapters(book).find((row) => pathStartsWith(path, row.path));
+    if (!chapter) throw new Error(`${book.title} has no listed chapter for ${entryId}.`);
+    await activate(page.locator(`a#${tocId(chapter.path)}`));
+    await expect(page.getByTestId("chapter-title")).toBeVisible();
+  } else {
+    await expect(page.locator(".book-rows a").first()).toBeVisible();
+    const kind = loadCorpus().entries.get(entryId)!.kind;
+    const part = bookStrip(page).locator(`a[href*="kind=${kind}"]`);
+    if (await part.count()) await activate(part);
+  }
   // The Reader frame moves focus to <main> on the animation frame after a Book, BookChapter or
   // Entry route change, and that frame can run after the new content is visible. A key sent
   // between Playwright's focus() on a control and that frame lands on <main>, and the control

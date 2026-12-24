@@ -1977,7 +1977,7 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
 });
 
 installedTest("A book section result opens its chapter page at the section and Back returns", async ({ page }) => {
-  // A rule section that Contents lists on a chapter page of a book that is active by default.
+  // A rule section that a chapter page lists, in a book that is active by default.
   const kinds = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
   // The row is named by its entry, so the address survives a pin that moves rows (#546). An
   // entry that appears twice in a chapter would take a numbered anchor, so the fixture avoids it.
@@ -2086,42 +2086,44 @@ installedTest("A saved book section address from before stable anchors opens the
   await expect(page).toHaveURL(new RegExp(`/${escape(moved.chapterId)}$`));
 });
 
-installedTest("A saved book section Contents address from before stable rows opens the row it named (#550)", async ({ page }) => {
-  // `?c=2.26` named a row of the Contents page by its place in the tree. Later pins moved other
+installedTest("A saved `?c=` address of a book section opens the row it named (#550)", async ({ page }) => {
+  // `?c=2.26` named a row of the old contents list by its place in the tree. Later pins moved other
   // rows in front of it, so read by position the address marks another row. The library keeps the
   // table of published addresses, so the old address opens the row it was saved for, and is
-  // rewritten to the stable form that later pins do not move. The cases come from that table and
+  // rewritten to the chapter page at that row, in the stable form that later pins do not move. The cases come from that table and
   // the compiled books, so a pin that drops the entry from its book does not break the test (#461).
   const moved = remappedAddress();
   const gone = goneAddress();
 
   await installLibrary(page);
-  const marked = page.locator(".toc [aria-current='location']");
+  const marked = page.locator(".book-rows [aria-current='location']");
+  const row = page.locator(`#${moved.stable}`);
+  const chapterPage = new RegExp(`#/browse/book/${escape(moved.source)}/${escape(moved.chapterId)}\\?a=${escape(moved.stable)}$`);
   await page.goto(`#/browse/book/${moved.source}?c=${moved.contents}`);
-  await expect(page).toHaveURL(new RegExp(`\\?c=~${escape(moved.chapterId)}&a=${escape(moved.stable)}$`));
-  await expect(marked).toHaveCount(1);
-  await expect(marked).toContainText(moved.title!);
-  await expect(marked).toBeInViewport();
+  await expect(page).toHaveURL(chapterPage);
+  await expect(row).toContainText(moved.title!);
+  await expect(row).toBeInViewport();
 
-  // The stable address opens the same row.
+  // The stable `?c=` address opens the same row.
+  await page.goto("#/books");
   await page.goto(`#/browse/book/${moved.source}?c=~${moved.chapterId}&a=${moved.stable}`);
-  await expect(marked).toHaveCount(1);
-  await expect(marked).toContainText(moved.title!);
+  await expect(page).toHaveURL(chapterPage);
+  await expect(row).toBeInViewport();
 
   // A chapter row keeps its chapter, whatever its place now is.
   await page.goto(`#/browse/book/${moved.source}?c=${moved.contents.split(".")[0]}`);
   await expect(page).toHaveURL(new RegExp(`\\?c=~${escape(moved.chapterId)}$`));
   await expect(marked).toHaveCount(1);
 
-  // A published row that the book no longer prints opens the top of Contents, with nothing marked.
+  // A published row that the book no longer prints opens the book, with nothing marked.
   await page.goto(`#/browse/book/${gone.source}?c=${gone.contents}`);
-  await expect(page.locator(".toc")).toBeVisible();
+  await expect(page.locator(".book-rows a").first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`${escape(gone.source)}$`));
   await expect(marked).toHaveCount(0);
 
   // So does an address that no published tree made.
   await page.goto(`#/browse/book/${moved.source}?c=2.999`);
-  await expect(page.locator(".toc")).toBeVisible();
+  await expect(page.locator(".book-rows a").first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`${escape(moved.source)}$`));
   await expect(marked).toHaveCount(0);
 });

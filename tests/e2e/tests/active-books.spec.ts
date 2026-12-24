@@ -23,6 +23,7 @@ import {
   waitReady,
   waitResults,
   writeMeta,
+  chapterLinks,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -702,7 +703,7 @@ installedTest("The book page meta line is the book's size and survives deactivat
   await expect(page).toHaveURL(new RegExp(`#/browse/book/${book.source}$`));
   await expect(page.getByTestId("source-count")).toHaveText(rowLine);
   await expect(page.locator(".book > .notice")).toHaveCount(0);
-  await expect(page.locator(".toc-top")).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
   await expect(page.getByTestId("book-off-line")).toHaveCount(0);
 
   // Turn the book off on Manage books; the book page itself has no control.
@@ -723,7 +724,7 @@ installedTest("The book page meta line is the book's size and survives deactivat
     "This book is turned off. Its entries don't appear in search or lists.",
   );
   await expect(page.locator(".book-active-row")).toHaveCount(0);
-  await expect(page.locator(".toc-top")).toBeVisible();
+  await expect(chapterLinks(page).first()).toBeVisible();
 });
 
 installedTest("A search hint offers to include an inactive book without changing the set by itself", async ({ page }) => {

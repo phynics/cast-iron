@@ -22,7 +22,7 @@ use crate::views::filter_menu::{
     one_open,
 };
 use crate::views::icons;
-use crate::views::section_switcher::reveal_link;
+use crate::views::section_switcher::reveal_current;
 use crate::views::util::{Shared, sort_key};
 use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TypedFields};
 use leptos::prelude::*;
@@ -394,17 +394,7 @@ pub fn OptionsSection(
 
     // A link can open a group whose chip is out of sight in a row that scrolls sideways.
     let chip_row = NodeRef::<leptos::html::Ul>::new();
-    crate::views::util::effect(move || {
-        shown.track();
-        request_animation_frame(move || {
-            if let Some(row) = chip_row.try_get_untracked().flatten()
-                && let Ok(Some(chip)) = row.query_selector(".jump[aria-current]")
-                && let Some(chip) = chip.dyn_ref::<web_sys::HtmlElement>()
-            {
-                reveal_link(&row, chip);
-            }
-        });
-    });
+    reveal_current(chip_row, move || shown.track());
 
     // The rows that the choices keep, as indexes into the loaded rows.
     let kept = Memo::new(move |_| {

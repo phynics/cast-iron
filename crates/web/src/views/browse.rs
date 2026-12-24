@@ -278,14 +278,18 @@ fn feat_row(
 /// Who each row's parent is, once the lookup behind it has loaded: `None` while it loads. The
 /// list renders its rows only after it has, so no row is built twice: a fold that opened, the
 /// focus and the scroll position survive. An affliction reads the catalog and is ready at once.
-type RowParents = ReadSignal<Option<Shared<ParentMap>>, LocalStorage>;
+pub(super) type RowParents = ReadSignal<Option<Shared<ParentMap>>, LocalStorage>;
 
 /// The parents of the rows of `kind`, read from where each kind keeps them: a racial trait's
 /// race and an archetype's class from `relations.json` (for the entries in `stubs`), a class
 /// option's group from `option-groups.json`, an affliction's creature from the catalog. A
 /// library without the file, or a file that fails to load, has no parent, and its rows keep the
 /// book alone.
-fn row_parents_of(library: &Library, kind: EntryKind, stubs: &[EntryStub]) -> RowParents {
+pub(super) fn row_parents_of(
+    library: &Library,
+    kind: EntryKind,
+    stubs: &[EntryStub],
+) -> RowParents {
     let title_of = {
         let library = library.clone();
         move |id: &EntryId| library.stub(id).map(|stub| stub.title.clone())

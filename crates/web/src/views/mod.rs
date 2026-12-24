@@ -6,6 +6,7 @@ pub(crate) mod attack_routine;
 pub mod backlinks;
 pub mod book;
 pub mod book_find;
+pub mod book_list;
 pub mod book_series;
 pub mod book_tier;
 pub mod bookmarks;

@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openAllRows, openBookEntry, waitControlled, closeQuickSearch } from "./helpers";
+import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openAllRows, openBookEntry, waitControlled, closeQuickSearch, chapterLinks } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -488,21 +488,12 @@ test("category hub exposes requested reference areas and dedicated lenses", asyn
   await expect(page.locator(".chain-heads .chain-head").first()).toBeVisible();
 });
 
-test("book contents keep their order and highlight a chapter path without disclosures", async ({ page }) => {
+test("a book lists its chapters in order and marks the one in the address", async ({ page }) => {
   const book = bookTrees().find((candidate) => candidate.chapters.some((chapter) => chapter.children?.length))!;
   await page.goto("#/browse/books");
   await openBookContents(page, book.title);
-  await expect(page.getByRole("navigation", { name: new RegExp(`Contents of ${book.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })).toBeVisible();
   await expect(page.getByText(/draft|checked against/i).first()).toBeVisible();
-  const tocTitles = await page.locator(".toc-top > li").evaluateAll((items) => items.map((item) => {
-    const branch = item.querySelector(":scope > .toc-row .toc-title");
-    const leaf = item.querySelector(":scope > a");
-    return (branch?.textContent ?? leaf?.textContent ?? "").trim();
-  }));
-  expect(tocTitles).toEqual(listedChapterTitles(book));
-  // Every branch is expanded; nothing on the page is a disclosure.
-  await expect(page.locator(".toc [aria-expanded], .toc details, .toc summary")).toHaveCount(0);
-  await expect(page.locator(".toc-top > .toc-branch > .toc-list > li").first()).toBeVisible();
+  await expect(chapterLinks(page)).toHaveText(listedChapterTitles(book));
 
   // A chapter path in the address still marks the row it names, and Back walks the history.
   const selectedUrl = `${page.url()}?c=1`;
@@ -515,7 +506,7 @@ test("book contents keep their order and highlight a chapter path without disclo
 });
 
 test("a book bar steps from a contents entry through the book, and Back returns", async ({ page }) => {
-  // Pick a rules entry that Contents lists, with a neighbour on each side in the same book and
+  // Pick a rules entry that a chapter lists, with a neighbour on each side in the same book and
   // whose book bar follows that book (the first placement).
   let found: { book: ReturnType<typeof bookTrees>[number]; order: string[]; index: number } | undefined;
   for (const book of bookTrees()) {

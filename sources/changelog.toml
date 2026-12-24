@@ -33,6 +33,7 @@ app = [
   "Afflictions can be filtered by saving throw. Their list now takes more than one choice and has a name field.",
   "A class page lists the favored class options that each race gives the class, with a link to the race.",
   "Items can be filtered by price range and listed by price. Their list now takes more than one category and has a name field.",
+  "The page of a book lists its entries: a short book in one list in page order, a longer one by kind, with a find field and the choice of A to Z or page order.",
 ]
 library = []
 

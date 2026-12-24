@@ -1,8 +1,8 @@
 ---
 title: "The `In this book` kind links and book-filtered lists"
 date: 2026-11-07
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-a-book-page-lists-its-entries"]
 issues: [158]
 prs: []
 area: ui

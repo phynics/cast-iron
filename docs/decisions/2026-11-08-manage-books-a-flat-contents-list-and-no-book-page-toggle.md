@@ -1,8 +1,8 @@
 ---
 title: "Manage books, a flat contents list, and no book-page toggle"
 date: 2026-11-08
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-a-book-page-lists-its-entries"]
 issues: [287]
 prs: []
 area: ui
