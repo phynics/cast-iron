@@ -231,7 +231,7 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await closeRoll(page);
   await expect(rolls(page).nth(1)).toContainText("changed");
   await expect(bonuses(page)).toHaveText(["+8", "+0"]);
-  expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4, ×2)");
+  expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4) · Iterative");
 
   await button(page, "Clear turn").click();
   await expect(bonuses(page)).toHaveText(["+10", "+5"]);
@@ -335,6 +335,7 @@ test("Two hands, the grip and the weapon form keep the focus and an unsaved weap
   await row(sheet(page), "Duplicate").click();
   await expect(sheet(page).getByLabel("Weapon name")).toHaveValue("Shared axe (copy)");
   await saveWeapon(page, "Copy");
+  await done(page);
   await pick(page, setup(page), "Off hand", "Copy");
   await expect(row(setup(page), "Off hand")).toContainText("Copy");
   await editWeapon(page, "Copy", "Off hand");
@@ -364,7 +365,7 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await many.check();
   await number(turn(page), "Other to hit").fill("1");
   await expect(bonuses(page)).toHaveText(["+9", "+9", "+4"]);
-  await expect(rolls(page).first().locator("small")).toContainText("2 × 1d6");
+  await expect(rolls(page).first().locator("small")).toContainText("2 × (1d6) + 2d6 precision");
   await expect(rolls(page).nth(1).locator("small")).toContainText("Rapid Shot");
 
   // Another weapon for the first roll ends Manyshot, and the row says why.
@@ -443,7 +444,7 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
   await row(sheet(page), "Add a named attack").click();
   await sheet(page).getByLabel("Name", { exact: true }).fill("Trip");
   await number(sheet(page), "To hit").fill("-2");
-  await sheet(page).getByText("Off hand", { exact: true }).click();
+  await choose(sheet(page), "^Off hand$").check();
   await button(sheet(page), "Save").click();
   await done(page);
   await expect(rolls(page)).toHaveCount(3);
@@ -824,4 +825,20 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await noEntry();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+});
+
+test("The weapon form has the backdrop of the app and its folds work with the keyboard", async ({ page }) => {
+  await page.goto("#/quick/attack-routine");
+  await button(page, "Add weapon").click();
+  expect(await dialog(page).evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
+    .toBe("rgba(0, 0, 0, 0.45)");
+  const fold = sheet(page).locator("summary", { hasText: "Other bonuses" });
+  const field = number(sheet(page), "Other to hit");
+  await expect(field).toBeHidden();
+  await fold.focus();
+  await page.keyboard.press("Enter");
+  await expect(field).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(field).toBeHidden();
+  await expect(fold).toBeFocused();
 });

@@ -8285,6 +8285,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   inline-size: 2.75rem;
   block-size: 1.625rem;
   margin: 0;
+  margin-inline-start: auto;
   border: 2px solid var(--control-edge);
   border-radius: 1rem;
   background: var(--bg);
@@ -8323,7 +8324,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   padding-inline-end: 0;
 }
 
-.tool-step > button {
+.tool-nudge {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.tool-nudge > button {
   flex: none;
   inline-size: 2.875rem;
   min-block-size: 2.75rem;
@@ -8472,6 +8479,15 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   min-block-size: 2.25rem;
   background: var(--bg);
   border-color: var(--control-edge);
+}
+
+.tool-entry select {
+  padding-inline: var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
 }
 
 .tool-entry [aria-invalid] {
@@ -8731,10 +8747,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin-block-end: var(--space-2);
 }
 
-.attack-notices:not(:has(p:not(:empty), section, div)) > p {
-  display: none;
-}
-
 /* The rolls lie over the line that repeats them, and take their ground with them when they scroll away. */
 .attack-card {
   position: relative;
@@ -8763,12 +8775,12 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .attack-roll {
-  flex-wrap: nowrap;
-  gap: 0.625rem;
+  gap: 0 0.625rem;
 }
 
 .attack-roll > b {
   flex: none;
+  margin-inline-start: auto;
   font: 700 1.5625rem/1 var(--font-display);
   font-variant-numeric: tabular-nums;
 }

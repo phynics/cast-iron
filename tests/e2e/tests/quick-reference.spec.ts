@@ -152,18 +152,6 @@ async function checkDisclosure(summary: Locator, content: Locator) {
   await expect(summary).toBeFocused();
 }
 
-test("The weapon form of Attack routine has the backdrop and the disclosure of the app offline", async ({ page }) => {
-  await page.goto("#/quick/attack-routine");
-  await page.getByRole("button", { name: "Add weapon", exact: true }).click();
-  const form = page.getByRole("dialog");
-  expect(await form.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
-    .toBe("rgba(0, 0, 0, 0.45)");
-  await checkDisclosure(
-    form.locator("summary", { hasText: "Other bonuses" }),
-    form.getByRole("spinbutton", { name: "Other to hit", exact: true }),
-  );
-});
-
 test("Spell review offers a keyboard disclosure and keeps focus on return from the spell page offline", async ({ page }) => {
   await page.goto("#/quick/spellcasting");
   const dialog = page.getByRole("dialog");

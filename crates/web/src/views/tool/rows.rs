@@ -343,6 +343,7 @@ impl Step {
         view! {
             <div class="tool-row tool-step">
                 <span class="tool-row-name" aria-hidden="true">{name}</span>
+                <span class="tool-nudge">
                 {nudge(-1, "one less", "−")}
                 <span class="tool-number">
                     <span aria-hidden="true">{move || (has_sign && value.get() >= 0).then_some("+")}</span>
@@ -368,6 +369,7 @@ impl Step {
                         } />
                 </span>
                 {nudge(1, "one more", "+")}
+                </span>
             </div>
         }
         .into_fresh()
@@ -415,7 +417,8 @@ pub(crate) fn choice(
     view! {
         <label class="tool-row tool-entry">
             <span class="tool-row-name">{name}</span>
-            <select on:change=move |event| {
+            // The text of the label takes in the options, so the list has its name for itself.
+            <select aria-label=name on:change=move |event| {
                 if let Ok(index) = event_target_value(&event).parse() {
                     set.run(index);
                 }

@@ -234,7 +234,7 @@ fn notices(page: Page, corrupt: Memo<Option<(String, String)>>) -> AnyView {
     let error = derive(move || session.error().unwrap_or_default());
     view! {
         <div class="attack-notices">
-            <p class="error" role="alert">{words(error)}</p>
+            <p class="error" role="alert" hidden=move || error.with(String::is_empty)>{words(error)}</p>
             {when(derive(move || session.can_retry()), vec![retry])}
             {recovery}
         </div>
