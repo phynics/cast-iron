@@ -26,8 +26,6 @@ app = [
   "A reload keeps your place on the page.",
   "Back opens the feat chains and the lists of printings that you had open.",
   "Spellcasting leaves the focus where you put it while it opens.",
-  "Quick reference has its own page and shows the rule below its name.",
-  "Tools shows your saved work beside each tool.",
   "Settings says why a library update can come with unchanged rules.",
 ]
 library = []
