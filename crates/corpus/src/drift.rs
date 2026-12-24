@@ -1960,9 +1960,13 @@ mod tests {
             ("armor", "armor (barding)"),
             ("neck or none", "neck or none (see text)"),
             ("neck or none", "neck or -"),
-            // A value that stays open keeps its own text.
+            // A printed value of two slots, with or without a qualifier.
             ("head and eyes", "head and eyes"),
-            ("chest and neck (see text)", "chest and neck (see text)"),
+            ("chest and neck", "chest and neck (see text)"),
+            ("body and helm", "body and helm (see text)"),
+            ("neck, ring, or none", "neck, ring, or none"),
+            // A value that stays open keeps its own text.
+            ("rod (see text)", "rod (see text)"),
             ("arms (cybernetic)", "arms (cybernetic)"),
             ("weapon", "weapon"),
         ] {

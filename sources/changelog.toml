@@ -12,7 +12,7 @@
 #            release before. A compiler change that alters the library under the same tag is
 #            described in `app`: readers find library notes by their corpus tag.
 #
-# Write short, plain sentences: no issue numbers, schema numbers, hashes or Markdown, and no
+# Keep each line short, one plain sentence: no issue numbers, schema numbers, hashes or Markdown, and no
 # words that only maintainers use, such as corpus, manifest or schema.
 # docs/releasing.md ("Prepare the version and its notes") says when to raise the version.
 # `cargo xtask check` validates this file.
@@ -22,7 +22,7 @@ version = "1.2.0"
 corpus = "v0.1.87"
 app = [
   "Attack routine has a new page and keeps your character after a reload.",
-  "Back returns to the row that you left on every kind of page, also between two choices of filters, and no longer moves the page once you scroll. With a keyboard you go on from the link that you opened.",
+  "Back returns to the row that you left, on every page.",
 ]
 library = []
 

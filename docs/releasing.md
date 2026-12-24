@@ -38,9 +38,10 @@ and the GitHub release copies it.
   documents, refactoring, and a gain in speed or size that nobody would notice need no line. CI checks
   that one of the two is there ([Check the changelog line](#check-the-changelog-line)); the reviewer
   checks that it is true.
-- **What to write:** one plain sentence for each thing that a reader can now do, see or stop working
-  around. Use the names on the screen. Do not say how it works. Leave out issue numbers, formats,
-  hashes, and words such as corpus, manifest or schema.
+- **What to write:** one short, plain sentence for each thing that a reader can now do, see or stop
+  working around: aim for 15 words or fewer, without a list of details. Use the names on the screen. Do
+  not say how it works. Leave out issue numbers, formats, hashes, and words such as corpus, manifest or
+  schema.
 - **Needs the new library:** when a feature shows only after the rules library is updated, the line
   says so: "Traps can be filtered by type, after you update the rules library." If the corpus tag
   stays the same, Settings shows no library notes, so nothing else explains that download.
@@ -226,7 +227,21 @@ Do not switch to publishing from a branch folder, which would publish the source
    changes, app first and then library; `Known limits`, with what was not tested; a compare link to the
    previous tag; and the statement that the project is unofficial, with its licenses, as in
    [v1.0.0](https://github.com/phynics/cast-iron/releases/tag/v1.0.0).
-7. Open one pull request with the record:
+7. Attach the site to the release: one archive with its SHA-256 file. Pack the Pages artifact of the
+   deploy run of step 1. GitHub keeps it for one day, so do this on the day of the deployment.
+
+   ```sh
+   gh run download RUN_ID --repo phynics/cast-iron --name github-pages --dir target/pages
+   git fetch --tags origin
+   python3 scripts/release-archive.py build target/pages/artifact.tar X.Y.Z target/release-archive
+   gh release upload vX.Y.Z --repo phynics/cast-iron target/release-archive/cast-iron-site-vX.Y.Z.tar*
+   python3 scripts/release-archive.py check X.Y.Z
+   ```
+
+   `build` fails when a library file does not match `content/manifest.json`. It takes the license files
+   from the tag. `check` fails when the release lacks the archive or its hash file; the release is not
+   finished until it passes.
+8. Open one pull request with the record:
    - the release entry `docs/status/YYYY-MM-DD-release-X-Y-Z.md`: the full SHA, the compare link, the
      content version, the CI and Pages runs, the local, upgrade and live checks with their results, and
      what was not checked;
