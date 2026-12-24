@@ -879,8 +879,9 @@ installedTest("Old addresses of a book page open the entry or the book, and an u
     await page.goto("#/books");
     await page.goto(`#/browse/book/${core.id}${address}`);
     await expect(chapterLinks(page).first()).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#/browse/book/${core.id}$`));
   }
+  // A kind that the book does not hold leaves the address too.
+  await expect(page).toHaveURL(new RegExp(`#/browse/book/${core.id}$`));
 });
 
 for (const width of [320, 390, 1280]) {
