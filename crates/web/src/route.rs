@@ -1671,10 +1671,10 @@ pub fn remember_scroll() {
             return;
         }
         if (y - wanted).abs() <= 1.0 {
-            RESTORED_TO.set(Some(y));
+            set_restored(Some(y));
         } else if (y - restored).abs() > 1.0 {
             // The reader has scrolled on, so the page stays where they put it.
-            RESTORED_TO.set(None);
+            set_restored(None);
         }
     }
     let entry = current_entry_mark(SCROLL_ID_FIELD);
@@ -1701,7 +1701,7 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
     ARRIVAL_PLACE.set(asked.filter(|_| offset.is_none()).map(|(_, place)| place));
     ARRIVAL_OFFSET.with(|cell| cell.set(offset));
-    RESTORED_TO.set(None);
+    set_restored(None);
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     offset
 }
@@ -1732,7 +1732,7 @@ pub fn continue_at(route: Route, place: Option<Place>) {
 /// [`finish_restore`].
 pub fn open_at_start() {
     scroll_to_offset(arrival_place().unwrap_or(0.0));
-    RESTORED_TO.set(Some(scrolled_to()));
+    set_restored(Some(scrolled_to()));
 }
 
 fn arrival_place() -> Option<f64> {
@@ -1743,7 +1743,9 @@ fn arrival_place() -> Option<f64> {
 /// A page that renders after its data has loaded uses it to scroll again when the content is
 /// tall enough; `None` means the arrival was a new page.
 pub fn take_arrival_offset() -> Option<f64> {
-    ARRIVAL_OFFSET.with(|cell| cell.take())
+    let offset = ARRIVAL_OFFSET.take();
+    hold_page();
+    offset
 }
 
 /// Whether the page on screen was reached by Back or Forward to an offset it was left at. A focus
@@ -1752,42 +1754,55 @@ pub fn restores_offset() -> bool {
     ARRIVAL_OFFSET.get().is_some()
 }
 
+/// Sets the offset at which a restore left the page. `None` ends the restore.
+fn set_restored(y: Option<f64>) {
+    RESTORED_TO.set(y);
+    hold_page();
+}
+
+/// Stops the browser from scrolling by itself while Back or Forward restores an offset (the rule is
+/// in `styles.css`). Rows that come above the text on screen make it scroll on with that text. The
+/// offset counts those rows already, and the scroll looks like one by the reader, which ends the
+/// restore. The first scroll or toggle by the reader lets go.
+fn hold_page() {
+    let holds = ARRIVAL_OFFSET.get().is_some() && RESTORED_TO.get().is_some();
+    if let Some(page) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+    {
+        let _ = page.toggle_attribute_with_force("data-restoring", holds);
+    }
+}
+
 /// Scrolls to the offset that the arrival restores, in its frame. The disclosures open first,
 /// because the offset counts what they hold (#971).
 pub fn restore_offset(y: f64) {
     reopen_disclosures();
     scroll_to_offset(y);
-    RESTORED_TO.set(Some(scrolled_to()));
+    set_restored(Some(scrolled_to()));
 }
 
 /// Finishes the restore of a page whose rows came after the arrival frame, in the next frame.
 /// Call it when the rows are set; a page whose rows come in parts calls it for each part. It does
-/// nothing on a new page, when the arrival frame is still to come, and when the reader has scrolled
-/// since (#949).
-///
-/// Rows that come above the text on screen make the browser scroll on with that text. That is not
-/// the reader, so the page also counts as unmoved when it was at its place as the rows were set.
+/// nothing on a new page, when the arrival frame is still to come, when the page is at the offset
+/// and no disclosure had to be opened, and when the reader has scrolled since (#949).
 pub fn finish_restore() {
-    let before = scrolled_to();
-    leptos::prelude::request_animation_frame(move || {
-        let unmoved = |restored: f64| {
-            (before - restored).abs() <= 1.0 || (scrolled_to() - restored).abs() <= 1.0
-        };
+    leptos::prelude::request_animation_frame(|| {
         if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get()) {
-            let unmoved = unmoved(restored);
-            reopen_disclosures();
-            if unmoved {
+            let now = scrolled_to();
+            let reopened = reopen_disclosures();
+            if stopped_short(wanted, restored, now) || (reopened && (now - restored).abs() <= 1.0) {
                 scroll_to_offset(wanted);
-                RESTORED_TO.set(Some(scrolled_to()));
+                set_restored(Some(scrolled_to()));
             }
         } else if let Some(restored) = RESTORED_TO.get()
-            && unmoved(restored)
+            && (scrolled_to() - restored).abs() <= 1.0
             && let Some(y) = arrival_place()
             && (y - restored).abs() > 1.0
         {
             // The place is kept: rows can still arrive in the block that it names.
             scroll_to_offset(y);
-            RESTORED_TO.set(Some(scrolled_to()));
+            set_restored(Some(scrolled_to()));
         }
     });
 }
@@ -1796,7 +1811,7 @@ pub fn finish_restore() {
 pub fn forget_restore() {
     ARRIVAL_OFFSET.set(None);
     ARRIVAL_PLACE.set(None);
-    RESTORED_TO.set(None);
+    set_restored(None);
 }
 
 /// Whether the arrival frame stopped above the offset it wanted and the page is still there.
@@ -1886,7 +1901,7 @@ fn follow_disclosures() {
             });
             if !known && ARRIVAL_OFFSET.get().is_some() {
                 // The reader has gone on from here, so a restore that is not finished ends.
-                RESTORED_TO.set(None);
+                set_restored(None);
             }
         },
     );
@@ -1932,9 +1947,10 @@ fn disclosures() -> Vec<(String, web_sys::HtmlDetailsElement)> {
 }
 
 /// Opens and closes the disclosures on screen as the reader left them at this history entry.
-fn reopen_disclosures() {
+/// Returns whether one changed.
+fn reopen_disclosures() -> bool {
     let Some(id) = current_entry_mark(SCROLL_ID_FIELD) else {
-        return;
+        return false;
     };
     let left = SCROLL_MEMORY.with(|memory| {
         memory
@@ -1945,9 +1961,10 @@ fn reopen_disclosures() {
             .unwrap_or_default()
     });
     if left.is_empty() {
-        return;
+        return false;
     }
     let mark = ARRIVALS.get().to_string();
+    let mut changed = false;
     for (key, details) in disclosures() {
         // Once: from then on the reader opens and closes it.
         if details.get_attribute(REOPENED).as_ref() == Some(&mark) {
@@ -1959,8 +1976,10 @@ fn reopen_disclosures() {
             && details.open() != *open
         {
             details.set_open(*open);
+            changed = true;
         }
     }
+    changed
 }
 
 /// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
@@ -2146,7 +2165,7 @@ pub fn arrive_at_section(section: Section, focus: bool) {
     } else {
         scroll_to_offset(wanted);
     }
-    RESTORED_TO.set(Some(scrolled_to()));
+    set_restored(Some(scrolled_to()));
 }
 
 pub fn scroll_to_top() {
