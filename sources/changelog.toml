@@ -25,6 +25,7 @@ app = [
   "Back returns to the row that you left, on every page.",
   "A reload keeps your place on the page.",
   "Spellcasting leaves the focus where you put it while it opens.",
+  "Settings says why a library update can come with unchanged rules.",
 ]
 library = []
 
