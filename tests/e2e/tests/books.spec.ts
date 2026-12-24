@@ -728,6 +728,18 @@ installedTest("A longer book has a strip of its chapters and kinds, the largest 
   await expect(feats).toHaveAttribute("aria-current", "true");
   await expect(bookStrip(page).locator("[aria-current]")).toHaveCount(1);
   await expect(bookRows(page)).toHaveCount(members(core.id, "feat").length);
+  // Chapters is no kind: a rule parts it from the kinds, and it has the accent without the fill.
+  const look = (locator: any) => locator.evaluate((element: Element) => {
+    const css = getComputedStyle(element);
+    return { color: css.color, fill: css.backgroundColor, edge: css.borderTopColor, rule: css.borderBottomWidth };
+  });
+  const [chapters, open, kind] = [await look(links.first()), await look(feats), await look(links.nth(1))];
+  expect(chapters.color).toBe(open.fill);
+  expect(chapters.edge).toBe(open.fill);
+  expect(chapters.fill).not.toBe(open.fill);
+  expect(kind.color).not.toBe(chapters.color);
+  await expect(page.locator(".book-strip-chapters")).toHaveCount(1);
+  expect((await look(page.locator(".book-strip-chapters"))).rule).toBe("1px");
   // A kind is listed A to Z at first, as on the list page of the kind.
   await expect(page.getByRole("combobox", { name: "Sort", exact: true }).locator("option:checked")).toHaveText("A to Z");
   const titles = (await bookRows(page).locator("a").allInnerTexts()).filter((title) => !/^(Greater|Improved|Mythic) /.test(title));
@@ -824,6 +836,7 @@ installedTest("A book without known chapters opens on its largest kind, and no p
     await expect(open).toHaveAccessibleName(`${KIND_LABELS[first]} ${grouped(n)}`);
     await expect(bookRows(page)).toHaveCount(n);
     await expect(bookStrip(page)).not.toContainText(/Chapters|Page order|Unpaged/);
+    await expect(page.locator(".book-strip-chapters")).toHaveCount(0);
     await expect(page.locator(".review-line")).toHaveCount(0);
   }
 });
@@ -836,10 +849,8 @@ installedTest("Back from an entry returns to the kind at the same scroll positio
   await row.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 60));
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(5000);
-  // The place of the row on the screen: the entry adds a Continue reading line above the list.
-  const top = () => row.evaluate((element) => Math.round(element.getBoundingClientRect().top));
-  const before = await top();
+  const before = await page.evaluate(() => Math.round(window.scrollY));
+  expect(before).toBeGreaterThan(5000);
   // The strip is on screen however far the list is scrolled.
   await expect(bookStrip(page).getByRole("link", { name: /^Items / })).toBeInViewport();
   await row.evaluate((element) => (element as HTMLAnchorElement).click());
@@ -847,8 +858,9 @@ installedTest("Back from an entry returns to the kind at the same scroll positio
   await page.goBack();
   await expect(bookRows(page)).toHaveCount(total);
   await expect
-    .poll(async () => Math.abs((await top()) - before), { timeout: 5000 })
+    .poll(async () => Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before), { timeout: 5000 })
     .toBeLessThanOrEqual(2);
+  await expect(row).toBeInViewport();
   // Another kind starts at its first rows, under the strip.
   await bookStrip(page).getByRole("link", { name: /^Classes / }).click();
   await expect(bookRows(page).first()).toBeInViewport();
