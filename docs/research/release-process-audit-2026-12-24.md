@@ -1,6 +1,6 @@
 # Audit of the release process after v1
 
-Made 2026-12-24 for [#1030](https://github.com/phynics/cast-iron/issues/1030), against `main` at `8bbb8cc3` and the live release `v1.0.0` (`d5dd6f8e`). File and line numbers are of `8bbb8cc3`. Sources: the repository, and the GitHub API read-only. Nothing was built, and no behaviour was tried in a browser. Where a finding rests on reading code alone, it says so.
+Made 2026-12-24 for [#1030](https://github.com/phynics/cast-iron/issues/1030), against `main` at `8bbb8cc3` and the live release `v1.0.0` (`d5dd6f8e`). File and line numbers are of `8bbb8cc3`. The pull requests and the 1.1.0 notes are counted up to `41974702`, later the same day. Sources: the repository, and the GitHub API read-only. Nothing was built, and no behaviour was tried in a browser. Where a finding rests on reading code alone, it says so.
 
 The policy that follows from it is in [releasing.md](../releasing.md); the choices are in the [decision](../decisions/2026-12-24-release-and-changelog-policy.md).
 
@@ -10,11 +10,11 @@ The path from `main` to readers is sound: every one of the last 30 deployments s
 
 | # | Finding | Weight |
 |---|---|---|
-| 1 | 1.1.0 offers readers a 39 MB library with the version number and date they already have, and no reason, and four of its 13 notes do not work until they take it | High |
+| 1 | 1.1.0 offers readers a 39 MB library with the version number and date they already have, and no reason, and four of its 15 notes do not work until they take it | High |
 | 2 | An urgent fix cannot ship without everything else on `main`, and `main` cannot ship now | High |
 | 3 | The CI gate can accept a run without browser tests, and the release guide recommended the step that would cause it | Medium |
 | 4 | Nothing enforces the changelog line | Medium |
-| 5 | The rules for full CI runs contradicted each other; the owner settled them on 2026-12-24 | Medium |
+| 5 | The rules for full CI runs contradicted each other; settled by [#1035](https://github.com/phynics/cast-iron/pull/1035), except for the daily run | Medium |
 | 6 | A run on `main` cancels another run on `main` | Medium |
 | 7 | `release` and the version tags have no protection | Medium |
 | 8 | The same facts are written in up to five records, and one copy was wrong | Medium |
@@ -39,7 +39,7 @@ The path from `main` to readers is sound: every one of the last 30 deployments s
 
 ## Pull requests since v1.0.0 and the 1.1.0 notes
 
-All 13 pull requests merged into `main` after `d5dd6f8e`, up to `8bbb8cc3`. "Library" means that the feature needs the new library.
+All 17 pull requests merged into `main` after `d5dd6f8e`, up to `41974702`. "Library" means that the feature needs the new library.
 
 | PR | Change | Can a reader notice it? | Line in the 1.1.0 block |
 |---|---|---|---|
@@ -56,10 +56,14 @@ All 13 pull requests merged into `main` after `d5dd6f8e`, up to `8bbb8cc3`. "Lib
 | [#1024](https://github.com/phynics/cast-iron/pull/1024) | Items by price | Yes, with the library | One line; neither the library nor the new Price menu in Search is mentioned |
 | [#1025](https://github.com/phynics/cast-iron/pull/1025) | Favored class options by race | Yes, with the library | One line; the library is not mentioned |
 | [#1027](https://github.com/phynics/cast-iron/pull/1027) | Stylesheet without comments, 20 KB less to download | No | None, correct |
+| [#1028](https://github.com/phynics/cast-iron/pull/1028) | An app update reuses unchanged files and checks each hash | Yes | "An app update downloads only the files that changed …" |
+| [#1029](https://github.com/phynics/cast-iron/pull/1029) | Library files hashed outside the WASM memory | Not on its own | None; the memory line of #1036 covers it |
+| [#1035](https://github.com/phynics/cast-iron/pull/1035) | Test rules and merge helper | No | None, correct |
+| [#1036](https://github.com/phynics/cast-iron/pull/1036) | Search index loads in steps; about 25 MB less memory | Yes | "The app uses less memory, and reacts sooner to a tap …" |
 
-Ten of the 13 can be noticed, and each has a line. The lines of #1006, #1007 and #1009 were written later, by #1017, because the file did not exist when they merged. Two open pull requests, #1028 and #1029, carry one more line.
+Twelve of the 17 can be noticed, and each has a line. They make up all 15 lines of the block. The lines of #1006, #1007 and #1009 were written later, by #1017, because the file did not exist when they merged. #1036 raised no format, so it needs no new library.
 
-*Judgement:* the block is complete but not yet edited. It opens with "Settings shows the version number of the app", while the largest visible change, the statistics, is eighth. Three lines are about speed. `Their list now takes more than one choice and has a name field` is hard to understand without the page. The release pull request should put it in order.
+*Judgement:* the block is complete but not yet edited. It opens with "Settings shows the version number of the app", while the largest visible change, the statistics, is tenth. Five lines are about speed, memory or download size. `Their list now takes more than one choice and has a name field` is hard to understand without the page. The release pull request should put it in order.
 
 ## The last four releases, step by step
 
@@ -93,7 +97,7 @@ One of the last 30 deployments has no entry of its own: `9db40c82` ([run](https:
 
 ### 2. An urgent fix has no way of its own (High)
 
-**Facts.** The helper promotes only a commit on `main` with a CI run on the branch `main` (`promote-release.py:63`). `main` holds 13 pull requests that are not released. Its newest full run failed in two Chromium shards: `class-sections.spec.ts:131` and `route-focus.spec.ts:501`, both also in WebKit. The first is a test that #1025 saw fail locally and put down to the host. The 1.1.0 block has no date. So if v1.0.0 broke today, the fix would wait for all of that, and would bring readers a new library too. Since 2026-12-17, 13 of 32 manual full runs on `main` failed, so a red `main` is common. (Causes were not examined.)
+**Facts.** The helper promotes only a commit on `main` with a CI run on the branch `main` (`promote-release.py:63`). `main` holds 17 pull requests that are not released. Its [newest finished full run](https://github.com/phynics/cast-iron/actions/runs/51556775514), at `8bbb8cc3`, failed in two Chromium tests, `class-sections.spec.ts:131` and `route-focus.spec.ts:501`. Both also failed in WebKit, with `backlinks.spec.ts:279`. [#1032](https://github.com/phynics/cast-iron/pull/1032), open, fixes them. It found two real faults: Back in long lists, and the first screen of the arcanist. The third test used a Chromium tool in WebKit. #1025 had seen the arcanist test fail and put it down to the host. The 1.1.0 block has no date. So if v1.0.0 broke today, the fix would wait for all of that, and would bring readers a new library too. Since 2026-12-17, 13 of 32 manual full runs on `main` failed, so a red `main` is common. (The causes of the other 12 were not examined.)
 
 A fix built on `release` would pass every other check of the helper once it is merged into `main`. It fails only because its CI run belongs to another branch. v1.0.0 has one more obstacle: it has no `sources/changelog.toml` and its version is `0.1.0`, so a fix built on it has to add both.
 
@@ -109,7 +113,7 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 ### 4. The changelog line depends on memory (Medium)
 
-**Facts.** `cargo xtask check` validates the file but cannot know that a line is missing. The rule stood in `AGENTS.md:87` only: not in `CONTRIBUTING.md` and not in the pull request template. It has held so far: all ten changes have their line. The validator also accepts a change to a block that is already tagged.
+**Facts.** `cargo xtask check` validates the file but cannot know that a line is missing. The rule stood in `AGENTS.md:87` only: not in `CONTRIBUTING.md` and not in the pull request template. It has held so far: all twelve changes that a reader can notice have their line. The validator also accepts a change to a block that is already tagged.
 
 **Fix.** The policy asks for a line or `Reader change: none` in the description. A CI step can enforce it: when a pull request changes `crates/web`, `web`, `crates/search`, `crates/schema`, `crates/content-compiler` or `sources/corpus.toml`, it must change `sources/changelog.toml` or say so. The same step can refuse a change to a block whose tag exists. It should ask GitHub for the current description, because a rerun sees the old one in the event.
 
@@ -121,10 +125,12 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 - The [rule of 2026-12-23](../decisions/2026-12-23-full-tests-only-before-a-release-or-after-a-substantial-change.md) asks for a full run only before a release or after a substantial change. `ci.yml:10` still starts one every day, and `docs/releasing.md:50` said so. Five of the seven scheduled runs from 17 to 23 December repeated a commit that already had a green run.
 - `AGENTS.md:100` and three rows of its table ask for a full run on the branch before the merge. One of them is `Cargo.toml` and `Cargo.lock`, which the first pull request after each release changes only to raise the version.
-- `scripts/merge-pr.py` follows the table of before 2026-11-17, as `AGENTS.md:120` says. It would have asked for a full run for 12 of the 13 pull requests above. One had it.
+- `scripts/merge-pr.py` follows the table of before 2026-11-17, as `AGENTS.md:120` says. It would have asked for a full run for 12 of the 13 pull requests up to `8bbb8cc3`. One had it.
 - The helper also asks for a full run for every file that it does not know, and `sources/changelog.toml` is one. The table in `AGENTS.md` does not name the file either.
 
-**Fix.** The owner settled this on 2026-12-24: no pull request needs a full run on its branch before it merges; after a substantial change one run on `main` covers it, and several changes share a run; the green run on the exact commit before a promotion stays. A separate pull request changes the instructions and the merge helper. The daily schedule remains a choice for the owner.
+**Settled** by the owner's [rule of 2026-12-24](../decisions/2026-12-24-no-full-tests-for-a-single-pull-request.md) and [#1035](https://github.com/phynics/cast-iron/pull/1035): no pull request needs a full run on its branch, substantial changes share one run on `main`, and a promotion needs a green run on its exact commit. The table in `AGENTS.md` and the merge helper follow it, and a change that only raises the app version is no longer substantial.
+
+**Open.** The daily run is still in `ci.yml`. The rule does not mention it, so it stays a choice for the owner.
 
 ### 6. Runs on `main` cancel each other (Medium)
 
@@ -191,6 +197,6 @@ So v1.0.0 cannot be taken back to the release before it (schema 11 to 10). 1.1.0
 ## Not verified
 
 - The behaviour of findings 1, 3 and 10 was read from code, not reproduced.
-- The causes of the failed CI runs, and whether the two failures at `8bbb8cc3` are faults of the app or of the tests.
+- The causes of the failed CI runs, apart from `8bbb8cc3`. For that one, the audit repeats what #1032 says.
 - The order of the live checks and the tag for v1.0.0.
 - Whether the merge helper was used for any merge.

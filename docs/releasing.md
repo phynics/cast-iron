@@ -2,8 +2,8 @@
 
 `main` collects finished work. `release` is what readers get: a push to it runs
 `.github/workflows/pages.yml`, which builds and publishes the site. Nothing moves from `main` to
-`release` on its own. Pull requests run only `Rust checks`; the full CI run is started by hand
-([AGENTS.md](../AGENTS.md), "Test scope").
+`release` on its own. Pull requests run only `Rust checks`; full CI runs belong to
+`main` ([AGENTS.md](../AGENTS.md), "Test scope").
 
 The first four sections are the policy. The rest is the procedure. The reasons are in the
 [decision](decisions/2026-12-24-release-and-changelog-policy.md) and the
@@ -110,16 +110,11 @@ Before the push, all of these must hold:
 Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and permission to push
 `release`. Run the commands from the repository root.
 
-1. Choose a full commit SHA on `main` with a successful full **CI** run for
-   that exact commit. A full run happens once a day, before a release, and after a
-   substantial change, which several can share (`AGENTS.md`, "Test scope"); if the chosen commit has none, start one while `main` still points at it with
-   `gh workflow run ci.yml --ref main`. Review all commits and changes since `release`, including changes
-   from other issues. A green feature-branch run is not the main integration run.
-   If the range includes the canonical default switch, confirm the alias-capable
-   shell from the previous PSRD release is already live and verified. An old shell
-   cannot resolve canonical bookmarks; publish and verify it before this promotion
-   (design section 6.5). The PSRD library no longer builds on `main`; build it from
-   the tag (see [Publish the PSRD library first, from the tag](research/release-runbooks-before-v1.md#publish-the-psrd-library-first-from-the-tag)).
+1. Choose the full SHA of a commit on `main` with a green full **CI** run for exactly that commit. A run
+   that several substantial changes shared counts, if it tested this commit ([AGENTS.md](../AGENTS.md),
+   "Test scope"). If there is none, start one while `main` still points at the commit:
+   `gh workflow run ci.yml --ref main`. The `Rust checks` of a pull request are not a full run. Review all
+   changes since `release`, including changes from other issues.
 2. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
    and the diff summary. It does not change your checkout.
 
