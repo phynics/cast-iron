@@ -249,7 +249,7 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                 Part::Kind(kind) => kind.label(),
             };
             view! {
-                <li>
+                <li class:book-strip-chapters=part == Part::Chapters>
                     <a class="jump" href=href
                         aria-current=move || (open.get() == part).then_some("true")>
                         <span>{label}</span>

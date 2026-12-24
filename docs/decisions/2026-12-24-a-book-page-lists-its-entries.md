@@ -21,6 +21,9 @@ readers look for were on other pages.
 - **More entries, a strip of parts.** The parts are the known chapters, then the kinds, the largest first.
   Rules are a part too: a book without chapters has no other way to its rules, and in a book with chapters
   the part has the rules that no chapter places.
+- **`Chapters` stands out from the kinds.** It is the order of the book and no kind of entry, so a thin rule
+  parts it from them, and it has the accent colour while another part is open. The open part stays the only
+  filled one. The owner asked for this after seeing the page.
 - **A list by page is no chapter.** `Page order` and `Unpaged` are names that the corpus tools gave to lists.
   `cast_iron_schema::books::is_page_list` names them for the client and the corpus checks. An entry of such a
   list has the crumb of its book alone, and previous and next cross no chapter there.

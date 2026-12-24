@@ -4675,6 +4675,18 @@ summary > .chain-needs {
   scrollbar-width: none;
 }
 
+/* `Chapters` is the order of the book and no kind of entry: a rule parts it from the kinds. */
+.book-strip-chapters {
+  padding-inline-end: var(--space-2);
+  border-inline-end: 1px solid var(--control-edge);
+}
+
+.book-strip .book-strip-chapters .jump:not([aria-current]),
+.book-strip .book-strip-chapters .jump:not([aria-current]) .jump-count {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .book-strip .jump:focus-visible {
   outline-offset: -3px;
 }
@@ -4796,6 +4808,14 @@ ol.book-rows a > span {
     gap: 0;
     padding: 0;
     overflow-x: visible;
+  }
+
+  .book-strip-chapters {
+    margin-block-end: var(--space-2);
+    padding-block-end: var(--space-2);
+    padding-inline-end: 0;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--control-edge);
   }
 
   .book-strip .jump {
