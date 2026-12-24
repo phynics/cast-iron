@@ -1,260 +1,351 @@
 # Publish a release
 
-`main` integrates development. `release` contains the selected publication
-history. `.github/workflows/pages.yml` builds and publishes pushes to `release`.
-Both jobs require `refs/heads/release`, including manual dispatch. CI still
-checks pushes and pull requests on all branches.
+`main` collects finished work. `release` is what readers get: a push to it runs
+`.github/workflows/pages.yml`, which builds and publishes the site. Nothing moves from `main` to
+`release` on its own. Pull requests run only `Rust checks`. A release needs one full CI run of its exact
+commit. That is normally a run on `main`; for [an urgent fix](#ship-an-urgent-fix) it is a run on the
+branch of the fix ([AGENTS.md](../AGENTS.md), "Test scope").
 
-Pages uses **GitHub Actions**, not branch-folder publishing. The `github-pages`
-environment must allow only the branch `release`, with no matching tag rule.
-The Pages API can retain `source.branch: main` as legacy metadata while
-`build_type` is `workflow`. That field does not select Actions artifacts.
-Keep `build_type: workflow`; changing to branch-folder publishing would publish
-repository source rather than the Trunk distribution. See
-[GitHub's Pages API](https://docs.github.com/en/rest/pages/pages#update-information-about-a-github-pages-site)
-and [environment rules](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+The first four sections are the policy. The rest is the procedure. The reasons are in the
+[decision](decisions/2026-12-24-release-and-changelog-policy.md) and the
+[audit](research/release-process-audit-2026-12-24.md).
+
+## What a version number means
+
+The app version has three numbers, such as `1.4.2`. Its one source is the workspace `version` in
+`Cargo.toml`.
+
+| Number | Goes up when |
+|---|---|
+| First | The owner decides it. Meant for a release after which a reader loses something or has to act. |
+| Second | The release has a new feature, or raises `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` or `DB_VERSION`. |
+| Third | Everything else: fixes, speed, a new corpus tag, maintenance. |
+
+A release that raises a format cannot be taken back ([Recover a failed release](#recover-a-failed-release)),
+so a change of only the third number tells a maintainer that it can.
+
+The corpus tag (`v0.1.N`) counts editions of the rules. It rises on its own and says nothing about the
+app version. Settings shows both.
+
+## What the changelog says
+
+`sources/changelog.toml` is the only place where the changes for readers are written. Settings shows it,
+and the GitHub release copies it.
+
+- **Who and when:** the pull request that makes the change adds the line. A corpus pin sets `corpus`
+  and writes the `library` lines.
+- **No line needed:** the pull request description says `Reader change: none` and why. Tests,
+  documents, refactoring, and a gain in speed or size that nobody would notice need no line. CI checks
+  that one of the two is there ([Check the changelog line](#check-the-changelog-line)); the reviewer
+  checks that it is true.
+- **What to write:** one plain sentence for each thing that a reader can now do, see or stop working
+  around. Use the names on the screen. Do not say how it works. Leave out issue numbers, formats,
+  hashes, and words such as corpus, manifest or schema.
+- **Needs the new library:** when a feature shows only after the rules library is updated, the line
+  says so: "Traps can be filtered by type, after you update the rules library." If the corpus tag
+  stays the same, Settings shows no library notes, so nothing else explains that download.
+- **Before the release:** the release pull request puts the most useful line first, joins lines about
+  one thing, and aims for eight lines or fewer in each list.
+- **After the release:** a block whose version has a tag does not change. CI refuses it.
+
+## Which record holds what
+
+Write each fact once, and link to it from elsewhere.
+
+| Question | Record |
+|---|---|
+| What changed for a reader? | `sources/changelog.toml` |
+| Which commit is a version? | The tag `vX.Y.Z` on the promoted commit |
+| What do people on GitHub read? | The GitHub release: the block, copied ([Verify publication](#verify-publication), step 6) |
+| What was checked, and what was not? | One release entry in `docs/status/`. It does not repeat the changes for readers |
+| What is live now? | `docs/status.md`. Only the pull request with the release entry edits it |
+| What does `main` hold? | The files themselves: `Cargo.toml`, `sources/corpus.toml`, `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION`. No document copies them |
+| What changed in the rules text? | The message of the tag in `phynics/cast-iron-data` |
+
+A corpus pin has no entry in `docs/status/`. Its pull request records the checks, and the release entry
+links the pull requests of the pins that it ships.
+
+## When to release
+
+- The owner decides when. There is no limit on how often, and a corpus pin can ship on its own.
+- A release holds everything on `main`. Do not merge what must not ship. Only
+  [an urgent fix](#ship-an-urgent-fix) can leave the rest of `main` behind.
+- For information: a reader who takes a changed library downloads all of it, about 39 MB.
 
 ## Prepare the version and its notes
 
-Settings shows the app version and what each release changed. Both come from the commit that is
-promoted: the workspace `version` in `Cargo.toml`, and the first block of `sources/changelog.toml`
-(the comment at the top of that file explains its fields).
+1. **Raise the version** in the first pull request after a release that a reader can notice. Set
+   `version` in `Cargo.toml`, run `cargo xtask check` once so that `Cargo.lock` follows, and add a
+   block without a date at the top of `sources/changelog.toml`. If a later change calls for a higher
+   number, that pull request raises it.
+2. **Add a line** in each later pull request, as [above](#what-the-changelog-says).
+3. **Open the release pull request** when everything for the release is merged. It changes the newest
+   block and nothing else: the date, the order and the wording. The date is the day it is merged,
+   because Settings also shows the day of the promoted commit. The promotion stops when the two differ.
+4. **Start the full CI run** on the merged commit, before anything else merges:
+   `gh workflow run ci.yml --ref main`. It tests the commit that `main` has at that moment. Later merges
+   and other runs do not stop it. If it fails, merge the fix and run again. Correct the date if the day
+   has changed.
 
-1. **Raise the version** in the first pull request after a release that changes something a reader
-   can notice. Set `version` in `Cargo.toml`, run `cargo xtask check` once so that `Cargo.lock`
-   follows, and add a block without a date at the top of `sources/changelog.toml`. The second
-   number goes up for new features, the third for fixes and library updates. The first changes only
-   when the owner decides it. A feature that joins a planned fix release raises the second number
-   instead.
-2. **Add a note** to that block in each later pull request that a reader can notice. A corpus pin
-   sets `corpus` to the new tag and writes the `library` notes. Library notes belong to a corpus
-   tag, so a compiler change that alters the library under the same tag is described in `app`.
-3. **Add the date** of the release in the last pull request before the promotion, and read the
-   block once more as a reader. Then start the full CI run on the merged commit.
+Every promotion after a tagged release needs a higher version and a dated block with a note, also when a
+reader notices no change. In that case raise the third number and say "Maintenance only. Nothing changes
+for you."
 
-Every promotion after a tagged release needs a higher version and a dated block with a note, also
-when a reader notices no change. In that case raise the third number and say so in the `app` notes,
-for example "Maintenance only. Nothing changes for you."
+A compiler change that alters the library under the same corpus tag is described in `app`, because
+readers find library notes by their tag.
 
-`cargo xtask check` validates the file, and fails when its newest block does not name the corpus tag
-of `sources/corpus.toml`. The promotion helper refuses a commit when its version already has a
-`v<version>` tag on GitHub, or when its newest block belongs to another version, has no date, has no
-notes, or names another corpus tag than `sources/corpus.toml`.
+`cargo xtask check` validates the file. It fails when the newest block does not have the workspace
+version or does not name the corpus tag of `sources/corpus.toml`.
+
+### Check the changelog line
+
+`Rust checks` runs `scripts/check-changelog.py` on each pull request. It fails in two cases:
+
+- The pull request changes the app or the library, no note of an unreleased block changed, and the
+  description has no line `Reader change: none`, with nothing, punctuation or "because" after "none". A
+  new order or a date is not a changed note. The paths that count are at the top of the script. All of
+  `crates/xtask/` is among them, because it builds the site. The version files and the tests in a crate's
+  `tests/` folder are not.
+- The block of a version that has a tag changed. Only the text at the tag can be put back.
+
+The check reads the description when it runs. An edit of the description alone starts no run, so after you
+add the sentence, run the failed job again: `gh run rerun RUN_ID --failed`. A green result also stays when
+the sentence is removed later, so a reviewer reads the description.
+
+A pull request can also pass, and merge after the release that tagged its block. Readers would never see
+that note. The next promotion compares each released block with its tag and stops. Then put the old text
+back, and move the note to the newest block.
+
+To try it before you push:
+
+```sh
+python3 scripts/check-changelog.py            # without a pull request
+python3 scripts/check-changelog.py --pr 1034  # with the description of this one
+```
 
 ## Promote a tested commit
 
-Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and
-permission to push `release`. Run the commands from the repository root.
+Before the push, all of these must hold:
 
-1. Choose a full commit SHA on `main` with a successful full **CI** run for
-   that exact commit. A full run happens once a day, before a release, and after a
-   substantial change, which several can share (`AGENTS.md`, "Test scope"); if the chosen commit has none, start one while `main` still points at it with
-   `gh workflow run ci.yml --ref main`. Review all commits and changes since `release`, including changes
-   from other issues. A green feature-branch run is not the main integration run.
-   If the range includes the canonical default switch, confirm the alias-capable
-   shell from the previous PSRD release is already live and verified. An old shell
-   cannot resolve canonical bookmarks; publish and verify it before this promotion
-   (design section 6.5). The PSRD library no longer builds on `main`; build it from
-   the tag (see [Publish the PSRD library first, from the tag](#publish-the-psrd-library-first-from-the-tag)).
-2. Preview the promotion from the repository root:
+| Gate | Checked by |
+|---|---|
+| The commit is on `main`, and `release` is behind it | `promote-release.py` |
+| The block of every released version is the one at its tag | `promote-release.py` |
+| The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
+| A successful full CI run of this exact commit, on any branch, with green content, site and Chromium jobs | `promote-release.py` |
+| The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
+| The whole range is read, including changes from other issues | you |
+
+Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and permission to push
+`release`. Run the commands from the repository root.
+
+1. Choose the full SHA of a commit on `main` with a green full **CI** run for exactly that commit. A run
+   that several substantial changes shared counts, if it tested this commit ([AGENTS.md](../AGENTS.md),
+   "Test scope"). If there is none, start one while `main` still points at the commit:
+   `gh workflow run ci.yml --ref main`. If `main` has moved on, push a branch that points at the commit and
+   start the run there with `--ref BRANCH`. The `Rust checks` of a pull request are not a full run. Review all
+   changes since `release`, including changes from other issues.
+2. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
+   and the diff summary. It does not change your checkout.
 
    ```sh
    python3 scripts/promote-release.py FULL_MAIN_SHA
+   git diff origin/release FULL_MAIN_SHA
    ```
 
-   The helper fetches both branches, checks ancestry, the version and its notes,
-   and main CI, and prints the range and diff summary. It does not change your checkout. Inspect the full
-   diff with `git diff origin/release FULL_MAIN_SHA`.
 3. Publish the reviewed range:
 
    ```sh
    python3 scripts/promote-release.py FULL_MAIN_SHA --push
    ```
 
-   This uses a normal fast-forward push. It never creates, resets, or force-pushes
-   `release`. A missing branch, divergent history, missing CI, or denied push
-   stops promotion. Do not bypass these failures with a reset or force push.
-4. Link the range, issues, and exact SHA in the migration issue or a release
-   record. For a GitHub review page, open a promotion PR with base `release` and
-   head `main`, inspect its exact range, then use the helper at the reviewed SHA.
-   Publish with the helper rather than the promotion PR's Merge button. Merge,
-   squash, and rebase operations can create release-only commits that prevent
-   the next fast-forward promotion. If existing release history diverges from
-   main, integrate that history into main through a merge-commit PR, rerun main
-   CI, and review the combined range before retrying. Never rewrite release
-   history or change repository rules just to use the helper.
+   This is a normal fast-forward push. It never creates, resets or force-pushes `release`. A missing
+   branch, a divergent history, missing CI or a denied push stops it. Do not work around these failures.
 
-There is no automatic promotion from `main`. To rebuild the current release
-without moving it:
+GitHub enforces part of this with two rulesets, without exceptions for anyone: `release` cannot be
+force-pushed or deleted, and a `v*` tag cannot be moved or deleted. So check the commit before you create
+the tag: a wrong tag stays.
+
+Do not open a pull request with base `release`. Its button can create commits that exist only on
+`release` and block the next fast-forward. To read the range on GitHub, open
+`https://github.com/phynics/cast-iron/compare/release...FULL_MAIN_SHA`.
+
+If `release` ever diverges from `main`, bring its history into `main` with a merge-commit pull request,
+run the full CI again, and review the combined range. Never rewrite the history of `release`.
+
+To rebuild the current release without moving it:
 
 ```sh
 gh workflow run pages.yml --repo phynics/cast-iron --ref release
 ```
 
-Dispatch on `main`, a tag, or another branch skips both jobs once the guarded
-workflow is installed. The environment restriction also blocks the old main
-workflow during migration. The Pages concurrency group remains `pages` with
-cancellation disabled, so deployments are serialized. A queued older release
-can finish first; verify the final successful run's SHA, not just any green run.
+Both Pages jobs run only for `refs/heads/release`, and the `github-pages` environment admits only that
+branch. Deployments run one after another, so check the SHA of the last successful run. Pages uses GitHub
+Actions (`build_type: workflow`). The API still shows `source.branch: main`; that field has no effect.
+Do not switch to publishing from a branch folder, which would publish the source.
 
-## Publish the PSRD library first, from the tag
+## Verify publication
 
-The upstream import was removed from `main` after the library moved to the pinned
-plain-text corpus. The git tag `psrd-last-buildable` (commit
-`9800663202f4cb9bcd4fad1af43c5ebf884b4a09`) is the last commit that builds the PSRD
-library from PSRD-Data and Pathfinder Data 1e. The first release step publishes the
-alias-capable shell on the PSRD library from that tag (design section 6.5); the canonical
-library follows from `main` in a second step. Nothing on `main` builds the PSRD library, so
-never delete or move the tag.
-
-The commands use two checkouts that sit next to each other. Replace the names if yours
-differ, but keep both outside any other repository:
-
-- `../cast-iron` is your checkout of this repository on `main` (the **main checkout**).
-- `../cast-iron-psrd` is a new worktree of the tag (the **tag worktree**).
-
-Run each command from the directory in its `cd` line. The tag worktree needs the same tools
-as `main`: Rust, Trunk, Node, and Python 3.
-
-1. **Build the canonical library on `main`.** The upgrade check below needs it, and the
-   second release step publishes it.
+1. Read the **Deploy to GitHub Pages** run. Confirm `headBranch: release`, the expected SHA, and a
+   successful deploy job:
 
    ```sh
-   cd ../cast-iron
-   git switch main && git pull --ff-only
-   cargo xtask fetch-sources
-   cargo xtask content
+   gh run list --repo phynics/cast-iron --workflow pages.yml --branch release --limit 5
    ```
 
-   This writes `../cast-iron/generated/content/`. The build fails if an id listed in
-   `sources/published-ids.txt` no longer resolves.
-
-2. **Build the PSRD library in a worktree of the tag.**
+2. Open `https://phynics.github.io/cast-iron/` in a fresh browser profile. Check
+   asset loading under `/cast-iron/`, install the library, open a known entry,
+   then go offline and reload. Check navigation and search, console errors,
+   and third-party requests. Use the [verification guide](../.agents/skills/verify/SKILL.md)
+   for affected acceptance tests.
+3. Request one `.gz` file of the live library:
 
    ```sh
-   cd ../cast-iron
-   git fetch origin tag psrd-last-buildable
-   git worktree add --detach ../cast-iron-psrd psrd-last-buildable
-   cd ../cast-iron-psrd
-   cargo xtask fetch-sources
-   cargo xtask content --psrd
+   curl -s https://phynics.github.io/cast-iron/content/manifest.json   # the version, and the row of the file
+   curl -sI https://phynics.github.io/cast-iron/content/VERSION/search.bin.gz
+   curl -s https://phynics.github.io/cast-iron/content/VERSION/search.bin.gz | sha256sum
    ```
 
-   `fetch-sources` at the tag downloads the pinned PSRD-Data and Pathfinder Data 1e archives
-   and the corpus into `.cache/sources`. `content --psrd` writes the library
-   `vcdd730994d863e50` (9,990 entries) to `generated/psrd/`.
-
-3. **Check that the canonical library resolves every id the PSRD release published.** Run the
-   tag's script, because `main` no longer ships it or its legacy-id snapshot, and name the
-   main checkout's library by path:
+   The response has `Content-Type: application/gzip` and no `Content-Encoding`. Its length and SHA-256 are
+   the `bytes` and `sha256` of its row in the manifest.
+4. Check a profile that had the previous release. In Settings, check for an app update and reload when
+   offered. The library update is a separate step. Stars, active books and offline reading must survive
+   both, and Settings must show the notes of the release.
+5. If a live check fails, do not create the tag. The fix can go out under the same version: promote it
+   with `--replace-failed-release` ([Recover a failed release](#recover-a-failed-release)). Without that
+   option the helper refuses the version that `release` already has, in case the tag was only forgotten.
+   Set the date of the block to the day of the new commit before you start its full CI run.
+6. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
+   marks the version as used, so the next promotion needs a higher one:
 
    ```sh
-   cd ../cast-iron-psrd
-   python3 scripts/check-library-upgrade.py generated/psrd ../cast-iron/generated/content
+   gh release create v1.1.0 --repo phynics/cast-iron --target FULL_MAIN_SHA --title "Cast Iron 1.1" --notes-file NOTES.md
    ```
 
-   It must exit 0 and report `"missing_ids": 0`, `"unresolvable_ids": []`, `"alias_problems": 0`,
-   and `"dangling_references": 0`. The aliases it resolves are the compiled form of
-   `aliases.toml` in the corpus. For `main` at `9800663` it reports 9,968 old ids and 0 of each
-   problem.
+   The notes hold, in this order: the link to the app; `What is new`, the lines of the block without
+   changes, app first and then library; `Known limits`, with what was not tested; a compare link to the
+   previous tag; and the statement that the project is unofficial, with its licenses, as in
+   [v1.0.0](https://github.com/phynics/cast-iron/releases/tag/v1.0.0).
+7. Open one pull request with the record:
+   - the release entry `docs/status/YYYY-MM-DD-release-X-Y-Z.md`: the full SHA, the compare link, the
+     content version, the CI and Pages runs, the local, upgrade and live checks with their results, and
+     what was not checked;
+   - the lines of `docs/status.md`;
+   - new lines of `sources/published-ids.txt` ([Published ids](#published-ids)), or the sentence in the
+     entry that there are none.
 
-4. **Prepare the release commit from the tag.** The Pages workflow at the tag builds the
-   canonical default. Make one commit that builds the PSRD library instead:
+## Ship an urgent fix
+
+A fix is urgent when the app does not open or install, loses saved data, fails offline, or shows
+something that it must not publish. Everything else goes out with an ordinary release of `main`.
+
+**When `main` can ship:** merge the fix, then release `main` as usual. This is the normal way, and a
+reason to keep `main` close to releasable.
+
+**When `main` cannot ship:** fix the published version. Readers then get only the fix. They keep their
+library, unless the fault is in it.
+
+1. Branch from `origin/release` and make the fix. Do not raise a format. Change the corpus pin only when
+   the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
+   higher corpus tag, pin that one, and write its `library` line.
+2. Raise the third number above the live version, and add a dated block for it above the live one. Note
+   the last commit: it is the release commit, and its day must be the date of the block. Until 1.1.0 ships there is no live block: v1.0.0 has the
+   version `0.1.0` in `Cargo.toml` and no `sources/changelog.toml`. Set the version to `1.0.1`, and add the
+   file with a dated block for it.
+3. Open a pull request to `main` and merge it like any other, on a review and `Rust checks`. In the
+   conflict, merge `main` into the branch, keep the version of `main`, and put the block of the fix below
+   the unreleased one. Three rules of `cargo xtask check` can need more in the same merge:
+   - The version of `main` must be higher than that of the fix. If it is not, raise it in `Cargo.toml` and
+     in the unreleased block.
+   - The corpus tag of `main` must not be lower than that of the fix. If the fix changed the pin, `main`
+     needs a corpus tag that is at least as high and also holds the correction.
+   - The unreleased block must not have an earlier date than the fix. If it has one, remove it; the
+     release pull request of `main` sets it again.
+
+   Use a merge commit, so that the release commit becomes part of the history of `main`.
+4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
+   commit of `main`, so keep a branch on it and start the run there:
+   `gh workflow run ci.yml --ref BRANCH`.
+5. Promote the release commit, not the merge, and verify it like any release. The helper runs from your
+   checkout, so use the one on `main`: `release` can hold an older helper.
+
+## Recover a failed release
+
+If the build or the deployment fails, the previous site stays live. Read the failed job. For a passing
+fault, rerun the failed run if its SHA is still the intended release, or dispatch `pages.yml` on
+`release` as shown above. Verify the SHA of the deployment. For a fault in the code, fix it and promote the
+new commit under the same version with `--replace-failed-release`.
+
+For a fault that readers have, move forward. What can be taken back depends on the release:
+
+| The release changed | Can it be taken back? |
+|---|---|
+| Only the app | Yes. A revert with a higher version reaches readers as an ordinary update. |
+| The library, with the same `SCHEMA_VERSION` | Yes. The app offers every library that differs from the installed one, also an earlier one, as a full download. |
+| `SCHEMA_VERSION` | No. An older app cannot read the installed library and asks the reader to download again, which fails offline. Fix forward. |
+| `INDEX_FORMAT_VERSION` | No. An older app cannot read the installed search index. Fix forward. |
+| `DB_VERSION` in `crates/web/src/store.rs` | No. A browser does not open a newer database for older code. Fix forward. |
+
+To revert a change:
+
+1. Create a fix branch from current `origin/main`, or from `origin/release` when `main` cannot ship
+   ([Ship an urgent fix](#ship-an-urgent-fix)). Link the regression issue.
+2. Run `git revert BAD_COMMIT_SHA` for each identified change, newest first.
+   For a merge commit, inspect its parents and use `git revert -m 1 MERGE_SHA`
+   only when parent 1 is the intended baseline. Resolve conflicts and inspect
+   the complete diff. Keep the release workflow, deployment policy, and format
+   compatibility fixes. Do not restore the entire repository to an old tree.
+3. Give the fix its own version when the regression shipped under a tagged one. A revert can take
+   the used version and its notes back into the tree, and the helper refuses a used version. Keep
+   `sources/changelog.toml` as it is on `main`, or restore it from there; raise the third number of
+   `version` in `Cargo.toml` above the last `v<version>` tag; and add a dated block for it with a note
+   that says what the fix does for a reader. Do not remove or edit the block of the bad release:
+   readers have it installed. To take back a corpus pin, tag the good content again under a higher
+   corpus tag and pin that one, because `cargo xtask check` refuses a corpus tag that is older than
+   the one in the block below.
+4. Run `cargo xtask check` and the affected built-site/browser checks. For content
+   changes, recompile before building and verify upgrade compatibility.
+5. Release it from `main`, or as [an urgent fix](#ship-an-urgent-fix).
+
+Do not reset `release` backward or redeploy an old commit as a shortcut. Reverting files does not undo
+what is stored on a device, and an offline device can keep the previous app until it reconnects and the
+reader taps Reload. Keep the readers for formats that were published. Clearing site data deletes stars and
+libraries and is not a recovery step.
+
+## Upgrade check for a format change
+
+Run this before the promotion of a release that raises `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` or
+`DB_VERSION`, or that changes how `web/sw.js` or the installer stores files. Use Chromium and WebKit, one
+profile in each, at phone size ([verification guide](../.agents/skills/verify/SKILL.md)).
+
+1. Build the published release in a worktree of its own, keep a copy of its library, and serve it:
 
    ```sh
-   cd ../cast-iron-psrd
-   git switch -c release-prep-psrd
+   git worktree add --detach ../cast-iron-release origin/release
+   cd ../cast-iron-release
+   cargo xtask fetch-sources && cargo xtask content
+   cargo xtask build-site --public-url /cast-iron/
+   cp -R dist/content ../previous-content
+   node tests/e2e/server.mjs
    ```
 
-   In `.github/workflows/pages.yml`, change one line in the `Build the site` step:
+   Open `http://127.0.0.1:4318/cast-iron/`. Install the library, star entries that the change touches,
+   change the active books, and leave a Continue reading point.
+2. Stop that server. Build the new version in its own checkout with the same two `cargo xtask` lines, and
+   serve it on the same address, because the browser keeps the profile by address. The old app must keep
+   its library. When the schema rises, it must refuse the new library with the message that asks for an app
+   update.
+3. Reload into the new app. It must open the old library, also offline.
+4. Start the library update and interrupt it with the `stall` hook of the test server. The old library
+   must stay active. Resume must finish the update and fetch only the missing files.
+5. After activation, the stars, active books and reading point are kept, **Verify library** passes, an
+   offline reload works, and the old cache is gone.
+6. In a fresh profile, damage one file with the `corrupt` hook. The install must stop with an error, offer
+   Retry and activate nothing.
 
-   ```diff
-   -            cargo xtask build-site --public-url /cast-iron/ && exit 0
-   +            cargo xtask build-site --psrd --public-url /cast-iron/ && exit 0
-   ```
-
-   and update the comment above the step to say that `build-site` compiles the PSRD library
-   (`--psrd`). Change nothing else. The dataset cache needs no new key: the step
-   `Read the pinned dataset commits` keys `.cache/sources` on
-   `psrd-data-<PSRD-Data commit>-pf-<Pathfinder Data 1e commit>`, and `--psrd` reads the same
-   two archives that `fetch-sources` downloads (the corpus lands in the same directory and is
-   verified by tree hash whatever the cache holds). Commit it:
-
-   ```sh
-   git commit -am "Build the Pages site from the PSRD library"
-   git push origin release-prep-psrd
-   ```
-
-5. **Verify the prepared commit before it goes near `release`.** Pages only deploys from
-   `release`, so dispatching `pages.yml` on the prep branch skips both jobs. Verify in the tag
-   worktree and with the tag's own full CI instead:
-
-   ```sh
-   cd ../cast-iron-psrd
-   cargo xtask build-site --psrd --public-url /cast-iron/
-   python3 scripts/check-publication.py
-   npm --prefix tests/e2e ci
-   CAST_IRON_CONTENT=generated/psrd npm --prefix tests/e2e test -- reference search install legal \
-     --project=chromium \
-     --grep-invert "Publication filter|Publication name box|Equal relevance ranks|creature spell lists use readable"
-   gh workflow run ci.yml --repo phynics/cast-iron --ref release-prep-psrd
-   ```
-
-   `check-publication.py` must exit 0 and the Chromium run must pass (30 tests). The full
-   suite does not run against the PSRD library at the tag: `entry-header.spec.ts` needs an
-   entry that several books publish, and the PSRD library has none, so Playwright stops at
-   load. The four excluded names are the product-line and tier tests plus one
-   creature-formatting test, which expect data the PSRD library lacks. Wait for the
-   `ci.yml` run on `release-prep-psrd` to succeed, including its PSRD determinism steps. Record
-   the exact prep commit SHA, the library version `vcdd730994d863e50`, and these results in
-   the migration issue.
-
-6. **Publish it.** `scripts/promote-release.py` accepts only a commit that is an ancestor of
-   `origin/main` and has a successful `ci.yml` run on `main` for that exact SHA. At publication the
-   prep commit was neither, so the helper refused it. Step 7 later makes it an ancestor of `main`,
-   but it never gets a `main` CI run, so the helper still refuses it. The owner chose a one-time fast-forward push of the verified
-   prep commit (decided 2026-11-06 in #127; see `docs/decisions/2026-11-06-two-step-release.md`). The helper stays unchanged:
-
-   ```sh
-   git push origin PREP_SHA:refs/heads/release
-   ```
-
-   `release` must be an ancestor of the prep commit, so the push never resets or forces. The
-   2026-11-06 release used this push once, for `ae032ba`. Any later PSRD-first release needs a new
-   owner decision.
-
-   The push triggers `pages.yml` from the prep commit. Then follow
-   [Verify publication](#verify-publication) for the exact SHA, and check the installed shell
-   and library as that section describes.
-
-7. **Bring the release history into `main`.** The canonical promotion requires `origin/release`
-   to be an ancestor of the promoted `main` commit, which the prep commit is not yet. Integrate
-   it with a merge commit that keeps the tree of `main` unchanged, so the `--psrd` workflow edit
-   never reaches `main`:
-
-   ```sh
-   cd ../cast-iron
-   git fetch origin
-   git switch -c integrate-psrd-release origin/main
-   git merge --no-ff -s ours origin/release -m "Integrate the PSRD release history"
-   git diff --stat origin/main HEAD
-   git push -u origin integrate-psrd-release
-   ```
-
-   `git diff --stat origin/main HEAD` must print nothing. Open a PR to `main` and merge it with
-   a merge commit (not squash or rebase). Then start a full CI run on the new `main` head
-   (`gh workflow run ci.yml --ref main`) and promote that SHA with
-   [Promote a tested commit](#promote-a-tested-commit).
-
-8. **Clean up.**
-
-   ```sh
-   cd ../cast-iron
-   git worktree remove ../cast-iron-psrd
-   ```
-
-   Keep the tag and the `release-prep-psrd` branch until the canonical library is live and
-   verified.
+A finished example with the hook commands is the schema 7 to 8 check in the
+[older runbooks](research/release-runbooks-before-v1.md#schema-7-to-8-upgrade-check). Put the result in
+the pull request that raises the format and link it from the release entry.
 
 ## Published ids
 
@@ -272,14 +363,14 @@ git add sources/published-ids.txt
 ```
 
 The command adds the ids of `generated/content` (every entry id and every alias `old` id) to
-the file and keeps it sorted. Commit the added lines with the release record. The file only
-grows: never delete or edit a line. An id that must truly go away needs an `aliases.toml` row
+the file and keeps it sorted. Run it on the released commit, and commit the added lines with the
+release entry. The file only grows: never delete or edit a line. An id that must truly go away needs an `aliases.toml` row
 that sends it to a live entry.
 
 ## Size budget
 
-`sources/size-budget.toml` holds three limits in bytes. Each is the size measured on a build plus
-about 5%:
+`sources/size-budget.toml` holds three limits in bytes. Its comments give the measurements. The two
+library limits have about 5% of room; the WASM limit has almost none, on purpose:
 
 - `library_bytes`: what a device downloads and stores. `cargo xtask size-budget` reads it from the
   manifest of `generated/content`: `total_bytes` (the sum of the stored `.gz` files) plus the size
@@ -289,9 +380,7 @@ about 5%:
   the memory peak of a read.
 - `wasm_bytes`: the WASM binary in `dist/`.
 
-`library_bytes` and `largest_file_bytes` were reset on 2026-11-27, when the library became gzip
-files (schema 8, `docs/decisions/2026-11-27-precompressed-library.md`): the library is about
-44.6 MB and `search.bin` about 68.8 MB decoded. The CI **Build the site** job runs
+The CI **Build the site** job runs
 `cargo xtask size-budget` after the site build, and the job fails when any measure is over its
 limit. The message names each overrun.
 
@@ -355,185 +444,9 @@ never writing a manifest after a failed gate.
 `pages.yml` runs the compile once, outside the three-attempt loop, so a retry repeats only the
 Trunk build and never re-runs a failed gate.
 
-## Schema 7 to 8 upgrade check
+## Older procedures
 
-Schema 8 ships and stores the library precompressed, as `.gz` files
-(`docs/decisions/2026-11-27-precompressed-library.md`). Run this check before the promotion that
-ships slice 3 of #746 (the compiler writing schema 8), from a profile on the previous release, so
-that a schema-7 library and its saved data meet the new shell and the compressed library. Steps 1 to
-6 run locally in Chromium and WebKit, step 7 on the iPhone simulator, and step 8 after the
-deployment. Drive the app by hand
-([verification guide](../.agents/skills/verify/SKILL.md), section 3), and compare each step with its
-expected result.
-
-Keep the previous release's `content/` directory outside `dist/` and `generated/`, as
-`../previous-content/` below, so that the uncompressed library can be installed again
-([verification guide](../.agents/skills/verify/SKILL.md), "Corpus and schema changes").
-
-1. **Install the previous release.** Build the last published release in a detached worktree of
-   `origin/release`, keep its library, and serve it:
-
-   ```sh
-   git worktree add --detach ../cast-iron-release origin/release
-   cd ../cast-iron-release
-   cargo xtask build-site --public-url /cast-iron/
-   cp -R dist/content ../previous-content
-   node tests/e2e/server.mjs
-   ```
-
-   In Chromium and WebKit, open `http://127.0.0.1:4318/cast-iron/` in a fresh profile, install the
-   library, star entries, change the active books, open a chapter URL such as
-   `#/browse/book/core-rulebook/getting-started` (for Continue reading), and open an entry. The
-   active library is schema 7.
-
-2. **Serve the new build.** From the main checkout, build and serve it on the same origin and port:
-
-   ```sh
-   cd ../cast-iron
-   cargo xtask build-site --public-url /cast-iron/
-   node tests/e2e/server.mjs
-   ```
-
-   Open the same profile and run the explicit update check (Settings → Check now), plus the daily
-   check. The explicit check refuses the schema-8 manifest with the reload message; the daily
-   check ignores the error, records `update_check` with `known_version: null`, and shows no
-   message. `curl -s http://127.0.0.1:4318/__test/state` lists `content/manifest.json` in its log
-   and no `.gz` file. Settings → Diagnostics, "Device and library", still shows the schema-7
-   library: the `library:` line reads `content format 7`, and `library id:` names the schema-7
-   content version.
-
-3. **Apply the shell update.** Reload when the app offers it. The new shell opens the installed,
-   uncompressed schema-7 library before any library update: an entry, a search, the stars and an
-   offline reload all work, and the library stays schema 7.
-
-4. **Interrupt the library update.** Set the `stall` hook on one `.gz` file of the new library, start
-   the update, and close the page once the request stalls:
-
-   ```sh
-   curl -s -X POST http://127.0.0.1:4318/__test/hook \
-     -H 'content-type: application/json' \
-     -d '{"path": "content/<version>/entries/<shard>.json.gz", "mode": "stall"}'
-   ```
-
-   On reopen the old library is active and readable. With #747 merged, Settings shows the paused
-   update. Resume skips the cached `.gz` files (`resumed_files` above 0 in Diagnostics) and fetches
-   only the remaining uncached files (only the stalled file when one file was stalled).
-
-5. **Check the activated library.** After activation, the progress total and "Size on this device"
-   read about 42.5 MB (the app computes binary MiB and labels it `MB`: ~44.5 decimal MB / ~42.5 MiB),
-   and the old cache is gone. After reopening the profile (in the same session the browser can
-   still report ~263 decimal MB), `navigator.storage.estimate()` drops by about 170 decimal MB.
-   Stars, active books, and Continue reading survive. "Verify library" passes, and an offline
-   reload works.
-
-6. **Corrupt one file.** In a fresh profile, set the `corrupt` hook on one `.gz` file (the same
-   request, with `"mode": "corrupt"`) and start a library install. The install stops with an
-   integrity error after its retries and shows a Retry button, and nothing is activated.
-
-7. **Measure a phone.** On the iPhone simulator (iOS 16.4 or later), install the library and record
-   the `search.bin` read time that Diagnostics shows. A phone is slower than the desktop browsers
-   of the decision's section 4, so this is the real cost of the `DecompressionStream` path.
-
-8. **Check the live `.gz` headers.** After the deployment, request one `.gz` file of the live
-   library:
-
-   ```sh
-   curl -sI https://phynics.github.io/cast-iron/content/<version>/search.bin.gz
-   curl -s https://phynics.github.io/cast-iron/content/<version>/search.bin.gz | sha256sum
-   ```
-
-   The response has `Content-Type: application/gzip`, no `Content-Encoding`, and a length equal to
-   `bytes` of that row in the live `content/manifest.json`. The SHA-256 equals the row's `sha256`.
-
-The result is the release's `docs/status/YYYY-MM-DD-<slug>.md` entry
-([Verify publication](#verify-publication), step 4). It records the schema versions exercised, the
-Chromium and WebKit results of steps 1 to 6, the iPhone simulator reading of step 7, and the live
-header and hash check of step 8, separate from CI and the deployment. Do not promote until steps 1
-to 7 pass.
-
-## Verify publication
-
-1. Read the **Deploy to GitHub Pages** run and its deployment status. Confirm
-   `headBranch: release`, the expected SHA, and a successful deploy job:
-
-   ```sh
-   gh run list --repo phynics/cast-iron --workflow pages.yml --branch release --limit 5
-   gh api repos/phynics/cast-iron/pages
-   gh api repos/phynics/cast-iron/environments/github-pages/deployment-branch-policies
-   ```
-
-2. Open `https://phynics.github.io/cast-iron/` in a fresh browser profile. Check
-   asset loading under `/cast-iron/`, install the library, open a known entry,
-   then go offline and reload. Check navigation and search, console errors,
-   and third-party requests. Use the [verification guide](../.agents/skills/verify/SKILL.md)
-   for affected acceptance tests.
-3. Check an existing installed profile separately. In Settings, check for an
-   app update and reload when offered. Library download/update is a separate
-   action. Verify stars, active books, and offline reading survive both.
-   For corpus/schema changes, retain the previous library outside build output
-   and complete the upgrade checks before promotion.
-4. Add a status log entry, `docs/status/YYYY-MM-DD-<slug>.md`, with local, CI, deployment, and live results separately, and update
-   the release lines of `docs/status.md`. Record exact app SHA and content version. A successful YAML check or deployment
-   alone does not verify existing offline clients or physical devices.
-5. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag marks
-   the version as used, so the next promotion needs a higher one. Write the notes from the block of
-   `sources/changelog.toml`:
-
-   ```sh
-   gh release create v1.1.0 --repo phynics/cast-iron --target FULL_MAIN_SHA --title "Cast Iron 1.1" --notes-file NOTES.md
-   ```
-
-   If a live check fails, do not create the tag. The fix can go out under the same version.
-
-## Recover a failed release
-
-If build or deploy fails, the last successful Pages deployment remains the
-baseline. Read the failed job output. For a transient failure, rerun that failed
-run only if its SHA is still the intended release. Otherwise dispatch the current
-`release` with the command above. Verify the resulting deployment SHA.
-
-For a shipped regression, prefer a forward fix. To revert a change while keeping
-history and the release guard:
-
-1. Create a fix branch from current `origin/main` and link the regression issue.
-2. Run `git revert BAD_COMMIT_SHA` for each identified change, newest first.
-   For a merge commit, inspect its parents and use `git revert -m 1 MERGE_SHA`
-   only when parent 1 is the intended baseline. Resolve conflicts and inspect
-   the complete diff. Keep the release workflow, deployment policy, and format
-   compatibility fixes. Do not restore the entire repository to an old tree.
-3. Give the fix its own version when the regression shipped under a tagged one. A revert can take
-   the used version and its notes back into the tree, and the helper refuses a used version. Keep
-   `sources/changelog.toml` as it is on `main`, or restore it from there; raise the third number of
-   `version` in `Cargo.toml` above the last `v<version>` tag; and add a dated block for it with a note
-   that says what the fix does for a reader. Do not remove or edit the block of the bad release:
-   readers have it installed. To take back a corpus pin, tag the good content again under a higher
-   corpus tag and pin that one, because `cargo xtask check` refuses a corpus tag that is older than
-   the one in the block below.
-4. Run `cargo xtask check` and the affected built-site/browser checks. For content
-   changes, recompile before building and verify upgrade compatibility.
-5. Open and merge a fix PR to `main`, wait for its exact main CI, then promote
-   that SHA with the helper. Review the entire release range: other integrated
-   changes may also be included. Verify fresh and existing profiles again.
-
-Do not reset `release` backward or redeploy a historical main workflow as a
-rollback shortcut. An older app may not understand a newer installed library,
-search index, or saved-data format. Reverting bytes does not undo IndexedDB or
-Cache API state, and offline devices may keep the previous shell until they
-reconnect and accept Reload. Preserve readers for already-published formats or
-ship a forward compatibility fix. Clearing site data deletes local stars and
-libraries and is not a routine recovery step.
-
-## Bootstrap and finish this migration
-
-On 2026-11-03, `release` was created at the successfully published main commit
-`d48eaa3c8dce901b80a777600ae09238647c41cd`. The existing environment branch rule
-was changed from `main` to `release`; no reviewer or timer gate was added.
-Pages remains in Actions mode. The live artifact was not replaced by that setup.
-
-The guarded workflow is initially a PR against `main`. After it merges and main
-CI succeeds, promote its full SHA using the steps above. The first release push
-installs and runs the new workflow. Until then the bootstrap release has the old
-workflow: pushes to it do not deploy, and dispatch on `release` can rebuild the
-baseline. Main publication is already blocked by the environment rule. Record
-first release CI/deployment and live checks in
-[#10](https://github.com/phynics/cast-iron/issues/10) before calling rollout complete.
+The runbooks of finished migrations are in
+[release-runbooks-before-v1.md](research/release-runbooks-before-v1.md): the PSRD library from the tag
+`psrd-last-buildable`, the schema 7 to 8 check, and the start of the `release` branch. Never delete or
+move that tag.

@@ -1,8 +1,8 @@
 ---
 title: "One file per decision and per status entry"
 date: 2026-11-17
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-release-and-changelog-policy"]
 issues: [462]
 prs: []
 area: process
