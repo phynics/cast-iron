@@ -113,5 +113,6 @@ largest_file_bytes = 30970000
 # Measured 4,431,953 bytes.
 # A search starts with the key press, and the rows come before the files of the rules (the decision
 # 2026-12-24-search-starts-with-the-key): the index read as a stream, the notes on listed rules, and spell
-# lists drawn in frames. Added 8,128 bytes. Measured 4,421,151 bytes.
-wasm_bytes = 4424000
+# lists drawn in frames. Added 8,128 bytes alone. Measured 4,437,356 bytes, with #1066 and the new page of the
+# attack routine (#1016).
+wasm_bytes = 4440000

@@ -3,14 +3,14 @@ title: "A search starts with the key press, and reads no file before its rows"
 date: 2026-12-24
 status: current
 superseded_by: []
-issues: []
+issues: [1091]
 prs: []
 area: search
 ---
 
 # A search starts with the key press, and reads no file before its rows, 2026-12-24
 
-The owner asked for instant search on older phones. Neither the ranking nor the format of the index changes. This replaces the fixed pause in [Quick search suggestions and recent searches](2026-11-06-quick-search-suggestions-and-recent-searches.md), and how the file is read in [The search index loads in steps](2026-12-24-the-search-index-loads-in-steps.md).
+Refs [#1091](https://github.com/phynics/cast-iron/issues/1091), which holds the measurements. The owner asked for instant search on older phones. Neither the ranking nor the format of the index changes. This replaces the fixed pause in [Quick search suggestions and recent searches](2026-11-06-quick-search-suggestions-and-recent-searches.md), and how the file is read in [The search index loads in steps](2026-12-24-the-search-index-loads-in-steps.md).
 
 - **The pause follows the search.** A lookup used to wait 100 ms after each key in Quick search and 80 ms on the results page, which was longer than the search itself. After a search that kept the page busy for at most 120 ms, the next one waits 0 ms in Quick search and 40 ms on the results page. A fast typist presses the next key later than that, so such a search holds up no key. After a slower one the old pause stays, so a slow phone does not run a search for each letter of a fast word. The time includes the drawing of the rows, but not the frame that the browser then paints. With a limit of 50 ms, a phone at a quarter of the speed of the test computer fell back to the old pause for searches that took 60 to 100 ms. `typing_pause` in `views/util.rs` is the rule. The 40 ms stay because each run on the results page writes the address, a held key repeats every 33 ms, and Safari refuses more than 100 address changes in 30 seconds.
 - **Letters before rows.** On a slow phone a search of the results page can take longer than the gap between two keys. After a typed text the page therefore handles the keys that came during the search before it draws the rows. When the field then holds another text, the search for that text replaces this one, which ends without rows. A text of one letter waits 250 ms, because its search takes several times as long as any other and the next letter usually comes sooner.
