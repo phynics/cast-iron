@@ -170,6 +170,7 @@ test("The header button lasts five launches, and Settings keeps offering install
   await waitReady(page);
   expect(await launches(page)).toBe("1");
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/");
   expect(await launches(page)).toBe("1");
   await expect(headerButton(page)).toBeVisible();

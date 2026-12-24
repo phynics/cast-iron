@@ -293,6 +293,7 @@ installedTest("The groups the reader opened stay open on Back, before the scroll
   await page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle').click();
   await expect(page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle')).toHaveAttribute("aria-expanded", "false");
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/books");
   await expect(page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle')).toHaveAttribute("aria-expanded", "false");
   await expect(adventures.locator(".tier-toggle")).toHaveAttribute("aria-expanded", "true");
