@@ -160,7 +160,7 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   await expect(damage).not.toHaveAttribute("aria-invalid", "true");
   await damage.fill("1d8");
   await form.getByLabel("Critical").fill(" 19-20/x2 ");
-  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d8+4");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d8+4, 19–20/×2");
   await button(form, "Save").click();
   await expect(dialog(page)).toBeHidden();
   // The button that opened the form is gone, so the title has the focus.
