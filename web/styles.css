@@ -1146,6 +1146,16 @@ mark {
   font-variant-numeric: tabular-nums;
 }
 
+/* The challenge rating and size of a stat set go below its name where the row is too narrow. */
+.stat-sets .jump {
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.stat-sets .jump-count {
+  margin-left: 0;
+}
+
 .jump-list,
 .plain {
   list-style: none;
@@ -2729,8 +2739,8 @@ mark {
   font-weight: 700;
 }
 
-.stat-block dl,
-.stat-block dd {
+/* No weight, so the margins of the strips below win. */
+:where(.stat-block dl, .stat-block dd) {
   margin: 0;
 }
 
@@ -2873,6 +2883,17 @@ mark {
   }
 }
 
+/* The smallest phones: `instantaneous` just fits half a row. */
+@container (max-width: 20rem) {
+  .stat-cell {
+    padding-right: var(--space-1);
+  }
+
+  .stat-cell dd {
+    font-size: var(--step-0);
+  }
+}
+
 /* Very large text: a word such as `instantaneous` no longer fits half a row. */
 @container (max-width: 17rem) {
   .stat-strip {
@@ -2902,9 +2923,10 @@ mark {
 }
 
 /* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one
-   block. Orange belongs to rules, section headings and links. */
+   block. A block that holds its sections leaves the headings after it alone: they name abilities.
+   Orange belongs to rules, section headings and links. */
 .stat-section,
-.rich:has(> .stat-block :is(.strip-vitals, .stat-section)) > [data-printed-level="3"] {
+.rich:has(> .stat-block .strip-vitals):not(:has(> .stat-block .stat-section)) > [data-printed-level="3"] {
   margin: var(--space-4) 0 var(--space-1);
   padding-top: var(--space-2);
   border-top: 1px solid var(--line);
