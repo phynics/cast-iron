@@ -97,5 +97,6 @@ largest_file_bytes = 30970000
 # the step loader, the shared load and the pauses between the steps. Added 6,232 bytes. Measured 4,311,466 bytes.
 # A book page lists its entries (#1014): the strip of parts, the find field and order of a kind, the
 # page numbers and ratings read from the entry files, rows drawn in frames, and the new address with
-# its old forms. The contents tree went. Added 49,514 bytes. Measured 4,360,980 bytes.
-wasm_bytes = 4364000
+# its old forms. The contents tree went. Added 49,571 bytes. Measured 4,361,037 bytes.
+# The room above that is for #1037 and #1043, which merge at the same time and add about 1.5 KB.
+wasm_bytes = 4366000

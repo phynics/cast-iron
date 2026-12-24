@@ -136,7 +136,7 @@ pub fn book_list(
     chapters: Option<(usize, Shared<ChapterView>)>,
     marked: Signal<Option<EntryId>>,
 ) -> AnyView {
-    // A book can have chapters of which none is listed, such as Monster Codex.
+    // A book can have known chapters of which none is listed.
     let chaptered = lookup.book_at(index).is_some_and(knows_chapters);
     let mut book = Book {
         library: library.clone(),

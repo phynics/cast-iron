@@ -1030,7 +1030,7 @@ export const chapterLinks = (page: Page) => page.locator("ol.book-rows > li > a"
 
 /**
  * Whether a book opens on its chapters: they are known (other books have only lists by page,
- * `is_page_list`), and at least one holds rules. Monster Codex and NPC Codex list none.
+ * `is_page_list`), and at least one of them holds rules.
  */
 export const hasChapterList = (book: BookTree) =>
   book.chapters.some((node) => node.title !== "Page order" && node.title !== "Unpaged") && listedChapters(book).length > 0;
