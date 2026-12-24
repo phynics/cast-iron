@@ -1,15 +1,16 @@
 //! On-disk layout: header, then three independently decodable sections
 //! (metadata, postings, stored text), each postcard-encoded.
 
+use crate::SearchIndex;
 pub(crate) use crate::metadata::DocMeta;
 use crate::metadata::{
     MetaSection, decode_v2 as decode_legacy_meta, decode_v3 as decode_meta_v3,
     encode_v2 as encode_legacy_meta, encode_v3 as encode_meta_v3,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use std::ops::Range;
 
 pub(crate) const MAGIC: &[u8; 4] = b"CIDX";
-pub(crate) const HEADER_LEN: usize = 4 + 4 + 3 * 4;
 
 /// Errors from decoding an index.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,23 +35,16 @@ impl std::fmt::Display for IndexError {
 impl std::error::Error for IndexError {}
 
 /// Sorted term table plus delta/varint-coded postings.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
 pub(crate) struct PostingsSection {
     pub terms: Vec<String>,
     pub dfs: Vec<u32>,
     /// `terms.len() + 1` offsets into `blob`.
     pub offsets: Vec<u32>,
-    #[serde(deserialize_with = "read_blob")]
     pub blob: Vec<u8>,
     /// Runtime interpretation; omitted from the serialized section.
     #[serde(skip)]
     pub packed: bool,
-}
-
-// Postcard represents &[u8] and Vec<u8> identically. Copy the slice once
-// instead of dispatching the deserializer once per byte of postings.
-fn read_blob<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-    <&[u8]>::deserialize(d).map(<[u8]>::to_vec)
 }
 
 pub(crate) use crate::excerpts::TextSection;
@@ -200,7 +194,7 @@ pub(crate) fn encode(
         encode_meta_v3(m)
     };
     let (p, t) = (enc(postcard::to_allocvec(p)), t.encode(version));
-    let mut out = Vec::with_capacity(HEADER_LEN + m.len() + p.len() + t.len());
+    let mut out = Vec::with_capacity(IndexLoader::HEADER_LEN + m.len() + p.len() + t.len());
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&version.to_le_bytes());
     for s in [&m, &p, &t] {
@@ -212,48 +206,142 @@ pub(crate) fn encode(
     out
 }
 
-pub(crate) fn decode(
+/// Splits a section that ends in a byte string: what comes before it, and those bytes. They keep the
+/// buffer of the section, so the largest part of an index is never in memory twice.
+pub(crate) fn split_blob<T: serde::de::DeserializeOwned>(
+    mut section: Vec<u8>,
+) -> Option<(T, Vec<u8>)> {
+    // Postcard writes a byte string as its length and the bytes. The header holds the size of a
+    // section in 32 bits, so the length fits too.
+    let ((head, len), rest) = postcard::take_from_bytes::<(T, u32)>(&section).ok()?;
+    let len = len as usize;
+    let start = section.len() - rest.len();
+    let end = start.checked_add(len).filter(|&end| end <= section.len())?;
+    section.copy_within(start..end, 0);
+    section.truncate(len);
+    section.shrink_to_fit();
+    Some((head, section))
+}
+
+/// How many bytes of stored text one step checks. The check is most of the work of a load.
+const CHECK_BYTES: usize = 2 << 20;
+
+/// Reads an index in steps, so that a caller can let the browser answer the reader between two of
+/// them. It asks for one section at a time and never needs the whole file in this memory.
+///
+/// Never panics; corrupt or truncated input ends in an error, and only [`Self::finish`] gives an
+/// index out.
+pub struct IndexLoader {
     version: u32,
-    bytes: &[u8],
-) -> Result<(MetaSection, PostingsSection, TextSection), IndexError> {
-    if bytes.len() < 4 {
-        return Err(IndexError::Truncated);
+    /// Where each section ends in the file.
+    ends: [usize; 3],
+    meta: Option<MetaSection>,
+    postings: Option<PostingsSection>,
+    text: Option<TextSection>,
+    /// The first document whose text is not checked yet; `None` when all are.
+    unchecked: Option<usize>,
+}
+
+impl IndexLoader {
+    /// The bytes that [`Self::new`] needs from the start of the file.
+    pub const HEADER_LEN: usize = 4 + 4 + 3 * 4;
+
+    /// Reads the `header` of a file of `len` bytes in format `version`. `header` is the first
+    /// [`Self::HEADER_LEN`] bytes, or the whole file when it is shorter.
+    pub(crate) fn new(version: u32, len: usize, header: &[u8]) -> Result<Self, IndexError> {
+        if header.len() < 4 {
+            return Err(IndexError::Truncated);
+        }
+        if &header[..4] != MAGIC {
+            return Err(IndexError::BadMagic);
+        }
+        if header.len() < Self::HEADER_LEN {
+            return Err(IndexError::Truncated);
+        }
+        let word =
+            |i: usize| u32::from_le_bytes([header[i], header[i + 1], header[i + 2], header[i + 3]]);
+        if word(4) != version {
+            return Err(IndexError::UnsupportedVersion(word(4)));
+        }
+        let mut ends = [0; 3];
+        let mut end = Self::HEADER_LEN;
+        for (i, slot) in ends.iter_mut().enumerate() {
+            end = end
+                .checked_add(word(8 + 4 * i) as usize)
+                .ok_or(IndexError::Corrupt("section lengths overflow"))?;
+            *slot = end;
+        }
+        if len < end {
+            return Err(IndexError::Truncated);
+        }
+        if len > end {
+            return Err(IndexError::Corrupt("trailing bytes"));
+        }
+        Ok(Self {
+            version,
+            ends,
+            meta: None,
+            postings: None,
+            text: None,
+            unchecked: Some(0),
+        })
     }
-    if &bytes[..4] != MAGIC {
-        return Err(IndexError::BadMagic);
+
+    /// Does the next step. `read` gives the bytes of a range of the file. False when the index is
+    /// complete.
+    pub fn step(&mut self, read: impl FnOnce(Range<usize>) -> Vec<u8>) -> Result<bool, IndexError> {
+        let [meta_end, postings_end, text_end] = self.ends;
+        let Some(meta) = &self.meta else {
+            let bytes = read(Self::HEADER_LEN..meta_end);
+            self.meta = Some(if self.version == 2 {
+                decode_legacy_meta(&bytes)?
+            } else {
+                decode_meta_v3(&bytes)?
+            });
+            return Ok(true);
+        };
+        if self.postings.is_none() {
+            let ((terms, dfs, offsets), blob) = split_blob(read(meta_end..postings_end))
+                .ok_or(IndexError::Corrupt("section decode failed"))?;
+            let postings = PostingsSection {
+                terms,
+                dfs,
+                offsets,
+                blob,
+                packed: self.version >= 3,
+            };
+            postings.validate()?;
+            self.postings = Some(postings);
+            return Ok(true);
+        }
+        let Some(text) = &self.text else {
+            let text = TextSection::parse(read(postings_end..text_end), self.version)?;
+            if text.len() != meta.docs.len() {
+                return Err(IndexError::Corrupt("text/doc count mismatch"));
+            }
+            self.text = Some(text);
+            return Ok(true);
+        };
+        if let Some(first) = self.unchecked {
+            self.unchecked = text.check(first, CHECK_BYTES)?;
+        }
+        Ok(self.unchecked.is_some())
     }
-    if bytes.len() < HEADER_LEN {
-        return Err(IndexError::Truncated);
+
+    /// The index, once [`Self::step`] has returned false.
+    pub fn finish(self) -> Result<SearchIndex, IndexError> {
+        match (self.meta, self.postings, self.text, self.unchecked) {
+            (Some(meta), Some(postings), Some(text), None) => {
+                Ok(SearchIndex::from_parts(meta, postings, text, self.version))
+            }
+            _ => Err(IndexError::Truncated),
+        }
     }
-    let word = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
-    if word(4) != version {
-        return Err(IndexError::UnsupportedVersion(word(4)));
-    }
-    let lens = [word(8) as usize, word(12) as usize, word(16) as usize];
-    let total = lens
-        .iter()
-        .try_fold(HEADER_LEN, |a, &l| a.checked_add(l))
-        .ok_or(IndexError::Corrupt("section lengths overflow"))?;
-    if bytes.len() < total {
-        return Err(IndexError::Truncated);
-    }
-    if bytes.len() > total {
-        return Err(IndexError::Corrupt("trailing bytes"));
-    }
-    let a = HEADER_LEN + lens[0];
-    let b = a + lens[1];
-    let bad = |_| IndexError::Corrupt("section decode failed");
-    let meta = if version == 2 {
-        decode_legacy_meta(&bytes[HEADER_LEN..a])?
-    } else {
-        decode_meta_v3(&bytes[HEADER_LEN..a])?
-    };
-    let mut post: PostingsSection = postcard::from_bytes(&bytes[a..b]).map_err(bad)?;
-    post.packed = version >= 3;
-    let text = TextSection::decode(&bytes[b..total], version)?;
-    post.validate()?;
-    if text.len() != meta.docs.len() {
-        return Err(IndexError::Corrupt("text/doc count mismatch"));
-    }
-    Ok((meta, post, text))
+}
+
+pub(crate) fn decode(version: u32, bytes: &[u8]) -> Result<SearchIndex, IndexError> {
+    let header = &bytes[..bytes.len().min(IndexLoader::HEADER_LEN)];
+    let mut loader = IndexLoader::new(version, bytes.len(), header)?;
+    while loader.step(|range| bytes[range].to_vec())? {}
+    loader.finish()
 }

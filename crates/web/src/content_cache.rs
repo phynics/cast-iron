@@ -1,6 +1,10 @@
 //! The Cache API side of the library: one cache per content version, named
 //! `cast-iron-content-<version>`. Keys are the document-relative `content/<path>` URLs.
 //! The service worker never touches these caches.
+//!
+//! File bytes stay in the browser's memory, as a `Uint8Array`, until a caller needs them in Rust.
+//! WASM memory grows and never shrinks, so a file of 16 MB that is only hashed or stored must not
+//! pass through it (#1026).
 
 use cast_iron_schema::{APP_NOTES_FILE, ReleaseNotes};
 use futures::future::Either;
@@ -74,7 +78,7 @@ pub async fn delete(name: &str) -> Result<(), String> {
 }
 
 /// Reads a file's bytes from the cache. `None` when the cache has no such file.
-pub async fn read(cache: &Cache, path: &str) -> Result<Option<Vec<u8>>, String> {
+pub async fn read(cache: &Cache, path: &str) -> Result<Option<Uint8Array>, String> {
     let found = JsFuture::from(cache.match_with_str(&url(path)))
         .await
         .map_err(|e| describe(&e))?;
@@ -94,11 +98,11 @@ pub async fn shell_notes(shell: &str) -> Vec<ReleaseNotes> {
         let cache: Cache = settled(storage()?.open(&name)).await?.unchecked_into();
         body(settled(cache.match_with_str(APP_NOTES_FILE)).await?).await
     };
-    let bytes: Result<Option<Vec<u8>>, String> = read.await;
+    let bytes: Result<Option<Uint8Array>, String> = read.await;
     bytes
         .ok()
         .flatten()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes.to_vec()).ok())
         .unwrap_or_default()
 }
 
@@ -107,7 +111,7 @@ async fn settled(promise: Promise) -> Result<JsValue, String> {
 }
 
 /// The bytes of what a cache lookup found.
-async fn body(found: JsValue) -> Result<Option<Vec<u8>>, String> {
+async fn body(found: JsValue) -> Result<Option<Uint8Array>, String> {
     if found.is_undefined() {
         return Ok(None);
     }
@@ -115,12 +119,12 @@ async fn body(found: JsValue) -> Result<Option<Vec<u8>>, String> {
     let buffer = JsFuture::from(response.array_buffer().map_err(|e| describe(&e))?)
         .await
         .map_err(|e| describe(&e))?;
-    Ok(Some(Uint8Array::new(&buffer).to_vec()))
+    Ok(Some(Uint8Array::new(&buffer)))
 }
 
 /// Reads a stored gzip file and decodes it in the browser. `None` when the cache has no such
 /// file. The caller has checked that the browser can ([`crate::js::gunzip_supported`]).
-pub async fn read_gunzip(cache: &Cache, path: &str) -> Result<Option<Vec<u8>>, String> {
+pub async fn read_gunzip(cache: &Cache, path: &str) -> Result<Option<Uint8Array>, String> {
     crate::js::cache_read_gunzip(cache, &url(path)).await
 }
 
@@ -146,9 +150,8 @@ pub async fn cached_paths(cache: &Cache) -> Result<Vec<String>, String> {
         .collect())
 }
 
-pub async fn put(cache: &Cache, path: &str, bytes: &[u8]) -> Result<(), String> {
-    let mut body = bytes.to_vec();
-    let response = Response::new_with_opt_u8_array(Some(&mut body)).map_err(|e| describe(&e))?;
+pub async fn put(cache: &Cache, path: &str, bytes: &Uint8Array) -> Result<(), String> {
+    let response = Response::new_with_opt_buffer_source(Some(bytes)).map_err(|e| describe(&e))?;
     JsFuture::from(cache.put_with_str(&url(path), &response))
         .await
         .map(|_| ())
@@ -179,7 +182,10 @@ impl std::fmt::Display for FetchError {
 /// so the installer's retries take over (#768). The bridge streams the body so that this side can
 /// count progress; the decision is [`StallWatch`], which is tested natively. `received` gets the
 /// bytes that have arrived so far, from zero at the start of the answer.
-pub async fn fetch_network(path: &str, received: Rc<dyn Fn(u64)>) -> Result<Vec<u8>, FetchError> {
+pub async fn fetch_network(
+    path: &str,
+    received: Rc<dyn Fn(u64)>,
+) -> Result<Uint8Array, FetchError> {
     let controller = AbortController::new().map_err(|e| FetchError::Network(describe(&e)))?;
     let progress = Rc::new(Cell::new(0u64));
     let on_progress = {
@@ -214,5 +220,5 @@ pub async fn fetch_network(path: &str, received: Rc<dyn Fn(u64)>) -> Result<Vec<
     if let Some(status) = value.as_f64() {
         return Err(FetchError::Status(status as u16));
     }
-    Ok(Uint8Array::from(value).to_vec())
+    Ok(Uint8Array::from(value))
 }

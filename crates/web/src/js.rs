@@ -25,7 +25,7 @@ extern "C" {
         on_progress: &Function,
     ) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = sha256Hex, catch)]
-    async fn sha256_hex_js(buffer: &JsValue) -> Result<JsValue, JsValue>;
+    async fn sha256_hex_js(bytes: &Uint8Array) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = gunzipSupported)]
     fn gunzip_supported_js() -> bool;
     #[wasm_bindgen(js_name = cacheReadGunzip, catch)]
@@ -112,9 +112,8 @@ pub async fn sleep(ms: u32) {
 }
 
 /// Lowercase hex SHA-256, from `crypto.subtle`. Fails outside a secure context.
-pub async fn sha256_hex(bytes: &[u8]) -> Result<String, String> {
-    let buffer = Uint8Array::from(bytes).buffer();
-    sha256_hex_js(&buffer)
+pub async fn sha256_hex(bytes: &Uint8Array) -> Result<String, String> {
+    sha256_hex_js(bytes)
         .await
         .map_err(|e| describe(&e))?
         .as_string()
@@ -135,14 +134,14 @@ pub fn gunzip_supported() -> bool {
 pub async fn cache_read_gunzip(
     cache: &web_sys::Cache,
     url: &str,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Uint8Array>, String> {
     let value = cache_read_gunzip_js(cache, url)
         .await
         .map_err(|e| describe(&e))?;
     if value.is_falsy() {
         return Ok(None);
     }
-    Ok(Some(Uint8Array::new(&value).to_vec()))
+    Ok(Some(Uint8Array::new(&value)))
 }
 
 /// The right to write the library's caches, which one tab has at a time. Dropping it gives it
