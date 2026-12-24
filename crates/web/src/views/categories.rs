@@ -439,6 +439,14 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
     }
 }
 
+/// Whether the list of a kind has a filter menu. A name field, the book, or groups under headings are
+/// none.
+pub fn has_filters(kind: EntryKind) -> bool {
+    lenses(kind)
+        .iter()
+        .any(|lens| matches!(lens, Lens::Menu(_)))
+}
+
 /// True for a kind whose list filters without a rebuild (#919): its menus take several values,
 /// which combine with OR, and it has a name field. The page is `views/live_list.rs`.
 pub fn filters_in_place(kind: EntryKind) -> bool {
@@ -699,6 +707,9 @@ mod tests {
         // Classes and races: headed sections, no menu, no pills.
         assert!(lenses(EntryKind::Class).is_empty());
         assert!(lenses(EntryKind::Race).is_empty());
+        assert!(has_filters(EntryKind::Trait));
+        assert!(!has_filters(EntryKind::Class));
+        assert!(!has_filters(EntryKind::Rule));
         assert_eq!(grouped_by(EntryKind::Class), Some("class_type"));
         assert_eq!(grouped_by(EntryKind::Race), Some("race_group"));
         assert_eq!(grouped_by(EntryKind::Item), None);

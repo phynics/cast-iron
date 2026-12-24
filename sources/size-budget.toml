@@ -98,7 +98,8 @@ largest_file_bytes = 30970000
 # A book page lists its entries (#1014): the strip of parts, the find field and order of a kind, the
 # page numbers and ratings read from the entry files, rows drawn in frames, and the new address with
 # its old forms. The contents tree went. Added 49,571 bytes. Measured 4,361,037 bytes.
-# The room above that is for #1037 and #1043, which merge at the same time and add about 1.5 KB.
+# The link from an open kind of a book to its full list with filters (#1054). Measured 4,364,794 bytes,
+# with #1037 and #1043, which merged after the measurement above.
 # Spell rows that lead with the summary (#1031): the short wording of the casting times and saves, and the
-# row with its reading order. Added about 7.8 KB. Measured 4,370,274 bytes with #1037 and #1043.
-wasm_bytes = 4374000
+# row with its reading order. Added about 7.8 KB. Measured 4,373,118 bytes.
+wasm_bytes = 4377000

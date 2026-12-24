@@ -790,6 +790,44 @@ installedTest("The find field and the order of a kind are in the address, and Ba
   await expect(bookRows(page)).toHaveCount(members(core.id, "race").length);
 });
 
+installedTest("An open kind with filters links to its full list, limited to the book, and Back returns (#1054)", async ({ page }) => {
+  const total = members(core.id, "item").length;
+  await page.goto(`#/browse/book/${core.id}?kind=item&sort=page`);
+  const filter = page.getByRole("link", { name: `Filter the ${grouped(total)} items of ${core.title}`, exact: true });
+  await expect(filter).toHaveText("Filter");
+  await expect(filter).toHaveAttribute("href", `#/browse/kind/item?source=${core.id}`);
+  // The text of the find field goes along, because the item list has a name field.
+  await page.locator("#list-filter").fill("ring");
+  await expect(filter).toHaveAttribute("href", /^#\/browse\/kind\/item\?.*name=ring/);
+  const found = members(core.id, "item").filter((stub: any) => fold(stub.title).includes("ring")).length;
+  expect(found).toBeGreaterThan(1);
+  expect(found).toBeLessThan(total);
+  await expect(bookRows(page)).toHaveCount(found);
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  await filter.evaluate((element) => (element as HTMLAnchorElement).click());
+  await expect(page.getByRole("heading", { level: 1, name: "Items", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remove filter: ${core.title}`, exact: true })).toBeVisible();
+  await expect(page.locator("#list-filter")).toHaveValue("ring");
+  await expect(page.getByRole("button", { name: /^Price: / })).toBeVisible();
+  // Back returns to the kind, the order, the text and the place.
+  await page.goBack();
+  await expect(page).toHaveURL(/\?kind=item&name=ring&sort=page$/);
+  await expect(page.locator("#list-filter")).toHaveValue("ring");
+  await expect(page.getByRole("combobox", { name: "Sort", exact: true }).locator("option:checked")).toHaveText("Page order");
+  await expect(bookRows(page)).toHaveCount(found);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(120);
+
+  // The list of spells has filters and no name field; classes and rules have no filters.
+  await page.goto(`#/browse/book/${core.id}?kind=spell&name=fire`);
+  await expect(page.locator(".book-part-order .page-link")).toHaveAttribute("href", `#/browse/kind/spell?source=${core.id}`);
+  for (const kind of ["class", "rule"]) {
+    await page.goto(`#/browse/book/${core.id}?kind=${kind}`);
+    await expect(page.getByRole("searchbox", { name: `Find in ${members(core.id, kind).length} ${KIND_LABELS[kind].toLowerCase()}`, exact: true })).toBeVisible();
+    await expect(page.locator(".book-part-order .page-link")).toHaveCount(0);
+  }
+});
+
 installedTest("A book of up to 30 entries is one list in page order, under its kinds, with no strip and no find field", async ({ page }) => {
   const id = "pathfinder-82-secrets-of-the-sphinx";
   const held = corpus.catalog.entries.filter((stub: any) => isMember(stub, id));
@@ -903,9 +941,12 @@ for (const width of [320, 390, 1280]) {
     await expect(bookRows(page).first()).toBeVisible();
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    for (const control of [bookStrip(page).getByRole("link").first(), page.locator("#list-filter"), page.locator(".book-part select")]) {
+    for (const control of [bookStrip(page).getByRole("link").first(), page.locator("#list-filter"), page.locator(".book-part select"), page.locator(".book-part-order .page-link")]) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
+    // The link to the filters stands in the line of the order.
+    const line = async (locator: any) => { const box = (await locator.boundingBox())!; return Math.round(box.y + box.height / 2); };
+    expect(Math.abs((await line(page.locator(".book-part-order .page-link"))) - (await line(page.locator(".book-part select"))))).toBeLessThanOrEqual(1);
     // The strip is a row above the list on a phone and a column beside it on a wide screen.
     const strip = (await bookStrip(page).boundingBox())!;
     const list = (await page.locator(".book-part").boundingBox())!;
