@@ -157,7 +157,6 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
 
 /// One of the values of the character, from a list with all of them.
 struct Choices<T: 'static> {
-    group: &'static str,
     all: &'static [T],
     name: fn(T) -> &'static str,
     note: fn(T) -> String,
@@ -169,16 +168,16 @@ impl<T: Copy + PartialEq + Send + Sync + 'static> Choices<T> {
     fn view(self, page: Page) -> AnyView {
         let sheet = page.session.sheet;
         let Self {
-            group,
             all,
             name,
             note,
             get,
             set,
         } = self;
+        let group = own_id();
         let picks = all.iter().map(|&item| {
             Row::pick(
-                group,
+                group.clone(),
                 name(item),
                 derive(move || sheet.with(get) == item),
                 on(move |()| sheet.update(|s| set(s, item))),
@@ -192,7 +191,6 @@ impl<T: Copy + PartialEq + Send + Sync + 'static> Choices<T> {
 
 pub(super) fn size_sheet(page: Page) -> AnyView {
     let sizes = Choices {
-        group: "size",
         all: Size::ALL,
         name: Size::label,
         note: |size| match size {
@@ -209,7 +207,6 @@ pub(super) fn size_sheet(page: Page) -> AnyView {
 pub(super) fn fighting_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
     let feats = Choices {
-        group: "fighting",
         all: Fighting::ALL,
         name: Fighting::label,
         note: |_| String::new(),
@@ -237,7 +234,6 @@ pub(super) fn fighting_sheet(page: Page) -> AnyView {
 
 pub(super) fn flurry_sheet(page: Page) -> AnyView {
     let classes = Choices {
-        group: "flurry",
         all: Flurry::ALL,
         name: Flurry::label,
         note: |_| String::new(),

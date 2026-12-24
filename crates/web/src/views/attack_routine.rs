@@ -17,6 +17,7 @@ use crate::views::util::set_title;
 
 mod character;
 mod editor;
+mod forms;
 mod roll;
 mod session;
 mod turn;
@@ -35,9 +36,7 @@ struct Page {
     session: Session,
     routine: Memo<Routine>,
     sequence: Memo<Sequence>,
-    /// The roll that the reader looks at. `None` is the single attack.
-    chosen: RwSignal<Option<Source>>,
-    /// That roll with its place. A roll that is gone gives way to the first.
+    /// The roll that the reader looks at, with its place. A roll that is gone gives way to the first.
     chosen_roll: Memo<(Option<usize>, Roll)>,
     sheets: Sheets,
     wide: ReadSignal<bool>,
@@ -45,7 +44,9 @@ struct Page {
     values_open: RwSignal<bool>,
     draft: RwSignal<Draft>,
     change: RwSignal<roll::ChangeDraft>,
-    named: RwSignal<Additional>,
+    named: RwSignal<roll::NamedDraft>,
+    /// The form on screen was put away before, and the reader asked for another.
+    form_waits: RwSignal<bool>,
 }
 
 impl Page {
@@ -87,19 +88,18 @@ impl Page {
         self.values_open.get() || self.session.sheet.with(|s| s.weapons.is_empty())
     }
 
-    /// Moves the focus and leaves the page where it is.
-    fn focus_in_place(self, id: &str) {
-        let top = window().scroll_y().unwrap_or_default();
-        focus_by_id(id);
-        window().scroll_to_with_x_and_y(0.0, top);
+    fn choose(self, source: Option<Source>, opener: Opener) {
+        self.session.chosen.set(source);
+        if !self.wide.get_untracked() {
+            self.open_sum(opener);
+        }
     }
 
-    fn choose(self, source: Option<Source>, opener: Opener) {
-        self.chosen.set(source);
-        if !self.wide.get_untracked() {
-            self.sheets
-                .open(Sheet::new(move || roll::roll_sheet(self)), opener);
-        }
+    fn open_sum(self, opener: Opener) {
+        let open = self.session.sum_open;
+        open.set(true);
+        let sheet = Sheet::new(move || roll::roll_sheet(self)).closed(move |_| open.set(false));
+        self.sheets.open(sheet, opener);
     }
 }
 
@@ -128,13 +128,12 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     let session = expect_context::<Session>();
     let sheet = session.sheet;
     let sequence = memo(move || sheet.with(Worksheet::sequence));
-    let chosen = RwSignal::new(Some(Source::Primary(0)));
+    let chosen = session.chosen;
     let values_open = RwSignal::new(false);
     let page = Page {
         session,
         routine: memo(move || sheet.with(|s| s.routine)),
         sequence,
-        chosen,
         chosen_roll: memo(move || {
             sequence.with(|s| {
                 let single = (None, s.follow_up.clone());
@@ -162,13 +161,22 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         values_open,
         draft: RwSignal::new(Draft::default()),
         change: RwSignal::new(roll::ChangeDraft::default()),
-        named: RwSignal::new(Additional::default()),
+        named: RwSignal::new(roll::NamedDraft::default()),
+        form_waits: RwSignal::new(false),
     };
+    // The reader followed a link in the sum of a roll and comes back.
+    if session.sum_open.get_untracked() {
+        session.sum_open.set(false);
+        if page.sheets.come_back() && !page.wide.get_untracked() {
+            page.open_sum(None);
+        }
+    }
     session.refresh_on_mount();
     // Another tab may have changed the characters while this one was out of view.
     let shown =
         window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
     on_cleanup(move || shown.remove());
+    // It stays while the record is read again, so that the page keeps its rows and what is open.
     let ready = memo(move || session.can_edit() || session.error().is_some());
     crate::views::util::effect(move || {
         if ready.get() {
@@ -184,6 +192,12 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
             ().into_any()
         }
     });
+    let notices = vec![
+        page.kept_notice::<Draft>(),
+        page.kept_notice::<roll::ChangeDraft>(),
+        page.kept_notice::<roll::NamedDraft>(),
+        derive(move || undo_notice(page)),
+    ];
     let head = view! {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
@@ -192,22 +206,22 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     };
     let parts = vec![
         head.into_fresh(),
-        notices(page, corrupt),
+        problems(page, corrupt),
         announcer(page),
         tool,
-        toast(derive(move || notice(page))),
+        toasts(notices.clone()),
     ];
     view! {
         <div class="wide tool-page attack-page">
             <div class="attack-view">{parts}</div>
-            {page.sheets.dialog(move || page.resume(None))}
+            {page.sheets.dialog_with(notices, move || page.resume_any())}
         </div>
     }
     .into_fresh()
 }
 
 /// What went wrong with the saved characters, and the way out.
-fn notices(page: Page, corrupt: Memo<Option<(String, String)>>) -> AnyView {
+fn problems(page: Page, corrupt: Memo<Option<(String, String)>>) -> AnyView {
     let session = page.session;
     let retry = button(
         "btn",
@@ -389,22 +403,9 @@ fn bar(page: Page) -> AnyView {
 }
 
 /// What just happened, with the way back.
-fn notice(page: Page) -> Option<Notice> {
-    if let Some(name) = page.kept_form() {
-        let discard = move |_| {
-            page.draft.set(Draft::default());
-            page.focus_in_place(TITLE);
-        };
-        let resume = move |_| {
-            page.resume(None);
-        };
-        return Some(Notice {
-            text: format!("{name} not saved"),
-            actions: vec![("Discard", on(discard)), ("Continue", on(resume))],
-        });
-    }
+fn undo_notice(page: Page) -> Option<Notice> {
     let undo = move |_| {
-        page.focus_in_place(TITLE);
+        page.sheets.focus_title();
         page.session.undo();
     };
     Some(Notice {

@@ -23,4 +23,8 @@ are the `tool-*` classes. Attack routine uses them first.
 - **A sheet is a closure on a stack, not a case of an enum.** The dialog knows no tool. It keeps a history
   entry for each level, gives the focus back to what opened a sheet, and says to a sheet whether the
   reader was done or went Back.
+- **A name of a list of choices is drawn for each list** (`own_id`). Two rows, or a panel and a sheet, can
+  show the same question at the same time, and browsers tie radio buttons by their name.
+- **A sheet owns what runs when it closes.** A `Callback` belongs to the view whose press made it, such as
+  a notice, and is gone with that view.
 - **The rows are built once.** They hide with `when` and keep their state and the focus.

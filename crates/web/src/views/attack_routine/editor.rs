@@ -1,5 +1,6 @@
 //! The form of one weapon.
 
+use super::forms::Form;
 use super::*;
 
 /// The weapon form while it is open, and its input after Back.
@@ -32,19 +33,27 @@ impl Draft {
             uses: true,
         }
     }
+}
 
-    /// Closes the form without a save. Input stays for [`Self::resume`].
-    pub(super) fn put_away(&mut self) {
-        self.open = false;
-        if self.weapon == self.start {
-            *self = Self::default();
-        }
+impl Form for Draft {
+    fn state(page: Page) -> RwSignal<Self> {
+        page.draft
     }
 
-    /// Whether the form is put away with input. `exists` tells whether the worksheet still has the
-    /// weapon that it edits.
-    pub(super) fn is_kept(&self, exists: impl Fn(WeaponId) -> bool) -> bool {
-        !self.open && self.weapon != self.start && self.id.is_none_or(exists)
+    fn view(page: Page) -> AnyView {
+        weapon_form(page)
+    }
+
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    fn is_changed(&self) -> bool {
+        self.weapon != self.start
     }
 
     fn name(&self) -> String {
@@ -52,6 +61,14 @@ impl Draft {
             "" => "Weapon".into(),
             name => name.into(),
         }
+    }
+
+    fn stands(&self, sheet: &Worksheet) -> bool {
+        self.id.is_none_or(|id| sheet.weapon(id).is_some())
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        (self.id, self.hand) == (other.id, other.hand)
     }
 }
 
@@ -61,51 +78,20 @@ impl Page {
             natural: hand.is_none().then(Natural::default),
             ..Weapon::default()
         };
-        self.open_form(Draft::new(None, weapon, hand), opener);
+        self.open_weapon(Draft::new(None, weapon, hand), opener);
     }
 
     pub(super) fn edit_weapon(self, id: WeaponId, opener: Opener) {
         let weapon = (self.session.sheet).with_untracked(|s| s.weapon(id).cloned());
         if let Some(weapon) = weapon {
-            self.open_form(Draft::new(Some(id), weapon, None), opener);
+            self.open_weapon(Draft::new(Some(id), weapon, None), opener);
         }
     }
 
-    fn open_form(self, draft: Draft, opener: Opener) {
-        if untrack(|| self.session.can_edit()) && !self.resume(opener.clone()) {
-            self.draft.set(draft);
-            self.show_form(opener);
+    fn open_weapon(self, draft: Draft, opener: Opener) {
+        if untrack(|| self.session.can_edit()) {
+            self.open_form(draft, opener);
         }
-    }
-
-    fn show_form(self, opener: Opener) {
-        let draft = self.draft;
-        let closed = move |how| {
-            draft.update(|draft| match how {
-                Close::Done => *draft = Draft::default(),
-                Close::Back => draft.put_away(),
-            });
-        };
-        let sheet = Sheet::new(move || weapon_form(self)).asks().closed(closed);
-        self.sheets.open(sheet, opener);
-    }
-
-    /// The name of the weapon in the form that Back put away with input.
-    pub(super) fn kept_form(self) -> Option<String> {
-        self.draft.with(|draft| {
-            let exists = |id| self.session.sheet.with(|s| s.weapon(id).is_some());
-            draft.is_kept(exists).then(|| draft.name())
-        })
-    }
-
-    /// Shows the form that Back put away. Returns false when there is none.
-    pub(super) fn resume(self, opener: Opener) -> bool {
-        let kept = untrack(|| self.kept_form().is_some());
-        if kept {
-            self.draft.update(|draft| draft.open = true);
-            self.show_form(opener);
-        }
-        kept
     }
 }
 
@@ -142,7 +128,7 @@ fn weapon_form(page: Page) -> AnyView {
     let result = derive(move || {
         let ready = draft.with(|d| !d.weapon.base.trim().is_empty());
         if ready {
-            preview.with(|math| format!("{} {}", signed(math.bonus()), math.damage_total()))
+            preview.with(|math| format!("{} {}", signed(math.bonus()), math.damage_line()))
         } else {
             String::new()
         }
@@ -281,6 +267,7 @@ fn weapon_form(page: Page) -> AnyView {
         ],
     );
     let body = vec![
+        page.form_note(),
         main,
         notes,
         traits(draft),
@@ -648,24 +635,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn back_keeps_a_changed_weapon_form_and_drops_an_unchanged_one() {
-        let new = || Draft::new(None, Weapon::default(), Some(Hand::Primary));
+    fn back_keeps_a_changed_form_and_cancel_drops_it() {
+        let sheet = Worksheet::default();
+        let new = || {
+            let mut draft = Draft::new(None, Weapon::default(), Some(Hand::Primary));
+            draft.set_open(true);
+            draft
+        };
         let mut draft = new();
-        draft.put_away();
-        assert!(!draft.is_kept(|_| true));
+        draft.put_away(Close::Back);
+        assert!(!draft.is_kept(&sheet));
 
-        let mut draft = new();
-        draft.weapon.name = "Longsword".into();
-        assert!(!draft.is_kept(|_| true));
-        draft.put_away();
-        assert!(draft.is_kept(|_| false));
-        assert_eq!(draft.name(), "Longsword");
+        for (how, kept) in [(Close::Back, true), (Close::Done, false)] {
+            let mut draft = new();
+            draft.weapon.name = "Longsword".into();
+            assert!(!draft.is_kept(&sheet));
+            draft.put_away(how);
+            assert_eq!(draft.is_kept(&sheet), kept);
+            assert_eq!(draft.name() == "Longsword", kept);
+        }
 
-        // The edit of a weapon that is gone has nowhere to go.
-        let mut draft = Draft::new(Some(WeaponId(3)), Weapon::default(), None);
+        // The edit of a weapon that is gone has nowhere to go, and it is not the form of another.
+        let mut sheet = sheet;
+        let id = sheet.add_weapon(Weapon::default());
+        let mut draft = Draft::new(Some(id), Weapon::default(), None);
         draft.weapon.enhancement = 1;
-        draft.put_away();
-        assert!(draft.is_kept(|id| id == WeaponId(3)));
-        assert!(!draft.is_kept(|_| false));
+        draft.put_away(Close::Back);
+        assert!(draft.is_kept(&sheet));
+        assert!(!draft.is_like(&new()));
+        sheet.weapons.clear();
+        assert!(!draft.is_kept(&sheet));
     }
 }

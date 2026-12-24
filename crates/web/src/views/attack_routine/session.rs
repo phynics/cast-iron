@@ -6,7 +6,7 @@
 
 use leptos::{prelude::*, task::spawn_local};
 
-use crate::attack_routine::{Roster, Undo, Worksheet, saved::SavedCharacters};
+use crate::attack_routine::{Roster, Source, Undo, Worksheet, saved::SavedCharacters};
 use crate::views::saved_record::{self, Failure};
 
 /// The name is from version 1.0, which saved only weapons.
@@ -17,6 +17,11 @@ const WHAT: &str = "characters";
 pub(crate) struct Session {
     /// The character on screen.
     pub(super) sheet: RwSignal<Worksheet>,
+    /// The roll that the reader looks at. `None` is the single attack. It stays while the reader
+    /// follows a link to a rule.
+    pub(super) chosen: RwSignal<Option<Source>>,
+    /// Whether its sum is open in a sheet.
+    pub(super) sum_open: RwSignal<bool>,
     others: RwSignal<Vec<Worksheet>>,
     undo: RwSignal<Option<Undo>>,
     /// The stored text that this tab last read or wrote. `None` until it is read, and after
@@ -48,6 +53,8 @@ impl Session {
     fn new() -> Self {
         Self {
             sheet: RwSignal::new(Worksheet::default()),
+            chosen: RwSignal::new(Some(Source::Primary(0))),
+            sum_open: RwSignal::new(false),
             others: RwSignal::new(Vec::new()),
             undo: RwSignal::new(None),
             known: StoredValue::new(text(&Roster::default())),
@@ -97,9 +104,10 @@ impl Session {
         }
     }
 
-    /// Whether the characters may change: the record is read and no other tab has changed it.
+    /// Whether the characters may change: the record is read and no other tab has changed it. It
+    /// stays so while a later visit reads the record again.
     pub(super) fn can_edit(self) -> bool {
-        !self.loading.get() && self.record.with(Option::is_some)
+        self.record.with(Option::is_some)
     }
 
     pub(super) fn error(self) -> Option<String> {
@@ -155,6 +163,8 @@ impl Session {
             return;
         }
         self.loading.set(true);
+        // After a reload the page keeps its place until the rows of the first read are there.
+        let part = untrack(|| !self.can_edit()).then(crate::route::late_part);
         spawn_local(async move {
             match saved_record::read(KEY, WHAT).await {
                 Ok(raw) => self.accept(raw),
@@ -164,6 +174,7 @@ impl Session {
                 }
             }
             self.loading.try_set(false);
+            drop(part);
         });
     }
 
