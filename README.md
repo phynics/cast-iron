@@ -47,7 +47,7 @@ Run these commands from the repository root:
 | Run all checks | `cargo xtask check` |
 | Install the browser test dependencies | `npm --prefix tests/e2e ci` |
 | Install the locally verified browsers | `npx --prefix tests/e2e playwright install chromium webkit` |
-| Run the locally verified browser projects | `npm --prefix tests/e2e test -- --project=chromium --project=webkit --project=mobile-chromium` |
+| Run the browser projects (CI runs the whole suite; for a change, run one spec: "Test scope" in `AGENTS.md`) | `npm --prefix tests/e2e test -- --project=chromium --project=webkit --project=mobile-chromium` |
 
 `cargo xtask build-site` fetches the corpus and compiles the library when `generated/content/manifest.json` is missing. The default public URL is `/cast-iron/`, the GitHub Pages project path.
 

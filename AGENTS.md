@@ -35,7 +35,7 @@ On Nix hosts, run each command inside the dev shell: `devenv shell -- <command>`
 | Lower a corpus's trades to format 2 | `cargo xtask corpus-migrate-trades <dir>` (idempotent; writes the review queue `generated/trade-review.tsv`; the pinned corpus has had format 2 trades since v0.1.33 and is format 3 since v0.1.36; the command converts an older corpus. `corpus-check` then rejects trades written from rows alone, because drift reads printed trade sentences only) |
 | Check before you finish | `cargo xtask check` (also fails when the verify skill's feature map and the specs in `tests/e2e/tests/` disagree: a spec or test the map does not reach, a name or `--grep` pattern that matches nothing; and when `docs/research/aon-path-coverage.{md,tsv}` is stale against the pinned corpus, which prints `cargo xtask aon-coverage` as the fix; the step is skipped, with a note, when `.cache/sources/cast-iron-data` is absent) |
 | Browser acceptance test (at most one spec; see "Test scope") | `npm --prefix tests/e2e ci`, then `npm --prefix tests/e2e test -- --project=chromium tests/<name>.spec.ts` |
-| Full browser suite (CI only) | `gh workflow run ci.yml --ref <branch>` |
+| Full browser suite (CI only, on `main`; see "Test scope") | `gh workflow run ci.yml --ref main` |
 
 To prove a change in the real app, use the `verify` skill in `.agents/skills/verify/SKILL.md`.
 
@@ -92,18 +92,18 @@ After changing compiler code, schema types, or the corpus pin, run `cargo xtask 
 
 ## Test scope
 
-Owner rules of 2026-11-17 (decision `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026-11-17.md`). Run each check once per pull request, and only the checks that the change can break. Find every row that matches a changed file. Run the checks of all those rows.
+Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026-11-17.md` and `docs/decisions/2026-12-24-no-full-tests-for-a-single-pull-request.md`). Run each check once per pull request, and only the checks that the change can break. Find every row that matches a changed file. Run the checks of all those rows.
 
-- **Locally:** `cargo xtask check` always; `cargo xtask content` as well when the compiler, the schema or the corpus pin changed; and at most ONE e2e spec: the new spec the change adds or, when it adds none, the one spec that the feature map of the `verify` skill selects for the changed feature. No other specs, and no full browser suite. Broader coverage comes from the full CI run on `main` before a release. A change to docs or xtask needs no browser run.
-- **Merge:** a pull request that a reviewer has read merges on the required `Rust checks` status. A reviewer does not run tests or builds.
-- **Full CI on `main`:** start one run (`gh workflow run ci.yml --ref main`) only before a release, or after a substantial change is merged: a large rework, or one of the changes that the next line names. Do not start one after an ordinary pull request or batch. Changes that go into the same release share one run. Fix what it finds in a new pull request.
-- **Full CI before merge:** only a change that matches a row below that says so: CI configuration, the toolchain, install, storage or offline code, or a format version (`SCHEMA_VERSION`, `INDEX_FORMAT_VERSION`).
+- **Locally:** `cargo xtask check` always; `cargo xtask content` as well when the compiler, the schema or the corpus pin changed; and at most ONE e2e spec: the new spec the change adds or, when it adds none, the one spec that the feature map of the `verify` skill selects for the changed feature. No other specs, and no full browser suite. Broader coverage comes from the full CI runs on `main`. A change to docs or xtask needs no browser run.
+- **Merge:** a pull request that a reviewer has read merges on the required `Rust checks` status, whatever it changes. No pull request needs a full CI run on its branch. A reviewer does not run tests or builds.
+- **Full CI on `main`:** run it before a release and after a substantial change: a large rework, or a change whose row below says so. No other change gets one. Start it after the merge (`gh workflow run ci.yml --ref main`). Several changes share one run: when more substantial changes are about to merge, merge them first and start one run for all of them. Do not start one after an ordinary pull request or batch.
+- **When a full run fails,** fix it in a new pull request. The fix needs no full run of its own: the next shared run, or the run before the release, covers it.
 - **Promotion** (`docs/releasing.md`) needs a green full run on the exact `main` SHA.
 
-| What changed | Local checks | Full CI run on the branch before merge |
+| What changed | Local checks | Substantial by its files: gets a (shared) full CI run on `main` after the merge. A large rework gets one whatever its row says |
 |---|---|---|
 | Docs only (`docs/`, `AGENTS.md`, `DESIGN.md`, `.agents/skills/`), or research scripts the build does not run (`scripts/*-nested.py`) | `cargo xtask check` always (it validates `docs/decisions/`, `docs/status/` and the Markdown links). Run a changed script. No build, no e2e | No |
-| CI and build configuration: `.github/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Trunk.toml`, `tests/e2e/package*.json`, `playwright.config.ts`, `server.mjs` | `actionlint` for workflow files. `cargo xtask check` for Cargo or toolchain files | Yes |
+| CI and build configuration: `.github/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Trunk.toml`, `tests/e2e/package*.json`, `playwright.config.ts`, `server.mjs` | `actionlint` for workflow files. `cargo xtask check` for Cargo or toolchain files | Yes, unless it only raises the app version |
 | `scripts/promote-release.py`, `scripts/test-promote-release.py` | `python3 scripts/test-promote-release.py` | No |
 | `scripts/check-publication.py`, `scripts/publication-license.py`, `scripts/test-check-publication.py` | `python3 scripts/test-check-publication.py`, and the screen on a built `dist/` when `check-publication.py` changed | No |
 | `scripts/merge-pr.py`, `scripts/test-merge-pr.py` | `python3 scripts/test-merge-pr.py`, and a preview (no `--merge`) on a real PR | No |
@@ -112,9 +112,9 @@ Owner rules of 2026-11-17 (decision `docs/decisions/2026-11-17-test-scope-owner-
 | Service worker, installer, storage, offline (`web/sw.js`, `install.rs`, `content_cache.rs`, `store.rs`) | The UI checks, plus `--project=webkit` on that one spec | Yes |
 | Corpus pin (`sources/corpus.toml`) | `cargo xtask check`, `cargo xtask content` and `cargo xtask search-golden`. At most one spec, the one the feature map selects for the content that changed | No |
 
-Start the one full CI run for a row that needs it (`gh workflow run ci.yml --ref <branch>`) after the review fixes are in, not after each push. Run it again only in two cases. First: a later commit changes a file whose row needs a full run. Second: a pull request merged into `main` after the run, and it changed files that this pull request also changes, or specs that test them. Run WebKit locally only on the affected spec; CI runs the full WebKit suite, which is informational.
+Run WebKit locally only on the affected spec; CI runs the full WebKit suite, which is informational.
 
 - When a test fails only in a run with other load on the host, run its spec again alone before you change code. Report both results.
 - A reviewer reads the diff and the code, and cites the implementer's report and the CI run (`gh pr checks`, `gh run view`) for test status.
 - Report the exact specs and projects you ran. Do not report a targeted run as a full run.
-- `scripts/merge-pr.py` still classifies files by the previous table (it asks for a full run on any UI, Rust or corpus pin change); until its rows follow this table, merge a reviewed pull request that needs only `Rust checks` with `gh pr merge --merge --match-head-commit <sha>`.
+- Merge with `scripts/merge-pr.py` (`CONTRIBUTING.md`), or with `gh pr merge --merge --match-head-commit <sha>` after you have read the checks.

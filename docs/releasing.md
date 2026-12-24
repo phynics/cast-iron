@@ -112,7 +112,7 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
 
 1. Choose a full commit SHA on `main` with a successful full **CI** run for
    that exact commit. A full run happens once a day, before a release, and after a
-   substantial change (`AGENTS.md`, "Test scope"); if the chosen commit has none, start one while `main` still points at it with
+   substantial change, which several can share (`AGENTS.md`, "Test scope"); if the chosen commit has none, start one while `main` still points at it with
    `gh workflow run ci.yml --ref main`. Review all commits and changes since `release`, including changes
    from other issues. A green feature-branch run is not the main integration run.
    If the range includes the canonical default switch, confirm the alias-capable
