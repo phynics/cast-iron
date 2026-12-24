@@ -7,18 +7,39 @@ pub(super) fn KeyedRows(ids: Signal<Vec<u32>>, row: Callback<u32, AnyView>) -> i
     view! { <For each=move || ids.get() key=|id| *id children=move |id| row.run(id) /> }
 }
 
+/// The functions are pointers, so all fields of one type share one copy of the reactive code.
 pub(super) fn read<T: Send + Sync + 'static, V: Send + Sync + 'static>(
     state: RwSignal<T>,
-    get: impl Fn(&T) -> V + Send + Sync + 'static,
+    get: fn(&T) -> V,
 ) -> Signal<V> {
-    Signal::derive(move || state.with(&get))
+    Signal::derive(move || state.with(get))
 }
 
 pub(super) fn write<T: Send + Sync + 'static, V: Send + Sync + 'static>(
     state: RwSignal<T>,
-    set: impl Fn(&mut T, V) + Send + Sync + 'static,
+    set: fn(&mut T, V),
 ) -> Callback<V> {
     Callback::new(move |value| state.update(|data| set(data, value)))
+}
+
+/// `read` for one item of a list.
+pub(super) fn read_for<T, V, I>(state: RwSignal<T>, item: I, get: fn(&T, I) -> V) -> Signal<V>
+where
+    T: Send + Sync + 'static,
+    V: Send + Sync + 'static,
+    I: Copy + Send + Sync + 'static,
+{
+    Signal::derive(move || state.with(|data| get(data, item)))
+}
+
+/// `write` for one item of a list.
+pub(super) fn write_for<T, V, I>(state: RwSignal<T>, item: I, set: fn(&mut T, V, I)) -> Callback<V>
+where
+    T: Send + Sync + 'static,
+    V: Send + Sync + 'static,
+    I: Copy + Send + Sync + 'static,
+{
+    Callback::new(move |value| state.update(|data| set(data, value, item)))
 }
 
 #[component]
@@ -162,7 +183,7 @@ macro_rules! select {
         };
         view! { <Select label=$label choices=LABELS
         value=read($state, |data| ($get)(data) as usize)
-        set=write($state, move |data, index| {
+        set=write($state, |data, index| {
             if let Some(value) = $type::ALL.get(index) {
                 ($set)(data, *value);
             }

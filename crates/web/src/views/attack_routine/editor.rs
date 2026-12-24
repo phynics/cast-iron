@@ -426,11 +426,11 @@ fn ExtraFields() -> impl IntoView {
                         <div class="attack-grid">
                             <Text label="Extra damage" placeholder="1d6 fire or 2 on first hit"
                                 value=Signal::derive(move || extra().expression)
-                                set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
+                                set=write_for(draft, id, |d, value, id| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
                                     extra.expression = value;
                                 }) />
                             <TimingField value=Signal::derive(move || extra().timing)
-                                set=write(draft, move |d, value| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
+                                set=write_for(draft, id, |d, value, id| if let Some(extra) = d.weapon.extra.iter_mut().find(|e| e.id == id) {
                                     extra.timing = value;
                                 }) />
                         </div>

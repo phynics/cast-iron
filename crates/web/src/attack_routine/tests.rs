@@ -598,11 +598,10 @@ fn named_flurry_rolls_use_the_chosen_hand_for_scoped_modifiers() {
         assert_eq!(damage(off, "Off-hand training"), Some(5));
         assert_eq!(damage(off, "Strength"), Some(4));
         assert_eq!(damage(off, "Power Attack"), Some(3));
-        assert!(
-            sequence
-                .copy_text()
-                .contains(&format!("Named strike · Axe [Melee] {} (1d6+12)", signed(off_bonus)))
-        );
+        assert!(sequence.copy_text().contains(&format!(
+            "Named strike · Axe [Melee] {} (1d6+12)",
+            signed(off_bonus)
+        )));
         sheet.roles_mut().manual[0].hand = Hand::Primary;
         assert_eq!(math(&sheet.sequence(), Source::Manual(manual)), primary);
     }
@@ -886,7 +885,10 @@ fn dex_to_damage_follows_standard_scaling_except_projectile() {
     sheet.weapons[0].1.damage = Ability::Dexterity;
     sheet.set_grip(Grip::Two);
     assert_eq!(
-        damage(math(&sheet.sequence(), Source::Primary(0)), "1½ × Dexterity"),
+        damage(
+            math(&sheet.sequence(), Source::Primary(0)),
+            "1½ × Dexterity"
+        ),
         Some(9)
     );
 

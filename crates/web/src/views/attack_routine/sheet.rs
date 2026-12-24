@@ -55,6 +55,11 @@ impl Sheets {
             .with(|stack| stack.iter().any(|(_, open)| *open == sheet))
     }
 
+    /// What a row does that opens a sheet.
+    pub(super) fn opens(self, sheet: Sheet) -> Callback<Option<web_sys::HtmlElement>> {
+        Callback::new(move |opener| self.open(sheet, opener))
+    }
+
     pub(super) fn open(self, sheet: Sheet, opener: Option<web_sys::HtmlElement>) {
         self.last.update_value(|last| *last += 1);
         self.openers.update_value(|openers| openers.push(opener));

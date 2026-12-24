@@ -292,7 +292,7 @@ pub(super) fn RollPanel() -> impl IntoView {
                     })}
                     <Row name="Weapon" value=Signal::derive(move || page.weapon_name(weapon.get()))
                         calls=Signal::derive(move || weapon.get().is_none_or(|id| sheet.with(|s| s.weapon(id).is_none())))
-                        press=Callback::new(move |opener| page.sheets.open(Sheet::RollWeapon, opener)) />
+                        press=page.sheets.opens(Sheet::RollWeapon) />
                     {move || match uses.get()[..] {
                         [Use::Melee, Use::Thrown] => view! {
                             <Switch name="Throw it" note=throw_note value=Signal::derive(move || use_.get() == Use::Thrown)
@@ -457,8 +457,8 @@ pub(super) fn change_sheet(page: Page) -> AnyView {
         <h3 class="tool-rows-title">"Applies to"</h3>
         <div class="tool-rows">
             {scopes.into_iter().map(|(scope, name)| view! {
-                <Pick group="change-scope" name=name checked=read(draft, move |d| d.change.scope == scope)
-                    pick=write(draft, move |d, ()| d.change.scope = scope) />
+                <Pick group="change-scope" name=name checked=read_for(draft, scope, |d, scope| d.change.scope == scope)
+                    pick=write_for(draft, scope, |d, (), scope| d.change.scope = scope) />
             }).collect_view()}
         </div>
         {start.id.map(|id| view! {
@@ -509,8 +509,8 @@ pub(super) fn named_sheet(page: Page) -> AnyView {
         <h3 class="tool-rows-title">"Weapon"</h3>
         <div class="tool-rows">
             {page.hand_weapons().into_iter().map(|(id, name, note)| view! {
-                <Pick group="named-weapon" name=name note=note checked=read(draft, move |d| d.weapon == Some(id))
-                    pick=write(draft, move |d, ()| d.weapon = Some(id)) />
+                <Pick group="named-weapon" name=name note=note checked=read_for(draft, id, |d, id| d.weapon == Some(id))
+                    pick=write_for(draft, id, |d, (), id| d.weapon = Some(id)) />
             }).collect_view()}
         </div>
         {known.then(|| view! {

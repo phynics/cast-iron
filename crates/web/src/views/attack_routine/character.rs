@@ -30,7 +30,7 @@ pub(super) fn values(page: Page) -> AnyView {
             <Step name="Strength modifier" value=read(sheet, |s| s.who.strength) set=write(sheet, |s, n| s.who.strength = n) />
             <Step name="Dexterity modifier" value=read(sheet, |s| s.who.dexterity) set=write(sheet, |s, n| s.who.dexterity = n) />
             <Row name="Size" value=read(sheet, |s| s.who.size.label().to_string())
-                press=Callback::new(move |opener| page.sheets.open(Sheet::Size, opener)) />
+                press=page.sheets.opens(Sheet::Size) />
         </div>
     }
     .into_any()
@@ -51,8 +51,8 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
     ]
     .map(|feat| {
         view! {
-            <Switch name=feat.label() value=read(sheet, move |s| s.who.has.feat(feat))
-                set=write(sheet, move |s, on| { s.who.has.set_feat(feat, on); s.settle(); }) />
+            <Switch name=feat.label() value=read_for(sheet, feat, |s, feat| s.who.has.feat(feat))
+                set=write_for(sheet, feat, |s, on, feat| { s.who.has.set_feat(feat, on); s.settle(); }) />
         }
     })
     .collect_view();
@@ -67,14 +67,14 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
             })}
             <Switch name="3+ ranks in Acrobatics" value=read(sheet, |s| s.who.acrobatics) set=write(sheet, |s, on| s.who.acrobatics = on) />
             <Row name="Two-weapon feats" value=read(sheet, |s| s.who.fighting.label().to_string())
-                press=Callback::new(move |opener| page.sheets.open(Sheet::Fighting, opener)) />
+                press=page.sheets.opens(Sheet::Fighting) />
         </div>
         <h3 class="tool-rows-title">"Ways to attack"</h3>
         <div class="tool-rows">
             <Switch name="Natural attacks" value=naturals
                 set=write(sheet, |s, on| { s.who.has.natural = on; s.settle(); }) />
             <Row name="Flurry of blows" value=read(sheet, |s| s.who.flurry.label().to_string())
-                press=Callback::new(move |opener| page.sheets.open(Sheet::Flurry, opener)) />
+                press=page.sheets.opens(Sheet::Flurry) />
             <Switch name="Spell Combat" value=read(sheet, |s| s.who.has.spell_combat)
                 set=write(sheet, |s, on| { s.who.has.spell_combat = on; s.settle(); }) />
         </div>
@@ -97,8 +97,8 @@ fn choices<T: Copy + PartialEq + Send + Sync + 'static>(
         .iter()
         .map(|&item| {
             view! {
-                <Pick group=group name=name(item) value=note(item) checked=read(sheet, move |s| get(s) == item)
-                    pick=write(sheet, move |s, ()| set(s, item)) />
+                <Pick group=group name=name(item) value=note(item) checked=read_for(sheet, (get, item), |s, (get, item)| get(s) == item)
+                    pick=write_for(sheet, (set, item), |s, (), (set, item)| set(s, item)) />
             }
         })
         .collect_view();

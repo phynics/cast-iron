@@ -23,8 +23,8 @@ pub(super) fn Turn() -> impl IntoView {
         });
         view! {
             <div hidden=move || !shown.get()>
-                <Switch name=feat.label() note=read(sheet, move |s| s.effect(feat))
-                    value=read(sheet, move |s| s.combat.feat(feat)) set=write(sheet, move |s, on| s.combat.set_feat(feat, on)) />
+                <Switch name=feat.label() note=read_for(sheet, feat, |s, feat| s.effect(feat))
+                    value=read_for(sheet, feat, |s, feat| s.combat.feat(feat)) set=write_for(sheet, feat, |s, on, feat| s.combat.set_feat(feat, on)) />
             </div>
         }
         .into_any()
@@ -71,7 +71,7 @@ pub(super) fn Turn() -> impl IntoView {
             </div>
             <div class="tool-rows">
                 <Row name="Routine" value=read(sheet, |s| s.routine.label().to_string())
-                    press=Callback::new(move |opener| page.sheets.open(Sheet::Routine, opener)) />
+                    press=page.sheets.opens(Sheet::Routine) />
                 <div hidden=move || !sheet.with(Worksheet::has_ki)>
                     <Switch name="Ki attack" note=read(sheet, Worksheet::ki_effect)
                         value=read(sheet, |s| s.combat.ki) set=write(sheet, |s, on| s.combat.ki = on) />
@@ -79,7 +79,7 @@ pub(super) fn Turn() -> impl IntoView {
                 <div hidden=move || sheet.with(|s| s.routine != Routine::SpellCombat)>
                     <Row name="Spellstrike" value=read(sheet, |s| s.combat.spellstrike.label().to_string())
                         note=read(sheet, |s| if s.grip() == Grip::One { String::new() } else { "Needs a free hand".into() })
-                        press=Callback::new(move |opener| page.sheets.open(Sheet::Spellstrike, opener)) />
+                        press=page.sheets.opens(Sheet::Spellstrike) />
                     <Step name="Defensive casting penalty" min=0 has_sign=false value=read(sheet, |s| s.combat.casting_penalty)
                         set=write(sheet, |s, n| s.combat.casting_penalty = n) />
                 </div>
@@ -91,7 +91,7 @@ pub(super) fn Turn() -> impl IntoView {
                 {[Feat::Power, Feat::Aim, Feat::Rapid, Feat::Many].map(feat_row).collect_view()}
                 <div hidden=move || sheet.with(|s| s.who.has.seen)>
                     <Row name="Feats and ways to attack" calls=true
-                        press=Callback::new(move |opener| page.sheets.open(Sheet::Character, opener)) />
+                        press=page.sheets.opens(Sheet::Character) />
                 </div>
                 <Switch name="Haste" note=Signal::derive(move || if full.get() { "+1 to hit, one more roll" } else { "+1 to hit" }.to_string())
                     value=has_haste set=write(sheet, |s, on| s.combat.haste = on) />
@@ -178,7 +178,7 @@ pub(super) fn Setup() -> impl IntoView {
         let id = WeaponId(id);
         view! {
             <Row name=Signal::derive(move || page.weapon_name(Some(id)))
-                value=read(sheet, move |s| s.weapon(id).and_then(|w| w.natural).map(natural_line).unwrap_or_default())
+                value=read_for(sheet, id, |s, id| s.weapon(id).and_then(|w| w.natural).map(natural_line).unwrap_or_default())
                 press=Callback::new(move |opener| page.edit_weapon(id, opener)) />
         }
         .into_any()
@@ -194,15 +194,15 @@ pub(super) fn Setup() -> impl IntoView {
                 <div hidden=move || !hands.get()>
                     <Row name=Signal::derive(move || if pair.get() { "Primary weapon" } else { "Weapon" }.to_string())
                         value=held(Hand::Primary) calls=missing(Hand::Primary)
-                        press=Callback::new(move |opener| page.sheets.open(Sheet::Weapons(Hand::Primary), opener)) />
+                        press=page.sheets.opens(Sheet::Weapons(Hand::Primary)) />
                     <div hidden=move || !grips.get()>
                         <Row name="Grip" value=read(sheet, |s| s.grip().label().to_string())
                             note=read(sheet, |s| s.grip_note().unwrap_or_default().to_string())
-                            press=Callback::new(move |opener| page.sheets.open(Sheet::Grip, opener)) />
+                            press=page.sheets.opens(Sheet::Grip) />
                     </div>
                     <div hidden=move || !pair.get()>
                         <Row name="Off hand" value=held(Hand::Off) calls=missing(Hand::Off)
-                            press=Callback::new(move |opener| page.sheets.open(Sheet::Weapons(Hand::Off), opener)) />
+                            press=page.sheets.opens(Sheet::Weapons(Hand::Off)) />
                         <Row name="Swap hands" acts=true
                             press=Callback::new(move |_| sheet.update(|s| std::mem::swap(&mut s.who.primary, &mut s.who.off))) />
                     </div>
@@ -212,15 +212,15 @@ pub(super) fn Setup() -> impl IntoView {
                     <Row name="Add natural attack" acts=true press=Callback::new(move |opener| page.add_weapon(None, opener)) />
                 </div>
                 <Row name="Character" note=read(sheet, values_line)
-                    press=Callback::new(move |opener| page.sheets.open(Sheet::Character, opener)) />
+                    press=page.sheets.opens(Sheet::Character) />
                 <Row name="Named attack, copy, reset"
-                    press=Callback::new(move |opener| page.sheets.open(Sheet::More, opener)) />
+                    press=page.sheets.opens(Sheet::More) />
             </div>
             {move || page.shows_values().then(|| character::values(page))}
             {move || empty.get().then(|| view! {
                 <div class="tool-rows">
                     <Row name="Feats and ways to attack" note=read(sheet, |s| if s.who.has.seen { values_line(s) } else { String::new() })
-                        press=Callback::new(move |opener| page.sheets.open(Sheet::Character, opener)) />
+                        press=page.sheets.opens(Sheet::Character) />
                 </div>
                 <p class="tool-note">"Weapons and characters are saved on this device. A reload clears the turn."</p>
             })}
@@ -231,8 +231,8 @@ pub(super) fn Setup() -> impl IntoView {
 pub(super) fn routine_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
     let rows = sheet.with_untracked(Worksheet::routines).into_iter().map(|routine| view! {
-        <Pick group="routine" name=routine.label() checked=read(sheet, move |s| s.routine == routine)
-            pick=write(sheet, move |s, ()| s.choose_routine(routine)) />
+        <Pick group="routine" name=routine.label() checked=read_for(sheet, routine, |s, routine| s.routine == routine)
+            pick=write_for(sheet, routine, |s, (), routine| s.choose_routine(routine)) />
     });
     let body = view! { <div class="tool-rows">{rows.collect_view()}</div> };
     frame("Routine", page.short_result(), body, done(page))
@@ -241,8 +241,8 @@ pub(super) fn routine_sheet(page: Page) -> AnyView {
 pub(super) fn spellstrike_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
     let rows = Spellstrike::ALL.iter().map(|&choice| view! {
-        <Pick group="spellstrike" name=choice.label() checked=read(sheet, move |s| s.combat.spellstrike == choice)
-            pick=write(sheet, move |s, ()| s.combat.spellstrike = choice) />
+        <Pick group="spellstrike" name=choice.label() checked=read_for(sheet, choice, |s, choice| s.combat.spellstrike == choice)
+            pick=write_for(sheet, choice, |s, (), choice| s.combat.spellstrike = choice) />
     });
     let body = view! { <div class="tool-rows">{rows.collect_view()}</div> };
     frame("Spellstrike", page.short_result(), body, done(page))
@@ -252,24 +252,24 @@ pub(super) fn grip_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
     let rows = Grip::ALL.iter().map(|&grip| {
         view! {
-            <Pick group="grip" name=grip.label() checked=read(sheet, move |s| s.grip() == grip)
-                pick=write(sheet, move |s, ()| s.set_grip(grip)) />
+            <Pick group="grip" name=grip.label() checked=read_for(sheet, grip, |s, grip| s.grip() == grip)
+                pick=write_for(sheet, grip, |s, (), grip| s.set_grip(grip)) />
         }
     });
     let body = view! { <div class="tool-rows">{rows.collect_view()}</div> };
     frame("Grip", page.short_result(), body, done(page))
 }
 
+fn held(sheet: &Worksheet, hand: Hand) -> Option<WeaponId> {
+    match hand {
+        Hand::Off => sheet.who.off,
+        Hand::Primary => sheet.who.primary,
+    }
+}
+
 /// The weapons for one hand. A tap uses one, and Edit opens its form.
 pub(super) fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
     let sheet = page.session.sheet;
-    let held = move |s: &Worksheet| {
-        if hand == Hand::Off {
-            s.who.off
-        } else {
-            s.who.primary
-        }
-    };
     let ids = Signal::derive(move || {
         sheet.with(|s| {
             let list = s
@@ -283,9 +283,9 @@ pub(super) fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
         let id = WeaponId(id);
         view! {
             <Pick group="held-weapon" name=Signal::derive(move || page.weapon_name(Some(id)))
-                note=read(sheet, move |s| s.weapon(id).map(weapon_line).unwrap_or_default())
-                checked=read(sheet, move |s| held(s) == Some(id))
-                pick=write(sheet, move |s, ()| {
+                note=read_for(sheet, id, |s, id| s.weapon(id).map(weapon_line).unwrap_or_default())
+                checked=read_for(sheet, (hand, id), |s, (hand, id)| held(s, hand) == Some(id))
+                pick=write_for(sheet, (hand, id), |s, (), (hand, id)| {
                     if hand == Hand::Off { s.who.off = Some(id) } else { s.who.primary = Some(id) }
                 })
                 edit=Callback::new(move |opener| page.edit_weapon(id, opener)) />
@@ -331,7 +331,7 @@ pub(super) fn more_sheet(page: Page) -> AnyView {
                     page.close_sheets(0, Close::Done);
                 }
             }) />
-            <Row name="Reset everything" acts=true press=Callback::new(move |opener| page.sheets.open(Sheet::Reset, opener)) />
+            <Row name="Reset everything" acts=true press=page.sheets.opens(Sheet::Reset) />
         </div>
         <span class="sr-only" role="status">{move || copied.get()}</span>
         {move || text.get().map(|text| view! {
