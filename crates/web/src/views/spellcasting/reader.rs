@@ -1,6 +1,7 @@
 use super::editor::{ChoiceMenu, FilterField, Screen, spell_lists};
 use super::{Origin, Page, level_name, plain_click, read_id};
 use crate::route::Route;
+use crate::spell_row::{reminder, school_short};
 use crate::spellcasting::{Change, Conversion, SlotKind, Worksheet};
 use crate::views::{fresh::IntoFresh, icons, rich, sources, util};
 use cast_iron_schema::{
@@ -147,21 +148,6 @@ pub(super) fn detail<'a>(
     lists.details.get(index)
 }
 
-pub(super) fn school_short(school: &str) -> &str {
-    match school {
-        "abjuration" => "Abj.",
-        "conjuration" => "Conj.",
-        "divination" => "Div.",
-        "enchantment" => "Ench.",
-        "evocation" => "Evoc.",
-        "illusion" => "Illus.",
-        "necromancy" => "Necro.",
-        "transmutation" => "Transm.",
-        "universal" => "Univ.",
-        school => school,
-    }
-}
-
 pub(super) fn load_summaries(page: Page) {
     let spells = Memo::new(move |_| {
         page.sheet.with(|sheet| {
@@ -299,9 +285,8 @@ pub(super) fn Summary(
         </div>
         <span class="worksheet-target">{move || canonical.with(|id| page.summaries.with(|rows|
             id.as_ref().and_then(|id| rows.get(id).cloned())))}</span>
-        // As in the reader, leave sentence fragments to the full spell text.
         <span class="worksheet-gist">{move || facts.with(|facts| facts.as_ref()
-            .filter(|d| !d.gist.ends_with('…')).map(|d| d.gist.clone()))}</span>
+            .and_then(|d| reminder(&d.gist)).map(str::to_owned))}</span>
     }
 }
 
@@ -908,7 +893,7 @@ fn SpellDetails(page: Page, spell: EntryId) -> impl IntoView {
             Some(Err(_)) => view! { <p class="notice">"Spell details are unavailable in this library. You can still edit the worksheet row."</p> }.into_fresh(),
             Some(Ok(entry)) => {
                 let gist = page.lists.with_untracked(|lists| lists.as_deref().and_then(|lists| detail(lists, &canonical))
-                    .map(|detail| detail.gist.clone())).filter(|gist| !gist.is_empty() && !gist.ends_with('…'));
+                    .and_then(|detail| reminder(&detail.gist)).map(str::to_owned));
                 let (statistics, school, ranks) = spell_statistics(entry);
                 let body = entry.body.iter().filter(|block| !matches!(block, Block::StatBlock { title: Some(title), .. } if title.eq_ignore_ascii_case("Spell statistics"))).cloned().collect::<Vec<_>>();
                 view! {

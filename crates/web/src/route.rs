@@ -1580,6 +1580,8 @@ thread_local! {
     /// The focus as [`return_focus`] left it, and what it was told, while rows can still bring the
     /// control that the reader left by.
     static FOCUS: RefCell<Option<(FocusTicket, bool)>> = const { RefCell::new(None) };
+    /// Where the page was when the app last held it, until the page moves from there.
+    static HELD_AT: Cell<Option<f64>> = const { Cell::new(None) };
     /// Counts arrivals at a history entry, to open its disclosures once for each.
     static ARRIVALS: Cell<u32> = const { Cell::new(0) };
 }
@@ -1609,7 +1611,9 @@ pub fn has_arrived() -> bool {
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
     if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
-        hold_page();
+        if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
+            hold_page(false);
+        }
         reading_place::scrolled(y);
     }
 }
@@ -1629,7 +1633,7 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
-    hold_page();
+    hold_page(offset.is_some());
     offset
 }
 
@@ -1638,8 +1642,8 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
 pub fn activate_arrival_scroll() {
     let y = scrolled_to();
     restore(|restore| restore.framed(y, js::now_ms()));
-    hold_page();
     if holds_offset() {
+        hold_page(true);
         settle_later();
     }
 }
@@ -1673,16 +1677,21 @@ pub fn holds_offset() -> bool {
     restore(|restore| restore.is_holding())
 }
 
-/// Stops the browser from scrolling by itself while the app holds the page at a place (the rule is
-/// in `styles.css`). Rows that come above the text on screen make it scroll on with that text, and
-/// the place counts those rows already.
-fn hold_page() {
+/// Stops the browser from scrolling by itself (scroll anchoring), or lets it again. The rule is in
+/// `styles.css`. Rows that come above the text on screen make the browser scroll on with that text,
+/// and the place that the app holds counts those rows already.
+///
+/// The end of the hold does not let it again: [`remember_scroll`] does, when the page has moved.
+/// WebKit keeps the text that it followed before, and scrolls by all that has come above it since as
+/// soon as it may. A scroll makes it choose anew.
+fn hold_page(held: bool) {
     if let Some(page) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.document_element())
     {
-        let _ = page.toggle_attribute_with_force("data-restoring", holds_offset());
+        let _ = page.toggle_attribute_with_force("data-restoring", held);
     }
+    HELD_AT.set(held.then(scrolled_to));
 }
 
 /// Scrolls to the offset that the arrival restores, in its frame. The disclosures open first,
@@ -1802,8 +1811,8 @@ fn settle() {
             FOCUS.set(None);
             reading_place::scrolled(y);
         }
+        hold_page(true);
     }
-    hold_page();
 }
 
 /// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
@@ -1915,7 +1924,6 @@ pub fn return_focus(heading_first: bool, to_main: bool) {
 /// Drops the place that Back or Forward returned to, because the reader has started something else.
 pub fn forget_restore() {
     restore(Restore::forget);
-    hold_page();
 }
 
 /// Tells the restore about everything that a reader does on the page. The listeners take the event
@@ -1943,7 +1951,6 @@ fn follow_reader() {
                     .then(|| pressed_control(&event))
                     .flatten();
                 restore(|restore| restore.reader_acts(pressed));
-                hold_page();
             }
         },
     );
@@ -2111,10 +2118,10 @@ pub fn stay_at_entry() -> Option<f64> {
     let offset = restore(|restore| restore.stay(entry, y));
     if offset.is_some() {
         ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
+        hold_page(true);
     } else if !holds_offset() {
         keep_disclosures();
     }
-    hold_page();
     offset
 }
 

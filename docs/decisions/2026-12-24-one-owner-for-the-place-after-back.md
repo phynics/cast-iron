@@ -41,6 +41,9 @@ reader has not scrolled since", and "a section keeps its focus" for a page that 
   the first such scroll in that second is undone. A second one, or a later one, ends the restore.
 - **A part that never comes costs nothing.** While the page is held, the browser's scroll anchoring is
   off and the offset is not recorded. Nothing else waits for it.
+- **The anchoring stays off until the page has moved.** WebKit keeps the text that it followed before
+  the hold. When it may anchor again, it scrolls by everything that has come above that text. Measured:
+  an opened list of 1952 px moved the page by 1952 px. After a scroll it chooses anew.
 
 The parts are a plain count. A read that belongs to a page that was left can keep the hold of the next
 page a little longer, which the reader does not notice.

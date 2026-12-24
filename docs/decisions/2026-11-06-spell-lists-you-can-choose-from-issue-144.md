@@ -1,8 +1,8 @@
 ---
 title: "spell lists you can choose from (issue #144)"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-spell-rows-lead-with-the-summary"]
 issues: [144, 174, 182]
 prs: []
 area: ui

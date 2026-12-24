@@ -36,15 +36,33 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
   expect(await right(".lvl-density")).toBeLessThanOrEqual(await right(".spell-rows") + 9);
   const height = async () => (await row.boundingBox())!.height;
   const expanded = await height();
+  // The saving throw says what it is, in a short form. It stands on the name line with the school and
+  // the book, each in a column of its own, and the whole sentence is below (#1031).
+  const part = (name: string, selector: string) => page.locator(".spell-row")
+    .filter({ has: page.getByRole("link", { name, exact: true }) }).locator(selector);
+  await expect(part("Fireball", ".spell-save")).toHaveText("Reflex save, half");
+  await expect(part("Fly", ".spell-save")).toHaveText("Will save (harmless)");
+  await expect(part("Fly", ".spell-gist")).toHaveText(/^The subject can fly .* medium or heavy load\)$/);
+  const box = async (name: string, selector: string) => (await part(name, selector).boundingBox())!;
+  const name = await box("Fly", ".spell-name");
+  let left = name.x;
+  for (const selector of [".spell-save", ".spell-school", ".spell-book"]) {
+    const fact = await box("Fly", selector);
+    expect(fact.x).toBeGreaterThan(left);
+    expect(Math.abs(fact.x - (await box("Fireball", selector)).x)).toBeLessThan(1);
+    expect(fact.y).toBeLessThan(name.y + name.height);
+    left = fact.x;
+  }
+  expect((await box("Fly", ".spell-gist")).y).toBeGreaterThanOrEqual(name.y + name.height - 2);
   await page.locator(".level-nav").getByRole("button", { name: "Compact rows" }).click();
   await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "compact");
   const compact = await height();
   expect(compact).toBeGreaterThanOrEqual(44);
   expect(compact).toBeLessThan(expanded - 8);
-  // The saving throw says what it is.
-  const facts = (name: string) => page.locator(".spell-row").filter({ has: page.getByRole("link", { name, exact: true }) }).locator(".spell-row-meta");
-  await expect(facts("Fireball")).toContainText("Save Reflex half");
-  await expect(facts("Fly")).toContainText("Save Will negates (harmless)");
+  // A Compact row leaves out the save and the book, and says so to a screen reader.
+  await expect(part("Fly", ".spell-save")).toBeHidden();
+  await expect(part("Fly", ".spell-book")).toBeHidden();
+  await expect(page.locator(".spell-list .list-note")).toContainText("Expanded rows also show the saving throw.");
 });
 
 test("The Class menu of the archetypes names a class as its page does (#976)", async ({ page }) => {

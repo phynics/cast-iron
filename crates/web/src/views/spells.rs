@@ -7,6 +7,7 @@ use crate::fmt;
 use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
 use crate::library::{Library, LibraryError, use_library};
 use crate::route::{Route, push, use_route};
+use crate::spell_row;
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::filter_menu::{
@@ -54,58 +55,6 @@ fn school_label(school: &str) -> String {
         .next()
         .map(|c| c.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
-}
-
-/// What a part of the second line is, which decides how it gives way on a narrow screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Part {
-    /// Casting time or saving throw: short, and always whole.
-    Fact,
-    /// The first sentence of the description: it ends in an ellipsis when space runs out.
-    Gist,
-    /// The book: whole up to a share of the line.
-    Book,
-}
-
-impl Part {
-    fn class(self) -> &'static str {
-        match self {
-            Part::Fact => "spell-fact",
-            Part::Gist => "spell-fact spell-gist",
-            Part::Book => "spell-fact spell-book",
-        }
-    }
-}
-
-/// The saving throw with the word that says what it is: `Save Will negates`, and `no save` for
-/// `none` (#976).
-fn save_text(text: &str) -> String {
-    match text.strip_prefix("none") {
-        Some(rest) if !rest.starts_with(char::is_alphanumeric) => format!("no save{rest}"),
-        _ if text.is_empty() => String::new(),
-        _ => format!("Save {text}"),
-    }
-}
-
-/// The parts of the second line, in reading order: casting time, saving throw, the gist of the
-/// description, the book. A missing part is left out.
-pub fn meta_parts(detail: Option<&SpellListDetail>, book: Option<&str>) -> Vec<(Part, String)> {
-    let mut parts: Vec<(Part, String)> = Vec::new();
-    if let Some(d) = detail {
-        for (part, text) in [
-            (Part::Fact, d.casting_time.clone()),
-            (Part::Fact, save_text(&d.saving_throw)),
-            (Part::Gist, d.gist.clone()),
-        ] {
-            if !text.is_empty() {
-                parts.push((part, text));
-            }
-        }
-    }
-    if let Some(book) = book.filter(|b| !b.is_empty()) {
-        parts.push((Part::Book, book.to_string()));
-    }
-    parts
 }
 
 /// `1 spell` or `22 spells`.
@@ -285,72 +234,79 @@ pub fn same_spell_list(previous: &Route, next: &Route) -> bool {
     )
 }
 
-/// One row of a list: the spell and what its second line says.
-struct SpellRow {
-    id: cast_iron_schema::EntryId,
-    title: String,
+/// One row of a list. A text that the spell does not have is empty and leaves no element.
+#[derive(Debug, Default, PartialEq)]
+struct RowText {
     school: String,
-    parts: Vec<(Part, String)>,
+    /// The school where the row has little room, when a shorter name exists.
+    school_short: String,
+    /// Only an unusual casting time.
+    cast: String,
+    save: String,
+    gist: String,
+    book: String,
 }
 
-impl SpellRow {
-    fn new(library: &Library, spell: ListedSpell<'_>) -> Self {
-        let source = library
-            .entry_row_book(spell.id)
-            .and_then(|id| library.source(id).cloned());
-        let book = source.as_ref().map(|s| s.title.as_str());
-        Self {
-            id: spell.id.clone(),
-            title: spell.title.to_string(),
-            school: spell
-                .detail
-                .map(|d| school_label(&d.school))
-                .unwrap_or_default(),
-            parts: meta_parts(spell.detail, book),
+impl RowText {
+    fn new(detail: Option<&SpellListDetail>, book: Option<&str>) -> Self {
+        let mut text = Self {
+            book: book.unwrap_or_default().to_string(),
+            ..Self::default()
+        };
+        if let Some(d) = detail {
+            text.school = school_label(&d.school);
+            text.school_short = school_label(spell_row::school_short(&d.school));
+            text.cast = spell_row::casting_time(&d.casting_time);
+            text.save = spell_row::saving_throw(&d.saving_throw);
+            text.gist = d.gist.clone();
         }
+        text
     }
 }
 
-/// A two-line row. The link wraps the name only, so its accessible name stays the title; a
-/// stretched overlay makes the whole row the tap target.
-fn spell_row(row: SpellRow) -> impl IntoView {
-    let SpellRow {
-        id,
-        title,
-        school,
-        parts,
-    } = row;
-    // Separators are drawn by the stylesheet, so the narrow layout can move the gist to its own
-    // line and keep the dots right. `sep` is a dot before the part on the one-line layout;
-    // `sep-narrow` is a dot on the narrow one, where the gist stands apart.
-    let mut facts_seen = 0usize;
-    let mut facts = Vec::new();
-    let mut gist = None;
-    for (seen, (part, text)) in parts.into_iter().enumerate() {
-        let mut class = part.class().to_string();
-        if seen > 0 {
-            class.push_str(" sep");
-        }
-        if part != Part::Gist && facts_seen > 0 {
-            class.push_str(" sep-narrow");
-        }
-        if part == Part::Fact {
-            facts_seen += 1;
-        }
-        let item = view! { <span class=class>{text}</span> };
-        if part == Part::Gist {
-            gist = Some(item);
-        } else {
-            facts.push(item);
-        }
-    }
+/// A part of a row, followed by a space, so that two parts never read as one word.
+fn part(class: &'static str, text: String) -> Option<impl IntoView> {
+    (!text.is_empty()).then(|| view! { <span class=class>{text}</span>" " })
+}
+
+/// One row. The link wraps the name only, so its accessible name stays the title; a stretched
+/// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
+/// book, summary. The stylesheet gives each layout its order and draws the dots.
+///
+/// A phone draws two texts a second time, hidden from a screen reader: the short school, and the save,
+/// which floats at the end of the summary and so has to stand inside it.
+fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<> {
+    let source = library
+        .entry_row_book(spell.id)
+        .and_then(|id| library.source(id).cloned());
+    let row = RowText::new(spell.detail, source.as_ref().map(|s| s.title.as_str()));
+    let save_end = (!row.save.is_empty()).then(
+        || view! { <span class="spell-save-end" aria-hidden="true">{row.save.clone()}</span> },
+    );
     view! {
         <li class="spell-row">
             <div class="spell-row-head">
-                <a class="spell-name" href=Route::entry(id).href()>{title}</a>
-                {(!school.is_empty()).then(|| view! { <span class="tag spell-school">{school}</span> })}
+                <a class="spell-name" href=Route::entry(spell.id.clone()).href()>{spell.title.to_string()}</a>
+                " "
+                {part("spell-save", row.save)}
+                <span class="spell-tags">
+                    {(!row.school.is_empty()).then(|| view! {
+                        <span class="tag spell-school">{row.school}</span>
+                        <span class="spell-school-short" aria-hidden="true">{row.school_short}</span>
+                        " "
+                    })}
+                    {part("spell-book", row.book)}
+                </span>
             </div>
-            <p class="spell-row-meta"><span class="spell-facts">{facts}</span>{gist}</p>
+            <p class="spell-row-meta">
+                <span class="spell-flow">
+                    <span class="spell-lead">
+                        {save_end}
+                        {part("spell-cast", row.cast)}
+                        {part("spell-gist", row.gist)}
+                    </span>
+                </span>
+            </p>
         </li>
     }
 }
@@ -541,7 +497,7 @@ fn ListPage(
                 let n = spells.len();
                 let items = spells
                     .into_iter()
-                    .map(|spell| spell_row(SpellRow::new(&library_for_body, spell)))
+                    .map(|spell| spell_row(&library_for_body, spell))
                     .collect_view();
                 let head = level.is_none().then(|| {
                     // A level link keeps the chosen schools, like the level bar's links.
@@ -567,10 +523,20 @@ fn ListPage(
                 }
             })
             .collect_view();
-        // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) keeps three lines on a
-        // phone, "compact" shows two, and one where the list is wide. The CSS under each value selects the layout.
+        // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has at most three
+        // lines, "compact" two, and one where the list is wide. The CSS under each value selects the layout.
+        // The note says what a row without a casting time means. A Compact row has no save, which a
+        // screen reader hears from the same note.
+        let note = (!lists_for_body.details.is_empty()).then(|| {
+            view! {
+                <p class="muted list-note">
+                    "Casting time is 1 standard action unless shown."
+                    <span class="sr-only spell-save-note">" Expanded rows also show the saving throw."</span>
+                </p>
+            }
+        });
         view! {
-            <div class="spell-list" data-density=move || app.density.get().slug()>{sections}</div>
+            <div class="spell-list" data-density=move || app.density.get().slug()>{note}{sections}</div>
         }
         .into_any()
     };
@@ -757,37 +723,33 @@ mod tests {
         let detail = SpellListDetail {
             school: "evocation".into(),
             casting_time: "1 standard action".into(),
-            saving_throw: String::new(),
+            saving_throw: "Reflex half".into(),
             gist: "Fire leaps from your hand".into(),
         };
+        let text = |[school, school_short, cast, save, gist, book]: [&str; 6]| RowText {
+            school: school.into(),
+            school_short: school_short.into(),
+            cast: cast.into(),
+            save: save.into(),
+            gist: gist.into(),
+            book: book.into(),
+        };
         assert_eq!(
-            meta_parts(Some(&detail), Some("Core Rulebook")),
-            [
-                (Part::Fact, "1 standard action".to_string()),
-                (Part::Gist, "Fire leaps from your hand".to_string()),
-                (Part::Book, "Core Rulebook".to_string()),
-            ]
+            RowText::new(Some(&detail), Some("Core Rulebook")),
+            text([
+                "Evocation",
+                "Evoc.",
+                "",
+                "Reflex save, half",
+                "Fire leaps from your hand",
+                "Core Rulebook"
+            ])
         );
         assert_eq!(
-            meta_parts(None, Some("Core Rulebook")),
-            [(Part::Book, "Core Rulebook".to_string())]
+            RowText::new(None, Some("Core Rulebook")),
+            text(["", "", "", "", "", "Core Rulebook"])
         );
-        assert!(meta_parts(None, None).is_empty());
-        assert!(meta_parts(Some(&SpellListDetail::default()), Some("")).is_empty());
-    }
-
-    #[test]
-    fn a_saving_throw_says_what_it_is() {
-        for (printed, shown) in [
-            ("", ""),
-            ("none", "no save"),
-            ("none, see text", "no save, see text"),
-            ("none or Will negates", "no save or Will negates"),
-            ("Will negates (harmless)", "Save Will negates (harmless)"),
-            ("see text", "Save see text"),
-        ] {
-            assert_eq!(save_text(printed), shown);
-        }
+        assert_eq!(RowText::new(None, None), RowText::default());
     }
 
     #[test]

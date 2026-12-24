@@ -1446,7 +1446,8 @@ pub struct SpellListDetail {
     pub casting_time: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub saving_throw: String,
-    /// The first sentence of the description, cut at a word boundary to fit one line.
+    /// The first sentence of the description without its final period. A sentence of more than 250
+    /// characters is cut at a word boundary and ends in `…`. A view with less room clamps the text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub gist: String,
 }

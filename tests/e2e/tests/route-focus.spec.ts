@@ -488,6 +488,20 @@ test("Back after an On this page jump opens the contents again at the row that w
 /** Where the top of `row` stands in the view. */
 const inView = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
 
+/**
+ * Presses `row` and returns where its top stood in the view at that moment. A place that is read
+ * before the press can be old: rows above it still get their page numbers.
+ */
+async function leaveBy(page: Page, row: Locator) {
+  await row.evaluate((el) => {
+    el.addEventListener("click", () => {
+      (window as unknown as { pressedAt: number }).pressedAt = el.getBoundingClientRect().top;
+    }, { capture: true, once: true });
+  });
+  await row.click();
+  return page.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt);
+}
+
 /** The row stands where it stood, now and when the page has had time to move it again. */
 async function expectInPlace(page: Page, row: Locator, left: number) {
   await expect(row).toBeAttached();
@@ -553,9 +567,8 @@ for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
     await frames(page, 10);
     await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await frames(page);
-    const left = await inView(row);
     const here = page.url();
-    await row.click();
+    const left = await leaveBy(page, row);
     await expect(page).not.toHaveURL(here);
     await frames(page, 5);
 
@@ -564,17 +577,19 @@ for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
     await expect(page).toHaveURL(here);
     await expectInPlace(page, row, left);
     await expect(row).toBeFocused();
-    const again = await inView(row);
-    await row.click();
+    const again = await leaveBy(page, row);
     await expect(page).not.toHaveURL(here);
     const steps = await openOthers(page);
     await page.evaluate((steps) => history.go(-steps - 1), steps);
     await expect(page).toHaveURL(here);
     await expectInPlace(page, row, again);
     await expect(row).toBeFocused();
-    // A mouse or a finger sees no ring. The page is the reader's again, so the browser anchors.
+    // A mouse or a finger sees no ring.
     expect(await row.evaluate((el) => el.matches(":focus-visible"))).toBe(false);
+    // The reader scrolls on. The page follows, and the browser anchors again and moves nothing itself.
+    await page.evaluate(() => window.scrollBy(0, -40));
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).overflowAnchor)).toBe("auto");
+    await expectInPlace(page, row, again + 40);
   });
 }
 
