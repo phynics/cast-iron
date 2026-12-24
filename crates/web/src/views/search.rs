@@ -6,6 +6,7 @@ use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
 use crate::library::use_library;
+use crate::linked::{self, Limit, Linked, NoLimit};
 use crate::route::{self, Route, navigate, replace, use_route};
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
@@ -861,6 +862,8 @@ struct SearchState {
     kinds: Vec<EntryKind>,
     sources: Vec<String>,
     facets: Vec<(String, String)>,
+    /// The entry whose references limit the search (#1012).
+    linked: Option<Linked>,
 }
 
 impl SearchState {
@@ -871,12 +874,14 @@ impl SearchState {
                 kinds,
                 sources,
                 facets,
+                linked,
                 ..
             } => Self {
                 q: q.clone(),
                 kinds: kinds.clone(),
                 sources: sources.clone(),
                 facets: facets.clone(),
+                linked: linked.clone(),
             },
             _ => Self::default(),
         }
@@ -890,6 +895,7 @@ impl SearchState {
             kinds: self.kinds.clone(),
             sources: self.sources.clone(),
             facets: self.facets.clone(),
+            linked: self.linked.clone(),
             sections: false,
         }
     }
@@ -907,7 +913,19 @@ impl SearchState {
     }
 
     fn filter_count(&self) -> usize {
-        self.kinds.len() + self.sources.len() + self.facets.len()
+        self.kinds.len()
+            + self.sources.len()
+            + self.facets.len()
+            + usize::from(self.linked.is_some())
+    }
+
+    /// The hint in the field. A limited search looks through the entries that the page lists.
+    fn placeholder(&self) -> String {
+        match (&self.linked, self.kinds.as_slice()) {
+            (None, _) => "Search spells, feats, rules…".to_string(),
+            (Some(_), [kind]) => format!("Search these {}", kind.label().to_lowercase()),
+            (Some(_), _) => "Search these entries".to_string(),
+        }
     }
 }
 
@@ -954,15 +972,29 @@ fn did_you_mean(state: &SearchState, fixed: &str) -> impl IntoView + use<> {
     }
 }
 
+/// The filter that every entry passes, for a limited search without a filter of its own.
+fn every_kind() -> Vec<String> {
+    EntryKind::ALL
+        .iter()
+        .map(|kind| kind.slug().to_string())
+        .collect()
+}
+
+/// What folds results into one row: the kind and the title. The reference panels of an entry count
+/// with the same key, so that their number is the number of rows here.
+pub(crate) fn fold_key(kind: &str, title: &str) -> (String, String) {
+    (
+        kind.to_string(),
+        crate::views::source_variants::normalized_title(title),
+    )
+}
+
 /// Keep the best ranked record as the group position, retaining every publication choice.
-fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
+pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
     let mut positions = std::collections::BTreeMap::<(String, String), usize>::new();
     let mut groups: Vec<SearchHit> = Vec::new();
     for summary in hits {
-        let key = (
-            summary.kind.clone(),
-            crate::views::source_variants::normalized_title(&summary.title),
-        );
+        let key = fold_key(&summary.kind, &summary.title);
         if let Some(&position) = positions.get(&key) {
             groups[position].variants.push((summary.into_hit(), None));
         } else {
@@ -1006,11 +1038,13 @@ enum Phase {
         /// name, with their number of matches.
         named_kinds: Vec<(EntryKind, u32)>,
     },
+    /// The address limits the search to the references of an entry, and there are none to list.
+    NoLimit(String),
     Failed(String),
 }
 
 #[derive(Clone)]
-struct SearchHit {
+pub(crate) struct SearchHit {
     hit: Hit,
     anchor: Option<String>,
     variants: Vec<(Hit, Option<String>)>,
@@ -1493,6 +1527,11 @@ pub fn Search() -> impl IntoView {
     // rescan every indexed document for every field on every search.
     let facet_values_cache = StoredValue::new(None::<((u64, bool), BTreeMap<String, Vec<String>>)>);
     let discovery_cache = StoredValue::new_local(None::<(u64, Rc<crate::discovery::Discovery>)>);
+    // The entries that the last limit named. What an entry refers to can change with the active
+    // books, so the selection is part of the key.
+    let limit_cache = StoredValue::new_local(None::<((u64, Linked), Rc<Limit>)>);
+    // The title in the label of the limit, once the page knows it. `None` inside: no such entry.
+    let limit_title = RwSignal::new(None::<(Linked, Option<String>)>);
     // One effective revision state per active-book set. The chip totals, the facet values and
     // every count predicate read it, so the revision graph is not rebuilt per keystroke.
     let revisions = {
@@ -1629,6 +1668,57 @@ pub fn Search() -> impl IntoView {
                     return;
                 }
                 let Some(idx) = loaded else { return };
+                // A limited search runs over the references that the library holds. Without them it
+                // must say so: a search over everything would answer another question.
+                let limit = match current.linked.clone() {
+                    None => None,
+                    Some(wanted) => {
+                        let key = (revision, wanted.clone());
+                        let known = limit_cache.with_value(|slot| {
+                            slot.as_ref()
+                                .filter(|(cached, _)| *cached == key)
+                                .map(|(_, limit)| Rc::clone(limit))
+                        });
+                        let found = match known {
+                            Some(limit) => Ok(limit),
+                            None => linked::limit(&library, &wanted).await,
+                        };
+                        if !alive() {
+                            return;
+                        }
+                        let title = match &found {
+                            Ok(limit) => Some(limit.title.clone()),
+                            Err(none) => none.title().map(str::to_owned),
+                        };
+                        let way = wanted.way;
+                        limit_title.set(Some((wanted, title)));
+                        match found {
+                            Ok(limit) => {
+                                limit_cache.set_value(Some((key, Rc::clone(&limit))));
+                                Some(limit)
+                            }
+                            Err(none) => {
+                                cached_pages.set_value(None);
+                                inactive.set(None);
+                                counts.set(Some(FilterCounts::default()));
+                                phase.set(match none {
+                                    NoLimit::Failed(message) => Phase::Failed(message.to_string()),
+                                    none => Phase::NoLimit(none.message(way)),
+                                });
+                                focus_late();
+                                return;
+                            }
+                        }
+                    }
+                };
+                // The index lists nothing for a query without words and filters. The limit is a
+                // choice too, so it stands as the choice of every kind.
+                let mut query = query;
+                if limit.is_some() && query.filters.is_empty() {
+                    query.filters.kinds = every_kind();
+                }
+                let discovery = discovery.within(limit);
+                let counted = |id: &str| discovery.counts(revision_state.as_deref(), id);
                 // An address from a newer library names a facet this index lacks: show the
                 // search without it.
                 let mut without = current.clone();
@@ -1720,7 +1810,7 @@ pub fn Search() -> impl IntoView {
                 // The chosen kind has nothing: find the kinds that hold an entry of this name.
                 let named_kinds = if total == 0 && !current.kinds.is_empty() {
                     let mut named = discovery
-                        .named_kinds(&query, |id| counts_row(id))
+                        .named_kinds(&query, counted)
                         .await
                         .unwrap_or_default();
                     named.retain(|(kind, _)| !current.kinds.contains(kind));
@@ -1760,8 +1850,11 @@ pub fn Search() -> impl IntoView {
                 }
                 let engine_ms = now() - started;
                 let fresh_counts = if include {
-                    let mask = idx
-                        .eligible_mask(|doc| doc.kind != BOOK_SECTION_KIND && counts_row(doc.id));
+                    let mask = idx.eligible_mask(|doc| {
+                        doc.kind != BOOK_SECTION_KIND
+                            && discovery.in_limit(doc.id)
+                            && counted(doc.id)
+                    });
                     Some(idx.filter_counts_masked(&current.q, &query.filters, &mask))
                 } else {
                     discovery
@@ -1769,7 +1862,7 @@ pub fn Search() -> impl IntoView {
                             &current.q,
                             &query.filters,
                             has_revisions,
-                            |id| counts_row(id),
+                            counted,
                         )
                         .await
                         .ok()
@@ -2563,6 +2656,17 @@ pub fn Search() -> impl IntoView {
             <p><a href=Route::Settings.href()>"Open Settings"</a></p>
         }
         .into_any(),
+        Phase::NoLimit(message) => {
+            let mut whole = state.get_untracked();
+            whole.linked = None;
+            view! {
+                <div class="empty" data-testid="no-limit">
+                    <p>{message}</p>
+                    <p><a class="count-action" href=whole.route().href()>"Search without this limit"</a></p>
+                </div>
+            }
+            .into_any()
+        }
         Phase::Done {
             hits,
             sections,
@@ -2599,6 +2703,7 @@ pub fn Search() -> impl IntoView {
                 all_next.kinds.clear();
                 all_next.facets.clear();
                 all_next.sources.clear();
+                all_next.linked = None;
                 let all_href = all_next.route().href();
                 view! {
                     <div class="empty-recovery" data-testid="empty-recovery">
@@ -2824,8 +2929,31 @@ pub fn Search() -> impl IntoView {
         let library = library.clone();
         Memo::new(move |_| state.with(|s| books_outside_scope(&library, s)))
     };
+    // The label of the limit. The title of an entry under its own id is known at once; a legacy id
+    // waits for the search to resolve it.
+    let limit_label = {
+        let library = library.clone();
+        Memo::new(move |_| {
+            let wanted = state.with(|s| s.linked.clone())?;
+            let known = EntryId::parse(wanted.id.clone())
+                .ok()
+                .and_then(|id| library.stub(&id).map(|stub| stub.title.clone()));
+            let title = known.map(Some).or_else(|| {
+                limit_title.with(|found| {
+                    let (linked, title) = found.as_ref()?;
+                    (*linked == wanted).then(|| title.clone())
+                })
+            })?;
+            Some(
+                wanted
+                    .way
+                    .label(title.as_deref().unwrap_or("a missing entry")),
+            )
+        })
+    };
     let count_text = move || match phase.get() {
         Phase::LoadingIndex => "Loading search index…".to_string(),
+        Phase::NoLimit(_) => "No results".to_string(),
         Phase::Done {
             hits,
             active_shown,
@@ -2955,6 +3083,7 @@ pub fn Search() -> impl IntoView {
     };
     let clear_filters = move |_| {
         change_filters(&|s| {
+            s.linked = None;
             s.kinds.clear();
             s.sources.clear();
             s.facets.clear();
@@ -3026,11 +3155,15 @@ pub fn Search() -> impl IntoView {
                 typing_gen.update_untracked(|g| *g += 1);
                 flush();
                 let submitted = text.get_untracked();
-                // A search in a scope is remembered with it: the same words mean another list.
-                let scope = state.with_untracked(|s| search_scope(&submit_library, s));
-                spawn_local(async move {
-                    crate::views::recent_searches::record(&submitted, scope).await;
-                });
+                // A search in a scope is remembered with it: the same words mean another list. A
+                // search among the references of an entry is left out, because a scope cannot hold
+                // it and a later library may lack the entry.
+                if state.with_untracked(|s| s.linked.is_none()) {
+                    let scope = state.with_untracked(|s| search_scope(&submit_library, s));
+                    spawn_local(async move {
+                        crate::views::recent_searches::record(&submitted, scope).await;
+                    });
+                }
                 if !pointer_is_fine() {
                     if let Some(input) = input_ref.get() {
                         let _ = input.blur();
@@ -3049,7 +3182,7 @@ pub fn Search() -> impl IntoView {
                         id="search-input"
                         node_ref=input_ref
                         type="search"
-                        placeholder="Search spells, feats, rules…"
+                        placeholder=move || state.with(SearchState::placeholder)
                         autocomplete="off"
                         autocapitalize="off"
                         spellcheck="false"
@@ -3087,22 +3220,36 @@ pub fn Search() -> impl IntoView {
                     </Show>
                 </div>
             </form>
-            // The scope that Quick search applied, or that a kind choice made: one tap removes it.
+            // What the search is limited to, one pill for each limit, and one tap removes it: the entry
+            // whose references are listed, then the scope that Quick search applied or that a kind
+            // choice made, or each chosen publication that no scope names.
             {move || {
                 option_groups.track();
-                state.with(|s| search_scope(&scope_library, s))
-            }.map(|scope| view! {
-                <div class="search-scope" role="group" aria-label="Search scope">
-                    <span class="quick-search-scope-label">"Searching in"</span>
-                    <ScopePill scope on_remove=Callback::new(remove_scope) />
-                </div>
-            })}
-            // A chosen publication that no scope names: one pill each, one tap removes it.
-            {move || {
+                let linked = limit_label.get();
+                let scope = state.with(|s| search_scope(&scope_library, s));
                 let books = chosen_books.get();
-                (!books.is_empty()).then(|| view! {
+                if linked.is_none() && scope.is_none() && books.is_empty() {
+                    return None;
+                }
+                // The label of the entry's limit says itself what the page lists.
+                let lead = linked.is_none().then(|| view! {
+                    <span class="quick-search-scope-label">"Searching in"</span>
+                });
+                Some(view! {
                     <div class="search-scope" role="group" aria-label="Search scope">
-                        <span class="quick-search-scope-label">"Searching in"</span>
+                        {lead}
+                        {linked.map(|label| {
+                            let name = format!("Remove limit: {label}");
+                            view! {
+                                <FilterPill label name on_remove=Callback::new(move |()| {
+                                    change_filters(&|s| s.linked = None);
+                                    focus_search_element("#scope-all");
+                                }) />
+                            }
+                        })}
+                        {scope.map(|scope| view! {
+                            <ScopePill scope on_remove=Callback::new(remove_scope) />
+                        })}
                         {books.into_iter().map(|(id, title)| {
                             let name = format!("Remove filter: {title}");
                             view! {
