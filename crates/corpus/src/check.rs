@@ -3550,8 +3550,8 @@ mod tests {
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 
         let report = check(&corpus(vec![
-            item("ref/item/hat", Some("head and eyes")),
-            item("ref/item/lenses", Some("neck, ring, or none")),
+            item("ref/item/hat", Some("head and neck")),
+            item("ref/item/lenses", Some("neck, ring, or belt")),
         ]));
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
@@ -3561,7 +3561,7 @@ mod tests {
             "{warning}"
         );
         assert!(
-            warning.contains("`ref/item/hat` has `head and eyes`"),
+            warning.contains("`ref/item/hat` has `head and neck`"),
             "{warning}"
         );
     }
