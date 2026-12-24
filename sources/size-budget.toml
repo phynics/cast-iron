@@ -93,4 +93,6 @@ largest_file_bytes = 30970000
 # The reference panels and the search that they open (#1012): the references of an entry by kind, folded
 # as the results are, the search limited to them in both directions with its label, address and
 # messages, and one cached mask for each limit. Added 27,538 bytes. Measured 4,305,234 bytes.
-wasm_bytes = 4309000
+# Downloads are hashed outside the WASM memory, and the search index loads from there in steps (#1026):
+# the step loader, the shared load and the pauses between the steps. Added 6,232 bytes. Measured 4,311,466 bytes.
+wasm_bytes = 4315000
