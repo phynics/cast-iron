@@ -16,7 +16,8 @@ use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
 use crate::route::{
-    ListSort, Route, late_part, push, replace, restores_offset, scroll_to_anchor, use_route,
+    LatePart, ListSort, Route, is_current_arrival, late_part, push, replace, restores_offset,
+    returns_below_top, scroll_to_anchor, use_route,
 };
 use crate::row_parents;
 use crate::views::book::go_to_row;
@@ -381,7 +382,9 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     let list = move || {
         let rows = shown.get()?;
         (!rows.is_empty()).then(|| {
-            let whole = restores_offset() || marked.with(Option::is_some);
+            // On Back between two parts of a book this runs before the arrival is recorded.
+            let returns = restores_offset() || (!is_current_arrival() && returns_below_top());
+            let whole = returns || marked.with(Option::is_some);
             let items = in_frames(rows, whole, row.clone());
             view! { <ul class="entry-list book-rows">{items}</ul> }
         })
@@ -482,7 +485,7 @@ fn row_maker(
 /// The rows of a long list, some in each frame. `whole` draws them at once, for a page that has to
 /// be as high as it was before it can scroll to its place.
 fn in_frames(rows: Vec<usize>, whole: bool, row: RowMaker) -> impl IntoView {
-    fn next(drawn: RwSignal<usize>, all: usize) {
+    fn next(drawn: RwSignal<usize>, all: usize, part: LatePart) {
         request_animation_frame(move || {
             // A list that is gone has no signal to update.
             let now = drawn.try_update(|drawn| {
@@ -490,7 +493,10 @@ fn in_frames(rows: Vec<usize>, whole: bool, row: RowMaker) -> impl IntoView {
                 *drawn
             });
             if now.is_some_and(|now| now < all) {
-                next(drawn, all);
+                next(drawn, all, part);
+            } else {
+                // The last rows are there, or the list is gone.
+                drop(part);
             }
         });
     }
@@ -499,7 +505,7 @@ fn in_frames(rows: Vec<usize>, whole: bool, row: RowMaker) -> impl IntoView {
     if whole {
         go_to_row(MARKED_ID.to_string());
     } else if all > 1 {
-        next(drawn, all);
+        next(drawn, all, late_part());
     }
     rows.chunks(ROWS_PER_FRAME)
         .enumerate()

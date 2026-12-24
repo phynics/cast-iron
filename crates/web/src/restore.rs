@@ -212,6 +212,10 @@ impl Restore {
         else {
             return;
         };
+        // A reader who leaves before the place of Continue reading has settled comes back to here.
+        if let Target::Place(_) = page.to {
+            self.left.entry(page.entry).or_default().y = Some(y);
+        }
         let Target::Start { named } = page.to else {
             page.phase = Phase::Holding {
                 at: y,
@@ -266,6 +270,9 @@ impl Restore {
         *at = y;
         if whole {
             page.phase = Phase::Reading;
+        }
+        // The offset of a return is kept until the page is high enough for it.
+        if whole || matches!(page.to, Target::Place(_)) {
             let entry = page.entry;
             self.left(entry).y = Some(y);
         }
@@ -570,6 +577,23 @@ mod tests {
         // Back to that entry goes to the offset, whatever is asked.
         restore.arrive(B, false, None);
         assert_eq!(restore.arrive(A, false, Some(place)), Some(4000.0));
+    }
+
+    #[test]
+    fn a_link_that_is_tapped_while_continue_reading_loads_leaves_its_place_to_back() {
+        let mut restore = Restore::default();
+        restore.part_added();
+        restore.arrive(A, false, Some(Place::default()));
+        restore.framed(700.0, 0.0);
+        assert_eq!(y(&restore, A), Some(700.0));
+        // The place moves down with the first rows, and more are still to come.
+        restore.part_added();
+        restore.part_done();
+        assert!(restore.target(700.0, 100.0).is_some());
+        assert!(!restore.settled(1200.0));
+        restore.reader_acts(None);
+        restore.arrive(B, false, None);
+        assert_eq!(restore.arrive(A, false, None), Some(1200.0));
     }
 
     #[test]

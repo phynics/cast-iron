@@ -25,7 +25,7 @@ reader has not scrolled since", and "a section keeps its focus" for a page that 
   held from there until the restore ends, and then it is the reader's. An offset is recorded only while
   the page is the reader's.
 - **A hold says where.** It is the offset and the row of a return, the place in the text of `Continue
-  reading`, or the start of a page or section that opens anew.
+  reading`. Any other new visit has no hold: after its arrival frame the page is the reader's.
 
 ## When a restore ends
 
@@ -58,6 +58,13 @@ page a little longer, which the reader does not notice.
   has more or fewer of them than it had, it is the one nearest to its place.
 - **It is plain data.** It lives in memory, as before. It can be written out, so that a reload can keep
   it later.
+
+## Known limits
+
+- A click without a scroll ends the hold. Rows that then come above the text can move the page by their
+  height, because the anchoring is still off.
+- A source fold of a kind list stays closed after Back. Only the disclosures of an entry page are kept,
+  so the link inside the fold has no place and `<main>` has the focus.
 
 ## Two states of one page
 

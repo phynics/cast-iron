@@ -489,16 +489,17 @@ test("Back after an On this page jump opens the contents again at the row that w
 const inView = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
 
 /**
- * Presses `row` and returns where its top stood in the view at that moment. A place that is read
- * before the press can be old: rows above it still get their page numbers.
+ * Presses `link`, which is `row` itself unless named, and returns where the top of `row` stood in the
+ * view at that moment. A place that is read before the press can be old: rows above it still get their
+ * page numbers, and Playwright scrolls a little for a link in a bar that sticks.
  */
-async function leaveBy(page: Page, row: Locator) {
+async function leaveBy(page: Page, row: Locator, link = row) {
   await row.evaluate((el) => {
-    el.addEventListener("click", () => {
+    addEventListener("click", () => {
       (window as unknown as { pressedAt: number }).pressedAt = el.getBoundingClientRect().top;
     }, { capture: true, once: true });
   });
-  await row.click();
+  await link.click();
   return page.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt);
 }
 
@@ -592,6 +593,24 @@ for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
     await expectInPlace(page, row, again + 40);
   });
 }
+
+test("Back to another part of the same book page finds the row that was left far down a long list (#1033)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/book/core-rulebook?kind=item");
+  const row = page.locator("ul.book-rows > li > a").nth(300);
+  await expect(row).toBeAttached();
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // The rows above have their page numbers, so they are in memory on Back.
+  await expect(page.locator("ul.book-rows > li").nth(300)).toContainText(/p\. \d/);
+  await frames(page, 20);
+  const left = await leaveBy(page, row, page.locator("#book-parts").getByRole("link", { name: /^Classes / }));
+  await expect(page).toHaveURL(/kind=class$/);
+  await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(/kind=item$/);
+  await expectInPlace(page, row, left);
+});
 
 test("After Back the next Tab goes on from the link that was left, and a link that is gone gives <main> the focus (#1033)", async ({ page, browserName }) => {
   // One column, so that the next link is the next row.
