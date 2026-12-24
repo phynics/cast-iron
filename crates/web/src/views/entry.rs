@@ -10,6 +10,7 @@ use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
 use crate::library::{Library, Resolution, use_library};
+use crate::linked::Way;
 use crate::membership::preferred_book;
 use crate::option_list;
 use crate::powers;
@@ -18,7 +19,7 @@ use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
 use crate::store::{self, Bookmark};
 use crate::views::archetype_list::{self, ArchetypeList};
-use crate::views::backlinks::Backlinks;
+use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
 use crate::views::book_tier::Tier;
 use crate::views::class_card::{SpellListLink, class_card};
@@ -680,60 +681,8 @@ fn EntryView(
         }
     });
 
-    // Relationship panels already expose these targets. Avoid a second adjacent link list.
-    let related_targets: std::collections::BTreeSet<EntryId> = indexes
-        .relations
-        .as_ref()
-        .map(|relations| {
-            cast_iron_sort::set_of(
-                [
-                    cast_iron_schema::RelationKind::Part,
-                    cast_iron_schema::RelationKind::Archetype,
-                ]
-                .into_iter()
-                .flat_map(|kind| relations.sources_of(&entry.id, kind))
-                .cloned(),
-            )
-        })
-        .unwrap_or_default();
-    let references: Vec<_> = unique_targets(&entry.links)
-        .into_iter()
-        .filter(|reference| !related_targets.contains(&reference.target))
-        .collect();
-    let reference_items = references
-        .iter()
-        .map(|reference| {
-            let stub = library.stub(&reference.target);
-            let title = stub.map_or_else(|| reference.target.to_string(), |s| s.title.clone());
-            let meta = stub.map(|s| {
-                let kind = kind_name(s.kind);
-                let book = library
-                    .row_book(s)
-                    .and_then(|id| library.source(id))
-                    .map(|source| source.title.as_str());
-                match book {
-                    Some(book) if !book.is_empty() => format!("{kind} · {book}"),
-                    _ => kind.to_string(),
-                }
-            });
-            let href = Route::Entry {
-                id: reference.target.clone(),
-                anchor: reference.anchor.clone(),
-                book: None,
-                section: None,
-                arch: Default::default(),
-            }
-            .href();
-            view! {
-                <li>
-                    <a href=href>{title}</a>
-                    {meta.map(|m| view! { <span class="muted rel-meta">{m}</span> })}
-                </li>
-            }
-        })
-        .collect_view();
-    let has_references = !references.is_empty();
-    let reference_count = references.len();
+    let references = crate::linked::refers_to(&entry, indexes.relations.as_deref());
+    let headings = heading_text(&entry.body);
     // A class page has no side panel: its rows stay folded at every width. Any other entry folds
     // them below 64 rem and shows them open in the side panel from there.
     let fold_refs = matches!(entry.kind, EntryKind::Class | EntryKind::PrestigeClass);
@@ -1351,17 +1300,10 @@ fn EntryView(
         <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes replaced=hide_body /></div>
         <BookPosition library=library.clone() id=entry.id.clone() book=book.clone() />
         <aside class=if fold_refs { "entry-refs entry-refs-fold" } else { "entry-refs" } aria-label="Entry links">
-            {has_references.then(|| view! {
-                <details class="ref-block ref-fold" open=move || refs_open.get()>
-                    <summary>
-                        {icons::chevron_right("disclosure-chevron")}
-                        <span class="ref-fold-name">"References"</span>
-                        <span class="rel-count">{fmt::count(reference_count)}</span>
-                    </summary>
-                    <ul class="ref-list">{reference_items}</ul>
-                </details>
-            })}
-            <Backlinks library=library.clone() entry=entry.clone() open=refs_open />
+            <LinkPanel library=library.clone() id=entry.id.clone() way=Way::MentionedIn
+                links=Some(references) headings=Default::default() open=refs_open />
+            <LinkPanel library=library.clone() id=entry.id.clone() way=Way::Mentions
+                links=None headings=headings open=refs_open />
         </aside>
         <footer class="entry-foot">
             {copyrights}
