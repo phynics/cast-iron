@@ -464,20 +464,9 @@ pub(crate) struct Character {
 }
 
 impl Character {
-    /// The base attack outside a flurry. An original monk has three quarters of the monk level.
-    pub(crate) fn base_attack(&self) -> i32 {
-        match self.flurry {
-            Flurry::None => self.bab,
-            Flurry::Original => self.other_bab + self.monk_level * 3 / 4,
-            Flurry::Unchained => self.other_bab + self.monk_level,
-        }
-    }
-
-    pub(crate) fn set_flurry(&mut self, flurry: Flurry) {
-        self.flurry = flurry;
-        if flurry != Flurry::None {
-            self.monk_level = self.monk_level.max(1);
-        }
+    /// The monk level that a flurry counts. It is at least 1, also before the reader enters one.
+    pub(crate) fn flurry_level(&self) -> i32 {
+        self.monk_level.max(1)
     }
 }
 
@@ -514,6 +503,27 @@ impl Worksheet {
     pub(crate) fn add_weapon(&mut self, weapon: Weapon) -> WeaponId {
         let id = WeaponId(self.id());
         self.weapons.push((id, weapon));
+        id
+    }
+
+    /// Replaces a weapon, or adds it without an id. A natural attack leaves the hands: it stands in
+    /// the list of natural attacks, and would roll twice.
+    pub(crate) fn save_weapon(&mut self, id: Option<WeaponId>, weapon: Weapon) -> WeaponId {
+        let natural = weapon.natural.is_some();
+        let id = match id {
+            Some(id) => {
+                if let Some((_, stored)) = self.weapons.iter_mut().find(|(key, _)| *key == id) {
+                    *stored = weapon;
+                }
+                id
+            }
+            None => self.add_weapon(weapon),
+        };
+        if natural {
+            for hand in [&mut self.who.primary, &mut self.who.off] {
+                *hand = hand.filter(|held| *held != id);
+            }
+        }
         id
     }
 
@@ -571,12 +581,27 @@ impl Worksheet {
     }
 
     pub(crate) fn choose_routine(&mut self, routine: Routine) {
-        match routine {
-            Routine::Original => self.who.set_flurry(Flurry::Original),
-            Routine::Unchained => self.who.set_flurry(Flurry::Unchained),
-            _ => {}
-        }
         self.routine = routine;
+    }
+
+    /// The monk that the values are for: that of the flurry on screen, or the character's own. A
+    /// flurry routine does not make the character a monk.
+    pub(crate) fn flurry(&self) -> Flurry {
+        match self.routine {
+            Routine::Original => Flurry::Original,
+            Routine::Unchained => Flurry::Unchained,
+            _ => self.who.flurry,
+        }
+    }
+
+    /// The base attack outside a flurry. An original monk has three quarters of the monk level.
+    pub(crate) fn base_attack(&self) -> i32 {
+        let level = self.who.flurry_level();
+        match self.flurry() {
+            Flurry::None => self.who.bab,
+            Flurry::Original => self.who.other_bab + level * 3 / 4,
+            Flurry::Unchained => self.who.other_bab + level,
+        }
     }
 
     /// The routine that a character opens with: natural attacks when it holds no weapon.

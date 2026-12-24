@@ -1236,19 +1236,87 @@ fn a_monk_has_the_base_attack_of_the_class_outside_a_flurry() {
     let (mut sheet, _) = armed();
     sheet.weapons[0].1.set_family(Family::Monk);
     sheet.who.strength = 0;
-    sheet.who.set_flurry(Flurry::Original);
-    assert_eq!(sheet.who.monk_level, 1);
+    sheet.who.flurry = Flurry::Original;
+    assert_eq!(sheet.who.flurry_level(), 1);
     sheet.who.monk_level = 8;
     sheet.who.other_bab = 1;
     // Three quarters of 8, and 1: a full attack at +7/+2. The flurry has the full level.
     assert_eq!(bonuses(&sheet.sequence()), [7, 2]);
     sheet.choose_routine(Routine::Original);
     assert_eq!(bonuses(&sheet.sequence()), [7, 7, 2, 2]);
-    sheet.who.set_flurry(Flurry::Unchained);
+    sheet.who.flurry = Flurry::Unchained;
     sheet.choose_routine(Routine::Full);
     assert_eq!(bonuses(&sheet.sequence()), [9, 4]);
-    sheet.who.set_flurry(Flurry::None);
+    sheet.who.flurry = Flurry::None;
     assert_eq!(bonuses(&sheet.sequence()), [6, 1]);
+}
+
+#[test]
+fn a_flurry_routine_does_not_change_the_class_of_the_character() {
+    let (mut sheet, _) = armed();
+    sheet.who.bab = 11;
+    sheet.who.strength = 0;
+    let before = (sheet.who.clone(), bonuses(&sheet.sequence()));
+    for routine in [Routine::Original, Routine::Unchained] {
+        sheet.choose_routine(routine);
+        assert_ne!(sheet.flurry(), Flurry::None);
+        assert_eq!(sheet.sequence_bab(), 1);
+        sheet.choose_routine(Routine::Full);
+        assert_eq!((sheet.who.clone(), bonuses(&sheet.sequence())), before);
+    }
+    assert_eq!(before.1, [11, 6, 1]);
+}
+
+#[test]
+fn a_weapon_that_becomes_a_natural_attack_leaves_the_hands() {
+    let (mut sheet, axe) = armed();
+    sheet.who.off = Some(axe);
+    sheet.combat.natural = true;
+    let id = sheet.save_weapon(Some(axe), natural("Claw", false, 1));
+    assert_eq!((id, sheet.who.primary, sheet.who.off), (axe, None, None));
+    let rolls = sheet.sequence().rows;
+    assert_eq!(rolls.iter().filter(|r| r.weapon == Some(axe)).count(), 1);
+    let sword = sheet.save_weapon(None, weapon("Sword", Family::Ordinary));
+    sheet.who.primary = Some(sword);
+    sheet.save_weapon(Some(axe), natural("Bite", false, 1));
+    assert_eq!(sheet.who.primary, Some(sword));
+}
+
+#[test]
+fn natural_attacks_without_a_weapon_attack_are_primary() {
+    let (mut sheet, axe) = armed();
+    let mut claws = natural("Claw", false, 2);
+    claws.natural.as_mut().unwrap().with_weapon = 1;
+    let claw = sheet.add_weapon(claws);
+    sheet.combat.natural = true;
+    let own = |sheet: &Worksheet| {
+        let sequence = sheet.sequence();
+        let claws = (sequence.rows.iter()).filter(|r| matches!(r.source, Source::Natural(..)));
+        claws
+            .map(|r| {
+                let math = r.math.as_ref().unwrap();
+                (r.secondary, math.bonus(), math.damage_text())
+            })
+            .collect::<Vec<_>>()
+    };
+    let source = Source::Natural(claw, 0);
+    let half = damage(math(&sheet.sequence(), source), "Half STR");
+    assert!(half.is_some());
+    assert_eq!(own(&sheet).len(), 1);
+    // An empty hand: each claw has the full bonus and Strength, whatever the grip is.
+    sheet.who.primary = None;
+    let bonus = sheet.who.bab + sheet.who.strength;
+    for grip in [Grip::One, Grip::Two, Grip::Pair] {
+        sheet.set_grip(grip);
+        let claws = own(&sheet);
+        assert_eq!(claws.len(), 2);
+        assert!(claws.iter().all(|c| !c.0 && c.1 == bonus));
+        let full = damage(math(&sheet.sequence(), source), "STR");
+        assert_eq!(full, Some(sheet.who.strength));
+    }
+    // A weapon in the off hand alone is a weapon attack too.
+    sheet.who.off = Some(axe);
+    assert!(own(&sheet).iter().all(|c| c.0));
 }
 
 #[test]

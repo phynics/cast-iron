@@ -233,9 +233,9 @@ fn damage_feat_step(bab: i32) -> i32 {
 impl Worksheet {
     pub(crate) fn sequence_bab(&self) -> i32 {
         if self.routine.flurry() {
-            self.who.other_bab + self.who.monk_level
+            self.who.other_bab + self.who.flurry_level()
         } else {
-            self.who.base_attack()
+            self.base_attack()
         }
     }
 
@@ -340,22 +340,16 @@ impl Worksheet {
     fn slots(&self) -> Vec<Slot> {
         let alone = self.routine == Routine::Natural;
         let mut slots = Vec::new();
-        // With a weapon, every natural attack is a secondary one.
-        if alone || (self.combat.natural && self.allows_naturals()) {
+        if alone {
             for (id, natural) in self.naturals() {
-                let count = if alone {
-                    natural.attacks
-                } else {
-                    natural.with_weapon
-                };
-                let secondary = natural.secondary || !alone;
                 slots.extend(
-                    (0..count).map(|n| self.natural(Source::Natural(id, n), id, secondary)),
+                    (0..natural.attacks)
+                        .map(|n| self.natural(Source::Natural(id, n), id, natural.secondary)),
                 );
             }
         }
-        if !alone || slots.is_empty() {
-            slots.insert(0, self.primary(Source::Primary(0), 0));
+        if slots.is_empty() {
+            slots.push(self.primary(Source::Primary(0), 0));
         }
         if self.routine.iteratives() {
             let iteratives = ((self.sequence_bab() - 1) / 5).clamp(0, 3) as u8;
@@ -384,12 +378,12 @@ impl Worksheet {
                 _ => &[(1, 0), (11, 0)],
             };
             for (index, &(level, step)) in thresholds.iter().enumerate() {
-                if self.who.monk_level >= level {
+                if self.who.flurry_level() >= level {
                     slots.push(self.primary(Source::Flurry(index as u8), step));
                 }
             }
             if self.combat.ki
-                && self.who.monk_level
+                && self.who.flurry_level()
                     >= if self.routine == Routine::Original {
                         4
                     } else {
@@ -423,6 +417,24 @@ impl Worksheet {
                 extra.weapon,
                 None,
             ));
+        }
+        if !alone && self.combat.natural && self.allows_naturals() {
+            // With an attack of a weapon, every natural attack is a secondary one.
+            let armed = slots.iter().any(|slot| {
+                (slot.weapon.and_then(|id| self.weapon(id)))
+                    .is_some_and(|weapon| weapon.natural.is_none())
+            });
+            for (id, natural) in self.naturals() {
+                let count = if armed {
+                    natural.with_weapon
+                } else {
+                    natural.attacks
+                };
+                let secondary = armed || natural.secondary;
+                slots.extend(
+                    (0..count).map(|n| self.natural(Source::Natural(id, n), id, secondary)),
+                );
+            }
         }
         slots
     }
@@ -642,6 +654,7 @@ impl Worksheet {
         };
         let melee = slot.use_ == Use::Melee;
         let secondary = slot.secondary;
+        let natural = matches!(slot.source, Source::Natural(..));
         // Flurry uses its own damage rules. A named roll still has a hand for scoped modifiers.
         let off_hand = slot.hand == Hand::Off && !secondary;
         let off = off_hand && !self.routine.flurry();
@@ -649,11 +662,12 @@ impl Worksheet {
             && !off
             && !secondary
             && self.routine != Routine::Natural
+            && !natural
             && self.grip() == Grip::Two
             && !weapon.light();
         let flurry = !follow_up && self.routine.flurry();
         let bab = if follow_up {
-            self.who.base_attack()
+            self.base_attack()
         } else {
             self.sequence_bab()
         };
@@ -757,7 +771,7 @@ impl Worksheet {
                     },
                 );
             }
-            if self.twf() && !secondary {
+            if self.twf() && !secondary && !natural {
                 if self.who.shield_master && weapon.shield {
                     result
                         .attack

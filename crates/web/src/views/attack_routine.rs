@@ -27,6 +27,7 @@ pub(crate) use session::Session;
 
 /// The id of the page's H1, which can take the focus.
 const TITLE: &str = "attack-routine-title";
+const CLEAR_TURN: &str = "attack-clear-turn";
 
 /// Runs a change, then scrolls so that the control that made it stays where it was: the change
 /// can take content away above it.
@@ -183,7 +184,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                     </div>
                     <setup::Exceptions />
                     <div class="attack-actions">
-                        <button type="button" class="btn" aria-describedby="attack-clear-help"
+                        <button type="button" class="btn" id=CLEAR_TURN aria-describedby="attack-clear-help"
                             aria-disabled=move || (!sheet.with(Worksheet::has_turn)).then_some("true")
                             on:click=move |ev: web_sys::MouseEvent| {
                             if !sheet.with_untracked(Worksheet::has_turn) {
@@ -197,10 +198,18 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                         }>"Clear turn"</button>
                         <button type="button" class="btn" hidden=move || session.undo_message().is_none()
                             aria-label=move || session.undo_message().map(|message| format!("Undo: {message}"))
-                            on:click=move |_| {
-                                focus_by_id(TITLE);
-                                session.undo();
-                                page.status.set("Change undone.".into());
+                            on:click=move |ev: web_sys::MouseEvent| {
+                                // The button goes away. Its neighbor stays, and stays in its place.
+                                focus_by_id(CLEAR_TURN);
+                                let neighbor = event_target::<web_sys::Element>(&ev).previous_element_sibling();
+                                let undo = move || {
+                                    session.undo();
+                                    page.status.set("Change undone.".into());
+                                };
+                                match neighbor {
+                                    Some(neighbor) => keep_in_place(neighbor, undo),
+                                    None => undo(),
+                                }
                             }>"Undo"</button>
                         <setup::Reset id="attack-reset" label="Reset worksheet"
                             question="Clear the worksheet and delete all saved weapons and base values? You cannot undo this."

@@ -138,13 +138,12 @@ test("Cold setup, critical text, and follow-up rules work at the table", async (
         summary.parentElement!.addEventListener("toggle", () => resolve(), { once: true });
         (summary as HTMLElement).click();
       }));
-      // A character that is a monk stays one in the other routines.
-      await expect(byLabel(page, "Monk level")).toBeVisible({ visible: label === "Spell Combat" });
+      // A flurry does not make the character a monk.
+      await expect(byLabel(page, "Monk level")).toBeHidden();
+      await expect(bab).toBeVisible();
+      await expect(bab).toHaveValue("6");
     }
   }
-  await selectBox(page, "Flurry of blows").selectOption({ label: "None" });
-  await expect(byLabel(page, "Monk level")).toBeHidden();
-  await expect(bab).toHaveValue("6");
   const rapid = byLabel(page, "Rapid Shot");
   await expect(rapid).toBeDisabled();
   await expect(rapid).toHaveAccessibleDescription("Unavailable during Spell Combat.");
@@ -182,6 +181,8 @@ test("Cold setup, critical text, and follow-up rules work at the table", async (
   await expect(modifier).toHaveCount(0);
   const undo = button(page, "Undo: Turn cleared.");
   await undo.click();
+  await expect(clear).toBeFocused();
+  await expect(clear).toBeInViewport();
   await expect(manual).toHaveCount(1);
   await expect(undo).toBeHidden();
   await clear.click();

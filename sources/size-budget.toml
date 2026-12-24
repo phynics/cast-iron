@@ -103,6 +103,6 @@ largest_file_bytes = 30970000
 # Spell rows that lead with the summary (#1031): the short wording of the casting times and saves, and the
 # row with its reading order. Added about 8.3 KB. Measured 4,373,118 bytes.
 # Attack routine saves characters (#1016): the saved form with its values and checklist, the reader of
-# the older record, natural attacks as weapons, haste, and undo. Added about 30.7 KB. Measured
-# 4,403,795 bytes.
+# the older record, natural attacks as weapons, haste, and undo. Added about 31.6 KB. Measured
+# 4,404,763 bytes.
 wasm_bytes = 4407000

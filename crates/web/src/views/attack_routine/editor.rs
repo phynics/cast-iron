@@ -218,12 +218,8 @@ pub(super) fn WeaponEditor() -> impl IntoView {
             .retain(|entry| !entry.expression.trim().is_empty());
         let message = format!("Saved {}.", transaction.weapon.name);
         sheet.update(|s| {
-            if let Some(id) = transaction.id {
-                if let Some((_, stored)) = s.weapons.iter_mut().find(|(key, _)| *key == id) {
-                    *stored = transaction.weapon;
-                }
-            } else {
-                let id = s.add_weapon(transaction.weapon);
+            let id = s.save_weapon(transaction.id, transaction.weapon);
+            if transaction.id.is_none() {
                 match transaction.assignment {
                     Assignment::Keep => {}
                     // A natural attack needs no hand.

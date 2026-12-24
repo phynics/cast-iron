@@ -156,9 +156,9 @@ test("Attack routine uses the shared Rules disclosure and weapon editor backdrop
   await page.goto("#/quick/attack-routine");
   // The two buttons that add an exception do not touch (#986).
   await page.locator("summary", { hasText: /^Exceptions and weapon profiles$/ }).click();
-  const secondary = (await page.locator("#attack-add-secondary").boundingBox())!;
   const named = (await page.locator("#attack-add-named").boundingBox())!;
-  expect(named.y - (secondary.y + secondary.height)).toBeGreaterThanOrEqual(4);
+  const modifier = (await page.locator("#attack-add-scoped-modifier").boundingBox())!;
+  expect(modifier.y - (named.y + named.height)).toBeGreaterThanOrEqual(4);
   const addWeapon = page.getByRole("button", { name: "Add weapon", exact: true });
   await addWeapon.click();
   const editor = page.getByRole("dialog");

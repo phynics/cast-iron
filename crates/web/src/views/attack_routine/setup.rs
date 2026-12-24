@@ -18,9 +18,9 @@ pub(super) fn Setup() -> impl IntoView {
     });
     let ki = Signal::derive(move || {
         sheet.with(|s| {
-            if s.routine == Routine::Original && s.who.monk_level < 4 {
+            if s.routine == Routine::Original && s.who.flurry_level() < 4 {
                 "Requires monk level 4."
-            } else if s.routine == Routine::Unchained && s.who.monk_level < 3 {
+            } else if s.routine == Routine::Unchained && s.who.flurry_level() < 3 {
                 "Requires monk level 3."
             } else {
                 ""
@@ -118,7 +118,7 @@ fn HandPicker(hand: Hand) -> impl IntoView {
 pub(super) fn BaseValues() -> impl IntoView {
     let page = expect_context::<Page>();
     let sheet = page.session.sheet;
-    let monk = move || sheet.with(|s| s.who.flurry != Flurry::None);
+    let monk = move || sheet.with(|s| s.flurry() != Flurry::None);
     let open = sheet.with_untracked(|s| {
         s.sequence_bab() == 0
             && s.who.strength == 0
@@ -128,14 +128,15 @@ pub(super) fn BaseValues() -> impl IntoView {
     view! {
         <details class="attack-editor-section" node_ref=page.base_values open=open>
             <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
-                format!("BAB {:+} · STR {:+} · DEX {:+} · {}", s.who.base_attack(), s.who.strength, s.who.dexterity, s.who.size.label())
+                format!("BAB {:+} · STR {:+} · DEX {:+} · {}", s.base_attack(), s.who.strength, s.who.dexterity, s.who.size.label())
             })}</small></summary>
             <div class="attack-grid attack-numbers">
                 <div hidden=monk>
                     {number!(sheet, "Base attack bonus (BAB)", who.bab, 0, 99)}
                 </div>
                 <div hidden=move || !monk()>
-                    {number!(sheet, "Monk level", who.monk_level, 1, 20)}
+                    <Number label="Monk level" min=1 max=20 value=read(sheet, |s| s.who.flurry_level())
+                        set=write(sheet, |s, level| s.who.monk_level = level) />
                 </div>
                 <div hidden=move || !monk()>
                     {number!(sheet, "Other class BAB", who.other_bab, 0, 99)}
@@ -143,7 +144,7 @@ pub(super) fn BaseValues() -> impl IntoView {
                 {number!(sheet, "STR modifier", who.strength)}
                 {number!(sheet, "DEX modifier", who.dexterity)}
                 {select!(sheet, "Size", Size, |s: &Worksheet| s.who.size, |s: &mut Worksheet, value| s.who.size = value)}
-                {select!(sheet, "Flurry of blows", Flurry, |s: &Worksheet| s.who.flurry, |s: &mut Worksheet, value| s.who.set_flurry(value))}
+                {select!(sheet, "Flurry of blows", Flurry, |s: &Worksheet| s.who.flurry, |s: &mut Worksheet, value| s.who.flurry = value)}
             </div>
         </details>
     }
