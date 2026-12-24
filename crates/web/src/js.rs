@@ -134,14 +134,14 @@ pub fn gunzip_supported() -> bool {
 pub async fn cache_read_gunzip(
     cache: &web_sys::Cache,
     url: &str,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Uint8Array>, String> {
     let value = cache_read_gunzip_js(cache, url)
         .await
         .map_err(|e| describe(&e))?;
     if value.is_falsy() {
         return Ok(None);
     }
-    Ok(Some(Uint8Array::new(&value).to_vec()))
+    Ok(Some(Uint8Array::new(&value)))
 }
 
 /// The right to write the library's caches, which one tab has at a time. Dropping it gives it
