@@ -1432,7 +1432,7 @@ pub fn RichBody(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_schema::EntryId;
+    use cast_iron_schema::{EntryId, StatRow};
 
     fn text(s: &str) -> Inline {
         Inline::text(s)
