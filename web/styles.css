@@ -3892,8 +3892,8 @@ main,
   font-variant-numeric: tabular-nums;
 }
 
-/* Spell rows: the name and school over a muted fact line. The link wraps the name; its
-   overlay makes the whole row the tap target. */
+/* Spell rows: the name line, then the summary. The link wraps the name; its overlay makes the whole row
+   the tap target. */
 .spell-rows {
   list-style: none;
   padding: 0;
@@ -3945,13 +3945,22 @@ main,
   inset: 0;
 }
 
-.spell-school {
+.spell-tags {
   flex: none;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.spell-school {
   padding: 0;
 }
 
+.spell-book {
+  white-space: nowrap;
+}
+
 /* Large text: the whole name comes first, and the school takes the line below it. At the usual
-   size a row keeps its two or three lines at every width from 320 px. */
+   size a row keeps its lines at every width from 320 px. */
 @container spell-rows (max-width: 17.99rem) {
   .spell-row-head {
     flex-wrap: wrap;
@@ -3968,82 +3977,202 @@ main,
 
 .spell-row-meta {
   margin: 0;
+  overflow: hidden;
   color: var(--ink-muted);
   font-size: var(--step--1);
-  white-space: nowrap;
 }
 
-/* The dots are drawn here, not in the markup, so the two layouts can order the parts
-   differently. They carry an empty alternative text and stay out of the accessible name. */
-.spell-row-meta .spell-fact {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* An unusual casting time, then the summary. The words and the weight mark the casting time. The
+   dots here and in the rules below carry an empty alternative text and stay out of the accessible
+   name. */
+.spell-cast,
+.spell-gist {
+  color: var(--ink);
 }
 
-.spell-row-meta .spell-fact.sep-narrow::before {
-  content: "·" / "";
-  margin: 0 var(--space-2);
+.spell-cast {
+  font-weight: 600;
 }
 
-/* Narrow: the facts keep to one line (the save gives way first, then the book) and a long
-   entry ends in an ellipsis; the casting time is never cut. */
-.spell-row-meta .spell-facts {
-  display: flex;
+.spell-cast:not(:last-child)::after {
+  content: "\a0·" / "";
+  color: var(--ink-muted);
+  font-weight: 400;
 }
 
-.spell-row-meta .spell-fact {
+.spell-save {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+/* Density "wide" (shown as Expanded): at most three lines. On a phone the first has the name, the
+   school and the book; a book that does not fit wraps to a second line of its box, out of sight. */
+.spell-list[data-density="wide"] .spell-name {
   flex: 0 1 auto;
 }
 
-.spell-row-meta .spell-fact:first-child {
-  flex: 0 0 auto;
-  max-width: 100%;
+.spell-list[data-density="wide"] .spell-tags {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 5.5rem;
+  max-height: 1lh;
+  overflow: hidden;
 }
 
-/* Density "wide" (shown as Expanded; the only one for now, issue #182 adds a compact one): on a phone the gist
-   stands alone under the facts, so a row is three lines. Another density sets its own rules
-   under its own value of data-density. */
-.spell-list[data-density="wide"] .spell-row-meta .spell-gist {
+.spell-list[data-density="wide"] .spell-school ~ .spell-book::before {
+  content: "\a0·\a0" / "";
+}
+
+/* The summary wraps over two lines around the save, which floats at the right end of the last one: it is
+   always whole, and a summary that is too long ends in an ellipsis before it. */
+.spell-list[data-density="wide"] .spell-row-meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 2lh;
+}
+
+.spell-list[data-density="wide"] .spell-row-meta:has([data-save]) {
+  min-height: 1lh;
+}
+
+.spell-list[data-density="wide"] .spell-row-meta:has(.spell-cast, .spell-gist) {
+  min-height: 2lh;
+}
+
+.spell-list[data-density="wide"] .spell-flow {
   display: block;
 }
 
-/* Expanded: one line in reading order, casting time · save · gist · book. The gist gives way
-   first; the book keeps up to 40% of the line. The list measures itself, so that large text in a
-   wide window keeps the narrow form (#979). */
-@container spell-rows (min-width: 37rem) {
-  .spell-row-meta {
-    display: flex;
+/* Holds the save down to the last line. */
+.spell-list[data-density="wide"] .spell-flow:has(.spell-cast, .spell-gist)::before {
+  content: "";
+  float: right;
+  width: 0;
+  height: 1lh;
+}
+
+/* The drawn save. The first declaration serves a browser without alternative text for `content`. */
+.spell-list[data-density="wide"] .spell-lead[data-save]::before {
+  content: attr(data-save);
+  content: attr(data-save) / "";
+  float: right;
+  clear: right;
+  margin-left: var(--space-3);
+  white-space: nowrap;
+}
+
+/* The save of the reading order, and the whole school name where the short one is drawn. */
+@container spell-rows (min-width: 18rem) and (max-width: 43.99rem) {
+  .spell-list[data-density="wide"] .spell-save {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container spell-rows (max-width: 25.99rem) {
+  .spell-list[data-density="wide"] .spell-school::before {
+    content: attr(data-short);
+    content: attr(data-short) / "";
   }
 
-  .spell-row-meta .spell-facts {
+  .spell-list[data-density="wide"] .spell-school > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Expanded with large text: name, school and book, one line of the summary, then the save, which wraps
+   instead of being cut. The list measures itself, so that large text in a wide window keeps this form
+   (#979). */
+@container spell-rows (max-width: 17.99rem) {
+  .spell-list[data-density="wide"] .spell-row {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .spell-list[data-density="wide"] .spell-row-head {
     display: contents;
   }
 
-  .spell-row-meta .spell-fact.sep-narrow::before {
+  .spell-list[data-density="wide"] .spell-tags {
+    flex: none;
+    justify-content: flex-start;
+  }
+
+  .spell-list[data-density="wide"] .spell-row-meta:has(.spell-lead) {
+    display: block;
+    min-height: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .spell-list[data-density="wide"] .spell-flow {
+    display: inline;
+  }
+
+  .spell-list[data-density="wide"] .spell-flow:has(.spell-lead)::before,
+  .spell-list[data-density="wide"] .spell-lead[data-save]::before {
     content: none;
   }
 
-  .spell-row-meta .spell-fact.sep::before {
-    content: "·" / "";
-    margin: 0 var(--space-2);
-  }
-
-  .spell-row-meta .spell-fact {
-    flex: 0 0 auto;
-  }
-
-  .spell-list[data-density="wide"] .spell-row-meta .spell-gist,
-  .spell-row-meta .spell-gist {
-    display: inline;
+  .spell-list[data-density="wide"] .spell-save {
     order: 1;
-    flex: 0 4 auto;
+  }
+}
+
+/* Expanded on a wide list: the save, the school and the book stand in columns on the name line, and the
+   summary has the full width below, on one or two lines. */
+@container spell-rows (min-width: 44rem) {
+  .spell-list[data-density="wide"] .spell-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10.5rem 6.5rem 11.5rem;
+    column-gap: var(--space-4);
+    align-items: baseline;
   }
 
-  .spell-row-meta .spell-book {
-    order: 2;
-    flex: 0 1 auto;
-    max-width: 40%;
+  .spell-list[data-density="wide"] :is(.spell-row-head, .spell-tags) {
+    display: contents;
+  }
+
+  .spell-list[data-density="wide"] .spell-save {
+    grid-area: 1 / 2;
+  }
+
+  .spell-list[data-density="wide"] .spell-school {
+    grid-area: 1 / 3;
+  }
+
+  .spell-list[data-density="wide"] .spell-book {
+    grid-area: 1 / 4;
+    overflow: hidden;
+    color: var(--ink-muted);
+    font-size: var(--step--1);
+    text-overflow: ellipsis;
+  }
+
+  .spell-list[data-density="wide"] .spell-school ~ .spell-book::before {
+    content: none;
+  }
+
+  .spell-list[data-density="wide"] .spell-row-meta:has(.spell-lead) {
+    grid-area: 2 / 1 / auto / -1;
+    min-height: 0;
+  }
+
+  .spell-list[data-density="wide"] .spell-flow:has(.spell-lead)::before,
+  .spell-list[data-density="wide"] .spell-lead[data-save]::before {
+    content: none;
   }
 }
 
@@ -4056,33 +4185,21 @@ main,
   margin-inline-end: calc(-1 * var(--space-2));
 }
 
-/* Density "compact": name and school, then one fact line. The line ends in an
-   ellipsis when it overflows, and no part takes a flex share. */
+/* Density "compact": name and school, then one line with the summary, which ends in an ellipsis when
+   it overflows. The save and the book are in the Expanded rows; the note above the rows says so to a
+   screen reader. */
 .spell-list[data-density="compact"] .spell-row-meta {
-  display: block;
-  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.spell-list[data-density="compact"] .spell-row-meta .spell-facts,
-.spell-list[data-density="compact"] .spell-row-meta .spell-fact {
-  display: inline;
-  overflow: visible;
-  text-overflow: clip;
+.spell-list[data-density="compact"] :is(.spell-save, .spell-book),
+.spell-list[data-density="wide"] .spell-save-note {
+  display: none;
 }
 
-.spell-list[data-density="compact"] .spell-row-meta .spell-fact.sep-narrow::before {
-  content: none;
-}
-
-.spell-list[data-density="compact"] .spell-row-meta .spell-fact.sep::before {
-  content: "·" / "";
-  margin: 0 var(--space-2);
-}
-
-/* Expanded is two lines on a wide list, so compact is one line there: name, facts, school. The facts
-   of most rows start at the same place. */
+/* Compact on a wide list is one line: name, summary, school. The summaries of most rows start at the
+   same place. */
 @container spell-rows (min-width: 34rem) {
   .spell-list[data-density="compact"] .spell-row {
     display: flex;
@@ -4106,7 +4223,7 @@ main,
     min-width: 0;
   }
 
-  .spell-list[data-density="compact"] .spell-school {
+  .spell-list[data-density="compact"] .spell-tags {
     order: 2;
   }
 }
@@ -7687,9 +7804,9 @@ label.choice-row {
   line-height: 1.4;
 }
 
-/* A summary keeps to two lines, so that a level stays short enough to scan; the spell itself is one tap
-   away. Large text holds only a few words on a line and gets six. */
-.worksheet .worksheet-gist:not(:empty) {
+/* The spell picker and the spellbook keep a summary to two lines, so that a list stays short enough to
+   scan. Large text holds only a few words on a line and gets six. */
+.worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
@@ -7697,7 +7814,7 @@ label.choice-row {
 }
 
 @container worksheet (min-width: 18rem) {
-  .worksheet .worksheet-gist:not(:empty) {
+  .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
     -webkit-line-clamp: 2;
   }
 }

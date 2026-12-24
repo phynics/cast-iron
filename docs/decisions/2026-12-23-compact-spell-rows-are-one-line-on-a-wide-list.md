@@ -1,8 +1,8 @@
 ---
 title: "Compact spell rows are one line on a wide list"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-spell-rows-lead-with-the-summary"]
 issues: [182, 976]
 prs: []
 area: ui

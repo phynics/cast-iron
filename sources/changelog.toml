@@ -36,6 +36,7 @@ app = [
   "Afflictions can be filtered by saving throw. Their list now takes more than one choice and has a name field.",
   "A class page lists the favored class options that each race gives the class, with a link to the race.",
   "Items can be filtered by price range and listed by price. Their list now takes more than one category and has a name field.",
+  "Spell lists lead with what a spell does and shorten the rest. The summaries are longer after you update the rules library.",
 ]
 library = []
 

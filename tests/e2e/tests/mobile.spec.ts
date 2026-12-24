@@ -672,7 +672,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   await expect(classPage).toHaveClass(/page-link/);
   expect((await classPage.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-  // Level 5: two-line rows with the school, the facts and the book. Expectations come from the corpus.
+  // Level 5: rows with the school, the book, the summary and the save. Expectations come from the corpus.
   await page.goto("#/spells/Wizard/5");
   const rows = page.locator(".spell-rows .spell-row");
   await expect(rows.first()).toBeVisible();
@@ -682,13 +682,25 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   for (const index of [0, 1, 2, 3, 4]) {
     const row = rows.nth(index);
     await expect(row.locator(".spell-school"), `row ${index} school`).not.toHaveText("");
-    await expect(row.locator(".spell-row-meta"), `row ${index} facts`).not.toHaveText("");
+    await expect(row.locator(".spell-row-meta"), `row ${index} summary`).not.toHaveText("");
   }
   const cone = rows.filter({ has: page.getByRole("link", { name: "Cone of Cold", exact: true }) }).first();
   await expect(cone.locator(".spell-school")).toHaveText("Evocation");
-  await expect(cone.locator(".spell-row-meta")).toContainText("1 standard action");
-  await expect(cone.locator(".spell-row-meta")).toContainText("Reflex half");
-  await expect(cone.locator(".spell-row-meta")).toContainText("Core Rulebook");
+  // The usual casting time is left out, and the line above the rows says so (#1031).
+  await expect(page.locator(".spell-list .list-note")).toContainText("Casting time is 1 standard action unless shown.");
+  await expect(cone.locator(".spell-cast")).toHaveCount(0);
+  await expect(cone.locator(".spell-row-meta")).toContainText("Cone of cold creates an area of extreme cold");
+  // A screen reader hears the whole school name and the parts in the order of a wide row, whatever a
+  // phone draws: here the short school beside the name, and the save at the end of the summary.
+  expect((await cone.innerText()).split(/\s*\n\s*|\s{2,}/).join(" ").replace(/\s+/g, " "))
+    .toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook Cone of cold creates /);
+  const drawn = (selector: string) => cone.locator(selector).evaluate((el) => getComputedStyle(el, "::before").content);
+  expect(await drawn(".spell-school")).toContain("Evoc.");
+  expect(await drawn(".spell-lead")).toContain("Reflex save, half");
+  // At most three lines: the name line and two for the summary.
+  const metas = await page.locator(".spell-row-meta").evaluateAll((nodes) =>
+    nodes.map((n) => n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
+  expect(Math.max(...metas)).toBeLessThan(2.1);
   // The name never wraps and a row is at least 44 px tall.
   const heights = await rows.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
@@ -746,7 +758,7 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await installLibrary(page);
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}`);
   const list = page.locator(".spell-list");
-  // Expanded is the default: the gist sits under the facts on a phone, so the fact line has two rows.
+  // Expanded is the default: the summary and the save take two lines on a phone.
   await expect(list).toHaveAttribute("data-density", "wide");
   const row = page.locator(".spell-row:has(.spell-gist)").first();
   const meta = row.locator(".spell-row-meta");
