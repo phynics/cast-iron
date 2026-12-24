@@ -2750,6 +2750,11 @@ mark {
   font-weight: 700;
 }
 
+/* The indent belongs to the line, not to the boxes in it. */
+.stat-row :is(.tag, sup, a) {
+  text-indent: 0;
+}
+
 .stat-row dd {
   font-variant-numeric: tabular-nums;
 }

@@ -11,7 +11,10 @@ fn row(label: &str, value: &str) -> StatRow {
 fn block(rows: &[(&str, &str)]) -> Block {
     Block::StatBlock {
         title: None,
-        rows: rows.iter().map(|(label, value)| row(label, value)).collect(),
+        rows: rows
+            .iter()
+            .map(|(label, value)| row(label, value))
+            .collect(),
     }
 }
 
@@ -55,7 +58,11 @@ fn drawn(parts: &[Part]) -> Vec<String> {
         match part {
             Part::Section(name) => out.push(format!("== {name}")),
             Part::Lines(lines) => out.extend(lines.iter().map(|line| {
-                let glue = if line.kind == LineKind::Run { " " } else { "; " };
+                let glue = if line.kind == LineKind::Run {
+                    " "
+                } else {
+                    "; "
+                };
                 line.pairs.iter().map(pair).collect::<Vec<_>>().join(glue)
             })),
             Part::Strip(_, cells) => out.extend(cells.iter().map(|cell| {
@@ -112,7 +119,11 @@ fn a_spell_keeps_its_school_in_one_line_and_closes_with_the_strip() {
 
 #[test]
 fn a_remark_inside_a_value_stays_in_it() {
-    for text in ["none or Will negates (harmless) and Fortitude half", "see text", "(D)"] {
+    for text in [
+        "none or Will negates (harmless) and Fortitude half",
+        "see text",
+        "(D)",
+    ] {
         let pair = peeled(&Row::new("Saving throw", &[Inline::text(text)]), "x");
         assert_eq!(plain_text(&pair.value), text);
         assert!(pair.under.is_empty());
@@ -172,7 +183,9 @@ fn a_monster_takes_its_strip_from_the_defense_block() {
             "| Fort +10",
             "| Ref +5",
             "| Will +2",
-            "||  / Ref (+6 vs. traps) / +4 vs. fear".replace("||  /", "|| /").as_str(),
+            "||  / Ref (+6 vs. traps) / +4 vs. fear"
+                .replace("||  /", "|| /")
+                .as_str(),
         ]
     );
     assert!(layouts[&0].framed && !layouts[&2].framed);
@@ -232,7 +245,11 @@ fn an_npc_reads_the_paragraph_above_and_the_compound_armor_class() {
         ]),
     ];
     let layouts = sound(&body);
-    assert_eq!(layouts[&0], Layout::default(), "the paragraph moved into the block");
+    assert_eq!(
+        layouts[&0],
+        Layout::default(),
+        "the paragraph moved into the block"
+    );
     assert_eq!(
         drawn(&layouts[&1].parts),
         [
@@ -254,7 +271,15 @@ fn an_npc_reads_the_paragraph_above_and_the_compound_armor_class() {
     );
     assert_eq!(
         drawn(&layouts[&5].parts),
-        ["| Str 14", "| Dex 18", "| Con —", "| Int 15", "| Wis 8", "| Cha 10", "Base Atk +5; CMB +7"]
+        [
+            "| Str 14",
+            "| Dex 18",
+            "| Con —",
+            "| Int 15",
+            "| Wis 8",
+            "| Cha 10",
+            "Base Atk +5; CMB +7"
+        ]
     );
 }
 
@@ -266,7 +291,10 @@ fn a_creature_in_one_block_gets_the_printed_sections() {
         ("hp", "92 (8d10+48)"),
         ("Fort", "+14"),
         ("Speed", "30 ft."),
-        ("Ability Scores", "Str - (22 while corporeal), Dex 19, Con 22, Int 18, Wis 16, Cha 17"),
+        (
+            "Ability Scores",
+            "Str - (22 while corporeal), Dex 19, Con 22, Int 18, Wis 16, Cha 17",
+        ),
         ("Treasure", "standard"),
         ("Mystery row", "kept"),
     ])];
@@ -375,7 +403,14 @@ fn the_other_strips_follow_their_labels() {
     ]);
     assert_eq!(
         drawn(&trap.parts),
-        ["Type Mechanical", "CR 2", "| Perception DC 20", "| Disable Device DC 20", "| Trigger location", "| Reset none"]
+        [
+            "Type Mechanical",
+            "CR 2",
+            "| Perception DC 20",
+            "| Disable Device DC 20",
+            "| Trigger location",
+            "| Reset none"
+        ]
     );
     assert_eq!(drawn(&trap.below), ["Effect Atk +15 ranged (1d6+6)"]);
 
@@ -408,7 +443,13 @@ fn the_other_strips_follow_their_labels() {
     ]);
     assert_eq!(
         drawn(&drug.parts),
-        ["Type injury", "Price 50 gp", "| Fortitude DC 18", "| Damage Constitution 1d2", "| Addiction minor"]
+        [
+            "Type injury",
+            "Price 50 gp",
+            "| Fortitude DC 18",
+            "| Damage Constitution 1d2",
+            "| Addiction minor"
+        ]
     );
 
     let weapon = layout(&[
@@ -420,11 +461,23 @@ fn the_other_strips_follow_their_labels() {
     ]);
     assert_eq!(
         drawn(&weapon.parts),
-        ["Cost 15 gp; Weight 4 lbs.", "| Damage 1d6 (small), 1d8 (medium)", "| Critical 19-20/×2", "| Range -"]
+        [
+            "Cost 15 gp; Weight 4 lbs.",
+            "| Damage 1d6 (small), 1d8 (medium)",
+            "| Critical 19-20/×2",
+            "| Range -"
+        ]
     );
 
-    let cloak = layout(&[("Aura", "faint abjuration"), ("CL", "5th"), ("Slot", "shoulders")]);
-    assert_eq!(drawn(&cloak.parts), ["Aura faint abjuration; CL 5th", "Slot shoulders"]);
+    let cloak = layout(&[
+        ("Aura", "faint abjuration"),
+        ("CL", "5th"),
+        ("Slot", "shoulders"),
+    ]);
+    assert_eq!(
+        drawn(&cloak.parts),
+        ["Aura faint abjuration; CL 5th", "Slot shoulders"]
+    );
 }
 
 #[test]
@@ -449,9 +502,17 @@ fn a_poison_sold_as_an_item_takes_its_paragraphs_into_the_block() {
     let layouts = sound(&body);
     assert_eq!(
         drawn(&layouts[&0].parts),
-        ["Price 120 gp; Weight —", "Type Poison (Ingested)", "| Save Fortitude DC 13", "| Cure 1 save"]
+        [
+            "Price 120 gp; Weight —",
+            "Type Poison (Ingested)",
+            "| Save Fortitude DC 13",
+            "| Cure 1 save"
+        ]
     );
-    assert_eq!(drawn(&layouts[&0].below), ["Effect Constitution damage 1d2"]);
+    assert_eq!(
+        drawn(&layouts[&0].below),
+        ["Effect Constitution damage 1d2"]
+    );
     assert_eq!(layouts[&4], Layout::default());
     assert!(!layouts.contains_key(&5));
 }
@@ -475,7 +536,10 @@ fn a_part_of_a_value_keeps_its_links_and_marks() {
         c: vec![Inline::text(text)],
     };
     let value = vec![Inline::text("one (two "), link("three"), Inline::text(")")];
-    assert_eq!(cut(&value, 5, 14), vec![Inline::text("two "), link("three")]);
+    assert_eq!(
+        cut(&value, 5, 14),
+        vec![Inline::text("two "), link("three")]
+    );
     assert_eq!(cut(&value, 0, 3), vec![Inline::text("one")]);
     assert_eq!(cut(&value, 9, 11), vec![link("th")]);
 }

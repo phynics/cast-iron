@@ -527,7 +527,12 @@ fn stat_blocks(content: &Path) -> Result {
         return Err(format!("{} has no stat block", manifest_path.display()));
     }
     if !faults.is_empty() {
-        let shown = faults.iter().take(40).cloned().collect::<Vec<_>>().join("\n");
+        let shown = faults
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
         return Err(format!(
             "the layout of the stat blocks loses or repeats values ({} findings):\n{shown}",
             faults.len()

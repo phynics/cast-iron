@@ -263,7 +263,10 @@ fn peeled(row: &Row, label: &str) -> Pair {
             under.insert(0, row.note(open + 1, end - 1));
             open
         } else if let Some(at) = head.rfind([';', ','])
-            && head[at + 1..].trim_start().to_lowercase().starts_with("see ")
+            && head[at + 1..]
+                .trim_start()
+                .to_lowercase()
+                .starts_with("see ")
         {
             under.insert(0, row.note(at + 1, end));
             at
@@ -327,7 +330,10 @@ fn plain_lines(rows: &[Row]) -> Vec<Line> {
             .iter()
             .filter(|group| {
                 rows.len() - at >= group.len()
-                    && group.iter().zip(&rows[at..]).all(|(key, row)| *key == row.key)
+                    && group
+                        .iter()
+                        .zip(&rows[at..])
+                        .all(|(key, row)| *key == row.key)
             })
             .map(|group| group.len())
             .max()
@@ -495,7 +501,10 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
             ],
         )
     } else if any(&rows, &["save", "save dc"])
-        && any(&rows, &["onset", "frequency", "cure", "effect", "contracted"])
+        && any(
+            &rows,
+            &["onset", "frequency", "cure", "effect", "contracted"],
+        )
     {
         below = effects(&mut rows);
         strip_of(
@@ -537,7 +546,9 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
 fn carried_weapon(rows: &mut Vec<Row>) -> Part {
     let name = |row: &Row| row.label.trim_start_matches("Weapon: ").to_string();
     let mut cells: Vec<Pair> = Vec::new();
-    for key in ["dmg (m)", "dmg (s)", "dmg (l)", "dmg (t)", "critical", "range"] {
+    for key in [
+        "dmg (m)", "dmg (s)", "dmg (l)", "dmg (t)", "critical", "range",
+    ] {
         let Some(row) = take(rows, &format!("weapon: {key}")) else {
             continue;
         };
@@ -660,9 +671,21 @@ const PLACES: &[Place] = &[
     ),
     place(&["breath weapon"], "", OFFENSE, 7, 0),
     place(&["ability scores"], "", STATISTICS, 0, 0),
-    place(&["base atk", "base attack bonus"], "Base Atk", STATISTICS, 1, 11),
+    place(
+        &["base atk", "base attack bonus"],
+        "Base Atk",
+        STATISTICS,
+        1,
+        11,
+    ),
     place(&["cmb", "combat maneuver bonus"], "CMB", STATISTICS, 2, 11),
-    place(&["cmd", "combat maneuver defense"], "CMD", STATISTICS, 3, 11),
+    place(
+        &["cmd", "combat maneuver defense"],
+        "CMD",
+        STATISTICS,
+        3,
+        11,
+    ),
     place(&["feats"], "", STATISTICS, 4, 0),
     place(&["skills"], "", STATISTICS, 5, 12),
     place(&["racial modifiers"], "", STATISTICS, 6, 12),
@@ -691,7 +714,12 @@ fn placed(row: &Row) -> (Option<usize>, u8, u8, String) {
     }
     let label = capital(&row.label);
     // `Sorcerer spells known`, `Domain spell-like abilities`: one row for the whole list.
-    let list = ["spells known", "spells prepared", "spell-like abilities", "spell-like ability"];
+    let list = [
+        "spells known",
+        "spells prepared",
+        "spell-like abilities",
+        "spell-like ability",
+    ];
     if list.iter().any(|end| row.key.ends_with(end)) {
         return (Some(OFFENSE), UNKNOWN + 1, 0, label);
     }
@@ -902,10 +930,7 @@ fn uses(row: &Row) -> Option<Vec<Line>> {
             kind: LineKind::Sub,
             pairs: vec![Pair {
                 in_value: true,
-                ..row.pair(
-                    label,
-                    row.part(from + label.len() + 1, from + part.len()),
-                )
+                ..row.pair(label, row.part(from + label.len() + 1, from + part.len()))
             }],
         });
         from += part.len() + 1;
@@ -927,7 +952,9 @@ fn vitals(blocks: &mut BTreeMap<usize, Vec<Row>>) -> Option<Part> {
             Some(row)
         })
     };
-    let ac = find(&["ac", "armor class"], &mut |row| ac_modifiers(row).map(|rest| rest.1))?;
+    let ac = find(&["ac", "armor class"], &mut |row| {
+        ac_modifiers(row).map(|rest| rest.1)
+    })?;
     let mut cells = vec![armor_class(&ac)];
     for (key, label) in [("touch", "touch"), ("flat-footed", "flat-footed")] {
         if let Some(row) = find(&[key], &mut |_| None) {
@@ -942,7 +969,10 @@ fn vitals(blocks: &mut BTreeMap<usize, Vec<Row>>) -> Option<Part> {
         let end = number_end(&row.text);
         let rest = row.text[end..].trim_start_matches([';', ' ']);
         (!rest.is_empty()).then(|| {
-            Row::new("Init", &row.part(row.text.len() - rest.len(), row.text.len()))
+            Row::new(
+                "Init",
+                &row.part(row.text.len() - rest.len(), row.text.len()),
+            )
         })
     });
     if let Some(row) = init {
@@ -1181,7 +1211,8 @@ pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
                     opener = Some(index);
                 } else if opener.is_none() {
                     // A poison sold as an item prints its rows as paragraphs after the price.
-                    let more: Vec<Row> = body[index + 1..].iter().map_while(paragraph_row).collect();
+                    let more: Vec<Row> =
+                        body[index + 1..].iter().map_while(paragraph_row).collect();
                     if has(&more, "save") {
                         for at in 0..more.len() {
                             out.insert(index + 1 + at, Layout::default());
@@ -1214,7 +1245,11 @@ pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
         if matches!(block, Block::Heading { level, .. } if *level <= 2) {
             framed = false;
         }
-        let Block::StatBlock { title, rows: source } = block else {
+        let Block::StatBlock {
+            title,
+            rows: source,
+        } = block
+        else {
             continue;
         };
         let rows = blocks.remove(&index).unwrap_or_default();

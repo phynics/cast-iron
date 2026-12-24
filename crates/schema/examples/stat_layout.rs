@@ -27,7 +27,11 @@ fn show(parts: &[Part]) {
             Part::Section(name) => println!("  == {name}"),
             Part::Lines(lines) => {
                 for line in lines {
-                    let indent = if line.kind == LineKind::Sub { "    " } else { "  " };
+                    let indent = if line.kind == LineKind::Sub {
+                        "    "
+                    } else {
+                        "  "
+                    };
                     let pairs: Vec<String> = line.pairs.iter().map(pair).collect();
                     println!("{indent}{}", pairs.join("; "));
                 }
@@ -53,7 +57,10 @@ fn main() {
         }
         let text = std::fs::read(&path).expect("a shard");
         let entries: Vec<RuleEntry> = serde_json::from_slice(&text).expect("entries");
-        for entry in entries.iter().filter(|entry| ids.contains(&entry.id.to_string())) {
+        for entry in entries
+            .iter()
+            .filter(|entry| ids.contains(&entry.id.to_string()))
+        {
             println!("\n##### {} ({})", entry.title, entry.id);
             let layouts = layouts(&entry.body);
             for (index, block) in entry.body.iter().enumerate() {
