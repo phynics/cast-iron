@@ -1,8 +1,8 @@
 ---
 title: "Full tests only before a release or after a substantial change"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-no-full-tests-for-a-single-pull-request"]
 issues: []
 prs: [999]
 area: process

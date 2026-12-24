@@ -1414,8 +1414,8 @@ fn stamp_shell(dist: &Path, release: &str, date: Option<&str>) -> Result {
         digest.update(format!("{path}:{sha}\n"));
     }
     let version = hex(&digest.finalize())[..16].to_string();
-    let names: Vec<&str> = shell.iter().map(|(path, _)| path.as_str()).collect();
-    let list = serde_json::to_string(&names).map_err(|e| e.to_string())?;
+    // The worker reuses a file it has when the hash matches, and refuses other bytes.
+    let list = serde_json::to_string(&shell).map_err(|e| e.to_string())?;
     for placeholder in [
         "__SHELL_VERSION__",
         "__SHELL_FILES__",
@@ -1432,7 +1432,7 @@ fn stamp_shell(dist: &Path, release: &str, date: Option<&str>) -> Result {
         .replace("__SHELL_DATE__", date.unwrap_or(""))
         .replace("__SHELL_RELEASE__", release);
     fs::write(&sw_path, stamped).map_err(|e| e.to_string())?;
-    println!("shell {release} {version}: {} files", names.len());
+    println!("shell {release} {version}: {} files", shell.len());
     Ok(())
 }
 
@@ -2157,7 +2157,11 @@ mod tests {
         fs::write(dir.join("content/v1/a.json"), "{}").unwrap();
         stamp_shell(&dir, "1.2.3", Some("2026-11-07")).unwrap();
         let stamped = fs::read_to_string(dir.join("sw.js")).unwrap();
-        assert!(stamped.contains("f=[\"index.html\"];"), "{stamped}");
+        let sha = hex(&Sha256::digest("x"));
+        assert!(
+            stamped.contains(&format!("f=[[\"index.html\",\"{sha}\"]];")),
+            "{stamped}"
+        );
         assert!(stamped.contains("d='2026-11-07';"), "{stamped}");
         assert!(stamped.contains("r='1.2.3';"), "{stamped}");
         assert!(!stamped.contains("__SHELL_VERSION__"));

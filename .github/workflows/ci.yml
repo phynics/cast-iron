@@ -273,7 +273,7 @@ jobs:
           # Shard 3 holds the tests that install the library in each test, which are
           # about four times slower, so it gets a small share. Shard 4 holds the
           # mobile project. Measure again before changing the weights or the shard
-          # count, and change REQUIRED_JOBS in scripts/merge-pr.py with the count.
+          # count.
           PWTEST_SHARD_WEIGHTS: "3:3:1:2"
         run: >-
           npm --prefix tests/e2e test --
