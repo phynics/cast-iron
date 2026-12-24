@@ -3,7 +3,7 @@
 use crate::content_cache;
 use crate::density::{self, Density};
 use crate::fmt;
-use crate::focus_guard::{FocusTicket, Verdict};
+use crate::focus_guard::{FocusTicket, Verdict, focus_main};
 use crate::install;
 use crate::js;
 use crate::library::{Library, use_library};
@@ -40,7 +40,6 @@ use crate::views::{
 use cast_iron_schema::{NotesSince, notes_since};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use wasm_bindgen::JsCast;
 
 /// What the app is showing, from boot onward.
 #[derive(Clone)]
@@ -457,18 +456,6 @@ fn skip_to_main(event: leptos::ev::MouseEvent) {
     focus_main();
 }
 
-fn focus_main() {
-    if let Some(main) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id("main"))
-        .and_then(|m| m.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let options = web_sys::FocusOptions::new();
-        options.set_prevent_scroll(true);
-        let _ = main.focus_with_options(&options);
-    }
-}
-
 /// Follows the book choice of another tab: each time this page gets the focus or comes back into
 /// view it reads the stored set again.
 fn follow_book_choice(library: Library) {
@@ -556,10 +543,10 @@ fn Reader(library: Library) -> impl IntoView {
             views::util::set_title(title);
         }
         let next = route.clone();
-        // Back and Forward to an entry that was left earlier return to its scroll offset.
+        // Back and Forward to an entry that was left earlier return to its scroll offset, also when
+        // it is another choice on the page that is on screen.
         let restore = if within_search {
-            route::stay_at_entry();
-            None
+            route::stay_at_entry()
         } else {
             route::arrive_at_entry(&route)
         };
@@ -569,7 +556,15 @@ fn Reader(library: Library) -> impl IntoView {
         let ticket = FocusTicket::take();
         request_animation_frame(move || {
             let verdict = ticket.verdict();
-            if within_search || verdict == Verdict::Stale {
+            if verdict == Verdict::Stale {
+                return;
+            }
+            if within_search {
+                // The focus is the reader's: the page has stayed.
+                if let Some(y) = restore {
+                    route::restore_offset(y);
+                    route::activate_arrival_scroll();
+                }
                 return;
             }
             let moves_focus = verdict == Verdict::Proceed;
@@ -577,15 +572,15 @@ fn Reader(library: Library) -> impl IntoView {
                 route == Route::Spellcasting && views::spellcasting::consume_row_focus();
             match (route.anchor(), route.section(), restore) {
                 // Back and Forward return to the offset, also when the address names a place
-                // (#956). A section still takes focus on its heading and marks its stop.
-                (Some(_), _, Some(y)) | (None, None, Some(y)) => route::restore_offset(y),
+                // (#956).
+                (_, _, Some(y)) => route::restore_offset(y),
                 (Some(anchor), _, None) => {
                     route::scroll_to_anchor(&anchor);
                 }
                 // The page is not in the document yet on a first load: it jumps itself when it
                 // has rendered (`EntryView`). The jump moves focus to the section's heading,
                 // unless the reader has focused a control since.
-                (None, Some(section), _) => route::arrive_at_section(section, moves_focus),
+                (None, Some(section), None) => route::arrive_at_section(section, moves_focus),
                 (None, None, None) if book_jump => book_list::back_to_parts(),
                 (None, None, None) => route::open_at_start(),
             }
@@ -594,13 +589,14 @@ fn Reader(library: Library) -> impl IntoView {
                 route::keep_disclosures();
             }
             route::activate_arrival_scroll();
-            if moves_focus
-                && !first
-                && !to_search
-                && !section_jump
-                && !book_jump
-                && !worksheet_focus
-            {
+            let to_main = !first && !to_search && !section_jump && !book_jump;
+            if !moves_focus || worksheet_focus {
+                return;
+            }
+            if restore.is_some() {
+                // Between two sections of the page on screen the focus goes with the section.
+                route::return_focus(section_jump, to_main);
+            } else if to_main {
                 focus_main();
             }
         });

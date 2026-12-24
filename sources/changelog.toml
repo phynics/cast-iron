@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.1.1"
+corpus = "v0.1.87"
+app = [
+  "Back returns to the row that you left on every kind of page, also between two choices of filters, and no longer moves the page once you scroll. With a keyboard you go on from the link that you opened.",
+]
+library = []
+
+[[release]]
 version = "1.1.0"
 date = "2026-12-24"
 corpus = "v0.1.87"

@@ -505,6 +505,8 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
             on:focusin=move |event: web_sys::FocusEvent| {
                 if let Some(link) = prose_link(element(event.target()))
                     && link.matches(":focus-visible").unwrap_or(false)
+                    // Back returned the focus to the link. The reader has not asked for its text.
+                    && !crate::route::holds_offset()
                 {
                     preview.trigger(link, true, &library);
                 }

@@ -1,0 +1,721 @@
+//! Who moves the page, and where the reader was on it (#1033).
+//!
+//! After Back and Forward the app puts the page back where the reader left it. The page is rarely
+//! whole at that moment: rows come in parts, above and below the place. One rule covers it: the app
+//! owns the scroll from the arrival until the page is whole or the reader does something, whichever
+//! comes first. From then on the scroll is the reader's, and only then is it recorded.
+//!
+//! [`Restore`] is that rule as a state machine. It knows no browser: `route` tells it what happened
+//! and does what it answers, so an order of events that a browser rarely produces is a native test.
+//! The decision is docs/decisions/2026-12-24-one-owner-for-the-place-after-back.md.
+
+use crate::reading_place::Place;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
+
+/// How many history entries are remembered.
+const LIMIT: usize = 100;
+
+/// How long after the arrival a scroll that nobody asked for can be the browser's own, in
+/// milliseconds. The browser scrolls once by itself on Back and Forward, within a few frames. A
+/// scrollbar and a screen reader also scroll without a wheel, touch or key event, so a later scroll
+/// of that kind, or a second one, is the reader's.
+const BROWSER_SCROLLS: f64 = 1000.0;
+
+/// The link or control that the reader left a page by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Control {
+    /// A CSS selector: the address of a link, or the id of another control.
+    pub selector: String,
+    /// Which one of the elements with that selector it is.
+    pub nth: u32,
+    /// How many of them the page had.
+    pub of: u32,
+    /// Where its top was in the view. `None` for one in a box that was itself scrolled: that box
+    /// opens at its start again, so the distance says nothing about the page.
+    pub top: Option<f64>,
+    /// A mouse or a finger pressed it, so it shows no focus ring when the focus returns to it.
+    pub quiet: bool,
+}
+
+/// How the reader left one history entry. It is plain data, so that a later version can keep it over
+/// a reload.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Left {
+    /// The scroll offset.
+    pub y: Option<f64>,
+    /// What the reader left by. `None` after Back, Forward or an address that was typed.
+    pub control: Option<Control>,
+    /// How much of a list the page showed, in the page's own unit.
+    pub shown: Option<u32>,
+    /// The disclosures that the reader opened or closed, by key, and whether each is open.
+    pub disclosures: Vec<(String, bool)>,
+}
+
+/// Where an arrival takes the page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// A new visit: the top, or the place that the address names.
+    Start { named: bool },
+    /// A new visit at the place that Continue reading asked for.
+    Place(Place),
+    /// Back or Forward: the offset that the entry was left at. The [`Control`] that the reader left
+    /// by goes back to its place in the view, which corrects the offset when a line has come above.
+    Offset(f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    /// The arrival frame has still to come.
+    Staged,
+    /// The app owns the scroll. It left the page at `at`.
+    Holding { at: f64, until: f64, unasked: bool },
+    /// The reader owns the scroll.
+    Reading,
+}
+
+/// The history entry on screen.
+struct Page {
+    entry: u32,
+    to: Target,
+    phase: Phase,
+}
+
+/// Every history entry of this session that the reader can come back to, and the one on screen.
+/// Times are in milliseconds and offsets in pixels.
+#[derive(Default)]
+pub struct Restore {
+    left: HashMap<u32, Left>,
+    /// Entries from least to most recently reached. The oldest is dropped past the limit.
+    order: VecDeque<u32>,
+    page: Option<Page>,
+    /// How many parts of a page are still to come.
+    parts: u32,
+    /// The last thing that the reader pressed, until they do something else.
+    pressed: Option<Control>,
+}
+
+impl Restore {
+    /// Makes `entry` the one on screen. What the reader pressed last is how they left the entry
+    /// before it, unless they came back to a page that they know: Back presses nothing on the page.
+    fn reach(&mut self, entry: u32, to: Target, phase: Phase) {
+        let pressed = self.pressed.take();
+        if let Some(before) = self.page.as_ref().map(|page| page.entry)
+            && before != entry
+        {
+            let is_new = !self.left.contains_key(&entry);
+            self.left(before).control = pressed.filter(|_| is_new);
+        }
+        self.page = Some(Page { entry, to, phase });
+        self.order.retain(|&known| known != entry);
+        self.order.push_back(entry);
+        self.left(entry);
+        while self.order.len() > LIMIT {
+            if let Some(oldest) = self.order.pop_front() {
+                self.left.remove(&oldest);
+            }
+        }
+    }
+
+    /// What is remembered of `entry`.
+    pub fn left(&mut self, entry: u32) -> &mut Left {
+        self.left.entry(entry).or_default()
+    }
+
+    /// [`Self::left`], for a question that must not add an entry.
+    pub fn known(&self, entry: u32) -> Option<&Left> {
+        self.left.get(&entry)
+    }
+
+    /// The history entry on screen, from its arrival on.
+    pub fn entry(&self) -> Option<u32> {
+        self.page.as_ref().map(|page| page.entry)
+    }
+
+    /// Whether the arrival frame of `entry` has scrolled the page.
+    pub fn has_arrived(&self, entry: u32) -> bool {
+        self.page
+            .as_ref()
+            .is_some_and(|page| page.entry == entry && page.phase != Phase::Staged)
+    }
+
+    /// Whether the app owns the scroll: nothing else may then move the page.
+    pub fn is_holding(&self) -> bool {
+        self.page
+            .as_ref()
+            .is_some_and(|page| matches!(page.phase, Phase::Holding { .. }))
+    }
+
+    /// Whether the page on screen was reached by Back or Forward.
+    pub fn returned(&self) -> bool {
+        self.page
+            .as_ref()
+            .is_some_and(|page| matches!(page.to, Target::Offset(_)))
+    }
+
+    /// The place that Continue reading asked for, on the page that it opened.
+    pub fn place(&self) -> Option<Place> {
+        match &self.page.as_ref()?.to {
+            Target::Place(place) => Some(place.clone()),
+            _ => None,
+        }
+    }
+
+    /// A route change reached `entry`. It returns the offset that Back or Forward goes to.
+    ///
+    /// That offset wins over the place that the address names (#956). An address that is rewritten
+    /// on the entry on screen is no return: the place that it names is new, and the page goes there.
+    pub fn arrive(&mut self, entry: u32, named: bool, asked: Option<Place>) -> Option<f64> {
+        let rewritten = self.entry() == Some(entry);
+        let y = self
+            .known(entry)
+            .and_then(|left| left.y)
+            .filter(|_| !(rewritten && named));
+        let to = match (y, asked) {
+            (Some(y), _) => Target::Offset(y),
+            (None, Some(place)) => Target::Place(place),
+            (None, None) => Target::Start { named },
+        };
+        self.reach(entry, to, Phase::Staged);
+        y
+    }
+
+    /// A route change that keeps the page on screen, such as a choice in a filter menu, while it is
+    /// at `y`. It returns an offset when the entry is one that the reader left earlier, or when the
+    /// frame of its arrival has still to come; the page then goes there. Otherwise the page stays
+    /// where it is (#945).
+    pub fn stay(&mut self, entry: u32, y: f64) -> Option<f64> {
+        match &self.page {
+            Some(page) if page.entry == entry => match (page.phase, &page.to) {
+                (Phase::Staged, Target::Offset(wanted)) => return Some(*wanted),
+                (Phase::Holding { .. }, _) => return None,
+                _ => {}
+            },
+            _ => {
+                if let Some(wanted) = self.known(entry).and_then(|left| left.y) {
+                    self.reach(entry, Target::Offset(wanted), Phase::Staged);
+                    return Some(wanted);
+                }
+            }
+        }
+        self.reach(entry, Target::Start { named: false }, Phase::Reading);
+        self.left(entry).y = Some(y);
+        None
+    }
+
+    /// The arrival frame has scrolled the page, to `y`. A new visit is the reader's from here on.
+    pub fn framed(&mut self, y: f64, now: f64) {
+        let Some(page) = self
+            .page
+            .as_mut()
+            .filter(|page| page.phase == Phase::Staged)
+        else {
+            return;
+        };
+        // A reader who leaves before the place of Continue reading has settled comes back to here.
+        if let Target::Place(_) = page.to {
+            self.left.entry(page.entry).or_default().y = Some(y);
+        }
+        let Target::Start { named } = page.to else {
+            page.phase = Phase::Holding {
+                at: y,
+                until: now + BROWSER_SCROLLS,
+                unasked: false,
+            };
+            return;
+        };
+        page.phase = Phase::Reading;
+        // A page that has yet to draw the place in its address is not at that place.
+        if !named {
+            let entry = page.entry;
+            self.left(entry).y = Some(y);
+        }
+    }
+
+    /// A view says that rows are still to come.
+    pub fn part_added(&mut self) {
+        self.parts += 1;
+    }
+
+    /// The rows of one part are on the page, or will never come.
+    pub fn part_done(&mut self) {
+        self.parts = self.parts.saturating_sub(1);
+    }
+
+    /// Rows have come. While the app owns the scroll it returns where the page, now at `y`, has to
+    /// go; the caller moves it and calls [`Self::settled`].
+    pub fn target(&mut self, y: f64, now: f64) -> Option<(Target, Option<Control>)> {
+        let page = self.page.as_mut()?;
+        let Phase::Holding { at, until, .. } = page.phase else {
+            return None;
+        };
+        if now > until && (y - at).abs() > 1.0 {
+            page.phase = Phase::Reading;
+            return None;
+        }
+        let (to, entry) = (page.to.clone(), page.entry);
+        Some((to, self.known(entry).and_then(|left| left.control.clone())))
+    }
+
+    /// The app has moved the page to `y`. Returns true when the page is whole: the scroll is then
+    /// the reader's, and `y` is their place.
+    pub fn settled(&mut self, y: f64) -> bool {
+        let whole = self.parts == 0;
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        let Phase::Holding { at, .. } = &mut page.phase else {
+            return false;
+        };
+        *at = y;
+        if whole {
+            page.phase = Phase::Reading;
+        }
+        // The offset of a return is kept until the page is high enough for it.
+        if whole || matches!(page.to, Target::Place(_)) {
+            let entry = page.entry;
+            self.left(entry).y = Some(y);
+        }
+        whole
+    }
+
+    /// The page has scrolled to `y`, and the browser is on the history entry `entry`. Returns
+    /// whether that is the reader's place now.
+    ///
+    /// On Back and Forward the browser also scrolls by itself, and can do so while the page on
+    /// screen is still the one being left (#941). The browser's entry tells.
+    pub fn scrolled(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
+        let Some(page) = self.page.as_mut().filter(|page| Some(page.entry) == entry) else {
+            return false;
+        };
+        match &mut page.phase {
+            Phase::Staged => return false,
+            Phase::Holding { at, until, unasked } => {
+                if (y - *at).abs() <= 1.0 {
+                    return false;
+                }
+                if !*unasked && now <= *until {
+                    *unasked = true;
+                    return false;
+                }
+                page.phase = Phase::Reading;
+            }
+            Phase::Reading => {}
+        }
+        let entry = page.entry;
+        self.left(entry).y = Some(y);
+        true
+    }
+
+    /// The reader has used the wheel, a finger, a key or the mouse. `pressed` is the control that
+    /// they pressed, if it was one.
+    pub fn reader_acts(&mut self, pressed: Option<Control>) {
+        self.pressed = pressed;
+        if self.is_holding()
+            && let Some(page) = &mut self.page
+        {
+            page.phase = Phase::Reading;
+        }
+    }
+
+    /// The reader has started something else on the page, such as another search, so the place that
+    /// they came back to is history.
+    pub fn forget(&mut self) {
+        if let Some(page) = &mut self.page {
+            page.to = Target::Start { named: false };
+            if page.phase != Phase::Staged {
+                page.phase = Phase::Reading;
+            }
+        }
+    }
+
+    /// Keeps whether the disclosure `key` is open, for the entry that the browser is on. A page that
+    /// Back builds with it open (`drawn`) says nothing about how the reader left it.
+    pub fn disclose(&mut self, entry: Option<u32>, key: String, open: bool, drawn: bool) {
+        let Some(page) = self.page.as_ref().filter(|page| Some(page.entry) == entry) else {
+            return;
+        };
+        let drawn = drawn && page.phase != Phase::Reading && self.returned();
+        let id = page.entry;
+        let known = &mut self.left(id).disclosures;
+        match known.iter_mut().find(|(name, _)| *name == key) {
+            Some(_) if drawn => {}
+            Some((_, was)) => *was = open,
+            None => known.push((key, open)),
+        }
+    }
+}
+
+/// Whether a key press is the reader's work on the page. A key of its own is not, and neither is a
+/// combination that belongs to the browser, such as the one for Back.
+pub fn is_page_key(key: &str, combined: bool) -> bool {
+    match key {
+        "Alt" | "Control" | "Meta" | "Shift" => false,
+        "ArrowUp" | "ArrowDown" | "Home" | "End" => true,
+        _ => !combined,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: u32 = 1;
+    const B: u32 = 2;
+
+    fn control(selector: &str) -> Control {
+        Control {
+            selector: selector.into(),
+            nth: 0,
+            of: 1,
+            top: Some(300.0),
+            quiet: true,
+        }
+    }
+
+    /// A new visit to `entry` that is read down to `y`.
+    fn read(restore: &mut Restore, entry: u32, y: f64) {
+        assert_eq!(restore.arrive(entry, false, None), None);
+        restore.framed(0.0, 0.0);
+        assert!(restore.scrolled(Some(entry), y, 0.0));
+    }
+
+    /// A was read to 1500 and the reader has come back to it from B. The page is 265 px high.
+    fn back_to_a_short_page(parts: u32) -> Restore {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 1500.0);
+        read(&mut restore, B, 40.0);
+        for _ in 0..parts {
+            restore.part_added();
+        }
+        assert_eq!(restore.arrive(A, false, None), Some(1500.0));
+        restore.framed(265.0, 0.0);
+        restore
+    }
+
+    /// The scroll is the reader's.
+    fn is_read(restore: &Restore, entry: u32) -> bool {
+        restore.has_arrived(entry) && !restore.is_holding()
+    }
+
+    fn y(restore: &Restore, entry: u32) -> Option<f64> {
+        restore.known(entry).and_then(|left| left.y)
+    }
+
+    fn goes_to(restore: &mut Restore, y: f64, now: f64) -> Option<Target> {
+        restore.target(y, now).map(|(to, _)| to)
+    }
+
+    #[test]
+    fn late_rows_below_and_above_bring_the_page_back_until_it_is_whole() {
+        let mut restore = back_to_a_short_page(2);
+        // The first rows come below the place, and the page can reach it.
+        restore.part_done();
+        assert_eq!(
+            goes_to(&mut restore, 265.0, 20.0),
+            Some(Target::Offset(1500.0))
+        );
+        assert!(!restore.settled(1500.0));
+        assert!(!restore.scrolled(Some(A), 1500.0, 30.0));
+        assert!(restore.is_holding());
+        // The last ones come above it, much later. The offset was reached long ago, and still counts.
+        restore.part_done();
+        assert_eq!(
+            goes_to(&mut restore, 1500.0, 9000.0),
+            Some(Target::Offset(1500.0))
+        );
+        assert!(restore.settled(1540.0));
+        // The page is whole. The place that the row is at now is the reader's.
+        assert!(is_read(&restore, A));
+        assert_eq!(y(&restore, A), Some(1540.0));
+        assert!(restore.returned());
+    }
+
+    #[test]
+    fn a_page_without_late_rows_is_the_readers_after_one_frame() {
+        let mut restore = back_to_a_short_page(0);
+        assert!(restore.target(265.0, 16.0).is_some());
+        assert!(restore.settled(1500.0));
+        assert!(restore.scrolled(Some(A), 1600.0, 20.0));
+        assert_eq!(y(&restore, A), Some(1600.0));
+    }
+
+    #[test]
+    fn the_browsers_own_scroll_ends_nothing_and_is_not_recorded() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 5000.0);
+        read(&mut restore, B, 40.0);
+        // Back: the browser is on A already, and scrolls the page of B.
+        assert!(!restore.scrolled(Some(A), 1748.0, 0.0));
+        assert_eq!((y(&restore, A), y(&restore, B)), (Some(5000.0), Some(40.0)));
+        restore.part_added();
+        restore.arrive(A, false, None);
+        // Before the arrival frame, and once after it.
+        assert!(!restore.scrolled(Some(A), 1748.0, 5.0));
+        restore.framed(5000.0, 16.0);
+        assert!(!restore.scrolled(Some(A), 4800.0, 30.0));
+        assert_eq!(
+            goes_to(&mut restore, 4800.0, 40.0),
+            Some(Target::Offset(5000.0))
+        );
+        assert_eq!(y(&restore, A), Some(5000.0));
+    }
+
+    #[test]
+    fn a_reader_who_acts_during_a_restore_is_not_moved_again() {
+        let mut restore = back_to_a_short_page(1);
+        restore.reader_acts(None);
+        assert!(restore.scrolled(Some(A), 20.0, 50.0));
+        restore.part_done();
+        assert_eq!(restore.target(20.0, 60.0), None);
+        assert_eq!(y(&restore, A), Some(20.0));
+        // Without a scroll the place that they left stays saved.
+        let mut restore = back_to_a_short_page(1);
+        restore.reader_acts(None);
+        assert_eq!(restore.target(265.0, 60.0), None);
+        assert_eq!(y(&restore, A), Some(1500.0));
+    }
+
+    #[test]
+    fn a_reader_who_scrolls_without_an_event_wins_at_the_second_scroll_or_after_the_limit() {
+        // A scrollbar that is dragged gives one scroll after the other.
+        let mut restore = back_to_a_short_page(1);
+        assert!(!restore.scrolled(Some(A), 200.0, 100.0));
+        assert!(restore.scrolled(Some(A), 120.0, 116.0));
+        assert_eq!(restore.target(120.0, 130.0), None);
+        // A screen reader can scroll once.
+        let mut restore = back_to_a_short_page(1);
+        assert!(restore.scrolled(Some(A), 200.0, BROWSER_SCROLLS + 1.0));
+        assert_eq!(restore.target(200.0, BROWSER_SCROLLS + 20.0), None);
+        // It can also do so within the limit, and the rows come after it.
+        let mut restore = back_to_a_short_page(1);
+        assert!(!restore.scrolled(Some(A), 200.0, 900.0));
+        assert_eq!(restore.target(200.0, BROWSER_SCROLLS + 1.0), None);
+        assert!(is_read(&restore, A));
+    }
+
+    #[test]
+    fn a_part_that_never_answers_leaves_the_page_at_its_place_and_the_scroll_to_the_reader() {
+        let mut restore = back_to_a_short_page(2);
+        restore.part_done();
+        assert!(restore.target(265.0, 20.0).is_some());
+        assert!(!restore.settled(1500.0));
+        assert!(restore.scrolled(Some(A), 1700.0, 60_000.0));
+        assert_eq!(y(&restore, A), Some(1700.0));
+        // The next page counts it too, and is the reader's at once all the same.
+        assert_eq!(restore.arrive(3, false, None), None);
+        restore.framed(0.0, 0.0);
+        assert!(is_read(&restore, 3));
+    }
+
+    #[test]
+    fn a_page_left_in_the_middle_of_its_restore_keeps_its_place() {
+        let mut restore = back_to_a_short_page(1);
+        assert_eq!(restore.arrive(B, false, None), Some(40.0));
+        // The rows of A come while B waits for its frame, and after it.
+        restore.part_done();
+        assert_eq!(restore.target(265.0, 20.0), None);
+        restore.framed(40.0, 30.0);
+        assert_eq!(
+            goes_to(&mut restore, 40.0, 40.0),
+            Some(Target::Offset(40.0))
+        );
+        assert!(restore.settled(40.0));
+        assert_eq!((y(&restore, A), y(&restore, B)), (Some(1500.0), Some(40.0)));
+    }
+
+    #[test]
+    fn two_fast_backs_restore_the_second_page() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 1000.0);
+        read(&mut restore, B, 2000.0);
+        read(&mut restore, 3, 10.0);
+        // The frame of B never runs: the second Back comes first.
+        assert_eq!(restore.arrive(B, false, None), Some(2000.0));
+        assert_eq!(restore.arrive(A, false, None), Some(1000.0));
+        restore.framed(1000.0, 16.0);
+        assert!(restore.settled(1000.0));
+        assert_eq!(
+            (y(&restore, A), y(&restore, B)),
+            (Some(1000.0), Some(2000.0))
+        );
+    }
+
+    #[test]
+    fn a_new_visit_is_the_readers_from_its_frame_on() {
+        let mut restore = Restore::default();
+        restore.part_added();
+        restore.arrive(A, false, None);
+        assert!(!restore.scrolled(Some(A), 900.0, 0.0));
+        restore.framed(0.0, 0.0);
+        assert_eq!((restore.is_holding(), y(&restore, A)), (false, Some(0.0)));
+        // An address that names a place: the page has not drawn it yet, so there is no offset.
+        restore.arrive(B, true, None);
+        restore.framed(0.0, 0.0);
+        assert_eq!(y(&restore, B), None);
+        assert!(restore.scrolled(Some(B), 700.0, 0.0));
+        assert_eq!(y(&restore, B), Some(700.0));
+    }
+
+    #[test]
+    fn continue_reading_holds_its_place_while_rows_come() {
+        let place = Place {
+            block: 3,
+            ..Default::default()
+        };
+        let mut restore = Restore::default();
+        restore.part_added();
+        assert_eq!(restore.arrive(A, false, Some(place.clone())), None);
+        restore.framed(0.0, 0.0);
+        restore.part_done();
+        assert_eq!(
+            goes_to(&mut restore, 0.0, 9000.0),
+            Some(Target::Place(place.clone()))
+        );
+        assert!(restore.settled(4000.0));
+        assert!(!restore.returned());
+        // Back to that entry goes to the offset, whatever is asked.
+        restore.arrive(B, false, None);
+        assert_eq!(restore.arrive(A, false, Some(place)), Some(4000.0));
+    }
+
+    #[test]
+    fn a_link_that_is_tapped_while_continue_reading_loads_leaves_its_place_to_back() {
+        let mut restore = Restore::default();
+        restore.part_added();
+        restore.arrive(A, false, Some(Place::default()));
+        restore.framed(700.0, 0.0);
+        assert_eq!(y(&restore, A), Some(700.0));
+        // The place moves down with the first rows, and more are still to come.
+        restore.part_added();
+        restore.part_done();
+        assert!(restore.target(700.0, 100.0).is_some());
+        assert!(!restore.settled(1200.0));
+        restore.reader_acts(None);
+        restore.arrive(B, false, None);
+        assert_eq!(restore.arrive(A, false, None), Some(1200.0));
+    }
+
+    #[test]
+    fn back_wins_over_the_place_in_the_address_and_a_rewritten_address_does_not_lose_to_it() {
+        let mut restore = Restore::default();
+        restore.arrive(A, true, None);
+        restore.framed(0.0, 0.0);
+        restore.scrolled(Some(A), 9000.0, 0.0);
+        restore.arrive(B, false, None);
+        restore.framed(0.0, 0.0);
+        assert_eq!(restore.arrive(A, true, None), Some(9000.0));
+        restore.framed(9000.0, 0.0);
+        // The app writes another address on the entry on screen, such as an old id's new one.
+        assert_eq!(restore.arrive(A, true, None), None);
+        assert_eq!(restore.arrive(A, false, None), Some(9000.0));
+    }
+
+    #[test]
+    fn a_choice_does_not_move_the_page_and_back_from_it_does() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 300.0);
+        // A choice adds entry B and the page stays. Left without a scroll, it has 300.
+        assert_eq!(restore.stay(B, 300.0), None);
+        assert_eq!(y(&restore, B), Some(300.0));
+        restore.scrolled(Some(B), 3000.0, 0.0);
+        // The rows change under the page, so the offset can be out of reach until they are there.
+        restore.part_added();
+        assert_eq!(restore.stay(A, 3000.0), Some(300.0));
+        restore.framed(300.0, 0.0);
+        restore.part_done();
+        assert!(restore.target(300.0, 20.0).is_some());
+        assert!(restore.settled(300.0));
+        assert_eq!(restore.stay(B, 300.0), Some(3000.0));
+        assert_eq!(
+            (y(&restore, A), y(&restore, B)),
+            (Some(300.0), Some(3000.0))
+        );
+    }
+
+    #[test]
+    fn an_address_that_changes_on_the_entry_keeps_a_restore_and_ends_a_new_visit() {
+        let mut restore = back_to_a_short_page(1);
+        assert_eq!(restore.stay(A, 265.0), None);
+        assert!(restore.is_holding());
+        // Its frame was cancelled by the change, so the change scrolls instead.
+        restore.arrive(B, false, None);
+        assert_eq!(restore.stay(B, 0.0), Some(40.0));
+        restore.arrive(3, false, None);
+        assert_eq!(restore.stay(3, 0.0), None);
+        assert!(is_read(&restore, 3));
+        // Typing in a page that was restored: it is another list now.
+        restore.arrive(B, false, None);
+        restore.framed(40.0, 0.0);
+        restore.reader_acts(None);
+        assert_eq!(restore.stay(B, 40.0), None);
+        assert!(!restore.returned());
+    }
+
+    #[test]
+    fn the_control_that_was_pressed_is_how_the_page_was_left() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 300.0);
+        restore.reader_acts(Some(control("a")));
+        restore.arrive(B, false, None);
+        restore.framed(0.0, 0.0);
+        // A press on B that leads nowhere, and then Back by the browser's button.
+        restore.reader_acts(Some(control("button")));
+        restore.arrive(A, false, None);
+        restore.framed(300.0, 0.0);
+        assert_eq!(restore.target(300.0, 0.0).unwrap().1, Some(control("a")));
+        assert_eq!(restore.known(B).unwrap().control, None);
+        // Forward from A: the reader did not leave it by the link this time.
+        restore.arrive(B, false, None);
+        assert_eq!(restore.known(A).unwrap().control, None);
+        // Something else in between: the page was not left by the link.
+        restore.reader_acts(Some(control("a")));
+        restore.reader_acts(None);
+        restore.arrive(3, false, None);
+        assert_eq!(restore.known(B).unwrap().control, None);
+    }
+
+    #[test]
+    fn a_disclosure_is_kept_for_the_entry_that_the_browser_is_on() {
+        let key = || "0 On this page".to_string();
+        let mut restore = Restore::default();
+        read(&mut restore, A, 300.0);
+        restore.disclose(Some(A), key(), true, true);
+        restore.disclose(Some(A), key(), false, false);
+        assert_eq!(restore.known(A).unwrap().disclosures, [(key(), false)]);
+        // The page being left can still report a toggle.
+        restore.disclose(Some(B), key(), true, false);
+        assert_eq!(restore.known(B), None);
+        // Back builds the page with the block open, before the app closes it.
+        read(&mut restore, B, 40.0);
+        restore.arrive(A, false, None);
+        restore.disclose(Some(A), key(), true, true);
+        assert_eq!(restore.known(A).unwrap().disclosures, [(key(), false)]);
+    }
+
+    #[test]
+    fn a_saved_place_can_be_written_down() {
+        let left = Left {
+            y: Some(12.5),
+            control: Some(control("a")),
+            shown: Some(2),
+            disclosures: vec![("0 On this page".into(), true)],
+        };
+        let text = serde_json::to_string(&left).unwrap();
+        assert_eq!(serde_json::from_str::<Left>(&text).unwrap(), left);
+    }
+
+    #[test]
+    fn a_key_of_the_browser_is_not_the_readers() {
+        assert!(is_page_key("Tab", false));
+        assert!(is_page_key("ArrowDown", true));
+        for (key, combined) in [
+            ("ArrowLeft", true),
+            ("[", true),
+            ("Alt", true),
+            ("Shift", false),
+        ] {
+            assert!(!is_page_key(key, combined), "{key}");
+        }
+    }
+}

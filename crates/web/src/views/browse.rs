@@ -1994,9 +1994,10 @@ pub(crate) fn AzList(
                     else {
                         return;
                     };
-                    let options = web_sys::FocusOptions::new();
-                    options.set_prevent_scroll(route::restores_offset());
-                    let _ = heading.focus_with_options(&options);
+                    // Back returns the focus to the row that the reader left by.
+                    if !route::restores_offset() {
+                        let _ = heading.focus();
+                    }
                 });
             });
         });

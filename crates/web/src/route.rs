@@ -41,8 +41,12 @@ use leptos::prelude::*;
 
 use crate::book_source::{Retirement, aliased_book_source, retirement};
 use crate::class_sections::Section;
+use crate::focus_guard::{FocusTicket, Verdict, focus_main};
+use crate::js;
 use crate::linked::{Linked, Way};
 use crate::reading_place::{self, Place};
+use crate::restore::{Control, Restore, Target, is_page_key};
+use std::cell::{Cell, RefCell};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
 /// are the features to keep, in the order chosen, and the one archetype to combine with. The
@@ -1275,6 +1279,7 @@ pub fn provide_route() {
     });
     on_cleanup(move || handle.remove());
     follow_disclosures();
+    follow_reader();
     provide_context(RouteContext { read });
     // `replace` runs from async tasks that have no reactive owner, where `use_context` fails.
     ROUTE_WRITE.with(|cell| cell.set(Some(write)));
@@ -1429,7 +1434,7 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 // ---- history state ---------------------------------------------------------------------
 //
 // One object describes every history entry the app touches. Each owner reads and writes only its
-// own field and copies the others: `scrollId` belongs to the scroll memory below, `quickSearch`
+// own field and copies the others: `scrollId` names the entry to `restore::Restore`, `quickSearch`
 // marks the entry that Quick search pushes, and `dialog` those of a tool's full-screen dialog
 // (`views::dialog_entries`). `{ scrollId: 7, quickSearch: true }` is one entry that has two.
 
@@ -1446,8 +1451,6 @@ pub const SHARE_LINK_FIELD: &str = "shareLink";
 /// must not read that address as a new link. It is a separate field, so a task that finds
 /// [`SHARE_LINK_FIELD`] on the entry on screen still knows that entry is the link's own.
 pub const SHARE_LINK_LAYER_FIELD: &str = "shareLinkLayer";
-/// How many history entries keep a scroll offset in memory.
-const SCROLL_MEMORY_LIMIT: usize = 100;
 
 fn state_field(state: &wasm_bindgen::JsValue, field: &str) -> Option<wasm_bindgen::JsValue> {
     if !state.is_object() {
@@ -1565,167 +1568,54 @@ pub fn browser_restores_scroll(on: bool) {
 }
 
 thread_local! {
-    static SCROLL_MEMORY: std::cell::RefCell<ScrollMemory> = std::cell::RefCell::new(ScrollMemory::default());
+    static RESTORE: RefCell<Restore> = RefCell::default();
+    /// The page that Continue reading is about to open, and the place in it. It is no part of the
+    /// address, so a copied link does not carry it. The next arrival takes it.
+    static CONTINUE_AT: Cell<Option<(Route, Place)>> = const { Cell::new(None) };
+    /// Whether [`settle`] runs in the next frame.
+    static SETTLES: Cell<bool> = const { Cell::new(false) };
+    /// The disclosures that a restore has opened or closed and that have yet to report it. Their
+    /// rows are drawn after that report.
+    static TOGGLING: RefCell<Vec<LatePart>> = const { RefCell::new(Vec::new()) };
+    /// The focus as [`return_focus`] left it, and what it was told, while rows can still bring the
+    /// control that the reader left by.
+    static FOCUS: RefCell<Option<(FocusTicket, bool)>> = const { RefCell::new(None) };
+    /// Where the page was when the app last held it, until the page moves from there.
+    static HELD_AT: Cell<Option<f64>> = const { Cell::new(None) };
+    /// Counts arrivals at a history entry, to open its disclosures once for each.
+    static ARRIVALS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// How the reader left one history entry.
-#[derive(Default)]
-struct Left {
-    /// The scroll offset.
-    y: Option<f64>,
-    /// How much of a list the page showed, in the page's own unit (see [`keep_shown`]).
-    shown: Option<u32>,
-    /// The disclosures that the reader opened or closed, by [`disclosures`] key, and whether each
-    /// is open.
-    disclosures: Vec<(String, bool)>,
+fn restore<T>(ask: impl FnOnce(&mut Restore) -> T) -> T {
+    RESTORE.with_borrow_mut(ask)
 }
 
-/// How the most recent history entries visited in this session were left. It lives in
-/// memory only: a reload starts clean, and an entry that was never visited here has no offset.
-#[derive(Default)]
-struct ScrollMemory {
-    current: Option<u32>,
-    pending: Option<u32>,
-    saved: std::collections::HashMap<u32, Left>,
-    /// Ids from least to most recently reached; the oldest is dropped past the limit.
-    order: std::collections::VecDeque<u32>,
-}
-
-impl ScrollMemory {
-    fn reach(&mut self, id: u32) {
-        self.current = Some(id);
-        self.pending = None;
-        self.order.retain(|&known| known != id);
-        self.order.push_back(id);
-        while self.order.len() > SCROLL_MEMORY_LIMIT {
-            if let Some(oldest) = self.order.pop_front() {
-                self.saved.remove(&oldest);
-            }
-        }
-    }
-
-    fn stage(&mut self, id: u32) {
-        // Hold `current` until the arrival frame finishes scrolling (#778), so a layout shrink
-        // before the frame fires cannot record the previous page's scroll offset under `id`.
-        // On Back and Forward the scroll that the browser makes by itself comes in this time too:
-        // an entry that was left earlier keeps its saved offset until the frame has used it (#941).
-        self.current = None;
-        self.pending = Some(id);
-    }
-
-    fn activate_pending(&mut self) {
-        if let Some(id) = self.pending.take() {
-            self.reach(id);
-        }
-    }
-
-    /// Stages the entry `id` and returns the offset that the arrival restores.
-    ///
-    /// On Back and Forward that offset wins over the place that the address names (#956). An
-    /// address that is rewritten on the entry on screen is no return: the place that it names
-    /// (`names_place`) is new, and the page goes there.
-    fn arrive(&mut self, id: u32, names_place: bool) -> Option<f64> {
-        let rewritten = self.pending.or(self.current) == Some(id);
-        self.stage(id);
-        if rewritten && names_place {
-            return None;
-        }
-        self.saved.get(&id).and_then(|left| left.y)
-    }
-
-    fn save_offset(&mut self, id: u32, y: f64) {
-        self.saved.entry(id).or_default().y = Some(y);
-    }
-
-    /// Saves whether the disclosure `key` is open, for the entry that the browser is on. Returns
-    /// false when that is news: the reader has opened or closed it. A page that is built open again
-    /// (`built`) says nothing about how the reader left it.
-    fn disclose(&mut self, entry: Option<u32>, key: String, open: bool, built: bool) -> bool {
-        let Some(id) = self
-            .pending
-            .or(self.current)
-            .filter(|&id| entry == Some(id))
-        else {
-            return true;
-        };
-        let known = &mut self.saved.entry(id).or_default().disclosures;
-        match known.iter_mut().find(|(name, _)| *name == key) {
-            Some(_) if built => true,
-            Some((_, was)) => std::mem::replace(was, open) == open,
-            None => {
-                known.push((key, open));
-                built
-            }
-        }
-    }
-
-    /// Makes `id` the entry on screen when the page stayed where it is, at the offset `y`.
-    fn stay(&mut self, id: u32, y: f64) {
-        self.reach(id);
-        self.save_offset(id, y);
-    }
-
-    /// Saves the offset `y` for the entry on screen, unless the browser is already on another
-    /// history entry. `entry` is the scroll id of the browser's entry, if it has one.
-    /// Returns whether it did.
-    fn record(&mut self, entry: Option<u32>, y: f64) -> bool {
-        if let Some(id) = self.current
-            && entry == Some(id)
-        {
-            self.save_offset(id, y);
-            return true;
-        }
-        false
-    }
+/// The mark of the history entry that the browser is on. On Back and Forward it is already another
+/// one while the page that is being left is still on screen.
+fn browser_entry() -> Option<u32> {
+    current_entry_mark(SCROLL_ID_FIELD)
 }
 
 /// Whether the browser is still on the history entry whose arrival the reader handled.
 /// A new entry has no scroll id yet, even when its address matches the previous one.
 pub fn is_current_arrival() -> bool {
-    current_entry_mark(SCROLL_ID_FIELD).is_some_and(|id| {
-        SCROLL_MEMORY.with(|memory| {
-            let memory = memory.borrow();
-            memory.pending.or(memory.current) == Some(id)
-        })
-    })
+    browser_entry().is_some_and(|entry| restore(|restore| restore.entry()) == Some(entry))
 }
 
 /// Whether the arrival frame of the history entry on screen has scrolled the page.
 pub fn has_arrived() -> bool {
-    current_entry_mark(SCROLL_ID_FIELD)
-        .is_some_and(|id| SCROLL_MEMORY.with(|memory| memory.borrow().current == Some(id)))
+    browser_entry().is_some_and(|entry| restore(|restore| restore.has_arrived(entry)))
 }
 
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
-///
-/// On Back and Forward the browser also restores an offset by itself, and its `scroll` event can
-/// come before `hashchange`. The page on screen is then still the one being left, and the offset
-/// is not its own (#941). The history state already belongs to the new entry, which tells.
 pub fn remember_scroll() {
-    let Some(y) = web_sys::window().and_then(|w| w.scroll_y().ok()) else {
-        return;
-    };
-    // A page that waits for its rows is above the offset it was left at, which stays saved.
-    if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get()) {
-        if stopped_short(wanted, restored, y) {
-            return;
+    let (entry, y) = (browser_entry(), scrolled_to());
+    if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
+        if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
+            hold_page(false);
         }
-        if (y - wanted).abs() <= 1.0 {
-            set_restored(Some(y));
-        } else if (y - restored).abs() > 1.0 {
-            // The reader has scrolled on, so the page stays where they put it.
-            set_restored(None);
-        }
-    }
-    let entry = current_entry_mark(SCROLL_ID_FIELD);
-    if SCROLL_MEMORY.with(|memory| memory.borrow_mut().record(entry, y)) {
         reading_place::scrolled(y);
     }
-}
-
-/// Activates scroll recording for the history entry once its arrival frame has scrolled (#778).
-pub fn activate_arrival_scroll() {
-    SCROLL_MEMORY.with(|memory| memory.borrow_mut().activate_pending());
 }
 
 /// Marks the history entry that a route change has just reached. An entry that this session
@@ -1735,31 +1625,27 @@ pub fn activate_arrival_scroll() {
 /// `route` is the page that was reached. A new entry for the page that [`continue_at`] asked for
 /// opens at the place it named (see [`open_at_start`]).
 pub fn arrive_at_entry(route: &Route) -> Option<f64> {
-    let id = mark_current_entry(SCROLL_ID_FIELD);
+    let entry = mark_current_entry(SCROLL_ID_FIELD);
     let names_place = route.anchor().is_some() || route.section().is_some();
-    let offset = SCROLL_MEMORY.with(|memory| memory.borrow_mut().arrive(id, names_place));
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
-    ARRIVAL_PLACE.set(asked.filter(|_| offset.is_none()).map(|(_, place)| place));
-    ARRIVAL_OFFSET.with(|cell| cell.set(offset));
-    set_restored(None);
+    let offset =
+        restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
+    // The ones of the page before can be gone without a report.
+    drop(TOGGLING.take());
+    hold_page(offset.is_some());
     offset
 }
 
-thread_local! {
-    /// The offset that the last arrival at a history entry restored, for a page that builds
-    /// itself after the frame has scrolled (see [`take_arrival_offset`]).
-    static ARRIVAL_OFFSET: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
-    /// Where the arrival frame left the page when it restored that offset. A page that is still
-    /// short stops above it.
-    static RESTORED_TO: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
-    /// The page that Continue reading is about to open, and the place in it. It is no part of the
-    /// address, so a copied link does not carry it. The next arrival takes it.
-    static CONTINUE_AT: std::cell::Cell<Option<(Route, Place)>> = const { std::cell::Cell::new(None) };
-    /// The place that the last arrival opens at, until the reader does something else.
-    static ARRIVAL_PLACE: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
-    /// Counts arrivals at a history entry, to open its disclosures once for each.
-    static ARRIVALS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+/// Ends the arrival frame, which has scrolled the page. A new visit is the reader's from then on.
+/// On a return the app keeps the page at its place until its rows are there (see [`LatePart`]).
+pub fn activate_arrival_scroll() {
+    let y = scrolled_to();
+    restore(|restore| restore.framed(y, js::now_ms()));
+    if holds_offset() {
+        hold_page(true);
+        settle_later();
+    }
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -1768,101 +1654,315 @@ pub fn continue_at(route: Route, place: Option<Place>) {
 }
 
 /// Scrolls a newly opened page to the place that Continue reading asked for, or to the top. Call it
-/// in the arrival frame. A page that is not in the document yet stays at the top until
-/// [`finish_restore`].
+/// in the arrival frame. A page that is not in the document yet stays at the top until its rows are
+/// there.
 pub fn open_at_start() {
-    scroll_to_offset(arrival_place().unwrap_or(0.0));
-    set_restored(Some(scrolled_to()));
-}
-
-fn arrival_place() -> Option<f64> {
-    ARRIVAL_PLACE.with_borrow(|place| place.as_ref().and_then(reading_place::offset_of))
-}
-
-/// The offset that the last arrival restored (Back or Forward to an entry left earlier), once.
-/// A page that renders after its data has loaded uses it to scroll again when the content is
-/// tall enough; `None` means the arrival was a new page.
-pub fn take_arrival_offset() -> Option<f64> {
-    let offset = ARRIVAL_OFFSET.take();
-    hold_page();
-    offset
+    let place = restore(|restore| restore.place());
+    scroll_to_offset(
+        place
+            .and_then(|place| reading_place::offset_of(&place))
+            .unwrap_or(0.0),
+    );
 }
 
 /// Whether the page on screen was reached by Back or Forward to an offset it was left at. A focus
 /// call that belongs to the arrival must then not scroll the page (#946).
 pub fn restores_offset() -> bool {
-    ARRIVAL_OFFSET.get().is_some()
+    restore(|restore| restore.returned())
 }
 
-/// Whether the page is held at the offset that Back or Forward restored. The offset counts the rows
-/// that are still to come, so nothing may move the page to make room for them (#1033).
+/// Whether the app holds the page at a place. The place counts the rows that are still to come, so
+/// nothing else may move the page to make room for them (#1033).
 pub fn holds_offset() -> bool {
-    ARRIVAL_OFFSET.get().is_some() && RESTORED_TO.get().is_some()
+    restore(|restore| restore.is_holding())
 }
 
-/// Sets the offset at which a restore left the page. `None` ends the restore.
-fn set_restored(y: Option<f64>) {
-    RESTORED_TO.set(y);
-    hold_page();
-}
-
-/// Stops the browser from scrolling by itself while Back or Forward restores an offset (the rule is
-/// in `styles.css`). Rows that come above the text on screen make it scroll on with that text. The
-/// offset counts the rows that were there, and the scroll looks like one by the reader, which ends
-/// the restore. It lasts until the reader scrolls the page or the restore ends in another way.
-fn hold_page() {
-    let holds = holds_offset();
+/// Stops the browser from scrolling by itself (scroll anchoring), or lets it again. The rule is in
+/// `styles.css`. Rows that come above the text on screen make the browser scroll on with that text,
+/// and the place that the app holds counts those rows already.
+///
+/// The end of the hold does not let it again: [`remember_scroll`] does, when the page has moved.
+/// WebKit keeps the text that it followed before, and scrolls by all that has come above it since as
+/// soon as it may. A scroll makes it choose anew.
+fn hold_page(held: bool) {
     if let Some(page) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.document_element())
     {
-        let _ = page.toggle_attribute_with_force("data-restoring", holds);
+        let _ = page.toggle_attribute_with_force("data-restoring", held);
     }
+    HELD_AT.set(held.then(scrolled_to));
 }
 
 /// Scrolls to the offset that the arrival restores, in its frame. The disclosures open first,
 /// because the offset counts what they hold (#971).
 pub fn restore_offset(y: f64) {
     reopen_disclosures();
-    scroll_to_offset(y);
-    set_restored(Some(scrolled_to()));
+    // The browser can have scrolled there already. The jump before this arrival is over all the same.
+    mark_scroll();
+    return_to(y, left_by().as_ref());
 }
 
-/// Finishes the restore of a page whose rows came after the arrival frame, in the next frame.
-/// Call it when the rows are set; a page whose rows come in parts calls it for each part. It does
-/// nothing on a new page, when the arrival frame is still to come, when the page is at the offset
-/// and no disclosure had to be opened, and when the reader has scrolled since (#949).
-pub fn finish_restore() {
-    leptos::prelude::request_animation_frame(|| {
-        if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get()) {
-            let now = scrolled_to();
-            let reopened = reopen_disclosures();
-            if stopped_short(wanted, restored, now) || (reopened && (now - restored).abs() <= 1.0) {
-                scroll_to_offset(wanted);
-                set_restored(Some(scrolled_to()));
-            }
-        } else if let Some(restored) = RESTORED_TO.get()
-            && (scrolled_to() - restored).abs() <= 1.0
-            && let Some(y) = arrival_place()
-            && (y - restored).abs() > 1.0
-        {
-            // The place is kept: rows can still arrive in the block that it names.
+/// The control that the reader left the page on screen by.
+fn left_by() -> Option<Control> {
+    browser_entry().and_then(|entry| restore(|restore| restore.known(entry)?.control.clone()))
+}
+
+/// Scrolls to the offset `y`, and from there by what the control that the reader left by is away
+/// from its place in the view. The page can have a line above it that it did not have, such as
+/// `Continue reading` on a book page after the first entry. The offset comes first, because a
+/// control in a bar that sticks is at its place at every offset.
+fn return_to(y: f64, control: Option<&Control>) {
+    let scroll = |y: f64| {
+        if (scrolled_to() - y).abs() > 1.0 {
             scroll_to_offset(y);
-            set_restored(Some(scrolled_to()));
         }
-    });
+    };
+    scroll(y);
+    if let Some((control, top)) = control.and_then(|control| Some((find(control)?, control.top?))) {
+        let place = control.get_bounding_client_rect();
+        // One that is not drawn has no place.
+        if place.height() > 0.0 {
+            scroll(scrolled_to() + place.top() - top);
+        }
+    }
+    mark_section();
 }
 
-/// Drops a restore that is not finished, because the reader has started something else.
+/// Marks the stop of a class page when the page has returned to where a jump to the section in its
+/// address ends (#956).
+fn mark_section() {
+    if landing().is_some() {
+        return;
+    }
+    let Some(section) = Route::parse(&current_hash()).section() else {
+        return;
+    };
+    let y = scrolled_to();
+    if !scroll_to_section_with(section, false) {
+        return;
+    }
+    let start = scrolled_to();
+    if (start - y).abs() > 1.0 {
+        scroll_to_offset(y);
+        if (start - y).abs() <= crate::scroll_mark::NUDGE
+            && let Some(target) = section_start(section)
+        {
+            mark_landing(section, &target);
+        }
+    }
+}
+
+/// Rows of the page on screen that are still to come. A view takes one when it is built and moves it
+/// into the work that draws the rows. Dropping it says that they are there or will never come, so a
+/// view cannot forget the second half. The page is whole, and the scroll the reader's, when none is
+/// left.
+#[must_use]
+pub struct LatePart(());
+
+/// See [`LatePart`]. [`crate::views::util::local_resource`] takes one for its own rows.
+pub fn late_part() -> LatePart {
+    restore(Restore::part_added);
+    LatePart(())
+}
+
+impl Drop for LatePart {
+    fn drop(&mut self) {
+        restore(Restore::part_done);
+        if holds_offset() {
+            settle_later();
+        }
+    }
+}
+
+/// Puts the page at its place again in the next frame, when the rows that have just come are drawn
+/// and the parts inside them have said that they are still to come.
+fn settle_later() {
+    if !SETTLES.replace(true) {
+        request_animation_frame(settle);
+    }
+}
+
+fn settle() {
+    SETTLES.set(false);
+    let y = scrolled_to();
+    let focus = FOCUS.take();
+    if let Some((target, control)) = restore(|restore| restore.target(y, js::now_ms())) {
+        reopen_disclosures();
+        match target {
+            Target::Offset(y) => return_to(y, control.as_ref()),
+            Target::Place(place) => {
+                if let Some(y) = reading_place::offset_of(&place)
+                    && (scrolled_to() - y).abs() > 1.0
+                {
+                    scroll_to_offset(y);
+                }
+            }
+            Target::Start { .. } => {}
+        }
+        if let Some((ticket, heading_first)) = focus
+            && ticket.verdict() == Verdict::Proceed
+        {
+            place_focus(control.as_ref(), heading_first);
+            FOCUS.set(Some((FocusTicket::take(), heading_first)));
+        }
+        let y = scrolled_to();
+        if restore(|restore| restore.settled(y)) {
+            FOCUS.set(None);
+            reading_place::scrolled(y);
+        }
+        hold_page(true);
+    }
+}
+
+/// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
+/// comes back to the page.
+fn pressed_control(click: &web_sys::Event) -> Option<Control> {
+    use wasm_bindgen::JsCast;
+    let target = click.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let pressed = target.closest("a[href], button[id]").ok()??;
+    if pressed.closest("dialog").ok()?.is_some() {
+        return None;
+    }
+    let (name, value) = match pressed.get_attribute("href") {
+        Some(href) => ("href", href),
+        None => ("id", pressed.id()),
+    };
+    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+    let selector = format!("[{name}=\"{value}\"]");
+    let same = document().query_selector_all(&selector).ok()?;
+    let nth = (0..same.length()).find(|&nth| {
+        same.item(nth)
+            .is_some_and(|node| node.is_same_node(Some(&pressed)))
+    })?;
+    let mut above = pressed.parent_element();
+    let mut in_scrolled_box = false;
+    // The last one is the page itself.
+    while let Some(parent) = above.filter(|parent| parent.tag_name() != "HTML") {
+        in_scrolled_box |= parent.scroll_top() > 0;
+        above = parent.parent_element();
+    }
+    // A key press on a link or button arrives as a click of no button.
+    let quiet = click
+        .dyn_ref::<web_sys::UiEvent>()
+        .is_some_and(|click| click.detail() > 0);
+    Some(Control {
+        selector,
+        nth,
+        of: same.length(),
+        top: (!in_scrolled_box).then(|| pressed.get_bounding_client_rect().top()),
+        quiet,
+    })
+}
+
+/// The control on the page as it is now. The page can have another link to the same address that it
+/// did not have, such as `Continue reading` over the rows of a book. Then the control is the one
+/// that is nearest to its place in the view.
+fn find(control: &Control) -> Option<web_sys::HtmlElement> {
+    use wasm_bindgen::JsCast;
+    let same = document().query_selector_all(&control.selector).ok()?;
+    let mut nth = control.nth;
+    if let Some(top) = control.top
+        && same.length() != control.of
+    {
+        let mut nearest = f64::INFINITY;
+        for at in 0..same.length() {
+            let place = same
+                .item(at)?
+                .unchecked_into::<web_sys::Element>()
+                .get_bounding_client_rect();
+            let away = (place.top() - top).abs();
+            if place.height() > 0.0 && away < nearest {
+                (nth, nearest) = (at, away);
+            }
+        }
+    }
+    same.item(nth)?.dyn_into().ok()
+}
+
+/// Puts the focus where the reader left it: on the link or button that they left the page by, so
+/// that the next Tab goes on from there. The heading of the section in the address is the second
+/// choice, or the first one with `heading_first`. Neither scrolls the page. Returns false when the
+/// page has none of them.
+fn place_focus(control: Option<&Control>, heading_first: bool) -> bool {
+    use wasm_bindgen::JsCast;
+    let heading = Route::parse(&current_hash())
+        .section()
+        .and_then(section_start)
+        .and_then(|heading| heading.dyn_into::<web_sys::HtmlElement>().ok())
+        .map(|heading| (heading, false));
+    let left = control.and_then(|control| Some((find(control)?, control.quiet)));
+    let target = if heading_first {
+        heading.or(left)
+    } else {
+        left.or(heading)
+    };
+    let Some((target, quiet)) = target else {
+        return false;
+    };
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    if quiet {
+        let _ = js_sys::Reflect::set(&options, &"focusVisible".into(), &false.into());
+    }
+    let _ = target.focus_with_options(&options);
+    // A control that is hidden takes no focus.
+    document().active_element().as_ref() == Some(&target)
+}
+
+/// [`place_focus`] in the arrival frame of Back or Forward, and again when more rows are there, for
+/// as long as the reader leaves the focus alone. With `to_main`, `<main>` has the focus while the
+/// page has nothing better.
+pub fn return_focus(heading_first: bool, to_main: bool) {
+    let control = left_by();
+    if !place_focus(control.as_ref(), heading_first) && to_main {
+        focus_main();
+    }
+    FOCUS.set(Some((FocusTicket::take(), heading_first)));
+}
+
+/// Drops the place that Back or Forward returned to, because the reader has started something else.
 pub fn forget_restore() {
-    ARRIVAL_OFFSET.set(None);
-    ARRIVAL_PLACE.set(None);
-    set_restored(None);
+    restore(Restore::forget);
 }
 
-/// Whether the arrival frame stopped above the offset it wanted and the page is still there.
-fn stopped_short(wanted: f64, restored: f64, now: f64) -> bool {
-    restored < wanted - 1.0 && (now - restored).abs() <= 1.0
+/// Tells the restore about everything that a reader does on the page. The listeners take the event
+/// on its way down, before the page answers it.
+fn follow_reader() {
+    use wasm_bindgen::JsCast;
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let acts = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+        move |event: web_sys::Event| {
+            // Each of these can also be the gesture or the button for Back.
+            let on_page = if let Some(wheel) = event.dyn_ref::<web_sys::WheelEvent>() {
+                wheel.delta_y().abs() > wheel.delta_x().abs()
+            } else if let Some(mouse) = event.dyn_ref::<web_sys::MouseEvent>() {
+                mouse.button() <= 1
+            } else if let Some(key) = event.dyn_ref::<web_sys::KeyboardEvent>() {
+                let combined = key.alt_key() || key.ctrl_key() || key.meta_key();
+                is_page_key(&key.key(), combined)
+            } else {
+                true
+            };
+            if on_page {
+                let pressed = (event.type_() == "click")
+                    .then(|| pressed_control(&event))
+                    .flatten();
+                restore(|restore| restore.reader_acts(pressed));
+            }
+        },
+    );
+    for name in ["wheel", "touchmove", "pointerdown", "keydown", "click"] {
+        let _ = window.add_event_listener_with_callback_and_bool(
+            name,
+            acts.as_ref().unchecked_ref(),
+            true,
+        );
+    }
+    // The root component listens for the life of the page.
+    acts.forget();
 }
 
 pub fn scrolled_to() -> f64 {
@@ -1875,33 +1975,23 @@ pub fn scrolled_to() -> f64 {
 /// (#956, #971). The number is the page's own: Search counts its pages of results, and Home has 1
 /// for the whole Starred list.
 pub fn keep_shown(shown: u32) {
-    let Some(id) = current_entry_mark(SCROLL_ID_FIELD) else {
-        return;
-    };
-    SCROLL_MEMORY.with(|memory| {
-        memory.borrow_mut().saved.entry(id).or_default().shown = Some(shown);
-    });
+    if let Some(entry) = browser_entry() {
+        restore(|restore| restore.left(entry).shown = Some(shown));
+    }
 }
 
 /// What [`keep_shown`] kept for the history entry on screen. `None` for a new entry.
 pub fn kept_shown() -> Option<u32> {
-    let id = current_entry_mark(SCROLL_ID_FIELD)?;
-    SCROLL_MEMORY.with(|memory| memory.borrow().saved.get(&id)?.shown)
+    let entry = browser_entry()?;
+    restore(|restore| restore.known(entry)?.shown)
 }
 
 /// Whether the history entry on screen was left at an offset below its top. A page can ask before
 /// the arrival has run.
 pub fn returns_below_top() -> bool {
-    current_entry_mark(SCROLL_ID_FIELD).is_some_and(|id| {
-        SCROLL_MEMORY.with(|memory| {
-            memory
-                .borrow()
-                .saved
-                .get(&id)
-                .and_then(|left| left.y)
-                .is_some_and(|y| y > 0.0)
-        })
-    })
+    browser_entry()
+        .and_then(|entry| restore(|restore| restore.known(entry)?.y))
+        .is_some_and(|y| y > 0.0)
 }
 
 // ---- open disclosures ------------------------------------------------------------------
@@ -1928,27 +2018,17 @@ fn follow_disclosures() {
             else {
                 return;
             };
+            drop(TOGGLING.with_borrow_mut(Vec::pop));
             let Some((key, _)) = disclosures()
                 .into_iter()
                 .find(|(_, details)| details.is_same_node(Some(&target)))
             else {
                 return;
             };
-            let entry = current_entry_mark(SCROLL_ID_FIELD);
             // A disclosure that the page draws open reports it too, a moment later.
-            let built = target.open()
-                && !target.has_attribute(REOPENED)
-                && ARRIVAL_OFFSET.get().is_some()
-                && (RESTORED_TO.get().is_some() || !has_arrived());
-            let known = SCROLL_MEMORY.with(|memory| {
-                memory
-                    .borrow_mut()
-                    .disclose(entry, key, target.open(), built)
-            });
-            if !known && ARRIVAL_OFFSET.get().is_some() {
-                // The reader has gone on from here, so a restore that is not finished ends.
-                set_restored(None);
-            }
+            let drawn = target.open() && !target.has_attribute(REOPENED);
+            let entry = browser_entry();
+            restore(|restore| restore.disclose(entry, key, target.open(), drawn));
         },
     );
     let _ = window.add_event_listener_with_callback_and_bool(
@@ -1993,24 +2073,14 @@ fn disclosures() -> Vec<(String, web_sys::HtmlDetailsElement)> {
 }
 
 /// Opens and closes the disclosures on screen as the reader left them at this history entry.
-/// Returns whether one changed.
-fn reopen_disclosures() -> bool {
-    let Some(id) = current_entry_mark(SCROLL_ID_FIELD) else {
-        return false;
-    };
-    let left = SCROLL_MEMORY.with(|memory| {
-        memory
-            .borrow()
-            .saved
-            .get(&id)
-            .map(|left| left.disclosures.clone())
-            .unwrap_or_default()
-    });
+fn reopen_disclosures() {
+    let left = browser_entry()
+        .and_then(|entry| restore(|restore| Some(restore.known(entry)?.disclosures.clone())))
+        .unwrap_or_default();
     if left.is_empty() {
-        return false;
+        return;
     }
     let mark = ARRIVALS.get().to_string();
-    let mut changed = false;
     for (key, details) in disclosures() {
         // Once: from then on the reader opens and closes it.
         if details.get_attribute(REOPENED).as_ref() == Some(&mark) {
@@ -2022,31 +2092,37 @@ fn reopen_disclosures() -> bool {
             && details.open() != *open
         {
             details.set_open(*open);
-            changed = true;
+            let part = late_part();
+            TOGGLING.with_borrow_mut(|parts| parts.push(part));
         }
     }
-    changed
 }
 
 /// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
 /// such as after a section tab. No `toggle` tells about them, and the entry's offset counts them.
 pub fn keep_disclosures() {
-    let entry = current_entry_mark(SCROLL_ID_FIELD);
+    let entry = browser_entry();
     for (key, details) in disclosures() {
         let open = details.open();
-        SCROLL_MEMORY.with(|memory| memory.borrow_mut().disclose(entry, key, open, false));
+        restore(|restore| restore.disclose(entry, key, open, false));
     }
 }
 
 /// [`arrive_at_entry`] for a route change that keeps the page on screen, such as a choice in a
-/// filter menu. Nothing scrolls, but the history entry is another one: without its own scroll id,
-/// Back to it from another page would open it at the top (#945).
-pub fn stay_at_entry() {
-    forget_restore();
+/// filter menu. A new choice does not move the page, but its history entry is another one: without
+/// its own scroll id, Back to it from another page would open it at the top (#945). Back and Forward
+/// between two choices return the offset to go to, as they do between two pages.
+pub fn stay_at_entry() -> Option<f64> {
     let y = scrolled_to();
-    let id = mark_current_entry(SCROLL_ID_FIELD);
-    SCROLL_MEMORY.with(|memory| memory.borrow_mut().stay(id, y));
-    keep_disclosures();
+    let entry = mark_current_entry(SCROLL_ID_FIELD);
+    let offset = restore(|restore| restore.stay(entry, y));
+    if offset.is_some() {
+        ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
+        hold_page(true);
+    } else if !holds_offset() {
+        keep_disclosures();
+    }
+    offset
 }
 
 thread_local! {
@@ -2163,55 +2239,39 @@ pub fn scroll_to_section(section: Section) -> bool {
 /// [`scroll_to_section`], with the focus move optional: a scheduled frame passes `false` when
 /// the reader has focused a control since (#419), and the page still scrolls.
 pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
-    use wasm_bindgen::JsCast;
     let Some(target) = section_start(section) else {
         return false;
     };
     mark_scroll();
     target.scroll_into_view();
     mark_landing(section, &target);
-    if focus && let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
-        let options = web_sys::FocusOptions::new();
-        options.set_prevent_scroll(true);
-        let _ = target.focus_with_options(&options);
+    if focus {
+        focus_section(section);
     }
     true
 }
 
-/// Opens the page at the section that its address names. A new visit goes to the section. Back and
-/// Forward return to the offset that the reader left (#956); when that is where a jump to the
-/// section ends, the page counts as landed there, so its stop is marked.
+/// Puts the focus on the heading of a section, without a scroll.
+fn focus_section(section: Section) {
+    use wasm_bindgen::JsCast;
+    if let Some(target) =
+        section_start(section).and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = target.focus_with_options(&options);
+    }
+}
+
+/// Opens the page at the section that its address names, on a new visit. Back and Forward return to
+/// the offset that the reader left (#956).
 ///
 /// The arrival frame calls it, and an entry page that was not in the document then calls it again
 /// when it is.
 pub fn arrive_at_section(section: Section, focus: bool) {
-    let Some(wanted) = ARRIVAL_OFFSET.get() else {
+    if !restores_offset() {
         scroll_to_section_with(section, focus);
-        return;
-    };
-    let moved = match RESTORED_TO.get() {
-        Some(restored) => (scrolled_to() - restored).abs() > 1.0,
-        // After the arrival frame, no offset to hold to means that the reader has taken over.
-        None => has_arrived(),
-    };
-    if moved {
-        return;
     }
-    reopen_disclosures();
-    if scroll_to_section_with(section, focus) {
-        let start = scrolled_to();
-        if (start - wanted).abs() > 1.0 {
-            scroll_to_offset(wanted);
-            if (start - wanted).abs() <= crate::scroll_mark::NUDGE
-                && let Some(target) = section_start(section)
-            {
-                mark_landing(section, &target);
-            }
-        }
-    } else {
-        scroll_to_offset(wanted);
-    }
-    set_restored(Some(scrolled_to()));
 }
 
 pub fn scroll_to_top() {
@@ -3703,120 +3763,5 @@ mod tests {
         assert_eq!(percent_decode("%4"), None);
         assert_eq!(percent_decode("%FF"), None);
         assert_eq!(percent_decode("a+b").as_deref(), Some("a b"));
-    }
-
-    fn offset(memory: &ScrollMemory, id: u32) -> Option<f64> {
-        memory.saved.get(&id).and_then(|left| left.y)
-    }
-
-    #[test]
-    fn staged_scroll_id_ignores_pre_frame_scroll_until_activated() {
-        let mut memory = ScrollMemory::default();
-        memory.reach(1);
-        memory.record(Some(1), 1200.0);
-        memory.stage(2);
-        // A scroll event before the arrival frame fires must not record under `2`.
-        memory.record(Some(2), 1200.0);
-        assert_eq!(offset(&memory, 2), None);
-        memory.activate_pending();
-        assert_eq!(memory.current, Some(2));
-        memory.record(Some(2), 300.0);
-        assert_eq!(offset(&memory, 1), Some(1200.0));
-        assert_eq!(offset(&memory, 2), Some(300.0));
-    }
-
-    #[test]
-    fn an_entry_reached_again_keeps_its_offset_until_its_arrival_frame() {
-        let mut memory = ScrollMemory::default();
-        memory.reach(1);
-        memory.record(Some(1), 5000.0);
-        memory.reach(2);
-        memory.stage(1);
-        // The browser's own scroll, cut short by the height of the page being left.
-        memory.record(Some(1), 1748.0);
-        assert_eq!(offset(&memory, 1), Some(5000.0));
-        memory.activate_pending();
-        memory.record(Some(1), 4900.0);
-        assert_eq!(offset(&memory, 1), Some(4900.0));
-    }
-
-    #[test]
-    fn a_late_restore_waits_for_rows_and_yields_to_the_reader() {
-        // The page was 265 high when the frame asked for 1500, and nobody has moved it.
-        assert!(stopped_short(1500.0, 265.0, 265.0));
-        // The reader scrolled up, or on as soon as the rows were there.
-        assert!(!stopped_short(1500.0, 265.0, 100.0));
-        assert!(!stopped_short(1500.0, 265.0, 400.0));
-        // The frame reached the offset.
-        assert!(!stopped_short(1500.0, 1500.0, 1500.0));
-        assert!(!stopped_short(1500.4, 1500.0, 1500.0));
-    }
-
-    #[test]
-    fn an_entry_that_keeps_the_page_gets_its_own_offset_at_once() {
-        let mut memory = ScrollMemory::default();
-        memory.reach(1);
-        memory.record(Some(1), 300.0);
-        // A filter choice adds entry 2 and the page stays. Left without a scroll, it has 300.
-        memory.stay(2, 300.0);
-        assert_eq!(offset(&memory, 2), Some(300.0));
-        memory.record(Some(2), 3000.0);
-        assert_eq!(offset(&memory, 1), Some(300.0));
-        assert_eq!(offset(&memory, 2), Some(3000.0));
-        // It also ends an arrival whose frame a choice has cancelled.
-        memory.stage(3);
-        memory.stay(3, 0.0);
-        assert_eq!((memory.current, memory.pending), (Some(3), None));
-    }
-
-    #[test]
-    fn a_scroll_on_another_history_entry_does_not_change_the_saved_offset() {
-        let mut memory = ScrollMemory::default();
-        memory.reach(1);
-        memory.record(Some(1), 5000.0);
-        // Back to an entry that the app has marked, and to one that a burst of links skipped.
-        memory.record(Some(2), 400.0);
-        memory.record(None, 400.0);
-        assert_eq!(offset(&memory, 1), Some(5000.0));
-        assert_eq!(offset(&memory, 2), None);
-        // An entry that Quick search pushed over the page has the page's id.
-        memory.record(Some(1), 4000.0);
-        assert_eq!(offset(&memory, 1), Some(4000.0));
-    }
-
-    #[test]
-    fn back_wins_over_the_place_in_the_address_and_a_rewritten_address_does_not_lose_to_it() {
-        let mut memory = ScrollMemory::default();
-        // A new visit has no offset, so the page goes to the anchor or section.
-        assert_eq!(memory.arrive(1, true), None);
-        memory.activate_pending();
-        memory.record(Some(1), 9000.0);
-        memory.arrive(2, false);
-        memory.activate_pending();
-        assert_eq!(memory.arrive(1, true), Some(9000.0));
-        memory.activate_pending();
-        // The app writes another address on the entry on screen, such as an old id's new one.
-        assert_eq!(memory.arrive(1, true), None);
-        assert_eq!(memory.arrive(1, false), Some(9000.0));
-    }
-
-    #[test]
-    fn a_disclosure_is_kept_for_the_entry_that_the_browser_is_on() {
-        let mut memory = ScrollMemory::default();
-        memory.arrive(1, false);
-        assert!(!memory.disclose(Some(1), "0 On this page".into(), true, false));
-        memory.activate_pending();
-        // The app opens it again on Back, and the reader closes it.
-        assert!(memory.disclose(Some(1), "0 On this page".into(), true, false));
-        assert!(!memory.disclose(Some(1), "0 On this page".into(), false, false));
-        // Back builds the page with the block open, before the app closes it.
-        assert!(memory.disclose(Some(1), "0 On this page".into(), true, true));
-        // The page being left can still report a toggle.
-        assert!(memory.disclose(Some(2), "0 On this page".into(), true, false));
-        assert_eq!(
-            memory.saved[&1].disclosures,
-            [("0 On this page".to_string(), false)]
-        );
-        assert!(!memory.saved.contains_key(&2));
     }
 }

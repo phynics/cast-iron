@@ -1633,6 +1633,7 @@ pub fn Search() -> impl IntoView {
             // The hits on screen belong to the previous query until this run ends. The region
             // must not name the new query and a finished time together before that (#927).
             search_ms.set(None);
+            let part = route::late_part();
             spawn_local(async move {
                 // A search that outlives the screen must not read its signals: the owner is
                 // disposed when the reader leaves, and reading a disposed value panics. Finish
@@ -1946,8 +1947,9 @@ pub fn Search() -> impl IntoView {
                     correction,
                     named_kinds,
                 });
-                // The page was one line high when Back restored its offset.
-                route::finish_restore();
+                // The page was one line high when Back restored its offset. The focus goes in the
+                // same frame, after the scroll.
+                drop(part);
                 focus_late();
             });
             previous_value

@@ -326,6 +326,7 @@ pub fn OptionsSection(
             }
             set_rows.set(None);
             let library = library.clone();
+            let part = crate::route::late_part();
             leptos::task::spawn_local(async move {
                 let result = load(&library, &ids).await.map(Rc::new);
                 if let Ok(found) = &result {
@@ -342,9 +343,8 @@ pub fn OptionsSection(
                             held.settle();
                         }
                     });
-                    // Continue reading can open at a place among these rows (#921).
-                    crate::route::finish_restore();
                 }
+                drop(part);
             });
         });
     }
