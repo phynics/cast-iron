@@ -565,6 +565,8 @@ test("A return over many entries finds the row that was left on a race page (#10
   await installLibrary(page);
   await page.goto("#/entry/ref/race/elf");
   await expect(page.getByTestId("entry-title")).toHaveText("Elf");
+  // The texts of the traits come after the first paint: the place is final only with them.
+  await expect(page.locator(".race-traits > li").first()).toHaveText(/: \S/);
   const row = page.locator("article.entry .rich a:visible").last();
   await expect(row).toBeAttached();
   await frames(page, 10);
