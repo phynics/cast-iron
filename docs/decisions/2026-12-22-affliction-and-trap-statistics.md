@@ -1,8 +1,8 @@
 ---
 title: "The compiler reads affliction and trap statistics from the printed rows"
 date: 2026-12-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-23-affliction-and-trap-filters-read-search-facets"]
 issues: [670, 671]
 prs: [922]
 area: content

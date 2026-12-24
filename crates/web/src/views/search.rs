@@ -137,19 +137,32 @@ pub const NEWER_FACET_FIELDS: [&str; 11] = [
     "template_type",
 ];
 
-/// Drops the facets of [`NEWER_FACET_FIELDS`] that `index` has no field for, as a link made with
-/// a newer library may name them and would match nothing. Says whether it dropped any.
-pub fn drop_unindexed(facets: &mut Vec<(String, String)>, index: &SearchIndex) -> bool {
+/// The index field that shows whether a library knows the facet `field` of `kinds`, for a facet that
+/// an older one lacks. Such a library has `cr`, but not for traps.
+pub fn newer_facet<'a>(field: &'a str, kinds: &[EntryKind]) -> Option<&'a str> {
+    if field == "cr" && kinds == [EntryKind::Trap] {
+        return Some("trap_type");
+    }
+    NEWER_FACET_FIELDS.contains(&field).then_some(field)
+}
+
+/// Drops the facets that `index` has no field for ([`newer_facet`]), as a link made with a newer
+/// library may name them and would match nothing. Says whether it dropped any.
+pub fn drop_unindexed(
+    facets: &mut Vec<(String, String)>,
+    kinds: &[EntryKind],
+    index: &SearchIndex,
+) -> bool {
     if !facets
         .iter()
-        .any(|(field, _)| NEWER_FACET_FIELDS.contains(&field.as_str()))
+        .any(|(field, _)| newer_facet(field, kinds).is_some())
     {
         return false;
     }
     let held = index.facet_fields();
     let before = facets.len();
     facets.retain(|(field, _)| {
-        !NEWER_FACET_FIELDS.contains(&field.as_str()) || held.iter().any(|held| held == field)
+        newer_facet(field, kinds).is_none_or(|needed| held.iter().any(|held| held == needed))
     });
     facets.len() != before
 }
@@ -1305,6 +1318,7 @@ fn row_tag(field: &str, value: &str) -> String {
         ("spell_level", "0") => "Cantrip".into(),
         ("spell_level", _) => format!("Level {value}"),
         ("cr", _) => format!("CR {value}"),
+        ("affliction_save", _) => format!("{value} save"),
         _ => facet_label(field, value),
     }
 }
@@ -1318,6 +1332,8 @@ fn row_facet_tags(
         "spell" => &["school", "spell_level"],
         "creature" => &["cr", "creature_type"],
         "feat" => &["feat_type"],
+        "trap" => &["cr", "trap_type"],
+        "affliction" => &["affliction_type", "affliction_save"],
         _ => &[],
     };
     let mut tags = Vec::new();
@@ -1598,7 +1614,7 @@ pub fn Search() -> impl IntoView {
                 // An address from a newer library names a facet this index lacks: show the
                 // search without it.
                 let mut without = current.clone();
-                if drop_unindexed(&mut without.facets, &idx) {
+                if drop_unindexed(&mut without.facets, &current.kinds, &idx) {
                     replace(&without.route());
                     return;
                 }
@@ -3916,6 +3932,30 @@ mod tests {
             row_facet_tags("creature", &creature),
             ["CR 1/3", "Humanoid"]
         );
+        let tags = |kind: &str, facets: &[(&str, &str)]| {
+            let facets: Vec<_> = facets
+                .iter()
+                .map(|&(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)))
+                .collect();
+            row_facet_tags(kind, &facets)
+        };
+        let trap = [
+            ("trap_type", "mechanical"),
+            ("trap_type", "technological"),
+            ("cr", "5"),
+        ];
+        assert_eq!(tags("trap", &trap), ["CR 5", "Mechanical"]);
+        let poison = [("affliction_save", "Will"), ("affliction_type", "poison")];
+        assert_eq!(tags("affliction", &poison), ["Poison", "Will save"]);
+    }
+
+    #[test]
+    fn an_older_library_knows_no_trap_rating() {
+        use EntryKind::{Creature, Trap};
+        assert_eq!(newer_facet("cr", &[Trap]), Some("trap_type"));
+        assert_eq!(newer_facet("cr", &[Creature]), None);
+        assert_eq!(newer_facet("trap_type", &[]), Some("trap_type"));
+        assert_eq!(newer_facet("school", &[]), None);
     }
 
     #[test]

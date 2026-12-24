@@ -7,9 +7,10 @@
 //! entry, so a reader that does not know them ignores them and `SCHEMA_VERSION` stays
 //! (`docs/decisions/2026-12-22-affliction-and-trap-statistics.md`).
 //!
-//! The client does not read these keys yet. Without the `printed-fields` feature the
-//! two fields of [`crate::RuleEntry`] are zero-sized and skipped, so the WASM holds no reader
-//! for them. A client that filters on them turns the feature on.
+//! The client does not read these keys: its lists filter by the search facets that the compiler
+//! makes from them (`docs/decisions/2026-12-23-affliction-and-trap-filters-read-search-facets.md`).
+//! Without the `printed-fields` feature the two fields of [`crate::RuleEntry`] are zero-sized and
+//! skipped, so the WASM holds no reader for them.
 
 #[cfg(feature = "printed-fields")]
 use crate::ChallengeRating;

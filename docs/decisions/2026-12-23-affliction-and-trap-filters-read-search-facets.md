@@ -4,7 +4,7 @@ date: 2026-12-23
 status: current
 superseded_by: []
 issues: [931]
-prs: []
+prs: [1023]
 area: ui
 ---
 
