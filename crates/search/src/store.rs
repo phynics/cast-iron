@@ -211,8 +211,10 @@ pub(crate) fn encode(
 pub(crate) fn split_blob<T: serde::de::DeserializeOwned>(
     mut section: Vec<u8>,
 ) -> Option<(T, Vec<u8>)> {
-    // Postcard writes a byte string as its length and the bytes.
-    let ((head, len), rest) = postcard::take_from_bytes::<(T, usize)>(&section).ok()?;
+    // Postcard writes a byte string as its length and the bytes. The header holds the size of a
+    // section in 32 bits, so the length fits too.
+    let ((head, len), rest) = postcard::take_from_bytes::<(T, u32)>(&section).ok()?;
+    let len = len as usize;
     let start = section.len() - rest.len();
     let end = start.checked_add(len).filter(|&end| end <= section.len())?;
     section.copy_within(start..end, 0);
