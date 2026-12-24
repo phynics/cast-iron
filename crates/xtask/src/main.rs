@@ -4,6 +4,7 @@ mod aon_coverage;
 mod docs_index;
 mod feature_map;
 mod legacy_sections;
+mod stylesheet;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cast_iron_corpus::Changelog;
@@ -813,6 +814,7 @@ fn build_site(args: &[String]) -> Result {
     verify_published_content(&dist.join("content"))?;
     fs::write(dist.join(".nojekyll"), "").map_err(|e| e.to_string())?;
     content_address_snippets(&dist)?;
+    stylesheet::publish(&dist)?;
     finish_shell(&dist)
 }
 
