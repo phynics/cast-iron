@@ -4,8 +4,8 @@
 
 use cast_iron_corpus::Corpus;
 use cast_iron_schema::{
-    ClassOptionFields, EntryId, EntryKind, OptionGroup, OptionGroupIndex, RuleEntry, Trade,
-    TradeIndex, TradeRow, TypedFields,
+    ClassOptionFields, EntryId, OptionGroup, OptionGroupIndex, RuleEntry, Trade, TradeIndex,
+    TradeRow, TypedFields,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,8 +46,32 @@ pub fn option_groups(corpus: &Corpus, entries: &[RuleEntry]) -> OptionGroupIndex
     OptionGroupIndex { groups }
 }
 
-/// What the trades lowering needs to know about the classes an entry trades against.
+/// What the trades lowering needs to know about the bases an entry trades against.
 type ClassAnchors<'a> = BTreeMap<&'a str, BTreeSet<String>>;
+
+/// The heading anchors of every base entry that an entry with trades names.
+///
+/// A base is not always a class: the archetypes of familiars and animal companions trade against
+/// a rule entry. `corpus-check` accepts any kind there, so this does too.
+fn base_anchors(corpus: &Corpus) -> ClassAnchors<'_> {
+    let bases: BTreeSet<&str> = corpus
+        .entries
+        .values()
+        .filter(|stored| !stored.entry.fields.trades().is_empty())
+        .flat_map(|stored| cast_iron_corpus::base_class_ids(corpus, &stored.entry))
+        .collect();
+    bases
+        .into_iter()
+        .filter_map(|id| {
+            let base = corpus.entries.get(id)?;
+            let keys = cast_iron_corpus::trade_keys(&base.entry)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+            Some((id, keys))
+        })
+        .collect()
+}
 
 /// Settles the `class` of every featured trade of one entry, in place.
 ///
@@ -150,20 +174,7 @@ fn lower_entry(
 /// for an ambiguous class, because it has no way to name one.
 pub fn trades(corpus: &Corpus, entries: &mut [RuleEntry]) -> Result<TradeIndex, Vec<String>> {
     let strict = corpus.config.format >= 2;
-    let mut anchors: ClassAnchors<'_> = BTreeMap::new();
-    for class in corpus
-        .entries
-        .values()
-        .filter(|stored| stored.entry.kind == EntryKind::Class)
-    {
-        anchors.insert(
-            class.entry.id.as_str(),
-            cast_iron_corpus::trade_keys(&class.entry)
-                .into_iter()
-                .map(|(key, _)| key)
-                .collect(),
-        );
-    }
+    let anchors = base_anchors(corpus);
     let mut rows: BTreeMap<EntryId, Vec<Trade>> = BTreeMap::new();
     let mut errors = Vec::new();
     for entry in entries.iter_mut() {

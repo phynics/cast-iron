@@ -931,6 +931,49 @@ fn a_trade_may_name_a_class_statistic() {
 }
 
 #[test]
+fn an_archetype_may_trade_against_a_base_that_is_not_a_class() {
+    // The archetypes of familiars and animal companions (phynics/cast-iron-data#621).
+    let mut familiar = class_entry(
+        "ref/sidekick/familiar",
+        &[("improved-evasion", "Improved Evasion (Ex)")],
+    );
+    familiar.kind = EntryKind::Rule;
+    familiar.fields = TypedFields::None;
+    let archetype = |anchor| {
+        archetype_entry(
+            "ref/arc-familiar/example",
+            &["ref/sidekick/familiar"],
+            "Improved Evasion",
+            vec![replaces("Improved Evasion", Some(anchor), None)],
+            Default::default(),
+        )
+    };
+
+    let corpus = temp("familiar");
+    write_corpus(&corpus);
+    write_entries(
+        &corpus,
+        2,
+        &[familiar.clone(), archetype("improved-evasion")],
+    );
+    let (trades, _) = compile_trades(&corpus, "familiar").unwrap();
+    assert_eq!(
+        trades["entries"][0]["trades"][0]["feature"],
+        serde_json::json!({"anchor": "improved-evasion"})
+    );
+
+    // An anchor that the base lacks still fails.
+    let corpus = temp("familiar-missing");
+    write_corpus(&corpus);
+    write_entries(&corpus, 2, &[familiar, archetype("evasion")]);
+    let error = compile_trades(&corpus, "familiar-missing").unwrap_err();
+    assert!(
+        error.contains("not a heading anchor") && error.contains("ref/sidekick/familiar"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails() {
     let bard = class_entry(
         "ref/class/bard",
