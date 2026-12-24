@@ -103,9 +103,9 @@ version or does not name the corpus tag of `sources/corpus.toml`.
 
 - The pull request changes the app or the library, no note of an unreleased block changed, and the
   description has no line `Reader change: none`, with nothing, punctuation or "because" after "none". A
-  new order or a date is not a changed note. The paths that count are at the top of the script. All of `crates/xtask/`
-  is among them, because it builds the site. The version files and the tests in a crate's `tests/` folder
-  are not.
+  new order or a date is not a changed note. The paths that count are at the top of the script. All of
+  `crates/xtask/` is among them, because it builds the site. The version files and the tests in a crate's
+  `tests/` folder are not.
 - The block of a version that has a tag changed. Only the text at the tag can be put back.
 
 The check reads the description when it runs. An edit of the description alone starts no run, so after you
