@@ -954,7 +954,7 @@ html {
   pointer-events: none;
 }
 
-main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
+main:has(> .wide, > .search-page, > .entry) {
   max-width: var(--wide);
 }
 
@@ -1060,17 +1060,6 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   }
 }
 
-/* The result line of the Attack routine covers the top for as long as it stays there. */
-@media (max-width: 63.99rem) {
-  :root[data-short="header"]:has(.attack-result:not([hidden])) {
-    scroll-padding-top: 4em;
-  }
-
-  :root[data-short="bars"]:has(.attack-result:not([hidden])) {
-    scroll-padding-top: 0.75em;
-  }
-}
-
 :root[data-short="bars"] {
   --switcher-h: 0rem;
 }
@@ -1079,8 +1068,12 @@ main:has(> .wide, > .search-page, > .entry, > .attack-worksheet) {
   position: relative;
 }
 
-:root[data-short="bars"] :is(.worksheet-modes, .attack-result) {
+:root[data-short="bars"] .worksheet-modes {
   position: static;
+}
+
+:root[data-short="bars"] .attack-bar {
+  display: none;
 }
 
 :root[data-short="bars"] :is(.letter-group, .letter-group :is(a, button, summary)) {
@@ -7700,20 +7693,12 @@ label.choice-row {
     scroll-padding-top: var(--space-2);
   }
 
-  html:has(.attack-worksheet) {
-    scroll-padding-top: 3.25rem;
-  }
-
-  .app:has(.worksheet, .attack-worksheet) {
+  .app:has(.worksheet) {
     padding-top: 0;
   }
 
-  .app:has(.worksheet, .attack-worksheet) > .app-header {
+  .app:has(.worksheet) > .app-header {
     position: static;
-  }
-
-  .attack-worksheet .attack-result {
-    top: 0;
   }
 }
 
@@ -8196,164 +8181,903 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   }
 }
 
-/* Attack routine worksheet */
-.attack-worksheet .subtle { color: var(--ink-muted); }
-.attack-layout, .attack-hands, .attack-grid {
-  display: grid;
-  gap: 0.65rem;
-  align-items: start;
-}
-.attack-layout { container: attack-layout / inline-size; grid-template-columns: minmax(0, 1fr); }
-.attack-layout > section, .attack-hands > div { min-inline-size: 0; }
-.attack-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
-.attack-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.attack-hands { container-type: inline-size; margin-block: 0.6rem; align-items: end; }
-@media (min-width: 64rem) {
-  .attack-layout { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
-}
-/* A label that takes two lines leaves the fields of its row on one line. */
-.attack-numbers { align-items: end; }
-.attack-worksheet :is(button, input, select, summary, textarea) { font: inherit; }
-.attack-worksheet [hidden] { display: none; }
-.attack-worksheet :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+/* Rows of a tool (#1016): a list of named lines, each with one control. */
+.tool-rows {
+  overflow: hidden;
+  margin-block-end: var(--space-3);
+  border: var(--border);
+  border-radius: 0.5rem;
   background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
+}
+
+/* Each row draws the line above it, and the list hides the first. A hidden row has none. */
+.tool-row {
   box-sizing: border-box;
-  min-block-size: 44px;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem var(--space-3);
   inline-size: 100%;
-  min-inline-size: 0;
-  padding: 0.35em 0.55em;
-}
-.attack-worksheet .btn {
-  font-weight: 600;
-  min-block-size: 44px;
-  min-inline-size: 44px;
-  white-space: normal;
-}
-.attack-worksheet :disabled { opacity: 0.7; }
-.attack-field { display: grid; align-content: start; gap: 0.15rem; min-inline-size: 0; }
-/* The routine in short. It stays under the masthead while the options are on screen and leaves
-   with their column, where the rolls begin. From 64rem the rolls stand beside the options.
-   Nothing is cut: the damage takes a line of its own where both do not fit, and each can wrap. */
-.attack-result {
-  position: sticky;
-  top: var(--pinned-top);
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2);
-  margin: 0 0 var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 0 0 var(--radius) var(--radius);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-}
-.attack-result > * { min-inline-size: 0; overflow-wrap: anywhere; }
-/* Large text: never on one line, so that a longer damage does not move the page. */
-@container attack-layout (max-width: 14rem) {
-  .attack-result { flex-direction: column; align-items: stretch; }
-}
-.attack-alert:empty { display: none; }
-/* The masthead and the result, on two lines, must not cover a control that takes the focus. */
-@media (max-width: 63.99rem) {
-  html:has(.attack-result:not([hidden])) { scroll-padding-top: calc(4.5em + 4.75rem); }
-}
-@media (min-width: 64rem) {
-  .attack-result { display: none; }
-  /* Beside a longer setup column the rolls stay in view. */
-  .attack-layout > section:last-child { position: sticky; top: calc(var(--pinned-top) + var(--space-3)); }
-}
-/* A visible pair of uses, as the rates of Fractional bonuses. */
-.attack-use {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-4);
-  min-inline-size: 0;
-  min-block-size: var(--touch);
+  min-block-size: 2.8125rem;
   margin: 0;
-  padding: 0;
+  padding: 0.1875rem var(--space-3);
   border: 0;
+  border-block-start: var(--border);
+  margin-block-start: -1px;
+  color: var(--ink);
+  background: none;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  text-align: start;
+  text-decoration: none;
 }
-.attack-use label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-block-size: var(--touch);
-  min-inline-size: var(--touch);
+
+.tool-page {
+  /* What the navigation covers at the bottom. */
+  --tab-bar: 0rem;
 }
-.attack-use input {
+
+@media (max-width: 47.99rem) {
+  .tool-page {
+    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+}
+
+.tool-page [hidden] {
+  display: none;
+}
+
+:is(button, a, label).tool-row,
+.tool-row :is(button, label) {
+  cursor: pointer;
+}
+
+/* The list cuts what stands out of it, so the ring stands inside. */
+.tool-row:focus-visible,
+.tool-row :is(button, input[type="checkbox"]):focus-visible {
+  outline-offset: -3px;
+}
+
+.tool-row-name {
+  flex: 1 1 0;
+  min-inline-size: min(100%, 7em);
+  overflow-wrap: break-word;
+}
+
+.tool-row small,
+.tool-note {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.tool-row small:empty,
+.tool-row-value:empty {
+  display: none;
+}
+
+.tool-row-value {
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.tool-row[data-calls]:not(:has(.tool-row-value:not(:empty))) .tool-row-name,
+.tool-row[data-calls] .tool-row-value,
+.tool-row-name [data-calls] {
+  color: var(--accent);
+}
+
+.tool-row-chevron {
   flex: none;
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: 0;
-  accent-color: var(--accent);
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin-inline: calc(-1 * var(--space-1)) calc(-1 * var(--space-1));
+  color: var(--accent);
 }
-.attack-use-only { color: var(--ink-muted); }
-.attack-default-use { grid-column: 1 / -1; }
-.attack-check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-block-size: var(--touch);
-  min-inline-size: 0;
-  padding-block: var(--space-1);
-}
-.attack-check input {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin-top: 0.15rem;
-  accent-color: var(--accent);
-  flex: none;
-}
-.attack-check:has(input:disabled) {
+
+.tool-row-off {
   color: var(--ink-muted);
 }
-.attack-check span { min-inline-size: 0; overflow-wrap: break-word; }
-.attack-check:has(+ .attack-check-reason:not(:empty)) {
-  min-block-size: 0;
-  padding-block-end: 0;
+
+.tool-row:has(.tool-switch:checked) .tool-row-name > span {
+  font-weight: 700;
 }
-.attack-check-reason { margin-inline-start: calc(1.2rem + var(--space-2)); }
-.attack-worksheet small { display: block; color: var(--ink-muted); line-height: 1.35; }
-.attack-worksheet small:empty { display: none; }
-.attack-dialog small[role="alert"] { color: var(--error); }
-.attack-actions {
+
+.tool-switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  inline-size: 2.75rem;
+  block-size: 1.625rem;
+  margin: 0;
+  margin-inline-start: auto;
+  border: 2px solid var(--control-edge);
+  border-radius: 1rem;
+  background: var(--bg);
+  cursor: inherit;
+}
+
+.tool-switch::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.1875rem;
+  inset-inline-start: 0.1875rem;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+
+.tool-switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.tool-switch:checked::after {
+  inset-inline-start: calc(100% - 1.1875rem);
+  background: var(--accent-ink);
+}
+
+@media (forced-colors: active) {
+  .tool-switch::after { background: ButtonText; }
+  .tool-switch:checked::after { background: Highlight; }
+}
+
+.tool-step {
+  gap: 0;
+  padding-block: 0;
+  padding-inline-end: 0;
+}
+
+.tool-nudge {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.65rem;
-  margin-block: 0.45rem;
+  margin-inline-start: auto;
 }
-.attack-heading { justify-content: space-between; }
-.attack-heading h2 { margin: 0; }
-.attack-hand .attack-heading { font-weight: 600; }
-.attack-profiles li span { overflow-wrap: break-word; }
-.attack-options {
-  padding-block: 0.6rem;
-  margin-block: 0.65rem;
-  border-block: 1px solid var(--line);
+
+.tool-nudge > button {
+  flex: none;
+  inline-size: 2.875rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  font: 700 1.25rem/1 var(--font-text);
+  touch-action: manipulation;
 }
-.attack-options output, .attack-calculation strong { font-variant-numeric: tabular-nums; }
-.attack-rolls, .attack-profiles { padding: 0; margin-block: 0.6rem; list-style: none; }
-.attack-roll, .attack-follow-up, .attack-copy {
-  padding: 0.65rem;
-  margin-block: 0.65rem;
-  border: 1px solid var(--line);
+
+.tool-row .tool-number {
+  cursor: text;
+}
+
+.tool-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2.25rem;
+  min-block-size: 2.125rem;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius);
+  background: var(--bg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.attack-role { display: block; color: var(--ink-muted); font-size: var(--step--1); }
-.attack-follow-up > h2 { margin-block: 0; }
-.attack-roll-controls { margin-block-start: var(--space-1); }
-.attack-calculation > summary > :is(span, strong) { min-inline-size: 0; overflow-wrap: anywhere; }
-.attack-calculation > summary,
-.attack-editor-section > summary,
-.attack-rules > summary,
+
+.tool-number:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.tool-number input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  box-sizing: content-box;
+  min-inline-size: 1ch;
+  max-inline-size: 5ch;
+  padding: 0.4rem 0;
+  border: 0;
+  outline: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: center;
+}
+
+.tool-number input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.tool-pick {
+  padding: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.tool-pick > label {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: 2.875rem;
+  padding: 0.1875rem var(--space-3);
+}
+
+.tool-pick input {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tool-pick > button {
+  align-self: stretch;
+  min-inline-size: 3.875rem;
+  border: 0;
+  border-inline-start: var(--border);
+  color: var(--accent);
+  background: none;
+  font: inherit;
+}
+
+.tool-segments {
+  display: block;
+  min-inline-size: 0;
+  padding-block: var(--space-2);
+}
+
+.tool-segments > legend {
+  float: inline-start;
+  padding: 0;
+  margin-block-end: 0.3rem;
+}
+
+.tool-segments > div {
+  clear: both;
+  display: flex;
+  border: 1px solid var(--control-edge);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.tool-segments label {
+  flex: 1 1 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.tool-segments label + label {
+  border-inline-start: var(--border);
+}
+
+.tool-segments input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.tool-segments label:has(:checked) {
+  color: var(--accent-ink);
+  background: var(--accent);
+  font-weight: 700;
+}
+
+.tool-segments label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.tool-entry :is(input, select) {
+  flex: 1 1 9em;
+  /* With large text a field stands below its name and takes the whole line. */
+  max-inline-size: max(60%, 10em);
+  min-inline-size: 0;
+  min-block-size: 2.25rem;
+  background: var(--bg);
+  border-color: var(--control-edge);
+}
+
+.tool-entry select {
+  padding-inline: var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.tool-entry [aria-invalid] {
+  border-color: var(--error);
+}
+
+.tool-entry [data-error] {
+  color: var(--error);
+}
+
+.tool-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--touch);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-fold > summary > small {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.tool-rows-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--touch);
+  padding-inline: 0.125rem;
+}
+
+.tool-rows-head > h2 {
+  margin: 0;
+  padding-block: var(--space-1);
+  font-size: 1.0625rem;
+}
+
+.tool-rows-head > :is(output, span) {
+  font-size: var(--step--1);
+}
+
+.tool-rows-head > div {
+  margin-inline-start: auto;
+}
+
+.tool-rows-title {
+  margin: var(--space-3) 0.125rem var(--space-1);
+  color: var(--ink-muted);
+  font: 600 0.8125rem/1.3 var(--font-text);
+}
+
+.tool-note {
+  margin: var(--space-3) 0.125rem 0;
+}
+
+.tool-tag {
+  display: inline-block;
+  padding-inline: 0.3125rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.25rem;
+  color: var(--accent);
+  font: 600 0.75rem/1.35 var(--font-text);
+  vertical-align: 0.125rem;
+}
+
+/* Sheets of a tool: from the bottom edge on a phone, in the middle on a larger screen. */
+.tool-sheets {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto 0 0;
+  inline-size: 100%;
+  max-inline-size: 36rem;
+  max-block-size: calc(100dvh - var(--space-5));
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-block-start: 1px solid var(--control-edge);
+  border-radius: 1rem 1rem 0 0;
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.tool-sheets::backdrop {
+  background: var(--backdrop);
+}
+
+.tool-sheet,
+.tool-sheet-form {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.tool-sheet {
+  max-block-size: calc(100dvh - var(--space-5));
+}
+
+.tool-sheet[hidden] {
+  display: none;
+}
+
+.tool-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  min-block-size: 2.5rem;
+  padding: 0 0.875rem var(--space-1);
+}
+
+.tool-sheet-head::before {
+  content: "";
+  flex: 0 0 100%;
+  block-size: 0.25rem;
+  margin-block: var(--space-2) var(--space-1);
+  background: linear-gradient(var(--control-edge) 0 0) center / 2.25rem 100% no-repeat;
+}
+
+.tool-sheet-head > h2 {
+  min-inline-size: 0;
+  margin: 0;
+  font-size: 1.1875rem;
+  overflow-wrap: anywhere;
+}
+
+.tool-sheet-head > h2:focus-visible {
+  outline: 0;
+}
+
+.tool-sheet-result {
+  font: 700 1.25rem/1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-sheet-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-1) var(--space-3) 0;
+}
+
+.tool-sheet-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 3.5rem;
+  padding: var(--space-1) var(--space-3) calc(var(--space-1) + env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--control-edge);
+  font-size: 0.9375rem;
+}
+
+.tool-sheet-end {
+  margin-inline-start: auto;
+}
+
+.tool-step-to {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  cursor: pointer;
+}
+
+.tool-step-to .tool-row-chevron {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin: 0;
+}
+
+.tool-step-to:first-child .tool-row-chevron {
+  transform: scaleX(-1);
+}
+
+.tool-step-to[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (min-width: 48rem) and (min-height: 40rem) {
+  .tool-sheets {
+    inset-block: 0;
+    margin-block: auto;
+    block-size: fit-content;
+    border: 1px solid var(--control-edge);
+    border-radius: 1rem;
+  }
+
+  .tool-sheet-head::before {
+    background: none;
+  }
+}
+
+.tool-toast {
+  display: grid;
+  gap: var(--space-1);
+  position: sticky;
+  inset-block-end: calc(var(--space-3) + var(--tab-bar, 0rem));
+  z-index: 4;
+}
+
+.tool-toast p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-block-size: 3rem;
+  margin: 0;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+  font-size: 0.9375rem;
+}
+
+.tool-toast span {
+  flex: 1 1 auto;
+}
+
+.tool-toast .text-btn {
+  min-block-size: var(--touch);
+}
+
+/* In a sheet the notices have a place of their own, so they cover nothing. */
+.tool-sheet .tool-toast {
+  flex: none;
+  position: static;
+}
+
+.tool-sheet .tool-toast p {
+  margin: var(--space-2) var(--space-3);
+  background: var(--surface);
+}
+
+/* A finger needs 44 px. The box of a number keeps its look inside that. */
+@media (pointer: coarse) {
+  .tool-number {
+    isolation: isolate;
+    position: relative;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    border: 0;
+    background: none;
+  }
+
+  .tool-number::before {
+    content: "";
+    position: absolute;
+    inset: 0.3125rem 0.125rem;
+    z-index: -1;
+    border: 1px solid var(--control-edge);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .tool-number:focus-within {
+    outline: 0;
+  }
+
+  .tool-number:focus-within::before {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .tool-entry :is(input, select) {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* Attack routine (#1016) */
+.attack-view {
+  /* The padding of the page, which the pinned line covers. */
+  --page-edge: var(--space-4);
+}
+
+@media (max-width: 30rem) {
+  .attack-view {
+    --page-edge: var(--space-3);
+  }
+}
+
+.attack-page .tool-head {
+  margin-block-end: var(--space-2);
+}
+
+/* The rolls lie over the line that repeats them, and take their ground with them when they scroll away. */
+.attack-card {
+  position: relative;
+  z-index: 3;
+  margin-inline: calc(-1 * var(--space-4));
+  padding-inline: var(--space-4);
+  background: var(--bg);
+}
+
+.attack-card .tool-rows {
+  margin-block-end: 0;
+  border-color: var(--control-edge);
+  background: var(--surface-2);
+}
+
+.attack-first {
+  margin-block-start: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--step--1);
+}
+
+.attack-rolls ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attack-roll {
+  gap: 0 0.625rem;
+}
+
+.attack-roll > b {
+  flex: none;
+  margin-inline-start: auto;
+  font: 700 1.5625rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.attack-number {
+  flex: none;
+  min-inline-size: 0.9375rem;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.attack-rolls > .attack-roll {
+  border-block-start: 2px solid var(--control-edge);
+}
+
+.attack-rolls > .attack-roll > b {
+  font-size: 1.25rem;
+}
+
+.attack-roll[aria-current] {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.attack-conditions {
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--border);
+  font-size: var(--step--1);
+  line-height: 1.35;
+}
+
+.attack-conditions p {
+  margin: 0;
+}
+
+.attack-page .btn {
+  min-block-size: var(--touch);
+}
+
+.attack-bar {
+  position: sticky;
+  inset-block-start: var(--pinned-top);
+  z-index: 2;
+  block-size: 0;
+}
+
+.attack-bar > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  box-sizing: border-box;
+  position: relative;
+  inline-size: calc(100% + 2 * var(--page-edge));
+  min-block-size: 3rem;
+  margin-inline: calc(-1 * var(--page-edge));
+  padding: 0.3rem 2.25rem 0.3rem var(--page-edge);
+  border: 0;
+  border-block-end: 1px solid var(--control-edge);
+  color: var(--ink);
+  background: var(--surface-2);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.attack-bar b {
+  font: 700 1.4375rem/1.15 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.attack-bar [data-many] b {
+  font-size: 1.1875rem;
+}
+
+.attack-bar b > span {
+  white-space: nowrap;
+}
+
+.attack-bar small {
+  flex: 1 0 auto;
+  max-inline-size: 100%;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.attack-bar .tool-row-chevron {
+  position: absolute;
+  inset-inline-end: var(--page-edge);
+  transform: rotate(-90deg);
+}
+
+.attack-add {
+  inline-size: 100%;
+  margin-block-end: var(--space-3);
+}
+
+/* The two sums of a roll. */
+.attack-sums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  /* The totals, the lines below them, then the parts from one height. */
+  grid-template-rows: auto auto auto auto;
+  gap: 0 1.25rem;
+  margin: 0 0.125rem var(--space-3);
+  font-size: 0.90625rem;
+  line-height: 1.25;
+}
+
+.attack-sums > div {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.attack-sums h3 {
+  margin: 0;
+  color: var(--ink-muted);
+  font: 600 0.8125rem/1.3 var(--font-text);
+}
+
+.attack-sums strong {
+  font: 700 1.875rem/1.15 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.attack-sums small {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.attack-sums dl {
+  margin: 0.3125rem 0 0;
+  border-block-start: 1px solid var(--control-edge);
+}
+
+.attack-sums dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: 2.75rem;
+}
+
+.attack-sums dl > div + div {
+  border-block-start: var(--border);
+}
+
+.attack-sums dt {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+
+.attack-sums dt a {
+  display: flex;
+  align-items: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+.attack-sums dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.attack-notes p {
+  margin: 0 0.125rem var(--space-2);
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.attack-copy {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: var(--step--1);
+}
+
+.attack-panel {
+  margin-block-start: var(--space-3);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+}
+
+.attack-panel .tool-rows-head {
+  justify-content: space-between;
+}
+
+@media (max-width: 47.99rem) {
+  .attack-card {
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
+  }
+}
+
+/* The line covers the top while the reader is below the rolls. */
+@container tool (max-width: 43.99rem) {
+  .attack-inputs :is(button, input, a, h2) {
+    scroll-margin-block-start: 4.5rem;
+  }
+}
+
+/* Two columns: the rolls stay in view beside what changes them, so the line that repeats them goes. */
+@container tool (min-width: 44rem) {
+  .attack-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0 var(--space-5);
+  }
+
+  .attack-view > :is(.tool-head, .attack-notices, .tool-toast) {
+    grid-column: 1 / -1;
+  }
+
+  .attack-bar {
+    display: none;
+  }
+
+  .attack-card {
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .attack-result {
+    position: sticky;
+    inset-block-start: calc(var(--pinned-top) + var(--space-2));
+    max-block-size: calc(100dvh - var(--pinned-top) - var(--tab-bar) - var(--space-4));
+    overflow-y: auto;
+  }
+}
+
 .worksheet-spell-lists > summary {
   display: flex;
   flex-wrap: wrap;
@@ -8365,115 +9089,17 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   overflow-wrap: break-word;
   list-style: none;
 }
-.attack-calculation > summary::-webkit-details-marker,
-.attack-editor-section > summary::-webkit-details-marker,
-.attack-rules > summary::-webkit-details-marker,
+
 .worksheet-spell-lists > summary::-webkit-details-marker {
   display: none;
 }
-.attack-calculation > summary > strong,
-.attack-editor-section > summary > small {
-  margin-inline-start: auto;
-}
-.attack-empty {
-  margin-block: var(--space-3);
-}
-.attack-terms h3 { font-size: inherit; margin-block: 0.35em; }
-.attack-terms dl { margin: 0; }
-.attack-terms dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4em; }
-.attack-terms dt { overflow-wrap: break-word; min-inline-size: 0; }
-.attack-terms dd { margin: 0; font-variant-numeric: tabular-nums; }
-.attack-damage { overflow-wrap: break-word; }
-.attack-copy pre {
-  margin: 0;
-  padding: 0.6rem;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  font: inherit;
-}
-.attack-copy p:empty { display: none; }
-.attack-extra {
-  margin: 0.5rem 0;
-  border: 1px solid var(--line);
-  min-inline-size: 0;
-  border-radius: var(--radius);
-  padding: 0.6rem;
-}
-.attack-extra .btn { margin-block-start: 0.45rem; }
-.attack-dialog {
-  inline-size: min(34rem, calc(100vw - 1rem));
-  max-inline-size: none;
-  max-block-size: calc(100dvh - 1rem);
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0;
-  overflow: hidden;
-}
-.attack-dialog::backdrop { background: var(--backdrop); }
-.attack-dialog form {
-  display: flex;
-  flex-direction: column;
-  max-block-size: calc(100dvh - 1rem);
-}
-.attack-dialog-head, .attack-dialog-foot {
-  flex: none;
-  margin: 0;
-  padding: 0.55rem 0.85rem;
-}
-.attack-dialog-head { border-block-end: 1px solid var(--line); }
-.attack-dialog-foot { border-block-start: 1px solid var(--line); justify-content: end; }
-.attack-dialog-body { overflow: auto; overscroll-behavior: contain; padding: 0.7rem 0.85rem; }
-.attack-dialog-body > p:first-child { margin-block: 0 0.5rem; }
-.attack-dialog-body > label { margin-block: 0.45rem; }
-.attack-bow-rating { grid-column: 1 / -1; }
-.attack-bow-rating input { max-inline-size: 12rem; }
-.attack-bow-rating > small {
-  display: block;
-  margin-block-start: var(--space-2);
-}
-.attack-preview {
-  display: grid;
-  background: var(--surface-2);
-  padding: 0.55rem 0.65rem;
-  margin-block: 0.6rem;
-  border-radius: var(--radius);
-  overflow-wrap: break-word;
-}
-.attack-preview output { font-weight: 700; font-variant-numeric: tabular-nums; }
 
-@media (max-width: 47.99rem) {
-  .attack-pair {
-    align-items: stretch;
-    row-gap: 0.3rem;
+/* With a mouse the parts of a sum stand closer. */
+@media (pointer: fine) {
+  .attack-sums dl > div,
+  .attack-sums dt a {
+    min-block-size: 2rem;
   }
-  .attack-pair > div:not(.attack-hand, [hidden]),
-  .attack-pair .attack-hand .attack-heading { display: contents; }
-  .attack-pair .attack-hand {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-  }
-  .attack-pair .attack-hand button { justify-self: start; }
-}
-
-@container (max-width: 16rem) {
-  .attack-pair { grid-template-columns: minmax(0, 1fr); }
-  .attack-pair .attack-hand {
-    display: grid;
-    grid-row: auto;
-    grid-template-rows: auto;
-  }
-  .attack-pair .attack-hand .attack-heading { display: flex; }
-  .attack-pair .attack-hand button { justify-self: auto; }
-}
-
-@media (max-width: 30rem) {
-  .attack-dialog-head, .attack-dialog-body, .attack-dialog-foot { padding-inline: 0.55rem; }
-  .attack-grid { gap: 0.45rem; }
 }
 
 /* Fractional base bonuses */
