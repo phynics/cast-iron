@@ -18,7 +18,7 @@ use std::path::Path;
 /// separates tokens, as in `a/**/b`: where only a comment does that, an empty one takes its place.
 ///
 /// What this reader could misread is an error: a comment, string or `url()` without an end, an
-/// unquoted `url()` that holds a quote or `/*`, and an escaped space outside a string.
+/// unquoted `url()` that holds a quote or `/*`, and an escape outside a string.
 fn strip(css: &str) -> Result<String> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
@@ -29,7 +29,7 @@ fn strip(css: &str) -> Result<String> {
                     .find("*/")
                     .ok_or("the stylesheet has a comment without an end")?;
                 let len = end + 4;
-                let touches = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
+                let touches = |c: Option<char>| c.is_some_and(|c| !c.is_ascii_whitespace());
                 if touches(out.chars().next_back()) && touches(rest[len..].chars().next()) {
                     out.push_str("/**/");
                 }
@@ -51,16 +51,9 @@ fn strip(css: &str) -> Result<String> {
                 out.push_str(url);
                 url.len()
             }
-            // Outside a string, a backslash takes the next character with it. White space there
-            // could be the end of a line, which is trimmed.
+            // An escape can take the white space after it, so dropping any could join two tokens.
             '\\' => {
-                let next = rest[1..].chars().next();
-                if next.is_none_or(char::is_whitespace) {
-                    return Err("the stylesheet has a backslash before white space".into());
-                }
-                let len = 1 + next.map_or(0, char::len_utf8);
-                out.push_str(&rest[..len]);
-                len
+                return Err("the stylesheet has an escape outside a string".into());
             }
             '\n' => {
                 // White space before a line break, and the break after a line that is now empty.
@@ -183,7 +176,6 @@ mod tests {
             "content: \"a \\\n   b\";",
             r#"mask: url("icons/a  b.svg") left;"#,
             "mask: url(data:image/svg+xml;base64,AA//BB==) left;",
-            r"a\/\*b { }",
             "content: \"·\" / \"\";",
         ] {
             assert_eq!(strip(css).unwrap(), css);
@@ -199,7 +191,8 @@ mod tests {
             "mask: url(a/*b.svg);",
             "mask: url(it's.svg);",
             "mask: url(open",
-            "a\\ \nb { }",
+            r"a\31 b { }",
+            r"a\/\*b { }",
         ] {
             assert!(strip(css).is_err(), "{css}");
         }
@@ -211,14 +204,17 @@ mod tests {
         let stripped = strip(&css).unwrap();
         assert_eq!(strip(&stripped).unwrap(), stripped, "a second pass is idle");
         assert!(!stripped.contains("/*"));
-        for (sign, name) in [('{', "blocks"), (';', "declarations"), ('"', "quotes")] {
-            let outside = css
-                .split("*/")
-                .map(|part| part.split("/*").next().unwrap_or_default())
-                .map(|part| part.matches(sign).count())
-                .sum::<usize>();
-            assert_eq!(stripped.matches(sign).count(), outside, "{name}");
-        }
+        // The words of the file without its comments, read another way. No string of it holds "/*".
+        let words: Vec<&str> = css
+            .split("*/")
+            .flat_map(|part| {
+                part.split("/*")
+                    .next()
+                    .unwrap_or_default()
+                    .split_whitespace()
+            })
+            .collect();
+        assert_eq!(stripped.split_whitespace().collect::<Vec<_>>(), words);
     }
 
     #[test]
