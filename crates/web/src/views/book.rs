@@ -223,10 +223,12 @@ pub fn BookView(source: String) -> impl IntoView {
     {
         let library = library.clone();
         let source = source.clone();
+        let part = route::late_part();
         spawn_local(async move {
             let points = continue_reading::load(&library).await;
             saved.set(continue_reading::for_book(&points, &source).cloned());
             points_loaded.set(true);
+            drop(part);
         });
     }
     let current = use_route();
@@ -849,8 +851,6 @@ fn chapter_list(
             })
         })
         .collect_view();
-    // Back can return to a place further down than the page was high while the book loaded.
-    route::finish_restore();
     view! {
         <section class="book-part" aria-labelledby="book-part-head">
             <h2 class="sr-only" id="book-part-head">"Chapters"</h2>
@@ -913,12 +913,10 @@ fn resolve_target(
     resolved
 }
 
-/// Scrolls to a row that is on screen now, or to the offset that Back restores.
+/// Scrolls to a row that is on screen now. Back returns to the offset instead.
 pub(super) fn go_to_row(anchor: String) {
     request_animation_frame(move || {
-        if crate::route::restores_offset() {
-            crate::route::finish_restore();
-        } else {
+        if !crate::route::restores_offset() {
             crate::route::scroll_to_anchor(&anchor);
         }
     });

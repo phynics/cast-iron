@@ -16,7 +16,7 @@ use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
 use crate::route::{
-    ListSort, Route, finish_restore, push, replace, restores_offset, scroll_to_anchor, use_route,
+    ListSort, Route, late_part, push, replace, restores_offset, scroll_to_anchor, use_route,
 };
 use crate::row_parents;
 use crate::views::book::go_to_row;
@@ -457,7 +457,6 @@ fn in_frames(rows: Vec<usize>, whole: bool, row: RowMaker) -> impl IntoView {
                 *drawn += 1;
                 *drawn
             });
-            finish_restore();
             if now.is_some_and(|now| now < all) {
                 next(drawn, all);
             }
@@ -517,6 +516,7 @@ fn read_facts(book: &Book, stubs: &Shared<Vec<EntryStub>>) -> RwSignal<Facts, Lo
         return facts;
     }
     let (library, source, stubs) = (book.library.clone(), book.source.clone(), stubs.clone());
+    let mut part = late_part();
     leptos::task::spawn_local(async move {
         let mut files: Vec<(&str, Vec<usize>)> = Vec::new();
         for (row, stub) in stubs.iter().enumerate() {
@@ -559,8 +559,10 @@ fn read_facts(book: &Book, stubs: &Shared<Vec<EntryStub>>) -> RwSignal<Facts, Lo
             if held.is_none() {
                 return;
             }
-            finish_restore();
+            // The rows that have their text now are one part, and the next ones another.
+            part = late_part();
         }
+        drop(part);
     });
     facts
 }

@@ -2,8 +2,8 @@
 //!
 //! After Back and Forward the app puts the page back where the reader left it. The page is rarely
 //! whole at that moment: rows come in parts, above and below the place. One rule covers it: the app
-//! owns the scroll from the arrival until the reader does something. From then on the scroll is the
-//! reader's, and only then is it recorded.
+//! owns the scroll from the arrival until the page is whole or the reader does something, whichever
+//! comes first. From then on the scroll is the reader's, and only then is it recorded.
 //!
 //! [`Restore`] is that rule as a state machine. It knows no browser: `route` tells it what happened
 //! and does what it answers, so an order of events that a browser rarely produces is a native test.
@@ -70,6 +70,8 @@ pub struct Restore {
     /// Entries from least to most recently reached. The oldest is dropped past the limit.
     order: VecDeque<u32>,
     page: Option<Page>,
+    /// How many parts of a page are still to come.
+    parts: u32,
 }
 
 impl Restore {
@@ -181,6 +183,16 @@ impl Restore {
         }
     }
 
+    /// A view says that rows are still to come.
+    pub fn part_added(&mut self) {
+        self.parts += 1;
+    }
+
+    /// The rows of one part are on the page, or will never come.
+    pub fn part_done(&mut self) {
+        self.parts = self.parts.saturating_sub(1);
+    }
+
     /// Rows have come. While the app owns the scroll it returns where the page, now at `y`, has to
     /// go; the caller moves it and calls [`Self::settled`].
     pub fn target(&mut self, y: f64, now: f64) -> Option<Target> {
@@ -195,13 +207,23 @@ impl Restore {
         Some(page.to.clone())
     }
 
-    /// The app has moved the page to `y`.
-    pub fn settled(&mut self, y: f64) {
-        if let Some(page) = &mut self.page
-            && let Phase::Holding { at, .. } = &mut page.phase
-        {
-            *at = y;
+    /// The app has moved the page to `y`. Returns true when the page is whole: the scroll is then
+    /// the reader's, and `y` is their place.
+    pub fn settled(&mut self, y: f64) -> bool {
+        let whole = self.parts == 0;
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        let Phase::Holding { at, .. } = &mut page.phase else {
+            return false;
+        };
+        *at = y;
+        if whole {
+            page.phase = Phase::Reading;
+            let entry = page.entry;
+            self.left(entry).y = Some(y);
         }
+        whole
     }
 
     /// The page has scrolled to `y`, and the browser is on the history entry `entry`. Returns
@@ -294,10 +316,13 @@ mod tests {
     }
 
     /// A was read to 1500 and the reader has come back to it from B. The page is 265 px high.
-    fn back_to_a_short_page() -> Restore {
+    fn back_to_a_short_page(parts: u32) -> Restore {
         let mut restore = Restore::default();
         read(&mut restore, A, 1500.0);
         read(&mut restore, B, 40.0);
+        for _ in 0..parts {
+            restore.part_added();
+        }
         assert_eq!(restore.arrive(A, false, None), Some(1500.0));
         restore.framed(265.0, 0.0);
         restore
@@ -313,19 +338,31 @@ mod tests {
     }
 
     #[test]
-    fn late_rows_below_and_above_bring_the_page_back_until_the_reader_acts() {
-        let mut restore = back_to_a_short_page();
+    fn late_rows_below_and_above_bring_the_page_back_until_it_is_whole() {
+        let mut restore = back_to_a_short_page(2);
         // The first rows come below the place, and the page can reach it.
+        restore.part_done();
         assert_eq!(restore.target(265.0, 20.0), Some(Target::Offset(1500.0)));
-        restore.settled(1500.0);
+        assert!(!restore.settled(1500.0));
         assert!(!restore.scrolled(Some(A), 1500.0, 30.0));
         assert!(restore.is_holding());
         // The last ones come above it, much later. The offset was reached long ago, and still counts.
+        restore.part_done();
         assert_eq!(restore.target(1500.0, 9000.0), Some(Target::Offset(1500.0)));
-        restore.settled(1500.0);
-        restore.reader_acts();
-        assert_eq!(restore.target(1500.0, 9100.0), None);
+        assert!(restore.settled(1540.0));
+        // The page is whole. The place that the row is at now is the reader's.
+        assert!(is_read(&restore, A));
+        assert_eq!(y(&restore, A), Some(1540.0));
         assert!(restore.returned());
+    }
+
+    #[test]
+    fn a_page_without_late_rows_is_the_readers_after_one_frame() {
+        let mut restore = back_to_a_short_page(0);
+        assert!(restore.target(265.0, 16.0).is_some());
+        assert!(restore.settled(1500.0));
+        assert!(restore.scrolled(Some(A), 1600.0, 20.0));
+        assert_eq!(y(&restore, A), Some(1600.0));
     }
 
     #[test]
@@ -336,6 +373,7 @@ mod tests {
         // Back: the browser is on A already, and scrolls the page of B.
         assert!(!restore.scrolled(Some(A), 1748.0, 0.0));
         assert_eq!((y(&restore, A), y(&restore, B)), (Some(5000.0), Some(40.0)));
+        restore.part_added();
         restore.arrive(A, false, None);
         // Before the arrival frame, and once after it.
         assert!(!restore.scrolled(Some(A), 1748.0, 5.0));
@@ -347,13 +385,14 @@ mod tests {
 
     #[test]
     fn a_reader_who_acts_during_a_restore_is_not_moved_again() {
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         restore.reader_acts();
         assert!(restore.scrolled(Some(A), 20.0, 50.0));
+        restore.part_done();
         assert_eq!(restore.target(20.0, 60.0), None);
         assert_eq!(y(&restore, A), Some(20.0));
         // Without a scroll the place that they left stays saved.
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         restore.reader_acts();
         assert_eq!(restore.target(265.0, 60.0), None);
         assert_eq!(y(&restore, A), Some(1500.0));
@@ -362,16 +401,16 @@ mod tests {
     #[test]
     fn a_reader_who_scrolls_without_an_event_wins_at_the_second_scroll_or_after_the_limit() {
         // A scrollbar that is dragged gives one scroll after the other.
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         assert!(!restore.scrolled(Some(A), 200.0, 100.0));
         assert!(restore.scrolled(Some(A), 120.0, 116.0));
         assert_eq!(restore.target(120.0, 130.0), None);
         // A screen reader can scroll once.
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         assert!(restore.scrolled(Some(A), 200.0, BROWSER_SCROLLS + 1.0));
         assert_eq!(restore.target(200.0, BROWSER_SCROLLS + 20.0), None);
         // It can also do so within the limit, and the rows come after it.
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         assert!(!restore.scrolled(Some(A), 200.0, 900.0));
         assert_eq!(restore.target(200.0, BROWSER_SCROLLS + 1.0), None);
         assert!(is_read(&restore, A));
@@ -379,9 +418,10 @@ mod tests {
 
     #[test]
     fn a_part_that_never_answers_leaves_the_page_at_its_place_and_the_scroll_to_the_reader() {
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(2);
+        restore.part_done();
         assert!(restore.target(265.0, 20.0).is_some());
-        restore.settled(1500.0);
+        assert!(!restore.settled(1500.0));
         assert!(restore.scrolled(Some(A), 1700.0, 60_000.0));
         assert_eq!(y(&restore, A), Some(1700.0));
         // The next page counts it too, and is the reader's at once all the same.
@@ -392,13 +432,14 @@ mod tests {
 
     #[test]
     fn a_page_left_in_the_middle_of_its_restore_keeps_its_place() {
-        let mut restore = back_to_a_short_page();
+        let mut restore = back_to_a_short_page(1);
         assert_eq!(restore.arrive(B, false, None), Some(40.0));
         // The rows of A come while B waits for its frame, and after it.
+        restore.part_done();
         assert_eq!(restore.target(265.0, 20.0), None);
         restore.framed(40.0, 30.0);
         assert_eq!(restore.target(40.0, 40.0), Some(Target::Offset(40.0)));
-        restore.settled(40.0);
+        assert!(restore.settled(40.0));
         assert_eq!((y(&restore, A), y(&restore, B)), (Some(1500.0), Some(40.0)));
     }
 
@@ -412,7 +453,7 @@ mod tests {
         assert_eq!(restore.arrive(B, false, None), Some(2000.0));
         assert_eq!(restore.arrive(A, false, None), Some(1000.0));
         restore.framed(1000.0, 16.0);
-        restore.settled(1000.0);
+        assert!(restore.settled(1000.0));
         assert_eq!(
             (y(&restore, A), y(&restore, B)),
             (Some(1000.0), Some(2000.0))
@@ -422,6 +463,7 @@ mod tests {
     #[test]
     fn a_new_visit_is_the_readers_from_its_frame_on() {
         let mut restore = Restore::default();
+        restore.part_added();
         restore.arrive(A, false, None);
         assert!(!restore.scrolled(Some(A), 900.0, 0.0));
         restore.framed(0.0, 0.0);
@@ -441,16 +483,16 @@ mod tests {
             ..Default::default()
         };
         let mut restore = Restore::default();
+        restore.part_added();
         assert_eq!(restore.arrive(A, false, Some(place.clone())), None);
         restore.framed(0.0, 0.0);
+        restore.part_done();
         assert_eq!(
             restore.target(0.0, 9000.0),
             Some(Target::Place(place.clone()))
         );
-        restore.settled(4000.0);
+        assert!(restore.settled(4000.0));
         assert!(!restore.returned());
-        restore.reader_acts();
-        assert!(restore.scrolled(Some(A), 4000.0, 9100.0));
         // Back to that entry goes to the offset, whatever is asked.
         restore.arrive(B, false, None);
         assert_eq!(restore.arrive(A, false, Some(place)), Some(4000.0));

@@ -626,8 +626,6 @@ fn EntryView(
             }
         });
     }
-    // The arrival frame can run before the entry has loaded.
-    route::finish_restore();
     // The effective graph already walks a revised feat's prerequisites under the original id,
     // so the chain, Requirements and Leads to panels agree with the revised text.
     let chain = parent_chain(&library, &entry.id);

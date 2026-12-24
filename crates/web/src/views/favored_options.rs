@@ -70,6 +70,7 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
     let section_ref = NodeRef::<leptos::html::Section>::new();
     let (rows, set_rows) = signal_local(None::<Option<Vec<Row>>>);
     if !races.is_empty() {
+        let part = crate::route::late_part();
         leptos::task::spawn_local(async move {
             let result = load(&library, &races).await;
             // A page that is gone takes no rows, and holds nothing in place.
@@ -83,8 +84,7 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
                     held.settle();
                 }
             });
-            // Continue reading can open at a place among these rows (#921).
-            crate::route::finish_restore();
+            drop(part);
         });
     } else {
         set_rows.set(Some(Some(Vec::new())));

@@ -1571,6 +1571,11 @@ thread_local! {
     /// The page that Continue reading is about to open, and the place in it. It is no part of the
     /// address, so a copied link does not carry it. The next arrival takes it.
     static CONTINUE_AT: Cell<Option<(Route, Place)>> = const { Cell::new(None) };
+    /// Whether [`settle`] runs in the next frame.
+    static SETTLES: Cell<bool> = const { Cell::new(false) };
+    /// The disclosures that a restore has opened or closed and that have yet to report it. Their
+    /// rows are drawn after that report.
+    static TOGGLING: RefCell<Vec<LatePart>> = const { RefCell::new(Vec::new()) };
     /// Counts arrivals at a history entry, to open its disclosures once for each.
     static ARRIVALS: Cell<u32> = const { Cell::new(0) };
 }
@@ -1618,16 +1623,21 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     let offset =
         restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
+    // The ones of the page before can be gone without a report.
+    drop(TOGGLING.take());
     hold_page();
     offset
 }
 
 /// Ends the arrival frame, which has scrolled the page. A new visit is the reader's from then on.
-/// On a return the app keeps the page at its place while rows come (see [`finish_restore`]).
+/// On a return the app keeps the page at its place until its rows are there (see [`LatePart`]).
 pub fn activate_arrival_scroll() {
     let y = scrolled_to();
     restore(|restore| restore.framed(y, js::now_ms()));
     hold_page();
+    if holds_offset() {
+        settle_later();
+    }
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -1636,8 +1646,8 @@ pub fn continue_at(route: Route, place: Option<Place>) {
 }
 
 /// Scrolls a newly opened page to the place that Continue reading asked for, or to the top. Call it
-/// in the arrival frame. A page that is not in the document yet stays at the top until
-/// [`finish_restore`].
+/// in the arrival frame. A page that is not in the document yet stays at the top until its rows are
+/// there.
 pub fn open_at_start() {
     let place = restore(|restore| restore.place());
     scroll_to_offset(
@@ -1711,30 +1721,58 @@ fn mark_section() {
     }
 }
 
-/// Puts the page at its place again when rows have come after the arrival frame, in the next frame.
-/// Call it when the rows are set; a page whose rows come in parts calls it for each part. It does
-/// nothing on a new visit, before the arrival frame, and once the reader has done something (#949).
-pub fn finish_restore() {
-    leptos::prelude::request_animation_frame(|| {
-        let y = scrolled_to();
-        if let Some(target) = restore(|restore| restore.target(y, js::now_ms())) {
-            reopen_disclosures();
-            match target {
-                Target::Offset(y) => return_to(y),
-                Target::Place(place) => {
-                    if let Some(y) = reading_place::offset_of(&place)
-                        && (scrolled_to() - y).abs() > 1.0
-                    {
-                        scroll_to_offset(y);
-                    }
-                }
-                Target::Start { .. } => {}
-            }
-            let y = scrolled_to();
-            restore(|restore| restore.settled(y));
+/// Rows of the page on screen that are still to come. A view takes one when it is built and moves it
+/// into the work that draws the rows. Dropping it says that they are there or will never come, so a
+/// view cannot forget the second half. The page is whole, and the scroll the reader's, when none is
+/// left.
+#[must_use]
+pub struct LatePart(());
+
+/// See [`LatePart`]. [`crate::views::util::local_resource`] takes one for its own rows.
+pub fn late_part() -> LatePart {
+    restore(Restore::part_added);
+    LatePart(())
+}
+
+impl Drop for LatePart {
+    fn drop(&mut self) {
+        restore(Restore::part_done);
+        if holds_offset() {
+            settle_later();
         }
-        hold_page();
-    });
+    }
+}
+
+/// Puts the page at its place again in the next frame, when the rows that have just come are drawn
+/// and the parts inside them have said that they are still to come.
+fn settle_later() {
+    if !SETTLES.replace(true) {
+        request_animation_frame(settle);
+    }
+}
+
+fn settle() {
+    SETTLES.set(false);
+    let y = scrolled_to();
+    if let Some(target) = restore(|restore| restore.target(y, js::now_ms())) {
+        reopen_disclosures();
+        match target {
+            Target::Offset(y) => return_to(y),
+            Target::Place(place) => {
+                if let Some(y) = reading_place::offset_of(&place)
+                    && (scrolled_to() - y).abs() > 1.0
+                {
+                    scroll_to_offset(y);
+                }
+            }
+            Target::Start { .. } => {}
+        }
+        let y = scrolled_to();
+        if restore(|restore| restore.settled(y)) {
+            reading_place::scrolled(y);
+        }
+    }
+    hold_page();
 }
 
 /// Drops the place that Back or Forward returned to, because the reader has started something else.
@@ -1833,6 +1871,7 @@ fn follow_disclosures() {
             else {
                 return;
             };
+            drop(TOGGLING.with_borrow_mut(Vec::pop));
             let Some((key, _)) = disclosures()
                 .into_iter()
                 .find(|(_, details)| details.is_same_node(Some(&target)))
@@ -1906,6 +1945,8 @@ fn reopen_disclosures() {
             && details.open() != *open
         {
             details.set_open(*open);
+            let part = late_part();
+            TOGGLING.with_borrow_mut(|parts| parts.push(part));
         }
     }
 }
@@ -2070,8 +2111,8 @@ fn focus_section(section: Section) {
 }
 
 /// Opens the page at the section that its address names. A new visit goes to the section. Back and
-/// Forward return to the offset that the reader left (#956), and there [`finish_restore`] does the
-/// rest.
+/// Forward return to the offset that the reader left (#956), and there only the focus is
+/// still to be placed.
 ///
 /// The arrival frame calls it, and an entry page that was not in the document then calls it again
 /// when it is.

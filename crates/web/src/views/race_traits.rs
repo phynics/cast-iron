@@ -100,17 +100,16 @@ pub fn load(
         return read;
     }
     let library = library.clone();
+    let part = route::late_part();
     let start = move || {
         spawn_local(async move {
             match library.read_entries(&ids, |entry| entry.body.clone()).await {
                 Ok(found) => {
-                    // The value comes back when the reader has left the page.
-                    if write.try_set(Some(found)).is_none() {
-                        route::finish_restore();
-                    }
+                    write.try_set(Some(found));
                 }
                 Err(error) => leptos::logging::warn!("racial trait texts are off: {error}"),
             }
+            drop(part);
         });
     };
     if at_once {
