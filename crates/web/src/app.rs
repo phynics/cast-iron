@@ -594,8 +594,11 @@ fn Reader(library: Library) -> impl IntoView {
                 return;
             }
             if route::restores_offset() {
-                // Between two sections of the page on screen the focus goes with the section.
-                route::return_focus(section_jump, to_main);
+                // Between two sections of the page on screen the focus goes with the section. A
+                // reload leaves the focus alone as each first load does, but for such a section.
+                if !first || route.section().is_some() {
+                    route::return_focus(first || section_jump, to_main);
+                }
             } else if to_main {
                 focus_main();
             }
