@@ -1641,6 +1641,10 @@ rows. A `Construction` section does not count: there both words name the cost to
 same amount, or the entry gets no number and one line in `refused-rows.tsv`. Without the field, the
 price rows give a number only when they all print the same text.
 
+An entry for one variant of an item (`Ring of Protection (+1)`) states its own price, weight, aura and
+caster level. `corpus-check` warns when such an entry lists the values of the whole family
+(`2,000 gp (+1), 8,000 gp (+2)`). The entry of the family itself keeps the list.
+
 An amount is one number with `cp`, `sp`, `gp` or `pp` (`8,000 gp`, `200gp`, `12.5 gp`). These are
 correct text and give no number and no report: a dash, words (`Varies`, `priceless`), bonuses
 (`+1 bonus`), additions to another price (`+50 gp`), rates (`5 cp/mug`, `3 sp per day`), several

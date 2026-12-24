@@ -1741,6 +1741,7 @@ pub fn check(corpus: &Corpus) -> Report {
     note_unmarked_heading_cuts(corpus, &mut report);
     check_closed_vocabularies(corpus, &mut report);
     check_weapon_kinds(corpus, &mut report);
+    check_variant_values(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
     check_reserved_anchors(corpus, &mut report);
     check_replaces_features(corpus, &trade_keys, &mut report);
@@ -1959,6 +1960,65 @@ fn check_weapon_kinds(corpus: &Corpus, report: &mut Report) {
             missing.join(", ")
         ));
     }
+}
+
+/// Warns, once per run, about items whose title names one variant (`Ring of Protection (+1)`) but
+/// whose value lists the whole family (`2,000 gp (+1), 8,000 gp (+2)`): such an entry has no
+/// single price (phynics/cast-iron-data#643). The family's own entry names no variant and keeps
+/// its list.
+fn check_variant_values(corpus: &Corpus, report: &mut Report) {
+    let mut found = Vec::new();
+    for stored in corpus.entries.values() {
+        let TypedFields::Item(fields) = &stored.entry.fields else {
+            continue;
+        };
+        let Some(variant) = title_variant(&stored.entry.title) else {
+            continue;
+        };
+        for (field, value) in [
+            ("price", &fields.price),
+            ("weight", &fields.weight),
+            ("aura", &fields.aura),
+            ("caster_level", &fields.caster_level),
+        ] {
+            if value
+                .as_deref()
+                .is_some_and(|value| lists_variant(value, variant))
+            {
+                found.push(format!(
+                    "{}:{}: `{}` lists every `{field}`",
+                    stored.path.display(),
+                    line_of(&stored.text, &format!("{field} = ")),
+                    stored.entry.id
+                ));
+            }
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    report.warnings.push(format!(
+        "{} values of items that are one variant list the values of the whole family (for example {}); give the entry its own value (phynics/cast-iron-data#643)",
+        found.len(),
+        found[..found.len().min(3)].join(", ")
+    ));
+}
+
+/// The text of the brackets that end a title.
+fn title_variant(title: &str) -> Option<&str> {
+    let (_, variant) = title.strip_suffix(')')?.rsplit_once('(')?;
+    Some(variant.trim())
+}
+
+/// Whether a value is a list with a name in brackets for each part, and `variant` is one of them.
+fn lists_variant(value: &str, variant: &str) -> bool {
+    let names: Vec<&str> = value
+        .split('(')
+        .skip(1)
+        .filter_map(|part| part.split_once(')'))
+        .map(|(name, _)| name.trim())
+        .collect();
+    names.len() > 1 && names.iter().any(|name| name.eq_ignore_ascii_case(variant))
 }
 
 /// Warns, once per run, about creatures with two or more `##` sections that print a
@@ -3442,6 +3502,38 @@ mod tests {
             [
                 "2 entries of weapon class `ranged` have no `weapon_kind`: ref/eq-weapon/a, ref/eq-weapon/c"
             ]
+        );
+    }
+
+    #[test]
+    fn a_variant_that_lists_the_values_of_its_family_is_a_warning() {
+        let priced = |id: &str, title: &str, price: &str| {
+            let mut entry = item(id, None);
+            entry.title = title.to_string();
+            if let TypedFields::Item(fields) = &mut entry.fields {
+                fields.price = Some(price.to_string());
+            }
+            entry
+        };
+        let family = "2,000 gp (+1), 8,000 gp (+2)";
+        let report = check(&corpus(vec![
+            priced("ref/magic-ring/a", "Ring of Protection", family),
+            priced("ref/magic-ring/a-1", "Ring of Protection (+1)", family),
+            priced("ref/magic-ring/a-2", "Ring of Protection (+2)", "8,000 gp"),
+            // One amount with a note is no list.
+            priced("ref/magic-ring/b", "Bullet (lesser)", "10 gp (lesser)"),
+        ]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+        assert!(
+            report.warnings[0].starts_with("1 values of items that are one variant"),
+            "{:?}",
+            report.warnings
+        );
+        assert!(
+            report.warnings[0].contains("`ref/magic-ring/a-1` lists every `price`"),
+            "{:?}",
+            report.warnings
         );
     }
 
