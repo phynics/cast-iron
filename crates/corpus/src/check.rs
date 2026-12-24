@@ -185,8 +185,19 @@ pub const ITEM_QUALITY_SLOTS: [&str; 4] = [
 /// and nowhere else. Start with `arm or wrist`, printed by Kerchief of Remembrance (Heroes of the
 /// High Court p. 13). `arm` is a tech slot that never joins a pair, and `wrist` is not the body slot
 /// `wrists`, so the pair rule rejects it. The owner ruled on 2026-11-23 that the printed value is
-/// allowed as written (phynics/cast-iron-data#171). Add a value only with a print citation.
-pub const PRINTED_SLOT_VALUES: [&str; 1] = ["arm or wrist"];
+/// allowed as written (phynics/cast-iron-data#171). The owner added the other five on 2026-12-24
+/// (phynics/cast-iron-data#621): Lifecollar Coat (Undead Slayer's Handbook p. 29), Funeral Mask of
+/// the Four Pharaohs of Ascension (Entombed with the Pharaohs p. 9), Mask of the Forgotten Pharaoh
+/// (Pathfinder #80 p. 62), Pressure Suit (Distant Worlds p. 55) and Stinging Stiletto (Inner Sea
+/// Gods p. 270). Add a value only with a print citation and an owner decision.
+pub const PRINTED_SLOT_VALUES: [&str; 6] = [
+    "arm or wrist",
+    "chest and neck",
+    "head and eyes",
+    "head and headband",
+    "body and helm",
+    "neck, ring, or none",
+];
 
 /// Whether `value` is a closed `slot` value: one body slot, one tech slot, one enhancement value, one
 /// printed value of `PRINTED_SLOT_VALUES`, or two distinct body slots joined by ` or `. A tech slot
@@ -3488,8 +3499,8 @@ mod tests {
             "neck or skillslot",
             "weapon quality or neck",
             "arm or arm",
-            "neck, ring, or none",
-            "head and eyes",
+            "neck, ring, or belt",
+            "head and neck",
             "neck or neck",
             "neck or shoulders or belt",
             "neck or",
@@ -3503,7 +3514,20 @@ mod tests {
         // Kerchief of Remembrance (Heroes of the High Court p. 13) prints `arm or wrist`; the pair
         // rule does not produce it (phynics/cast-iron-data#171).
         assert!(is_item_slot("arm or wrist"));
+        // Items that print gives two slots, or three to choose from (phynics/cast-iron-data#621).
+        for printed in [
+            "chest and neck",
+            "head and eyes",
+            "head and headband",
+            "body and helm",
+            "neck, ring, or none",
+        ] {
+            assert!(is_item_slot(printed), "{printed}");
+        }
         for rejected in [
+            "neck and chest",
+            "chest and neck (see text)",
+            "body and head",
             "arm or wrists",
             "wrist",
             "arm or neck",
@@ -3526,8 +3550,8 @@ mod tests {
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 
         let report = check(&corpus(vec![
-            item("ref/item/hat", Some("head and eyes")),
-            item("ref/item/lenses", Some("neck, ring, or none")),
+            item("ref/item/hat", Some("head and neck")),
+            item("ref/item/lenses", Some("neck, ring, or belt")),
         ]));
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
@@ -3537,7 +3561,7 @@ mod tests {
             "{warning}"
         );
         assert!(
-            warning.contains("`ref/item/hat` has `head and eyes`"),
+            warning.contains("`ref/item/hat` has `head and neck`"),
             "{warning}"
         );
     }
