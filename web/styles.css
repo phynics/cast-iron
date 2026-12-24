@@ -2739,8 +2739,8 @@ mark {
   font-weight: 700;
 }
 
-/* No weight, so the margins of the strips below win. */
-:where(.stat-block dl, .stat-block dd) {
+.stat-lines,
+.stat-block dd {
   margin: 0;
 }
 
@@ -2782,7 +2782,7 @@ mark {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   overflow: hidden;
-  margin-top: var(--space-2);
+  margin: var(--space-2) 0 0;
   border-top: 1px solid var(--line);
 }
 
