@@ -1,5 +1,6 @@
 //! One roll: its sum, its weapon and its changes. On a wide screen it stands under the rolls.
 
+use super::forms::Form;
 use super::*;
 use crate::attack_routine::{rule, signed};
 
@@ -10,6 +11,9 @@ pub(super) struct ChangeDraft {
     /// The roll that the form was opened from.
     roll: Option<Scope>,
     change: Modifier,
+    /// The change as the form opened.
+    start: Modifier,
+    open: bool,
 }
 
 impl Default for ChangeDraft {
@@ -20,23 +24,122 @@ impl Default for ChangeDraft {
 
 impl ChangeDraft {
     fn new(roll: Option<Scope>) -> Self {
+        let change = Modifier {
+            scope: roll.unwrap_or(Scope::All),
+            name: String::new(),
+            attack: 0,
+            damage: 0,
+            extra: ExtraDamage::default(),
+        };
+        Self::of(None, roll, change)
+    }
+
+    fn of(id: Option<u32>, roll: Option<Scope>, change: Modifier) -> Self {
         Self {
-            id: None,
+            id,
             roll,
-            change: Modifier {
-                scope: roll.unwrap_or(Scope::All),
-                name: String::new(),
-                attack: 0,
-                damage: 0,
-                extra: ExtraDamage::default(),
-            },
+            start: change.clone(),
+            change,
+            open: false,
         }
+    }
+}
+
+impl Form for ChangeDraft {
+    fn state(page: Page) -> RwSignal<Self> {
+        page.change
+    }
+
+    fn view(page: Page) -> AnyView {
+        change_sheet(page)
+    }
+
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    fn is_changed(&self) -> bool {
+        self.change != self.start
+    }
+
+    fn name(&self) -> String {
+        change_name(&self.change)
+    }
+
+    fn stands(&self, sheet: &Worksheet) -> bool {
+        let here = match self.roll {
+            Some(Scope::Roll(routine, _)) => routine == sheet.routine,
+            _ => true,
+        };
+        here && (self.id).is_none_or(|id| sheet.modifiers.iter().any(|(key, _)| *key == id))
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        (self.id, self.roll) == (other.id, other.roll)
+    }
+}
+
+fn change_name(change: &Modifier) -> String {
+    match change.name.trim() {
+        "" => "Change".into(),
+        name => name.into(),
+    }
+}
+
+/// A named attack while its form is open. The id 0 is a new one.
+#[derive(Clone, Default)]
+pub(super) struct NamedDraft {
+    attack: Additional,
+    /// The attack as the form opened.
+    start: Additional,
+    open: bool,
+}
+
+impl Form for NamedDraft {
+    fn state(page: Page) -> RwSignal<Self> {
+        page.named
+    }
+
+    fn view(page: Page) -> AnyView {
+        named_sheet(page)
+    }
+
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    fn is_changed(&self) -> bool {
+        self.attack != self.start
+    }
+
+    fn name(&self) -> String {
+        match self.attack.name.trim() {
+            "" => "Named attack".into(),
+            name => name.into(),
+        }
+    }
+
+    fn stands(&self, sheet: &Worksheet) -> bool {
+        let id = self.attack.id;
+        id == 0 || sheet.roles().manual.iter().any(|item| item.id == id)
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        self.attack.id == other.attack.id
     }
 }
 
 impl Page {
     pub(super) fn add_change(self, roll: Option<Scope>, opener: Opener) {
-        self.open_change(ChangeDraft::new(roll), opener);
+        self.open_form(ChangeDraft::new(roll), opener);
     }
 
     pub(super) fn edit_change(self, id: u32, opener: Opener) {
@@ -46,22 +149,12 @@ impl Page {
                 .map(|(_, change)| change.clone())
         });
         let Some(change) = change else { return };
-        let draft = ChangeDraft {
-            id: Some(id),
-            roll: matches!(change.scope, Scope::Roll(..)).then_some(change.scope),
-            change,
-        };
-        self.open_change(draft, opener);
-    }
-
-    fn open_change(self, draft: ChangeDraft, opener: Opener) {
-        self.change.set(draft);
-        let sheet = Sheet::new(move || change_sheet(self)).asks();
-        self.sheets.open(sheet, opener);
+        let roll = matches!(change.scope, Scope::Roll(..)).then_some(change.scope);
+        self.open_form(ChangeDraft::of(Some(id), roll, change), opener);
     }
 
     pub(super) fn open_named(self, id: Option<u32>, opener: Opener) {
-        let named = self.session.sheet.with_untracked(|s| {
+        let attack: Additional = self.session.sheet.with_untracked(|s| {
             let manual = &s.roles().manual;
             let known = id.and_then(|id| manual.iter().find(|item| item.id == id));
             known.cloned().unwrap_or(Additional {
@@ -69,9 +162,12 @@ impl Page {
                 ..Additional::default()
             })
         });
-        self.named.set(named);
-        let sheet = Sheet::new(move || named_sheet(self)).asks();
-        self.sheets.open(sheet, opener);
+        let form = NamedDraft {
+            start: attack.clone(),
+            attack,
+            open: false,
+        };
+        self.open_form(form, opener);
     }
 }
 
@@ -92,10 +188,7 @@ pub(super) fn change_rows(page: Page, roll: Option<Scope>) -> AnyView {
                 change.map(|(_, change)| get(s, change)).unwrap_or_default()
             })
         };
-        let name = read(|_, change| match change.name.trim() {
-            "" => "Change".into(),
-            name => name.into(),
-        });
+        let name = read(|_, change| change_name(change));
         Row::open(name, on(move |opener| page.edit_change(id, opener)))
             .value(read(|_, change| change.sum()))
             .note(read(|s, change| {
@@ -326,9 +419,14 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
             vec![
                 Row::act(
                     "Undo changes to this roll",
-                    on(move |_| {
+                    on(move |opener| {
+                        // The row goes away with its own press.
+                        let place = Place::of(opener);
                         page.session.act("Changes to the roll undone.", |all| {
                             all.current.undo_roll(source);
+                        });
+                        request_animation_frame(move || {
+                            place.focus();
                         });
                     }),
                 )
@@ -389,7 +487,7 @@ pub(super) fn roll_sheet(page: Page) -> AnyView {
                     let (at, count) = place.get_untracked();
                     let next = if forward { Some(at + 1) } else { at.checked_sub(1) };
                     if let Some(next) = next.filter(|next| *next <= count) {
-                        page.chosen.set(page.sequence.with_untracked(|s| s.rows.get(next).map(|roll| roll.source)));
+                        page.session.chosen.set(page.sequence.with_untracked(|s| s.rows.get(next).map(|roll| roll.source)));
                     }
                 }>
                 {icons::chevron_right("tool-row-chevron")}
@@ -426,9 +524,10 @@ fn weapon_sheet(page: Page) -> AnyView {
             .find(|roll| roll.source == source);
         row.map(|roll| roll.name).unwrap_or_default()
     });
+    let group = own_id();
     let pick = move |id: Option<WeaponId>, name: String, note: String| {
         Row::pick(
-            "roll-weapon",
+            group.clone(),
             name,
             read_for(sheet, (source, id), |s, (source, id)| {
                 s.roles().explicit_weapon(source) == id
@@ -482,9 +581,10 @@ fn change_sheet(page: Page) -> AnyView {
         });
         page.sheets.close(Close::Done);
     };
+    let group = own_id();
     let picks = scopes.into_iter().map(|(scope, name)| {
         Row::pick(
-            "change-scope",
+            group.clone(),
             name,
             read_for(draft, scope, |d, scope| d.change.scope == scope),
             write_for(draft, scope, |d, (), scope| d.change.scope = scope),
@@ -492,6 +592,7 @@ fn change_sheet(page: Page) -> AnyView {
         .view()
     });
     let mut body = vec![
+        page.form_note(),
         rows(vec![
             step(
                 "To hit",
@@ -553,10 +654,10 @@ fn change_sheet(page: Page) -> AnyView {
 fn named_sheet(page: Page) -> AnyView {
     let draft = page.named;
     let sheet = page.session.sheet;
-    let id = draft.with_untracked(|d| d.id);
+    let id = draft.with_untracked(|d| d.attack.id);
     let known = id != 0;
     let save = move |()| {
-        let mut attack = draft.get_untracked();
+        let mut attack = draft.get_untracked().attack;
         sheet.update(|s| {
             if known {
                 if let Some(stored) = s.roles_mut().manual.iter_mut().find(|item| item.id == id) {
@@ -569,37 +670,39 @@ fn named_sheet(page: Page) -> AnyView {
         });
         page.sheets.close(Close::Done);
     };
+    let group = own_id();
     let weapons = page.hand_weapons().into_iter().map(|(id, name, note)| {
         Row::pick(
-            "named-weapon",
+            group.clone(),
             name,
-            read_for(draft, id, |d, id| d.weapon == Some(id)),
-            write_for(draft, id, |d, (), id| d.weapon = Some(id)),
+            read_for(draft, id, |d, id| d.attack.weapon == Some(id)),
+            write_for(draft, id, |d, (), id| d.attack.weapon = Some(id)),
         )
         .note(note)
         .view()
     });
     let mut body = vec![
+        page.form_note(),
         rows(vec![
             entry(
                 "Name",
                 "Trip",
-                read(draft, |d| d.name.clone()),
-                write(draft, |d, text| d.name = text),
+                read(draft, |d| d.attack.name.clone()),
+                write(draft, |d, text| d.attack.name = text),
             )
             .view(),
             step(
                 "To hit",
-                read(draft, |d| d.step),
-                write(draft, |d, n| d.step = n),
+                read(draft, |d| d.attack.step),
+                write(draft, |d, n| d.attack.step = n),
             )
             .view(),
             segments(
                 "Hand",
                 &["Primary hand", "Off hand"],
-                read(draft, |d| d.hand as usize),
+                read(draft, |d| d.attack.hand as usize),
                 write(draft, |d, index| {
-                    d.hand = if index == 0 { Hand::Primary } else { Hand::Off };
+                    d.attack.hand = if index == 0 { Hand::Primary } else { Hand::Off };
                 }),
             ),
         ]),

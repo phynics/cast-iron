@@ -182,7 +182,7 @@ A sheet is a modal `<dialog>`. Filter menus and other disclosures stay in the pa
 - **`.install-sheet`:** the iOS install guide, `Add Cast Iron to your Home Screen`. Three steps with an icon each (Share, Add to Home Screen, Add), then a `Done` `.btn`. It is at most 22rem wide, a `--surface` box with the card radius and a dimmed backdrop. Esc and `Done` close it and return focus to the control that opened it.
 - **`.panic-notice`:** the notice that a panic shows (`Cast Iron hit an error and may have stopped following your taps. Your library and bookmarks are safe. Reload to carry on.`). It is an `alertdialog` on `--error-bg` with an `--error` border, built from plain DOM outside the reactive tree, with a `.btn-primary` `Reload` that takes focus. Esc does not close it; only a reload does.
 
-- **`.attack-dialog`** opens a single weapon draft over the shared `--backdrop`. The scrolling body keeps the name, type, base damage, enhancement, and default use together. The body shows the bow’s printed STR rating for composite bows, a hypothetical primary roll, and collapsed ability and bonus choices. The footer keeps Cancel and Save in reach. Escape and Cancel discard the draft. Back closes the dialog and keeps a changed draft: a line above the worksheet says that a weapon is not saved, and `Continue editing` opens it again. Closing returns focus to the control that opened it.
+- **`.tool-sheets`:** the sheets of a tool, one dialog with its levels (see Rows and sheets of a tool).
 
 ## Shell
 
@@ -398,8 +398,10 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 - **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens something. A row that acts at once has its name in `--accent` and no chevron.
 - **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar, a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
 - **What cannot be used** is one muted line with its reason, not a disabled control.
-- **Sheets** come from the bottom edge on a phone and stand in the middle from 48 × 40 rem. The title and the last line keep their place while the rest scrolls, and a sheet that changes a result shows it beside its title. A sheet can open another over it. Back closes one sheet, Escape and `Done` too, and a press beside a sheet closes all of them. A form stays open until `Cancel` or `Save`.
-- **The notice** stands at the bottom of the view with what just happened and `Undo`.
+- **Sheets** come from the bottom edge on a phone and stand in the middle from 48 × 40 rem. The title and the last line keep their place while the rest scrolls, and a sheet that changes a result shows it beside its title. A sheet can open another over it. Back closes one sheet, Escape and `Done` too, and a press beside a sheet closes all of them. The focus goes back to the control that opened the sheet, or to the nearest row when that is gone, and the page does not scroll for it.
+- **Forms** have `Cancel` and `Save`, and a press beside them does nothing. Back can be a mistake, so it puts a form with input away, and the notice offers `Continue` and `Discard`. `Cancel` and Escape drop the input. When the reader asks for another form of the same kind first, the one that was put away opens and says so in one line.
+- **The notice** stands at the bottom of the view with what just happened and `Undo`. While a sheet is open it stands over the last line of the sheet.
+- **Touch.** Every control is 44 px high for a finger. The box of a number looks smaller than the area that takes the tap.
 - **No descriptions.** A row name says what it is.
 
 ### Attack routine
@@ -410,10 +412,11 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 - **The sum of a roll.** `To hit` and `Damage` side by side, each a total over its parts. All parts stand on lines of one height, 44 px for a finger. The name of a part links to its rule. Below them are the weapon of this roll, its use and its changes. On a phone it is a sheet with `Previous roll` and `Next roll`; in a view of 48 × 40 rem and more it stands under the rolls and the chosen roll has an accent edge.
 - **Two columns** from 44 rem of the tool's own width: the rolls at the left, which stay in view, and the inputs at the right.
 - **The pinned line.** In one column `.attack-bar` repeats the bonuses and the first damage under the masthead when the rolls have scrolled away. It is only for the eye and the finger. One polite live region announces a changed result after it has stood still for 0.9 s.
-- **This turn** has the options that the character has, with their effect on these rolls. `Clear turn` clears them and can be undone.
+- **This turn** has the options that the character has, with their effect on these rolls. `Clear turn` clears them, the named attacks and every change to a single roll (its weapon, its use and what was added to it). One `Undo` brings all of it back.
 - **Setup** has the weapon in each hand, the grip, the natural attacks, the character, and the rare actions in one sheet.
 - **First visit.** A line that says what to add, `Add weapon`, and the values of the character. The values leave the page when the reader has entered them.
-- **Weapon form.** Back puts it away with its input, and the notice offers `Continue` and `Discard`.
+- **Weapon form.** Its title line shows the bonus and the damage of the weapon, with its critical and its extra damage.
+- **Coming back.** The chosen roll and its open sum stay while the reader follows a link to a rule. A return to the app reads the saved characters again and keeps the page as it is.
 - The weapons, the values, the feats, the weapon in each hand and the grip are saved on the device ([decision](docs/decisions/2026-12-24-the-attack-routine-saves-characters.md)). The turn clears on a reload. A two-handed weapon in a one-handed grip has a note below `Grip`.
 
 **Number fields.** In every tool a tap or a Tab into an `input[type=number]` selects its value, so typing replaces it. A second tap in the same field places the caret. `views/number_fields.rs` does this for the whole app from the window; a new field needs no code.

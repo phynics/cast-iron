@@ -105,7 +105,7 @@ fn mixed_roll_uses_and_manual_overrides_stay_on_their_source() {
     assert_eq!(sheet.sequence().rows[0].weapon, Some(axe));
     sheet.choose_routine(Routine::Full);
     assert_eq!(sheet.sequence().rows[2].weapon, Some(bow));
-    sheet.roles_mut().restore_all();
+    sheet.undo_rolls();
     assert_eq!(bonuses(&sheet.sequence()), [12, 12, 7]);
     assert!(sheet.weapon(bow).is_some());
     assert!(sheet.combat.extra);
@@ -292,11 +292,9 @@ fn secondary_roles_and_scoped_modifiers_keep_identity() {
         math(&sheet.sequence(), Source::Natural(claw, 1)).bonus(),
         14
     );
-    sheet.roles_mut().restore_all();
+    // The change was for this roll alone, so it goes with the changes to rolls.
+    sheet.undo_rolls();
     assert_eq!(sheet.sequence().rows[3].weapon, Some(claw));
-    assert_eq!(math(&sheet.sequence(), source).bonus(), 18);
-    sheet.clear_turn();
-    sheet.combat.natural = true;
     assert_eq!(math(&sheet.sequence(), source).bonus(), 14);
 }
 
@@ -654,7 +652,7 @@ fn preview_uses_the_primary_role_and_profile_removal_leaves_a_gap() {
             .math
             .is_none()
     );
-    sheet.roles_mut().restore_all();
+    sheet.undo_rolls();
     assert_eq!(
         sheet
             .sequence()
@@ -1188,7 +1186,7 @@ fn power_attack_and_deadly_aim_need_a_roll_that_they_change() {
     // All rolls are thrown, but the attack of opportunity is still a melee attack.
     sheet.set_use(Source::Primary(0), axe, Use::Thrown);
     assert_eq!(available(&sheet), (true, true));
-    sheet.roles_mut().restore_all();
+    sheet.undo_rolls();
     sheet.weapons[0].1.set_family(Family::Bow);
     assert_eq!(available(&sheet), (false, true));
 }
@@ -1518,4 +1516,49 @@ fn the_turn_loses_what_the_character_no_longer_has() {
     sheet.settle();
     assert_eq!(sheet.routine, Routine::Full);
     assert_eq!(sheet.combat, Combat::default());
+}
+
+#[test]
+fn clear_turn_takes_the_changes_of_single_rolls_and_one_undo_brings_them_back() {
+    let (mut sheet, axe) = armed();
+    let club = sheet.add_weapon(weapon("Club", Family::Ordinary));
+    let plain = sheet.clone();
+    let change = |scope| Modifier {
+        scope,
+        name: String::new(),
+        attack: 2,
+        damage: 0,
+        extra: ExtraDamage::default(),
+    };
+    let source = Source::Primary(0);
+    let changes: [&dyn Fn(&mut Worksheet); 3] = [
+        &|s| s.roles_mut().pick(source, Some(club)),
+        &|s| s.set_use(source, axe, Use::Thrown),
+        &|s| (s.modifiers).push((90, change(Scope::Roll(Routine::Full, source)))),
+    ];
+    for apply in changes {
+        let mut sheet = plain.clone();
+        apply(&mut sheet);
+        assert!(sheet.is_changed(source) && sheet.has_changed_rolls() && sheet.has_turn());
+        let changed = sheet.clone();
+        sheet.clear_turn();
+        assert!(!sheet.is_changed(source) && !sheet.has_turn());
+        assert_eq!(sheet, plain);
+        let roster = |current: &Worksheet| Roster {
+            current: current.clone(),
+            others: Vec::new(),
+        };
+        let undo = Undo::new("Turn cleared.".into(), roster(&changed), roster(&sheet));
+        assert!(undo.stands(&sheet, &[]));
+        assert_eq!(undo.before.current, changed);
+    }
+    // The rolls go back, and the turn stays.
+    sheet.combat.haste = true;
+    sheet.modifiers.push((91, change(Scope::All)));
+    let turn = sheet.clone();
+    for apply in changes {
+        apply(&mut sheet);
+    }
+    sheet.undo_rolls();
+    assert_eq!(sheet, turn);
 }

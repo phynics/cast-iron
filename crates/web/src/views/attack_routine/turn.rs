@@ -158,7 +158,7 @@ pub(super) fn turn(page: Page) -> AnyView {
         "Clear turn",
         on(move |_| {
             // The button goes away with its own press.
-            page.focus_in_place(TURN);
+            focus_id(TURN);
             page.session
                 .act("Turn cleared.", |all| all.current.clear_turn());
         }),
@@ -279,11 +279,11 @@ pub(super) fn setup(page: Page) -> AnyView {
             vec![
                 hand_row(Hand::Primary, |page| weapons_sheet(page, Hand::Primary)),
                 when(
-                    // A bow has one grip.
+                    // A bow has one grip. A crossbow can have a second one beside it.
                     read(sheet, |s| {
                         let weapon = s.who.primary.and_then(|id| s.weapon(id));
-                        s.grip() == Grip::Pair
-                            || weapon.is_none_or(|w| w.default_use != Use::Projectile)
+                        let bow = |w: &Weapon| matches!(w.family, Family::Bow | Family::Composite);
+                        s.grip() == Grip::Pair || !weapon.is_some_and(bow)
                     }),
                     vec![grip.view()],
                 ),
@@ -352,9 +352,10 @@ fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
     set: fn(&mut Worksheet, T),
 ) -> AnyView {
     let sheet = page.session.sheet;
+    let group = own_id();
     let picks = all.into_iter().map(|(item, name)| {
         Row::pick(
-            title,
+            group.clone(),
             name,
             derive(move || sheet.with(get) == item),
             on(move |()| sheet.update(|s| set(s, item))),
@@ -408,10 +409,11 @@ fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
             .map(|(id, _)| id.0)
             .collect()
     });
+    let group = own_id();
     let row = move |id: u32| {
         let id = WeaponId(id);
         Row::pick(
-            "held-weapon",
+            group.clone(),
             derive(move || page.weapon_name(Some(id))),
             read_for(sheet, (hand, id), |s, (hand, id)| held(s, hand) == Some(id)),
             write_for(sheet, (hand, id), |s, (), (hand, id)| match hand {
@@ -454,12 +456,8 @@ fn more_sheet(page: Page) -> AnyView {
         });
     };
     let undo = move |_| {
-        if sheet.with_untracked(|s| s.roles().has_overrides()) {
-            page.session.act("Roll changes undone.", |all| {
-                all.current.roles_mut().restore_all();
-            });
-            page.sheets.close_all(Close::Done);
-        }
+        (page.session).act("Roll changes undone.", |all| all.current.undo_rolls());
+        page.sheets.close_all(Close::Done);
     };
     let list = rows(vec![
         Row::open(
@@ -470,7 +468,10 @@ fn more_sheet(page: Page) -> AnyView {
         Row::act("Copy routine", on(copy))
             .value(read(copied, String::clone))
             .view(),
-        Row::act("Undo all roll changes", on(undo)).view(),
+        when(
+            read(sheet, Worksheet::has_changed_rolls),
+            vec![Row::act("Undo all roll changes", on(undo)).view()],
+        ),
         Row::act("Reset everything", on(move |opener| page.ask_reset(opener))).view(),
     ]);
     let copied = view! {

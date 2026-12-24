@@ -8214,6 +8214,17 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   text-decoration: none;
 }
 
+.tool-page {
+  /* What the navigation covers at the bottom. */
+  --tab-bar: 0rem;
+}
+
+@media (max-width: 47.99rem) {
+  .tool-page {
+    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+}
+
 .tool-page [hidden] {
   display: none;
 }
@@ -8340,6 +8351,10 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   background: none;
   font: 700 1.25rem/1 var(--font-text);
   touch-action: manipulation;
+}
+
+.tool-row .tool-number {
+  cursor: text;
 }
 
 .tool-number {
@@ -8699,6 +8714,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .tool-toast {
+  display: grid;
+  gap: var(--space-1);
   position: sticky;
   inset-block-end: calc(var(--space-3) + var(--tab-bar, 0rem));
   z-index: 4;
@@ -8726,17 +8743,56 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   min-block-size: var(--touch);
 }
 
-/* Attack routine (#1016) */
-.attack-view {
-  --tab-bar: 0rem;
-  /* The padding of the page, which the pinned line covers. */
-  --page-edge: var(--space-4);
+/* In a sheet the notices have a place of their own, so they cover nothing. */
+.tool-sheet .tool-toast {
+  flex: none;
+  position: static;
 }
 
-@media (max-width: 47.99rem) {
-  .attack-view {
-    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+.tool-sheet .tool-toast p {
+  margin: var(--space-2) var(--space-3);
+  background: var(--surface);
+}
+
+/* A finger needs 44 px. The box of a number keeps its look inside that. */
+@media (pointer: coarse) {
+  .tool-number {
+    isolation: isolate;
+    position: relative;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    border: 0;
+    background: none;
   }
+
+  .tool-number::before {
+    content: "";
+    position: absolute;
+    inset: 0.3125rem 0.125rem;
+    z-index: -1;
+    border: 1px solid var(--control-edge);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .tool-number:focus-within {
+    outline: 0;
+  }
+
+  .tool-number:focus-within::before {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .tool-entry :is(input, select) {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* Attack routine (#1016) */
+.attack-view {
+  /* The padding of the page, which the pinned line covers. */
+  --page-edge: var(--space-4);
 }
 
 @media (max-width: 30rem) {

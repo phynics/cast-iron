@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::state::live;
+use super::state::{live, memo};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 
@@ -28,10 +28,11 @@ impl Words {
     }
 }
 
-/// An id for a note, as two sheets can have a row of the same name.
-fn note_id() -> String {
+/// A name that nothing else on the page has: the id of a note, or the name of a list of choices.
+/// Two sheets, or two rows of a list, can show the same row at the same time.
+pub(crate) fn own_id() -> String {
     static LAST: AtomicU32 = AtomicU32::new(0);
-    format!("tool-note-{}", LAST.fetch_add(1, Ordering::Relaxed))
+    format!("tool-{}", LAST.fetch_add(1, Ordering::Relaxed))
 }
 
 impl From<&str> for Words {
@@ -78,8 +79,8 @@ enum Control {
     },
     Switch(Signal<bool>, Callback<bool>),
     Pick {
-        /// The same for every choice of the list.
-        group: &'static str,
+        /// The same for every choice of one list, and for no other list: see [`own_id`].
+        group: String,
         checked: Signal<bool>,
         pick: Callback<()>,
         edit: Option<Callback<Opener>>,
@@ -121,13 +122,13 @@ impl Row {
     }
 
     /// A row that is on or off.
-    pub(crate) fn switch(name: &'static str, value: Signal<bool>, set: Callback<bool>) -> Self {
+    pub(crate) fn switch(name: impl Into<Words>, value: Signal<bool>, set: Callback<bool>) -> Self {
         Self::new(name.into(), Control::Switch(value, set))
     }
 
     /// One choice of a list.
     pub(crate) fn pick(
-        group: &'static str,
+        group: impl Into<String>,
         name: impl Into<Words>,
         checked: Signal<bool>,
         pick: Callback<()>,
@@ -136,7 +137,7 @@ impl Row {
         Self::new(
             name.into(),
             Control::Pick {
-                group,
+                group: group.into(),
                 checked,
                 pick,
                 edit,
@@ -196,12 +197,12 @@ impl Row {
             }
             .into_fresh(),
             Control::Switch(on, set) => {
-                let label = name.get();
-                let id = note_id();
+                let label = name.clone();
+                let id = own_id();
                 view! {
                     <label class="tool-row">
-                        <span class="tool-row-name"><span>{label.clone()}</span><small id=id.clone()>{words(note)}</small></span>
-                        <input type="checkbox" role="switch" class="tool-switch" aria-label=label aria-describedby=id
+                        <span class="tool-row-name"><span>{words(name)}</span><small id=id.clone()>{words(note)}</small></span>
+                        <input type="checkbox" role="switch" class="tool-switch" aria-label=move || label.get() aria-describedby=id
                             prop:checked=move || on.get() on:change=move |event| set.run(event_target_checked(&event)) />
                     </label>
                 }
@@ -288,7 +289,7 @@ fn line(class: &'static str, name: Words, note: Words, value: Words) -> AnyView 
 
 /// A number between a minus and a plus. The number can also be typed.
 pub(crate) struct Step {
-    pub(crate) name: &'static str,
+    pub(crate) name: String,
     pub(crate) value: Signal<i32>,
     pub(crate) set: Callback<i32>,
     pub(crate) min: i32,
@@ -298,9 +299,9 @@ pub(crate) struct Step {
 }
 
 /// A bonus or a penalty.
-pub(crate) fn step(name: &'static str, value: Signal<i32>, set: Callback<i32>) -> Step {
+pub(crate) fn step(name: impl Into<String>, value: Signal<i32>, set: Callback<i32>) -> Step {
     Step {
-        name,
+        name: name.into(),
         value,
         set,
         min: -99,
@@ -334,18 +335,20 @@ impl Step {
             has_sign,
         } = self;
         // The number takes the arrow keys, so Tab goes past the two buttons.
-        let nudge = move |by: i32, words: &str, sign: &'static str| {
+        let nudge = |by: i32, words: &str, sign: &'static str| {
             view! {
                 <button type="button" tabindex="-1" aria-label=format!("{name}: {words}")
                     on:click=move |_| set.run((value.get_untracked() + by).clamp(min, max))>{sign}</button>
             }
         };
+        let (less, more) = (nudge(-1, "one less", "−"), nudge(1, "one more", "+"));
         view! {
             <div class="tool-row tool-step">
-                <span class="tool-row-name" aria-hidden="true">{name}</span>
+                <span class="tool-row-name" aria-hidden="true">{name.clone()}</span>
                 <span class="tool-nudge">
-                {nudge(-1, "one less", "−")}
-                <span class="tool-number">
+                {less}
+                // A finger that lands beside the digits reaches the field too.
+                <label class="tool-number">
                     <span aria-hidden="true">{move || (has_sign && value.get() >= 0).then_some("+")}</span>
                     <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=name
                         style:inline-size=move || format!("{}ch", value.get().to_string().len())
@@ -367,8 +370,8 @@ impl Step {
                             set.run(number);
                             target.set_value(&number.to_string());
                         } />
-                </span>
-                {nudge(1, "one more", "+")}
+                </label>
+                {more}
                 </span>
             </div>
         }
@@ -378,20 +381,30 @@ impl Step {
 
 /// Two to four short choices in one bar, under their name.
 pub(crate) fn segments(
-    name: &'static str,
-    choices: &'static [&'static str],
+    name: impl Into<String>,
+    choices: &[&str],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
+    segments_view(name.into(), choices, value, set)
+}
+
+fn segments_view(
+    name: String,
+    choices: &[&str],
+    value: Signal<usize>,
+    set: Callback<usize>,
+) -> AnyView {
+    let group = own_id();
     let choices: Vec<_> = choices
         .iter()
         .enumerate()
         .map(|(index, choice)| {
             view! {
                 <label>
-                    <input type="radio" name=name prop:checked=move || value.get() == index
+                    <input type="radio" name=group.clone() prop:checked=move || value.get() == index
                         on:change=move |_| set.run(index) />
-                    <span>{*choice}</span>
+                    <span>{choice.to_string()}</span>
                 </label>
             }
         })
@@ -408,15 +421,23 @@ pub(crate) fn segments(
 /// A choice from a longer list in a row, with the list of the system. A choice is its place in the
 /// type and its label.
 pub(crate) fn choice(
-    name: &'static str,
+    name: impl Into<String>,
     choices: impl Into<Signal<Vec<(usize, String)>>>,
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
-    let choices = choices.into();
+    choice_view(name.into(), choices.into(), value, set)
+}
+
+fn choice_view(
+    name: String,
+    choices: Signal<Vec<(usize, String)>>,
+    value: Signal<usize>,
+    set: Callback<usize>,
+) -> AnyView {
     view! {
         <label class="tool-row tool-entry">
-            <span class="tool-row-name">{name}</span>
+            <span class="tool-row-name">{name.clone()}</span>
             // The text of the label takes in the options, so the list has its name for itself.
             <select aria-label=name on:change=move |event| {
                 if let Ok(index) = event_target_value(&event).parse() {
@@ -438,8 +459,8 @@ pub(crate) fn choice(
 
 /// A row with a text field.
 pub(crate) struct Entry {
-    name: &'static str,
-    placeholder: &'static str,
+    name: String,
+    placeholder: String,
     value: Signal<String>,
     set: Callback<String>,
     /// What is wrong or unusual with the text, and whether the form refuses it.
@@ -448,14 +469,14 @@ pub(crate) struct Entry {
 }
 
 pub(crate) fn entry(
-    name: &'static str,
-    placeholder: &'static str,
+    name: impl Into<String>,
+    placeholder: impl Into<String>,
     value: Signal<String>,
     set: Callback<String>,
 ) -> Entry {
     Entry {
-        name,
-        placeholder,
+        name: name.into(),
+        placeholder: placeholder.into(),
         value,
         set,
         message: None,
@@ -484,11 +505,11 @@ impl Entry {
             message,
             first,
         } = self;
-        let id = note_id();
+        let id = own_id();
         let message = move || message.map(|message| message.get()).unwrap_or_default();
         view! {
             <label class="tool-row tool-entry">
-                <span class="tool-row-name">{name}
+                <span class="tool-row-name">{name.clone()}
                     <small id=id.clone() data-error=move || message().1.then_some("")>{move || message().0}</small>
                 </span>
                 <input type="text" maxlength="80" autocomplete="off" placeholder=placeholder autofocus=first
@@ -502,14 +523,18 @@ impl Entry {
 
 /// Rows that most readers do not need, behind their name.
 pub(crate) fn fold(
-    title: &'static str,
+    title: impl Into<Words>,
     note: impl Into<Words>,
     open: bool,
     content: Vec<AnyView>,
 ) -> AnyView {
+    fold_view(title.into(), note.into(), open, content)
+}
+
+fn fold_view(title: Words, note: Words, open: bool, content: Vec<AnyView>) -> AnyView {
     view! {
         <details class="tool-fold" open=open>
-            <summary>{icons::chevron_right("disclosure-chevron")}<span>{title}</span><small>{words(note)}</small></summary>
+            <summary>{icons::chevron_right("disclosure-chevron")}<span>{words(title)}</span><small>{words(note)}</small></summary>
             {content}
         </details>
     }
@@ -517,9 +542,17 @@ pub(crate) fn fold(
 }
 
 /// A button with the classes of the app.
-pub(crate) fn button(class: &'static str, label: &'static str, press: Callback<Opener>) -> AnyView {
+pub(crate) fn button(
+    class: &'static str,
+    label: impl Into<Words>,
+    press: Callback<Opener>,
+) -> AnyView {
+    button_view(class, label.into(), press)
+}
+
+fn button_view(class: &'static str, label: Words, press: Callback<Opener>) -> AnyView {
     view! {
-        <button type="button" class=class on:click=move |event| press.run(pressed(&event))>{label}</button>
+        <button type="button" class=class on:click=move |event| press.run(pressed(&event))>{words(label)}</button>
     }
     .into_fresh()
 }
@@ -532,16 +565,30 @@ pub(crate) struct Notice {
 }
 
 /// The line for a notice, at the bottom of the view.
+#[allow(dead_code, reason = "for a tool with one notice")]
 pub(crate) fn toast(notice: Signal<Option<Notice>>) -> AnyView {
-    let line = live(move || match notice.get() {
-        Some(Notice { text, actions }) => {
-            let actions: Vec<_> = actions
-                .into_iter()
-                .map(|(label, run)| button("text-btn", label, run))
-                .collect();
-            view! { <p><span>{text}</span>{actions}</p> }.into_any()
-        }
-        None => ().into_any(),
+    toasts(vec![notice])
+}
+
+/// A line for each notice that there is.
+pub(crate) fn toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
+    let lines = notices.into_iter().map(|notice| {
+        // A line stands until its text changes, so that it is said once.
+        let text = memo(move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone())));
+        live(move || {
+            text.track();
+            match untrack(|| notice.get()) {
+                Some(Notice { text, actions }) => {
+                    let actions: Vec<_> = actions
+                        .into_iter()
+                        .map(|(label, run)| button("text-btn", label, run))
+                        .collect();
+                    view! { <p><span>{text}</span>{actions}</p> }.into_any()
+                }
+                None => ().into_any(),
+            }
+        })
     });
-    view! { <div class="tool-toast" role="status">{line}</div> }.into_fresh()
+    let lines: Vec<_> = lines.collect();
+    view! { <div class="tool-toast" role="status">{lines}</div> }.into_fresh()
 }

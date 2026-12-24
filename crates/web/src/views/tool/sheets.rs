@@ -6,9 +6,9 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Opener, button, keyed};
+use super::rows::{Notice, Opener, button, keyed, toasts};
 use super::state::on;
-use crate::focus_guard::focus_by_id;
+use crate::route;
 use crate::views::dialog_entries::DialogEntries;
 use crate::views::fresh::IntoFresh;
 
@@ -56,7 +56,7 @@ impl Sheet {
 pub(crate) struct Sheets {
     /// The open sheets from the lowest, each with a number of its own.
     stack: RwSignal<Vec<(u32, Sheet)>>,
-    openers: StoredValue<Vec<Opener>, LocalStorage>,
+    openers: StoredValue<Vec<Place>, LocalStorage>,
     last: StoredValue<u32>,
     entries: DialogEntries,
     /// The id of the element that takes the focus when the opener of a sheet has gone.
@@ -80,7 +80,7 @@ impl Sheets {
 
     pub(crate) fn open(self, sheet: Sheet, opener: Opener) {
         self.last.update_value(|last| *last += 1);
-        self.openers.update_value(|openers| openers.push(opener));
+        (self.openers).update_value(|openers| openers.push(Place::of(opener)));
         self.stack
             .update(|stack| stack.push((self.last.get_value(), sheet)));
         self.entries.set(self.depth());
@@ -107,7 +107,7 @@ impl Sheets {
         let opener = self
             .openers
             .try_update_value(|openers| {
-                let opener = openers.get(depth).cloned().flatten();
+                let opener = openers.get(depth).cloned();
                 openers.truncate(depth);
                 opener
             })
@@ -123,20 +123,40 @@ impl Sheets {
         }
         self.after.run(());
         request_animation_frame(move || {
-            // A hidden element does not take the focus.
-            let took = opener.is_some_and(|opener| {
-                let _ = opener.focus();
-                document().active_element().as_ref() == Some(&opener)
-            });
-            if !took && depth == 0 {
-                focus_by_id(self.home);
+            if !opener.is_some_and(|opener| opener.focus()) {
+                self.focus_title();
             }
         });
     }
 
+    /// Moves the focus to the title of the sheet on top, or of the page: for a button that goes
+    /// away with its own press. The page keeps its place.
+    pub(crate) fn focus_title(self) {
+        let top = (self.stack).with_untracked(|stack| stack.last().map(|(id, _)| title_id(*id)));
+        focus_id(top.as_deref().unwrap_or(self.home));
+    }
+
+    /// Whether the page opens on a history entry that a sheet has left, such as with Back from a
+    /// page that a link in the sheet led to. A sheet that opens before the dialog is built takes the
+    /// entry; else the dialog goes back over it.
+    pub(crate) fn come_back(self) -> bool {
+        route::layer_level(route::DIALOG_FIELD) > 0
+    }
+
     /// The dialog. `forward` can open a sheet again on the history entry that it left, and returns
     /// false when there is none.
+    #[allow(dead_code, reason = "for a tool without notices")]
     pub(crate) fn dialog(self, forward: impl Fn() -> bool + 'static) -> AnyView {
+        self.dialog_with(Vec::new(), forward)
+    }
+
+    /// The dialog of a page that has notices. While a sheet is open the page is out of reach, so the
+    /// sheet shows them too, over its last line.
+    pub(crate) fn dialog_with(
+        self,
+        notices: Vec<Signal<Option<Notice>>>,
+        forward: impl Fn() -> bool + 'static,
+    ) -> AnyView {
         let dialog = NodeRef::<leptos::html::Dialog>::new();
         self.entries
             .watch(move |level| self.close_to(level, Close::Back), forward);
@@ -157,6 +177,7 @@ impl Sheets {
         });
         let level = move |id: u32| {
             provide_context(Level(id));
+            provide_context(Notices(notices.clone()));
             let view = self.stack.with_untracked(|stack| {
                 let sheet = stack.iter().find(|(open, _)| *open == id);
                 sheet.map(|(_, sheet)| sheet.view.clone())
@@ -211,12 +232,15 @@ impl Sheets {
         foot: Vec<AnyView>,
     ) -> AnyView {
         let id = title_id(expect_context::<Level>().0);
+        let notices = use_context::<Notices>().filter(|notices| !notices.0.is_empty());
+        let notices = notices.map(|notices| toasts(notices.0));
         view! {
             <div class="tool-sheet-head">
                 <h2 id=id tabindex="-1">{title}</h2>
                 <span class="tool-sheet-result">{result}</span>
             </div>
             <div class="tool-sheet-body">{body}</div>
+            {notices}
             <div class="tool-sheet-foot">{foot}</div>
         }
         .into_any()
@@ -267,6 +291,79 @@ fn title_id(id: u32) -> String {
 #[derive(Clone, Copy)]
 struct Level(u32);
 
+#[derive(Clone)]
+struct Notices(Vec<Signal<Option<Notice>>>);
+
+/// Where a press started: the control, and its number among the controls of all rows, which finds
+/// its neighbor when it is gone.
+#[derive(Clone)]
+pub(crate) struct Place {
+    control: Opener,
+    number: Option<usize>,
+}
+
+impl Place {
+    /// Take it before the change that can remove the control.
+    pub(crate) fn of(control: Opener) -> Self {
+        let number = (control.as_ref())
+            .and_then(|control| row_controls().iter().position(|other| other == control));
+        Self { control, number }
+    }
+
+    /// Gives the focus to the control, or to the nearest one of a row. The page keeps its place.
+    /// Returns false when nothing took it.
+    pub(crate) fn focus(&self) -> bool {
+        // What is hidden or behind the dialog does not take the focus.
+        if self.control.as_ref().is_some_and(focus_still) {
+            return true;
+        }
+        let Some(number) = self.number else {
+            return false;
+        };
+        let controls = row_controls();
+        let (before, after) = controls.split_at(number.min(controls.len()));
+        let mut before = before.iter().rev();
+        let mut after = after.iter();
+        loop {
+            // The next row has moved to the place of the one that is gone.
+            let pair = [after.next(), before.next()];
+            if pair.iter().flatten().any(|control| focus_still(control)) {
+                return true;
+            }
+            if pair == [None, None] {
+                return false;
+            }
+        }
+    }
+}
+
+/// Every control of a row that has a Tab stop, in the order of the page.
+fn row_controls() -> Vec<web_sys::HtmlElement> {
+    let found = document()
+        .query_selector_all(".tool-rows :is(a, button:not([tabindex]), input, select)")
+        .ok();
+    let Some(found) = found else {
+        return Vec::new();
+    };
+    let controls = (0..found.length()).filter_map(|index| found.get(index)?.dyn_into().ok());
+    controls.collect()
+}
+
+/// Focuses without a scroll. Returns whether the element took the focus.
+fn focus_still(element: &web_sys::HtmlElement) -> bool {
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    let _ = element.focus_with_options(&options);
+    document().active_element().as_ref() == Some(element)
+}
+
+/// Focuses the element with this id and leaves the page where it is.
+pub(crate) fn focus_id(id: &str) -> bool {
+    let element = document().get_element_by_id(id);
+    let element = element.and_then(|element| element.dyn_into().ok());
+    element.is_some_and(|element| focus_still(&element))
+}
+
 /// The focus goes to the field that asks for it, else to the title. It stays where it is inside
 /// the sheet, so that a row keeps it when the sheet that it opened closes.
 fn focus_into(id: u32) {
@@ -275,7 +372,7 @@ fn focus_into(id: u32) {
             .is_ok_and(|sheet| sheet.is_some())
     });
     if !inside && !focus_field(".tool-sheet:not([hidden]) [autofocus]") {
-        focus_by_id(&title_id(id));
+        focus_id(&title_id(id));
     }
 }
 

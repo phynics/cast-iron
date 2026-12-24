@@ -233,12 +233,13 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await expect(bonuses(page)).toHaveText(["+8", "+0"]);
   expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4) · Iterative");
 
-  // The change of one roll is not an option of the turn.
+  // The change of one roll goes with the turn, and one Undo brings both back.
   await button(page, "Clear turn").click();
-  await expect(bonuses(page)).toHaveText(["+10", "+0"]);
+  await expect(bonuses(page)).toHaveText(["+10", "+5"]);
   await expect(page.getByText("Turn cleared.")).toBeVisible();
   await button(page, "Undo").click();
   await expect(toggle(turn(page), "Power Attack")).toBeChecked();
+  await expect(bonuses(page)).toHaveText(["+8", "+0"]);
   await expect(page.getByText("Turn cleared.")).toBeHidden();
 
   // Without a clipboard the text stands there to copy by hand.
@@ -393,6 +394,10 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
   await row(sheet(page), "Undo all roll changes").click();
   await expect(rolls(page).nth(1)).toContainText("Bow");
 
+  // A bow has one grip. Two hand crossbows need the row.
+  await expect(row(setup(page), "Grip")).toBeHidden();
+  await pick(page, setup(page), "Weapon", "Crossbow");
+  await expect(row(setup(page), "Grip")).toBeVisible();
   await pick(page, setup(page), "Weapon", "Axe");
   await expect(rapid).toBeHidden();
   await expect(rolls(page)).toHaveCount(2);
@@ -491,8 +496,34 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
   await expect(page.locator(".attack-conditions")).toContainText("+4 Smite");
 
   await row(turn(page), "Smite").click();
+  // Its row is gone, so the focus goes to the next one, and the page stays where it is.
+  const place = await page.evaluate(() => scrollY);
   await row(sheet(page), "Remove this change").click();
   await expect(row(turn(page), "Smite")).toHaveCount(0);
+  await expect(toggle(turn(page), "Fight defensively")).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(place);
+
+  // Undo all roll changes takes a change that was added to one roll, and Undo brings it back.
+  await expect(bonuses(page)).toHaveText(["+11", "+11", "+6"]);
+  await openRoll(page, rolls(page).first());
+  await row(page.locator(".attack-panel").or(sheet(page)).first(), "Add a change").click();
+  await number(sheet(page), "To hit").fill("4");
+  await button(sheet(page), "Save").click();
+  await closeRoll(page);
+  await expect(bonuses(page)).toHaveText(["+15", "+11", "+6"]);
+  await row(setup(page), "Named attack, copy").click();
+  await row(sheet(page), "Undo all roll changes").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(bonuses(page)).toHaveText(["+11", "+11", "+6"]);
+  await expect(page.locator(".attack-rolls .tool-tag")).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(bonuses(page)).toHaveText(["+15", "+11", "+6"]);
+  await row(setup(page), "Named attack, copy").click();
+  await row(sheet(page), "Undo all roll changes").click();
+  await row(setup(page), "Named attack, copy").click();
+  await expect(row(sheet(page), "Undo all roll changes")).toBeHidden();
+  await done(page);
+
   await openRoll(page, named);
   const open = await page.locator(".attack-panel").count() ? page.locator(".attack-panel") : sheet(page);
   await row(open, "Named attack").click();
@@ -612,12 +643,19 @@ test("The line of rolls stays in view on a phone, covers no control, and a resul
 test("Touch targets are 44 px and the controls have their names", async ({ page }, info) => {
   await character(page, { bab: "6", str: "4" }, ["Power Attack"]);
   await add(page, "Longsword", { damage: "1d8" });
-  const small = () => page.locator(".attack-page").evaluate((root) =>
-    [...root.querySelectorAll<HTMLElement>("button, a, select, label:has(input)")]
+  // The boxes of numbers and text are lower with a mouse.
+  const controls = "button, a, label:has(input)" + (info.project.name === "mobile-chromium" ? ", select, input[type=text]" : "");
+  const small = () => page.locator(".attack-page").evaluate((root, controls) =>
+    [...root.querySelectorAll<HTMLElement>(controls)]
       .filter((el) => el.checkVisibility() && !el.closest(".crumbs, .attack-bar"))
+      .filter((el) => matchMedia("(pointer: coarse)").matches || !el.matches(".tool-number"))
       .filter((el) => el.getBoundingClientRect().height < 43.5)
-      .map((el) => `${el.textContent} ${el.getBoundingClientRect().height}`));
+      .map((el) => `${el.textContent} ${el.getBoundingClientRect().height}`), controls);
   expect(await small()).toEqual([]);
+  await editWeapon(page, "Longsword");
+  expect(await small()).toEqual([]);
+  await button(sheet(page), "Cancel").click();
+  await done(page);
   const sum = await openRoll(page, rolls(page).first());
   if (info.project.name === "mobile-chromium") expect(await small()).toEqual([]);
   await expect(part(sum, "To hit", "Base attack")).toHaveText("+6");
@@ -814,6 +852,41 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await noEntry();
   expect(await page.evaluate(() => history.length)).toBe(base + 1);
 
+  // A form that was put away comes before another weapon, and says why.
+  await editWeapon(page, "Longsword");
+  await number(sheet(page), "Enhancement").fill("2");
+  await page.goBack();
+  await expect(sheet(page).getByText("Longsword not saved")).toBeVisible();
+  await row(sheet(page), "Add weapon").click();
+  await expect(name).toHaveValue("Longsword");
+  await expect(sheet(page).getByText("Save or cancel this before you open another.")).toBeVisible();
+  await button(sheet(page), "Cancel").click();
+  await row(sheet(page), "Add weapon").click();
+  await expect(name).toHaveValue("");
+  await expect(sheet(page).getByText("Save or cancel this")).toBeHidden();
+  await button(sheet(page), "Cancel").click();
+
+  // The way back from a removal is in the sheet that stays open.
+  await button(sheet(page), "Edit Longsword").click();
+  await row(sheet(page), "Remove weapon").click();
+  await expect(choose(sheet(page), "^Longsword")).toHaveCount(0);
+  await button(sheet(page), "Undo").click();
+  await expect(choose(sheet(page), "^Longsword")).toBeChecked();
+  await done(page);
+
+  // The other forms follow the same rule.
+  await row(turn(page), "Add a change").click();
+  await number(sheet(page), "To hit").fill("4");
+  await page.goBack();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByText("Change not saved")).toBeVisible();
+  await button(page, "Continue").click();
+  await expect(number(sheet(page), "To hit")).toHaveValue("4");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.getByText("Change not saved")).toBeHidden();
+  await noEntry();
+
   // Back closes the upper of two sheets first.
   await row(setup(page), "Character").click();
   await row(sheet(page), "Size").click();
@@ -843,4 +916,57 @@ test("The weapon form has the backdrop of the app and its folds work with the ke
   await page.keyboard.press("Space");
   await expect(field).toBeHidden();
   await expect(fold).toBeFocused();
+});
+
+test("A return to the app keeps the page, and Back from a rule keeps the open sum", async ({ page }) => {
+  // The app leaves the view and returns, which reads the saved characters again.
+  const comeBack = async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await page.waitForTimeout(400);
+  };
+  const mark = (area: Locator) => area.evaluate((el) => { (el as any).marked = true; });
+  const marked = (area: Locator) => area.evaluate((el) => (el as any).marked === true);
+
+  // The first visit keeps the values while the reader enters them.
+  const strength = number(page, "Strength modifier");
+  await strength.fill("4");
+  await comeBack();
+  await expect(strength).toHaveValue("4");
+  await expect(strength).toBeFocused();
+
+  await add(page, "Longsword", { damage: "1d8" });
+  await character(page, { bab: "6" }, ["Power Attack"]);
+  await toggle(turn(page), "Power Attack").check();
+  const defensive = toggle(turn(page), "Fight defensively");
+  await defensive.focus();
+  await mark(defensive);
+  await page.evaluate(() => scrollTo(0, 120));
+  const y = await page.evaluate(() => scrollY);
+  await comeBack();
+  expect(await marked(defensive)).toBe(true);
+  await expect(defensive).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(y);
+
+  await row(setup(page), "Character").click();
+  const size = row(sheet(page), "Size");
+  await mark(size);
+  await comeBack();
+  expect(await marked(size)).toBe(true);
+  await done(page);
+
+  // The sum of the second roll is open again after its rule.
+  const place = () => page.getByText("Roll 2 of 2", { exact: true });
+  let sum = await openRoll(page, rolls(page).nth(1));
+  await expect(place()).toBeVisible();
+  const before = await page.evaluate(() => scrollY);
+  await sum.getByRole("link", { name: "Power Attack" }).first().click();
+  await expect(page.getByRole("heading", { name: "Power Attack", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(place()).toBeVisible();
+  sum = page.locator(".attack-panel").or(sheet(page)).first();
+  await expect(part(sum, "To hit", "Power Attack")).toHaveText("−2");
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(before);
+  await closeRoll(page);
+  await expect(page).toHaveURL(/#\/quick\/attack-routine$/);
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
 });

@@ -31,4 +31,12 @@ its result line and its radio buttons for the use of a weapon. The rules of play
   never while the reader types.
 - **The pinned line repeats the rolls for the eye only.** It starts behind the rolls, is out of the
   accessibility tree and has no Tab stop. The live region says the result.
+- **`Clear turn` also takes back the changes to single rolls:** the weapon, its use and what was added to
+  that roll alone, in every routine. The owner decided it on 2026-12-24, because a roll that stays changed
+  after a cleared turn is a surprise. One `Undo` brings all of it back. `Undo all roll changes` takes back
+  the same and leaves the turn.
+- **Back puts every form with input away**, and a notice offers it again. `Cancel` and Escape drop it. A
+  weapon, a change and a named attack follow the same rule.
+- **`Grip` is hidden for bows only.** Two hand crossbows need `Two weapons`.
+- **The page stays while the saved characters are read again.** Only the first read has nothing to show.
 - **Remove acts at once and can be undone.** Only `Reset everything` asks, because there is no way back.

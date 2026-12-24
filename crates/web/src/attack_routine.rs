@@ -456,14 +456,6 @@ impl Assignments {
         self.overrides.retain(|entry| entry.source != source);
     }
 
-    pub(crate) fn restore_all(&mut self) {
-        self.overrides.clear();
-    }
-
-    pub(crate) fn has_overrides(&self) -> bool {
-        !self.overrides.is_empty()
-    }
-
     pub(crate) fn explicit_weapon(&self, source: Source) -> Option<WeaponId> {
         self.assignment(source).and_then(|item| item.weapon)
     }
@@ -740,24 +732,36 @@ impl Worksheet {
         self.modifiers.retain(|(_, m)| m.scope != scope);
     }
 
+    /// Whether [`Self::undo_rolls`] has something to do.
+    pub(crate) fn has_changed_rolls(&self) -> bool {
+        (self.assignments.iter()).any(|roles| !roles.overrides.is_empty())
+            || (self.modifiers.iter()).any(|(_, m)| matches!(m.scope, Scope::Roll(..)))
+    }
+
+    /// Takes back what the reader changed in single rolls, in every routine: the weapon, its use and
+    /// the changes for that roll alone.
+    pub(crate) fn undo_rolls(&mut self) {
+        for roles in &mut self.assignments {
+            roles.overrides.clear();
+        }
+        self.modifiers
+            .retain(|(_, m)| !matches!(m.scope, Scope::Roll(..)));
+    }
+
     /// Whether the turn has something that [`Self::clear_turn`] takes away.
     pub(crate) fn has_turn(&self) -> bool {
         self.combat != Combat::default()
             || !self.modifiers.is_empty()
-            || self
-                .assignments
-                .iter()
-                .any(|roles| !roles.manual.is_empty())
+            || self.has_changed_rolls()
+            || (self.assignments.iter()).any(|roles| !roles.manual.is_empty())
     }
 
     pub(crate) fn clear_turn(&mut self) {
         self.combat = Combat::default();
+        self.undo_rolls();
         self.modifiers.clear();
         for roles in &mut self.assignments {
             roles.manual.clear();
-            roles
-                .overrides
-                .retain(|entry| !matches!(entry.source, Source::Manual(_)));
         }
     }
 }

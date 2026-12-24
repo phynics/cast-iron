@@ -1,8 +1,8 @@
 ---
 title: "The attack routine saves characters"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-the-attack-routine-shows-its-rolls-first"]
 issues: [1016]
 prs: []
 area: ui
