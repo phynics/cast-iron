@@ -2,7 +2,7 @@
 title: "Quick reference page and the Table tab"
 date: 2026-11-17
 status: partly-superseded
-superseded_by: [2026-12-24-quick-reference-shows-the-text-of-a-rule]
+superseded_by: ["2026-12-24-quick-reference-shows-the-text-of-a-rule"]
 issues: [421, 437, 439]
 prs: []
 area: ui
