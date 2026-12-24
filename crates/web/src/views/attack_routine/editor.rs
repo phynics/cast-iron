@@ -80,12 +80,12 @@ impl Page {
 
     fn show_form(self, opener: Opener) {
         let draft = self.draft;
-        let closed = on(move |how| {
+        let closed = move |how| {
             draft.update(|draft| match how {
                 Close::Done => *draft = Draft::default(),
                 Close::Back => draft.put_away(),
             });
-        });
+        };
         let sheet = Sheet::new(move || weapon_form(self)).asks().closed(closed);
         self.sheets.open(sheet, opener);
     }

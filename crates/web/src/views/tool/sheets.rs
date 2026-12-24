@@ -26,7 +26,9 @@ pub(crate) enum Close {
 pub(crate) struct Sheet {
     view: Arc<dyn Fn() -> AnyView + Send + Sync>,
     asks: bool,
-    closed: Option<Callback<Close>>,
+    /// Not a `Callback`: that belongs to the view whose press opened the sheet, such as a notice, and
+    /// goes away with it.
+    closed: Option<Arc<dyn Fn(Close) + Send + Sync>>,
 }
 
 impl Sheet {
@@ -44,8 +46,8 @@ impl Sheet {
         self
     }
 
-    pub(crate) fn closed(mut self, run: Callback<Close>) -> Self {
-        self.closed = Some(run);
+    pub(crate) fn closed(mut self, run: impl Fn(Close) + Send + Sync + 'static) -> Self {
+        self.closed = Some(Arc::new(run));
         self
     }
 }
@@ -116,7 +118,7 @@ impl Sheets {
         self.entries.set(self.depth());
         for (_, sheet) in gone.into_iter().flatten() {
             if let Some(closed) = sheet.closed {
-                closed.run(how);
+                closed(how);
             }
         }
         self.after.run(());

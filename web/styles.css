@@ -8474,7 +8474,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 
 .tool-entry :is(input, select) {
   flex: 1 1 9em;
-  max-inline-size: 60%;
+  /* With large text a field stands below its name and takes the whole line. */
+  max-inline-size: max(60%, 10em);
   min-inline-size: 0;
   min-block-size: 2.25rem;
   background: var(--bg);
