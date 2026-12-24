@@ -4704,7 +4704,8 @@ summary > .chain-needs {
   scroll-margin-top: calc(var(--touch) + 2 * var(--space-2));
 }
 
-/* The find field and the order, on one line until the text is too large for it. */
+/* The find field, then the order and the link to the filters, on one line until the text is too large
+   for it. The order and the link wrap together. */
 .book-part-tools {
   display: flex;
   flex-wrap: wrap;
@@ -4721,12 +4722,24 @@ summary > .chain-needs {
   margin: 0;
 }
 
-.book-part-tools > .list-sort {
+.book-part-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.book-part-order > .list-sort {
   flex: 0 1 auto;
 }
 
-.book-part-tools > .list-sort > select {
+.book-part-order > .list-sort > select {
   flex: 1 1 auto;
+}
+
+.book-part-order > .page-link {
+  margin-left: 0;
 }
 
 .book-part-status {
