@@ -13,6 +13,7 @@ use crate::js;
 use crate::store::{self, ActiveLibrary, PendingInstall};
 use cast_iron_schema::{ContentManifest, ManifestFile};
 use futures::future::{Either, join_all, select};
+use js_sys::Uint8Array;
 use plan::{
     CONCURRENCY, DamagedFile, Failure, FailureKind, InstallPlan, MAX_ATTEMPTS, Phase, Progress,
     backoff_ms, validate_manifest, verify_file,
@@ -49,7 +50,7 @@ pub async fn fetch_manifest() -> Result<ContentManifest, Failure> {
                 Failure::plain(FailureKind::Server, format!("manifest.json: {e}"))
             }
         })?;
-    let manifest: ContentManifest = serde_json::from_slice(&bytes).map_err(|e| {
+    let manifest: ContentManifest = serde_json::from_slice(&bytes.to_vec()).map_err(|e| {
         Failure::new(
             FailureKind::Integrity,
             plan::DAMAGED_LIST,
@@ -160,6 +161,7 @@ pub async fn install(
 
     let stored = serde_json::to_vec(manifest)
         .map_err(|e| Failure::plain(FailureKind::Storage, e.to_string()))?;
+    let stored = Uint8Array::from(stored.as_slice());
     content_cache::put(&cache, &stored_manifest_path(&version), &stored)
         .await
         .map_err(storage_message)?;
@@ -289,7 +291,7 @@ pub async fn damaged_files(
         let problem = match content_cache::read(&cache, &file.path).await {
             Ok(Some(bytes)) => {
                 let sha = js::sha256_hex(&bytes).await.map_err(unreadable)?;
-                verify_file(file, bytes.len() as u64, &sha)
+                verify_file(file, u64::from(bytes.length()), &sha)
                     .err()
                     .map(|e| format!("{} failed verification: {e}.", file.path))
             }
@@ -413,7 +415,7 @@ pub async fn check_installed_with_cache(
     let bytes = content_cache::read(&cache, &stored_manifest_path(version))
         .await?
         .ok_or_else(|| "the stored library manifest is missing".to_string())?;
-    let manifest: ContentManifest = serde_json::from_slice(&bytes)
+    let manifest: ContentManifest = serde_json::from_slice(&bytes.to_vec())
         .map_err(|e| format!("the stored manifest is damaged: {e}"))?;
     validate_manifest(&manifest).map_err(|e| e.to_string())?;
     if manifest.content_version != *version || manifest.schema_version != active.schema_version {
@@ -460,7 +462,7 @@ async fn cached_file_is_good(cache: &Cache, file: &ManifestFile) -> bool {
         return false;
     };
     match js::sha256_hex(&bytes).await {
-        Ok(sha) => verify_file(file, bytes.len() as u64, &sha).is_ok(),
+        Ok(sha) => verify_file(file, u64::from(bytes.length()), &sha).is_ok(),
         Err(_) => false,
     }
 }
@@ -495,7 +497,7 @@ async fn download_file(
 async fn fetch_verified(
     file: &ManifestFile,
     received: Rc<dyn Fn(u64)>,
-) -> Result<Vec<u8>, Failure> {
+) -> Result<Uint8Array, Failure> {
     let bytes = content_cache::fetch_network(&file.path, received)
         .await
         .map_err(|e| {
@@ -508,7 +510,7 @@ async fn fetch_verified(
     let sha = js::sha256_hex(&bytes)
         .await
         .map_err(|e| Failure::plain(FailureKind::Storage, e))?;
-    verify_file(file, bytes.len() as u64, &sha)
+    verify_file(file, u64::from(bytes.length()), &sha)
         .map_err(|e| Failure::plain(FailureKind::Integrity, e.to_string()))?;
     Ok(bytes)
 }

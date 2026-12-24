@@ -1330,6 +1330,7 @@ async fn read_file(
         return content_cache::read(cache, &row.path)
             .await
             .map_err(LibraryError::Storage)?
+            .map(|bytes| bytes.to_vec())
             .ok_or(LibraryError::Missing(logical));
     };
     let corrupt = |message: String| LibraryError::Corrupt {
@@ -1352,13 +1353,13 @@ async fn read_file(
         // itself.
         let size = usize::try_from(decoded.bytes)
             .map_err(|_| corrupt("the listed size is too large".into()))?;
-        gunzip::gunzip(&stored, size).map_err(|e| corrupt(e.into()))?
+        gunzip::gunzip(&stored.to_vec(), size).map_err(|e| corrupt(e.into()))?
     };
     if bytes.len() as u64 != decoded.bytes {
         return Err(corrupt("the decoded size is not the listed size".into()));
     }
     if !native {
-        let sha256 = crate::js::sha256_hex(&bytes)
+        let sha256 = crate::js::sha256_hex(&js_sys::Uint8Array::from(bytes.as_slice()))
             .await
             .map_err(LibraryError::Storage)?;
         if sha256 != decoded.sha256 {
