@@ -4,7 +4,7 @@ date: 2026-12-24
 status: proposed
 superseded_by: []
 issues: [1030]
-prs: []
+prs: [1034]
 area: releases
 ---
 
