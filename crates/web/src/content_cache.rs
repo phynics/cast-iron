@@ -124,7 +124,7 @@ async fn body(found: JsValue) -> Result<Option<Uint8Array>, String> {
 
 /// Reads a stored gzip file and decodes it in the browser. `None` when the cache has no such
 /// file. The caller has checked that the browser can ([`crate::js::gunzip_supported`]).
-pub async fn read_gunzip(cache: &Cache, path: &str) -> Result<Option<Vec<u8>>, String> {
+pub async fn read_gunzip(cache: &Cache, path: &str) -> Result<Option<Uint8Array>, String> {
     crate::js::cache_read_gunzip(cache, &url(path)).await
 }
 

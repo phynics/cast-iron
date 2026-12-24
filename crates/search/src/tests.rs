@@ -676,6 +676,64 @@ fn repeated_metadata_strings_share_runtime_storage() {
 }
 
 #[test]
+fn an_index_loads_in_steps_that_each_read_one_section_once() {
+    let bytes = build(corpus()).to_bytes();
+    let v2 = {
+        let mut idx = build(corpus());
+        idx.format_version = 2;
+        idx.to_bytes()
+    };
+    for (bytes, legacy) in [(&bytes, false), (&v2, true)] {
+        let header = &bytes[..IndexLoader::HEADER_LEN];
+        let mut loader = SearchIndex::loader(bytes.len(), header, legacy).unwrap();
+        let mut at = IndexLoader::HEADER_LEN;
+        let mut more = true;
+        while more {
+            more = loader
+                .step(|range| {
+                    assert_eq!(range.start, at, "sections in order, without a gap");
+                    at = range.end;
+                    bytes[range].to_vec()
+                })
+                .unwrap();
+        }
+        assert_eq!(at, bytes.len());
+        let whole = if legacy {
+            SearchIndex::from_legacy_v2_bytes(bytes)
+        } else {
+            SearchIndex::from_bytes(bytes)
+        };
+        assert_eq!(loader.finish(), whole);
+    }
+}
+
+#[test]
+fn an_unfinished_load_gives_no_index_out() {
+    let bytes = build(corpus()).to_bytes();
+    let header = &bytes[..IndexLoader::HEADER_LEN];
+    let load = |steps: usize| {
+        let mut loader = SearchIndex::loader(bytes.len(), header, false).unwrap();
+        let mut more = true;
+        for _ in 0..steps {
+            more = loader.step(|range| bytes[range].to_vec()).unwrap();
+        }
+        (more, loader.finish().is_ok())
+    };
+    for steps in 0..4 {
+        assert_eq!(load(steps), (true, false), "{steps} steps");
+    }
+    assert_eq!(load(4), (false, true));
+    // A reader that gives fewer bytes than the header lists is an error, not a panic.
+    for steps in 0..3 {
+        let mut loader = SearchIndex::loader(bytes.len(), header, false).unwrap();
+        for _ in 0..steps {
+            loader.step(|range| bytes[range].to_vec()).unwrap();
+        }
+        assert!(loader.step(|_| Vec::new()).is_err(), "section {steps}");
+    }
+}
+
+#[test]
 fn corrupt_bytes_never_panic() {
     let bytes = build(corpus()).to_bytes();
     assert!(SearchIndex::from_bytes(&[]).is_err());
