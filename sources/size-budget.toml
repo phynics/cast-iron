@@ -107,4 +107,6 @@ largest_file_bytes = 30970000
 # 4,404,763 bytes.
 # One owner for the place after Back (#1033), about 2 KB alone. Measured 4,412,805 bytes with #1016 in the
 # full CI run on main.
-wasm_bytes = 4417000
+# A reload keeps the place on the page (#1066): the JSON writer and reader of the saved places. Added about
+# 16.4 KB. Measured 4,429,438 bytes.
+wasm_bytes = 4433000

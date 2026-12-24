@@ -22,6 +22,24 @@ const LIMIT: usize = 100;
 /// of that kind, or a second one, is the reader's.
 const BROWSER_SCROLLS: f64 = 1000.0;
 
+/// The form of [`Saved`]. A record in another form is ignored, so raise it with any change to what
+/// [`Left`] or [`Control`] mean.
+const FORMAT: u32 = 1;
+
+/// The most bytes that a record takes. The oldest entries go first.
+const SAVED_BYTES: usize = 100_000;
+
+/// What a reload keeps. An entry is known by the mark in its history state, which lives as long.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    format: u32,
+    /// The entry on screen and its address. An address that is not the same after the reload is
+    /// another page.
+    on_screen: Option<(u32, String)>,
+    /// From least to most recently reached.
+    entries: Vec<(u32, Left)>,
+}
+
 /// The link or control that the reader left a page by.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Control {
@@ -38,8 +56,8 @@ pub struct Control {
     pub quiet: bool,
 }
 
-/// How the reader left one history entry. It is plain data, so that a later version can keep it over
-/// a reload.
+/// How the reader left one history entry. It is plain data, and [`Restore::save`] keeps it over a
+/// reload.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Left {
     /// The scroll offset.
@@ -117,6 +135,60 @@ impl Restore {
         }
     }
 
+    /// The record that a reload of the page at `address` reads back. `row` is a link in view: it
+    /// brings the page on screen back to its place, as the link that was pressed does on Back.
+    /// `None` when there is nothing to keep, or too much.
+    pub fn save(&self, address: &str, row: Option<Control>) -> Option<String> {
+        let reading = self
+            .page
+            .as_ref()
+            .filter(|page| page.phase == Phase::Reading)
+            .map(|page| page.entry);
+        let mut saved = Saved {
+            format: FORMAT,
+            on_screen: self.entry().map(|entry| (entry, address.into())),
+            entries: Vec::new(),
+        };
+        for id in &self.order {
+            let mut left = self.known(*id)?.clone();
+            // The control of an entry on screen says how the reader left it the time before. While
+            // the app still brings the page back, that is also where it goes.
+            if reading == Some(*id) {
+                left.control = row.clone().filter(|_| left.y.is_some_and(|y| y > 0.0));
+            }
+            saved.entries.push((*id, left));
+        }
+        while !saved.entries.is_empty() {
+            let text = serde_json::to_string(&saved).ok()?;
+            if text.len() <= SAVED_BYTES {
+                return Some(text);
+            }
+            let half = saved.entries.len().div_ceil(2);
+            saved.entries.drain(..half);
+        }
+        None
+    }
+
+    /// Reads [`Self::save`] back, on a page that opens at `address`. A record that is damaged or in
+    /// another form gives nothing.
+    pub fn load(text: &str, address: &str) -> Self {
+        let mut restore = Self::default();
+        let Ok(saved) = serde_json::from_slice::<Saved>(text.as_bytes()) else {
+            return restore;
+        };
+        if saved.format != FORMAT || saved.entries.len() > LIMIT {
+            return restore;
+        }
+        for (id, left) in saved.entries {
+            let is_other = matches!(&saved.on_screen, Some((on, at)) if *on == id && at != address);
+            if !is_other {
+                restore.order.push_back(id);
+                restore.left.insert(id, left);
+            }
+        }
+        restore
+    }
+
     /// What is remembered of `entry`.
     pub fn left(&mut self, entry: u32) -> &mut Left {
         self.left.entry(entry).or_default()
@@ -165,13 +237,21 @@ impl Restore {
     ///
     /// That offset wins over the place that the address names (#956). An address that is rewritten
     /// on the entry on screen is no return: the place that it names is new, and the page goes there.
+    /// Without such a place it stays at its offset, and the app holds it only when it did before.
+    /// A view that rewrites its address can scroll to what it did, such as `Use this set`.
     pub fn arrive(&mut self, entry: u32, named: bool, asked: Option<Place>) -> Option<f64> {
         let rewritten = self.entry() == Some(entry);
         let y = self
             .known(entry)
             .and_then(|left| left.y)
             .filter(|_| !(rewritten && named));
+        let held = self
+            .page
+            .as_ref()
+            .filter(|page| page.phase != Phase::Reading && y.is_some())
+            .map(|page| page.to.clone());
         let to = match (y, asked) {
+            (Some(_), _) if rewritten => held.unwrap_or(Target::Start { named }),
             (Some(y), _) => Target::Offset(y),
             (None, Some(place)) => Target::Place(place),
             (None, None) => Target::Start { named },
@@ -653,6 +733,25 @@ mod tests {
     }
 
     #[test]
+    fn an_address_that_is_rewritten_on_the_entry_on_screen_is_no_return() {
+        let mut restore = Restore::default();
+        restore.arrive(A, false, None);
+        restore.framed(0.0, 0.0);
+        // `Use this set` on Manage books: the page stays at its offset and is not held there, so
+        // the scroll to the answer counts.
+        assert_eq!(restore.arrive(A, false, None), Some(0.0));
+        assert!(!restore.returned());
+        restore.framed(0.0, 100.0);
+        assert!(!restore.is_holding());
+        assert!(restore.scrolled(Some(A), 322.0, 110.0));
+        assert_eq!(y(&restore, A), Some(322.0));
+        // A rewrite during a return leaves the return as it is.
+        let mut restore = back_to_a_short_page(1);
+        assert_eq!(restore.arrive(A, false, None), y(&restore, A));
+        assert!(restore.returned());
+    }
+
+    #[test]
     fn the_control_that_was_pressed_is_how_the_page_was_left() {
         let mut restore = Restore::default();
         read(&mut restore, A, 300.0);
@@ -703,6 +802,73 @@ mod tests {
         };
         let text = serde_json::to_string(&left).unwrap();
         assert_eq!(serde_json::from_str::<Left>(&text).unwrap(), left);
+    }
+
+    #[test]
+    fn a_reload_brings_back_the_page_on_screen_and_those_before_it() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 1500.0);
+        restore.reader_acts(Some(control("a")));
+        restore.arrive(B, false, None);
+        restore.framed(0.0, 0.0);
+        restore.scrolled(Some(B), 900.0, 0.0);
+        // A return that the reload cuts short goes where it went.
+        let mut cut = Restore::load(&restore.save("#/b", None).unwrap(), "#/b");
+        assert_eq!(cut.arrive(A, false, None), Some(1500.0));
+        cut.part_added();
+        cut.framed(200.0, 0.0);
+        let mut cut = Restore::load(&cut.save("#/a", Some(control("row"))).unwrap(), "#/a");
+        assert_eq!(cut.arrive(A, false, None), Some(1500.0));
+        assert_eq!(cut.known(A).unwrap().control, Some(control("a")));
+
+        let text = restore.save("#/b", Some(control("row"))).unwrap();
+        let mut after = Restore::load(&text, "#/b");
+        assert_eq!(after.arrive(B, true, None), Some(900.0));
+        assert!(after.returned());
+        assert_eq!(after.known(B).unwrap().control, Some(control("row")));
+        after.framed(900.0, 0.0);
+        assert!(after.settled(900.0));
+        assert_eq!(after.arrive(A, false, None), Some(1500.0));
+        assert_eq!(after.known(A).unwrap().control, Some(control("a")));
+        // A new visit is one: nothing is known of it.
+        assert_eq!(after.arrive(3, false, None), None);
+
+        // The same entry with another address is another page. The ones before it stay.
+        let mut after = Restore::load(&text, "#/c");
+        assert_eq!(after.arrive(B, false, None), None);
+        assert_eq!(after.arrive(A, false, None), Some(1500.0));
+    }
+
+    #[test]
+    fn a_page_at_its_top_keeps_no_row() {
+        let mut restore = Restore::default();
+        restore.arrive(A, false, None);
+        restore.framed(0.0, 0.0);
+        let after = Restore::load(&restore.save("#/", Some(control("row"))).unwrap(), "#/");
+        assert_eq!(after.known(A).unwrap().control, None);
+    }
+
+    #[test]
+    fn a_record_that_is_damaged_foreign_or_too_large_is_not_used() {
+        let mut restore = Restore::default();
+        assert_eq!(restore.save("#/", None), None);
+        read(&mut restore, A, 1500.0);
+        let text = restore.save("#/", None).unwrap();
+        let other = text.replace("\"format\":1", "\"format\":2");
+        assert_ne!(text, other);
+        for damaged in ["", "{}", "[1]", &text[..text.len() / 2], &other] {
+            assert!(Restore::load(damaged, "#/").known(A).is_none(), "{damaged}");
+        }
+        // The oldest entries go first.
+        for entry in 10..60 {
+            restore.arrive(entry, false, None);
+            restore.disclose(Some(entry), "x".repeat(4000), true, false);
+        }
+        let text = restore.save("#/", None).unwrap();
+        assert!(text.len() <= SAVED_BYTES);
+        let after = Restore::load(&text, "#/");
+        assert!(after.known(A).is_none());
+        assert!(after.known(59).is_some());
     }
 
     #[test]

@@ -489,17 +489,16 @@ test("Back after an On this page jump opens the contents again at the row that w
 const inView = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
 
 /**
- * Presses `link`, which is `row` itself unless named, and returns where the top of `row` stood in the
- * view at that moment. A place that is read before the press can be old: rows above it still get their
- * page numbers, and Playwright scrolls a little for a link in a bar that sticks.
+ * Presses `row` and returns where its top stood in the view at that moment. A place that is read
+ * before the press can be old: rows above it still get their page numbers.
  */
-async function leaveBy(page: Page, row: Locator, link = row) {
+async function leaveBy(page: Page, row: Locator) {
   await row.evaluate((el) => {
     addEventListener("click", () => {
       (window as unknown as { pressedAt: number }).pressedAt = el.getBoundingClientRect().top;
     }, { capture: true, once: true });
   });
-  await link.click();
+  await row.click();
   return page.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt);
 }
 
@@ -604,13 +603,102 @@ test("Back to another part of the same book page finds the row that was left far
   // The rows above have their page numbers, so they are in memory on Back.
   await expect(page.locator("ul.book-rows > li").nth(300)).toContainText(/p\. \d/);
   await frames(page, 20);
-  const left = await leaveBy(page, row, page.locator("#book-parts").getByRole("link", { name: /^Classes / }));
+  // The press comes before the scroll event of its frame, and the link stands in a bar that sticks: only
+  // the offset at the press tells the place.
+  const left = await row.evaluate((el) => {
+    scrollBy(0, -7);
+    const top = el.getBoundingClientRect().top;
+    document.querySelector<HTMLAnchorElement>('#book-parts a[href$="kind=class"]')!.click();
+    return top;
+  });
   await expect(page).toHaveURL(/kind=class$/);
   await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
   await page.goBack();
   await expect(page).toHaveURL(/kind=item$/);
   await expectInPlace(page, row, left);
 });
+
+/** Scrolls to a row far down the items of a long book and returns it, when its page numbers are there. */
+async function farDownItems(page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/book/core-rulebook?kind=item");
+  const rows = page.locator("ul.book-rows > li");
+  const row = rows.nth(300).locator("a").first();
+  await expect(rows.nth(300)).toContainText(/p\. \d/);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page, 20);
+  return row;
+}
+
+test("A reload keeps the place in a long list, by the row and not by the offset (#1066)", async ({ page }) => {
+  const row = await farDownItems(page);
+  const left = await inView(row);
+  await page.reload();
+  await expectInPlace(page, row, left);
+  // As on each first load, nothing takes the focus.
+  await expect(row).not.toBeFocused();
+
+  // The page is 500 px higher above the row than it was, as after an update of the library.
+  await page.addInitScript(() => {
+    const places = JSON.parse(sessionStorage.getItem("cast-iron.places")!);
+    const id = places.on_screen[0];
+    for (const [entry, left] of places.entries) if (entry === id) left.y -= 500;
+    sessionStorage.setItem("cast-iron.places", JSON.stringify(places));
+  });
+  await page.reload();
+  await expectInPlace(page, row, left);
+});
+
+test("Back after a reload returns to the row that was left, and a new visit opens at the top (#1066)", async ({ page }) => {
+  const row = await farDownItems(page);
+  const left = await leaveBy(page, row);
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.goBack();
+  await expectInPlace(page, row, left);
+  await expect(row).toBeFocused();
+  await page.evaluate(() => { location.hash = "#/browse/book/core-rulebook?kind=feat"; });
+  await expect(page).toHaveURL(/kind=feat$/);
+  await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
+});
+
+test("An address that is new to its history entry opens at its section, and a reload stays there (#1066)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await expect(page.locator("main .cat").first()).toBeVisible();
+  await frames(page, 5);
+  // The entry keeps its mark, and the app does not see the change.
+  await page.evaluate(() => history.replaceState(history.state, "", "#/entry/ref/class/wizard?s=archetypes"));
+  await page.reload();
+  const heading = page.locator('[data-class-section="archetypes"]');
+  await expect(heading).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await frames(page, 20);
+  const left = await inView(heading);
+  await page.reload();
+  await expectInPlace(page, heading, left);
+});
+
+for (const record of ["damaged", "blocked"]) {
+  test(`With a ${record} record a reload opens the page as a first visit does (#1066)`, async ({ page }) => {
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const row = await farDownItems(page);
+    await page.addInitScript((record) => {
+      if (record === "damaged") sessionStorage.setItem("cast-iron.places", '{"format":1,"entries":[[');
+      else Object.defineProperty(window, "sessionStorage", { get: () => { throw new DOMException("", "SecurityError"); } });
+    }, record);
+    await page.reload();
+    await expect(row).toBeAttached();
+    await frames(page, 20);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await leaveBy(page, row);
+    await expect(page.getByTestId("entry-title")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
 
 test("After Back the next Tab goes on from the link that was left, and a link that is gone gives <main> the focus (#1033)", async ({ page, browserName }) => {
   // One column, so that the next link is the next row.

@@ -1278,6 +1278,7 @@ pub fn provide_route() {
         write.set(route);
     });
     on_cleanup(move || handle.remove());
+    load_places(read);
     follow_disclosures();
     follow_reader();
     provide_context(RouteContext { read });
@@ -1633,7 +1634,7 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
-    hold_page(offset.is_some());
+    hold_page(restores_offset());
     offset
 }
 
@@ -1646,6 +1647,69 @@ pub fn activate_arrival_scroll() {
         hold_page(true);
         settle_later();
     }
+    save_places(None);
+}
+
+/// The `sessionStorage` key of the places that a reload keeps. The browser drops them with the
+/// history of the tab, which holds the marks of the entries.
+const PLACES_KEY: &str = "cast-iron.places";
+
+fn places() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+thread_local! {
+    /// The route on screen, for its address: the one in the browser can already be another.
+    static SHOWN: Cell<Option<ReadSignal<Route>>> = const { Cell::new(None) };
+}
+
+fn shown_address() -> Option<String> {
+    SHOWN.get()?.try_with_untracked(Route::href)
+}
+
+/// Writes the places for a reload. Storage that is blocked or full costs the places and no more.
+fn save_places(row: Option<Control>) {
+    if let Some(address) = shown_address()
+        && let Some(text) = restore(|restore| restore.save(&address, row))
+        && let Some(places) = places()
+    {
+        let _ = places.set_item(PLACES_KEY, &text);
+    }
+}
+
+/// Reads the places that the page before a reload wrote, and writes them when the app goes out of
+/// sight, comes back or closes. In between an arrival and the end of a restore write them; scrolling
+/// never does.
+fn load_places(shown: ReadSignal<Route>) {
+    SHOWN.set(Some(shown));
+    if let Some(address) = shown_address()
+        && let Some(places) = places()
+        && let Ok(Some(text)) = places.get_item(PLACES_KEY)
+    {
+        RESTORE.set(Restore::load(&text, &address));
+    }
+    for name in ["visibilitychange", "pagehide"] {
+        let handle = window_event_listener_untyped(name, |_| save_places(row_in_view()));
+        on_cleanup(move || handle.remove());
+    }
+}
+
+/// The first link in view under the bars. A link that sticks stands still while the page moves, so it
+/// tells no place.
+fn row_in_view() -> Option<Control> {
+    use wasm_bindgen::JsCast;
+    let top = crate::views::option_list::covered_to();
+    let bottom = window().inner_height().ok()?.as_f64()?;
+    let links = document()
+        .query_selector_all("main a[href]:not(.book-strip a, .letter-nav a, .entry-refs a)")
+        .ok()?;
+    (0..links.length())
+        .filter_map(|at| links.item(at)?.dyn_into::<web_sys::Element>().ok())
+        .find(|link| {
+            let place = link.get_bounding_client_rect();
+            place.height() > 0.0 && place.top() >= top && place.top() < bottom
+        })
+        .and_then(|link| control_of(&link, true))
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -1700,7 +1764,8 @@ pub fn restore_offset(y: f64) {
     reopen_disclosures();
     // The browser can have scrolled there already. The jump before this arrival is over all the same.
     mark_scroll();
-    return_to(y, left_by().as_ref());
+    // An address that is rewritten on the entry on screen is no return to an old control.
+    return_to(y, left_by().filter(|_| restores_offset()).as_ref());
 }
 
 /// The control that the reader left the page on screen by.
@@ -1810,6 +1875,7 @@ fn settle() {
         if restore(|restore| restore.settled(y)) {
             FOCUS.set(None);
             reading_place::scrolled(y);
+            save_places(row_in_view());
         }
         hold_page(true);
     }
@@ -1824,6 +1890,15 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     if pressed.closest("dialog").ok()?.is_some() {
         return None;
     }
+    // A key press on a link or button arrives as a click of no button.
+    let quiet = click
+        .dyn_ref::<web_sys::UiEvent>()
+        .is_some_and(|click| click.detail() > 0);
+    control_of(&pressed, quiet)
+}
+
+/// How to find the link or button `pressed` again.
+fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
     let (name, value) = match pressed.get_attribute("href") {
         Some(href) => ("href", href),
         None => ("id", pressed.id()),
@@ -1833,7 +1908,7 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     let same = document().query_selector_all(&selector).ok()?;
     let nth = (0..same.length()).find(|&nth| {
         same.item(nth)
-            .is_some_and(|node| node.is_same_node(Some(&pressed)))
+            .is_some_and(|node| node.is_same_node(Some(pressed)))
     })?;
     let mut above = pressed.parent_element();
     let mut in_scrolled_box = false;
@@ -1842,10 +1917,6 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
         in_scrolled_box |= parent.scroll_top() > 0;
         above = parent.parent_element();
     }
-    // A key press on a link or button arrives as a click of no button.
-    let quiet = click
-        .dyn_ref::<web_sys::UiEvent>()
-        .is_some_and(|click| click.detail() > 0);
     Some(Control {
         selector,
         nth,
@@ -1947,10 +2018,14 @@ fn follow_reader() {
                 true
             };
             if on_page {
-                let pressed = (event.type_() == "click")
-                    .then(|| pressed_control(&event))
-                    .flatten();
+                let is_click = event.type_() == "click";
+                let pressed = is_click.then(|| pressed_control(&event)).flatten();
+                // A link that is pressed right after a scroll leaves the page before the scroll
+                // event of that frame, so the press saves the offset too.
                 restore(|restore| restore.reader_acts(pressed));
+                if is_click {
+                    remember_scroll();
+                }
             }
         },
     );
