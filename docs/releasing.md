@@ -103,14 +103,24 @@ Before the push, all of these must hold:
 |---|---|
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
 | The version has no tag; its block has a date, a note and the pinned corpus tag | `promote-release.py` |
-| A successful full CI run on `main` for this exact commit | `promote-release.py` finds a successful run; look that it is a manual or scheduled run with the browser jobs |
+| A successful full CI run on `main` for this exact commit | `promote-release.py` finds a successful run; check that it ran the browser jobs |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
 | The whole range is read, including changes from other issues | you |
 
 Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and permission to push
 `release`. Run the commands from the repository root.
 
-1. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
+1. Choose a full commit SHA on `main` with a successful full **CI** run for
+   that exact commit. A full run happens once a day, before a release, and after a
+   substantial change (`AGENTS.md`, "Test scope"); if the chosen commit has none, start one while `main` still points at it with
+   `gh workflow run ci.yml --ref main`. Review all commits and changes since `release`, including changes
+   from other issues. A green feature-branch run is not the main integration run.
+   If the range includes the canonical default switch, confirm the alias-capable
+   shell from the previous PSRD release is already live and verified. An old shell
+   cannot resolve canonical bookmarks; publish and verify it before this promotion
+   (design section 6.5). The PSRD library no longer builds on `main`; build it from
+   the tag (see [Publish the PSRD library first, from the tag](research/release-runbooks-before-v1.md#publish-the-psrd-library-first-from-the-tag)).
+2. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
    and the diff summary. It does not change your checkout.
 
    ```sh
@@ -118,7 +128,7 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
    git diff origin/release FULL_MAIN_SHA
    ```
 
-2. Publish the reviewed range:
+3. Publish the reviewed range:
 
    ```sh
    python3 scripts/promote-release.py FULL_MAIN_SHA --push
@@ -196,16 +206,18 @@ reason to keep `main` close to releasable.
 library.
 
 1. Branch from `origin/release`. Make the fix. Leave the corpus pin and the formats alone.
-2. Raise the third number above the live version, and add a dated block for it above the live one.
-3. Run `cargo xtask check` and the affected spec. Start the full CI run on the branch
-   (`gh workflow run ci.yml --ref BRANCH`) and note the commit that it tests.
-4. Open a pull request to `main`. In the conflict, keep the version of `main`, and put the block of the
-   fix below the unreleased one. Merge with a merge commit, so that the tested commit becomes part of
-   the history of `main`.
-5. Promote the tested commit, not the merge, and verify it like any release.
+2. Raise the third number above the live version, and add a dated block for it above the live one. Note
+   the last commit: it is the release commit.
+3. Open a pull request to `main` and merge it like any other, on a review and `Rust checks`. In the
+   conflict, merge `main` into the branch, keep the version of `main`, and put the block of the fix below
+   the unreleased one. Use a merge commit, so that the release commit becomes part of the history of
+   `main`.
+4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
+   commit of `main`, so give it a branch name of its own and start the run there.
+5. Promote the release commit, not the merge, and verify it like any release.
 
 `promote-release.py` refuses step 5 today: it accepts only CI runs on the branch `main`. Until it accepts
-a full run of the exact commit from any branch
+a full run of the exact release commit wherever it ran
 ([audit](research/release-process-audit-2026-12-24.md), finding 2), only the first way works. Do not push
 to `release` by hand without the owner's decision.
 

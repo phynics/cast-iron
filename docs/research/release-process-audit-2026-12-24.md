@@ -14,7 +14,7 @@ The path from `main` to readers is sound: every one of the last 30 deployments s
 | 2 | An urgent fix cannot ship without everything else on `main`, and `main` cannot ship now | High |
 | 3 | The CI gate can accept a run without browser tests, and the release guide recommended the step that would cause it | Medium |
 | 4 | Nothing enforces the changelog line | Medium |
-| 5 | The rules for full CI runs contradict each other in four places | Medium |
+| 5 | The rules for full CI runs contradicted each other; the owner settled them on 2026-12-24 | Medium |
 | 6 | A run on `main` cancels another run on `main` | Medium |
 | 7 | `release` and the version tags have no protection | Medium |
 | 8 | The same facts are written in up to five records, and one copy was wrong | Medium |
@@ -35,7 +35,6 @@ The path from `main` to readers is sound: every one of the last 30 deployments s
 - **The Pages environment** admits only the branch `release`, and both Pages jobs check the ref (`pages.yml:17`, `pages.yml:59`).
 - **Upgrade checks for format changes** ran before the promotion for schema 9 to 10 and 10 to 11, in both browser engines.
 - **Release entries** are honest: they name the failed runs and what was not tested.
-- **Substantial changes get their run.** [#1017](https://github.com/phynics/cast-iron/pull/1017) touched the service worker and storage, and had a [green full run](https://github.com/phynics/cast-iron/actions/runs/51466776025) on its head before the merge, although its description still says that none was started.
 - **The corpus tags** are annotated, each names its pull requests, and says which app version it needs.
 
 ## Pull requests since v1.0.0 and the 1.1.0 notes
@@ -98,7 +97,7 @@ One of the last 30 deployments has no entry of its own: `9db40c82` ([run](https:
 
 A fix built on `release` would pass every other check of the helper once it is merged into `main`. It fails only because its CI run belongs to another branch. v1.0.0 has one more obstacle: it has no `sources/changelog.toml` and its version is `0.1.0`, so a fix built on it has to add both.
 
-**Fix.** The [release guide](../releasing.md#ship-an-urgent-fix) describes both ways. The helper must accept a full run of the exact commit from any branch.
+**Fix.** The [release guide](../releasing.md#ship-an-urgent-fix) describes both ways. The helper must accept a full run of the exact release commit wherever it ran. This is the promotion run, not a condition for merging the fix.
 
 ### 3. The CI gate does not look at what ran (Medium)
 
@@ -106,7 +105,7 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 **Not seen in practice:** no pull request ever had the base `release`, and no CI run of a pull request has the head branch `main`. The effect is read from the code and was not tried.
 
-**Fix.** The guide no longer recommends that pull request. The helper should require a manual or scheduled run with the browser jobs green; `scripts/merge-pr.py` already has that check (`REQUIRED_JOBS`).
+**Fix.** The guide no longer recommends that pull request. The helper should require that the content, site and Chromium jobs of the run are green.
 
 ### 4. The changelog line depends on memory (Medium)
 
@@ -121,11 +120,11 @@ A fix built on `release` would pass every other check of the helper once it is m
 **Facts.**
 
 - The [rule of 2026-12-23](../decisions/2026-12-23-full-tests-only-before-a-release-or-after-a-substantial-change.md) asks for a full run only before a release or after a substantial change. `ci.yml:10` still starts one every day, and `docs/releasing.md:50` said so. Five of the seven scheduled runs from 17 to 23 December repeated a commit that already had a green run.
-- `AGENTS.md:106` asks for a full run on the branch when `Cargo.toml` or `Cargo.lock` changes. The first pull request after each release changes both, only to raise the version.
+- `AGENTS.md:100` and three rows of its table ask for a full run on the branch before the merge. One of them is `Cargo.toml` and `Cargo.lock`, which the first pull request after each release changes only to raise the version.
 - `scripts/merge-pr.py` follows the table of before 2026-11-17, as `AGENTS.md:120` says. It would have asked for a full run for 12 of the 13 pull requests above. One had it.
-- The helper also asks for a full run for every file that it does not know, and `sources/changelog.toml` is one. So correcting the UI and Rust rows is not enough: any pull request with a note would still need a full run. The table in `AGENTS.md` did not name the file either.
+- The helper also asks for a full run for every file that it does not know, and `sources/changelog.toml` is one. The table in `AGENTS.md` does not name the file either.
 
-**Fix.** `AGENTS.md` now has a row for release data and the version line. Remove the schedule, and bring the rows of the helper in line.
+**Fix.** The owner settled this on 2026-12-24: no pull request needs a full run on its branch before it merges; after a substantial change one run on `main` covers it, and several changes share a run; the green run on the exact commit before a promotion stays. A separate pull request changes the instructions and the merge helper. The daily schedule remains a choice for the owner.
 
 ### 6. Runs on `main` cancel each other (Medium)
 
