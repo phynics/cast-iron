@@ -19,7 +19,7 @@
 
 [[release]]
 version = "1.1.0"
-corpus = "v0.1.86"
+corpus = "v0.1.87"
 app = [
   "Settings shows the version number of the app.",
   "Settings shows what changed in the app and the rules library that you have, and what an update changes before you install it.",
@@ -37,7 +37,11 @@ app = [
   "A class page lists the favored class options that each race gives the class, with a link to the race.",
   "Items can be filtered by price range and listed by price. Their list now takes more than one category and has a name field.",
 ]
-library = []
+library = [
+  "26 poisons, the Crypt Fever disease and the Sealed Fate curse are corrected from the books. Several of the poisons drain an ability score where the text said damage.",
+  "Akata, Draugr, Egregore, Ettercap, Ship in a Bottle, Waldgeist and the Spawning Canker appear when you filter creatures by challenge rating.",
+  "Shuriken and three other weapons show their weapon groups.",
+]
 
 [[release]]
 version = "1.0.0"
