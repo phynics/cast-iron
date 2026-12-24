@@ -1,7 +1,5 @@
 //! One roll: its sum, its weapon and its changes. On a wide screen it stands under the rolls.
 
-use super::rows::*;
-use super::sheet::*;
 use super::*;
 use crate::attack_routine::{rule, signed};
 
@@ -36,12 +34,9 @@ impl ChangeDraft {
     }
 }
 
-type Opener = Option<web_sys::HtmlElement>;
-
 impl Page {
     pub(super) fn add_change(self, roll: Option<Scope>, opener: Opener) {
-        self.change.set(ChangeDraft::new(roll));
-        self.sheets.open(Sheet::Change, opener);
+        self.open_change(ChangeDraft::new(roll), opener);
     }
 
     pub(super) fn edit_change(self, id: u32, opener: Opener) {
@@ -51,12 +46,18 @@ impl Page {
                 .map(|(_, change)| change.clone())
         });
         let Some(change) = change else { return };
-        self.change.set(ChangeDraft {
+        let draft = ChangeDraft {
             id: Some(id),
             roll: matches!(change.scope, Scope::Roll(..)).then_some(change.scope),
             change,
-        });
-        self.sheets.open(Sheet::Change, opener);
+        };
+        self.open_change(draft, opener);
+    }
+
+    fn open_change(self, draft: ChangeDraft, opener: Opener) {
+        self.change.set(draft);
+        let sheet = Sheet::new(move || change_sheet(self)).asks();
+        self.sheets.open(sheet, opener);
     }
 
     pub(super) fn open_named(self, id: Option<u32>, opener: Opener) {
@@ -69,56 +70,47 @@ impl Page {
             })
         });
         self.named.set(named);
-        self.sheets.open(Sheet::Named, opener);
+        let sheet = Sheet::new(move || named_sheet(self)).asks();
+        self.sheets.open(sheet, opener);
     }
 }
 
-/// The changes whose scope passes `shown`, as rows that open their form.
-pub(super) fn change_rows(
-    page: Page,
-    shown: impl Fn(&Worksheet, Scope) -> bool + Send + Sync + 'static,
-) -> AnyView {
+/// The changes as rows that open their form: those of one roll, or all that belong to no roll.
+pub(super) fn change_rows(page: Page, roll: Option<Scope>) -> AnyView {
     let sheet = page.session.sheet;
-    let ids = Signal::derive(move || {
-        sheet.with(|s| {
-            let list = s
-                .modifiers
-                .iter()
-                .filter(|(_, change)| shown(s, change.scope));
-            list.map(|(id, _)| *id).collect::<Vec<_>>()
-        })
+    let ids = read_for(sheet, roll, |s, roll| {
+        let list = s.modifiers.iter().filter(|(_, change)| match roll {
+            Some(roll) => change.scope == roll,
+            None => !matches!(change.scope, Scope::Roll(..)),
+        });
+        list.map(|(id, _)| *id).collect::<Vec<_>>()
     });
-    let row = move |id: u32| {
+    keyed(ids, move |id| {
         let read = move |get: fn(&Worksheet, &Modifier) -> String| {
-            Signal::derive(move || {
-                sheet.with(|s| {
-                    let change = s.modifiers.iter().find(|(key, _)| *key == id);
-                    change.map(|(_, change)| get(s, change)).unwrap_or_default()
-                })
+            read_for(sheet, (id, get), |s, (id, get)| {
+                let change = s.modifiers.iter().find(|(key, _)| *key == id);
+                change.map(|(_, change)| get(s, change)).unwrap_or_default()
             })
         };
-        view! {
-            <Row name=read(|_, change| match change.name.trim() {
-                    "" => "Change".into(),
-                    name => name.into(),
-                })
-                value=read(|_, change| change.sum())
-                note=read(|s, change| {
-                    let scope = match change.scope {
-                        Scope::All | Scope::Roll(..) => String::new(),
-                        scope => scope_name(s, scope),
-                    };
-                    let when = match change.extra.timing {
-                        Timing::Hit => "",
-                        timing => timing.label(),
-                    };
-                    [scope.as_str(), when].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
-                })
-                press=Callback::new(move |opener| page.edit_change(id, opener)) />
-        }
-        .into_any()
-    };
-    view! { <KeyedRows ids=ids row=Callback::new(row) /> }.into_any()
+        let name = read(|_, change| match change.name.trim() {
+            "" => "Change".into(),
+            name => name.into(),
+        });
+        Row::open(name, on(move |opener| page.edit_change(id, opener)))
+            .value(read(|_, change| change.sum()))
+            .note(read(|s, change| {
+                let scope = match change.scope {
+                    Scope::All | Scope::Roll(..) => String::new(),
+                    scope => scope_name(s, scope),
+                };
+                let when = match change.extra.timing {
+                    Timing::Hit => "",
+                    timing => timing.label(),
+                };
+                joined(&[&scope, when])
+            }))
+            .view()
+    })
 }
 
 fn scope_name(sheet: &Worksheet, scope: Scope) -> String {
@@ -141,8 +133,8 @@ fn sum(
     roll: &Roll,
 ) -> AnyView {
     let library = crate::library::use_library();
-    let routine = page.routine.get_untracked();
-    let parts = parts
+    let routine = page.routine.get();
+    let parts: Vec<_> = parts
         .into_iter()
         .map(|(name, value)| {
             let href = rule(&name, roll, routine)
@@ -150,21 +142,25 @@ fn sum(
                 .filter(|id| library.stub(id).is_some())
                 .map(|id| Route::entry(id).href());
             let name = match href {
-                Some(href) => view! { <dt><a href=href>{name}</a></dt> }.into_any(),
-                None => view! { <dt>{name}</dt> }.into_any(),
+                Some(href) => view! { <a href=href>{name}</a> }.into_fresh(),
+                None => name.into_any(),
             };
-            view! { <div>{name}<dd>{value}</dd></div> }
+            view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
         })
-        .collect_view();
+        .collect();
+    let lines: Vec<_> = lines
+        .into_iter()
+        .map(|line| view! { <small>{line}</small> })
+        .collect();
     view! {
         <div>
             <h3>{title}</h3>
             <strong>{total}</strong>
-            {lines.into_iter().map(|line| view! { <small>{line}</small> }).collect_view()}
+            {lines}
             <dl>{parts}</dl>
         </div>
     }
-    .into_any()
+    .into_fresh()
 }
 
 fn sums(page: Page, roll: &Roll) -> AnyView {
@@ -210,11 +206,9 @@ fn sums(page: Page, roll: &Roll) -> AnyView {
         math.base.clone(),
     )];
     damage.extend(named(&math.damage));
-    let notes = math
-        .notes
-        .iter()
+    let notes: Vec<_> = (math.notes.iter())
         .map(|note| view! { <p>{*note}</p> })
-        .collect_view();
+        .collect();
     view! {
         <div class="attack-sums">
             {sum(page, "To hit", signed(math.bonus()), hits, named(&math.attack), roll)}
@@ -222,7 +216,7 @@ fn sums(page: Page, roll: &Roll) -> AnyView {
         </div>
         <div class="attack-notes">{notes}</div>
     }
-    .into_any()
+    .into_fresh()
 }
 
 /// The enhancement is a part of its own, so the weapon stands without it.
@@ -237,145 +231,190 @@ fn base_name(name: &str) -> String {
 }
 
 /// The sum of the chosen roll and the rows that change it.
-#[component]
-pub(super) fn RollPanel() -> impl IntoView {
-    let page = expect_context::<Page>();
-    let sheet = page.session.sheet;
-    let source = Memo::new(move |_| {
+pub(super) fn roll_panel(page: Page) -> Vec<AnyView> {
+    let sums = live(move || page.chosen_roll.with(|(_, roll)| sums(page, roll)));
+    // The rows stand while the numbers change, so that a press keeps the focus.
+    let source = memo(move || {
         page.chosen_roll
             .with(|(index, roll)| index.map(|_| roll.source))
     });
-    let weapon = Memo::new(move |_| page.chosen_roll.with(|(_, roll)| roll.weapon));
-    let use_ = Signal::derive(move || page.chosen_roll.with(|(_, roll)| roll.use_));
-    let uses = Memo::new(move |_| {
-        let (Some(source), Some(id)) = (source.get(), weapon.get()) else {
-            return Vec::new();
-        };
+    let rows = live(move || {
+        let routine = page.routine.get();
+        match source.get() {
+            Some(source) => rows(roll_rows(page, routine, source)),
+            None => {
+                let shoots = page
+                    .chosen_roll
+                    .with_untracked(|(_, roll)| roll.use_ == Use::Projectile);
+                let id = EntryId::parse("ref/rule/attacks-of-opportunity").ok();
+                let href = id.filter(|_| !shoots).map(|id| Route::entry(id).href());
+                let link = href.map(|href| {
+                    view! { <a class="tool-row" href=href>"Attacks of opportunity"</a> }
+                });
+                link.map(|link| rows(vec![link.into_any()])).into_any()
+            }
+        }
+    });
+    vec![sums, rows]
+}
+
+fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
+    let sheet = page.session.sheet;
+    let scope = Scope::Roll(routine, source);
+    let weapon = memo(move || page.chosen_roll.with(|(_, roll)| roll.weapon));
+    let use_ = derive(move || page.chosen_roll.with(|(_, roll)| roll.use_));
+    let uses = memo(move || {
+        let weapon = weapon.get();
         sheet.with(|s| {
-            s.weapon(id)
-                .map_or_else(Vec::new, |weapon| source.allowed_uses(weapon).to_vec())
+            let weapon = weapon.and_then(|id| s.weapon(id));
+            weapon.map_or(&[][..], |weapon| source.allowed_uses(weapon))
         })
     });
-    let improvised = Signal::derive(move || {
-        weapon
-            .get()
-            .and_then(|id| sheet.with(|s| s.weapon(id).map(|weapon| !weapon.can_throw())))
-            .unwrap_or_default()
-    });
     let set_use = move |use_: Use| {
-        if let (Some(source), Some(id)) = (source.get_untracked(), weapon.get_untracked()) {
+        if let Some(id) = weapon.get_untracked() {
             sheet.update(|s| s.set_use(source, id, use_));
         }
     };
-    let throw_note = Signal::derive(move || {
-        if improvised.get() {
-            "−4 to hit".to_string()
-        } else {
-            String::new()
-        }
-    });
-    view! {
-        {move || page.chosen_roll.with(|(_, roll)| sums(page, roll))}
-        <div class="tool-rows">
-            {move || {
-                let Some(source) = source.get() else {
-                    let opportunity = use_.get() != Use::Projectile;
-                    let href = EntryId::parse("ref/rule/attacks-of-opportunity").ok().map(|id| Route::entry(id).href());
-                    return opportunity.then(|| view! { <a class="tool-row" href=href>"Attacks of opportunity"</a> }).into_any();
-                };
-                let scope = Scope::Roll(page.routine.get(), source);
-                view! {
-                    {matches!(source, Source::Manual(_)).then(|| view! {
-                        <Row name="Named attack" press=Callback::new(move |opener| {
-                            if let Source::Manual(id) = source { page.open_named(Some(id), opener); }
-                        }) />
-                    })}
-                    <Row name="Weapon" value=Signal::derive(move || page.weapon_name(weapon.get()))
-                        calls=Signal::derive(move || weapon.get().is_none_or(|id| sheet.with(|s| s.weapon(id).is_none())))
-                        press=page.sheets.opens(Sheet::RollWeapon) />
-                    {move || match uses.get()[..] {
-                        [Use::Melee, Use::Thrown] => view! {
-                            <Switch name="Throw it" note=throw_note value=Signal::derive(move || use_.get() == Use::Thrown)
-                                set=Callback::new(move |on| set_use(if on { Use::Thrown } else { Use::Melee })) />
-                        }.into_any(),
-                        [Use::Melee, Use::Thrown, Use::Projectile] => view! {
-                            <Segments name="Use" choices=vec!["Shoot", "Hit with it", "Throw"]
-                                value=Signal::derive(move || match use_.get() { Use::Projectile => 0, Use::Melee => 1, Use::Thrown => 2 })
-                                set=Callback::new(move |index| set_use([Use::Projectile, Use::Melee, Use::Thrown][index])) />
-                        }.into_any(),
-                        _ => ().into_any(),
-                    }}
-                    {change_rows(page, move |_, change| change == scope)}
-                    <Row name="Add a change" press=Callback::new(move |opener| page.add_change(Some(scope), opener)) />
-                    {move || sheet.with(|s| s.is_changed(source)).then(|| view! {
-                        <Row name="Undo changes to this roll" acts=true press=Callback::new(move |_| {
-                            page.session.act("Changes to the roll undone.", |all| all.current.undo_roll(source));
-                        }) />
-                    })}
-                }.into_any()
-            }}
-        </div>
+    let throw = Row::switch(
+        "Throw it",
+        derive(move || use_.get() == Use::Thrown),
+        on(move |on| {
+            let usual = uses.with_untracked(|uses| uses.first().copied());
+            set_use(if on {
+                Use::Thrown
+            } else {
+                usual.unwrap_or_default()
+            });
+        }),
+    )
+    .note(derive(move || {
+        let improvised = weapon.get().is_some_and(|id| {
+            sheet.with(|s| s.weapon(id).is_some_and(|weapon| !weapon.can_throw()))
+        });
+        if improvised { "−4 to hit" } else { "" }.to_string()
+    }));
+    const BOW: [Use; 3] = [Use::Projectile, Use::Melee, Use::Thrown];
+    let bow = segments(
+        "Use",
+        &["Shoot", "Hit with it", "Throw"],
+        derive(move || BOW.iter().position(|u| *u == use_.get()).unwrap_or(0)),
+        on(move |index: usize| set_use(BOW[index])),
+    );
+    let mut list = Vec::new();
+    if let Source::Manual(id) = source {
+        let open = on(move |opener| page.open_named(Some(id), opener));
+        list.push(Row::open("Named attack", open).view());
     }
+    list.extend([
+        Row::open("Weapon", page.opens(weapon_sheet))
+            .value(derive(move || page.weapon_name(weapon.get())))
+            .calls(derive(move || {
+                let id = weapon.get();
+                sheet.with(|s| id.and_then(|id| s.weapon(id)).is_none())
+            }))
+            .view(),
+        when(derive(move || uses.get().len() == 2), vec![throw.view()]),
+        when(derive(move || uses.get().len() == 3), vec![bow]),
+        change_rows(page, Some(scope)),
+        Row::open(
+            "Add a change",
+            on(move |opener| page.add_change(Some(scope), opener)),
+        )
+        .view(),
+        when(
+            read_for(sheet, source, Worksheet::is_changed),
+            vec![
+                Row::act(
+                    "Undo changes to this roll",
+                    on(move |_| {
+                        page.session.act("Changes to the roll undone.", |all| {
+                            all.current.undo_roll(source);
+                        });
+                    }),
+                )
+                .view(),
+            ],
+        ),
+    ]);
+    list
 }
 
 /// The weapon of the roll, and whether the reader changed the roll.
 pub(super) fn roll_title(page: Page) -> AnyView {
-    let changed = move || {
+    let name = derive(move || page.chosen_roll.with(|(_, roll)| roll.name.clone()));
+    let changed = derive(move || {
         page.chosen_roll.with(|(index, roll)| {
             index.is_some() && page.session.sheet.with(|s| s.is_changed(roll.source))
         })
-    };
-    view! {
-        {move || page.chosen_roll.with(|(_, roll)| roll.name.clone())}
-        {move || changed().then(|| view! { " " <span class="tool-tag">"changed"</span> })}
-    }
-    .into_any()
+    });
+    vec![words(name), changed_tag(changed)].into_any()
+}
+
+pub(super) fn changed_tag(changed: Signal<bool>) -> AnyView {
+    live(move || {
+        let tag = changed
+            .get()
+            .then(|| view! { " " <span class="tool-tag">"changed"</span> });
+        tag.into_any()
+    })
+}
+
+/// `Roll 1 of 3`
+pub(super) fn roll_place(page: Page) -> Signal<String> {
+    derive(move || match page.chosen_roll.with(|(index, _)| *index) {
+        Some(index) => {
+            let count = page.sequence.with(|s| s.rows.len());
+            format!("Roll {} of {count}", index + 1)
+        }
+        None => "Single".into(),
+    })
 }
 
 pub(super) fn roll_sheet(page: Page) -> AnyView {
     // Every roll, then the single attack.
-    let place = Memo::new(move |_| {
+    let place = memo(move || {
         let count = page.sequence.with(|s| s.rows.len());
-        (
-            page.chosen_roll.with(|(index, _)| *index).unwrap_or(count),
-            count,
-        )
+        let index = page.chosen_roll.with(|(index, _)| *index);
+        (index.unwrap_or(count), count)
     });
-    let go = move |by: isize| {
-        let (at, count) = place.get_untracked();
-        let Some(next) = at.checked_add_signed(by).filter(|next| *next <= count) else {
-            return;
+    let go = move |name: &'static str, forward: bool| {
+        let at_end = move || {
+            let (at, count) = place.get();
+            at == if forward { count } else { 0 }
         };
-        let source = page
-            .sequence
-            .with_untracked(|s| s.rows.get(next).map(|roll| roll.source));
-        page.chosen.set(source);
+        view! {
+            <button type="button" class="tool-step-to" aria-label=name
+                aria-disabled=move || at_end().then_some("true")
+                on:click=move |_| {
+                    let (at, count) = place.get_untracked();
+                    let next = if forward { Some(at + 1) } else { at.checked_sub(1) };
+                    if let Some(next) = next.filter(|next| *next <= count) {
+                        page.chosen.set(page.sequence.with_untracked(|s| s.rows.get(next).map(|roll| roll.source)));
+                    }
+                }>
+                {icons::chevron_right("tool-row-chevron")}
+            </button>
+        }
+        .into_fresh()
     };
-    let foot = view! {
-        <button type="button" class="tool-step-to" aria-label="Previous roll"
-            aria-disabled=move || (place.get().0 == 0).then_some("true") on:click=move |_| go(-1)>
-            {icons::chevron_right("tool-row-chevron")}
-        </button>
-        <span role="status">{move || match place.get() {
-            (at, count) if at == count => "Single".into(),
-            (at, count) => format!("Roll {} of {count}", at + 1),
-        }}</span>
-        <button type="button" class="tool-step-to" aria-label="Next roll"
-            aria-disabled=move || (place.get().0 == place.get().1).then_some("true") on:click=move |_| go(1)>
-            {icons::chevron_right("tool-row-chevron")}
-        </button>
-        {done(page)}
-    };
-    frame(roll_title(page), (), view! { <RollPanel /> }, foot)
+    let mut foot = vec![
+        go("Previous roll", false),
+        view! { <span role="status">{words(roll_place(page))}</span> }.into_fresh(),
+        go("Next roll", true),
+    ];
+    foot.extend(page.sheets.done());
+    (page.sheets).frame(roll_title(page), ().into_any(), roll_panel(page), foot)
 }
 
-pub(super) fn weapon_sheet(page: Page) -> AnyView {
+fn weapon_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
+    let sheets = page.sheets;
+    let nothing = || ().into_any();
     let Some((index, source)) = page
         .chosen_roll
         .with_untracked(|(index, roll)| index.map(|index| (index, roll.source)))
     else {
-        return frame("Weapon", (), (), back(page));
+        return sheets.frame(words("Weapon"), nothing(), Vec::new(), sheets.back());
     };
     let usual = sheet.with_untracked(|s| {
         let mut usual = s.clone();
@@ -387,26 +426,28 @@ pub(super) fn weapon_sheet(page: Page) -> AnyView {
             .find(|roll| roll.source == source);
         row.map(|roll| roll.name).unwrap_or_default()
     });
-    let pick = move |id| Callback::new(move |()| sheet.update(|s| s.roles_mut().pick(source, id)));
-    let is =
-        move |id| Signal::derive(move || sheet.with(|s| s.roles().explicit_weapon(source) == id));
-    let body = view! {
-        <div class="tool-rows">
-            <Pick group="roll-weapon" name="Same as the other rolls" note=usual checked=is(None) pick=pick(None) />
-            {page.hand_weapons().into_iter().map(|(id, name, note)| view! {
-                <Pick group="roll-weapon" name=name note=note checked=is(Some(id)) pick=pick(Some(id)) />
-            }).collect_view()}
-        </div>
+    let pick = move |id: Option<WeaponId>, name: String, note: String| {
+        Row::pick(
+            "roll-weapon",
+            name,
+            read_for(sheet, (source, id), |s, (source, id)| {
+                s.roles().explicit_weapon(source) == id
+            }),
+            write_for(sheet, (source, id), |s, (), (source, id)| {
+                s.roles_mut().pick(source, id);
+            }),
+        )
+        .note(note)
+        .view()
     };
-    frame(
-        format!("Weapon for roll {}", index + 1),
-        (),
-        body,
-        back(page),
-    )
+    let mut list = vec![pick(None, "Same as the other rolls".into(), usual)];
+    let weapons = page.hand_weapons().into_iter();
+    list.extend(weapons.map(|(id, name, note)| pick(Some(id), name, note)));
+    let title = words(format!("Weapon for roll {}", index + 1));
+    sheets.frame(title, nothing(), vec![rows(list)], sheets.back())
 }
 
-pub(super) fn change_sheet(page: Page) -> AnyView {
+fn change_sheet(page: Page) -> AnyView {
     let draft = page.change;
     let sheet = page.session.sheet;
     let start = draft.get_untracked();
@@ -425,8 +466,7 @@ pub(super) fn change_sheet(page: Page) -> AnyView {
             .map(|scope| (scope, scope_name(s, scope)))
             .collect::<Vec<_>>()
     });
-    let save = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
+    let save = move |()| {
         let ChangeDraft { id, change, .. } = draft.get_untracked();
         sheet.update(|s| match id {
             Some(id) => {
@@ -440,52 +480,82 @@ pub(super) fn change_sheet(page: Page) -> AnyView {
                 s.modifiers.push((id, change));
             }
         });
-        page.close(Close::Done);
+        page.sheets.close(Close::Done);
     };
-    let body = view! {
-        <div class="tool-rows">
-            <Step name="To hit" value=read(draft, |d| d.change.attack) set=write(draft, |d, n| d.change.attack = n) />
-            <Step name="Damage" value=read(draft, |d| d.change.damage) set=write(draft, |d, n| d.change.damage = n) />
-            <Entry name="Name" placeholder="Flanking" value=read(draft, |d| d.change.name.clone())
-                set=write(draft, |d, text| d.change.name = text) />
-            <Entry name="Extra damage" placeholder="1d6 fire" value=read(draft, |d| d.change.extra.expression.clone())
-                set=write(draft, |d, text| d.change.extra.expression = text) />
-            <Segments name="When" choices=vec!["Always", "Once per roll", "Conditional"]
-                value=read(draft, |d| d.change.extra.timing as usize)
-                set=write(draft, |d, index: usize| d.change.extra.timing = Timing::ALL[index]) />
-        </div>
-        <h3 class="tool-rows-title">"Applies to"</h3>
-        <div class="tool-rows">
-            {scopes.into_iter().map(|(scope, name)| view! {
-                <Pick group="change-scope" name=name checked=read_for(draft, scope, |d, scope| d.change.scope == scope)
-                    pick=write_for(draft, scope, |d, (), scope| d.change.scope = scope) />
-            }).collect_view()}
-        </div>
-        {start.id.map(|id| view! {
-            <div class="tool-rows">
-                <Row name="Remove this change" acts=true press=Callback::new(move |_| {
-                    page.close(Close::Done);
-                    page.session.act("Change removed.", |all| all.current.modifiers.retain(|(key, _)| *key != id));
-                }) />
-            </div>
-        })}
-    };
+    let picks = scopes.into_iter().map(|(scope, name)| {
+        Row::pick(
+            "change-scope",
+            name,
+            read_for(draft, scope, |d, scope| d.change.scope == scope),
+            write_for(draft, scope, |d, (), scope| d.change.scope = scope),
+        )
+        .view()
+    });
+    let mut body = vec![
+        rows(vec![
+            step(
+                "To hit",
+                read(draft, |d| d.change.attack),
+                write(draft, |d, n| d.change.attack = n),
+            )
+            .view(),
+            step(
+                "Damage",
+                read(draft, |d| d.change.damage),
+                write(draft, |d, n| d.change.damage = n),
+            )
+            .view(),
+            entry(
+                "Name",
+                "Flanking",
+                read(draft, |d| d.change.name.clone()),
+                write(draft, |d, text| d.change.name = text),
+            )
+            .view(),
+            entry(
+                "Extra damage",
+                "1d6 fire",
+                read(draft, |d| d.change.extra.expression.clone()),
+                write(draft, |d, text| d.change.extra.expression = text),
+            )
+            .view(),
+            segments(
+                "When",
+                &["Always", "Once per roll", "Conditional"],
+                read(draft, |d| d.change.extra.timing as usize),
+                write(draft, |d, index: usize| {
+                    d.change.extra.timing = Timing::ALL[index];
+                }),
+            ),
+        ]),
+        rows_title("Applies to"),
+        rows(picks.collect()),
+    ];
+    if let Some(id) = start.id {
+        let remove = move |_| {
+            page.sheets.close(Close::Done);
+            page.session.act("Change removed.", |all| {
+                all.current.modifiers.retain(|(key, _)| *key != id);
+            });
+        };
+        body.push(rows(vec![
+            Row::act("Remove this change", on(remove)).view(),
+        ]));
+    }
     let title = if start.id.is_some() {
         "Edit change"
     } else {
         "Add a change"
     };
-    view! { <form novalidate class="tool-sheet-form" on:submit=save>{frame(title, (), body, cancel_or(page, "Save"))}</form> }
-        .into_any()
+    (page.sheets).form(words(title), ().into_any(), body, on(save))
 }
 
-pub(super) fn named_sheet(page: Page) -> AnyView {
+fn named_sheet(page: Page) -> AnyView {
     let draft = page.named;
     let sheet = page.session.sheet;
     let id = draft.with_untracked(|d| d.id);
     let known = id != 0;
-    let save = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
+    let save = move |()| {
         let mut attack = draft.get_untracked();
         sheet.update(|s| {
             if known {
@@ -497,40 +567,61 @@ pub(super) fn named_sheet(page: Page) -> AnyView {
                 s.roles_mut().manual.push(attack);
             }
         });
-        page.close(Close::Done);
+        page.sheets.close(Close::Done);
     };
-    let body = view! {
-        <div class="tool-rows">
-            <Entry name="Name" placeholder="Trip" value=read(draft, |d| d.name.clone()) set=write(draft, |d, text| d.name = text) />
-            <Step name="To hit" value=read(draft, |d| d.step) set=write(draft, |d, n| d.step = n) />
-            <Segments name="Hand" choices=vec!["Primary hand", "Off hand"] value=read(draft, |d| d.hand as usize)
-                set=write(draft, |d, index| d.hand = if index == 0 { Hand::Primary } else { Hand::Off }) />
-        </div>
-        <h3 class="tool-rows-title">"Weapon"</h3>
-        <div class="tool-rows">
-            {page.hand_weapons().into_iter().map(|(id, name, note)| view! {
-                <Pick group="named-weapon" name=name note=note checked=read_for(draft, id, |d, id| d.weapon == Some(id))
-                    pick=write_for(draft, id, |d, (), id| d.weapon = Some(id)) />
-            }).collect_view()}
-        </div>
-        {known.then(|| view! {
-            <div class="tool-rows">
-                <Row name="Remove this attack" acts=true press=Callback::new(move |_| {
-                    page.close(Close::Done);
-                    page.session.act("Named attack removed.", |all| {
-                        let source = Source::Manual(id);
-                        all.current.undo_roll(source);
-                        all.current.roles_mut().manual.retain(|item| item.id != id);
-                    });
-                }) />
-            </div>
-        })}
-    };
+    let weapons = page.hand_weapons().into_iter().map(|(id, name, note)| {
+        Row::pick(
+            "named-weapon",
+            name,
+            read_for(draft, id, |d, id| d.weapon == Some(id)),
+            write_for(draft, id, |d, (), id| d.weapon = Some(id)),
+        )
+        .note(note)
+        .view()
+    });
+    let mut body = vec![
+        rows(vec![
+            entry(
+                "Name",
+                "Trip",
+                read(draft, |d| d.name.clone()),
+                write(draft, |d, text| d.name = text),
+            )
+            .view(),
+            step(
+                "To hit",
+                read(draft, |d| d.step),
+                write(draft, |d, n| d.step = n),
+            )
+            .view(),
+            segments(
+                "Hand",
+                &["Primary hand", "Off hand"],
+                read(draft, |d| d.hand as usize),
+                write(draft, |d, index| {
+                    d.hand = if index == 0 { Hand::Primary } else { Hand::Off };
+                }),
+            ),
+        ]),
+        rows_title("Weapon"),
+        rows(weapons.collect()),
+    ];
+    if known {
+        let remove = move |_| {
+            page.sheets.close(Close::Done);
+            page.session.act("Named attack removed.", |all| {
+                all.current.undo_roll(Source::Manual(id));
+                all.current.roles_mut().manual.retain(|item| item.id != id);
+            });
+        };
+        body.push(rows(vec![
+            Row::act("Remove this attack", on(remove)).view(),
+        ]));
+    }
     let title = if known {
         "Named attack"
     } else {
         "Add a named attack"
     };
-    view! { <form novalidate class="tool-sheet-form" on:submit=save>{frame(title, (), body, cancel_or(page, "Save"))}</form> }
-        .into_any()
+    (page.sheets).form(words(title), ().into_any(), body, on(save))
 }

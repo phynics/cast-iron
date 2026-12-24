@@ -152,30 +152,15 @@ async function checkDisclosure(summary: Locator, content: Locator) {
   await expect(summary).toBeFocused();
 }
 
-test("Attack routine uses the shared Rules disclosure and weapon editor backdrop offline", async ({ page }) => {
+test("The weapon form of Attack routine has the backdrop and the disclosure of the app offline", async ({ page }) => {
   await page.goto("#/quick/attack-routine");
-  // The two buttons that add an exception do not touch (#986).
-  await page.locator("summary", { hasText: /^Exceptions and weapon profiles$/ }).click();
-  const named = (await page.locator("#attack-add-named").boundingBox())!;
-  const modifier = (await page.locator("#attack-add-scoped-modifier").boundingBox())!;
-  expect(modifier.y - (named.y + named.height)).toBeGreaterThanOrEqual(4);
-  const addWeapon = page.getByRole("button", { name: "Add weapon", exact: true });
-  await addWeapon.click();
-  const editor = page.getByRole("dialog");
-  expect(await editor.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
+  await page.getByRole("button", { name: "Add weapon", exact: true }).click();
+  const form = page.getByRole("dialog");
+  expect(await form.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
     .toBe("rgba(0, 0, 0, 0.45)");
-  await editor.getByLabel("Weapon name").fill("Dagger");
-  await editor.getByLabel("Base damage").fill("1d4");
-  await editor.getByLabel("Assign on save").selectOption({ label: "Primary weapon" });
-  await editor.getByRole("button", { name: "Save weapon", exact: true }).click();
-  await expect(editor).toBeHidden();
-
-  const roll = page.locator(".attack-roll").first();
-  await roll.locator(".attack-calculation > summary").click();
-  const rules = roll.locator(".attack-rules");
   await checkDisclosure(
-    rules.locator("summary", { hasText: /^Rules$/ }),
-    rules.getByRole("link", { name: "Full attack", exact: true }),
+    form.locator("summary", { hasText: "Other bonuses" }),
+    form.getByRole("spinbutton", { name: "Other to hit", exact: true }),
   );
 });
 

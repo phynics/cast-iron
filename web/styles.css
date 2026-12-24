@@ -8214,9 +8214,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   text-decoration: none;
 }
 
-.tool-rows [hidden],
-.tool-rows[hidden],
-.tool-toast [hidden] {
+.tool-page [hidden] {
   display: none;
 }
 
@@ -8467,13 +8465,41 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   outline-offset: -3px;
 }
 
-.tool-entry input {
+.tool-entry :is(input, select) {
   flex: 1 1 9em;
   max-inline-size: 60%;
   min-inline-size: 0;
   min-block-size: 2.25rem;
   background: var(--bg);
   border-color: var(--control-edge);
+}
+
+.tool-entry [aria-invalid] {
+  border-color: var(--error);
+}
+
+.tool-entry [data-error] {
+  color: var(--error);
+}
+
+.tool-fold > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--touch);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-fold > summary > small {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
 }
 
 .tool-rows-head {
@@ -8494,9 +8520,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   font-size: var(--step--1);
 }
 
-.tool-rows-head > .text-btn {
+.tool-rows-head > div {
   margin-inline-start: auto;
-  min-block-size: var(--touch);
 }
 
 .tool-rows-title {
@@ -8710,10 +8735,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   display: none;
 }
 
-.attack-notices [hidden] {
-  display: none;
-}
-
 /* The rolls lie over the line that repeats them, and take their ground with them when they scroll away. */
 .attack-card {
   position: relative;
@@ -8783,15 +8804,15 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin: 0;
 }
 
+.attack-page .btn {
+  min-block-size: var(--touch);
+}
+
 .attack-bar {
   position: sticky;
   inset-block-start: var(--pinned-top);
   z-index: 2;
   block-size: 0;
-}
-
-.attack-bar[hidden] {
-  display: none;
 }
 
 .attack-bar > button {
@@ -8890,7 +8911,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-block-size: 2rem;
+  min-block-size: 2.75rem;
 }
 
 .attack-sums dl > div + div {
@@ -8987,91 +9008,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   }
 }
 
-/* The fields of the weapon form. */
-.attack-page .subtle { color: var(--ink-muted); }
-.attack-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
-.attack-page [hidden] { display: none; }
-.attack-grid { display: grid; gap: 0.6rem; align-items: start; }
-.attack-field > :is(input, select) {
-  font: inherit;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
-  box-sizing: border-box;
-  min-block-size: 44px;
-  inline-size: 100%;
-  min-inline-size: 0;
-  padding: 0.35em 0.55em;
-}
-.attack-page .btn {
-  font-weight: 600;
-  min-block-size: 44px;
-  min-inline-size: 44px;
-  white-space: normal;
-}
-.attack-field { display: grid; align-content: start; gap: 0.15rem; min-inline-size: 0; }
-.attack-use {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-4);
-  min-inline-size: 0;
-  min-block-size: var(--touch);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.attack-use label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-block-size: var(--touch);
-  min-inline-size: var(--touch);
-}
-.attack-use input {
-  flex: none;
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.attack-use-only { color: var(--ink-muted); }
-.attack-default-use { grid-column: 1 / -1; }
-.attack-check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-block-size: var(--touch);
-  min-inline-size: 0;
-  padding-block: var(--space-1);
-}
-.attack-check input {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin-top: 0.15rem;
-  accent-color: var(--accent);
-  flex: none;
-}
-.attack-check span { min-inline-size: 0; overflow-wrap: break-word; }
-.attack-check:has(+ .attack-check-reason:not(:empty)) {
-  min-block-size: 0;
-  padding-block-end: 0;
-}
-.attack-check-reason { margin-inline-start: calc(1.2rem + var(--space-2)); }
-.tool-sheet-form small { display: block; color: var(--ink-muted); line-height: 1.35; }
-.tool-sheet-form small:empty { display: none; }
-.tool-sheet-form small[role="alert"] { color: var(--error); }
-.attack-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.65rem;
-  margin-block: 0.45rem;
-}
-.attack-heading { justify-content: space-between; }
-.attack-heading h2 { margin: 0; }
-.attack-editor-section > summary,
 .worksheet-spell-lists > summary {
   display: flex;
   flex-wrap: wrap;
@@ -9083,26 +9019,17 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   overflow-wrap: break-word;
   list-style: none;
 }
-.attack-editor-section > summary::-webkit-details-marker,
+
 .worksheet-spell-lists > summary::-webkit-details-marker {
   display: none;
 }
-.attack-editor-section > summary > small {
-  margin-inline-start: auto;
-}
-.attack-extra {
-  margin: 0.5rem 0;
-  border: 1px solid var(--line);
-  min-inline-size: 0;
-  border-radius: var(--radius);
-  padding: 0.6rem;
-}
-.attack-extra .btn { margin-block-start: 0.45rem; }
-.attack-bow-rating { grid-column: 1 / -1; }
-.attack-bow-rating input { max-inline-size: 12rem; }
-.attack-bow-rating > small {
-  display: block;
-  margin-block-start: var(--space-2);
+
+/* With a mouse the parts of a sum stand closer. */
+@media (pointer: fine) {
+  .attack-sums dl > div,
+  .attack-sums dt a {
+    min-block-size: 2rem;
+  }
 }
 
 /* Fractional base bonuses */

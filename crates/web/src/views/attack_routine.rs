@@ -5,30 +5,24 @@ use std::time::Duration;
 use cast_iron_schema::EntryId;
 use leptos::leptos_dom::helpers::{TimeoutHandle, set_timeout_with_handle};
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 
 use crate::attack_routine::*;
 use crate::focus_guard::{focus_after_render, focus_by_id};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
-use crate::views::dialog_entries::DialogEntries;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
+use crate::views::tool::*;
 use crate::views::util::set_title;
 
 mod character;
 mod editor;
-mod fields;
 mod roll;
-mod rows;
 mod session;
-mod sheet;
 mod turn;
 
 use editor::Draft;
-use fields::*;
 pub(crate) use session::Session;
-use sheet::{Sheet, Sheets};
 
 /// The id of the page's H1, which can take the focus.
 const TITLE: &str = "attack-routine-title";
@@ -78,19 +72,19 @@ impl Page {
     }
 
     /// The bonuses for the title of a sheet that changes them.
-    fn short_result(self) -> impl IntoView + 'static {
-        move || self.sequence.with(|s| s.bonuses().join("/"))
+    fn short_result(self) -> AnyView {
+        words(derive(move || {
+            self.sequence.with(|s| s.bonuses().join("/"))
+        }))
+    }
+
+    /// What a row does that opens a sheet whose rows act at once.
+    fn opens(self, view: fn(Page) -> AnyView) -> Callback<Opener> {
+        on(move |opener| self.sheets.open(Sheet::new(move || view(self)), opener))
     }
 
     fn shows_values(self) -> bool {
         self.values_open.get() || self.session.sheet.with(|s| s.weapons.is_empty())
-    }
-
-    /// The values leave the page after a sheet closes, never while the reader enters them.
-    fn settle_values(self) {
-        if !self.session.sheet.with_untracked(Worksheet::has_no_values) {
-            self.values_open.set(false);
-        }
     }
 
     /// Moves the focus and leaves the page where it is.
@@ -100,12 +94,23 @@ impl Page {
         window().scroll_to_with_x_and_y(0.0, top);
     }
 
-    fn choose(self, source: Option<Source>, opener: Option<web_sys::HtmlElement>) {
+    fn choose(self, source: Option<Source>, opener: Opener) {
         self.chosen.set(source);
         if !self.wide.get_untracked() {
-            self.sheets.open(Sheet::Roll, opener);
+            self.sheets
+                .open(Sheet::new(move || roll::roll_sheet(self)), opener);
         }
     }
+}
+
+/// The parts that are not empty, in one line.
+fn joined(parts: &[&str]) -> String {
+    let parts: Vec<_> = parts
+        .iter()
+        .filter(|part| !part.is_empty())
+        .copied()
+        .collect();
+    parts.join(" · ")
 }
 
 /// `1d8, 19–20/×2`
@@ -122,258 +127,298 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     set_title("Attack routine");
     let session = expect_context::<Session>();
     let sheet = session.sheet;
-    let sequence = Memo::new(move |_| sheet.with(Worksheet::sequence));
+    let sequence = memo(move || sheet.with(Worksheet::sequence));
     let chosen = RwSignal::new(Some(Source::Primary(0)));
+    let values_open = RwSignal::new(false);
     let page = Page {
         session,
-        routine: Memo::new(move |_| sheet.with(|s| s.routine)),
+        routine: memo(move || sheet.with(|s| s.routine)),
         sequence,
         chosen,
-        chosen_roll: Memo::new(move |_| {
+        chosen_roll: memo(move || {
             sequence.with(|s| {
+                let single = (None, s.follow_up.clone());
                 let Some(source) = chosen.get() else {
-                    return (None, s.follow_up.clone());
+                    return single;
                 };
-                let index = s
-                    .rows
-                    .iter()
-                    .position(|roll| roll.source == source)
-                    .unwrap_or(0);
+                let place = s.rows.iter().position(|roll| roll.source == source);
+                let index = place.unwrap_or(0);
                 match s.rows.get(index) {
                     Some(roll) => (Some(index), roll.clone()),
-                    None => (None, s.follow_up.clone()),
+                    None => single,
                 }
             })
         }),
-        sheets: Sheets::new(),
+        // The values leave the page after a sheet closes, never while the reader enters them.
+        sheets: Sheets::new(
+            TITLE,
+            on(move |()| {
+                if !sheet.with_untracked(Worksheet::has_no_values) {
+                    values_open.set(false);
+                }
+            }),
+        ),
         wide: crate::views::util::matches_media(WIDE),
-        values_open: RwSignal::new(false),
+        values_open,
         draft: RwSignal::new(Draft::default()),
         change: RwSignal::new(roll::ChangeDraft::default()),
         named: RwSignal::new(Additional::default()),
     };
-    provide_context(page);
     session.refresh_on_mount();
     // Another tab may have changed the characters while this one was out of view.
     let shown =
         window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
     on_cleanup(move || shown.remove());
-    let ready = Memo::new(move |_| session.can_edit() || session.error().is_some());
+    let ready = memo(move || session.can_edit() || session.error().is_some());
     crate::views::util::effect(move || {
         if ready.get() {
             page.values_open
                 .set(sheet.with_untracked(Worksheet::has_no_values));
         }
     });
-    let corrupt = Memo::new(move |_| session.corrupt());
-    let empty = Memo::new(move |_| sheet.with(|s| s.weapons.is_empty()));
+    let corrupt = memo(move || session.corrupt());
+    let tool = live(move || {
+        if ready.get() && corrupt.with(Option::is_none) {
+            main_parts(page)
+        } else {
+            ().into_any()
+        }
+    });
+    let head = view! {
+        <div class="tool-head">
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            <h1 id=TITLE tabindex="-1">"Attack routine"</h1>
+        </div>
+    };
+    let parts = vec![
+        head.into_fresh(),
+        notices(page, corrupt),
+        announcer(page),
+        tool,
+        toast(derive(move || notice(page))),
+    ];
     view! {
         <div class="wide tool-page attack-page">
-            <div class="attack-view">
-                <div class="tool-head">
-                    <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-                    <h1 id=TITLE tabindex="-1">"Attack routine"</h1>
-                </div>
-                <div class="attack-notices">
-                    <p class="error" role="alert">{move || session.error()}</p>
-                    <button type="button" class="btn" hidden=move || !session.can_retry()
-                        on:click=move |_| {
-                            // The button goes away when the retry works.
-                            focus_by_id(TITLE);
-                            session.retry();
-                        }>"Retry"</button>
-                    {move || corrupt.get().map(|(message, raw)| crate::views::saved_record::recovery(
-                        "Your saved characters can't be read",
-                        "Copy the saved data below if you want to keep a copy, then delete the saved characters to start fresh.",
-                        view! {
-                            <div class="actions">
-                                <button type="button" class="btn" on:click=move |_| page.sheets.open(Sheet::Reset, None)>
-                                    "Delete saved characters"
-                                </button>
-                            </div>
-                        }.into_any(),
-                        &message,
-                        &raw,
-                    ))}
-                </div>
-                <Announcer />
-                {move || (ready.get() && corrupt.with(Option::is_none)).then(|| view! {
-                    <Bar />
-                    <section class="attack-result" aria-label="Rolls">
-                        <div class="attack-card">
-                            {move || if empty.get() {
-                                view! { <p class="tool-rows attack-first">"Add a weapon and your base attack to see your rolls."</p> }.into_any()
-                            } else {
-                                view! { <Rolls /> }.into_any()
-                            }}
-                        </div>
-                        {move || (page.wide.get() && !empty.get()).then(|| view! {
-                            <section class="attack-panel" aria-labelledby="attack-panel-title">
-                                <div class="tool-rows-head">
-                                    <h2 id="attack-panel-title">{roll::roll_title(page)}</h2>
-                                    <span>{move || page.chosen_roll.with(|(index, _)| match index {
-                                        Some(index) => format!("Roll {} of {}", index + 1, page.sequence.with(|s| s.rows.len())),
-                                        None => "Single".into(),
-                                    })}</span>
-                                </div>
-                                <roll::RollPanel />
-                            </section>
-                        })}
-                    </section>
-                    <div class="attack-inputs">
-                        <turn::Turn />
-                        <turn::Setup />
-                    </div>
-                }.into_fresh())}
-                <Toast />
-            </div>
-            <sheet::SheetHost />
+            <div class="attack-view">{parts}</div>
+            {page.sheets.dialog(move || page.resume(None))}
         </div>
     }
+    .into_fresh()
+}
+
+/// What went wrong with the saved characters, and the way out.
+fn notices(page: Page, corrupt: Memo<Option<(String, String)>>) -> AnyView {
+    let session = page.session;
+    let retry = button(
+        "btn",
+        "Retry",
+        on(move |_| {
+            // The button goes away when the retry works.
+            focus_by_id(TITLE);
+            session.retry();
+        }),
+    );
+    let recovery = live(move || {
+        let recovery = corrupt.get().map(|(message, raw)| {
+            let delete = button("btn", "Delete saved characters", on(move |opener| page.ask_reset(opener)));
+            crate::views::saved_record::recovery(
+                "Your saved characters can't be read",
+                "Copy the saved data below if you want to keep a copy, then delete the saved characters to start fresh.",
+                view! { <div class="actions">{delete}</div> }.into_any(),
+                &message,
+                &raw,
+            )
+        });
+        recovery.into_any()
+    });
+    let error = derive(move || session.error().unwrap_or_default());
+    view! {
+        <div class="attack-notices">
+            <p class="error" role="alert">{words(error)}</p>
+            {when(derive(move || session.can_retry()), vec![retry])}
+            {recovery}
+        </div>
+    }
+    .into_fresh()
+}
+
+/// The rolls, then what changes them.
+fn main_parts(page: Page) -> AnyView {
+    let empty = memo(move || page.session.sheet.with(|s| s.weapons.is_empty()));
+    let card = live(move || {
+        if empty.get() {
+            let note = "Add a weapon and your base attack to see your rolls.";
+            view! { <p class="tool-rows attack-first">{note}</p> }.into_any()
+        } else {
+            rolls(page)
+        }
+    });
+    // On a wide screen the sum of a roll stands here and needs no sheet.
+    let panel = live(move || {
+        if !page.wide.get() || empty.get() {
+            return ().into_any();
+        }
+        view! {
+            <section class="attack-panel" aria-labelledby="attack-panel-title">
+                <div class="tool-rows-head">
+                    <h2 id="attack-panel-title">{roll::roll_title(page)}</h2>
+                    <span>{words(roll::roll_place(page))}</span>
+                </div>
+                {roll::roll_panel(page)}
+            </section>
+        }
+        .into_fresh()
+    });
+    view! {
+        {bar(page)}
+        <section class="attack-result" aria-label="Rolls">
+            <div class="attack-card">{card}</div>
+            {panel}
+        </section>
+        <div class="attack-inputs">{vec![turn::turn(page), turn::setup(page)]}</div>
+    }
+    .into_fresh()
 }
 
 /// The rolls, and the single attack beside the routine.
-#[component]
-fn Rolls() -> impl IntoView {
-    let page = expect_context::<Page>();
+fn rolls(page: Page) -> AnyView {
     let sequence = page.sequence;
-    let sources = move || {
-        let routine = page.routine.get();
-        sequence.with(|s| {
-            s.rows
-                .iter()
-                .map(|roll| (routine, roll.source))
-                .collect::<Vec<_>>()
-        })
-    };
-    let row = move |source: Option<Source>| {
-        let roll = Memo::new(move |_| {
-            sequence.with(|s| match source {
-                Some(source) => (s.rows.iter().position(|roll| roll.source == source))
-                    .map(|index| (index + 1, s.rows[index].clone())),
-                None => Some((0, s.follow_up.clone())),
-            })
-        });
-        let text = move |get: fn(&Roll, bool) -> String| {
-            move || {
-                let haste = sequence.with(|s| s.haste);
-                roll.with(|roll| roll.as_ref().map(|(_, roll)| get(roll, haste)))
-            }
-        };
-        let changed =
-            move || source.is_some_and(|source| page.session.sheet.with(|s| s.is_changed(source)));
-        let current = move || {
-            page.wide.get()
-                && match source {
-                    Some(source) => page
-                        .chosen_roll
-                        .with(|(index, roll)| index.is_some() && roll.source == source),
-                    None => page.chosen_roll.with(|(index, _)| index.is_none()),
-                }
-        };
-        view! {
-            <button type="button" class="tool-row attack-roll" aria-current=move || current().then_some("true")
-                on:click=move |ev| {
-                    let opener = ev.current_target().and_then(|node| node.dyn_into().ok());
-                    page.choose(source, opener);
-                }>
-                {source.map(|_| view! { <span class="attack-number">{move || roll.with(|roll| roll.as_ref().map(|(index, _)| *index))}</span> })}
-                <span class="tool-row-name">
-                    <span data-calls=move || roll.with(|roll| roll.as_ref().is_some_and(|(_, roll)| roll.math.is_none())).then_some("")>
-                        {text(match source {
-                            Some(_) => |roll, _| roll.name.clone(),
-                            None => |roll, _| if roll.use_ == Use::Projectile { "Single attack" } else { "Single or opportunity attack" }.into(),
-                        })}
-                    </span>
-                    {move || changed().then(|| view! { " " <span class="tool-tag">"changed"</span> })}
-                    <small>{text(|roll, haste| {
-                        let damage = roll.math.as_ref().map(Breakdown::damage_line).unwrap_or_default();
-                        [roll.tag(haste), damage.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ")
-                    })}</small>
-                </span>
-                <b>{text(|roll, _| roll.math.as_ref().map_or_else(|| NO_WEAPON.to_string(), |math| signed(math.bonus())))}</b>
-                {icons::chevron_right("tool-row-chevron")}
-            </button>
-        }
-        .into_fresh()
-    };
+    let places = derive(move || {
+        let count = sequence.with(|s| s.rows.len());
+        (0..count as u32).collect::<Vec<_>>()
+    });
+    let conditions = live(move || {
+        let lines = sequence.with(Sequence::conditions).into_iter();
+        let lines: Vec<_> = lines.map(|line| view! { <p>{line}</p> }).collect();
+        lines.into_any()
+    });
+    let none = derive(move || sequence.with(|s| s.conditions().is_empty()));
     view! {
         <div class="tool-rows attack-rolls">
-            <ol>
-                <For each=sources key=|key| *key children=move |(_, source)| view! { <li>{row(Some(source))}</li> } />
-            </ol>
-            <div class="attack-conditions" hidden=move || sequence.with(|s| s.conditions().is_empty())>
-                {move || sequence.with(Sequence::conditions).into_iter().map(|line| view! { <p>{line}</p> }).collect_view()}
-            </div>
-            {row(None)}
+            <ol>{keyed(places, move |place| view! { <li>{roll_row(page, Some(place as usize))}</li> }.into_any())}</ol>
+            <div class="attack-conditions" hidden=move || none.get()>{conditions}</div>
+            {roll_row(page, None)}
         </div>
     }
+    .into_fresh()
+}
+
+/// One roll by its place, or the single attack.
+fn roll_row(page: Page, place: Option<usize>) -> AnyView {
+    let roll = memo(move || {
+        page.sequence.with(|s| match place {
+            Some(place) => s.rows.get(place).cloned(),
+            None => Some(s.follow_up.clone()),
+        })
+    });
+    let source =
+        move || place.and_then(|_| roll.with(|roll| roll.as_ref().map(|roll| roll.source)));
+    let text = move |get: fn(&Roll, bool) -> String| {
+        words(derive(move || {
+            let haste = page.sequence.with(|s| s.haste);
+            roll.with(|roll| roll.as_ref().map(|roll| get(roll, haste)))
+                .unwrap_or_default()
+        }))
+    };
+    let changed = derive(move || {
+        source().is_some_and(|source| page.session.sheet.with(|s| s.is_changed(source)))
+    });
+    let current = move || page.wide.get() && page.chosen_roll.with(|(chosen, _)| *chosen == place);
+    let missing = move || roll.with(|roll| roll.as_ref().is_some_and(|roll| roll.math.is_none()));
+    let name = text(match place {
+        Some(_) => |roll, _| roll.name.clone(),
+        None => |roll, _| {
+            if roll.use_ == Use::Projectile {
+                "Single attack".into()
+            } else {
+                "Single or opportunity attack".into()
+            }
+        },
+    });
+    let note = text(|roll, haste| {
+        let damage = roll.math.as_ref().map(Breakdown::damage_line);
+        joined(&[roll.tag(haste), &damage.unwrap_or_default()])
+    });
+    let bonus = text(|roll, _| match &roll.math {
+        Some(math) => signed(math.bonus()),
+        None => NO_WEAPON.into(),
+    });
+    view! {
+        <button type="button" class="tool-row attack-roll" aria-current=move || current().then_some("true")
+            on:click=move |event| page.choose(untrack(source), pressed(&event))>
+            {place.map(|place| view! { <span class="attack-number">{place + 1}</span> })}
+            <span class="tool-row-name">
+                <span data-calls=move || missing().then_some("")>{name}</span>
+                {roll::changed_tag(changed)}
+                <small>{note}</small>
+            </span>
+            <b>{bonus}</b>
+            {icons::chevron_right("tool-row-chevron")}
+        </button>
+    }
+    .into_fresh()
 }
 
 /// The rolls in one line, which stays at the top while the inputs scroll. It lies behind the rolls
 /// until they have left. It repeats them, so it is only for the eye and the finger.
-#[component]
-fn Bar() -> impl IntoView {
-    let page = expect_context::<Page>();
+fn bar(page: Page) -> AnyView {
     let sequence = page.sequence;
+    let none = derive(move || sequence.with(|s| s.first_damage().is_none()));
+    let many = derive(move || sequence.with(|s| s.rows.len() > 4));
+    let bonuses = live(move || {
+        let bonuses = sequence.with(Sequence::bonuses);
+        let last = bonuses.len();
+        let parts = bonuses.into_iter().enumerate().map(|(index, bonus)| {
+            let more = if index + 1 < last { "/" } else { "" };
+            view! { <span>{format!("{bonus}{more}")}</span><wbr /> }
+        });
+        parts.collect::<Vec<_>>().into_any()
+    });
+    let damage = derive(move || sequence.with(Sequence::first_damage).unwrap_or_default());
     view! {
-        <div class="attack-bar" aria-hidden="true" hidden=move || sequence.with(|s| s.first_damage().is_none())>
-            <button type="button" tabindex="-1" data-many=move || sequence.with(|s| s.rows.len() > 4).then_some("")
+        <div class="attack-bar" aria-hidden="true" hidden=move || none.get()>
+            <button type="button" tabindex="-1" data-many=move || many.get().then_some("")
                 on:click=move |_| window().scroll_to_with_x_and_y(0.0, 0.0)>
-                <b>{move || sequence.with(|s| {
-                    let last = s.rows.len();
-                    s.bonuses().into_iter().enumerate().map(|(index, bonus)| view! {
-                        <span>{bonus}{(index + 1 < last).then_some("/")}</span><wbr />
-                    }).collect_view()
-                })}</b>
-                <small>{move || sequence.with(Sequence::first_damage)}</small>
+                <b>{bonuses}</b>
+                <small>{words(damage)}</small>
                 {icons::chevron_right("tool-row-chevron")}
             </button>
         </div>
     }
+    .into_fresh()
 }
 
 /// What just happened, with the way back.
-#[component]
-fn Toast() -> impl IntoView {
-    let page = expect_context::<Page>();
-    let session = page.session;
-    view! {
-        <div class="tool-toast" role="status">
-            {move || match (page.kept_form(), session.undo_message()) {
-                (Some(name), _) => view! {
-                    <p>
-                        <span>{format!("{name} not saved")}</span>
-                        <button type="button" class="text-btn" on:click=move |_| {
-                            page.draft.set(Draft::default());
-                            page.focus_in_place(TITLE);
-                        }>"Discard"</button>
-                        <button type="button" class="text-btn" on:click=move |_| { page.resume(None); }>"Continue"</button>
-                    </p>
-                }.into_any(),
-                (None, Some(message)) => view! {
-                    <p>
-                        <span>{message}</span>
-                        <button type="button" class="text-btn" on:click=move |_| {
-                            page.focus_in_place(TITLE);
-                            session.undo();
-                        }>"Undo"</button>
-                    </p>
-                }.into_any(),
-                (None, None) => ().into_any(),
-            }}
-        </div>
+fn notice(page: Page) -> Option<Notice> {
+    if let Some(name) = page.kept_form() {
+        let discard = move |_| {
+            page.draft.set(Draft::default());
+            page.focus_in_place(TITLE);
+        };
+        let resume = move |_| {
+            page.resume(None);
+        };
+        return Some(Notice {
+            text: format!("{name} not saved"),
+            actions: vec![("Discard", on(discard)), ("Continue", on(resume))],
+        });
     }
+    let undo = move |_| {
+        page.focus_in_place(TITLE);
+        page.session.undo();
+    };
+    Some(Notice {
+        text: page.session.undo_message()?,
+        actions: vec![("Undo", on(undo))],
+    })
 }
 
 /// How long the result must stand still before it is announced: a number is typed digit by digit.
 const ANNOUNCE_DELAY: Duration = Duration::from_millis(900);
 
 /// Says a new result, at every width.
-#[component]
-fn Announcer() -> impl IntoView {
-    let page = expect_context::<Page>();
-    let headline = Memo::new(move |_| page.sequence.with(Sequence::spoken));
+fn announcer(page: Page) -> AnyView {
+    let headline = memo(move || page.sequence.with(Sequence::spoken));
     let spoken = RwSignal::new(String::new());
     let known = StoredValue::new(None::<Option<String>>);
     let timer = StoredValue::new_local(None::<TimeoutHandle>);
@@ -406,58 +451,10 @@ fn Announcer() -> impl IntoView {
         );
         timer.set_value(handle.ok());
     });
-    view! { <p class="sr-only" role="status" id="attack-announcement">{move || spoken.get()}</p> }
-}
-
-/// The uses of a weapon as visible choices. A choice says the improvised penalty before it is
-/// taken. A single use is no choice and reads as text.
-#[component]
-fn UsePicker(
-    /// The name of the group for a screen reader: `Roll 2 use`.
-    label: Signal<String>,
-    /// Unique on the page.
-    name: String,
-    choices: Memo<Vec<(Use, bool)>>,
-    value: Signal<Use>,
-    set: Callback<Use>,
-) -> impl IntoView {
-    let text = |(use_, improvised): (Use, bool)| {
-        if improvised {
-            format!("{} · Improvised −4", use_.label())
-        } else {
-            use_.label().into()
-        }
-    };
-    move || {
-        let choices = choices.get();
-        if let [only] = choices[..] {
-            return view! { <p class="attack-use attack-use-only">{text(only)}</p> }.into_any();
-        }
-        let none = choices.is_empty();
-        let options = choices
-            .into_iter()
-            .map(|(use_, improvised)| {
-                view! {
-                    <label>
-                        <input type="radio" name=name.clone() prop:checked=move || value.get() == use_
-                            on:change=move |_| set.run(use_) />
-                        <span>{text((use_, improvised))}</span>
-                    </label>
-                }
-            })
-            .collect_view();
-        view! {
-            <fieldset class="attack-use" hidden=none>
-                <legend class="sr-only">{move || label.get()}</legend>
-                {options}
-            </fieldset>
-        }
-        .into_any()
+    view! {
+        <p class="sr-only" role="status" id="attack-announcement">{words(read(spoken, String::clone))}</p>
     }
-}
-
-fn math_summary(math: &Breakdown) -> String {
-    format!("{} · {}", math.attack_text(), math.damage_text())
+    .into_fresh()
 }
 
 #[cfg(test)]
