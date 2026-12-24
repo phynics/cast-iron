@@ -1762,8 +1762,8 @@ fn set_restored(y: Option<f64>) {
 
 /// Stops the browser from scrolling by itself while Back or Forward restores an offset (the rule is
 /// in `styles.css`). Rows that come above the text on screen make it scroll on with that text. The
-/// offset counts those rows already, and the scroll looks like one by the reader, which ends the
-/// restore. The first scroll or toggle by the reader lets go.
+/// offset counts the rows that were there, and the scroll looks like one by the reader, which ends
+/// the restore. It lasts until the reader scrolls the page or the restore ends in another way.
 fn hold_page() {
     let holds = ARRIVAL_OFFSET.get().is_some() && RESTORED_TO.get().is_some();
     if let Some(page) = web_sys::window()
