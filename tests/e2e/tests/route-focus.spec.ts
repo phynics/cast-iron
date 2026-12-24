@@ -1,4 +1,4 @@
-import { installedTest as test, expect, type Page } from "./fixtures";
+import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
 import { installLibrary } from "./helpers";
 
 /**
@@ -523,4 +523,64 @@ test("Back to an entry opens the lists that were open, at the row that was left 
   await expect(more).toHaveJSProperty("open", true);
   await expect(row).toBeInViewport();
   await expect.poll(offset).toBe(left);
+  // The page is held at the offset only until the reader scrolls: then the browser anchors again.
+  const anchoring = () => page.evaluate(() => getComputedStyle(document.documentElement).overflowAnchor);
+  expect(await anchoring()).toBe("none");
+  await page.evaluate(() => window.scrollBy(0, 200));
+  await expect.poll(anchoring).toBe("auto");
+});
+
+/** Where the top of `row` stands in the view. */
+const inView = (row: Locator) => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+
+test("Back to a class page finds the race that was tapped, with the late rows above it (#1033)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/entry/ref/class/wizard");
+  const race = page.locator(".fcb-list > li").filter({ hasText: "Half-Elf" }).getByRole("link").first();
+  await expect(race).toBeAttached();
+  await expect(page.locator(".opt-row").first()).toBeAttached();
+  await race.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page);
+  const left = await inView(race);
+  await race.click();
+  await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
+  // The rows of another class push those of this one out of memory, so that they come late.
+  await page.goto("#/entry/ref/class/rogue");
+  await expect(page.getByTestId("entry-title")).toHaveText(/Rogue/);
+  await expect(page.locator(".fcb-list > li").first()).toBeAttached();
+  await expect(page.locator(".opt-row").first()).toBeAttached();
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText(/Wizard/);
+  await expect(page.locator(".opt-row").first()).toBeAttached();
+  await expect(race).toBeAttached();
+  await frames(page, 10);
+  expect(Math.abs((await inView(race)) - left)).toBeLessThanOrEqual(2);
+});
+
+test("A return over many entries finds the row that was left on a race page (#1033)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/entry/ref/race/elf");
+  await expect(page.getByTestId("entry-title")).toHaveText("Elf");
+  const row = page.locator("article.entry .rich a:visible").last();
+  await expect(row).toBeAttached();
+  await frames(page, 10);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page);
+  const left = await inView(row);
+  // Entries of many kinds, so that the shards of the race page leave memory.
+  const others = ["class/rogue", "class/wizard", "class/cleric", "feat/dodge", "spell/fireball", "race/dwarf", "class/fighter", "feat/power-attack", "spell/shield", "class/arcanist"];
+  for (const other of others) {
+    await page.goto(`#/entry/ref/${other}`);
+    await expect(page.getByTestId("entry-title")).not.toHaveText("Elf");
+    await frames(page, 5);
+  }
+  await page.evaluate((steps) => history.go(-steps), others.length);
+  await expect(page.getByTestId("entry-title")).toHaveText("Elf");
+  await expect(row).toBeAttached();
+  await frames(page, 20);
+  expect(Math.abs((await inView(row)) - left)).toBeLessThanOrEqual(2);
 });
