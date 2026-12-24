@@ -4,7 +4,7 @@
 //   GET  /__test/state                   request log and counts since the last reset
 //   POST /__test/clear-log               forget the request log, keep hooks
 //   POST /__test/reset                   clear counts, hooks, overlay and the refuse flag
-//   POST /__test/hook    {path, mode...} per-path fault: corrupt | stall (once) | abort | slow | status
+//   POST /__test/hook    {path, mode...} per-path fault: corrupt | rewrite {from, to} | stall (once) | abort | slow | status
 //   POST /__test/refuse  {on: bool}      destroy every request (a server that is not there)
 //   POST /__test/overlay {dir}           serve content/* from `dir` first (alternative library)
 //   POST /__test/shell {version?, date?, release?, notes?}
@@ -170,6 +170,7 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
           [name, sha256(shellFile(name, fs.readFileSync(path.join(root, name))))]))};`));
     }
     body = shellFile(rel, body);
+    if (hook?.mode === "rewrite") body = Buffer.from(body.toString().replaceAll(hook.from, hook.to));
     if (hook?.mode === "corrupt") {
       body = Buffer.from(body);
       body[Math.min(100, body.length - 1)] ^= 0x01; // same length, different hash
