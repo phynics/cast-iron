@@ -147,7 +147,7 @@ test("From one entry to another the page is new: focus on <main>, the top, and n
   await installLibrary(page);
   const openDisclosures = () => page.locator("main details[open]").count();
   const title = page.getByTestId("entry-title");
-  // "Referenced from" is open too, and renders only when its index has loaded, after the title.
+  // "Mentioned in" is open too, and renders only when its index has loaded, after the title.
   const backlinks = page.locator("#entry-backlinks");
 
   // What the second entry looks like when it is opened on its own.
@@ -502,19 +502,20 @@ test("Back to an entry opens the lists that were open, at the row that was left 
   // The page scrolls here. On a wide screen the list is a panel with a scroll of its own.
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
-  await page.goto("#/entry/ref/feat/mobility");
+  await page.goto("#/entry/ref/feat/power-attack");
+  const leads = page.locator('section[aria-labelledby="rel-leads"]');
   const from = page.locator("#entry-backlinks");
-  const more = from.locator("details.backlink-more");
+  const more = leads.locator("details.backlink-more");
   await expect(from).toBeAttached();
-  if (!(await from.evaluate((el) => (el as HTMLDetailsElement).open))) await from.locator("summary").first().click();
-  await more.locator("summary").click();
-  const row = more.locator("li a:not(.backlink-anchor)").nth(20);
+  await from.locator("> summary").click();
+  await more.locator("> summary").click();
+  const row = more.locator("li a").nth(20);
   await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await frames(page);
   const offset = () => page.evaluate(() => Math.round(window.scrollY));
   const left = await offset();
   await row.click();
-  await expect(page).not.toHaveURL(/feat\/mobility$/);
+  await expect(page).not.toHaveURL(/feat\/power-attack$/);
   await expect(page.getByTestId("entry-title")).toBeVisible();
   await frames(page);
   await page.goBack();

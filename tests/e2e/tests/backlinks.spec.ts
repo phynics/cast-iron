@@ -1,13 +1,12 @@
-import { test, installedTest, expect, loadCorpus, loadBacklinks } from "./fixtures";
-import { bodyLinks, buildLibraryWithoutBacklinks, installLibrary, waitControlled } from "./helpers";
+import { test, installedTest, expect, loadCorpus, loadBacklinks, type Page } from "./fixtures";
+import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 const corpus = loadCorpus();
 const backlinks = loadBacklinks();
 
 /**
  * A source entry whose body links to a target, where the compiler kept a reverse row.
- * Prefer a target with a short list so the publication group opens by default; fall back
- * to any target and let the test open the groups.
+ * Prefer a target with a short list: a long kind has no name on the page.
  */
 function choosePair() {
   const candidates = [...backlinks.entries()].filter(
@@ -32,57 +31,215 @@ function choosePair() {
   return undefined;
 }
 
-installedTest("Show all builds its rows only when it opens", async ({ page }) => {
-  const target = [...backlinks.entries()].find(
-    ([targetId, sources]) => sources.length > 8 && corpus.entries.has(targetId),
-  )?.[0];
-  expect(target, "the corpus has an entry with a long backlink group").toBeTruthy();
+const CRAFT = "ref/feat/craft-wondrous-item";
+const LISTED = 12;
 
+/**
+ * The titles of each kind that refer to `target`, without the entries whose books are all off. One
+ * title of a kind is one row, as in search.
+ */
+async function mentionsOf(page: Page, target: string) {
+  const off = new Set<string>((await storedMeta(page, "disabled_books")) ?? []);
+  const kinds = new Map<string, Set<string>>();
+  for (const { source } of backlinks.get(target) ?? []) {
+    const entry = corpus.entries.get(source)!;
+    if (entry.source_ids.every((book) => off.has(book))) continue;
+    const titles = kinds.get(entry.kind) ?? new Set<string>();
+    titles.add(entry.title.trim().replace(/\s+/g, " ").toLowerCase());
+    kinds.set(entry.kind, titles);
+  }
+  return kinds;
+}
+
+const sum = (kinds: Map<string, Set<string>>) => [...kinds.values()].reduce((n, titles) => n + titles.size, 0);
+
+const number = (text: string | null) => Number(/[\d,]+/.exec(text ?? "")?.[0].replace(/,/g, "") ?? "0");
+
+/** The number of rows that the count line states: `Top 50 of 2,625 results in Items`. */
+async function results(page: Page) {
+  const line = page.locator(".result-count");
+  await expect(line).toHaveText(/results?\b/);
+  const text = (await line.textContent())!;
+  return number(/of ([\d,]+) results/.exec(text)?.[1] ?? /^No /.exec(text)?.[0] ?? text);
+}
+
+const pills = (page: Page) => page.getByRole("group", { name: "Search scope" }).getByRole("button");
+
+installedTest("Mentioned in names a short kind in a line and opens a long kind as a search of those entries", async ({ page }) => {
   await installLibrary(page);
-  await page.goto(`#/entry/${target}`);
-  const section = page.locator("#entry-backlinks");
-  await expect(section).toBeVisible();
+  await page.goto(`#/entry/${CRAFT}`);
+  const panel = page.locator("#entry-backlinks");
+  await expect(panel).toBeVisible();
+  const kinds = await mentionsOf(page, CRAFT);
+  const all = sum(kinds);
+  expect(number(await panel.locator("> summary .rel-count").textContent())).toBe(all);
 
-  const more = section.locator("details.backlink-more").first();
-  await expect(more).toBeVisible();
-  await expect(more).not.toHaveAttribute("open", "");
-  // The closed disclosure holds no rows: the preview above it is the only built list.
-  await expect(more.locator("li")).toHaveCount(0);
+  // Each short kind is a line with every name as a link, A to Z.
+  const short = [...kinds].filter(([, titles]) => titles.size <= LISTED);
+  await expect(panel.locator(".ref-line")).toHaveCount(short.length);
+  const feats = panel.getByRole("list", { name: "Feats" }).getByRole("link");
+  await expect(feats).toHaveText(["Craft Poppet", "Demon Grafter", "Disassemble Magic Item", "Master Craftsman"]);
+  await expect(feats.first()).toHaveAttribute("href", /^#\/entry\/ref\//);
+  // Each long kind is one link with its count, the longest first, and holds no names.
+  const counts = [...kinds.values()].map((titles) => titles.size).filter((n) => n > LISTED).sort((x, y) => y - x);
+  const long = panel.locator("a.ref-more");
+  expect((await long.locator(".rel-count").allTextContents()).map(number)).toEqual(counts);
 
-  await more.locator("summary").click();
-  await expect(more).toHaveAttribute("open", "");
-  await expect(more.locator("li").first()).toBeVisible();
-  expect(await more.locator("li").count()).toBeGreaterThan(0);
+  await long.filter({ hasText: /^Items/ }).click();
+  await expect(page).toHaveURL(/#\/search\?kind=item&mentions=ref\/feat\/craft-wondrous-item$/);
+  await expect(pills(page)).toHaveText(["Mentions Craft Wondrous Item", "Items"]);
+  await expect.poll(() => results(page)).toBe(kinds.get("item")!.size);
+  const field = page.getByRole("searchbox", { name: "Search the rules" });
+  await expect(field).toHaveAttribute("placeholder", "Search these items");
+
+  // Typed text, and a corrected spelling, stay among those items.
+  await field.fill("slipers");
+  const fixed = page.getByTestId("did-you-mean").getByRole("link");
+  await expect(fixed).toHaveAttribute("href", /q=slippers&kind=item&mentions=/);
+  await fixed.click();
+  await expect(page.locator(".results-region")).toHaveAttribute("data-query", "slippers");
+  await expect(page.locator(".results .hit").first()).toBeVisible();
+  const allowed = new Set((backlinks.get(CRAFT) ?? []).map((row) => row.source));
+  const found = await page.locator(".results .hit-link").evaluateAll((links) =>
+    links.map((link) => decodeURIComponent(link.getAttribute("href")!.replace("#/entry/", "").split("?")[0])));
+  expect(found.length).toBeGreaterThan(1);
+  expect(found.filter((id) => !allowed.has(id))).toEqual([]);
+  await expect(page.getByTestId("book-sections")).toHaveCount(0);
+
+  // A search among the references is not kept as a recent search.
+  await field.press("Enter");
+  await page.waitForTimeout(300);
+  expect(JSON.stringify((await storedMeta(page, "recent_searches")) ?? [])).not.toContain("slippers");
+
+  // Each limit is removed alone. Without the kind, every kind counts.
+  await field.fill("");
+  await expect(page.locator(".results-region")).toHaveAttribute("data-query", "");
+  await page.getByRole("button", { name: "Remove scope: Items" }).click();
+  await expect(pills(page)).toHaveText(["Mentions Craft Wondrous Item"]);
+  await expect.poll(() => results(page)).toBe(all);
+  await page.getByRole("button", { name: "Spells", exact: true }).click();
+  await expect(page.locator(".results-region")).toContainText("No entries match.");
+  await page.getByRole("button", { name: "Remove limit: Mentions Craft Wondrous Item" }).click();
+  await expect(page).toHaveURL(/#\/search\?kind=spell$/);
+  await expect.poll(() => results(page)).toBeGreaterThan(1000);
 });
 
-installedTest("Show all keeps its rows when it is closed and reopened", async ({ page }) => {
-  const target = [...backlinks.entries()].find(
-    ([targetId, sources]) => sources.length > 8 && corpus.entries.has(targetId),
-  )?.[0];
-  expect(target, "the corpus has an entry with a long backlink group").toBeTruthy();
-
+installedTest("Refers to opens a long kind as a search, and Back returns to the row that was left", async ({ page }) => {
+  // The page scrolls here. On a wide screen the lists are a panel with a scroll of its own.
+  await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
-  await page.goto(`#/entry/${target}`);
-  const section = page.locator("#entry-backlinks");
-  await expect(section).toBeVisible();
+  await page.goto("#/entry/ref/ability/domains");
+  const panel = page.locator("#entry-references");
+  await expect(panel).toBeAttached();
+  await expect(panel).toHaveJSProperty("open", false);
+  await panel.locator("> summary").click();
+  const row = panel.locator("a.ref-more").filter({ hasText: /^Deities/ });
+  const count = number(await row.textContent());
+  expect(count).toBeGreaterThan(400);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  const left = await offset();
+  await row.click();
+  await expect(pills(page)).toHaveText(["Mentioned in Domains", "Deities"]);
+  await expect.poll(() => results(page)).toBe(count);
+  await page.goBack();
+  await expect(panel).toHaveJSProperty("open", true);
+  await expect.poll(offset).toBe(left);
+  await expect(row).toBeInViewport();
+});
 
-  const more = section.locator("details.backlink-more").first();
-  await more.locator("summary").click();
-  await expect(more).toHaveAttribute("open", "");
-  await expect(more.locator("li").first()).toBeVisible();
-  const opened = await more.locator("li").count();
-  expect(opened).toBeGreaterThan(0);
+installedTest("The count on the entry is the count of the results while some books are off", async ({ page }) => {
+  await installLibrary(page);
+  // Off: every second book, so that entries of one, both and no active book are in the lists.
+  const off = corpus.catalog.sources.map((source: any) => source.id).filter((_: string, at: number) => at % 2 === 0);
+  await writeMeta(page, "disabled_books", off);
+  await page.reload();
+  await waitReady(page);
+  for (const id of ["ref/umr/spell-like-abilities", "ref/feat/power-attack", CRAFT]) {
+    await page.goto(`#/entry/${id}`);
+    const panel = page.locator("#entry-backlinks");
+    const total = number(await panel.locator("> summary .rel-count").textContent());
+    const rows = await panel.locator("a.ref-more").evaluateAll((links) =>
+      links.map((link) => ({ href: link.getAttribute("href")!, count: link.querySelector(".rel-count")!.textContent })));
+    const { length } = await panel.locator(".ref-line:not(:has([id$=-sections])) li").all();
+    expect(total, id).toBe(rows.reduce((n, row) => n + number(row.count), length));
+    expect(total, id).toBe(sum(await mentionsOf(page, id)));
+    await page.goto(`#/search?mentions=${id}`);
+    await expect.poll(() => results(page), id).toBe(total);
+    for (const row of rows.slice(0, 2)) {
+      await page.goto(row.href);
+      await expect.poll(() => results(page), row.href).toBe(number(row.count));
+    }
+    // The hidden matches are references too, and Show adds them to the list.
+    const hint = page.locator(".inactive-books-hint");
+    const hidden = number(await hint.textContent());
+    expect(hidden).toBeGreaterThan(0);
+    const before = await results(page);
+    await hint.getByRole("button", { name: "Show inactive matches" }).click();
+    await expect.poll(() => results(page)).toBe(before + hidden);
+  }
+});
 
-  await more.locator("summary").click();
-  await expect(more).not.toHaveAttribute("open", "");
+installedTest("An address that limits the search to nothing says why and never lists every entry", async ({ page }) => {
+  await installLibrary(page);
+  const box = page.getByTestId("no-limit");
+  const alone = [...corpus.entries.values()].find((entry) => entry.kind === "feat" && !backlinks.has(entry.id))!;
+  for (const [address, message, label] of [
+    ["mentions=ref/feat/no-such-feat", /isn't in your library/, "Mentions a missing entry"],
+    ["mentions=", /isn't in your library/, "Mentions a missing entry"],
+    [`mentions=${alone.id}`, `No entry in your library mentions ${alone.title}.`, `Mentions ${alone.title}`],
+  ] as const) {
+    await page.goto(`#/search?kind=item&${address}`);
+    await expect(box, address).toContainText(message);
+    await expect(pills(page), address).toHaveText([label, "Items"]);
+    await expect(page.locator(".result-count")).toHaveText("No results");
+    await expect(page.locator(".results .hit")).toHaveCount(0);
+  }
+  await box.getByRole("link", { name: "Search without this limit" }).click();
+  await expect(page).toHaveURL(/#\/search\?kind=item$/);
+  await expect(page.locator(".results .hit").first()).toBeVisible();
 
-  await more.locator("summary").click();
-  await expect(more).toHaveAttribute("open", "");
-  await expect(more.locator("li")).toHaveCount(opened);
+  // A legacy id is the entry that it resolves to.
+  const legacy = aliasOf("advanced-players-guide/classes/alchemist");
+  const title = corpus.entries.get(legacy.target)!.title;
+  await page.goto(`#/search?mentions=${legacy.old}`);
+  await expect(pills(page)).toHaveText([`Mentions ${title}`]);
+  await expect.poll(() => results(page)).toBe(sum(await mentionsOf(page, legacy.target)));
+});
+
+installedTest("The names of a reference panel are a finger apart and wrap at 320 px with large text", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await installLibrary(page);
+  const devtools = await context.newCDPSession(page);
+  await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await page.goto("#/entry/ref/feat/arcane-strike");
+  const panel = page.locator("#entry-backlinks");
+  await panel.locator("> summary").click();
+  await expect(panel.locator(".ref-line").first()).toBeVisible();
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+  // A name that breaks has one box for each of its lines.
+  const lines = await panel.locator(".ref-line a, a.ref-more").evaluateAll((links) =>
+    links.flatMap((link) =>
+      [...link.getClientRects()].map(({ x, y, right, bottom }) => ({ x, y, right, bottom }))));
+  expect(lines.length).toBeGreaterThan(20);
+  for (const [at, box] of lines.entries()) {
+    // The height of the glyphs in the box depends on the font of the host.
+    expect(box.bottom - box.y).toBeGreaterThanOrEqual(42);
+    // The centres of two lines are a finger apart, and no two names share a point.
+    for (const other of lines.slice(at + 1)) {
+      const between = Math.abs(box.y + box.bottom - other.y - other.bottom) / 2;
+      expect(between < 1 || between >= 43.5).toBe(true);
+      const apart = box.right <= other.x + 0.5 || other.right <= box.x + 0.5 || box.bottom <= other.y + 1 || other.bottom <= box.y + 1;
+      expect(apart).toBe(true);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
 // Plain `test`: it installs a variant library from a server overlay, so it needs a clean profile.
-test("A library without the reverse index shows no Referenced from panel", async ({ page, server }) => {
+test("A library without the reverse index shows no Mentioned in panel", async ({ page, server }) => {
   const pair = choosePair();
   expect(pair, "the compiled corpus has a body link with a reverse-index row").toBeTruthy();
   const { target } = pair!;
@@ -110,7 +267,7 @@ test("A library without the reverse index shows no Referenced from panel", async
 });
 
 // Plain `test`: it reads the library offline straight after its own install.
-test("Referenced from lists a body link's source with its publication and returns to it offline", async ({
+test("Mentioned in lists a body link's source and returns to it offline", async ({
   page,
   context,
 }) => {
@@ -130,23 +287,11 @@ test("Referenced from lists a body link's source with its publication and return
   await bodyLink.click();
   await expect(page.getByRole("heading", { level: 1, name: target.title })).toBeVisible();
 
-  // The target now lists the source under "Referenced from", read from the installed cache, with no per-book groups.
+  // The target now names the source, read from the installed cache.
   const section = page.locator("#entry-backlinks");
-  await expect(section.locator("> summary")).toContainText("Referenced from");
-  await expect(section.locator("details.backlink-group")).toHaveCount(0);
-  // Every row fits the preview or sits behind "Show all", and no list is empty.
-  for (const list of await section.locator("ul.ref-list").all()) {
-    expect(await list.locator("li").count()).toBeGreaterThan(0);
-  }
-  for (const summary of await section.locator("details.backlink-more:not([open]) > summary").all()) {
-    await summary.click();
-  }
+  await expect(section.locator("> summary")).toContainText("Mentioned in");
   const back = section.locator(`a[href="#/entry/${source.id}"]`).first();
   await expect(back).toHaveText(source.title);
-  const sourceBook = corpus.catalog.sources.find((s: any) => s.id === source.source)?.title;
-  if (sourceBook) {
-    await expect(back.locator("xpath=..")).toContainText(sourceBook);
-  }
 
   // Keyboard, not just pointer: focus the row and activate it with Enter.
   await back.focus();
