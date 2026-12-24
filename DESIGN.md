@@ -263,6 +263,8 @@ A new visit scrolls to the anchor or section in the address, or to the top. Back
 
 The row that the reader left by is back at its place in the view, also when a line above it is new or comes late. Two filter states of one list each keep their own offset. A wheel, a moving finger, a press or a scrolling key ends this at once, and the page does not pull back after it. A scroll without such input, from a scrollbar or a screen reader, is undone at most once, in the first second and only while rows still load (decision `docs/decisions/2026-12-24-one-owner-for-the-place-after-back.md`).
 
+A reload keeps the place on the page, and Back after it still has its places. An app that is opened anew starts without them (decision `docs/decisions/2026-12-24-a-reload-keeps-the-place.md`).
+
 After Back and Forward the focus is on the link or button that the reader left by, without a scroll, and without a ring when a mouse or a finger pressed it. When it is gone, `<main>` has the focus.
 
 The frame leaves focus alone in these cases:
