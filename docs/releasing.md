@@ -38,9 +38,10 @@ and the GitHub release copies it.
   documents, refactoring, and a gain in speed or size that nobody would notice need no line. CI checks
   that one of the two is there ([Check the changelog line](#check-the-changelog-line)); the reviewer
   checks that it is true.
-- **What to write:** one plain sentence for each thing that a reader can now do, see or stop working
-  around. Use the names on the screen. Do not say how it works. Leave out issue numbers, formats,
-  hashes, and words such as corpus, manifest or schema.
+- **What to write:** one short, plain sentence for each thing that a reader can now do, see or stop
+  working around: aim for 15 words or fewer, without a list of details. Use the names on the screen. Do
+  not say how it works. Leave out issue numbers, formats, hashes, and words such as corpus, manifest or
+  schema.
 - **Needs the new library:** when a feature shows only after the rules library is updated, the line
   says so: "Traps can be filtered by type, after you update the rules library." If the corpus tag
   stays the same, Settings shows no library notes, so nothing else explains that download.
