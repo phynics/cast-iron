@@ -311,6 +311,7 @@ test("Back to Home returns to the offset, and the Starred list stays as the read
   await expect(rows).toHaveCount(12);
   // A new visit starts with the short list.
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/");
   await expect(rows).toHaveCount(6);
 });

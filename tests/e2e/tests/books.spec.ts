@@ -85,6 +85,7 @@ installedTest("An old ?sort= link opens Books, and the address says so", async (
   }
   // The redirect replaces the entry: one Back leaves Books instead of landing on the old URL.
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/books?sort=date");
   await expect(page).toHaveURL(/#\/books$/);
   await page.goBack();
@@ -293,6 +294,7 @@ installedTest("The groups the reader opened stay open on Back, before the scroll
   await page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle').click();
   await expect(page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle')).toHaveAttribute("aria-expanded", "false");
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/books");
   await expect(page.locator('.book-tier[data-tier="Rulebooks"] .tier-toggle')).toHaveAttribute("aria-expanded", "false");
   await expect(adventures.locator(".tier-toggle")).toHaveAttribute("aria-expanded", "true");
@@ -1426,6 +1428,7 @@ installedTest("An address with q opens the filtered list, and Back from a book r
   expect(await rowIds(page.locator("main"))).toEqual(before);
   // Typing replaced the entry: one Back from the filtered list leaves Books.
   await page.goto("#/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.goto("#/books");
   await findField(page).fill("bes");
   await expect(page).toHaveURL(/q=bes$/);

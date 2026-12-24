@@ -137,6 +137,10 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
   await expect(page.locator(".dice-total")).toHaveCount(0);
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
+  // Safari on iOS knows only the prefixed name, and no test here can make its long press.
+  for (const node of [d8, page.locator(".dice-result"), page.getByRole("heading", { level: 1, name: "Dice" })]) {
+    expect(await node.evaluate((el) => getComputedStyle(el).webkitUserSelect)).toBe("none");
+  }
 
   const removeD20 = button(page, "Remove d20");
   await expect(removeD20).toHaveAccessibleDescription("2d20");
