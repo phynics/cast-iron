@@ -3,7 +3,7 @@
 //! (docs/decisions/2026-12-24-quick-reference-shows-the-text-of-a-rule.md).
 
 use crate::library::{Library, LibraryError, use_library};
-use crate::quick_reference::{GROUPS, HEADINGS, Place, Rule, excerpt};
+use crate::quick_reference::{GROUPS, Place, Rule, excerpt};
 use crate::route::{self, Route, use_route};
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
@@ -61,6 +61,7 @@ pub fn QuickReference() -> impl IntoView {
             }
         });
     });
+    let headings: Vec<_> = GROUPS.iter().map(|group| group.heading).collect();
     view! {
         <div class="wide tool-page quick-page">
             <div class="quick-top">
@@ -69,7 +70,7 @@ pub fn QuickReference() -> impl IntoView {
                     <h1>"Quick reference"</h1>
                 </div>
                 <div id="quick-bar" class="quick-bar">
-                    {segments("Group", HEADINGS, derive(move || group.get()), choose)}
+                    {segments("Group", &headings, derive(move || group.get()), choose)}
                 </div>
             </div>
             {live(move || names(&library, group.get(), place))}

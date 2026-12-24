@@ -129,6 +129,9 @@ pub struct UpdateCheckRecord {
     /// Display metadata only. A fresh manifest is still required before downloading.
     #[serde(default)]
     pub known_label: Option<String>,
+    /// The version tag of its rules. Settings compares it with the installed one.
+    #[serde(default)]
+    pub known_tag: Option<String>,
     /// What that library and the ones before it changed, so Settings shows it after a reload and
     /// offline.
     #[serde(default)]
@@ -1646,6 +1649,7 @@ mod tests {
             known_version: Some("vabc".into()),
             known_bytes: 42,
             known_label: Some("v1".into()),
+            known_tag: Some("v0.1.90".into()),
             known_notes: vec![ReleaseNotes {
                 version: "v0.1.90".into(),
                 date: Some("2027-01-04".into()),
@@ -1669,5 +1673,6 @@ mod tests {
         let read: UpdateCheckRecord = serde_json::from_str(offer).unwrap();
         assert_eq!(read.known_version.as_deref(), Some("vabc"));
         assert!(read.known_notes.is_empty());
+        assert_eq!(read.known_tag, None);
     }
 }

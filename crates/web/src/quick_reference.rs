@@ -204,9 +204,6 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
-/// The headings of [`GROUPS`], in the same order.
-pub const HEADINGS: &[&str] = &["Conditions", "Actions", "Combat modifiers", "Every session"];
-
 /// Where the reader is on the page. The address holds it, so Back, Forward, a reload and a shared
 /// link open the same text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -518,7 +515,6 @@ mod tests {
 
     #[test]
     fn a_place_survives_its_address() {
-        assert_eq!(GROUPS.iter().map(|g| g.heading).collect::<Vec<_>>(), HEADINGS);
         let read = |path: &str| {
             let (path, query) = match path.split_once('?') {
                 Some((path, query)) => (path, Some(query)),

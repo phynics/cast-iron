@@ -662,10 +662,13 @@ fn VersionSection() -> impl IntoView {
                 </p>
                 {move || updates.library_update.get().map(|found| {
                     let is_paused = found.paused.is_some();
-                    let changes = release_notes::waiting(
-                        notes_since(&found.notes, library_tag.as_deref()),
-                        "library",
+                    let since = notes_since(&found.notes, library_tag.as_deref());
+                    let same_rules = release_notes::same_rules(
+                        &since,
+                        library_tag.as_deref(),
+                        found.tag.as_deref(),
                     );
+                    let changes = release_notes::waiting(since, "library");
                     let mut label = found.label;
                     if found.bytes > 0 {
                         label.push_str(&format!(" · {}", fmt::bytes(found.bytes)));
@@ -674,6 +677,7 @@ fn VersionSection() -> impl IntoView {
                         <div data-testid="library-update">
                             <p><strong>{move || if updates.phase.with(Phase::is_busy) { "Updating" } else { "Update available" }}</strong>" · "{label}</p>
                             {changes}
+                            {same_rules.map(|text| view! { <p>{text}</p> })}
                             {if let Some(paused) = found.paused {
                                 view! {
                                     <p role="status" data-testid="update-paused">{paused.label()}</p>
