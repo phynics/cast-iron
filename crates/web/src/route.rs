@@ -35,6 +35,7 @@
 //! ```
 
 use cast_iron_schema::books::ContentsRow;
+use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind};
 use leptos::prelude::*;
 
@@ -115,8 +116,8 @@ pub enum Route {
         /// The text of the name field, as typed (`?name=`). Empty is no name filter. Only a list
         /// that filters in place has the field (`categories::filters_in_place`).
         name: String,
-        /// The order of the list (`?sort=`). Only a kind with ratings offers another than the name
-        /// (`categories::sorts_by_rating`).
+        /// The order of the list (`?sort=`). Only a kind with ratings or prices offers another
+        /// than the name (`categories::list_order_of`).
         sort: ListSort,
     },
     /// Kept for old links. A library that has `books.json` shows the book view here.
@@ -898,10 +899,20 @@ pub enum ListSort {
     RatingUp,
     /// By challenge rating, highest first. Entries without one still come last.
     RatingDown,
+    /// By price, cheapest first, under price bands. Entries without one come last.
+    PriceUp,
+    /// By price, dearest first. Entries without one still come last.
+    PriceDown,
 }
 
 impl ListSort {
-    pub const ALL: [ListSort; 3] = [ListSort::Name, ListSort::RatingUp, ListSort::RatingDown];
+    pub const ALL: [ListSort; 5] = [
+        ListSort::Name,
+        ListSort::RatingUp,
+        ListSort::RatingDown,
+        ListSort::PriceUp,
+        ListSort::PriceDown,
+    ];
 
     /// The `sort=` value. The default order has none.
     pub fn slug(self) -> Option<&'static str> {
@@ -909,6 +920,8 @@ impl ListSort {
             ListSort::Name => None,
             ListSort::RatingUp => Some("cr"),
             ListSort::RatingDown => Some("cr-desc"),
+            ListSort::PriceUp => Some("price"),
+            ListSort::PriceDown => Some("price-desc"),
         }
     }
 
@@ -928,6 +941,8 @@ pub enum GroupKey {
     Letter(char),
     /// `None` holds the entries without a rating.
     Rating(Option<ChallengeRating>),
+    /// A position in [`PRICE_BANDS`]. `None` holds the entries without one price.
+    Price(Option<usize>),
 }
 
 impl GroupKey {
@@ -936,13 +951,20 @@ impl GroupKey {
         match self {
             GroupKey::Letter(letter) => letter.to_string(),
             GroupKey::Rating(Some(rating)) => rating.display(),
-            GroupKey::Rating(None) => "none".into(),
+            GroupKey::Price(Some(band)) => PRICE_BANDS[band].slug.into(),
+            GroupKey::Rating(None) | GroupKey::Price(None) => "none".into(),
         }
     }
 
     fn parse(sort: ListSort, value: &str) -> Option<Self> {
         match sort {
             ListSort::Name => parse_letter(value).map(GroupKey::Letter),
+            ListSort::PriceUp | ListSort::PriceDown if value == "none" => {
+                Some(GroupKey::Price(None))
+            }
+            ListSort::PriceUp | ListSort::PriceDown => {
+                price_band_named(value).map(|band| GroupKey::Price(Some(band)))
+            }
             _ if value == "none" => Some(GroupKey::Rating(None)),
             _ => ChallengeRating::parse(value).map(|rating| GroupKey::Rating(Some(rating))),
         }
@@ -951,7 +973,8 @@ impl GroupKey {
     /// The text of its button in the jump bar.
     pub fn short(self) -> String {
         match self {
-            GroupKey::Rating(None) => "None".into(),
+            GroupKey::Rating(None) | GroupKey::Price(None) => "None".into(),
+            GroupKey::Price(Some(band)) => PRICE_BANDS[band].short.into(),
             key => key.slug(),
         }
     }
@@ -961,6 +984,8 @@ impl GroupKey {
         match self {
             GroupKey::Rating(Some(rating)) => format!("CR {}", rating.display()),
             GroupKey::Rating(None) => "No CR".into(),
+            GroupKey::Price(Some(band)) => PRICE_BANDS[band].label.into(),
+            GroupKey::Price(None) => "No single price".into(),
             key => key.slug(),
         }
     }
@@ -972,6 +997,8 @@ impl GroupKey {
             GroupKey::Letter(letter) => format!("letter-{letter}"),
             GroupKey::Rating(Some(rating)) => format!("rating-{}", rating.twenty_fourths),
             GroupKey::Rating(None) => "rating-none".into(),
+            GroupKey::Price(Some(band)) => format!("price-{band}"),
+            GroupKey::Price(None) => "price-none".into(),
         }
     }
 }

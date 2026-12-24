@@ -290,7 +290,7 @@ impl QuickSearch {
             scope
                 .facets
                 .iter()
-                .any(|(field, _)| super::search::NEWER_FACET_FIELDS.contains(&field.as_str()))
+                .any(|(field, _)| super::search::newer_facet(field, &[scope.kind]).is_some())
         });
         self.scope.set(scope);
         if by_newer_facet {
@@ -305,7 +305,7 @@ impl QuickSearch {
                 };
                 self.scope.try_update(|scope| {
                     if let Some(scope) = scope.as_mut() {
-                        super::search::drop_unindexed(&mut scope.facets, &index);
+                        super::search::drop_unindexed(&mut scope.facets, &[scope.kind], &index);
                     }
                 });
             });

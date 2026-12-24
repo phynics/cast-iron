@@ -1404,11 +1404,17 @@ test("recording keeps the spellbook's class list and marks a recorded spell", as
   await button(page, "Record a spell").click();
   await expect(modalButton(page, "Spell list · Wizard")).toBeVisible();
   await candidate(page, magicMissile.title);
-  // Every value of the spell table starts at the same place, `Spell resistance` included.
-  await expect(dialog(page).locator("dt", { hasText: /^Spell resistance$/ })).toBeVisible();
-  const starts = await dialog(page).locator(".stat-block dd").evaluateAll(values =>
-    values.map(value => value.getBoundingClientRect().left));
-  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThanOrEqual(1);
+  // The dialog draws the same block as the spell's page: the strip holds the values used in play,
+  // spell resistance stands under the saving throw, and nothing is cut at the edge.
+  const cell = (label: string) => dialog(page).locator(".stat-strip .stat-cell")
+    .filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) });
+  await expect(cell("Casting time")).toBeVisible();
+  await expect(cell("Saving throw")).toContainText("Spell resistance");
+  const edges = await dialog(page).locator(".stat-block").first().evaluate((block) => {
+    const right = block.getBoundingClientRect().right;
+    return [...block.querySelectorAll("dt, dd")].filter((el) => el.getBoundingClientRect().right > right + 1).length;
+  });
+  expect(edges).toBe(0);
   await modalButton(page, "Record spell").click();
   await expect(level(page, "Spellbook").getByRole("button", { name: magicMissile.title, exact: true })).toBeVisible();
 

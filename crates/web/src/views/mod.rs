@@ -20,6 +20,7 @@ mod dialog_entries;
 pub(crate) mod dice;
 pub mod entry;
 pub mod entry_contents;
+pub mod favored_options;
 pub mod filter_menu;
 pub mod footnotes;
 pub(crate) mod fractional_bonuses;

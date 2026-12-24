@@ -1521,6 +1521,10 @@ The corpus states these values only in the body. The compiler reads them from th
 puts them in the library entry (#670); `[fields]` of both kinds stays `kind = "none"`, and a key
 such as `save` is refused like any unknown key.
 
+The lists filter by three of these values, which the compiler also puts in the search index
+(#931): a trap's CR, its type (`mechanical and technological` is indexed under both), and the
+saving throw that an affliction's save names. A save that prints only a DC names none.
+
 A row is a stat block row, or a bold label of a paragraph that starts with one, in either form
 `**Save:** Fortitude DC 14` or `**Type** greater madness; **Save DC** 22`. Labels ignore case. The
 first row of a label counts. A heading, or a paragraph that is only a bold title, ends the rows
@@ -1596,7 +1600,9 @@ The reader is strict, as for afflictions and traps: a value outside this table i
 
 The corpus states a price as printed text: the `price` field of an item, and the `Price` or `Cost`
 row of its body. The compiler puts the number beside it in the optional key `price_cp` of the
-library entry, in whole copper pieces (#672). The printed text stays.
+library entry, in whole copper pieces (#672). The printed text stays. The compiler also writes two
+search facets from the number: `price_band`, the range that the item list and search filter by, and
+`price_cp`, the exact number, which only orders the list (#943).
 
 The price row of the body is a `Price` row of a stat block; an entry without one can have `Cost`
 rows. A `Construction` section does not count: there both words name the cost to make the item. With a `price` field, the first price row must state the

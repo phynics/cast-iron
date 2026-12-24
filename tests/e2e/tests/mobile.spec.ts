@@ -957,7 +957,7 @@ installedTest("Every other kind page at 390 px shows its first row in the first 
   for (const [kind, title] of kinds) {
     await page.goto(`#/browse/kind/${kind}`);
     await expect(main.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    const menu = main.locator(".filter-btn");
+    const menu = main.locator(".filter-btn").first();
     if (kind !== "class") await expect(menu).toBeEnabled();
     else await expect(menu).toHaveCount(0);
     const first = main.locator(".entry-list a").first();
@@ -999,9 +999,11 @@ installedTest("Items at 390 px: the category menu opens in the page, filters, an
   // A choice filters, and Back undoes it.
   await button.click();
   await panel.getByRole("searchbox").fill("rods");
-  await panel.getByRole("link", { name: /^Rods, / }).click();
+  await panel.getByRole("checkbox", { name: /^Category Rods, / }).check();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item?facet=item_category:Rods");
-  await expect(main.getByRole("button", { name: "Category: Rods" })).toBeFocused();
+  await expect(main.getByRole("button", { name: "Category: Rods" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
   const first = main.locator(".entry-list a").first();
   await expect(first).toBeVisible();
   const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;

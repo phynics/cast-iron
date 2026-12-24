@@ -88,7 +88,7 @@ test("Mythic Adventures active: the base stacks one expanded version", async ({ 
   // The add-on cites its page since corpus v0.1.40 (phynics/cast-iron-data#170).
   await expect(section.locator(".sources-line")).toHaveText("Sources: Mythic Adventures p. 71");
   await expect(section.locator(".rich")).toContainText("mythic power");
-  // The stacked body carries no second stat block or left rule.
+  // The stacked body carries no second stat block.
   await expect(section.locator(".stat-block")).toHaveCount(0);
 
   const link = section.getByRole("link", { name: "Power Attack, Mythic", exact: true });

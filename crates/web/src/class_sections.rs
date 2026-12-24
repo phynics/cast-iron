@@ -13,7 +13,7 @@
 //! | Features | the first top-level heading after the table that begins `Class Features`, or the first paragraph after the table when its heading is the only one |
 //! | Options | the section that the page draws before Archetypes, when the class has an option group (#739) |
 //! | Archetypes | the top-level heading `Archetypes` |
-//! | Favored | the top-level heading `Favored Class Bonuses`, when present |
+//! | Favored | the top-level heading `Favored Class Bonuses`; without it, the race list that the page draws when a race prints an option for the class (#942) |
 //! | Spells | the `Spell list` panel, which exists when the class has a spell list |
 //!
 //! The mapping reads the headings that the corpus already types, so no entry id, anchor or
@@ -103,6 +103,8 @@ pub struct Sections {
     spells: bool,
     /// Whether the class has an option group, and so the page draws the Options section.
     options: bool,
+    /// Whether the page lists the races that have an option for the class (#942).
+    race_list: bool,
 }
 
 /// How many stops, Overview included, a switcher needs. A page with only Overview and Features
@@ -142,6 +144,7 @@ impl Sections {
             favored_class_bonuses: top_level(&|title| title.trim() == "favored class bonuses"),
             spells: has_spell_list,
             options: false,
+            race_list: false,
         }
     }
 
@@ -149,6 +152,17 @@ impl Sections {
     pub fn with_options(mut self, has_option_group: bool) -> Self {
         self.options = has_option_group;
         self
+    }
+
+    /// The same stops, plus Favored when the page lists races for the class.
+    pub fn with_race_list(mut self, has_race_list: bool) -> Self {
+        self.race_list = has_race_list;
+        self
+    }
+
+    /// The heading key of the Favored Class Bonuses section.
+    pub fn favored_key(&self) -> Option<&str> {
+        self.favored_class_bonuses.as_deref()
     }
 
     /// The heading key of the Archetypes section, whether or not the page has a switcher.
@@ -168,7 +182,7 @@ impl Sections {
             Section::Features => self.features.is_some() || self.features_lead.is_some(),
             Section::Options => self.options,
             Section::Archetypes => self.archetypes.is_some(),
-            Section::FavoredClassBonuses => self.favored_class_bonuses.is_some(),
+            Section::FavoredClassBonuses => self.favored_class_bonuses.is_some() || self.race_list,
             Section::Spells => self.spells,
         }
     }
@@ -550,6 +564,23 @@ mod tests {
                 Section::Spells
             ]
         );
+    }
+
+    #[test]
+    fn a_race_list_makes_the_favored_stop_without_the_printed_heading() {
+        let body = vec![h(2, "Class Features", Some("class-features"))];
+        let sections = Sections::read(&body, true).with_race_list(true);
+        assert_eq!(
+            sections.present(),
+            [
+                Section::Features,
+                Section::FavoredClassBonuses,
+                Section::Spells
+            ]
+        );
+        assert_eq!(sections.favored_key(), None);
+        // The page draws the heading, so the body has none to mark.
+        assert_eq!(sections.body_marks().len(), 1);
     }
 
     #[test]

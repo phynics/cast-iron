@@ -80,7 +80,17 @@ largest_file_bytes = 30970000
 # The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
+# The affliction and trap lists filter in place (#931): their facets, two menus and the order of the
+# traps by CR. Added 3,043 bytes. Measured 4,177,262 bytes.
+# The item list filters by price range and lists by price (#943): the ranges, the price on a row and
+# the second order of the in-place list. Added 6,804 bytes. Measured 4,184,066 bytes.
+# The races with a favored class option on a class page (#942): the small index, its pick logic and
+# the list with each race's printed text. Added 21,604 bytes. Measured 4,206,045 bytes.
+# Statistics as printed, with a strip of play values (#1013, #911): the rules that place every known
+# label of spells, items, hazards, afflictions and creatures (crates/schema/src/stat_layout.rs), the
+# lines and strips that draw them, and the headings that go when the strip took their rows. Added
+# 71,651 bytes. Measured 4,277,696 bytes.
 # The reference panels and the search that they open (#1012): the references of an entry by kind, folded
 # as the results are, the search limited to them in both directions with its label, address and
 # messages, and one cached mask for each limit. Added 26,483 bytes. Measured 4,200,702 bytes.
-wasm_bytes = 4204000
+wasm_bytes = 4281000

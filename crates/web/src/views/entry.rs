@@ -6,6 +6,7 @@ use crate::archetypes;
 use crate::class_options;
 use crate::class_sections::{Section, Sections};
 use crate::class_summary;
+use crate::favored_options;
 use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
@@ -26,13 +27,16 @@ use crate::views::class_card::{SpellListLink, class_card};
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, EntryCrumbs, EntryFacts};
 use crate::views::entry_contents::{ArticleContents, JumpLink, lists_contents, resolve_anchor};
+use crate::views::favored_options::FavoredOptions;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
 use crate::views::race_traits::{self, StandardTraits};
 use crate::views::recent;
 use crate::views::related::{Indexes, Related, needs};
-use crate::views::rich::{RELATED_ANCHOR, RichBody, blocks, muted_line, muted_parts, plain_text};
+use crate::views::rich::{
+    RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts, plain_text,
+};
 use crate::views::search::facet_label;
 use crate::views::section_switcher::SectionSwitcher;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
@@ -388,6 +392,13 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     let fetch_id = id.clone();
     let fetch_library = library.clone();
     let at_place = anchor.is_some() || route::restores_offset();
+    // The address can name a place at or below the race list of a class page: a jump there needs
+    // the rows in the page. Read here, because the context is gone after the first `await`.
+    let needs_race_list = at_place
+        || matches!(
+            route::use_route().get_untracked().section(),
+            Some(Section::FavoredClassBonuses | Section::Spells)
+        );
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
@@ -445,6 +456,20 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                 match fetch_library.entry(&shared).await {
                     Ok(found) => indexes.capstone_names = also_available::names_in(&found.body),
                     Err(error) => leptos::logging::warn!("capstone links are off: {error}"),
+                }
+            }
+        }
+        if entry.kind == EntryKind::Class {
+            match fetch_library.favored_class_options().await {
+                Ok(found) => indexes.favored = found,
+                Err(error) => leptos::logging::warn!("favored class options are off: {error}"),
+            }
+            // Such an arrival reads the races first, so that the list has its height when the
+            // page moves to the place.
+            if let Some(index) = indexes.favored.as_deref().filter(|_| needs_race_list) {
+                for (race, _) in index.of(&entry.id) {
+                    // Only the shards are wanted; the list reports a failure.
+                    let _ = fetch_library.entry(race).await;
                 }
             }
         }
@@ -833,8 +858,6 @@ fn EntryView(
         }
     };
     let disabled_book = !library.is_entry_active(&entry.id);
-    // The star lives here so the turned-off notice can say whether the entry stays in Starred.
-    let bookmark = RwSignal::new(None::<Bookmark>);
     // The line follows the text on screen. A revision in force supplies its own citations;
     // an unconverted revision with none keeps the base's rows. The original-text disclosure
     // always ends with the base's own line.
@@ -973,11 +996,26 @@ fn EntryView(
                     href: Route::spell_list(list.name.clone(), None).href(),
                 });
             let body = class_summary::without(&entry.body, &read.consumed);
-            let body = also_available::link_names(
+            let mut body = also_available::link_names(
                 body,
                 &indexes.capstone_names,
                 &also_available::capstones_id(),
             );
+            // The races with an option for the class (#942). The list takes the place of the
+            // printed line that only says where to look.
+            let race_list = indexes
+                .favored
+                .as_deref()
+                .filter(|_| kind == EntryKind::Class)
+                .and_then(|index| {
+                    let discovery = library.discovery();
+                    favored_options::listed(index, &entry.id, |race| {
+                        discovery.is_eligible(race.as_str())
+                    })
+                });
+            if race_list.is_some() {
+                body.retain(|block| !is_favored_placeholder(block));
+            }
             // The switcher's stops come from the body that is rendered, so the heading keys
             // they name are the ones on the page. A class with fewer than three stops keeps
             // the contents disclosure instead.
@@ -1021,16 +1059,27 @@ fn EntryView(
                 (true, Some(index)) => option_view::groups_of(&library, index, &entry.id),
                 _ => Vec::new(),
             };
-            let sections =
-                Some(Sections::read(&body, has_list).with_options(!option_groups.is_empty()))
-                    .filter(Sections::worth_a_switcher);
-            let inserts = match sections
+            let read_sections = Sections::read(&body, has_list)
+                .with_options(!option_groups.is_empty())
+                .with_race_list(race_list.is_some());
+            let favored_at = favored_options::list_position(&body, read_sections.favored_key());
+            let own_heading = read_sections.favored_key().is_none();
+            let sections = Some(read_sections).filter(Sections::worth_a_switcher);
+            let mut inserts = match sections
                 .as_ref()
                 .filter(|sections| sections.has(Section::Options))
             {
                 Some(sections) => options_inserts(&body, sections, &entry, &book, option_groups),
                 None => Vec::new(),
             };
+            if let Some(listed) = race_list {
+                inserts.push((
+                    favored_at,
+                    Callback::new(move |()| {
+                        view! { <FavoredOptions listed=listed.clone() own_heading /> }.into_any()
+                    }),
+                ));
+            }
             let slot = folded_key.map(|key| {
                 let (class, book) = (entry.id.clone(), book.clone());
                 let section = sections
@@ -1256,7 +1305,7 @@ fn EntryView(
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
-                <EntryStar id=entry.id.clone() title=plain_title kind bookmark />
+                <EntryStar id=entry.id.clone() title=plain_title kind />
             </div>
             <div class="entry-meta">
                 {kind_meta}
@@ -1271,16 +1320,14 @@ fn EntryView(
             // books of its topics are off, and the link names no book to look for.
             let stub = library.stub(&entry.id);
             let books = stub.map_or(&[][..], crate::membership::members);
-            let listed = stub.map_or(0, |stub| stub.listed_books.len());
+            let topic_page = stub.is_some_and(|stub| !stub.listed_books.is_empty());
             let first = books.first().map_or("", |id| {
                 library.source(id).map_or(id.as_str(), |source| source.title.as_str())
             });
             view! {
                 <p class="notice disabled-book-notice">
-                    {off_sentence(first, books.len().saturating_sub(1), listed > 0)}
-                    " Browse lists omit it. Search hides it by default. You can show inactive matches for one search. "
-                    {move || bookmark.with(|b| b.is_some()).then_some("It stays in your Starred list. ")}
-                    {(books.len() + listed > 1).then_some("Turning on any one of the books lists it again. ")}
+                    {off_sentence(first, books.len().saturating_sub(1), topic_page)}
+                    " "
                     <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
                 </p>
             }
@@ -1320,7 +1367,7 @@ fn EntryView(
     }
 }
 
-/// The first sentence of the turned-off notice: the entry's primary book by name, and how many
+/// The sentence of the turned-off notice: the entry's primary book by name, and how many
 /// `others` print it (#917). A topic page is in no book, so its sentence is about its topics (#989).
 fn off_sentence(first: &str, others: usize, topic_page: bool) -> String {
     if topic_page {
@@ -1507,13 +1554,9 @@ fn search_words(id: &EntryId) -> String {
 }
 
 #[component]
-fn EntryStar(
-    id: EntryId,
-    title: String,
-    kind: EntryKind,
-    bookmark: RwSignal<Option<Bookmark>>,
-) -> impl IntoView {
+fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
     let library = use_library();
+    let bookmark = RwSignal::new(None::<Bookmark>);
     let loaded = RwSignal::new(false);
     let writing = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);

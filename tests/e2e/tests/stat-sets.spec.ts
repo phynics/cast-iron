@@ -74,3 +74,42 @@ test("a creature with several stat sets lists them with their rating and jumps t
     await expect(page.getByRole("navigation", { name: "Stat sets" })).toHaveCount(0);
   });
 });
+
+// The stat block of a creature (#911): lines between two rules, closed by the strip of play values.
+// The arrangement and the proof that no row is lost are native (`cast_iron_schema::stat_layout`,
+// `cargo xtask stat-blocks`); this reads what the browser draws.
+for (const { id, strip } of [
+  { id: "ref/monster/owlbear", strip: ["AC", "hp", "Init", "Fort", "Ref", "Will"] },
+  { id: "ref/npc/cautious-archer", strip: ["AC", "hp", "Init", "Fort", "Ref", "Will", "Fort, Ref, Will"] },
+]) {
+  test(`a creature's statistics close with one strip and lose no value: ${id.split("/").pop()}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`#/entry/${id}`);
+    await expect(page.getByTestId("entry-title")).toBeVisible();
+    await expect(page.locator(".strip-vitals")).toHaveCount(1);
+    await expect(page.locator(".strip-vitals dt")).toHaveText(strip);
+    await expect(page.locator(".strip-abilities dt")).toHaveText(["Str", "Dex", "Con", "Int", "Wis", "Cha"]);
+
+    // Each word of each printed value stands in the statistics, whatever part of them holds it.
+    const drawn = (await page.locator(".stat-block").allTextContents()).join(" ").toLowerCase();
+    const text = (nodes: any[]): string => nodes.map((node) => node.v ?? (node.c ? text(node.c) : " ")).join("");
+    for (const block of (corpus.entries.get(id) as any).body.filter((block: any) => block.t === "stat_block")) {
+      for (const row of block.rows) {
+        for (const word of text(row.value).split(/[\s()[\],;]+/).filter(Boolean)) {
+          expect(drawn, `${row.label}: ${word}`).toContain(word.toLowerCase());
+        }
+      }
+    }
+
+    // The strip stands above the attacks, and the page never scrolls sideways, at 200% text too.
+    for (const [width, size] of [[390, 100], [320, 100], [390, 200], [320, 200]]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate((size) => { document.documentElement.style.fontSize = `${size}%`; }, size);
+      const cut = await page.evaluate(() => [...document.querySelectorAll(".stat-block dt:not(.sr-only), .stat-block dd")]
+        .filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).length);
+      expect(cut, `${width} px at ${size}%`).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width} px at ${size}%`)
+        .toBeLessThanOrEqual(0);
+    }
+  });
+}

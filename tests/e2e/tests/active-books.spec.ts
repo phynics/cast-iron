@@ -130,7 +130,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
   await page.goto("#/");
   await page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true }).click();
   await expect(page.getByRole("heading", { name: entry.title, level: 1, exact: true })).toBeVisible();
-  await expect(page.locator(".disabled-book-notice")).toContainText(`${offNotice(entry.id).text} Search hides it by default. You can show inactive matches for one search.`);
+  await expect(page.locator(".disabled-book-notice")).toHaveText(`${offNotice(entry.id).text} Manage books`);
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -453,8 +453,7 @@ installedTest("A preset keeps downloads and stars, and changes what search finds
   await page.goto(`#/entry/${id}`);
   await expect(page.getByRole("heading", { name: entry.title, level: 1, exact: true })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".disabled-book-notice")).toBeVisible();
-  await expect(page.locator(".disabled-book-notice")).toContainText("It stays in your Starred list.");
+  await expect(page.locator(".disabled-book-notice")).toHaveText(`${offNotice(id).text} Manage books`);
   expect(await cacheContents(page)).toEqual(downloads);
   await page.goto("#/");
   await expect(page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true })).toBeVisible();
@@ -866,5 +865,5 @@ installedTest("A topic page is shown while a book of any listed rule is on (#989
   await waitResults(page, topic.title);
   await expect(hit).toHaveCount(0);
   await page.goto(`#/entry/${topic.id}`);
-  await expect(notice).toContainText("Every topic on this page is in a book that is turned off.");
+  await expect(notice).toHaveText("Every topic on this page is in a book that is turned off. Manage books");
 });

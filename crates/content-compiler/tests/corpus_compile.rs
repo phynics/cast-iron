@@ -349,6 +349,7 @@ fn a_corpus_compiles_to_a_verified_library_with_the_same_bytes_every_time() {
             "option-groups.json",
             "trades.json",
             "feat-prerequisites.json",
+            "favored-class-options.json",
         ] {
             assert!(
                 derived.iter().any(|path| path.ends_with(name)),
@@ -1640,7 +1641,11 @@ fn a_creature_with_several_stat_sets_stores_them_and_a_single_set_stores_none() 
         ids.sort_unstable();
         ids
     };
-    assert_eq!(under("1"), ["ref/monster/air-elemental"]);
+    // The trap's own printed CR is a rating of the trap (#931).
+    assert_eq!(
+        under("1"),
+        ["ref/monster/air-elemental", "ref/trap/young-creature"]
+    );
     assert_eq!(under("5"), ["ref/monster/air-elemental"]);
     assert_eq!(under("3"), ["ref/monster/ettercap"]);
 }

@@ -24,8 +24,8 @@ use crate::views::sources::source_line;
 use crate::views::spells::spells_noun;
 use crate::views::util::{local_resource, sort_key};
 use cast_iron_schema::{
-    Block, EntryId, EntryKind, Inline, OptionGroupIndex, Relation, RelationKind, RelationLabel,
-    RuleEntry, SpellListClass, SpellLists, TradeIndex, TypedFields,
+    Block, EntryId, EntryKind, FavoredClassOptions, Inline, OptionGroupIndex, Relation,
+    RelationKind, RelationLabel, RuleEntry, SpellListClass, SpellLists, TradeIndex, TypedFields,
 };
 use leptos::prelude::*;
 use std::rc::Rc;
@@ -110,6 +110,8 @@ pub struct Indexes {
     pub option_groups: Option<Rc<OptionGroupIndex>>,
     /// The trades of archetypes and class options; printed names only for an older library.
     pub trades: Option<Rc<TradeIndex>>,
+    /// The races with a favored class option, loaded for a class page (#942).
+    pub favored: Option<Rc<FavoredClassOptions>>,
     /// The printed names of the shared Alternate Capstones entry, loaded for a class page that
     /// has an `Also available:` line, so the names in that line can link to it.
     pub capstone_names: Vec<String>,
@@ -543,7 +545,7 @@ fn levels_line(rows: &[(String, u8)]) -> Option<String> {
 }
 
 /// The add-on's body as the base page shows it: no stat block, because the entry's own stat
-/// block keeps the page's only accent rule, and every heading as a bold paragraph, so the
+/// block is the page's only one, and every heading as a bold paragraph, so the
 /// section's `h2` and the add-on's `h3` title stay its only headings.
 pub fn attached_body(body: &[Block]) -> Vec<Block> {
     body.iter()

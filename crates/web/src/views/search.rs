@@ -20,6 +20,7 @@ use crate::views::scope::{FilterPill, Scope, ScopePill};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title,
 };
+use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
@@ -91,14 +92,19 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
             ("alignment", "Alignment"),
             ("creature_subtype", "Subtype"),
         ],
-        EntryKind::Item => &[("item_category", "Category"), ("slot", "Slot")],
+        EntryKind::Item => &[
+            ("item_category", "Category"),
+            ("slot", "Slot"),
+            ("price_band", "Price"),
+        ],
         EntryKind::Class | EntryKind::PrestigeClass => &[("class_type", "Class type")],
         EntryKind::Race => &[("race_group", "Race group")],
         EntryKind::Trait => &[("trait_category", "Trait category")],
         EntryKind::Archetype => &[("archetype_class", "Class")],
         EntryKind::ClassOption => &[("group", "Group")],
         EntryKind::RacialTrait => &[("racial_trait_race", "Race")],
-        EntryKind::Affliction => &[("affliction_type", "Type")],
+        EntryKind::Affliction => &[("affliction_type", "Type"), ("affliction_save", "Save")],
+        EntryKind::Trap => &[("trap_type", "Trap type"), ("cr", "CR")],
         EntryKind::Deity => &[
             ("deity_alignment", "Alignment"),
             ("domain", "Domain"),
@@ -122,8 +128,11 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578, #592, #673 and #910 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 9] = [
+/// Facet fields that a library compiled before #577, #578, #592, #673, #910, #931 and #943 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 12] = [
+    "price_band",
+    "affliction_save",
+    "trap_type",
     "group",
     "racial_trait_race",
     "affliction_type",
@@ -135,19 +144,32 @@ pub const NEWER_FACET_FIELDS: [&str; 9] = [
     "template_type",
 ];
 
-/// Drops the facets of [`NEWER_FACET_FIELDS`] that `index` has no field for, as a link made with
-/// a newer library may name them and would match nothing. Says whether it dropped any.
-pub fn drop_unindexed(facets: &mut Vec<(String, String)>, index: &SearchIndex) -> bool {
+/// The index field that shows whether a library knows the facet `field` of `kinds`, for a facet that
+/// an older one lacks. Such a library has `cr`, but not for traps.
+pub fn newer_facet<'a>(field: &'a str, kinds: &[EntryKind]) -> Option<&'a str> {
+    if field == "cr" && kinds == [EntryKind::Trap] {
+        return Some("trap_type");
+    }
+    NEWER_FACET_FIELDS.contains(&field).then_some(field)
+}
+
+/// Drops the facets that `index` has no field for ([`newer_facet`]), as a link made with a newer
+/// library may name them and would match nothing. Says whether it dropped any.
+pub fn drop_unindexed(
+    facets: &mut Vec<(String, String)>,
+    kinds: &[EntryKind],
+    index: &SearchIndex,
+) -> bool {
     if !facets
         .iter()
-        .any(|(field, _)| NEWER_FACET_FIELDS.contains(&field.as_str()))
+        .any(|(field, _)| newer_facet(field, kinds).is_some())
     {
         return false;
     }
     let held = index.facet_fields();
     let before = facets.len();
     facets.retain(|(field, _)| {
-        !NEWER_FACET_FIELDS.contains(&field.as_str()) || held.iter().any(|held| held == field)
+        newer_facet(field, kinds).is_none_or(|needed| held.iter().any(|held| held == needed))
     });
     facets.len() != before
 }
@@ -200,6 +222,10 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
         "spell_level" => (value.parse::<u32>().unwrap_or(u32::MAX), String::new()),
         "cr" => (
             ChallengeRating::parse(value).map_or(u32::MAX, |c| c.twenty_fourths),
+            String::new(),
+        ),
+        "price_band" => (
+            price_band_named(value).map_or(u32::MAX, |band| band as u32),
             String::new(),
         ),
         // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
@@ -261,6 +287,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
         ("creature_group", "monster") => "Monsters".into(),
+        ("price_band", _) => price_band_named(value)
+            .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
         // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
         // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
         // words; `capitalize_words` then labels both.
@@ -269,7 +297,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", _)
         | (
             "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
-            | "affliction_type" | "deity_alignment" | "template_type",
+            | "affliction_type" | "trap_type" | "deity_alignment" | "template_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -403,7 +431,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         ),
         "feat_type" => (scoped(menus::FEAT_TYPE_MENU), ("feat", "feats")),
         "creature_type" => (scoped(menus::CREATURE_TYPE_MENU), CREATURES),
-        "cr" => (menus::CREATURE_CR_MENU, CREATURES),
+        "cr" => (menus::CR_MENU, CREATURES),
         "creature_group" => (scoped(menus::CREATURE_GROUP_MENU), CREATURES),
         "size" => (menus::CREATURE_SIZE_MENU, CREATURES),
         "alignment" => (menus::CREATURE_ALIGNMENT_MENU, CREATURES),
@@ -450,6 +478,9 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
             scoped(menus::AFFLICTION_TYPE_MENU),
             ("affliction", "afflictions"),
         ),
+        "price_band" => (menus::ITEM_PRICE_MENU, ITEMS),
+        "affliction_save" => (menus::AFFLICTION_SAVE_MENU, ("affliction", "afflictions")),
+        "trap_type" => (scoped(menus::TRAP_TYPE_MENU), ("trap", "traps")),
         "deity_alignment" => (scoped(menus::DEITY_ALIGNMENT_MENU), DEITIES),
         "domain" => (scoped(menus::DEITY_DOMAIN_MENU), DEITIES),
         "pantheon" => (menus::PANTHEON_MENU, DEITIES),
@@ -1334,6 +1365,7 @@ fn row_tag(field: &str, value: &str) -> String {
         ("spell_level", "0") => "Cantrip".into(),
         ("spell_level", _) => format!("Level {value}"),
         ("cr", _) => format!("CR {value}"),
+        ("affliction_save", _) => format!("{value} save"),
         _ => facet_label(field, value),
     }
 }
@@ -1347,6 +1379,8 @@ fn row_facet_tags(
         "spell" => &["school", "spell_level"],
         "creature" => &["cr", "creature_type"],
         "feat" => &["feat_type"],
+        "trap" => &["cr", "trap_type"],
+        "affliction" => &["affliction_type", "affliction_save"],
         _ => &[],
     };
     let mut tags = Vec::new();
@@ -1362,7 +1396,12 @@ fn row_facet_tags(
         }
     }
     if tags.is_empty() {
-        for (field, value) in facets.iter().take(2) {
+        // An item's prices are no tag: the exact one is a bare number.
+        for (field, value) in facets
+            .iter()
+            .filter(|(field, _)| !field.starts_with("price_"))
+            .take(2)
+        {
             let label = row_tag(field, value);
             if !label.is_empty() && !tags.contains(&label) {
                 tags.push(label);
@@ -1683,7 +1722,7 @@ pub fn Search() -> impl IntoView {
                 // An address from a newer library names a facet this index lacks: show the
                 // search without it.
                 let mut without = current.clone();
-                if drop_unindexed(&mut without.facets, &idx) {
+                if drop_unindexed(&mut without.facets, &current.kinds, &idx) {
                     replace(&without.route());
                     return;
                 }
@@ -2060,6 +2099,11 @@ pub fn Search() -> impl IntoView {
                 .filter(|g| !g.values.is_empty())
                 .collect()
         });
+        let mut groups = groups;
+        // A library from before traps had facets indexes `cr` for creatures alone (#931).
+        if !kinds.contains(&EntryKind::Creature) && !groups.iter().any(|g| g.field == "trap_type") {
+            groups.retain(|g| g.field != "cr");
+        }
         groups
     });
 
@@ -2529,8 +2573,16 @@ pub fn Search() -> impl IntoView {
             .into_iter()
             .map(|group| {
                 if !as_pills(group.values.len())
-                    && let Some((spec, noun)) = facet_menu_spec(group.field)
+                    && let Some((spec, mut noun)) = facet_menu_spec(group.field)
                 {
+                    // Traps have ratings too, so a rating does not count creatures alone.
+                    let kinds = state.with_untracked(|s| s.kinds.clone());
+                    if group.field == "cr" && kinds.contains(&EntryKind::Trap) {
+                        noun = match kinds[..] {
+                            [_] => ("trap", "traps"),
+                            _ => ("entry", "entries"),
+                        };
+                    }
                     return facet_menu(group, spec, noun);
                 }
                 let field = group.field;
@@ -3893,8 +3945,9 @@ mod tests {
         groups.sort_unstable();
         let total = groups.len();
         groups.dedup();
-        // `class_type` is offered by two kinds and is one field, so it appears twice above.
-        assert_eq!(groups.len(), total - 1, "{groups:?}");
+        // `class_type` and `cr` are each offered by two kinds and are one field, so each appears
+        // twice above.
+        assert_eq!(groups.len(), total - 2, "{groups:?}");
         assert_eq!(
             facet_menu_spec("creature_type").map(|(spec, _)| spec.group),
             Some("Creature type")
@@ -4044,6 +4097,30 @@ mod tests {
             row_facet_tags("creature", &creature),
             ["CR 1/3", "Humanoid"]
         );
+        let tags = |kind: &str, facets: &[(&str, &str)]| {
+            let facets: Vec<_> = facets
+                .iter()
+                .map(|&(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)))
+                .collect();
+            row_facet_tags(kind, &facets)
+        };
+        let trap = [
+            ("trap_type", "mechanical"),
+            ("trap_type", "technological"),
+            ("cr", "5"),
+        ];
+        assert_eq!(tags("trap", &trap), ["CR 5", "Mechanical"]);
+        let poison = [("affliction_save", "Will"), ("affliction_type", "poison")];
+        assert_eq!(tags("affliction", &poison), ["Poison", "Will save"]);
+    }
+
+    #[test]
+    fn an_older_library_knows_no_trap_rating() {
+        use EntryKind::{Creature, Trap};
+        assert_eq!(newer_facet("cr", &[Trap]), Some("trap_type"));
+        assert_eq!(newer_facet("cr", &[Creature]), None);
+        assert_eq!(newer_facet("trap_type", &[]), Some("trap_type"));
+        assert_eq!(newer_facet("school", &[]), None);
     }
 
     #[test]
