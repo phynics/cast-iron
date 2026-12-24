@@ -80,4 +80,7 @@ largest_file_bytes = 30970000
 # The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
-wasm_bytes = 4177000
+# The reference panels and the search that they open (#1012): the references of an entry by kind, folded
+# as the results are, the search limited to them in both directions with its label, address and
+# messages, and one cached mask for each limit. Added 26,483 bytes. Measured 4,200,702 bytes.
+wasm_bytes = 4204000
