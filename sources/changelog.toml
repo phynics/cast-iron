@@ -24,6 +24,7 @@ app = [
   "Attack routine keeps your character after a reload.",
   "Back returns to the row that you left, on every page.",
   "A reload keeps your place on the page.",
+  "Back opens the feat chains and the lists of printings that you had open.",
   "Spellcasting leaves the focus where you put it while it opens.",
   "Settings says why a library update can come with unchanged rules.",
 ]

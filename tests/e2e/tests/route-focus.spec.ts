@@ -547,6 +547,22 @@ const pageKinds: PageKind[] = [
   { kind: "spell", address: "#/entry/ref/spell/wish", row: (page) => page.locator("article.entry a:visible").last() },
   { kind: "kind list", address: "#/browse/kind/feat?l=P", row: (page) => page.locator("main .entry-list a").nth(60) },
   { kind: "short kind list", address: "#/browse/kind/class", row: (page) => page.locator("main .entry-list a").nth(40) },
+  {
+    kind: "kind list with an open fold",
+    address: "#/browse/kind/racial_trait?l=A",
+    open: ["main .source-variants >> nth=1 >> summary"],
+    row: (page) => page.locator("main .source-variants[open] a").last(),
+  },
+  {
+    kind: "feat chains",
+    address: "#/feats/chains",
+    open: [
+      ".chain-heads > li:nth-child(1) > details > summary",
+      ".chain-heads > li:nth-child(1) .chain-branch >> nth=-1 >> summary >> nth=0",
+      ".chain-heads > li:nth-child(3) > details > summary",
+    ],
+    row: (page) => page.locator(".chain-heads > li:nth-child(1) .chain-branch > details[open] > .chain-go a").first(),
+  },
   { kind: "spell list", address: "#/spells/Wizard", row: (page) => page.locator("main .spell-name").nth(200) },
   // The first visit to an entry puts `Continue reading` above the rows.
   { kind: "book page", address: "#/browse/book/core-rulebook?kind=item", row: (page) => page.locator("ul.book-rows > li > a").nth(300) },
@@ -679,6 +695,45 @@ test("An address that is new to its history entry opens at its section, and a re
   const left = await inView(heading);
   await page.reload();
   await expectInPlace(page, heading, left);
+});
+
+test("A choice of books in another tab keeps the row in place and the lists open, also when their counts change (#1066)", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/entry/ref/feat/power-attack");
+  const list = page.locator('section[aria-labelledby="rel-leads"] details.backlink-more');
+  await list.locator("summary").click();
+  const row = list.getByRole("link", { name: "Improved Sunder", exact: true });
+  await expect(row).toBeAttached();
+  await frames(page, 10);
+  // The first link in view is the one that is held. Rows below it can go with their books.
+  await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await frames(page);
+  const count = () => list.locator("summary").innerText();
+
+  const other = await context.newPage();
+  await other.goto("#/books/manage");
+  const choose = async (name: string) => {
+    await other.getByRole("button", { name, exact: true }).click();
+    await expect(other.getByRole("status").filter({ hasText: `Applied ${name}.` })).toBeVisible();
+    await page.bringToFront();
+    // Two pages of one window do not take the focus from each other here.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  let before = await count();
+  const left = await inView(row);
+  await choose("Paizo Rulebooks");
+  await expect.poll(count).not.toBe(before);
+  await expectInPlace(page, row, left);
+
+  before = await count();
+  const again = await leaveBy(page, row);
+  await expect(page.getByTestId("entry-title")).toContainText("Improved Sunder");
+  await choose("Paizo Everything");
+  await page.goBack();
+  await expect.poll(count).not.toBe(before);
+  await expectInPlace(page, row, again);
+  await expect(row).toBeFocused();
 });
 
 for (const record of ["damaged", "blocked"]) {

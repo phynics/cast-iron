@@ -109,4 +109,6 @@ largest_file_bytes = 30970000
 # full CI run on main.
 # A reload keeps the place on the page (#1066): the JSON writer and reader of the saved places. Added about
 # 16.4 KB. Measured 4,429,438 bytes.
-wasm_bytes = 4433000
+# Identifiers on disclosures, and the hold for a choice of books in another tab (#1066): added about 2.5 KB.
+# Measured 4,431,953 bytes.
+wasm_bytes = 4436000
