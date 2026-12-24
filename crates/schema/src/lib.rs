@@ -220,6 +220,13 @@ impl From<EntryId> for String {
     }
 }
 
+/// A map or a set of ids answers for a plain string, without a parse or a copy of it.
+impl std::borrow::Borrow<str> for EntryId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
 impl fmt::Display for EntryId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

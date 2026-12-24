@@ -128,6 +128,14 @@ pub async fn read_gunzip(cache: &Cache, path: &str) -> Result<Option<Uint8Array>
     crate::js::cache_read_gunzip(cache, &url(path)).await
 }
 
+/// [`read_gunzip`] piece by piece, for a file that is too large to hold twice.
+pub async fn stream_gunzip(
+    cache: &Cache,
+    path: &str,
+) -> Result<Option<crate::js::FileStream>, String> {
+    crate::js::FileStream::gunzip(cache, &url(path)).await
+}
+
 /// True when the cache holds the file. Does not read the body.
 pub async fn contains(cache: &Cache, path: &str) -> Result<bool, String> {
     let found = JsFuture::from(cache.match_with_str(&url(path)))

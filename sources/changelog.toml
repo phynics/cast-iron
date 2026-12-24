@@ -24,6 +24,8 @@ app = [
   "Attack routine keeps your character after a reload.",
   "Back returns to the row that you left, on every page.",
   "Spellcasting leaves the focus where you put it while it opens.",
+  "Search shows its results sooner while you type, above all on older phones.",
+  "Long spell lists show their first rows sooner.",
 ]
 library = []
 

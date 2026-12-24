@@ -369,8 +369,8 @@ mod tests {
             ord: 0,
             id: id.to_owned(),
             title: title.to_owned(),
-            kind: kind.to_owned(),
-            source: "core".to_owned(),
+            kind: kind.into(),
+            source: "core".into(),
             score: 1.0,
         }
     }

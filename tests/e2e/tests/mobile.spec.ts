@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { differingPixels } from "./png-diff";
-import { bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks } from "./helpers";
+import { allSpellRows, bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks } from "./helpers";
 
 // Runs in the mobile-chromium project (390 px wide). Layout rules live in docs/decisions.md.
 // Every screen names a target the compiled corpus actually holds; the two libraries differ
@@ -118,6 +118,7 @@ installedTest("The mobile tab bar stays at the visible bottom as long pages scro
 
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   const lastRow = page.locator(".spell-row").last();
+  await allSpellRows(page);
   await scrollTo(await page.evaluate(() => document.documentElement.scrollHeight));
   await expectPinned("at the end of the spell list with a bottom inset", 34);
   await expect(lastRow).toBeInViewport({ ratio: 1 });
@@ -673,6 +674,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   const rows = page.locator(".spell-rows .spell-row");
   await expect(rows.first()).toBeVisible();
   await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "wide");
+  await allSpellRows(page);
   const total = await rows.count();
   expect(total).toBeGreaterThan(10);
   for (const index of [0, 1, 2, 3, 4]) {

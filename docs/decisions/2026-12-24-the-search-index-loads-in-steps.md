@@ -1,8 +1,8 @@
 ---
 title: "The search index loads in steps, from outside the WASM memory"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-search-starts-with-the-key"]
 issues: [1026]
 prs: []
 area: search

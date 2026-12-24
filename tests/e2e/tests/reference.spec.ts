@@ -274,14 +274,22 @@ test("Rules text search opens the matched heading and article contents link to r
   await expect(page.locator(".results .hit").first()).toBeVisible();
   const anchored = page.locator(".results .hit-link[href*='?a=']:visible").first();
   await expect(anchored).toBeVisible();
-  const href = (await anchored.getAttribute("href"))!;
-  const id = href.replace(/^#\/entry\//, "").split("?")[0];
-  const anchor = new URLSearchParams(href.split("?")[1]).get("a")!;
-  const entry = corpus.entries.get(id)!;
+  // The row comes first and names the heading. Its anchor follows once the page has read the rule.
+  let href = "";
+  const target = () => {
+    const [path, query] = href.split("?");
+    const entry = corpus.entries.get(path.replace(/^#\/entry\//, ""))!;
+    return { entry, anchor: new URLSearchParams(query).get("a")! };
+  };
+  await expect.poll(async () => {
+    href = (await anchored.getAttribute("href"))!;
+    const { entry, anchor } = target();
+    return headingAnchors(entry).some((heading) => heading.anchor === anchor);
+  }).toBe(true);
+  const { entry, anchor } = target();
+  const id = entry.id;
   const headings = headingAnchors(entry);
-  expect(headings.length).toBeGreaterThan(0);
-  expect(headings.some((heading) => heading.anchor === anchor)).toBe(true);
-  await anchored.click();
+  await page.locator(`.results .hit-link[href="${href}"]:visible`).first().click();
   await expect(page.getByRole("heading", { level: 1, name: entry.title })).toBeVisible();
   await expect(page.locator(".article-contents")).toBeVisible();
   const contents = page.locator(".article-contents");

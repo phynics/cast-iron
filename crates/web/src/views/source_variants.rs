@@ -44,11 +44,25 @@ impl SourceGroup {
 }
 
 pub fn normalized_title(title: &str) -> String {
-    title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    let mut out = String::with_capacity(title.len());
+    push_normalized_title(title, &mut out);
+    out
+}
+
+/// Appends [`normalized_title`] to `out`. A search folds thousands of titles for each key.
+pub fn push_normalized_title(title: &str, out: &mut String) {
+    for (index, word) in title.split_whitespace().enumerate() {
+        if index > 0 {
+            out.push(' ');
+        }
+        if word.is_ascii() {
+            let start = out.len();
+            out.push_str(word);
+            out[start..].make_ascii_lowercase();
+        } else {
+            out.push_str(&word.to_lowercase());
+        }
+    }
 }
 
 /// The order in which the printings of one rule are listed: the order search gives equal

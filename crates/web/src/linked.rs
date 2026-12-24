@@ -244,8 +244,8 @@ pub async fn lines(library: &Library, links: &[Link]) -> Vec<KindNames> {
                 ord: 0,
                 id: stub.id.to_string(),
                 title: stub.title.clone(),
-                kind: stub.kind.slug().to_string(),
-                source: String::new(),
+                kind: stub.kind.slug().into(),
+                source: "".into(),
                 score: 0.0,
             },
             anchor.clone(),
@@ -354,7 +354,7 @@ mod tests {
             id: id.into(),
             title: title.into(),
             kind: kind.slug().into(),
-            source: String::new(),
+            source: "".into(),
             score: 0.0,
         }
     }

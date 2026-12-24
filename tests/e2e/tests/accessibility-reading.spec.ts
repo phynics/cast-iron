@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
 import {
+  allSpellRows,
   installLibrary,
   waitControlled,
   bodyHeadings,
@@ -626,6 +627,7 @@ test("Large text gives a field and a name the room that the control beside it to
   // A class spell list, in both row forms: every name is whole.
   await page.goto("#/spells/Wizard");
   await expect(page.locator(".spell-name").first()).toBeVisible();
+  await allSpellRows(page);
   expect(await cut(".spell-name")).toEqual([]);
   await page.locator(".lvl-density button").click();
   expect(await cut(".spell-name")).toEqual([]);

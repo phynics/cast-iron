@@ -2,6 +2,7 @@
 //! inspected by a query are expanded. Splitting on a literal space preserves all
 //! punctuation, tabs, line breaks and runs of spaces (including empty fields).
 use crate::store::{IndexError, get_varint, put_varint, split_blob};
+use crate::text::for_each_word;
 use std::{borrow::Cow, collections::BTreeMap};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +14,51 @@ pub(crate) enum TextSection {
         documents: Vec<u32>,
         codes: Vec<u8>,
     },
+}
+
+/// The words of one query, and what is known so far about which of them each stored word matches.
+/// A stored word is read once for a query, however many texts hold it.
+pub(crate) struct QueryWords<'q> {
+    words: &'q [String],
+    /// Whether the last query word also matches as the start of a word.
+    last_is_prefix: bool,
+    /// For each dictionary word: 0 when it is not read yet, [`SILENT`], [`SEVERAL`], or
+    /// [`SINGLE`] with the matches of its one word.
+    known: Vec<u32>,
+}
+
+/// A stored word with no letter or digit in it.
+const SILENT: u32 = 1 << 30;
+/// A stored word that holds one word.
+const SINGLE: u32 = 1 << 31;
+/// A stored word that holds several, such as `fire/cold`. They are read each time.
+const SEVERAL: u32 = SINGLE | SILENT;
+/// The query words that fit beside those marks. The words after them do not count.
+pub(crate) const MAX_QUERY_WORDS: usize = 30;
+
+impl QueryWords<'_> {
+    /// How many query words count.
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+
+    /// The query words that `word` matches, as bits.
+    fn hits(&self, word: &str) -> u32 {
+        let mut hits = 0;
+        for (i, query) in self.words.iter().enumerate() {
+            let last = self.last_is_prefix && i + 1 == self.words.len();
+            if word == query || (last && word.starts_with(query.as_str())) {
+                hits |= 1 << i;
+            }
+        }
+        hits
+    }
+
+    /// Hands on what each word of `text` matches, until `each` returns false.
+    pub fn walk_text(&self, text: &str, each: &mut dyn FnMut(u32) -> bool) {
+        let mut on = true;
+        for_each_word(text, |word, _, _| on = on && each(self.hits(word)));
+    }
 }
 
 fn end(len: usize) -> u32 {
@@ -155,6 +201,66 @@ impl TextSection {
         match self {
             Self::Legacy(v) => v.len(),
             Self::Packed { documents, .. } => documents.len() - 1,
+        }
+    }
+
+    /// Prepares `words` for [`Self::walk`] over any number of documents.
+    pub fn words_of<'q>(&self, words: &'q [String], last_is_prefix: bool) -> QueryWords<'q> {
+        let stored = match self {
+            Self::Legacy(_) => 0,
+            Self::Packed { words, .. } => words.len() - 1,
+        };
+        QueryWords {
+            last_is_prefix: last_is_prefix && words.len() <= MAX_QUERY_WORDS,
+            words: &words[..words.len().min(MAX_QUERY_WORDS)],
+            known: vec![0; stored],
+        }
+    }
+
+    /// Hands on, for each word of a document, the query words it matches as bits, until `each`
+    /// returns false. Equal to a walk over the words of [`Self::get`], which it does not build: the
+    /// stored words are split at spaces, and no word spans a space.
+    pub fn walk(&self, ord: usize, query: &mut QueryWords<'_>, each: &mut dyn FnMut(u32) -> bool) {
+        let (dictionary, words, buf) = match self {
+            Self::Legacy(texts) => return query.walk_text(&texts[ord], each),
+            Self::Packed {
+                dictionary,
+                words,
+                documents,
+                codes,
+            } => (
+                dictionary,
+                words,
+                &codes[documents[ord] as usize..documents[ord + 1] as usize],
+            ),
+        };
+        let mut pos = 0;
+        let mut on = true;
+        while on && pos < buf.len() {
+            let Some(id) = get_varint(buf, &mut pos).map(|id| id as usize) else {
+                return;
+            };
+            let Some(&known) = query.known.get(id) else {
+                return;
+            };
+            let word = || &dictionary[words[id] as usize..words[id + 1] as usize];
+            let mut state = known;
+            if state == 0 {
+                state = SILENT;
+                for_each_word(word(), |word, _, _| {
+                    state = if state == SILENT {
+                        SINGLE | query.hits(word)
+                    } else {
+                        SEVERAL
+                    };
+                });
+                query.known[id] = state;
+            }
+            match state {
+                SILENT => {}
+                SEVERAL => for_each_word(word(), |word, _, _| on = on && each(query.hits(word))),
+                single => on = each(single & !SINGLE),
+            }
         }
     }
 

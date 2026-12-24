@@ -689,8 +689,11 @@ fn an_index_loads_in_steps_that_each_read_one_section_once() {
         let mut at = IndexLoader::HEADER_LEN;
         let mut more = true;
         while more {
+            let wanted = loader.wants();
+            assert_eq!(wanted.start, at);
             more = loader
                 .step(|range| {
+                    assert_eq!(range, wanted, "what a caller that reads ahead holds");
                     assert_eq!(range.start, at, "sections in order, without a gap");
                     at = range.end;
                     bytes[range].to_vec()
@@ -1632,7 +1635,7 @@ fn book_sections_carry_their_source_chapter_and_anchor() {
     // The entry and both sections share the title word; each keeps its own target.
     let sections: Vec<_> = hits
         .iter()
-        .filter(|hit| hit.kind == BOOK_SECTION_KIND)
+        .filter(|hit| &*hit.kind == BOOK_SECTION_KIND)
         .collect();
     assert_eq!(sections.len(), 2);
     let chapter = idx.doc(sections[0].ord).unwrap();
@@ -1758,9 +1761,7 @@ fn an_inactive_book_contributes_no_section_results() {
         doc.kind == BOOK_SECTION_KIND && active(doc.source)
     });
     assert_eq!(
-        hits.iter()
-            .map(|hit| hit.source.as_str())
-            .collect::<Vec<_>>(),
+        hits.iter().map(|hit| &*hit.source).collect::<Vec<_>>(),
         ["core"]
     );
 }
@@ -2211,6 +2212,107 @@ fn a_mask_is_computed_once_and_reused_by_every_pass() {
 }
 
 #[test]
+fn one_split_search_gives_each_set_the_list_of_its_own_search() {
+    let mut docs = vec![
+        doc(
+            "spell:a",
+            "Fire Bolt",
+            "spell",
+            "core",
+            "a flame burns",
+            &[],
+        ),
+        doc(
+            "spell:b",
+            "Fire Wall",
+            "spell",
+            "apg",
+            "a wall of flame",
+            &[],
+        ),
+        doc(
+            "spell:c",
+            "Fire Shield",
+            "spell",
+            "core",
+            "flame shield",
+            &[],
+        ),
+        doc(
+            "feat:a",
+            "Fire Mastery",
+            "feat",
+            "apg",
+            "bolt of flame",
+            &[],
+        ),
+        doc("spell:d", "Fire Bolt", "spell", "apg", "flame", &[]),
+    ];
+    // More than the proximity pass looks at, in every set.
+    for n in 0..400 {
+        let source = ["core", "apg"][n % 2];
+        let text = ["fire and a bolt", "a fire bolt", "bolt"][n % 3];
+        docs.push(doc(
+            &format!("rule:{n}"),
+            "Flame",
+            "rule",
+            source,
+            text,
+            &[],
+        ));
+    }
+    let mut idx = build(docs);
+    idx.set_source_ranks([("core", 0), ("apg", 1)]);
+    let active = idx.eligible_mask(|doc| doc.source == "core" && doc.kind != "feat");
+    let other = idx.rejected_mask(&active, |doc| doc.kind != "feat");
+    let rest = idx.eligible_mask(|doc| doc.kind == "feat");
+    assert_eq!(
+        other,
+        idx.eligible_mask(|doc| doc.source == "apg" && doc.kind != "feat")
+    );
+    let ranks = idx.active_doc_ranks(|source| source == "core");
+    let sets = [
+        (&active, ranks.as_slice()),
+        (&other, idx.source_ranks()),
+        (&rest, ranks.as_slice()),
+    ];
+    let kind = |kind: &str| Filters {
+        kinds: vec![kind.into()],
+        ..Default::default()
+    };
+    for text in [
+        "",
+        "f",
+        "fire",
+        "fire b",
+        "fire bolt",
+        "\"fire bolt\"",
+        "flame bolt",
+        "zzz",
+        "fire zzz",
+    ] {
+        for filters in [Filters::default(), kind("spell"), kind("rule")] {
+            for limit in [3, usize::MAX] {
+                let query = Query {
+                    text: text.into(),
+                    filters: filters.clone(),
+                    limit,
+                };
+                let alone: Vec<_> = sets
+                    .iter()
+                    .map(|(mask, ranks)| idx.search_summaries_masked_ranked(&query, mask, ranks))
+                    .collect();
+                assert_eq!(
+                    idx.search_summaries_split(&query, &sets),
+                    alone,
+                    "{query:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_masked_calls_never_evaluate_the_selection_again() {
     let idx = build(vec![
         doc("spell:a", "Fire Bolt", "spell", "core", "flame", &[]),
@@ -2402,6 +2504,19 @@ fn quoted_phrase_filters_and_unquoted_proximity_ranks_adjacent_first() {
         ids(&idx, &q("attack of opportunity")),
         ["adjacent", "scattered"]
     );
+}
+
+#[test]
+fn a_quoted_phrase_of_more_words_than_one_walk_follows_matches_to_its_end() {
+    let words: Vec<String> = (0..70).map(|n| format!("word{n}")).collect();
+    let mut other = words.clone();
+    other.swap(64, 65);
+    let idx = build(vec![
+        doc("same", "Same", "rule", "core", &words.join(" "), &[]),
+        doc("other", "Other", "rule", "core", &other.join(" "), &[]),
+    ]);
+    let quoted = format!("\"{}\"", words.join(" "));
+    assert_eq!(ids(&idx, &q(&quoted)), ["same"]);
 }
 
 #[test]

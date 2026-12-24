@@ -18,7 +18,7 @@ use crate::views::icons;
 use crate::views::quick_search::{QuickSearch, STARTERS, focus_results_field};
 use crate::views::scope::{FilterPill, Scope, ScopePill};
 use crate::views::util::{
-    addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title,
+    addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
 use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
@@ -35,8 +35,16 @@ use wasm_bindgen::JsCast;
 const PAGE: usize = 50;
 /// How long after a choice of a publication its results can still move its box.
 const TICK_SETTLES_MS: f64 = 3000.0;
-/// How long after the last key a search starts.
-pub const DEBOUNCE_MS: u32 = 80;
+/// How long after the last key a search starts, unless searches are fast or the text is one letter.
+const DEBOUNCE_MS: u32 = 80;
+/// The pause while searches are fast. A held key repeats faster than this, so it runs one search,
+/// and writes one address: Safari refuses more than 100 in 30 seconds.
+const FAST_DEBOUNCE_MS: u32 = 40;
+/// The pause after a text of one letter. Its search is the slowest, because the letter starts words of
+/// most entries, and the next letter usually follows.
+pub const ONE_LETTER_MS: u32 = 250;
+/// How long the rows stand before the rules among them are read. A search before that reads none.
+const RULE_NOTES_MS: u32 = 250;
 /// Publications shown before the reader asks for the rest.
 const PUBLICATION_TOP: usize = 12;
 
@@ -989,22 +997,48 @@ pub(crate) fn fold_key(kind: &str, title: &str) -> (String, String) {
     )
 }
 
-/// Keep the best ranked record as the group position, retaining every publication choice.
-pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
-    let mut positions = std::collections::BTreeMap::<(String, String), usize>::new();
-    let mut groups: Vec<SearchHit> = Vec::new();
-    for summary in hits {
-        let key = fold_key(&summary.kind, &summary.title);
-        if let Some(&position) = positions.get(&key) {
-            groups[position].variants.push((summary.into_hit(), None));
+/// One row of the ranked list before it is on screen: the best ranked record and the other
+/// printings of it.
+#[derive(Clone)]
+pub(crate) struct HitGroup {
+    best: HitSummary,
+    others: Vec<HitSummary>,
+}
+
+impl HitGroup {
+    /// The row, without its highlights and tags.
+    fn row(&self) -> SearchHit {
+        SearchHit {
+            hit: self.best.clone().into_hit(),
+            variants: self
+                .others
+                .iter()
+                .map(|hit| hit.clone().into_hit())
+                .collect(),
+            tags: Vec::new(),
+            heading: None,
+        }
+    }
+}
+
+/// Keep the best ranked record as the group position, retaining every publication choice. Folds by
+/// [`fold_key`].
+pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<HitGroup> {
+    let mut positions = std::collections::HashMap::<String, usize>::with_capacity(hits.len());
+    let mut groups: Vec<HitGroup> = Vec::with_capacity(hits.len());
+    let mut key = String::new();
+    for hit in hits {
+        key.clear();
+        key.push_str(&hit.kind);
+        key.push('\0');
+        crate::views::source_variants::push_normalized_title(&hit.title, &mut key);
+        if let Some(&position) = positions.get(key.as_str()) {
+            groups[position].others.push(hit);
         } else {
-            positions.insert(key, groups.len());
-            groups.push(SearchHit {
-                hit: summary.into_hit(),
-                anchor: None,
-                variants: Vec::new(),
-                tags: Vec::new(),
-                heading: None,
+            positions.insert(key.clone(), groups.len());
+            groups.push(HitGroup {
+                best: hit,
+                others: Vec::new(),
             });
         }
     }
@@ -1044,13 +1078,28 @@ enum Phase {
 }
 
 #[derive(Clone)]
-pub(crate) struct SearchHit {
+struct SearchHit {
     hit: Hit,
-    anchor: Option<String>,
-    variants: Vec<(Hit, Option<String>)>,
+    variants: Vec<Hit>,
     tags: Vec<String>,
     /// For a folded group whose title does not match: the heading that does, with its marks.
     heading: Option<Snippet>,
+}
+
+/// What a row learns from the text of its rule, which is in a file of the library: the heading that
+/// the link opens, and an excerpt with the match when the text in the index ends before it.
+#[derive(Clone, PartialEq)]
+struct RuleNote {
+    anchor: Option<String>,
+    excerpt: Option<Snippet>,
+}
+
+/// The notes on the rules of a list, which are few, by entry id.
+type RuleNotes = Vec<(EntryId, RuleNote)>;
+
+fn note_on<'a>(notes: &'a RuleNotes, id: &str) -> Option<&'a RuleNote> {
+    let (_, note) = notes.iter().find(|(noted, _)| noted.as_str() == id)?;
+    Some(note)
 }
 
 /// One book-section row. The target comes from the document metadata, not from an entry id.
@@ -1095,14 +1144,14 @@ impl InactiveMatches {
 /// The book to name for the hidden matches, and how many other books hold some: the one with the
 /// most hidden matches, then the higher-priority `Tier`, then the source id ascending, so a tie
 /// is deterministic. `None` when nothing is hidden.
-fn inactive_matches(
-    hits: &[HitSummary],
-    source_of: impl Fn(&HitSummary) -> String,
+fn inactive_matches<'a>(
+    hits: &'a [HitSummary],
+    source_of: impl Fn(&'a HitSummary) -> &'a str,
     tier_of: impl Fn(&str) -> Tier,
 ) -> Option<(String, usize)> {
-    let mut counts = BTreeMap::<String, usize>::new();
+    let mut counts = BTreeMap::new();
     for hit in hits {
-        *counts.entry(source_of(hit)).or_default() += 1;
+        crate::membership::count_one(&mut counts, source_of(hit));
     }
     let (source, _) = counts.iter().max_by(|a, b| {
         a.1.cmp(b.1)
@@ -1269,24 +1318,31 @@ struct CachedPageResults {
     seq: u64,
     index: Rc<SearchIndex>,
     query: Query,
-    query_text: String,
-    grouped: Vec<SearchHit>,
+    grouped: Vec<HitGroup>,
     active_groups: usize,
+}
+
+impl CachedPageResults {
+    /// Whether the reader typed something. A list by filters alone has no match to show, so its
+    /// rules need no notes.
+    fn has_words(&self) -> bool {
+        self.query.text.contains(char::is_alphanumeric)
+    }
 }
 
 /// Take one slice per set so active groups never use up the inactive page allowance.
 fn next_hits(
-    grouped: &[SearchHit],
+    grouped: &[HitGroup],
     active_groups: usize,
     active: usize,
     inactive: usize,
     limit: usize,
 ) -> (Vec<SearchHit>, usize) {
     let (first, second) = grouped.split_at(active_groups);
-    let mut next = first[active..limit.min(first.len())].to_vec();
-    let added_active = next.len();
-    next.extend_from_slice(&second[inactive..limit.min(second.len())]);
-    (next, added_active)
+    let first = &first[active..limit.min(first.len())];
+    let second = &second[inactive..limit.min(second.len())];
+    let rows = first.iter().chain(second).map(HitGroup::row).collect();
+    (rows, first.len())
 }
 
 fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
@@ -1411,88 +1467,93 @@ fn row_facet_tags(
     tags
 }
 
-/// Materializes `hits` in place (snippets/highlights, facet tags, and batched rule anchors) (#790, #794).
-async fn materialize_search_hits(
-    idx: &SearchIndex,
-    query: &Query,
-    query_text: &str,
-    library: &crate::library::Library,
-    hits: &mut [SearchHit],
-) {
+/// Fills the highlights, the excerpts and the facet tags of the rows that go on screen (#790, #794).
+/// Everything comes from the index: a list never waits for a file.
+fn materialize_search_hits(idx: &SearchIndex, query: &Query, hits: &mut [SearchHit]) {
     let highlighter = idx.highlighter(query);
-    let mut rule_ids: Vec<EntryId> = Vec::new();
     for result in hits.iter_mut() {
         idx.materialize_hit(&highlighter, &mut result.hit);
         if let Some(doc) = idx.doc(result.hit.ord) {
             result.tags = row_facet_tags(doc.kind, doc.facets);
         }
-        if result.hit.kind == EntryKind::Rule.slug()
-            && let Ok(id) = EntryId::parse(result.hit.id.clone())
-        {
-            rule_ids.push(id);
-        }
-        for (hit, _) in &mut result.variants {
+        for hit in &mut result.variants {
             idx.materialize_hit(&highlighter, hit);
-            if hit.kind == EntryKind::Rule.slug()
-                && let Ok(id) = EntryId::parse(hit.id.clone())
-            {
-                rule_ids.push(id);
-            }
         }
         if !result.variants.is_empty() {
             result.heading = std::iter::once(&result.hit)
-                .chain(result.variants.iter().map(|(hit, _)| hit))
+                .chain(&result.variants)
                 .find_map(|hit| hit.alias.as_deref())
                 .map(|alias| idx.snippet_for(&highlighter, alias));
         }
     }
-    cast_iron_sort::sort(&mut rule_ids);
-    rule_ids.dedup();
-    let rule_data: std::collections::BTreeMap<EntryId, (Option<String>, Option<String>)> =
-        if rule_ids.is_empty() {
-            std::collections::BTreeMap::new()
-        } else {
-            let pairs = library
-                .read_entries(&rule_ids, |entry| {
-                    let anchor =
-                        crate::views::entry_contents::matching_heading(&entry.body, query_text);
-                    let mut body_text = String::new();
-                    append_blocks_text(&entry.body, &mut body_text);
-                    (anchor, Some(body_text))
-                })
-                .await
-                .unwrap_or_default();
-            cast_iron_sort::map_of(pairs)
-        };
-    for result in hits.iter_mut() {
-        for (hit, anchor) in std::iter::once((&mut result.hit, &mut result.anchor)).chain(
-            result
-                .variants
-                .iter_mut()
-                .map(|(hit, anchor)| (hit, anchor)),
-        ) {
-            if hit.kind != EntryKind::Rule.slug() {
-                if feature_alias_kind(&hit.kind) {
-                    *anchor = hit.alias.clone();
-                }
-                continue;
-            }
-            if let Ok(id) = EntryId::parse(hit.id.clone())
-                && let Some((rule_anchor, body_text)) = rule_data.get(&id)
-            {
-                *anchor = rule_anchor.clone();
-                if hit.snippet.matches.is_empty()
-                    && hit.title_matches.is_empty()
-                    && hit.alias.is_none()
-                    && let Some(body_text) = body_text
-                {
-                    let full = idx.snippet_for(&highlighter, body_text);
-                    if !full.matches.is_empty() {
-                        hit.snippet = full;
-                    }
-                }
-            }
+}
+
+/// Whether a row shows no match at all, because the text of its rule in the index ends before it.
+/// Its note brings the excerpt.
+fn awaits_excerpt(hit: &Hit) -> bool {
+    hit.kind == EntryKind::Rule.slug()
+        && hit.snippet.matches.is_empty()
+        && hit.title_matches.is_empty()
+        && hit.alias.is_none()
+}
+
+/// The rules among the rows, each with whether it [awaits its excerpt](awaits_excerpt).
+fn listed_rules(hits: &[SearchHit]) -> Vec<(EntryId, bool)> {
+    hits.iter()
+        .flat_map(|result| std::iter::once(&result.hit).chain(&result.variants))
+        .filter(|hit| hit.kind == EntryKind::Rule.slug())
+        .filter_map(|hit| Some((EntryId::parse(hit.id.clone()).ok()?, awaits_excerpt(hit))))
+        .collect()
+}
+
+/// Reads the rules that a list shows and writes a note on each. The rows are on screen by then. A
+/// file of rules takes longer to decode than the search, so the reading starts after a pause, goes
+/// file by file, and stops when `newest` says that another search or another reading has started.
+async fn note_rules(
+    library: crate::library::Library,
+    newest: StoredValue<u64>,
+    of: u64,
+    idx: Rc<SearchIndex>,
+    query: Query,
+    mut rules: Vec<(EntryId, bool)>,
+    notes: RwSignal<RuleNotes>,
+) {
+    js::sleep(RULE_NOTES_MS).await;
+    let highlighter = idx.highlighter(&query);
+    let file = |id: &EntryId| library.stub(id).map(|stub| stub.shard.as_str());
+    while let Some(path) = rules.first().map(|(id, _)| file(id)) {
+        let (now, later): (Vec<_>, Vec<_>) =
+            rules.into_iter().partition(|(id, _)| file(id) == path);
+        rules = later;
+        if newest.try_get_value() != Some(of) {
+            return;
         }
+        let Ok(shard) = library.shard_once(path.unwrap_or_default()).await else {
+            continue;
+        };
+        if newest.try_get_value() != Some(of) {
+            return;
+        }
+        let mut read = RuleNotes::new();
+        for entry in shard.iter() {
+            let Some((_, unmarked)) = now.iter().find(|(id, _)| *id == entry.id) else {
+                continue;
+            };
+            let excerpt = unmarked.then(|| {
+                let mut text = String::new();
+                append_blocks_text(&entry.body, &mut text);
+                idx.snippet_for(&highlighter, &text)
+            });
+            let note = RuleNote {
+                anchor: crate::views::entry_contents::matching_heading(&entry.body, &query.text),
+                excerpt: excerpt.filter(|excerpt| !excerpt.matches.is_empty()),
+            };
+            read.push((entry.id.clone(), note));
+        }
+        drop(shard);
+        notes.update(|notes| notes.extend(read));
+        // The browser answers a key press or a tap before the next file.
+        js::sleep(0).await;
     }
 }
 
@@ -1519,6 +1580,11 @@ pub fn Search() -> impl IntoView {
         Memo::new(move |_| matches!(route.get(), Route::Search { sections: true, .. }));
     let phase = RwSignal::new(Phase::Idle);
     let search_ms = RwSignal::new(None::<f64>);
+    // How long the last search kept the page busy, which decides the pause before the next one.
+    let run_ms = StoredValue::new(0.0);
+    let rule_notes = RwSignal::new(RuleNotes::new());
+    // Numbers the readings of the rules, so that a new search or a longer list stops the last one.
+    let reading = StoredValue::new(0u64);
     let index_ms = RwSignal::new(None::<f64>);
     let index = RwSignal::new_local(None::<Rc<SearchIndex>>);
     let eligible_facets = RwSignal::new(Vec::<(String, Vec<String>)>::new());
@@ -1615,7 +1681,8 @@ pub fn Search() -> impl IntoView {
                 move |id: &str| counts_state.as_ref().is_none_or(|state| !state.hides(id));
             let current = state.get();
             let previous_value = current.clone();
-            if previous.as_ref().is_some_and(|old| old.q != current.q) {
+            let retyped = previous.as_ref().is_some_and(|old| old.q != current.q);
+            if retyped {
                 reveal.set(false);
             }
             let include = reveal.get();
@@ -1625,6 +1692,7 @@ pub fn Search() -> impl IntoView {
             let page_limit = pages.get_untracked() * PAGE;
             let id = seq.get_value() + 1;
             seq.set_value(id);
+            reading.update_value(|n| *n += 1);
             let library = library.clone();
             let query = current.query(usize::MAX);
             // The requested page is sliced only after eligible hits have been ranked and counted.
@@ -1729,8 +1797,8 @@ pub fn Search() -> impl IntoView {
                 }
                 let started = now();
                 let index_wait_ms = started - search_began;
-                let all_hits = match discovery.search_summaries(&query).await {
-                    Ok(hits) => hits,
+                let found = match discovery.find(&query, true).await {
+                    Ok(found) => found,
                     Err(error) => {
                         if alive() {
                             inactive.set(None);
@@ -1743,43 +1811,28 @@ pub fn Search() -> impl IntoView {
                 // the original id and keep one row, so a search never shows the pair.
                 let all_hits = match revision_state.as_ref() {
                     Some(revisions) => {
-                        crate::revisions::effective_hits(all_hits, revisions.view(), |id| {
+                        crate::revisions::effective_hits(found.entries, revisions.view(), |id| {
                             discovery.is_eligible(id)
                         })
                     }
-                    None => all_hits,
+                    None => found.entries,
                 };
-                let section_hits = match discovery.section_summaries(&query).await {
-                    Ok(hits) => hits,
-                    Err(error) => {
-                        if alive() {
-                            phase.set(Phase::Failed(error.to_string()));
-                        }
-                        return;
-                    }
-                };
+                let section_hits = found.sections;
                 if !alive() {
                     return;
                 }
-                let mut extra = if library.has_inactive_books() {
-                    discovery.inactive_summaries(&idx, &query)
-                } else {
-                    Vec::new()
-                };
+                let mut extra = found.inactive;
                 extra.retain(|hit| counts_row(&hit.id));
                 let book = inactive_matches(
                     &extra,
                     |hit| {
-                        EntryId::parse(hit.id.clone())
-                            .ok()
-                            .and_then(|id| {
-                                // A topic page is in no book. Turning on the book of its first
-                                // topic shows the page, so the hint names that book.
-                                let stub = library.stub(&id)?;
-                                let listed = || stub.listed_books.first().map(String::as_str);
-                                library.row_book(stub).or_else(listed).map(str::to_owned)
-                            })
-                            .unwrap_or_else(|| hit.source.clone())
+                        // A topic page is in no book. Turning on the book of its first topic shows
+                        // the page, so the hint names that book.
+                        let book = library.stub_of(&hit.id).and_then(|stub| {
+                            let listed = || stub.listed_books.first().map(String::as_str);
+                            library.row_book(stub).or_else(listed)
+                        });
+                        book.unwrap_or(&hit.source)
                     },
                     |id| library.source(id).map_or(Tier::Other, Tier::of),
                 );
@@ -1794,9 +1847,6 @@ pub fn Search() -> impl IntoView {
                         .map_or_else(|| source.clone(), |s| s.title.clone()),
                     others,
                 });
-                if inactive.get_untracked() != message {
-                    inactive.set(message);
-                }
                 let correction = discovery
                     .suggest_correction(
                         &current.q,
@@ -1904,22 +1954,35 @@ pub fn Search() -> impl IntoView {
                     };
                     facet_data.push((field.to_owned(), values));
                 }
-                // Rule headings come from typed, cached rule entries only. Non-rule results
-                // never cause shard reads. A result that the query matched through a class
-                // feature (#540) carries the feature's name in the anchor of its link; the entry
-                // page resolves the anchor from the entry it loads, so no shard is read here.
-                materialize_search_hits(&idx, &query, &current.q, &library, &mut hits).await;
-                if !alive() {
-                    return;
+                let found_ms = now() - started;
+                run_ms.set_value(found_ms);
+                // Keys that came during the search go first. The search for the text that they leave
+                // takes the place of this one before the rows are drawn, which costs more than finding
+                // them. The longest pause before that search fits in the waits.
+                for pause in [0, DEBOUNCE_MS, DEBOUNCE_MS, DEBOUNCE_MS, DEBOUNCE_MS] {
+                    if !retyped {
+                        break;
+                    }
+                    js::sleep(pause).await;
+                    if !alive() {
+                        return;
+                    }
+                    if text.with_untracked(|text| *text == current.q) {
+                        break;
+                    }
                 }
+                let drawing = now();
+                materialize_search_hits(&idx, &query, &mut hits);
                 cached_pages.set_value(Some(CachedPageResults {
                     seq: id,
                     index: idx,
                     query,
-                    query_text: current.q.clone(),
                     grouped,
                     active_groups,
                 }));
+                if inactive.get_untracked() != message {
+                    inactive.set(message);
+                }
                 eligible_facets.set(facet_data);
                 if let Some(fresh) = fresh_counts {
                     counts.set(Some(fresh));
@@ -1938,6 +2001,7 @@ pub fn Search() -> impl IntoView {
                     search_began,
                     move || seq.try_get_value() == Some(id),
                 );
+                rule_notes.set(RuleNotes::new());
                 phase.set(Phase::Done {
                     hits,
                     active_shown,
@@ -1951,78 +2015,91 @@ pub fn Search() -> impl IntoView {
                 // same frame, after the scroll.
                 drop(part);
                 focus_late();
+                // The rows are drawn before this timer runs, so the time includes them.
+                js::sleep(0).await;
+                run_ms.try_set_value(found_ms + now() - drawing);
             });
             previous_value
         });
     }
 
-    // "Show more results" materializes only the newly revealed slice from the cached grouped
-    // results instead of re-running the search (#790).
+    // The rows are on screen: read the rules among them that have no note yet.
     {
         let library = library.clone();
         crate::views::util::effect(move || {
-            let limit = pages.get() * PAGE;
-            let current_len = phase.with_untracked(|p| match p {
-                Phase::Done {
-                    hits, active_shown, ..
-                } => Some((*active_shown, hits.len() - active_shown)),
-                _ => None,
+            let mut rules = phase.with(|phase| match phase {
+                Phase::Done { hits, .. } => listed_rules(hits),
+                _ => Vec::new(),
             });
-            let Some((active, inactive)) = current_len else {
-                return;
-            };
-            if limit <= active.max(inactive) {
-                return;
+            rule_notes.with_untracked(|notes| {
+                rules.retain(|(id, _)| note_on(notes, id.as_str()).is_none());
+            });
+            let searched = cached_pages.with_value(|slot| {
+                let cached = slot.as_ref().filter(|cached| cached.has_words())?;
+                Some((Rc::clone(&cached.index), cached.query.clone()))
+            });
+            if let Some((idx, query)) = searched
+                && !rules.is_empty()
+            {
+                let library = library.clone();
+                let of = reading.get_value() + 1;
+                reading.set_value(of);
+                spawn_local(note_rules(
+                    library, reading, of, idx, query, rules, rule_notes,
+                ));
             }
-            let next_slice = cached_pages.with_value(|slot| {
-                let cached = slot.as_ref()?;
-                if seq.try_get_value() != Some(cached.seq) {
-                    return None;
-                }
-                let (next, added_active) = next_hits(
-                    &cached.grouped,
-                    cached.active_groups,
-                    active,
-                    inactive,
-                    limit,
-                );
-                Some((
-                    cached.seq,
-                    Rc::clone(&cached.index),
-                    cached.query.clone(),
-                    cached.query_text.clone(),
-                    added_active,
-                    next,
-                ))
-            });
-            let Some((cached_seq, idx, query, query_text, added_active, mut extra)) = next_slice
-            else {
-                return;
-            };
-            let library = library.clone();
-            spawn_local(async move {
-                materialize_search_hits(&idx, &query, &query_text, &library, &mut extra).await;
-                if seq.try_get_value() != Some(cached_seq) {
-                    return;
-                }
-                phase.update(|p| {
-                    if let Phase::Done {
-                        hits, active_shown, ..
-                    } = p
-                        && hits.len() == active + inactive
-                    {
-                        // Append each page to its own set, keeping all active rows first.
-                        let new_inactive = extra.split_off(added_active);
-                        let old_inactive = hits.split_off(active);
-                        hits.extend(extra);
-                        *active_shown = hits.len();
-                        hits.extend(old_inactive);
-                        hits.extend(new_inactive);
-                    }
-                });
-            });
         });
     }
+
+    // "Show more results" materializes only the newly revealed slice from the cached grouped
+    // results instead of re-running the search (#790).
+    crate::views::util::effect(move || {
+        let limit = pages.get() * PAGE;
+        let current_len = phase.with_untracked(|p| match p {
+            Phase::Done {
+                hits, active_shown, ..
+            } => Some((*active_shown, hits.len() - active_shown)),
+            _ => None,
+        });
+        let Some((active, inactive)) = current_len else {
+            return;
+        };
+        if limit <= active.max(inactive) {
+            return;
+        }
+        let next_slice = cached_pages.with_value(|slot| {
+            let cached = slot.as_ref()?;
+            if seq.try_get_value() != Some(cached.seq) {
+                return None;
+            }
+            let (mut next, added_active) = next_hits(
+                &cached.grouped,
+                cached.active_groups,
+                active,
+                inactive,
+                limit,
+            );
+            materialize_search_hits(&cached.index, &cached.query, &mut next);
+            Some((next, added_active))
+        });
+        let Some((mut extra, added_active)) = next_slice else {
+            return;
+        };
+        phase.update(|p| {
+            if let Phase::Done {
+                hits, active_shown, ..
+            } = p
+            {
+                // Append each page to its own set, keeping all active rows first.
+                let new_inactive = extra.split_off(added_active);
+                let old_inactive = hits.split_off(active);
+                hits.extend(extra);
+                *active_shown = hits.len();
+                hits.extend(old_inactive);
+                hits.extend(new_inactive);
+            }
+        });
+    });
 
     let write = move |next: SearchState, push: bool| {
         written.set_value(next.q.clone());
@@ -2052,8 +2129,12 @@ pub fn Search() -> impl IntoView {
         route::forget_restore();
         let id = typing_gen.get_untracked() + 1;
         typing_gen.set(id);
+        let pause = match text.with_untracked(|text| text.chars().count()) {
+            1 => ONE_LETTER_MS,
+            _ => typing_pause(run_ms.get_value(), FAST_DEBOUNCE_MS, DEBOUNCE_MS),
+        };
         spawn_local(async move {
-            js::sleep(DEBOUNCE_MS).await;
+            js::sleep(pause).await;
             if typing_gen.try_get_untracked() == Some(id) {
                 flush();
             }
@@ -2748,22 +2829,25 @@ pub fn Search() -> impl IntoView {
                     .map(|group| group.singular.clone())
             };
             let chosen = state.get_untracked().sources;
+            let searched = cached_pages
+                .with_value(|slot| slot.as_ref().is_some_and(CachedPageResults::has_words));
+            let rule_notes = searched.then_some(rule_notes);
             let items = hits
                 .iter()
                 .map(|result| {
                     if result.variants.is_empty() {
                         let addon = addon_of(&result.hit);
                         let group = group_of(&result.hit);
-                        return hit_view(&lib_for_hits, &result.hit, result.anchor.as_deref(), addon, group.as_deref(), &chosen, &result.tags).into_any();
+                        return hit_view(&lib_for_hits, &result.hit, rule_notes, addon, group.as_deref(), &chosen, &result.tags).into_any();
                     }
                     let inactive = inactive_hit(&lib_for_hits, &result.hit);
                     let title = marked(&result.hit.title, &result.hit.title_matches);
                     let count = result.variants.len() + 1;
-                    let variants = std::iter::once((&result.hit, &result.anchor)).chain(result.variants.iter().map(|(hit, anchor)| (hit, anchor)))
-                        .map(|(hit, anchor)| {
+                    let variants = std::iter::once(&result.hit).chain(&result.variants)
+                        .map(|hit| {
                             let addon = addon_of(hit);
                             let group = group_of(hit);
-                            hit_view(&lib_for_hits, hit, anchor.as_deref(), addon, group.as_deref(), &chosen, &[])
+                            hit_view(&lib_for_hits, hit, rule_notes, addon, group.as_deref(), &chosen, &[])
                         }).collect_view();
                     let summary_kind = group_of(&result.hit).unwrap_or_else(|| {
                         EntryKind::from_slug(&result.hit.kind).map_or("", kind_name).to_string()
@@ -3518,26 +3602,43 @@ fn inactive_hit(library: &crate::library::Library, hit: &Hit) -> bool {
 fn hit_view(
     library: &crate::library::Library,
     hit: &Hit,
-    anchor: Option<&str>,
+    rule_notes: Option<RwSignal<RuleNotes>>,
     addon: Option<RelationLabel>,
     group: Option<&str>,
     chosen: &[String],
     tags: &[String],
 ) -> impl IntoView + use<> {
     let entry_id = EntryId::parse(hit.id.clone()).ok();
-    let href = entry_id
-        .as_ref()
-        .map(|id| {
-            Route::Entry {
+    // A result that the query matched through a class feature (#540) or a rule heading carries that
+    // name in the anchor of its link: the entry page resolves it from the entry it loads. The note on
+    // a rule then names the heading that fits the query best.
+    let is_rule = hit.kind == EntryKind::Rule.slug();
+    let link = {
+        let id = entry_id.clone();
+        let alias = hit
+            .alias
+            .clone()
+            .filter(|_| is_rule || feature_alias_kind(&hit.kind));
+        move |note: Option<&RuleNote>| match &id {
+            Some(id) => Route::Entry {
                 id: id.clone(),
-                anchor: anchor.map(str::to_owned),
+                anchor: note
+                    .and_then(|note| note.anchor.clone())
+                    .or_else(|| alias.clone()),
                 book: None,
                 section: None,
                 arch: Default::default(),
             }
-            .href()
-        })
-        .unwrap_or_else(|| Route::Home.href());
+            .href(),
+            None => Route::Home.href(),
+        }
+    };
+    let rule_notes = rule_notes.filter(|_| is_rule);
+    let note_id = hit.id.clone();
+    let href = move || match rule_notes {
+        Some(notes) => notes.with(|notes| link(note_on(notes, &note_id))),
+        None => link(None),
+    };
     let kind = EntryKind::from_slug(&hit.kind).map_or("", kind_name);
     // An add-on row names its label where the kind would stand: `Mythic · Mythic Adventures`.
     // A class option names its group: `Arcane discovery · Ultimate Magic`. An affliction names its
@@ -3570,8 +3671,22 @@ fn hit_view(
     });
     let meta = kind_and_book(&row_kind, book);
     let title = marked(&hit.title, &hit.title_matches);
-    let snippet = marked(&hit.snippet.text, &hit.snippet.matches);
-    let has_snippet = !hit.snippet.text.is_empty();
+    let stored = hit.snippet.clone();
+    let note_id = hit.id.clone();
+    let snippet = move || {
+        let noted = rule_notes.and_then(|notes| {
+            notes.with(|notes| note_on(notes, &note_id).and_then(|note| note.excerpt.clone()))
+        });
+        let shown = noted.unwrap_or_else(|| stored.clone());
+        marked(&shown.text, &shown.matches)
+    };
+    // The row has its full height from the start, so that a late excerpt moves no row under a finger.
+    let awaited = rule_notes.is_some() && awaits_excerpt(hit);
+    let snippet_class = match awaited {
+        true => "hit-snippet hit-snippet-awaited",
+        false => "hit-snippet",
+    };
+    let has_snippet = awaited || !hit.snippet.text.is_empty();
     // The excerpt is the link's description, not its name: the name stays the title and the
     // `Kind · Book` line. The hidden copy in the row is what sighted readers see.
     let snippet_id = has_snippet.then(|| format!("hit-snippet-{}", hit.id));
@@ -3584,14 +3699,14 @@ fn hit_view(
         .collect_view();
     view! {
         <li class="hit" class:inactive-hit=inactive>
-            <a class="hit-link" href=href aria-describedby=described_by>
+            <a class="hit-link" id=format!("hit-{}", hit.id) href=href aria-describedby=described_by>
                 <span class="hit-title">{title}</span>
                 <span class="hit-meta">{meta}{inactive.then_some(" · Inactive")}</span>
                 {has_tags.then(|| view! {
                     <span class="hit-tags">{tags_view}</span>
                 })}
                 {has_snippet.then(|| view! {
-                    <span class="hit-snippet" id=snippet_id aria-hidden="true">{snippet}</span>
+                    <span class=snippet_class id=snippet_id aria-hidden="true">{snippet}</span>
                 })}
             </a>
         </li>
@@ -3998,8 +4113,7 @@ mod tests {
             summary("c", "bestiary"),
             summary("d", "um"),
         ];
-        let hint =
-            |hits: &[HitSummary]| inactive_matches(hits, |hit| hit.source.clone(), |_| Tier::Other);
+        let hint = |hits: &[HitSummary]| inactive_matches(hits, |hit| &hit.source, |_| Tier::Other);
         assert_eq!(hint(&hits), Some(("bestiary".to_string(), 1)));
         assert_eq!(hint(&[]), None);
     }
@@ -4014,13 +4128,13 @@ mod tests {
             _ => Tier::Other,
         };
         assert_eq!(
-            inactive_matches(&hits, |hit| hit.source.clone(), tier),
+            inactive_matches(&hits, |hit| &hit.source, tier),
             Some(("core".to_string(), 1))
         );
         // In one tier the source id ascending decides.
         let hits = [summary("a", "zeta"), summary("b", "alpha")];
         assert_eq!(
-            inactive_matches(&hits, |hit| hit.source.clone(), |_| Tier::Other),
+            inactive_matches(&hits, |hit| &hit.source, |_| Tier::Other),
             Some(("alpha".to_string(), 1))
         );
     }

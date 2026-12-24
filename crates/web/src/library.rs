@@ -724,11 +724,10 @@ impl Library {
     /// not rebuild the 31k-id set each time. A new revision, or a new library, rebuilds it.
     pub fn discovery(&self) -> crate::discovery::Discovery {
         let revision = self.0.selection_revision.get_untracked();
-        let eligible = self.0.discovery.ids(revision, || {
-            BookMembership::new(&self.0.disabled_books.borrow())
-                .visible_ids(&self.0.catalog.entries)
+        let active = self.0.discovery.active(revision, || {
+            BookMembership::new(&self.0.disabled_books.borrow()).visible(&self.0.catalog.entries)
         });
-        crate::discovery::Discovery::new(self.clone(), eligible, revision)
+        crate::discovery::Discovery::new(self.clone(), active, revision)
     }
 
     /// The search masks of selection `revision`, built at most once per revision. A snapshot
@@ -792,12 +791,16 @@ impl Library {
 
     /// The catalog stub for an id. Needs no file read.
     pub fn stub(&self, id: &EntryId) -> Option<&EntryStub> {
+        self.stub_of(id.as_str())
+    }
+
+    /// [`Self::stub`] for an id as the search index holds it.
+    pub fn stub_of(&self, id: &str) -> Option<&EntryStub> {
         let entries = &self.0.catalog.entries;
-        match entries.binary_search_by(|stub| stub.id.cmp(id)) {
-            Ok(i) => Some(&entries[i]),
-            // The catalog promises sorted ids; a scan keeps lookups right if that ever slips.
-            Err(_) => entries.iter().find(|stub| stub.id == *id),
-        }
+        let at = entries
+            .binary_search_by(|stub| stub.id.as_str().cmp(id))
+            .ok()?;
+        entries.get(at)
     }
 
     pub fn entries_of_kind(&self, kind: EntryKind) -> impl Iterator<Item = &EntryStub> {
@@ -879,16 +882,25 @@ impl Library {
     }
 
     async fn shard(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
-        if let Some(hit) = self.0.shards.borrow_mut().get(&path.to_string()) {
-            return Ok(hit);
-        }
-        let parsed: Vec<RuleEntry> = read_json(&self.0.cache, &self.0.manifest, path).await?;
-        let parsed = Rc::new(parsed);
+        let shard = self.shard_once(path).await?;
         self.0
             .shards
             .borrow_mut()
-            .insert(path.to_string(), parsed.clone());
-        Ok(parsed)
+            .insert(path.to_string(), shard.clone());
+        Ok(shard)
+    }
+
+    /// The entries of a shard for one look at them. The shard is not kept, so a list that looks
+    /// into many shards does not fill the memory with them.
+    pub async fn shard_once(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
+        let kept = self.0.shards.borrow_mut().get(&path.to_string());
+        match kept {
+            Some(shard) => Ok(shard),
+            None => {
+                let parsed = read_json(&self.0.cache, &self.0.manifest, path).await?;
+                Ok(Rc::new(parsed))
+            }
+        }
     }
 
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
@@ -917,44 +929,37 @@ impl Library {
     }
 
     async fn load_index(&self) -> Result<Rc<SearchIndex>, LibraryError> {
-        let read_started = diagnostics::now();
-        let bytes = read_file_bytes(&self.0.cache, &self.0.manifest, "search.bin").await?;
-        let stored_bytes = manifest_row(&self.0.manifest, "search.bin")
-            .map_or(u64::from(bytes.length()), |row| row.bytes);
-        let read_ms = diagnostics::now() - read_started;
+        let began = diagnostics::now();
         // The file stays outside the WASM memory, which never shrinks. Each step copies in what it
         // reads, and the pause after it lets the browser answer the reader.
-        let part = |range: std::ops::Range<usize>| {
-            bytes
-                .subarray(range.start as u32, range.end as u32)
-                .to_vec()
-        };
+        let mut file = SequentialFile::open(&self.0.cache, &self.0.manifest, "search.bin").await?;
         let corrupt = |e: cast_iron_search::IndexError| LibraryError::Corrupt {
             path: format!("{}/search.bin", self.version()),
             message: format!("{e:?}"),
         };
-        let mut started = diagnostics::now();
+        let header = file.take(IndexLoader::HEADER_LEN.min(file.len)).await?;
+        let legacy = self.0.manifest.schema_version < 9;
+        let mut loader = SearchIndex::loader(file.len, &header, legacy).map_err(corrupt)?;
         let mut decode_ms = 0.0;
-        let mut loader = SearchIndex::loader(
-            bytes.length() as usize,
-            &part(0..IndexLoader::HEADER_LEN),
-            self.0.manifest.schema_version < 9,
-        )
-        .map_err(corrupt)?;
-        while loader.step(part).map_err(corrupt)? {
+        loop {
+            let bytes = file.take(loader.wants().len()).await?;
+            let started = diagnostics::now();
+            let more = loader.step(|_| bytes).map_err(corrupt)?;
             decode_ms += diagnostics::now() - started;
             crate::js::sleep(0).await;
-            started = diagnostics::now();
+            if !more {
+                break;
+            }
         }
+        let (bytes, stored_bytes) = (file.len as u64, file.stored_len);
+        file.finish().await?;
         let mut index = loader.finish().map_err(corrupt)?;
         diagnostics::mark_index_load(IndexLoad {
-            read_ms,
-            decode_ms: decode_ms + diagnostics::now() - started,
-            bytes: u64::from(bytes.length()),
+            read_ms: diagnostics::now() - began - decode_ms,
+            decode_ms,
+            bytes,
             stored_bytes,
         });
-        drop(bytes);
-        crate::js::sleep(0).await;
         // Equal relevance orders by product line; equal relevance + product line orders by
         // latest printing; extra member books let book filters/chips see every printing (#790).
         index.configure(
@@ -967,16 +972,26 @@ impl Library {
                     .map(|book| (stub.id.as_str(), book.as_str()))
             }),
         );
+        crate::js::sleep(0).await;
+        // The first key press of a search should cost what the next ones cost.
+        self.discovery().warm(&index);
         let index = Rc::new(index);
         *self.0.index.borrow_mut() = Some(index.clone());
         // "Did you mean" needs the title-word table, which takes tens of milliseconds to build.
-        // Build it in its own task a moment after the index is ready, so the first misspelled
-        // query does not pay for it on the keystroke. A correction asked for sooner builds it
-        // itself; the table is built once either way.
+        // Build it in small tasks a moment after the index is ready, so the first misspelled query
+        // does not pay for it on the keystroke, and no keystroke waits for all of it. A correction
+        // asked for sooner builds it itself; the table is built once either way.
         let warm = index.clone();
         leptos::task::spawn_local(async move {
+            // The filter chips of the results page need these lists, and the first suggestions do
+            // not, so they do not hold up the index.
+            crate::js::sleep(0).await;
+            warm.warm_filter_lists();
             crate::js::sleep(CORRECTION_WARM_DELAY_MS).await;
-            warm.warm_corrections();
+            let mut work = cast_iron_search::NameTermsWork::default();
+            while warm.warm_corrections_part(&mut work) {
+                crate::js::sleep(0).await;
+            }
         });
         Ok(index)
     }
@@ -1431,6 +1446,72 @@ async fn read_file_bytes(
         }
     }
     Ok(bytes)
+}
+
+/// A file of the library that is read from its start to its end. Where the browser can decode a
+/// gzip stream, the decoded file is never in memory as a whole.
+struct SequentialFile {
+    logical: String,
+    /// The decoded size.
+    len: usize,
+    /// The size in the cache.
+    stored_len: u64,
+    stream: crate::js::FileStream,
+}
+
+impl SequentialFile {
+    async fn open(
+        cache: &Cache,
+        manifest: &ContentManifest,
+        relative: &str,
+    ) -> Result<Self, LibraryError> {
+        let logical = format!("{}/{relative}", manifest.content_version);
+        let row = manifest_row(manifest, relative)
+            .ok_or_else(|| LibraryError::Missing(logical.clone()))?;
+        let (len, stream) = match &row.gzip {
+            Some(decoded) if crate::js::gunzip_supported() => {
+                let stream = content_cache::stream_gunzip(cache, &row.path)
+                    .await
+                    .map_err(LibraryError::Storage)?
+                    .ok_or_else(|| LibraryError::Missing(row.path.clone()))?;
+                (decoded.bytes, stream)
+            }
+            _ => {
+                let bytes = read_file_bytes(cache, manifest, relative).await?;
+                let len = u64::from(bytes.length());
+                (len, crate::js::FileStream::whole(bytes))
+            }
+        };
+        Ok(Self {
+            logical,
+            len: usize::try_from(len).unwrap_or(usize::MAX),
+            stored_len: row.bytes,
+            stream,
+        })
+    }
+
+    fn corrupt(&self, message: String) -> LibraryError {
+        LibraryError::Corrupt {
+            path: self.logical.clone(),
+            message,
+        }
+    }
+
+    /// The next `len` bytes.
+    async fn take(&mut self, len: usize) -> Result<Vec<u8>, LibraryError> {
+        // The size comes from the file's own header, which nothing has checked yet.
+        if len > self.len {
+            return Err(self.corrupt("a part is larger than the file".into()));
+        }
+        let part = self.stream.take(len).await;
+        part.map_err(|message| self.corrupt(message))
+    }
+
+    /// Confirms that the whole file was read, and that it was not damaged.
+    async fn finish(mut self) -> Result<(), LibraryError> {
+        let end = self.stream.finish().await;
+        end.map_err(|message| self.corrupt(message))
+    }
 }
 
 /// [`read_file_bytes`] for a file that is parsed whole.

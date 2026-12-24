@@ -107,4 +107,7 @@ largest_file_bytes = 30970000
 # 4,404,763 bytes.
 # One owner for the place after Back (#1033), about 2 KB alone. Measured 4,412,805 bytes with #1016 in the
 # full CI run on main.
-wasm_bytes = 4417000
+# A search starts with the key press, and the rows come before the files of the rules (the decision
+# 2026-12-24-search-starts-with-the-key): the index read as a stream, the notes on listed rules, and spell
+# lists drawn in frames. Added 8,128 bytes. Measured 4,421,151 bytes.
+wasm_bytes = 4424000

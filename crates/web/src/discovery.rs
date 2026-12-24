@@ -10,7 +10,7 @@ use cast_iron_search::{
     BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters, Hit,
     HitSummary, Query, SearchIndex, normalize,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -34,22 +34,22 @@ impl SelectionMasks {
     /// Evaluates the selection once for every document of `index`.
     pub(crate) fn build(
         index: &SearchIndex,
-        ids: &BTreeSet<String>,
+        active: impl Fn(&str) -> bool,
         book_active: impl Fn(&str) -> bool,
     ) -> Self {
+        // Each id is looked up once; the other masks are parts of this one or of what it rejects.
+        let both = index.eligible_mask(|doc| {
+            if doc.kind == BOOK_SECTION_KIND {
+                book_active(doc.source)
+            } else {
+                active(doc.id)
+            }
+        });
         Self {
-            entries: index.eligible_mask_ids(|id| ids.contains(id)),
-            inactive: index
-                .eligible_mask(|doc| doc.kind != BOOK_SECTION_KIND && !ids.contains(doc.id)),
-            sections: index
-                .eligible_mask(|doc| doc.kind == BOOK_SECTION_KIND && book_active(doc.source)),
-            both: index.eligible_mask(|doc| {
-                if doc.kind == BOOK_SECTION_KIND {
-                    book_active(doc.source)
-                } else {
-                    ids.contains(doc.id)
-                }
-            }),
+            entries: index.narrow_mask(&both, |doc| doc.kind != BOOK_SECTION_KIND),
+            inactive: index.rejected_mask(&both, |doc| doc.kind != BOOK_SECTION_KIND),
+            sections: index.narrow_mask(&both, |doc| doc.kind == BOOK_SECTION_KIND),
+            both,
             ranks: index.active_doc_ranks(book_active),
         }
     }
@@ -72,7 +72,7 @@ impl SelectionMasks {
 /// counts; a removed feat in the limit is a row too (#1012).
 fn counts_row(
     revisions: &EffectiveRevisions,
-    eligible: &BTreeSet<String>,
+    active: impl Fn(&str) -> bool,
     limit: Option<&BTreeSet<String>>,
     id: &str,
 ) -> bool {
@@ -80,7 +80,7 @@ fn counts_row(
         None => !revisions.hides(id),
         Some(limit) => !revisions
             .view()
-            .repeats(id, |base| eligible.contains(base) && limit.contains(base)),
+            .repeats(id, |base| active(base) && limit.contains(base)),
     }
 }
 
@@ -88,13 +88,46 @@ fn counts_row(
 /// the search.
 pub(crate) type CountedKey = (u64, Option<Linked>);
 
-/// The eligible id set and the search masks of one selection revision, shared by every
+/// Which catalog entries the active books show, by their place in the catalog. The catalog is in
+/// the order of its ids, so an id finds its place there, and no second copy of 31 thousand ids
+/// stands beside it.
+#[derive(Debug)]
+pub(crate) struct ActiveEntries {
+    shown: Vec<bool>,
+    /// The place after the last one asked for. The search index lists the entries in the order of
+    /// the catalog, so a pass over its documents finds each id here at once.
+    next: Cell<usize>,
+}
+
+impl ActiveEntries {
+    fn new(shown: Vec<bool>) -> Self {
+        Self {
+            shown,
+            next: Cell::new(0),
+        }
+    }
+
+    fn holds(&self, catalog: &[EntryStub], id: &str) -> bool {
+        let next = self.next.get();
+        let at = match catalog.get(next) {
+            Some(stub) if stub.id.as_str() == id => next,
+            _ => match catalog.binary_search_by(|stub| stub.id.as_str().cmp(id)) {
+                Ok(at) => at,
+                Err(_) => return false,
+            },
+        };
+        self.next.set(at + 1);
+        self.shown.get(at).copied().unwrap_or(false)
+    }
+}
+
+/// The active entries and the search masks of one selection revision, shared by every
 /// [`Discovery`] at that revision. `Library::discovery` keeps one of these, so a page that asks
 /// once per entry kind does not rebuild the set each time, and a keystroke does not rebuild the
 /// masks.
 #[derive(Default)]
 pub(crate) struct DiscoveryCache {
-    cached: RefCell<Option<(u64, Rc<BTreeSet<String>>)>>,
+    active: RefCell<Option<(u64, Rc<ActiveEntries>)>>,
     masks: RefCell<Option<(u64, Rc<SelectionMasks>)>>,
     /// The masks of the last limited search (#1012). They have a place of their own, so that a search
     /// without the limit still finds its masks.
@@ -103,22 +136,22 @@ pub(crate) struct DiscoveryCache {
 }
 
 impl DiscoveryCache {
-    /// The ids for `revision`, building them only when the cache is empty or holds another
-    /// revision. A new library has its own cache, so an installed library never reads the old
-    /// one's ids.
-    pub(crate) fn ids(
+    /// The active entries for `revision`, building them only when the cache is empty or holds
+    /// another revision. A new library has its own cache, so an installed library never reads the
+    /// old one's answers.
+    pub(crate) fn active(
         &self,
         revision: u64,
-        build: impl FnOnce() -> BTreeSet<String>,
-    ) -> Rc<BTreeSet<String>> {
-        if let Some((cached_revision, ids)) = self.cached.borrow().as_ref()
+        build: impl FnOnce() -> Vec<bool>,
+    ) -> Rc<ActiveEntries> {
+        if let Some((cached_revision, active)) = self.active.borrow().as_ref()
             && *cached_revision == revision
         {
-            return Rc::clone(ids);
+            return Rc::clone(active);
         }
-        let ids = Rc::new(build());
-        *self.cached.borrow_mut() = Some((revision, Rc::clone(&ids)));
-        ids
+        let active = Rc::new(ActiveEntries::new(build()));
+        *self.active.borrow_mut() = Some((revision, Rc::clone(&active)));
+        active
     }
 
     /// The masks for `revision`, built only when the cache is empty or holds another revision.
@@ -190,22 +223,34 @@ fn kinds_of_name(hits: &[HitSummary], text: &str) -> Vec<(EntryKind, u32)> {
     kinds
 }
 
+/// What one search found, by set.
+#[derive(Default)]
+pub struct Found {
+    /// The entries of the active books.
+    pub entries: Vec<HitSummary>,
+    /// The entries that only other books hold, ranked by their own publications.
+    pub inactive: Vec<HitSummary>,
+    /// The sections of the active books, when the caller asked for them. A section is not an
+    /// entry: its kind and its book's state decide, not the catalog.
+    pub sections: Vec<HitSummary>,
+}
+
 #[derive(Clone)]
 pub struct Discovery {
     library: Library,
     /// Shared with every other snapshot at the same selection revision.
-    eligible_ids: Rc<BTreeSet<String>>,
-    /// The selection revision the ids belong to; it keys the search masks.
+    active: Rc<ActiveEntries>,
+    /// The selection revision they belong to; it keys the search masks.
     revision: u64,
     /// Every search, count and correction stays within these entries.
     limit: Option<Rc<Limit>>,
 }
 
 impl Discovery {
-    pub(crate) fn new(library: Library, eligible_ids: Rc<BTreeSet<String>>, revision: u64) -> Self {
+    pub(crate) fn new(library: Library, active: Rc<ActiveEntries>, revision: u64) -> Self {
         Self {
             library,
-            eligible_ids,
+            active,
             revision,
             limit: None,
         }
@@ -223,7 +268,7 @@ impl Discovery {
     /// Whether the filter counts include the entry while `revisions` are in force.
     pub fn counts(&self, revisions: Option<&EffectiveRevisions>, id: &str) -> bool {
         let limit = self.limit.as_ref().map(|limit| &limit.ids);
-        revisions.is_none_or(|state| counts_row(state, &self.eligible_ids, limit, id))
+        revisions.is_none_or(|state| counts_row(state, |id| self.is_eligible(id), limit, id))
     }
 
     /// Whether the limit of the search, if it has one, holds the entry.
@@ -241,11 +286,18 @@ impl Discovery {
         Ok((index, masks))
     }
 
+    /// Builds what the first search of this selection would otherwise wait for.
+    pub(crate) fn warm(&self, index: &SearchIndex) {
+        self.masks(index);
+    }
+
     fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
         let whole = self.library.selection_masks(self.revision, || {
-            SelectionMasks::build(index, &self.eligible_ids, |source| {
-                self.library.book_active(source)
-            })
+            SelectionMasks::build(
+                index,
+                |id| self.is_eligible(id),
+                |source| self.library.book_active(source),
+            )
         });
         match &self.limit {
             None => whole,
@@ -257,23 +309,16 @@ impl Discovery {
         }
     }
 
-    /// Rank inactive entries by their own publications. Apply the mask before Quick search's limit.
-    pub fn inactive_summaries(&self, index: &SearchIndex, query: &Query) -> Vec<HitSummary> {
-        index.search_summaries_masked(query, &self.masks(index).inactive)
-    }
-
-    pub fn active_ids(&self) -> &BTreeSet<String> {
-        self.eligible_ids.as_ref()
-    }
     pub fn is_eligible(&self, id: &str) -> bool {
-        self.eligible_ids.contains(id)
+        self.active.holds(&self.library.catalog().entries, id)
     }
     pub fn entries(&self) -> impl Iterator<Item = &EntryStub> {
         self.library
             .catalog()
             .entries
             .iter()
-            .filter(|stub| self.is_eligible(stub.id.as_str()))
+            .zip(&self.active.shown)
+            .filter_map(|(stub, shown)| shown.then_some(stub))
     }
     pub fn entries_of_kind(&self, kind: EntryKind) -> impl Iterator<Item = &EntryStub> {
         self.entries().filter(move |stub| stub.kind == kind)
@@ -302,7 +347,31 @@ impl Discovery {
     /// materializes only the rows it shows.
     pub async fn search_summaries(&self, query: &Query) -> Result<Vec<HitSummary>, LibraryError> {
         let (index, masks) = self.index_and_masks().await?;
-        Ok(index.search_summaries_masked_ranked(query, &masks.entries, &masks.ranks))
+        let mut found = index.search_summaries_split(query, &[(&masks.entries, &masks.ranks)]);
+        Ok(found.pop().unwrap_or_default())
+    }
+    /// One search for everything that a list of results shows, without snippets. The words are
+    /// looked up once for all sets; each set is ranked by itself and has the query's limit.
+    pub async fn find(&self, query: &Query, sections: bool) -> Result<Found, LibraryError> {
+        let (index, masks) = self.index_and_masks().await?;
+        let inactive = self.library.has_inactive_books();
+        let mut sets: Vec<(&EligibleMask, &[u8])> = vec![(&masks.entries, &masks.ranks)];
+        if inactive {
+            sets.push((&masks.inactive, index.source_ranks()));
+        }
+        if sections {
+            sets.push((&masks.sections, &masks.ranks));
+        }
+        let mut found = index.search_summaries_split(query, &sets).into_iter();
+        let mut next = |searched: bool| {
+            let set = if searched { found.next() } else { None };
+            set.unwrap_or_default()
+        };
+        Ok(Found {
+            entries: next(true),
+            inactive: next(inactive),
+            sections: next(sections),
+        })
     }
     /// A corrected spelling for a query that finds little, over the entries of the active books
     /// (and, with `sections`, the sections of active books). `None` when nothing needs fixing
@@ -348,13 +417,6 @@ impl Discovery {
         let mut hits = self.search_summaries(&wide).await?;
         hits.retain(|hit| counted(&hit.id));
         Ok(kinds_of_name(&hits, &wide.text))
-    }
-    /// Ranking data for book-section documents in active books, without snippets. A section
-    /// document is not an entry id, so it is accepted by its kind and its book's state instead
-    /// of the catalog id set. An inactive book contributes no section.
-    pub async fn section_summaries(&self, query: &Query) -> Result<Vec<HitSummary>, LibraryError> {
-        let (index, masks) = self.index_and_masks().await?;
-        Ok(index.search_summaries_masked_ranked(query, &masks.sections, &masks.ranks))
     }
     /// Counts for the search filter chips: kinds, sources and facet values over the eligible
     /// entries that match `text`, each applying every active filter except its own group.
@@ -491,40 +553,60 @@ mod tests {
     }
 
     #[test]
+    fn an_id_finds_its_place_in_the_catalog() {
+        let catalog: Vec<EntryStub> = ["ref/a/one", "ref/a/three", "ref/a/two", "ref/b/one"]
+            .map(|id| crate::membership::tests::stub(id, &["core"]))
+            .into();
+        let active = ActiveEntries::new(vec![true, false, true, true]);
+        let holds = |id: &str| active.holds(&catalog, id);
+        // In the order of the catalog, out of it, and twice.
+        for _ in 0..2 {
+            assert!(holds("ref/a/one"));
+            assert!(!holds("ref/a/three"));
+            assert!(holds("ref/a/two"));
+            assert!(holds("ref/b/one"));
+        }
+        assert!(holds("ref/a/two"));
+        assert!(!holds("ref/a/three"));
+        for missing in ["", "ref/a/other", "ref/z", "section:a"] {
+            assert!(!holds(missing), "{missing}");
+        }
+        assert!(holds("ref/b/one"));
+    }
+
+    #[test]
     fn the_same_revision_reuses_the_cached_ids() {
         let cache = DiscoveryCache::default();
         let builds = Cell::new(0);
-        let first = cache.ids(7, || {
+        let first = cache.active(7, || {
             builds.set(builds.get() + 1);
-            BTreeSet::from(["a".to_string()])
+            vec![true, false]
         });
         // A second call at the same revision must not run its builder at all.
-        let second = cache.ids(7, || {
+        let second = cache.active(7, || {
             builds.set(builds.get() + 1);
-            BTreeSet::from(["b".to_string()])
+            vec![false, true]
         });
         assert_eq!(builds.get(), 1);
         assert!(Rc::ptr_eq(&first, &second));
-        assert!(second.contains("a"));
-        assert!(!second.contains("b"));
+        assert_eq!(second.shown, [true, false]);
     }
 
     #[test]
     fn a_new_revision_rebuilds_the_ids() {
         let cache = DiscoveryCache::default();
         let builds = Cell::new(0);
-        let build = |value: &str| {
-            let value = value.to_string();
+        let build = |shown: bool| {
             let builds = &builds;
             move || {
                 builds.set(builds.get() + 1);
-                BTreeSet::from([value.clone()])
+                vec![shown]
             }
         };
-        cache.ids(1, build("a"));
-        let next = cache.ids(2, build("b"));
+        cache.active(1, build(true));
+        let next = cache.active(2, build(false));
         assert_eq!(builds.get(), 2);
-        assert_eq!(next.as_ref(), &BTreeSet::from(["b".to_string()]));
+        assert_eq!(next.shown, [false]);
     }
 
     #[test]
@@ -532,15 +614,15 @@ mod tests {
         // A new library has a new `Inner` and so a new cache. Its first call must build, even
         // at the revision number the old library ended on.
         let old = DiscoveryCache::default();
-        old.ids(3, || BTreeSet::from(["old".to_string()]));
+        old.active(3, || vec![true]);
         let swapped = DiscoveryCache::default();
         let built = Cell::new(false);
-        let ids = swapped.ids(3, || {
+        let active = swapped.active(3, || {
             built.set(true);
-            BTreeSet::from(["new".to_string()])
+            vec![false]
         });
         assert!(built.get());
-        assert_eq!(ids.as_ref(), &BTreeSet::from(["new".to_string()]));
+        assert_eq!(active.shown, [false]);
     }
 
     #[test]
@@ -597,9 +679,7 @@ mod tests {
         let builds = Cell::new(0);
         let build = || {
             builds.set(builds.get() + 1);
-            SelectionMasks::build(&index, &BTreeSet::from(["a/one".to_string()]), |source| {
-                source == "book-a"
-            })
+            SelectionMasks::build(&index, |id| id == "a/one", |source| source == "book-a")
         };
         let first = cache.masks(4, build);
         // Searches at the same revision read the cached masks and never build again.
@@ -618,7 +698,7 @@ mod tests {
     fn a_limit_narrows_every_mask_and_has_its_own_place_in_the_cache() {
         use crate::linked::Way;
         let index = masks_index();
-        let whole = SelectionMasks::build(&index, &BTreeSet::from(["a/one".to_string()]), |_| true);
+        let whole = SelectionMasks::build(&index, |id| id == "a/one", |_| true);
         let limit = |id: &str| Linked {
             way: Way::Mentions,
             id: id.into(),
@@ -711,7 +791,7 @@ mod tests {
                     |_| None,
                     |id| eligible.contains(id.as_str()),
                 );
-                let whole = SelectionMasks::build(&index, &eligible, |_| true);
+                let whole = SelectionMasks::build(&index, |id| eligible.contains(id), |_| true);
                 for limit in [ids(&[REVISION]), ids(&[BASE]), ids(&[BASE, REVISION])] {
                     let masks = whole.within(&index, &limit);
                     let hits = index.search_summaries_masked(&query, &masks.entries);
@@ -719,7 +799,7 @@ mod tests {
                         eligible.contains(id)
                     }));
                     let mask = index.narrow_mask(&masks.entries, |doc| {
-                        counts_row(&state, &eligible, Some(&limit), doc.id)
+                        counts_row(&state, |id| eligible.contains(id), Some(&limit), doc.id)
                     });
                     let counts = index.filter_counts_masked("strike", &Filters::default(), &mask);
                     let total =
@@ -729,7 +809,7 @@ mod tests {
                 }
                 // Without a limit the hidden revision still counts for nothing.
                 assert_eq!(
-                    counts_row(&state, &eligible, None, REVISION),
+                    counts_row(&state, |id| eligible.contains(id), None, REVISION),
                     !eligible.contains(BASE)
                 );
             }
@@ -739,10 +819,7 @@ mod tests {
     #[test]
     fn the_masks_follow_the_ids_and_the_active_books() {
         let index = masks_index();
-        let masks =
-            SelectionMasks::build(&index, &BTreeSet::from(["a/one".to_string()]), |source| {
-                source == "book-a"
-            });
+        let masks = SelectionMasks::build(&index, |id| id == "a/one", |source| source == "book-a");
         let allowed = |mask: &EligibleMask| {
             (0..index.doc_count())
                 .filter(|&ord| mask.allows(ord))

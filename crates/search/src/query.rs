@@ -1,8 +1,11 @@
 use crate::build::cap_text;
+use crate::excerpts::{MAX_QUERY_WORDS, QueryWords};
 use crate::lookups::{TitleLookup, is_condition, title_lookups};
-use crate::text::{Tok, for_each_word, scan};
+use crate::text::{Tok, scan};
 use crate::{DocView, FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_PREFIX_TERMS: usize = 512;
@@ -202,8 +205,8 @@ pub struct HitSummary {
     pub ord: u32,
     pub id: String,
     pub title: String,
-    pub kind: String,
-    pub source: String,
+    pub kind: Arc<str>,
+    pub source: Arc<str>,
     pub score: f32,
 }
 
@@ -215,8 +218,8 @@ impl HitSummary {
             ord: self.ord,
             id: self.id,
             title: self.title,
-            kind: self.kind,
-            source: self.source,
+            kind: self.kind.to_string(),
+            source: self.source.to_string(),
             score: self.score,
             title_matches: Vec::new(),
             snippet: Snippet::default(),
@@ -224,6 +227,9 @@ impl HitSummary {
         }
     }
 }
+
+/// Document ordinals with their scores.
+type Scored = Vec<(u32, f32)>;
 
 /// Reusable query pattern for [`SearchIndex::materialize_hit`].
 #[derive(Clone, Debug)]
@@ -438,17 +444,25 @@ impl SearchIndex {
         out
     }
 
-    fn doc_matches_phrases(&self, ord: usize, phrases: &[Vec<String>]) -> bool {
-        if phrases.is_empty() {
-            return true;
-        }
+    fn doc_matches_phrases(&self, ord: usize, phrases: &Phrases<'_>) -> bool {
         let d = &self.meta.docs[ord];
-        let text = self.texts.get(ord);
-        phrases.iter().all(|phrase| {
-            contains_phrase(&d.title, phrase)
-                || d.aliases.iter().any(|a| contains_phrase(a, phrase))
-                || contains_phrase(&text, phrase)
+        phrases.0.iter().all(|phrase| {
+            let mut words = phrase.borrow_mut();
+            let held = |name: &str| phrase_in(words.len(), |each| words.walk_text(name, each));
+            held(&d.title)
+                || d.aliases.iter().any(|alias| held(alias))
+                || phrase_in(words.len(), |each| self.texts.walk(ord, &mut words, each))
         })
+    }
+
+    /// The quoted phrases of a query, ready to be looked for in many documents.
+    fn phrases<'q>(&self, phrases: &'q [Vec<String>]) -> Phrases<'q> {
+        let words = |phrase: &'q [String]| RefCell::new(self.texts.words_of(phrase, false));
+        // A phrase of more words than one walk can follow is looked for in parts.
+        let parts = phrases
+            .iter()
+            .flat_map(|words| words.chunks(MAX_QUERY_WORDS));
+        Phrases(parts.map(words).collect())
     }
 
     /// [`SearchIndex::filter_counts_eligible`] over a mask that the caller built once for its
@@ -466,7 +480,8 @@ impl SearchIndex {
             return self.doc_lists().totals.clone();
         }
 
-        let (raw_tokens, phrases) = parse_query_text(text);
+        let (raw_tokens, quoted) = parse_query_text(text);
+        let phrases = self.phrases(&quoted);
         let qtokens = self.resolve_tokens(raw_tokens);
         let base: Vec<u32> = if qtokens.is_empty() {
             (0..n)
@@ -477,7 +492,7 @@ impl SearchIndex {
             let mut docs = self.matching_doc_ids(&qtokens, |doc| {
                 mask.allows(doc) && self.doc_matches_phrases(doc, &phrases)
             });
-            if phrases.is_empty()
+            if quoted.is_empty()
                 && qtokens.len() == 1
                 && let Some(abbr) = expand_abbreviation(&qtokens[0])
             {
@@ -519,7 +534,7 @@ impl SearchIndex {
                 .entry(field.to_lowercase())
                 .or_insert_with(&mut take_bit);
         }
-        debug_assert!(next_bit <= 64, "too many active filter groups");
+        debug_assert!(next_bit < 64, "too many active filter groups");
 
         let fail_mask = |ord: u32, doc: &crate::store::DocMeta| {
             let mut fail = 0u64;
@@ -554,70 +569,46 @@ impl SearchIndex {
             fail
         };
 
+        // What each document fails, and `OUT` for a document that the text does not match. The
+        // index holds the documents of every kind, source and facet value, so one walk over
+        // those lists counts every chip, however many documents match.
+        const OUT: u64 = u64::MAX;
+        let mut fails = vec![OUT; n];
         let mut counts = FilterCounts::default();
-        // Counted under borrowed names, and each name is allocated once at the end. The three
-        // maps have one type, so the WASM holds one copy of the code: kinds and sources leave
-        // the second name empty.
-        let mut kinds: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        let mut sources: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        let mut facets: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        // Reused per document so duplicate `(field, value)` pairs count once without allocating
-        // a new set for every document.
-        let mut seen: Vec<(&str, &str)> = Vec::new();
         for ord in base {
-            let doc = &self.meta.docs[ord as usize];
-            let fail = fail_mask(ord, doc);
-            if fail == 0 {
-                counts.total += 1;
-            }
-            if fail == 0 || Some(fail) == kind_bit {
-                *kinds.entry((doc.kind.as_ref(), "")).or_default() += 1;
-            }
-            if fail == 0 || Some(fail) == source_bit {
-                if !doc.source.is_empty() {
-                    *sources.entry((doc.source.as_ref(), "")).or_default() += 1;
-                }
-                for book in self.extra_sources.get(&ord).into_iter().flatten() {
-                    *sources.entry((book.as_str(), "")).or_default() += 1;
-                }
-            }
-            seen.clear();
-            for (field, value) in &doc.facets {
-                // Some 1,500 prices that no filter shows.
-                if field.as_ref() == crate::ORDER_FACET {
-                    continue;
-                }
-                if seen.contains(&(field.as_ref(), value.as_ref())) {
-                    continue;
-                }
-                seen.push((field.as_ref(), value.as_ref()));
-                let bit = facet_bits.get(field.as_ref()).copied().or_else(|| {
-                    facet_bits
-                        .iter()
-                        .find(|(name, _)| name.eq_ignore_ascii_case(field))
-                        .map(|(_, bit)| *bit)
-                });
-                let counts_here = match bit {
-                    Some(bit) => fail == 0 || fail == bit,
-                    None => fail == 0,
-                };
-                if counts_here {
-                    *facets.entry((field.as_ref(), value.as_ref())).or_default() += 1;
-                }
-            }
+            let fail = fail_mask(ord, &self.meta.docs[ord as usize]);
+            fails[ord as usize] = fail;
+            counts.total += u32::from(fail == 0);
         }
-        for ((kind, _), count) in kinds {
-            counts.kinds.insert(kind.to_owned(), count);
-        }
-        for ((source, _), count) in sources {
-            counts.sources.insert(source.to_owned(), count);
-        }
-        for ((field, value), count) in facets {
-            // Two spellings of a field name share one count.
-            *counts
-                .facets
-                .entry((field.to_lowercase(), value.to_owned()))
-                .or_default() += count;
+        // A chip leaves out its own group, so a document counts that fails nothing else.
+        let count = |ords: &[u32], own: Option<u64>| {
+            let own = own.unwrap_or(0);
+            let passes = |&&ord: &&u32| fails[ord as usize] == 0 || fails[ord as usize] == own;
+            ords.iter().filter(passes).count() as u32
+        };
+        let lists = self.doc_lists();
+        let named = |lists: &BTreeMap<String, Vec<u32>>, own| {
+            let mut out = BTreeMap::new();
+            for (name, ords) in lists {
+                let found = count(ords, own);
+                if found > 0 {
+                    out.insert(name.clone(), found);
+                }
+            }
+            out
+        };
+        counts.kinds = named(&lists.kinds, kind_bit);
+        counts.sources = named(&lists.sources, source_bit);
+        // Some 1,500 prices that no filter shows are left out.
+        for (field, values) in lists
+            .facets
+            .iter()
+            .filter(|(f, _)| *f != crate::ORDER_FACET)
+        {
+            let own = facet_bits.get(field).copied();
+            for (value, found) in named(values, own) {
+                counts.facets.insert((field.clone(), value), found);
+            }
         }
         counts
     }
@@ -678,6 +669,37 @@ impl SearchIndex {
         self.search_summaries_by(query, |ord| mask.allows(ord), ranks)
     }
 
+    /// One search over several document sets that do not overlap, such as the entries of the active
+    /// books, those of the other books, and the book sections. Each set gets the list that
+    /// [`SearchIndex::search_summaries_masked_ranked`] gives for its mask and ranks, and the words
+    /// are looked up and scored once.
+    pub fn search_summaries_split(
+        &self,
+        query: &Query,
+        sets: &[(&crate::EligibleMask, &[u8])],
+    ) -> Vec<Vec<HitSummary>> {
+        let ranks: Vec<&[u8]> = sets.iter().map(|(_, ranks)| *ranks).collect();
+        let set_of = |ord: usize| sets.iter().position(|(mask, _)| mask.allows(ord));
+        let limit = result_limit(query);
+        let Some((ranked, _)) = self.ranked_sets(query, &set_of, &mut NoTimer, limit, &ranks)
+        else {
+            return vec![Vec::new(); sets.len()];
+        };
+        ranked.into_iter().map(|set| self.summaries(set)).collect()
+    }
+
+    /// The source rank of each document, which breaks a tie between equal scores.
+    pub fn source_ranks(&self) -> &[u8] {
+        &self.doc_ranks
+    }
+
+    fn summaries(&self, ranked: Vec<(u32, f32)>) -> Vec<HitSummary> {
+        ranked
+            .into_iter()
+            .map(|(ord, score)| self.summary(ord, score))
+            .collect()
+    }
+
     /// [`SearchIndex::search_eligible`] over a prebuilt mask.
     pub fn search_masked(&self, query: &Query, mask: &crate::EligibleMask) -> Vec<Hit> {
         self.search_eligible_docs(query, |ord| mask.allows(ord), &mut NoTimer)
@@ -694,10 +716,7 @@ impl SearchIndex {
         else {
             return Vec::new();
         };
-        ranked
-            .into_iter()
-            .map(|(ord, score)| self.summary(ord, score))
-            .collect()
+        self.summaries(ranked)
     }
 
     /// Builds a highlighted snippet from caller-supplied text (e.g. full rule body when a match
@@ -728,6 +747,19 @@ impl SearchIndex {
     /// order must come from the same query and index.
     pub fn materialize_hit(&self, highlighter: &Highlighter, hit: &mut Hit) {
         self.fill_highlight(hit, &highlighter.matcher, &mut NoTimer);
+    }
+
+    /// [`Self::materialize_hit`] without the snippet, for a list that shows names only. It reads no
+    /// stored text.
+    pub fn materialize_name(&self, highlighter: &Highlighter, hit: &mut Hit) {
+        let d = &self.meta.docs[hit.ord as usize];
+        let matcher = &highlighter.matcher;
+        hit.title_matches = matcher.ranges(&scan(&d.title));
+        hit.alias = if hit.title_matches.is_empty() {
+            matched_alias(&d.aliases, matcher)
+        } else {
+            None
+        };
     }
 
     /// Runs a search and reports the time spent in each phase. Native measurements only.
@@ -826,88 +858,127 @@ impl SearchIndex {
         limit: usize,
         ranks: &[u8],
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
+        let set_of = |ord: usize| accept(ord).then_some(0);
+        let (mut sets, matcher) = self.ranked_sets(query, &set_of, timer, limit, &[ranks])?;
+        Some((sets.pop().unwrap_or_default(), matcher))
+    }
+
+    /// Ranks the matching documents of each set by itself: `set_of` names the set of a document, as
+    /// a position in `ranks`, or none to leave the document out.
+    fn ranked_sets<T: PhaseTimer>(
+        &self,
+        query: &Query,
+        set_of: &dyn Fn(usize) -> Option<usize>,
+        timer: &mut T,
+        limit: usize,
+        ranks: &[&[u8]],
+    ) -> Option<(Vec<Scored>, Matcher)> {
+        let accept = |ord: usize| set_of(ord).is_some();
+        let into_sets = |found: Scored| {
+            let mut sets = vec![Vec::new(); ranks.len()];
+            if let [only] = sets.as_mut_slice() {
+                *only = found;
+                return sets;
+            }
+            for hit in found {
+                if let Some(set) = set_of(hit.0 as usize) {
+                    sets[set].push(hit);
+                }
+            }
+            sets
+        };
         timer.enter(Phase::Tokenize);
-        let (raw_tokens, phrases) = parse_query_text(&query.text);
+        let (raw_tokens, quoted) = parse_query_text(&query.text);
+        let phrases = self.phrases(&quoted);
         let qtokens = self.resolve_tokens(raw_tokens);
         timer.exit(Phase::Tokenize);
         if qtokens.is_empty() {
             if query.filters.is_empty() {
-                return Some((Vec::new(), empty_matcher()));
+                return Some((into_sets(Vec::new()), empty_matcher()));
             }
             timer.enter(Phase::Scoring);
-            // Equal titles order like equal scores do: product line, then the newest printing,
-            // then id, so a filtered list agrees with ranked results and with list folds.
-            let mut ords: Vec<(String, u8, std::cmp::Reverse<u32>, &str, u32)> =
-                (0..self.meta.docs.len())
-                    .filter(|&i| accept(i) && self.passes(i, &query.filters))
-                    .map(|i| {
-                        (
-                            normalize(&self.meta.docs[i].title),
-                            ranks.get(i).copied().unwrap_or(crate::NEUTRAL_SOURCE_RANK),
-                            std::cmp::Reverse(self.doc_recency.get(i).copied().unwrap_or(0)),
-                            self.meta.docs[i].id.as_str(),
-                            i as u32,
-                        )
-                    })
-                    .collect();
+            let found = (0..self.meta.docs.len())
+                .filter(|&i| accept(i) && self.passes(i, &query.filters))
+                .map(|i| (i as u32, 0.0))
+                .collect();
+            let mut sets = into_sets(found);
             timer.exit(Phase::Scoring);
             timer.enter(Phase::Sort);
-            cast_iron_sort::sort(&mut ords);
+            for (set, ranks) in sets.iter_mut().zip(ranks) {
+                self.sort_by_title(set, ranks);
+                set.truncate(limit);
+            }
             timer.exit(Phase::Sort);
-            let ranked = ords
-                .into_iter()
-                .take(limit)
-                .map(|(.., ord)| (ord, 0.0))
-                .collect();
-            return Some((ranked, empty_matcher()));
+            return Some((sets, empty_matcher()));
         }
 
-        let accept_doc = |doc: usize| {
+        let accept_doc = &|doc: usize| {
             accept(doc)
                 && self.passes(doc, &query.filters)
                 && self.doc_matches_phrases(doc, &phrases)
         };
-        let base = self.score_query(&qtokens, phrases.is_empty(), accept_doc, timer);
+        let base = self.score_query(&qtokens, quoted.is_empty(), accept_doc, timer);
         let lookups = title_lookups(&query.text);
-        let (mut scored, matcher) = if lookups.is_empty() {
+        let (scored, matcher) = if lookups.is_empty() {
             base?
         } else {
             let (mut scored, mut matcher) = base.unwrap_or_else(|| (Vec::new(), empty_matcher()));
             for lookup in &lookups {
                 let accept_name = |doc: usize| accept_doc(doc) && lookup.fits(&self.meta.docs[doc]);
-                if let Some((named, _)) = self.score_docs(&lookup.words, accept_name, timer) {
+                if let Some((named, _)) = self.score_docs(&lookup.words, &accept_name, timer) {
                     merge_other_scores(&mut scored, named);
                 }
             }
             matcher.mark_lookups(&lookups);
             (scored, matcher)
         };
-        // Top-K proximity reranking for multi-word queries (#793): adjacent occurrences in
-        // stored text rank above scattered matches without bumping `INDEX_FORMAT_VERSION`.
-        if qtokens.len() >= 2 && scored.len() > 1 {
-            timer.enter(Phase::Scoring);
-            let top_k = PROXIMITY_TOP_K.min(scored.len());
-            if top_k < scored.len() {
-                scored.select_nth_unstable_by(top_k, |a, b| b.1.total_cmp(&a.1));
+        let mut sets = into_sets(scored);
+        for (scored, ranks) in sets.iter_mut().zip(ranks) {
+            // Top-K proximity reranking for multi-word queries (#793): adjacent occurrences in
+            // stored text rank above scattered matches without bumping `INDEX_FORMAT_VERSION`.
+            if qtokens.len() >= 2 && scored.len() > 1 {
+                timer.enter(Phase::Scoring);
+                let top_k = PROXIMITY_TOP_K.min(scored.len());
+                if top_k < scored.len() {
+                    scored.select_nth_unstable_by(top_k, |a, b| b.1.total_cmp(&a.1));
+                }
+                let mut words = self.texts.words_of(&qtokens, true);
+                let near = words.len();
+                for (ord, score) in scored[..top_k].iter_mut() {
+                    *score += proximity_bonus(near, |each| {
+                        self.texts.walk(*ord as usize, &mut words, each);
+                    });
+                }
+                timer.exit(Phase::Scoring);
             }
-            for (ord, score) in scored[..top_k].iter_mut() {
-                let text = self.texts.get(*ord as usize);
-                *score += phrase_proximity_bonus(&text, &qtokens);
-            }
-            timer.exit(Phase::Scoring);
+            timer.enter(Phase::Sort);
+            sort_scored(
+                scored,
+                &self.meta.docs,
+                Tiebreaks {
+                    ranks,
+                    recency: &self.doc_recency,
+                },
+                limit,
+            );
+            timer.exit(Phase::Sort);
         }
-        timer.enter(Phase::Sort);
-        sort_scored(
-            &mut scored,
-            &self.meta.docs,
-            Tiebreaks {
-                ranks,
-                recency: &self.doc_recency,
-            },
-            limit,
-        );
-        timer.exit(Phase::Sort);
-        Some((scored, matcher))
+        Some((sets, matcher))
+    }
+
+    /// The order of a list without a query. Equal titles order like equal scores do: product line,
+    /// then the newest printing, then id, so a filtered list agrees with ranked results and with
+    /// list folds.
+    fn sort_by_title(&self, found: &mut [(u32, f32)], ranks: &[u8]) {
+        cast_iron_sort::sort_by_cached_key(found, |&(ord, _)| {
+            let i = ord as usize;
+            (
+                normalize(&self.meta.docs[i].title),
+                ranks.get(i).copied().unwrap_or(crate::NEUTRAL_SOURCE_RANK),
+                std::cmp::Reverse(self.doc_recency.get(i).copied().unwrap_or(0)),
+                self.meta.docs[i].id.as_str(),
+            )
+        });
     }
 
     /// The documents that hold every query word, and for a known abbreviation those that hold the
@@ -916,7 +987,7 @@ impl SearchIndex {
         &self,
         qtokens: &[String],
         abbreviates: bool,
-        accept: impl Fn(usize) -> bool + Copy,
+        accept: &dyn Fn(usize) -> bool,
         timer: &mut T,
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         let base = self.score_docs(qtokens, accept, timer);
@@ -982,8 +1053,8 @@ impl SearchIndex {
             ord,
             id: d.id.clone(),
             title: d.title.clone(),
-            kind: d.kind.to_string(),
-            source: d.source.to_string(),
+            kind: d.kind.clone(),
+            source: d.source.clone(),
             score,
         }
     }
@@ -1024,7 +1095,7 @@ impl SearchIndex {
         if words.is_empty() {
             return None;
         }
-        self.score_docs(words, accept, &mut NoTimer)
+        self.score_docs(words, &accept, &mut NoTimer)
             .map(|(scored, _)| scored)
     }
 
@@ -1033,7 +1104,7 @@ impl SearchIndex {
     fn score_docs<T: PhaseTimer>(
         &self,
         qtokens: &[String],
-        accept: impl Fn(usize) -> bool,
+        accept: &dyn Fn(usize) -> bool,
         timer: &mut T,
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         let last = qtokens.len() - 1;
@@ -1096,7 +1167,12 @@ impl SearchIndex {
                 continue;
             }
             let d = &self.meta.docs[doc as usize];
-            crate::text::normalize_into(&d.title, &mut nt);
+            // Most titles start with another letter than the query and need no closer look.
+            if may_start_with(&d.title, &qn) {
+                crate::text::normalize_into(&d.title, &mut nt);
+            } else {
+                nt.clear();
+            }
             let mut boost = 0.0f32;
             if nt == qn {
                 boost = BOOST_EXACT_TITLE;
@@ -1106,7 +1182,7 @@ impl SearchIndex {
             } else {
                 let mut exact_alias = false;
                 let mut prefix_alias = false;
-                for a in &d.aliases {
+                for a in d.aliases.iter().filter(|a| may_start_with(a, &qn)) {
                     crate::text::normalize_into(a, &mut alias_buf);
                     if alias_buf == qn {
                         exact_alias = true;
@@ -1292,6 +1368,17 @@ fn matched_alias(aliases: &[String], m: &Matcher) -> Option<String> {
         .cloned()
 }
 
+/// False when `name`, once normalized, cannot start with the normalized `query`: both begin with an
+/// ASCII letter or digit, and not with the same one.
+fn may_start_with(name: &str, query: &str) -> bool {
+    match (name.as_bytes().first(), query.as_bytes().first()) {
+        (Some(a), Some(b)) if a.is_ascii_alphanumeric() && b.is_ascii() => {
+            a.to_ascii_lowercase() == *b
+        }
+        _ => true,
+    }
+}
+
 fn result_limit(query: &Query) -> usize {
     if query.limit == 0 {
         DEFAULT_LIMIT
@@ -1340,58 +1427,48 @@ fn parse_query_text(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
     (tokens, phrases)
 }
 
-fn contains_phrase(haystack: &str, phrase: &[String]) -> bool {
-    if haystack.is_empty() || phrase.is_empty() {
-        return false;
-    }
-    // `live[i]`: the first `i + 1` words of the phrase end at the current word.
-    let last = phrase.len() - 1;
-    let mut live = vec![false; phrase.len()];
-    let mut found = false;
-    for_each_word(haystack, |word, _, _| {
-        if found {
-            return;
-        }
-        for i in (0..=last).rev() {
-            live[i] = (i == 0 || live[i - 1]) && word == phrase[i];
-        }
-        found = live[last];
+/// Quoted phrases, each with what is known about the words of the stored texts.
+struct Phrases<'q>(Vec<RefCell<QueryWords<'q>>>);
+
+/// Whether the words that `walk` hands on hold all `words` of a phrase, adjacent and in order.
+fn phrase_in(words: usize, walk: impl FnOnce(&mut dyn FnMut(u32) -> bool)) -> bool {
+    let last = 1u32 << (words - 1);
+    let mut live = 0u32;
+    walk(&mut |hits| {
+        live = hits & ((live << 1) | 1);
+        live & last == 0
     });
-    found
+    live & last != 0
 }
 
-fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
-    if text.is_empty() || qtokens.len() < 2 {
-        return 0.0;
-    }
-    let last = qtokens.len() - 1;
-    // `live[i]`: the first `i + 1` query words end at the current word, adjacent and in order.
-    let mut live = vec![false; qtokens.len()];
-    let mut adjacent = false;
+/// The bonus for the words of a text that `walk` hands on: for each word, the query words it
+/// matches as bits. `walk` stops when it is told that nothing after a word can change the answer.
+fn proximity_bonus(words: usize, walk: impl FnOnce(&mut dyn FnMut(u32) -> bool)) -> f32 {
+    let last = 1u32 << (words - 1);
+    // Bit `i`: the first `i + 1` query words end at the current word, adjacent and in order.
+    let mut live = 0u32;
     let mut positions: Vec<(usize, usize)> = Vec::new();
     let mut pos = 0;
-    for_each_word(text, |word, _, _| {
-        if adjacent {
-            return;
-        }
-        for (i, q) in qtokens.iter().enumerate().rev() {
-            let hit = word == q || (i == last && word.starts_with(q.as_str()));
-            live[i] = hit && (i == 0 || live[i - 1]);
-            if hit {
-                positions.push((pos, i));
+    walk(&mut |hits| {
+        live = hits & ((live << 1) | 1);
+        if hits != 0 {
+            for i in (0..words).rev() {
+                if hits & (1 << i) != 0 {
+                    positions.push((pos, i));
+                }
             }
         }
-        adjacent = live[last];
         pos += 1;
+        live & last == 0
     });
-    if adjacent {
+    if live & last != 0 {
         return BOOST_PHRASE;
     }
     // Tightest span covering all query tokens.
-    if positions.len() < qtokens.len() {
+    if positions.len() < words {
         return 0.0;
     }
-    let mut counts = vec![0usize; qtokens.len()];
+    let mut counts = vec![0usize; words];
     let mut covered = 0usize;
     let mut best_span = usize::MAX;
     let mut l = 0usize;
@@ -1401,7 +1478,7 @@ fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
             covered += 1;
         }
         counts[qi] += 1;
-        while covered == qtokens.len() {
+        while covered == words {
             let span = positions[r].0 - positions[l].0 + 1;
             if span < best_span {
                 best_span = span;
@@ -1417,7 +1494,7 @@ fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
     if best_span == usize::MAX {
         0.0
     } else {
-        let extra = best_span.saturating_sub(qtokens.len());
+        let extra = best_span.saturating_sub(words);
         25.0 / (1.0 + extra as f32)
     }
 }
@@ -1695,6 +1772,22 @@ mod word_walk_tests {
     //! The walks over a text's words against the plain form that collects them first.
     use super::*;
 
+    /// Every text of the test as an index stores it, and as a name that is walked directly.
+    fn text_holds(text: &str, phrase: &[String]) -> bool {
+        let texts = crate::excerpts::TextSection::pack(&[text.to_owned()]);
+        let mut words = texts.words_of(phrase, false);
+        let stored = phrase_in(phrase.len(), |each| texts.walk(0, &mut words, each));
+        let name = phrase_in(phrase.len(), |each| words.walk_text(text, each));
+        assert_eq!(stored, name, "{phrase:?} in {text:?}");
+        stored
+    }
+
+    fn text_bonus(text: &str, query: &[String]) -> f32 {
+        let texts = crate::excerpts::TextSection::pack(&[text.to_owned()]);
+        let mut words = texts.words_of(query, true);
+        proximity_bonus(query.len(), |each| texts.walk(0, &mut words, each))
+    }
+
     fn plain_contains(text: &str, phrase: &[String]) -> bool {
         let words: Vec<String> = scan(text).into_iter().map(|t| t.norm).collect();
         !phrase.is_empty() && words.windows(phrase.len()).any(|w| w == phrase)
@@ -1741,13 +1834,13 @@ mod word_walk_tests {
         for text in (0..=5).flat_map(texts) {
             for query in &queries {
                 assert_eq!(
-                    contains_phrase(&text, query),
+                    text_holds(&text, query),
                     plain_contains(&text, query),
                     "{query:?} in {text:?}"
                 );
                 if query.len() > 1 {
                     assert_eq!(
-                        phrase_proximity_bonus(&text, query),
+                        text_bonus(&text, query),
                         plain_bonus(&text, query),
                         "{query:?} near in {text:?}"
                     );

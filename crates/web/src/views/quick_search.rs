@@ -22,7 +22,7 @@ use crate::views::recent::{self, Recent};
 use crate::views::recent_searches::{self, RecentSearch, normalize};
 use crate::views::scope::{Scope, ScopePill};
 use crate::views::search::discovery_for;
-use crate::views::util::{addon_name, kind_and_book, kind_name};
+use crate::views::util::{addon_name, kind_and_book, kind_name, typing_pause};
 use cast_iron_schema::{EntryId, EntryKind};
 use cast_iron_search::Query;
 use leptos::prelude::*;
@@ -32,8 +32,7 @@ use wasm_bindgen::JsCast;
 
 /// The id of the header button, which receives focus when the layer closes.
 pub const OPEN_BUTTON_ID: &str = "quick-search-open";
-/// The pause after the last keystroke before the suggestions are looked up.
-/// How long after the last key the suggestions are looked up.
+/// The longest pause after a key press before the suggestions are looked up.
 pub const SUGGEST_DEBOUNCE_MS: u32 = 100;
 /// How many ranked hits to read before the reprints are collapsed into suggestions.
 const LOOKUP_LIMIT: usize = 64;
@@ -76,6 +75,8 @@ pub struct QuickSearch {
     viewed_expanded: RwSignal<bool>,
     /// Numbers the suggestion lookups, so a slow answer for an old text is dropped.
     lookup: StoredValue<u64>,
+    /// How long the last lookup kept the page busy.
+    lookup_ms: StoredValue<f64>,
     /// The page that is open, which the scope is taken from at opening.
     route: ReadSignal<Route>,
     /// The Reader's library, captured at setup so an event handler keeps the context it needs.
@@ -228,6 +229,7 @@ impl QuickSearch {
             continue_row: RwSignal::new(None),
             viewed_expanded: RwSignal::new(false),
             lookup: StoredValue::new(0),
+            lookup_ms: StoredValue::new(0.0),
             route: use_route(),
             library: StoredValue::new_local(use_library()),
             app: StoredValue::new_local(crate::app::use_app()),
@@ -316,10 +318,14 @@ impl QuickSearch {
         self.inactive_count.set(0);
         self.reveal.set(false);
         self.open.set(true);
-        // Pre-warm the search index immediately when Quick search opens (#794).
+        // Load what the first suggestions need while the reader reaches for the keys (#794).
         {
             let library = self.library.get_value();
             spawn_local(async move {
+                let _ = library.relations().await;
+                let _ = library.option_groups().await;
+                let _ = library.revisions().await;
+                // Last, because a lookup waits for it: the files above are then there for it.
                 let _ = library.search_index().await;
             });
         }
@@ -589,9 +595,11 @@ fn watch_suggestions(quick: QuickSearch) {
         }
         let discovery = discovery_for(&library, cache, revision);
         let library = library.clone();
+        let pause = typing_pause(quick.lookup_ms.get_value(), 0, SUGGEST_DEBOUNCE_MS);
         spawn_local(async move {
-            // Wait for the reader to pause; a newer keystroke makes this lookup stale.
-            js::sleep(SUGGEST_DEBOUNCE_MS).await;
+            // A newer keystroke makes this lookup stale. Keys that arrived while the last lookup
+            // ran are handled before this one starts, so only the newest of them is looked up.
+            js::sleep(pause).await;
             if quick.lookup.try_get_value() != Some(id) {
                 return;
             }
@@ -604,27 +612,36 @@ fn watch_suggestions(quick: QuickSearch) {
                 limit: LOOKUP_LIMIT,
             };
             let filters = query.filters.clone();
-            let engine_began = crate::diagnostics::now();
-            let Ok(hits) = discovery.search_summaries(&query).await else {
-                if quick.lookup.try_get_value() == Some(id) {
-                    quick.loading.try_set(false);
-                }
+            let index = library.search_index().await;
+            // Every key pressed while the index loads waits here. Only the newest goes on.
+            if quick.lookup.try_get_value() != Some(id) {
                 return;
-            };
-            let index = library.search_index().await.ok();
-            let engine_ms = crate::diagnostics::now() - engine_began;
+            }
             // A mythic suggestion names its label instead of the kind while its base's book may
             // be inactive, so the labels read the whole graph. A class option names its group,
             // which comes from the small derived index.
             let relations = library.relations().await.ok().flatten();
             let option_groups = library.option_groups().await.ok().flatten();
             let revisions = library.revisions().await.ok().flatten();
+            // A key that came while those files loaded has its own lookup.
+            if quick.lookup.try_get_value() != Some(id) {
+                return;
+            }
+            let engine_began = crate::diagnostics::now();
+            let found = discovery.find(&query, false).await;
+            let (Ok(index), Ok(found)) = (index, found) else {
+                quick.loading.try_set(false);
+                return;
+            };
+            let engine_ms = crate::diagnostics::now() - engine_began;
             // One suggestion per feat, under the original id, when a revision is in force.
             let hits = match revisions.as_ref() {
-                Some(revisions) => crate::revisions::effective_hits(hits, revisions.view(), |id| {
-                    discovery.is_eligible(id)
-                }),
-                None => hits,
+                Some(revisions) => {
+                    crate::revisions::effective_hits(found.entries, revisions.view(), |id| {
+                        discovery.is_eligible(id)
+                    })
+                }
+                None => found.entries,
             };
             let fixed = discovery
                 .suggest_correction(&typed, &filters, false, hits.len())
@@ -635,10 +652,8 @@ fn watch_suggestions(quick: QuickSearch) {
             let mut hits = dedupe_hits(shortest_completion_first(hits, &typed), MAX_SUGGESTIONS);
             // Apply the inactive predicate before the limit, even when active hits fill the list.
             let mut inactive_count = 0usize;
-            if library.has_inactive_books()
-                && let Some(idx) = &index
-            {
-                let mut extra = discovery.inactive_summaries(idx, &query);
+            if library.has_inactive_books() {
+                let mut extra = found.inactive;
                 let capped = extra.len() >= LOOKUP_LIMIT;
                 if let Some(state) = &revisions {
                     extra.retain(|hit| !state.hides(&hit.id));
@@ -654,14 +669,12 @@ fn watch_suggestions(quick: QuickSearch) {
                     hits.extend(extra.into_iter().take(MAX_SUGGESTIONS));
                 }
             }
-            let highlighter = index.as_ref().map(|idx| idx.highlighter(&query));
+            let highlighter = index.highlighter(&query);
             let list: Vec<Suggestion> = hits
                 .into_iter()
                 .filter_map(|summary| {
                     let mut hit = summary.into_hit();
-                    if let (Some(idx), Some(hl)) = (index.as_ref(), highlighter.as_ref()) {
-                        idx.materialize_hit(hl, &mut hit);
-                    }
+                    index.materialize_name(&highlighter, &mut hit);
                     let id = EntryId::parse(hit.id.clone()).ok()?;
                     let kind = EntryKind::from_slug(&hit.kind).map_or("", kind_name);
                     let addon = relations
@@ -708,10 +721,7 @@ fn watch_suggestions(quick: QuickSearch) {
                     if inactive {
                         detail.push_str(" · Inactive");
                     }
-                    let detail_matches = index
-                        .as_ref()
-                        .zip(highlighter.as_ref())
-                        .map_or_else(Vec::new, |(idx, hl)| idx.snippet_for(hl, &detail).matches);
+                    let detail_matches = index.snippet_for(&highlighter, &detail).matches;
                     Some(Suggestion {
                         inactive,
                         id,
@@ -743,6 +753,11 @@ fn watch_suggestions(quick: QuickSearch) {
                     began,
                     move || quick.lookup.try_get_value() == Some(id),
                 );
+                // The rows are drawn before this timer runs, so the time includes them.
+                js::sleep(0).await;
+                quick
+                    .lookup_ms
+                    .try_set_value(crate::diagnostics::now() - engine_began);
             }
         });
     });

@@ -6,7 +6,7 @@
 //! so the same index and query always give the same answer.
 
 use crate::lookups::title_lookups;
-use crate::text::{scan, tokenize};
+use crate::text::{for_each_word, scan, tokenize};
 use crate::{DocView, Filters, SearchIndex, normalize};
 use std::sync::OnceLock;
 
@@ -44,34 +44,64 @@ pub(crate) struct NameTerms {
     docs: Vec<Vec<u32>>,
 }
 
-impl NameTerms {
-    fn build(docs: &[crate::store::DocMeta]) -> Self {
-        // Collect (term, document) pairs and sort once: far fewer allocations than a map of
-        // lists, which matters because the first correction builds this on the main thread.
-        let mut pairs: Vec<(String, u32)> = Vec::new();
-        for (ord, doc) in docs.iter().enumerate() {
+/// Documents that one step of [`NameTermsWork`] reads.
+const NAME_STEP: usize = 4000;
+
+/// A table of name terms that is being built, document by document.
+#[derive(Default)]
+pub struct NameTermsWork {
+    /// The place in `lists` of each distinct word.
+    found: std::collections::HashMap<String, usize>,
+    lists: Vec<Vec<u32>>,
+    next: usize,
+}
+
+impl NameTermsWork {
+    /// Reads the next documents. False when all of them are read. A word is allocated once, however
+    /// many names hold it.
+    fn step(&mut self, docs: &[crate::store::DocMeta]) -> bool {
+        let end = docs.len().min(self.next + NAME_STEP);
+        for (ord, doc) in docs.iter().enumerate().take(end).skip(self.next) {
             let ord = ord as u32;
             let names =
                 std::iter::once(doc.title.as_str()).chain(doc.aliases.iter().map(String::as_str));
             for name in names {
-                for token in scan(name) {
-                    pairs.push((token.norm, ord));
-                }
+                for_each_word(name, |word, _, _| {
+                    let Some(&at) = self.found.get(word) else {
+                        self.found.insert(word.to_owned(), self.lists.len());
+                        self.lists.push(vec![ord]);
+                        return;
+                    };
+                    if self.lists[at].last() != Some(&ord) {
+                        self.lists[at].push(ord);
+                    }
+                });
             }
         }
-        cast_iron_sort::sort(&mut pairs);
-        pairs.dedup();
-        let mut terms: Vec<String> = Vec::new();
-        let mut lists: Vec<Vec<u32>> = Vec::new();
-        for (term, ord) in pairs {
-            if terms.last() == Some(&term) {
-                lists.last_mut().expect("a list per term").push(ord);
-            } else {
-                terms.push(term);
-                lists.push(vec![ord]);
-            }
+        self.next = end;
+        end < docs.len()
+    }
+
+    /// The table. Only the distinct words are sorted.
+    fn finish(mut self) -> NameTerms {
+        let mut terms: Vec<(String, usize)> = self.found.into_iter().collect();
+        cast_iron_sort::sort(&mut terms);
+        let docs = terms
+            .iter()
+            .map(|&(_, at)| std::mem::take(&mut self.lists[at]))
+            .collect();
+        NameTerms {
+            terms: terms.into_iter().map(|(term, _)| term).collect(),
+            docs,
         }
-        Self { terms, docs: lists }
+    }
+}
+
+impl NameTerms {
+    fn build(docs: &[crate::store::DocMeta]) -> Self {
+        let mut work = NameTermsWork::default();
+        while work.step(docs) {}
+        work.finish()
     }
 
     /// Number of distinct name terms.
@@ -110,6 +140,21 @@ impl SearchIndex {
     /// distinct terms it holds. For benchmarks and for warming before the first keystroke.
     pub fn warm_corrections(&self) -> usize {
         self.name_terms().len()
+    }
+
+    /// Does a part of [`Self::warm_corrections`], so that a caller on the main thread can let the
+    /// browser run between two parts. True while there is more to do. A correction that is asked for
+    /// in the meantime builds the table itself.
+    pub fn warm_corrections_part(&self, work: &mut NameTermsWork) -> bool {
+        if self.names.0.get().is_some() {
+            return false;
+        }
+        if work.step(&self.meta.docs) {
+            return true;
+        }
+        let work = std::mem::take(work);
+        self.names.0.get_or_init(|| work.finish());
+        false
     }
 
     /// Offers a corrected spelling for a query that finds little.

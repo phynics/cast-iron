@@ -422,7 +422,8 @@ pub fn changed_phrase(changed: &[&str]) -> String {
 /// row detail. A base whose book is active never competes with its active revision: the
 /// revision hit supplies the snippet (its text is the effective text) and the source (the
 /// book that revised it). A removed or merged feat stays findable through its base id. When the
-/// base's book is inactive the revision keeps its own id, because it is the only row.
+/// base's book is inactive the revision keeps its own id, because it is the only row. `hits` names
+/// each entry once.
 pub fn effective_hits(
     hits: Vec<HitSummary>,
     view: &RevisionView,
@@ -432,10 +433,7 @@ pub fn effective_hits(
     // original's document.
     let mut replaced: BTreeSet<EntryId> = BTreeSet::new();
     for hit in &hits {
-        let Ok(id) = EntryId::parse(hit.id.clone()) else {
-            continue;
-        };
-        if let Some(active) = view.for_revision(&id)
+        if let Some(active) = view.by_revision.get(hit.id.as_str())
             && is_eligible(active.base.as_str())
             && view.in_force(&active.base).is_some()
         {
@@ -445,29 +443,29 @@ pub fn effective_hits(
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut out = Vec::with_capacity(hits.len());
     for mut hit in hits {
-        let Ok(id) = EntryId::parse(hit.id.clone()) else {
-            if seen.insert(hit.id.clone()) {
-                out.push(hit);
-            }
-            continue;
-        };
-        if let Some(active) = view.for_revision(&id) {
+        if let Some(active) = view.by_revision.get(hit.id.as_str()) {
             if is_eligible(active.base.as_str())
                 && let Some(in_force) = view.in_force(&active.base)
             {
                 hit.id = in_force.base.to_string();
                 if let Some(source) = &in_force.source {
-                    hit.source = source.clone();
+                    hit.source = source.as_str().into();
                 }
             }
-        } else if view.in_force(&id).is_some() && is_eligible(&hit.id) {
-            if replaced.contains(&id) {
-                // The revision hit carries the effective text.
-                continue;
+        } else if let Some([in_force]) = view.by_base.get(hit.id.as_str()).map(Vec::as_slice) {
+            if is_eligible(&hit.id) {
+                if replaced.contains(hit.id.as_str()) {
+                    // The revision hit carries the effective text.
+                    continue;
+                }
+                if let Some(source) = &in_force.source {
+                    hit.source = source.as_str().into();
+                }
             }
-            if let Some(source) = view.in_force(&id).and_then(|active| active.source.clone()) {
-                hit.source = source;
-            }
+        } else {
+            // Most entries: no revision is in force for this one, so no other row takes its id.
+            out.push(hit);
+            continue;
         }
         if seen.insert(hit.id.clone()) {
             out.push(hit);
@@ -619,7 +617,7 @@ mod tests {
         );
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "ref/feat/dodge");
-        assert_eq!(hits[0].source, "the-elephant");
+        assert_eq!(&*hits[0].source, "the-elephant");
     }
 
     #[test]
@@ -639,7 +637,7 @@ mod tests {
             |_| true,
         );
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].source, "the-elephant");
+        assert_eq!(&*hits[0].source, "the-elephant");
     }
 
     fn graph(edges: &[(&str, RelationKind, &str, Option<&str>)]) -> Relations {

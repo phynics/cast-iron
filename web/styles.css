@@ -2031,6 +2031,11 @@ mark {
   overflow-wrap: anywhere;
 }
 
+/* The excerpt of this row comes after the row, from the rule's own file. */
+.hit-snippet-awaited {
+  min-height: calc(3 * 1.45em);
+}
+
 @media (min-width: 56rem) {
   .search-layout {
     grid-template-columns: 16rem minmax(0, 1fr);

@@ -30,6 +30,10 @@ extern "C" {
     fn gunzip_supported_js() -> bool;
     #[wasm_bindgen(js_name = cacheReadGunzip, catch)]
     async fn cache_read_gunzip_js(cache: &web_sys::Cache, url: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = cacheGunzipReader, catch)]
+    async fn cache_gunzip_reader_js(cache: &web_sys::Cache, url: &str) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = readPiece, catch)]
+    async fn read_piece_js(reader: &JsValue) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = holdInstallLock, catch)]
     async fn hold_install_lock_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = installLockHeld, catch)]
@@ -142,6 +146,99 @@ pub async fn cache_read_gunzip(
         return Ok(None);
     }
     Ok(Some(Uint8Array::new(&value)))
+}
+
+/// How long the browser may decode a [`FileStream`] before it gets a chance to answer the reader.
+const DECODE_SLICE_MS: f64 = 24.0;
+
+/// A file that is read from its start to its end. The browser decodes a stored gzip file piece by
+/// piece, so the decoded file is never in memory as a whole, and a tap or a key press waits for one
+/// slice of the work at most.
+pub struct FileStream {
+    /// Gives the next piece. None when the first piece is the whole file.
+    reader: Option<JsValue>,
+    /// The piece that is being copied, and how much of it already is.
+    piece: Uint8Array,
+    at: u32,
+    slice_began: f64,
+}
+
+impl FileStream {
+    /// `None` when the cache has no such file. Call only when [`gunzip_supported`] is true.
+    pub async fn gunzip(cache: &web_sys::Cache, url: &str) -> Result<Option<Self>, String> {
+        let reader = cache_gunzip_reader_js(cache, url)
+            .await
+            .map_err(|e| describe(&e))?;
+        Ok(reader
+            .is_truthy()
+            .then(|| Self::new(Some(reader), Uint8Array::new_with_length(0))))
+    }
+
+    /// A file that is in memory already.
+    pub fn whole(bytes: Uint8Array) -> Self {
+        Self::new(None, bytes)
+    }
+
+    fn new(reader: Option<JsValue>, piece: Uint8Array) -> Self {
+        Self {
+            reader,
+            piece,
+            at: 0,
+            slice_began: now_ms(),
+        }
+    }
+
+    /// Gets the next piece once the last one is used up. False at the end of the file.
+    async fn advance(&mut self) -> Result<bool, String> {
+        let Some(reader) = &self.reader else {
+            return Ok(false);
+        };
+        if now_ms() - self.slice_began >= DECODE_SLICE_MS {
+            sleep(0).await;
+            self.slice_began = now_ms();
+        }
+        let piece = read_piece_js(reader).await.map_err(|e| describe(&e))?;
+        let more = piece.is_truthy();
+        if more {
+            self.piece = piece.unchecked_into();
+            self.at = 0;
+        }
+        Ok(more)
+    }
+
+    /// The next `len` decoded bytes.
+    pub async fn take(&mut self, len: usize) -> Result<Vec<u8>, String> {
+        let mut out = vec![0; len];
+        let mut filled = 0;
+        while filled < len {
+            let left = self.piece.length() - self.at;
+            if left == 0 {
+                if !self.advance().await? {
+                    return Err("the decoded file is too short".into());
+                }
+                continue;
+            }
+            let part = (left as usize).min(len - filled);
+            let end = self.at + part as u32;
+            self.piece
+                .subarray(self.at, end)
+                .copy_to(&mut out[filled..filled + part]);
+            self.at = end;
+            filled += part;
+        }
+        Ok(out)
+    }
+
+    /// Confirms that the file ends here. The browser compares the gzip checksum at the end only,
+    /// so a file counts as read after this and not before.
+    pub async fn finish(&mut self) -> Result<(), String> {
+        while self.at == self.piece.length() {
+            if !self.advance().await? {
+                return Ok(());
+            }
+        }
+        Err("the decoded file is too long".into())
+    }
 }
 
 /// The right to write the library's caches, which one tab has at a time. Dropping it gives it

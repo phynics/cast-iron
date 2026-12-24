@@ -52,15 +52,10 @@ impl<'a> BookMembership<'a> {
             .any(|book| self.book_active(book))
     }
 
-    /// The ids of the visible entries, in one pass. Discovery tests every hit, row and relation
-    /// against this set.
-    pub fn visible_ids(&self, entries: &[EntryStub]) -> BTreeSet<String> {
-        cast_iron_sort::set_of(
-            entries
-                .iter()
-                .filter(|stub| self.is_visible(stub))
-                .map(|stub| stub.id.to_string()),
-        )
+    /// Whether the reader sees each of `entries`, in their order. Discovery tests every hit, row and
+    /// relation against these answers.
+    pub fn visible(&self, entries: &[EntryStub]) -> Vec<bool> {
+        entries.iter().map(|stub| self.is_visible(stub)).collect()
     }
 
     /// The member book a row names for this entry under the current choice. `None` for a topic
@@ -126,22 +121,27 @@ pub fn revision_source<'s>(stub: &EntryStub, hit_source: &'s str) -> Option<&'s 
 
 /// How many entries each book holds, whether or not it is active. An entry counts once for each
 /// of its books, so the counts add up to more than the number of entries. A book with no entries
-/// has no key. A key is allocated once, when its first entry arrives.
+/// has no key.
 pub fn count_by_book<'a>(
     entries: impl IntoIterator<Item = &'a EntryStub>,
 ) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::<String, usize>::new();
     for stub in entries {
         for book in members(stub) {
-            match counts.get_mut(book) {
-                Some(count) => *count += 1,
-                None => {
-                    counts.insert(book.clone(), 1);
-                }
-            }
+            count_one(&mut counts, book);
         }
     }
     counts
+}
+
+/// Adds one to the count of `book`. A key is allocated once, when its first entry arrives.
+pub fn count_one(counts: &mut BTreeMap<String, usize>, book: &str) {
+    match counts.get_mut(book) {
+        Some(count) => *count += 1,
+        None => {
+            counts.insert(book.to_owned(), 1);
+        }
+    }
 }
 
 /// The book a reader should see named first. `first` wins while it is active, so the label is
@@ -165,11 +165,11 @@ pub fn preferred_book<'a, K: Ord>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use cast_iron_schema::{EntryId, EntryKind};
 
-    fn stub(id: &str, books: &[&str]) -> EntryStub {
+    pub(crate) fn stub(id: &str, books: &[&str]) -> EntryStub {
         EntryStub {
             id: EntryId::parse(id).unwrap(),
             kind: EntryKind::Feat,
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn visible_ids_keep_every_entry_with_an_active_member() {
+    fn every_entry_with_an_active_member_is_visible() {
         let entries = [
             stub("ref/feat/a", &["core"]),
             stub("ref/feat/b", &["core", "mythic"]),
@@ -227,20 +227,12 @@ mod tests {
             stub("ref/feat/d", &["mythic", "um"]),
         ];
         let mythic_off = off(&["mythic"]);
-        let ids = BookMembership::new(&mythic_off).visible_ids(&entries);
         assert_eq!(
-            ids,
-            BTreeSet::from([
-                "ref/feat/a".to_string(),
-                "ref/feat/b".to_string(),
-                "ref/feat/d".to_string()
-            ])
+            BookMembership::new(&mythic_off).visible(&entries),
+            [true, true, false, true]
         );
         let none_off = BTreeSet::new();
-        assert_eq!(
-            BookMembership::new(&none_off).visible_ids(&entries).len(),
-            4
-        );
+        assert_eq!(BookMembership::new(&none_off).visible(&entries), [true; 4]);
     }
 
     #[test]

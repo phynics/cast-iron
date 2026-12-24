@@ -19,7 +19,7 @@ mod text;
 mod tests;
 
 pub use build::IndexBuilder;
-pub use correct::{CORRECTION_MAX_HITS, Correction};
+pub use correct::{CORRECTION_MAX_HITS, Correction, NameTermsWork};
 pub use mask::EligibleMask;
 #[cfg(feature = "profile")]
 pub use query::SearchTiming;
@@ -164,6 +164,18 @@ pub(crate) struct DocLists {
     pub totals: FilterCounts,
 }
 
+/// The list under `key`. It copies the key only for a new list: the metadata names each filter value
+/// thousands of times, and the lists are built while the app starts.
+fn list_of<'a, T: Default>(
+    lists: &'a mut std::collections::BTreeMap<String, T>,
+    key: &str,
+) -> &'a mut T {
+    if !lists.contains_key(key) {
+        lists.insert(key.to_owned(), T::default());
+    }
+    lists.get_mut(key).expect("inserted above")
+}
+
 /// The books a document belongs to beyond its own `source`, by document ordinal. Plain data
 /// from the caller (see [`SearchIndex::set_extra_sources`]); never serialized.
 pub(crate) type ExtraSources = std::collections::BTreeMap<u32, Vec<String>>;
@@ -174,21 +186,13 @@ impl DocLists {
         let mut seen: Vec<(&str, &str)> = Vec::new();
         for (ord, doc) in docs.iter().enumerate() {
             let ord = ord as u32;
-            lists
-                .kinds
-                .entry(doc.kind.to_string())
-                .or_default()
-                .push(ord);
+            list_of(&mut lists.kinds, &doc.kind).push(ord);
             // A topic page has no source (#989), so no book counts it.
             if !doc.source.is_empty() {
-                lists
-                    .sources
-                    .entry(doc.source.to_string())
-                    .or_default()
-                    .push(ord);
+                list_of(&mut lists.sources, &doc.source).push(ord);
             }
             for book in extra.get(&ord).into_iter().flatten() {
-                lists.sources.entry(book.clone()).or_default().push(ord);
+                list_of(&mut lists.sources, book).push(ord);
             }
             seen.clear();
             for (field, value) in &doc.facets {
@@ -196,13 +200,11 @@ impl DocLists {
                     continue;
                 }
                 seen.push((field.as_ref(), value.as_ref()));
-                lists
-                    .facets
-                    .entry(field.to_lowercase())
-                    .or_default()
-                    .entry(value.to_string())
-                    .or_default()
-                    .push(ord);
+                let values = match field.chars().any(char::is_uppercase) {
+                    true => list_of(&mut lists.facets, &field.to_lowercase()),
+                    false => list_of(&mut lists.facets, field),
+                };
+                list_of(values, value).push(ord);
             }
         }
         lists.totals.total = docs.len() as u32;
@@ -408,7 +410,8 @@ impl SearchIndex {
     }
 
     /// Configures source ranks, printing recency, and extra member books in a single pass,
-    /// building the document-id map and `DocLists` once instead of three times (#790).
+    /// building the document-id map once instead of three times (#790). The filter lists are built
+    /// when they are first needed, or by [`Self::warm_filter_lists`].
     pub fn configure<'a>(
         &mut self,
         ranks: impl IntoIterator<Item = (&'a str, u8)>,
@@ -452,9 +455,15 @@ impl SearchIndex {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
+        self.doc_lists = Default::default();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
+    }
+
+    /// Builds the lists that filters and their counts read. A search without a filter does without
+    /// them, so a caller on the main thread can put them in a task of their own.
+    pub fn warm_filter_lists(&self) {
+        self.doc_lists();
     }
 
     /// True when the document belongs to `source`: its own source, or an extra book. Case is

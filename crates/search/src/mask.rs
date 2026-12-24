@@ -62,6 +62,20 @@ impl SearchIndex {
         self.eligible_mask(|doc| eligible(doc.id))
     }
 
+    /// The documents that `mask` rejects and `keep` accepts. `keep` runs only for documents the mask
+    /// does not allow.
+    pub fn rejected_mask(
+        &self,
+        mask: &EligibleMask,
+        keep: impl Fn(DocView<'_>) -> bool,
+    ) -> EligibleMask {
+        EligibleMask::from_flags(
+            (0..self.meta.docs.len())
+                .map(|ord| !mask.allows(ord) && keep(self.view(ord)))
+                .collect(),
+        )
+    }
+
     /// `mask` with the documents that `keep` rejects removed. `keep` runs only for documents the
     /// mask already allows.
     pub fn narrow_mask(

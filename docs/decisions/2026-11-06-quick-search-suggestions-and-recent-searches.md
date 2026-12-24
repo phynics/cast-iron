@@ -1,8 +1,8 @@
 ---
 title: "Quick search suggestions and recent searches"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-search-starts-with-the-key"]
 issues: [164, 165]
 prs: []
 area: search
