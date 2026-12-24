@@ -43,7 +43,7 @@ impl Die {
 }
 
 pub const POOL_LIMIT: u8 = 20;
-pub const POOL_SEPARATOR: &str = " + ";
+const POOL_SEPARATOR: &str = " + ";
 
 #[derive(Clone, Copy, Default)]
 pub struct Pool {
@@ -83,7 +83,7 @@ impl Pool {
             .filter(|&(_, count)| count > 0)
     }
 
-    /// The dice as the pool line shows them: `2d20 + d8`. Empty for an empty pool.
+    /// The dice in words: `2d20 + d8`. Empty for an empty pool.
     pub fn expression(&self) -> String {
         let mut text = String::new();
         for (die, count) in self.groups() {
@@ -128,6 +128,25 @@ impl Roll {
             text.push_str(&self.total.to_string());
         }
         text
+    }
+}
+
+/// How many rolls the list beside the result keeps.
+pub const LAST_ROLLS: usize = 10;
+
+/// The dice and the total of the last rolls, the newest first. The page holds them, so they go
+/// when the reader leaves it.
+#[derive(Default)]
+pub struct LastRolls(Vec<(String, u16)>);
+
+impl LastRolls {
+    pub fn push(&mut self, roll: &Roll) {
+        self.0.truncate(LAST_ROLLS - 1);
+        self.0.insert(0, (roll.expression(), roll.total));
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &(String, u16)> {
+        self.0.iter()
     }
 }
 
@@ -221,6 +240,21 @@ mod tests {
         assert_eq!(pool.status(), "2d20 + 18d6. 20 dice maximum");
         pool.remove(Die::D20);
         assert_eq!(pool.status(), "d20 + 18d6");
+    }
+
+    #[test]
+    fn the_last_rolls_stand_newest_first_and_the_oldest_leaves() {
+        let mut last = LastRolls::default();
+        for face in 0..=LAST_ROLLS as u32 {
+            last.push(&roll(&Pool::one(Die::D20), &mut |_| face));
+        }
+        let mut pair = Pool::one(Die::D6);
+        pair.add(Die::D6);
+        last.push(&roll(&pair, &mut |_| 3));
+        let rows: Vec<_> = last.iter().map(|(dice, total)| (&**dice, *total)).collect();
+        assert_eq!(rows.len(), LAST_ROLLS);
+        assert_eq!(rows[..3], [("2d6", 8), ("d20", 11), ("d20", 10)]);
+        assert_eq!(rows[LAST_ROLLS - 1], ("d20", 3));
     }
 
     #[test]
