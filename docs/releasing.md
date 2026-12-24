@@ -54,7 +54,7 @@ Write each fact once, and link to it from elsewhere.
 |---|---|
 | What changed for a reader? | `sources/changelog.toml` |
 | Which commit is a version? | The tag `vX.Y.Z` on the promoted commit |
-| What do people on GitHub read? | The GitHub release: the block, copied ([Verify publication](#verify-publication), step 5) |
+| What do people on GitHub read? | The GitHub release: the block, copied ([Verify publication](#verify-publication), step 6) |
 | What was checked, and what was not? | One release entry in `docs/status/`. It does not repeat the changes for readers |
 | What is live now? | `docs/status.md`. Only the pull request with the release entry edits it |
 | What does `main` hold? | The files themselves: `Cargo.toml`, `sources/corpus.toml`, `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION`. No document copies them |
@@ -81,8 +81,8 @@ links the pull requests of the pins that it ships.
    block and nothing else: the date, the order and the wording. The date is the day it is merged,
    because Settings also shows the day of the promoted commit.
 4. **Start the full CI run** on the merged commit: `gh workflow run ci.yml --ref main`. Another
-   run on `main` cancels it, and a run can start only for the newest commit, so keep other merges back
-   until it is green. If it fails, merge the fix and run again. Correct the date if the day has changed.
+   run on `main` cancels it, also the daily one at 03:17 UTC until that is removed, and a run can start
+   only for the newest commit. So keep other merges back until it is green. If it fails, merge the fix and run again. Correct the date if the day has changed.
 
 Every promotion after a tagged release needs a higher version and a dated block with a note, also when a
 reader notices no change. In that case raise the third number and say "Maintenance only. Nothing changes
@@ -168,12 +168,22 @@ Do not switch to publishing from a branch folder, which would publish the source
    then go offline and reload. Check navigation and search, console errors,
    and third-party requests. Use the [verification guide](../.agents/skills/verify/SKILL.md)
    for affected acceptance tests.
-3. Check a profile that had the previous release. In Settings, check for an app update and reload when
+3. Request one `.gz` file of the live library:
+
+   ```sh
+   curl -s https://phynics.github.io/cast-iron/content/manifest.json   # the version, and the row of the file
+   curl -sI https://phynics.github.io/cast-iron/content/VERSION/search.bin.gz
+   curl -s https://phynics.github.io/cast-iron/content/VERSION/search.bin.gz | sha256sum
+   ```
+
+   The response has `Content-Type: application/gzip` and no `Content-Encoding`. Its length and SHA-256 are
+   the `bytes` and `sha256` of its row in the manifest.
+4. Check a profile that had the previous release. In Settings, check for an app update and reload when
    offered. The library update is a separate step. Stars, active books and offline reading must survive
    both, and Settings must show the notes of the release.
-4. If a live check fails, do not create the tag. The fix can go out under the same version
+5. If a live check fails, do not create the tag. The fix can go out under the same version
    ([Recover a failed release](#recover-a-failed-release)).
-5. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
+6. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
    marks the version as used, so the next promotion needs a higher one:
 
    ```sh
@@ -184,7 +194,7 @@ Do not switch to publishing from a branch folder, which would publish the source
    changes, app first and then library; `Known limits`, with what was not tested; a compare link to the
    previous tag; and the statement that the project is unofficial, with its licenses, as in
    [v1.0.0](https://github.com/phynics/cast-iron/releases/tag/v1.0.0).
-6. Open one pull request with the record:
+7. Open one pull request with the record:
    - the release entry `docs/status/YYYY-MM-DD-release-X-Y-Z.md`: the full SHA, the compare link, the
      content version, the CI and Pages runs, the local, upgrade and live checks with their results, and
      what was not checked;
@@ -200,16 +210,25 @@ something that it must not publish. Everything else goes out with an ordinary re
 **When `main` can ship:** merge the fix, then release `main` as usual. This is the normal way, and a
 reason to keep `main` close to releasable.
 
-**When `main` cannot ship:** fix the published version. Readers then get only the fix and keep their
-library.
+**When `main` cannot ship:** fix the published version. Readers then get only the fix. They keep their
+library, unless the fault is in it.
 
-1. Branch from `origin/release`. Make the fix. Leave the corpus pin and the formats alone.
+1. Branch from `origin/release` and make the fix. Do not raise a format. Change the corpus pin only when
+   the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
+   higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
-   the last commit: it is the release commit.
+   the last commit: it is the release commit. Until 1.1.0 ships there is no live block: v1.0.0 has the
+   version `0.1.0` in `Cargo.toml` and no `sources/changelog.toml`. Set the version to `1.0.1`, and add the
+   file with a dated block for it.
 3. Open a pull request to `main` and merge it like any other, on a review and `Rust checks`. In the
    conflict, merge `main` into the branch, keep the version of `main`, and put the block of the fix below
-   the unreleased one. Use a merge commit, so that the release commit becomes part of the history of
-   `main`.
+   the unreleased one. Two rules of `cargo xtask check` can need more in the same merge:
+   - The version of `main` must be higher than that of the fix. If it is not, raise it in `Cargo.toml` and
+     in the unreleased block.
+   - The corpus tag of `main` must not be lower than that of the fix. If the fix changed the pin, `main`
+     needs a corpus tag that is at least as high and also holds the correction.
+
+   Use a merge commit, so that the release commit becomes part of the history of `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
    commit of `main`, so give it a branch name of its own and start the run there.
 5. Promote the release commit, not the merge, and verify it like any release.
@@ -237,7 +256,8 @@ For a fault that readers have, move forward. What can be taken back depends on t
 
 To revert a change:
 
-1. Create a fix branch from current `origin/main` and link the regression issue.
+1. Create a fix branch from current `origin/main`, or from `origin/release` when `main` cannot ship
+   ([Ship an urgent fix](#ship-an-urgent-fix)). Link the regression issue.
 2. Run `git revert BAD_COMMIT_SHA` for each identified change, newest first.
    For a merge commit, inspect its parents and use `git revert -m 1 MERGE_SHA`
    only when parent 1 is the intended baseline. Resolve conflicts and inspect
@@ -266,11 +286,21 @@ Run this before the promotion of a release that raises `SCHEMA_VERSION`, `INDEX_
 `DB_VERSION`, or that changes how `web/sw.js` or the installer stores files. Use Chromium and WebKit, one
 profile in each, at phone size ([verification guide](../.agents/skills/verify/SKILL.md)).
 
-1. Build the published release in a detached worktree of `origin/release` and serve it with
-   `node tests/e2e/server.mjs`. Keep a copy of its `dist/content` outside `dist/` and `generated/`. Install
-   the library, star entries that the change touches, change the active books, and leave a Continue
-   reading point.
-2. Serve the new build on the same address. The old app must keep its library. When the schema rises, it
+1. Build the published release in a worktree of its own, keep a copy of its library, and serve it:
+
+   ```sh
+   git worktree add --detach ../cast-iron-release origin/release
+   cd ../cast-iron-release
+   cargo xtask fetch-sources && cargo xtask content
+   cargo xtask build-site --public-url /cast-iron/
+   cp -R dist/content ../previous-content
+   node tests/e2e/server.mjs
+   ```
+
+   Open `http://127.0.0.1:4318/cast-iron/`. Install the library, star entries that the change touches,
+   change the active books, and leave a Continue reading point.
+2. Stop that server. Build the new version in its own checkout with the same two `cargo xtask` lines, and
+   serve it on the same address, because the browser keeps the profile by address. The old app must keep its library. When the schema rises, it
    must refuse the new library with the message that asks for an app update.
 3. Reload into the new app. It must open the old library, also offline.
 4. Start the library update and interrupt it with the `stall` hook of the test server. The old library

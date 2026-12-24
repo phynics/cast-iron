@@ -2,7 +2,7 @@
 title: "Test scope: affected specs locally, the full suite once in CI"
 date: 2026-11-09
 status: partly-superseded
-superseded_by: ["2026-11-17-test-scope-owner-rules-of-2026-11-17"]
+superseded_by: ["2026-11-17-test-scope-owner-rules-of-2026-11-17", "2026-12-24-release-and-changelog-policy"]
 issues: [348]
 prs: []
 area: process
