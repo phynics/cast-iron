@@ -21,7 +21,7 @@ Replaces the fact line and the limit of 70 characters in [2026-11-06](2026-11-06
 | Wide, Compact | Name, unusual casting time, summary, school | – |
 | Wide, Expanded | Name, save, school, book, in columns | Unusual casting time, summary, on one or two lines |
 
-- **Three lines at most.** An Expanded row never gets a fourth line at the usual text size. The summary takes the room that the facts leave.
+- **Three lines at most.** An Expanded row never gets a fourth line at the usual text size. The summary takes the room that the facts leave. With large text (a list narrower than 18 rem) the save has a line of its own and the summary has up to three.
 - **What gives way on a phone, in this order.** The school is short below 26 rem of list width. A book that does not fit beside it is left out whole. A very long name ends in an ellipsis. The save is never cut, and the app ends a summary in an ellipsis only where the text has filled its lines.
 - **The casting time shows only when it is not 1 standard action.** A line above the rows says so. Most spells have the usual one, so naming it told a reader nothing.
 - **Saves have a short form** (`crates/web/src/spell_row.rs`): `Will save` when a success negates the spell, otherwise with the outcome, such as `Reflex save, half`, or `Will save, see text` when no single outcome is true. `(harmless)` and `(object)` stay. The word `save` stays (#976). The entry page shows the printed wording.

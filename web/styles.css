@@ -4097,8 +4097,8 @@ main,
   }
 }
 
-/* Expanded with large text: name, school and book, one line of the summary, then the save, which wraps
-   instead of being cut. The list measures itself, so that large text in a wide window keeps this form
+/* Expanded with large text: name, school and book, up to three lines of the summary, then the save, which
+   wraps instead of being cut. The list measures itself, so that large text in a wide window keeps this form
    (#979). */
 @container spell-rows (max-width: 17.99rem) {
   .spell-list[data-density="wide"] .spell-row {
@@ -4116,14 +4116,9 @@ main,
   }
 
   .spell-list[data-density="wide"] .spell-row-meta:has(.spell-lead) {
-    display: block;
+    -webkit-line-clamp: 3;
     min-height: 0;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .spell-list[data-density="wide"] .spell-flow {
-    display: inline;
+    max-height: 3lh;
   }
 
   .spell-list[data-density="wide"] .spell-flow:has(.spell-lead)::before,
