@@ -664,6 +664,23 @@ test("Back after a reload returns to the row that was left, and a new visit open
   await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
 });
 
+test("An address that is new to its history entry opens at its section, and a reload stays there (#1066)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await expect(page.locator("main .cat").first()).toBeVisible();
+  await frames(page, 5);
+  // The entry keeps its mark, and the app does not see the change.
+  await page.evaluate(() => history.replaceState(history.state, "", "#/entry/ref/class/wizard?s=archetypes"));
+  await page.reload();
+  const heading = page.locator('[data-class-section="archetypes"]');
+  await expect(heading).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await frames(page, 20);
+  const left = await inView(heading);
+  await page.reload();
+  await expectInPlace(page, heading, left);
+});
+
 for (const record of ["damaged", "blocked"]) {
   test(`With a ${record} record a reload opens the page as a first visit does (#1066)`, async ({ page }) => {
     const errors: Error[] = [];

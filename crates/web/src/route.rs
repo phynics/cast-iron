@@ -1278,7 +1278,7 @@ pub fn provide_route() {
         write.set(route);
     });
     on_cleanup(move || handle.remove());
-    load_places();
+    load_places(read);
     follow_disclosures();
     follow_reader();
     provide_context(RouteContext { read });
@@ -1658,9 +1658,19 @@ fn places() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok().flatten()
 }
 
+thread_local! {
+    /// The route on screen, for its address: the one in the browser can already be another.
+    static SHOWN: Cell<Option<ReadSignal<Route>>> = const { Cell::new(None) };
+}
+
+fn shown_address() -> Option<String> {
+    SHOWN.get()?.try_with_untracked(Route::href)
+}
+
 /// Writes the places for a reload. Storage that is blocked or full costs the places and no more.
 fn save_places(row: Option<Control>) {
-    if let Some(text) = restore(|restore| restore.save(&current_hash(), row))
+    if let Some(address) = shown_address()
+        && let Some(text) = restore(|restore| restore.save(&address, row))
         && let Some(places) = places()
     {
         let _ = places.set_item(PLACES_KEY, &text);
@@ -1670,11 +1680,13 @@ fn save_places(row: Option<Control>) {
 /// Reads the places that the page before a reload wrote, and writes them when the app goes out of
 /// sight, comes back or closes. In between an arrival and the end of a restore write them; scrolling
 /// never does.
-fn load_places() {
-    if let Some(places) = places()
+fn load_places(shown: ReadSignal<Route>) {
+    SHOWN.set(Some(shown));
+    if let Some(address) = shown_address()
+        && let Some(places) = places()
         && let Ok(Some(text)) = places.get_item(PLACES_KEY)
     {
-        RESTORE.set(Restore::load(&text, &current_hash()));
+        RESTORE.set(Restore::load(&text, &address));
     }
     for name in ["visibilitychange", "pagehide"] {
         let handle = window_event_listener_untyped(name, |_| save_places(row_in_view()));
