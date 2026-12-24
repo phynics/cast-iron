@@ -29,6 +29,7 @@ app = [
   "Home opens faster, also when you come back to it. Search answers faster, most of all for an exact phrase in quotation marks. The app uses less memory, and reacts sooner to a tap after a start.",
   "Settings shows the version of the app, what changed in the app and the rules library that you have, and what an update changes before you install it. An app update downloads only the files that changed, and checks each of them.",
   "Dice shows the result above the dice, and the whole tool fits the screen of a phone. With the phone held sideways the result stands beside the dice. A tablet or a desktop also lists your last rolls.",
+  "Attack routine keeps your base attack, ability modifiers, size, feats, weapon in hand and grip after a reload. Haste is a switch of its own, and Clear turn can be undone.",
   "Holding a die to roll it no longer selects text on an iPhone or iPad.",
   "The notice on an entry whose book is turned off is one short sentence.",
   "Back returns to the row that you left on a class or race page, also when a list above it appears late.",
