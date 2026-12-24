@@ -97,11 +97,7 @@ pub fn empty_line(kind: EntryKind, applied: &Facets, name: &str, book: Option<&s
         source: None,
         source_title: None,
     };
-    let label = if applied.is_empty() {
-        kind.label().to_lowercase()
-    } else {
-        scope.label()
-    };
+    let label = scope.phrase();
     let name = name.trim();
     if !name.is_empty() {
         return format!("No {label} match \"{name}\".");
@@ -521,6 +517,11 @@ fn page(
                     None => return ().into_any(),
                     Some(values) => values,
                 },
+            };
+            // The letters link to the order that the list has, not to the one it cannot give.
+            let sort = match ordered_by {
+                Some(_) => sort,
+                None => ListSort::Name,
             };
             let stubs: Vec<EntryStub> = rows.iter().map(|&i| all[i].clone()).collect();
             if stubs.is_empty() {
@@ -1128,6 +1129,11 @@ mod tests {
         assert_eq!(
             empty_line(kind, &combat, "", Some("Core Rulebook")),
             "No Combat feats in Core Rulebook."
+        );
+        let cheap = vec![facet("price_band", "0-1")];
+        assert_eq!(
+            empty_line(EntryKind::Item, &cheap, "xyz", None),
+            "No items priced up to 1 gp match \"xyz\"."
         );
     }
 }

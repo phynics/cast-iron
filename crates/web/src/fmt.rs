@@ -257,7 +257,7 @@ pub fn spell_level(level: u8) -> String {
     }
 }
 
-/// An amount of copper pieces in the coins the books print: `1,500 gp`, `5 sp`, `2 gp, 5 sp`.
+/// An amount of copper pieces, each coin at most once and the largest first: `1,500 gp`, `5 sp`, `2 gp, 5 sp`.
 pub fn coins(copper: u64) -> String {
     let parts: Vec<String> = [
         (copper / 100, "gp"),

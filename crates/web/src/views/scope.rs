@@ -155,7 +155,7 @@ impl Scope {
     /// field name (`CR 10 Dragon creatures`). An item category is already a plural noun
     /// (`Wondrous Items`, `Rods`), so it stands without the kind: `Search Rods`. A book filter
     /// appends the book's name: `feats in Core Rulebook`.
-    fn phrase(&self) -> String {
+    pub fn phrase(&self) -> String {
         // `Monsters` and `NPCs` are nouns, so the choice of one takes the place of the kind's.
         let groups_of_kind: Vec<&str> = self
             .facets
