@@ -56,6 +56,7 @@ pub mod rating;
 pub mod reading;
 pub mod reading_place;
 pub mod report;
+pub mod restore;
 pub mod revisions;
 pub mod route;
 pub mod row_parents;

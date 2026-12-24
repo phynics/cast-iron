@@ -289,12 +289,11 @@ fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
                 // After the frame that scrolls a new page to its top, so two frames. Back and
                 // Forward restore the offset the reader left at, which is inside the chain.
                 request_animation_frame(move || {
-                    request_animation_frame(move || match route::take_arrival_offset() {
-                        Some(y) => route::scroll_to_offset(y),
-                        None => {
-                            if let Some(row) = row.try_get_untracked().flatten() {
-                                row.scroll_into_view();
-                            }
+                    request_animation_frame(move || {
+                        if route::restores_offset() {
+                            route::finish_restore();
+                        } else if let Some(row) = row.try_get_untracked().flatten() {
+                            row.scroll_into_view();
                         }
                     });
                 });

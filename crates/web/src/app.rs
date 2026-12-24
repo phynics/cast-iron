@@ -578,14 +578,19 @@ fn Reader(library: Library) -> impl IntoView {
             match (route.anchor(), route.section(), restore) {
                 // Back and Forward return to the offset, also when the address names a place
                 // (#956). A section still takes focus on its heading and marks its stop.
-                (Some(_), _, Some(y)) | (None, None, Some(y)) => route::restore_offset(y),
+                (_, section, Some(y)) => {
+                    route::restore_offset(y);
+                    if let Some(section) = section {
+                        route::arrive_at_section(section, moves_focus);
+                    }
+                }
                 (Some(anchor), _, None) => {
                     route::scroll_to_anchor(&anchor);
                 }
                 // The page is not in the document yet on a first load: it jumps itself when it
                 // has rendered (`EntryView`). The jump moves focus to the section's heading,
                 // unless the reader has focused a control since.
-                (None, Some(section), _) => route::arrive_at_section(section, moves_focus),
+                (None, Some(section), None) => route::arrive_at_section(section, moves_focus),
                 (None, None, None) if book_jump => book_list::back_to_parts(),
                 (None, None, None) => route::open_at_start(),
             }
