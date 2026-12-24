@@ -325,7 +325,7 @@ test("Dice show the last rolls, the result and the dice side by side on a tablet
     await page.setViewportSize({ width, height });
     const label = `${width} px`;
     const [head, picked, list, result, keys] = await Promise.all([
-      page.getByRole("heading", { level: 1 }), pool(page), last(page), page.locator(".dice-result"), page.locator(".dice-keys"),
+      page.getByRole("heading", { level: 1 }), terms(page).first(), last(page), page.locator(".dice-result"), page.locator(".dice-keys"),
     ].map(box));
     expect(Math.abs(head.y + head.height / 2 - picked.y - picked.height / 2), label).toBeLessThanOrEqual(2);
     expect(picked.x, label).toBeGreaterThan(head.x + head.width);
@@ -388,7 +388,8 @@ test("Dice show only the result and the dice on a phone held sideways, with Roll
     expect(rolled.y, label).toBeGreaterThanOrEqual(frame.y);
     expect(face.y + face.height, label).toBeLessThanOrEqual(frame.y + frame.height);
     if (width === 844) expect(await pool(page).evaluate((el) => el.scrollWidth <= el.clientWidth), label).toBe(true);
-    await expect(clear, label).toBeInViewport({ ratio: 1 });
+    // Not 1: WebKit cuts a fraction of a pixel at the end of the line that scrolls.
+    await expect(clear, label).toBeInViewport({ ratio: 0.99 });
     await activate(clear, isMobile);
   }
 
