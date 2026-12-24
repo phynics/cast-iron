@@ -22,8 +22,9 @@ Leave acceptance issues open until the required device or corpus evidence exists
 
 A pull request with a change that a reader can notice adds a line to
 `sources/changelog.toml`. Any other pull request says `Reader change: none` and why
-in its description. [The release guide](docs/releasing.md#what-the-changelog-says)
-says how to write the line.
+on a line of its own in its description. `Rust checks` fails without one of the two when the app
+or the library changes. After an edit of the description alone, run the failed job again.
+[The release guide](docs/releasing.md#what-the-changelog-says) says how to write the line.
 
 Docs retain design decisions, corpus limits, and verification evidence. Issues
 own outstanding work. [UI task history](docs/ui-tasks.md) retains earlier
