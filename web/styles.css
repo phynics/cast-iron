@@ -4273,6 +4273,8 @@ main,
 /* Relationship panels on an entry screen. */
 .entry-rel {
   display: grid;
+  /* A long book heading at large text must not make the column wider than the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   margin-bottom: var(--space-5);
   max-width: var(--measure);
