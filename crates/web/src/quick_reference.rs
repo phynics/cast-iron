@@ -275,8 +275,9 @@ pub fn excerpt(body: &[Block], part: Part, all: bool) -> Option<(Vec<Block>, boo
         Part::Section(key) => {
             let keys = keyed_headings(body);
             let is_start = |block: &&Block| {
-                keys.iter()
-                    .any(|(heading, own)| std::ptr::eq(*heading, *block) && own.as_deref() == Some(key))
+                keys.iter().any(|(heading, own)| {
+                    std::ptr::eq(*heading, *block) && own.as_deref() == Some(key)
+                })
             };
             let start = main.iter().position(is_start)?;
             let level = level_of(main[start])?;
@@ -288,7 +289,9 @@ pub fn excerpt(body: &[Block], part: Part, all: bool) -> Option<(Vec<Block>, boo
             let start = main
                 .iter()
                 .position(|block| lead_of(block).is_some_and(|lead| lead.starts_with(words)))?;
-            let end = main[start + 1..].iter().position(|block| lead_of(block).is_some());
+            let end = main[start + 1..]
+                .iter()
+                .position(|block| lead_of(block).is_some());
             start..end.map_or(main.len(), |end| start + 1 + end)
         }
     };
@@ -555,7 +558,12 @@ mod tests {
     }
 
     fn bold(lead: &str, rest: &str) -> Block {
-        para(vec![Inline::Strong { c: vec![text(lead)] }, text(rest)])
+        para(vec![
+            Inline::Strong {
+                c: vec![text(lead)],
+            },
+            text(rest),
+        ])
     }
 
     fn heading(level: u8, anchor: &str) -> Block {
@@ -600,7 +608,11 @@ mod tests {
         let first = table(vec![text("-1"), marker("footnote-1")]);
         let second = table(vec![text("-2"), marker("footnote-2")]);
         let note = |n: &str| [heading(6, &format!("footnote-{n}")), para(vec![text(n)])];
-        let mut body = vec![para(vec![text("Intro")]), heading(3, "sec-a"), first.clone()];
+        let mut body = vec![
+            para(vec![text("Intro")]),
+            heading(3, "sec-a"),
+            first.clone(),
+        ];
         body.extend([heading(4, "sec-inner"), para(vec![text("Inner")])]);
         body.extend([heading(3, "sec-b"), second.clone()]);
         body.extend(note("1"));
@@ -610,7 +622,10 @@ mod tests {
         let inner = [heading(4, "sec-inner"), para(vec![text("Inner")])];
         let want = [vec![first], inner.to_vec(), note("1").to_vec()].concat();
         assert_eq!(part("sec-a"), Some(want));
-        assert_eq!(part("sec-b"), Some([vec![second], note("2").to_vec()].concat()));
+        assert_eq!(
+            part("sec-b"),
+            Some([vec![second], note("2").to_vec()].concat())
+        );
         assert_eq!(part("sec-c"), None);
         // The whole entry keeps every note, and leaves its links to its page.
         let (whole, more) = excerpt(&body, Part::Whole, false).unwrap();
@@ -635,7 +650,10 @@ mod tests {
     fn a_long_text_shows_its_start_in_whole_paragraphs() {
         let long = |words: usize| para(vec![text(&"word ".repeat(words))]);
         let at_most = vec![long(100), long(150)];
-        assert_eq!(excerpt(&at_most, Part::Whole, false), Some((at_most, false)));
+        assert_eq!(
+            excerpt(&at_most, Part::Whole, false),
+            Some((at_most, false))
+        );
         let body = vec![long(40), long(60), long(151)];
         let start = excerpt(&body, Part::Whole, false);
         assert_eq!(start, Some((body[..2].to_vec(), true)));
