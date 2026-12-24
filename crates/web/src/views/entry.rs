@@ -391,6 +391,13 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     let fetch_id = id.clone();
     let fetch_library = library.clone();
     let at_place = anchor.is_some() || route::restores_offset();
+    // The address can name a place at or below the race list of a class page: a jump there needs
+    // the rows in the page. Read here, because the context is gone after the first `await`.
+    let needs_race_list = at_place
+        || matches!(
+            route::use_route().get_untracked().section(),
+            Some(Section::FavoredClassBonuses | Section::Spells)
+        );
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
@@ -456,11 +463,9 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                 Ok(found) => indexes.favored = found,
                 Err(error) => leptos::logging::warn!("favored class options are off: {error}"),
             }
-            // An arrival below the race list reads the races first, so that the list is not
-            // added above the place afterwards.
-            let below =
-                at_place || route::use_route().get_untracked().section() == Some(Section::Spells);
-            if let Some(index) = indexes.favored.as_deref().filter(|_| below) {
+            // Such an arrival reads the races first, so that the list has its height when the
+            // page moves to the place.
+            if let Some(index) = indexes.favored.as_deref().filter(|_| needs_race_list) {
                 for (race, _) in index.of(&entry.id) {
                     // Only the shards are wanted; the list reports a failure.
                     let _ = fetch_library.entry(race).await;

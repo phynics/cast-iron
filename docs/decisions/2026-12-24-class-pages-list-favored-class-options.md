@@ -19,8 +19,9 @@ The printed text stays on the race entry. The compiler writes only
 `favored-class-options.json`: for each class, the race entries and heading keys. It is an optional
 file, as `feat-prerequisites.json` is, so the schema version stays and a library built before it
 shows the page as before. The page reads the race entries after it has rendered, so the class page
-does not wait for them. An address that opens below the list (the Spells stop, an anchor or a
-restored place) reads them first, because text added above the place would push it out of view.
+does not wait for them. An address that opens at or below the list (the Favored and Spells stops,
+an anchor or a restored place) reads them first: a jump made while the list is short stops at the
+wrong place.
 
 A heading under `Favored Class Options` names a class only by the class entry's exact title, case
 aside. Any other heading gives no row and is listed in the compiler's `refused-rows.tsv` (one
