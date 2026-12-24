@@ -114,4 +114,6 @@ largest_file_bytes = 30970000
 # Tools as rows with the saved work, and Quick reference with the text of its rules (#1016): the parts of an
 # entry that a name shows, and the page with its places in the history. Measured 4,454,262 bytes with #1079
 # and #1080, which came after the measurements above.
-wasm_bytes = 4458000
+# Fractional bonuses saves its classes (#1016): the record with its reader and writer, the rules of a saved
+# record that any tool can use, the sheets and the table. The old cards went. Measured 4,475,591 bytes.
+wasm_bytes = 4479000

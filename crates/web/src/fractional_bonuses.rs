@@ -2,6 +2,8 @@
 use crate::class_summary::Rate;
 use std::num::NonZeroU16;
 
+pub(crate) mod saved;
+
 pub const ATTACK_RATES: [Rate; 3] = [Rate::Good, Rate::Medium, Rate::Poor];
 
 /// The BAB and each save's contribution, measured in exact twelfths.
@@ -58,19 +60,6 @@ pub fn summarize(classes: impl IntoIterator<Item = Class>) -> Summary {
         bonuses,
         good_save_bonus,
         total_levels,
-    }
-}
-
-/// Names the classes that a total leaves out, and says how to count them. Empty when there are none.
-pub fn not_counted(names: &[String]) -> String {
-    let Some((last, rest)) = names.split_last() else {
-        return String::new();
-    };
-    if rest.is_empty() {
-        format!("Not counted yet: {last}. Enter its levels and progressions.")
-    } else {
-        let rest = rest.join(", ");
-        format!("Not counted yet: {rest} and {last}. Enter their levels and progressions.")
     }
 }
 
@@ -192,20 +181,6 @@ mod tests {
                 good_save_bonus: [true, false, true],
                 total_levels: 3,
             }
-        );
-    }
-
-    #[test]
-    fn a_total_names_every_class_that_it_leaves_out() {
-        let names = ["Rogue", "Class 2", "Fighter"].map(String::from);
-        assert_eq!(not_counted(&[]), "");
-        assert_eq!(
-            not_counted(&names[1..2]),
-            "Not counted yet: Class 2. Enter its levels and progressions."
-        );
-        assert_eq!(
-            not_counted(&names),
-            "Not counted yet: Rogue, Class 2 and Fighter. Enter their levels and progressions."
         );
     }
 

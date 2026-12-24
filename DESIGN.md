@@ -135,7 +135,7 @@ A summary keeps the 44 px target. The Collections pickers are the exception to t
 
 - `.status`: a live `role="status"` line for loading and progress (`Loading entry…`). The installer's per-tick progress line is a `.status` that is not live (see Installer screen).
 - `.hint`: a smaller muted sentence beside a control (`The filters could not be loaded. Search still works.`).
-- `.undo-line`: the status line after a change on Manage books, after a star is removed on Home, or after a class is removed on Fractional bonuses, with an accent `Undo`.
+- `.undo-line`: the status line after a change on Manage books, or after a star is removed on Home, with an accent `Undo`.
 - `.share-note`: the muted live line after `Copy code` and `Copy link`.
 - `.inactive-books-hint`: the one-sentence hint on the search results page, with a `Show` or `Hide` action when an inactive book holds more matches, or a `Remove it` action when a book in the address is missing from the library.
 
@@ -388,7 +388,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Tools
 
-`#/quick` (`views/quick.rs`) has one row for each tool: **Attack routine**, **Dice**, **Spellcasting**, **Fractional bonuses**. The saved work of a tool stands on the right of its row, `Longsword +2` or `Cleric 3 / Wizard 4`; from three classes on it is `3 classes`. A long value goes below the name. A tool without saved work, and one that keeps nothing, has its name alone. Under the heading `Quick reference` stands one row for each group. From 40 rem of its own width the page has the two lists side by side.
+`#/quick` (`views/quick.rs`) has one row for each tool: **Attack routine**, **Dice**, **Spellcasting**, **Fractional bonuses**. The saved work of a tool stands on the right of its row, `Longsword +2`, `Cleric 3 / Wizard 4` or `BAB +6`; from three casting classes on it is `3 classes`. A long value goes below the name. A tool without saved work, and one that keeps nothing, has its name alone. Under the heading `Quick reference` stands one row for each group. From 40 rem of its own width the page has the two lists side by side.
 
 ### Quick reference
 
@@ -404,10 +404,10 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Rows and sheets of a tool
 
-The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference and Attack routine use them.
+The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine and Fractional bonuses use them.
 
 - **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens a sheet or a page. A row that acts at once has its name in `--accent` and no chevron.
-- **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar, a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
+- **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar (two short ones stand beside their name), a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
 - **What cannot be used** is one muted line with its reason, not a disabled control.
 - **Sheets** come from the bottom edge on a phone and stand in the middle from 48 × 40 rem. The title and the last line keep their place while the rest scrolls, and a sheet that changes a result shows it beside its title. A sheet can open another over it. Back closes one sheet, Escape and `Done` too, and a press beside a sheet closes all of them. The focus goes back to the control that opened the sheet, or to the nearest row when that is gone, and the page does not scroll for it.
 - **Forms** have `Cancel` and `Save`, and a press beside them does nothing. Back can be a mistake, so it puts a form with input away, and the notice offers `Continue` and `Discard`. `Cancel` and Escape drop the input. When the reader asks for another form of the same kind first, the one that was put away opens and says so in one line.
@@ -452,9 +452,14 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 
 ### Fractional bonuses
 
-`#/quick/fractional-bonuses` opens from Tools and clears on reload. The order is the totals (`Combined base bonuses`), the heading `Classes` with a quiet `Reset`, one card for each class, and `Add class` after the last card. `Choose a class` has a chevron-down, as the list choices of the Spellcasting worksheet do. The totals count the classes that are complete, exact to the twelfth, and name the others below: `Not counted yet: Class 2. Enter its levels and progressions.` A dash stands only while no class is complete. When the totals have scrolled away, `.fractional-result` shows them in one line under the masthead (`BAB +7 · Fortitude +5 · Reflex +5 · Will +8 · 1 not counted`); the totals section covers that line while it is in view, so the page never shows them twice.
+`#/quick/fractional-bonuses` opens from Tools: the four totals, then `Classes` with one row for each class ([decision](docs/decisions/2026-12-24-fractional-bonuses-saves-its-classes.md)).
 
-A progression that differs from the class table says so under its options: `Changed. The class table says Three-quarter.` `Remove class` and `Reset` act at once. When a class with input went away, the Undo line stays at the bottom of the view (`Removed Rogue.`, `Worksheet reset.`), and Undo puts the classes back in their place and keeps what the reader entered since.
+- **The totals** are BAB, Fortitude, Reflex and Will in `--font-display` between the two accent rules. They stay in view while the page scrolls, so a press on plus shows what one more level gives. With text at 200% on a small phone they stand in two lines and scroll away. A dash stands there while no class counts.
+- **A class** has its underlined name and its level between minus and plus. `Add a class` opens a sheet with a find field, the classes of the books that are on, and `Another class` for one that the library does not have. The sheet keeps its height while the list gets shorter.
+- **How a class advances** is behind its name: name, base attack and the three saves, filled from the class table. A choice that differs has `The class table says Poor` below its label, and `Back to the class table` puts all of them back. On a phone it is a sheet; in a view of 48 × 40 rem and more it opens below the row.
+- **A class that is not counted** says so in its row, in the accent, and its name opens the form: `Not counted: choose how it advances`. `Reading the class table…` shows only when the read takes longer than 0.4 s.
+- **Sum of each class** shows the fractions, the +2 of a good save once, and the exact sums. From 44 rem of the tool's own width the page has two columns, and this table stands at the left in place of the four numbers.
+- `Remove class` and `Reset` act at once and offer `Undo` until the next change. The classes are saved on the device.
 
 ### Spellcasting
 
