@@ -688,11 +688,18 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   await expect(cone.locator(".spell-row-meta")).toContainText("Cone of cold creates an area of extreme cold");
   // A screen reader hears the whole school name and the parts in the order of a wide row, whatever a
   // phone draws: here the short school beside the name, and the save at the end of the summary.
-  expect((await cone.innerText()).split(/\s*\n\s*|\s{2,}/).join(" ").replace(/\s+/g, " "))
-    .toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook Cone of cold creates /);
-  const drawn = (selector: string) => cone.locator(selector).evaluate((el) => getComputedStyle(el, "::before").content);
-  expect(await drawn(".spell-school")).toContain("Evoc.");
-  expect(await drawn(".spell-lead")).toContain("Reflex save, half");
+  const heard = await cone.evaluate((row) => {
+    const copy = row.cloneNode(true) as Element;
+    copy.querySelectorAll("[aria-hidden=true]").forEach((el) => el.remove());
+    return copy.textContent!.replace(/\s+/g, " ").trim();
+  });
+  expect(heard).toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook Cone of cold creates /);
+  await expect(cone.locator(".spell-school-short")).toHaveText("Evoc.");
+  const drawnSave = cone.locator(".spell-save-end");
+  await expect(drawnSave).toHaveText("Reflex save, half");
+  const [meta, save] = [(await cone.locator(".spell-row-meta").boundingBox())!, (await drawnSave.boundingBox())!];
+  expect(Math.abs(save.x + save.width - meta.x - meta.width)).toBeLessThan(1);
+  expect(Math.abs(save.y + save.height - meta.y - meta.height)).toBeLessThan(2);
   // At most three lines: the name line and two for the summary.
   const metas = await page.locator(".spell-row-meta").evaluateAll((nodes) =>
     nodes.map((n) => n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));

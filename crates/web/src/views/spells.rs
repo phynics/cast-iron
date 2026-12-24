@@ -273,14 +273,16 @@ fn part(class: &'static str, text: String) -> Option<impl IntoView> {
 /// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
 /// book, summary. The stylesheet gives each layout its order and draws the dots.
 ///
-/// Two texts are drawn twice for a phone, from an attribute and out of the reading order: the short
-/// school, and the save, which floats at the end of the summary and so has to stand inside it.
+/// A phone draws two texts a second time, hidden from a screen reader: the short school, and the save,
+/// which floats at the end of the summary and so has to stand inside it.
 fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<> {
     let source = library
         .entry_row_book(spell.id)
         .and_then(|id| library.source(id).cloned());
     let row = RowText::new(spell.detail, source.as_ref().map(|s| s.title.as_str()));
-    let drawn_save = (!row.save.is_empty()).then(|| row.save.clone());
+    let save_end = (!row.save.is_empty()).then(
+        || view! { <span class="spell-save-end" aria-hidden="true">{row.save.clone()}</span> },
+    );
     view! {
         <li class="spell-row">
             <div class="spell-row-head">
@@ -289,7 +291,8 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
                 {part("spell-save", row.save)}
                 <span class="spell-tags">
                     {(!row.school.is_empty()).then(|| view! {
-                        <span class="tag spell-school" data-short=row.school_short><span>{row.school}</span></span>
+                        <span class="tag spell-school">{row.school}</span>
+                        <span class="spell-school-short" aria-hidden="true">{row.school_short}</span>
                         " "
                     })}
                     {part("spell-book", row.book)}
@@ -297,7 +300,8 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
             </div>
             <p class="spell-row-meta">
                 <span class="spell-flow">
-                    <span class="spell-lead" data-save=drawn_save>
+                    <span class="spell-lead">
+                        {save_end}
                         {part("spell-cast", row.cast)}
                         {part("spell-gist", row.gist)}
                     </span>

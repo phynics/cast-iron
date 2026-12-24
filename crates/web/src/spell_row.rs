@@ -93,8 +93,9 @@ fn push_new(list: &mut Vec<&'static str>, item: Option<&'static str>) {
 
 /// The saving throw for a row: `Will save` when a success negates the spell, else with the other
 /// outcome (`Reflex save, half`), or `see text` when no single outcome is true. `(harmless)` stays when
-/// it is true of every save, else `(object)`: they say who saves. The printed `see text` beside a named
-/// save goes. The word `save` is always there (#976).
+/// it is true of every save, else `(object)` when the save has it: they say who saves. `or none` at the
+/// end means that some uses of the spell allow no save. The printed `see text` beside a named save goes.
+/// The word `save` is always there (#976).
 pub fn saving_throw(printed: &str) -> String {
     if printed.is_empty() {
         return String::new();
@@ -116,7 +117,7 @@ pub fn saving_throw(printed: &str) -> String {
     let harmless = printed.matches("harmless").count();
     let who = if harmless > 0 && harmless >= saves {
         " (harmless)"
-    } else if harmless == 0 && printed.contains("(object") {
+    } else if harmless == 0 && printed.contains("(object") && !printed.contains("none (object") {
         " (object)"
     } else {
         ""
@@ -124,20 +125,29 @@ pub fn saving_throw(printed: &str) -> String {
     // `Will disbelief, then Fortitude or Will negates` asks for both saves.
     let either = printed.contains(" or ") && !printed.contains(" then ");
     let joined = names.join(if none || either { " or " } else { " and " });
+    // What a success does, when the name alone does not say it.
+    let (comma, result) = match outcomes[..] {
+        _ if printed.contains("varies") => (", ", "see text"),
+        [] => ("", ""),
+        ["negates"] if !printed.contains(" only)") => ("", ""),
+        [one] if one != "negates" => (", ", one),
+        _ => (", ", "see text"),
+    };
     match (names.len(), none) {
         (0, true) if printed.contains("see ") => "No save, see text".into(),
         (0, true) => "No save".into(),
         (0, false) => ["Save: ", printed].concat(),
-        (_, true) => [&joined, " save or none", who].concat(),
-        (1, false) => {
-            let (comma, outcome) = match outcomes[..] {
-                [] => ("", ""),
-                ["negates"] if !printed.contains(" only)") => ("", ""),
-                [one] if one != "negates" => (", ", one),
-                _ => (", ", "see text"),
-            };
-            [&joined, " save", comma, outcome, who].concat()
-        }
+        (_, true) => [
+            &joined,
+            " save",
+            comma,
+            result,
+            comma.trim_end(),
+            " or none",
+            who,
+        ]
+        .concat(),
+        (1, false) => [&joined, " save", comma, result, who].concat(),
         (_, false) if either => [&joined, " save"].concat(),
         (_, false) => [&joined, " saves"].concat(),
     }
@@ -262,6 +272,60 @@ mod tests {
                 "Reflex and Fort saves",
             ),
             ("none or Will negates; see text", "Will save or none"),
+            (
+                "none or Reflex half; see text",
+                "Reflex save, half, or none",
+            ),
+            (
+                "none or Reflex half, see text",
+                "Reflex save, half, or none",
+            ),
+            (
+                "none and Reflex partial (see text)",
+                "Reflex save, partial, or none",
+            ),
+            (
+                "none and Will partial (see text)",
+                "Will save, partial, or none",
+            ),
+            (
+                "none and Will partial (see below)",
+                "Will save, partial, or none",
+            ),
+            (
+                "none or Will disbelief (see text)",
+                "Will save, disbelief, or none",
+            ),
+            (
+                "none and Will disbelief (see text)",
+                "Will save, disbelief, or none",
+            ),
+            (
+                "none or Will disbelief (if interacted with); see text",
+                "Will save, disbelief, or none",
+            ),
+            // The object belongs to the case without a save.
+            (
+                "none (object) or Will disbelief (if interacted with)",
+                "Will save, disbelief, or none",
+            ),
+            (
+                "none (object), Fortitude negates; see text",
+                "Fort save or none",
+            ),
+            ("Will negates or none (object)", "Will save or none"),
+            (
+                "Will negates; see text or none (object)",
+                "Will save or none",
+            ),
+            (
+                "Will disbelief (if interacted with); varies; see text",
+                "Will save, see text",
+            ),
+            (
+                "Will disbelief (if interacted with), varies, see text",
+                "Will save, see text",
+            ),
             (
                 "Will negates (object) or none, see text",
                 "Will save or none (object)",
