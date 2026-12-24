@@ -2919,6 +2919,11 @@ mark {
   .stat-sub {
     margin-left: var(--space-2);
   }
+
+  /* `(engineering),` just fits the line of a small phone. */
+  .stat-block .class-skill-list li {
+    padding-left: var(--space-2);
+  }
 }
 
 /* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one

@@ -15,7 +15,8 @@ Replaces the further sentences of
 How the notice names the books, and its link, stay as that entry says.
 
 The notice stood above the statistics with up to five sentences. On a phone it pushed the armor class of a
-creature below the first screen on 13 of 41 sampled pages; without the notice it was 1 of 189.
+creature below the first 844 px on 13 of 41 sampled pages with the notice, against 1 of 189 without it.
+With one sentence it is 7 of 41.
 
 - **One sentence and the link:** `This entry's book, {Book}, is turned off. Manage books`. The forms for
   several books and for a topic page stay.

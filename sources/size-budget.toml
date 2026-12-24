@@ -87,6 +87,7 @@ largest_file_bytes = 30970000
 # The races with a favored class option on a class page (#942): the small index, its pick logic and
 # the list with each race's printed text. Added 21,604 bytes. Measured 4,206,045 bytes.
 # Statistics as printed, with a strip of play values (#1013, #911): the rules that place every known
-# label of spells, items, hazards, afflictions and creatures (crates/schema/src/stat_layout.rs), and the
-# lines and strips that draw them. Added 66,608 bytes. Measured 4,240,827 bytes.
-wasm_bytes = 4207000
+# label of spells, items, hazards, afflictions and creatures (crates/schema/src/stat_layout.rs), the
+# lines and strips that draw them, and the headings that go when the strip took their rows. Added
+# 71,651 bytes. Measured 4,277,696 bytes.
+wasm_bytes = 4281000
