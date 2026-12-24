@@ -41,10 +41,11 @@ use leptos::prelude::*;
 
 use crate::book_source::{Retirement, aliased_book_source, retirement};
 use crate::class_sections::Section;
+use crate::focus_guard::{FocusTicket, Verdict, focus_main};
 use crate::js;
 use crate::linked::{Linked, Way};
 use crate::reading_place::{self, Place};
-use crate::restore::{Restore, Target, is_page_key};
+use crate::restore::{Control, Restore, Target, is_page_key};
 use std::cell::{Cell, RefCell};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
@@ -1576,6 +1577,9 @@ thread_local! {
     /// The disclosures that a restore has opened or closed and that have yet to report it. Their
     /// rows are drawn after that report.
     static TOGGLING: RefCell<Vec<LatePart>> = const { RefCell::new(Vec::new()) };
+    /// The focus as [`return_focus`] left it, and what it was told, while rows can still bring the
+    /// control that the reader left by.
+    static FOCUS: RefCell<Option<(FocusTicket, bool)>> = const { RefCell::new(None) };
     /// Counts arrivals at a history entry, to open its disclosures once for each.
     static ARRIVALS: Cell<u32> = const { Cell::new(0) };
 }
@@ -1754,7 +1758,8 @@ fn settle_later() {
 fn settle() {
     SETTLES.set(false);
     let y = scrolled_to();
-    if let Some(target) = restore(|restore| restore.target(y, js::now_ms())) {
+    let focus = FOCUS.take();
+    if let Some((target, control)) = restore(|restore| restore.target(y, js::now_ms())) {
         reopen_disclosures();
         match target {
             Target::Offset(y) => return_to(y),
@@ -1767,12 +1772,98 @@ fn settle() {
             }
             Target::Start { .. } => {}
         }
+        if let Some((ticket, heading_first)) = focus
+            && ticket.verdict() == Verdict::Proceed
+        {
+            place_focus(control.as_ref(), heading_first);
+            FOCUS.set(Some((FocusTicket::take(), heading_first)));
+        }
         let y = scrolled_to();
         if restore(|restore| restore.settled(y)) {
+            FOCUS.set(None);
             reading_place::scrolled(y);
         }
     }
     hold_page();
+}
+
+/// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
+/// comes back to the page.
+fn pressed_control(click: &web_sys::Event) -> Option<Control> {
+    use wasm_bindgen::JsCast;
+    let target = click.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let pressed = target.closest("a[href], button[id]").ok()??;
+    if pressed.closest("dialog").ok()?.is_some() {
+        return None;
+    }
+    let (name, value) = match pressed.get_attribute("href") {
+        Some(href) => ("href", href),
+        None => ("id", pressed.id()),
+    };
+    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+    let selector = format!("[{name}=\"{value}\"]");
+    let same = document().query_selector_all(&selector).ok()?;
+    let nth = (0..same.length()).find(|&nth| {
+        same.item(nth)
+            .is_some_and(|node| node.is_same_node(Some(&pressed)))
+    })?;
+    // A key press on a link or button arrives as a click of no button.
+    let quiet = click
+        .dyn_ref::<web_sys::UiEvent>()
+        .is_some_and(|click| click.detail() > 0);
+    Some(Control {
+        selector,
+        nth,
+        quiet,
+    })
+}
+
+fn find(control: &Control) -> Option<web_sys::HtmlElement> {
+    use wasm_bindgen::JsCast;
+    let same = document().query_selector_all(&control.selector).ok()?;
+    same.item(control.nth)?.dyn_into().ok()
+}
+
+/// Puts the focus where the reader left it: on the link or button that they left the page by, so
+/// that the next Tab goes on from there. The heading of the section in the address is the second
+/// choice, or the first one with `heading_first`. Neither scrolls the page. Returns false when the
+/// page has none of them.
+fn place_focus(control: Option<&Control>, heading_first: bool) -> bool {
+    use wasm_bindgen::JsCast;
+    let heading = Route::parse(&current_hash())
+        .section()
+        .and_then(section_start)
+        .and_then(|heading| heading.dyn_into::<web_sys::HtmlElement>().ok())
+        .map(|heading| (heading, false));
+    let left = control.and_then(|control| Some((find(control)?, control.quiet)));
+    let target = if heading_first {
+        heading.or(left)
+    } else {
+        left.or(heading)
+    };
+    let Some((target, quiet)) = target else {
+        return false;
+    };
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    if quiet {
+        let _ = js_sys::Reflect::set(&options, &"focusVisible".into(), &false.into());
+    }
+    let _ = target.focus_with_options(&options);
+    // A control that is hidden takes no focus.
+    document().active_element().as_ref() == Some(&target)
+}
+
+/// [`place_focus`] in the arrival frame of Back or Forward, and again when more rows are there, for
+/// as long as the reader leaves the focus alone. With `to_main`, `<main>` has the focus while the
+/// page has nothing better.
+pub fn return_focus(heading_first: bool, to_main: bool) {
+    let control =
+        browser_entry().and_then(|entry| restore(|restore| restore.known(entry)?.control.clone()));
+    if !place_focus(control.as_ref(), heading_first) && to_main {
+        focus_main();
+    }
+    FOCUS.set(Some((FocusTicket::take(), heading_first)));
 }
 
 /// Drops the place that Back or Forward returned to, because the reader has started something else.
@@ -1802,7 +1893,10 @@ fn follow_reader() {
                 true
             };
             if on_page {
-                restore(Restore::reader_acts);
+                let pressed = (event.type_() == "click")
+                    .then(|| pressed_control(&event))
+                    .flatten();
+                restore(|restore| restore.reader_acts(pressed));
                 hold_page();
             }
         },
@@ -2116,17 +2210,14 @@ fn focus_section(section: Section) {
     }
 }
 
-/// Opens the page at the section that its address names. A new visit goes to the section. Back and
-/// Forward return to the offset that the reader left (#956), and there only the focus is
-/// still to be placed.
+/// Opens the page at the section that its address names, on a new visit. Back and Forward return to
+/// the offset that the reader left (#956).
 ///
 /// The arrival frame calls it, and an entry page that was not in the document then calls it again
 /// when it is.
 pub fn arrive_at_section(section: Section, focus: bool) {
     if !restores_offset() {
         scroll_to_section_with(section, focus);
-    } else if focus {
-        focus_section(section);
     }
 }
 
