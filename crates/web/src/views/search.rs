@@ -19,6 +19,7 @@ use crate::views::scope::{FilterPill, Scope, ScopePill};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title,
 };
+use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
@@ -90,7 +91,11 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
             ("alignment", "Alignment"),
             ("creature_subtype", "Subtype"),
         ],
-        EntryKind::Item => &[("item_category", "Category"), ("slot", "Slot")],
+        EntryKind::Item => &[
+            ("item_category", "Category"),
+            ("slot", "Slot"),
+            ("price_band", "Price"),
+        ],
         EntryKind::Class | EntryKind::PrestigeClass => &[("class_type", "Class type")],
         EntryKind::Race => &[("race_group", "Race group")],
         EntryKind::Trait => &[("trait_category", "Trait category")],
@@ -122,8 +127,9 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578, #592, #673, #910 and #931 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 11] = [
+/// Facet fields that a library compiled before #577, #578, #592, #673, #910, #931 and #943 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 12] = [
+    "price_band",
     "affliction_save",
     "trap_type",
     "group",
@@ -204,6 +210,10 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             ChallengeRating::parse(value).map_or(u32::MAX, |c| c.twenty_fourths),
             String::new(),
         ),
+        "price_band" => (
+            price_band_named(value).map_or(u32::MAX, |band| band as u32),
+            String::new(),
+        ),
         // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
         // not know follows them.
         "size" | "alignment" | "deity_alignment" => {
@@ -263,6 +273,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
         ("creature_group", "monster") => "Monsters".into(),
+        ("price_band", _) => price_band_named(value)
+            .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
         // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
         // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
         // words; `capitalize_words` then labels both.
@@ -452,6 +464,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
             scoped(menus::AFFLICTION_TYPE_MENU),
             ("affliction", "afflictions"),
         ),
+        "price_band" => (menus::ITEM_PRICE_MENU, ITEMS),
         "affliction_save" => (menus::AFFLICTION_SAVE_MENU, ("affliction", "afflictions")),
         "trap_type" => (scoped(menus::TRAP_TYPE_MENU), ("trap", "traps")),
         "deity_alignment" => (scoped(menus::DEITY_ALIGNMENT_MENU), DEITIES),
@@ -1333,7 +1346,12 @@ fn row_facet_tags(
         }
     }
     if tags.is_empty() {
-        for (field, value) in facets.iter().take(2) {
+        // An item's prices are no tag: the exact one is a bare number.
+        for (field, value) in facets
+            .iter()
+            .filter(|(field, _)| !field.starts_with("price_"))
+            .take(2)
+        {
             let label = row_tag(field, value);
             if !label.is_empty() && !tags.contains(&label) {
                 tags.push(label);

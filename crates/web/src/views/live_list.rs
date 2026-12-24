@@ -17,9 +17,9 @@ use crate::row_parents;
 use crate::views::browse::{
     AzList, CHAIN_MARK_MIN, ChainMarks, FeatRowInfo, FeatRows, GROUP_THRESHOLD, LetterNav,
     arranged, book_count_line, book_empty_line, browse_all_label, focus_first_filter,
-    focus_heading_later, group_by_letter, group_by_rating, kind_count_line, narrowed_count_line,
-    request_filter_focus, sorted_of_kind, sorted_of_kind_in_source, take_filter_focus,
-    unknown_source_notice,
+    focus_heading_later, group_by_letter, group_by_value, kind_count_line, narrowed_count_line,
+    price_key, rating_key, request_filter_focus, sorted_of_kind, sorted_of_kind_in_source,
+    take_filter_focus, unknown_source_notice,
 };
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
@@ -231,7 +231,9 @@ fn page(
                     sort,
                 } if routed == kind && (unknown || source == raw_source) => {
                     let facets = applied_facets(kind, &facets);
-                    if categories::sorts_by_rating(kind) {
+                    let offered = categories::list_order_of(kind)
+                        .is_some_and(|(_, orders)| orders.contains(&sort));
+                    if offered {
                         (facets, name, group, sort)
                     } else {
                         let letter = group.filter(|key| matches!(key, GroupKey::Letter(_)));
@@ -255,7 +257,14 @@ fn page(
             Lens::Link { .. } => None,
         })
         .collect();
-    let fields: Vec<&'static str> = specs.iter().map(|spec| spec.field).collect();
+    let mut fields: Vec<&'static str> = specs.iter().map(|spec| spec.field).collect();
+    // The field of the other order has a menu only for ratings.
+    let order = categories::list_order_of(kind);
+    if let Some((field, _)) = order
+        && !fields.contains(&field)
+    {
+        fields.push(field);
+    }
     let facets: ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage> = {
         let (library, all) = (library.clone(), all.clone());
         local_resource(async move {
@@ -317,6 +326,8 @@ fn page(
         .map(|spec| {
             let word = match spec.group {
                 "CR" => "CR".to_string(),
+                // An item without one price may print several.
+                "Price" => "single price".to_string(),
                 group => group.to_lowercase(),
             };
             (spec.field, word)
@@ -349,18 +360,18 @@ fn page(
         extra_fields,
         applied,
     );
-    let sort_control = categories::sorts_by_rating(kind).then(|| {
+    let sort_control = order.map(|(field, orders)| {
         let route_with = route_with.clone();
-        // A library without ratings for the kind has no order to offer.
-        let rated = Memo::new(move |_| {
+        // A library without the field for this kind has no order to offer.
+        let held = Memo::new(move |_| {
             facets.with(
-                |loaded| !matches!(loaded, Some(Ok(facets)) if facets.values("cr").is_empty()),
+                |loaded| !matches!(loaded, Some(Ok(facets)) if facets.values(field).is_empty()),
             )
         });
         move || {
             let route_with = route_with.clone();
-            rated.get().then(|| {
-                sort_select(sort, move |order| {
+            held.get().then(|| {
+                sort_select(sort, orders, move |order| {
                     push(&route_with(
                         applied.get_untracked(),
                         name.get_untracked(),
@@ -490,19 +501,25 @@ fn page(
             let Some(rows) = shown.get() else {
                 return ().into_any();
             };
-            // The ratings of the rows, for the rating order. When the index has failed the list
-            // stays in name order, and the line under the menus says that the filters failed.
-            let ratings = match sort {
-                ListSort::Name => None,
-                _ => match facets.with(|loaded| {
+            // What the other order goes by, for each row: a rating or a price. When the index has
+            // failed the list stays in name order, and the line under the menus says that the
+            // filters failed.
+            let ordered_by = match (sort, order) {
+                (ListSort::Name, _) | (_, None) => None,
+                (_, Some((field, _))) => match facets.with(|loaded| {
                     loaded.as_ref().map(|loaded| {
                         let facets = loaded.as_ref().ok()?;
-                        (!facets.values("cr").is_empty())
-                            .then(|| facets.lowest("cr", all.len(), &applied, rating::rank))
+                        let rank: fn(&str) -> Option<u64> = if field == "cr" {
+                            |value| rating::rank(value).map(u64::from)
+                        } else {
+                            |value| value.parse().ok()
+                        };
+                        (!facets.values(field).is_empty())
+                            .then(|| facets.lowest(field, all.len(), &applied, rank))
                     })
                 }) {
                     None => return ().into_any(),
-                    Some(ratings) => ratings,
+                    Some(values) => values,
                 },
             };
             let stubs: Vec<EntryStub> = rows.iter().map(|&i| all[i].clone()).collect();
@@ -540,18 +557,36 @@ fn page(
                 .iter()
                 .map(|id| library.source(id).map(|source| source.title.clone()))
                 .collect();
-            let by_rating = ratings.is_some();
-            let groups = match ratings {
-                None => group_by_letter(&letters),
-                Some(ratings) => {
-                    let mut position: HashMap<EntryId, usize> = HashMap::with_capacity(rows.len());
-                    position.extend(rows.iter().map(|&i| (all[i].id.clone(), i)));
-                    let ratings: Vec<Option<u32>> = stubs
+            let by_price = matches!(sort, ListSort::PriceUp | ListSort::PriceDown);
+            let values: Option<Vec<Option<u64>>> = ordered_by.map(|values| {
+                let mut position: HashMap<EntryId, usize> = HashMap::with_capacity(rows.len());
+                position.extend(rows.iter().map(|&i| (all[i].id.clone(), i)));
+                stubs
+                    .iter()
+                    .map(|stub| values[position[&stub.id]])
+                    .collect()
+            });
+            // In price order each row says its price.
+            let notes = values.as_ref().filter(|_| by_price).map(|values| {
+                Shared::new(
+                    values
                         .iter()
-                        .map(|stub| ratings[position[&stub.id]])
-                        .collect();
-                    group_by_rating(&ratings, sort == ListSort::RatingDown)
-                }
+                        .map(|copper| copper.map(fmt::coins))
+                        .collect::<Vec<_>>(),
+                )
+            });
+            let heading = match values {
+                None => "All, A to Z",
+                Some(_) if by_price => "All, by price",
+                Some(_) => "All, by CR",
+            };
+            let groups = match values {
+                None => group_by_letter(&letters),
+                Some(values) => group_by_value(
+                    &values,
+                    matches!(sort, ListSort::RatingDown | ListSort::PriceDown),
+                    if by_price { price_key } else { rating_key },
+                ),
             };
             let requested = group.filter(|key| groups.iter().any(|(held, _)| held == key));
             let selected = requested.or_else(|| groups.first().map(|(key, _)| *key));
@@ -569,10 +604,10 @@ fn page(
             });
             view! {
                 {jump}
-                <h2 class="sr-only">{if by_rating { "All, by CR" } else { "All, A to Z" }}</h2>
+                <h2 class="sr-only">{heading}</h2>
                 <AzList kind base
                     feats=feats.clone() groups stubs source_titles show_source
-                    parents=parents.clone() selected focus />
+                    parents=parents.clone() notes selected focus />
             }
             .into_any()
         }
@@ -691,14 +726,20 @@ fn more_filters(
 }
 
 /// The order of the list: a native select, so a phone shows its own picker.
-fn sort_select(sort: Memo<ListSort>, on_change: impl Fn(ListSort) + 'static) -> AnyView {
-    let options = ListSort::ALL
+fn sort_select(
+    sort: Memo<ListSort>,
+    orders: [ListSort; 2],
+    on_change: impl Fn(ListSort) + 'static,
+) -> AnyView {
+    let options = [ListSort::Name, orders[0], orders[1]]
         .into_iter()
         .map(|order| {
             let label = match order {
                 ListSort::Name => "Name",
                 ListSort::RatingUp => "Lowest CR",
                 ListSort::RatingDown => "Highest CR",
+                ListSort::PriceUp => "Lowest price",
+                ListSort::PriceDown => "Highest price",
             };
             view! {
                 <option value=order.slug().unwrap_or("") selected=move || sort.get() == order>
@@ -1039,6 +1080,14 @@ mod tests {
         assert_eq!(
             left_out_line(kind, 2, 0, &words(&["CR"])),
             "2 creatures are not listed: the library has no CR for them."
+        );
+    }
+
+    #[test]
+    fn the_line_on_left_out_items_says_they_have_no_single_price() {
+        assert_eq!(
+            left_out_line(EntryKind::Item, 2820, 0, &["single price".to_string()]),
+            "2,820 items are not listed: the library has no single price for them."
         );
     }
 

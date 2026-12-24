@@ -257,9 +257,36 @@ pub fn spell_level(level: u8) -> String {
     }
 }
 
+/// An amount of copper pieces in the coins the books print: `1,500 gp`, `5 sp`, `2 gp, 5 sp`.
+pub fn coins(copper: u64) -> String {
+    let parts: Vec<String> = [
+        (copper / 100, "gp"),
+        (copper % 100 / 10, "sp"),
+        (copper % 10, "cp"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, coin)| format!("{} {coin}", count(n)))
+    .collect();
+    if parts.is_empty() {
+        "0 gp".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_amount_reads_in_its_coins() {
+        assert_eq!(coins(150_000), "1,500 gp");
+        assert_eq!(coins(50), "5 sp");
+        assert_eq!(coins(1), "1 cp");
+        assert_eq!(coins(255), "2 gp, 5 sp, 5 cp");
+        assert_eq!(coins(0), "0 gp");
+    }
 
     #[test]
     fn month_and_year_use_a_fixed_english_table() {

@@ -176,7 +176,8 @@ impl Scope {
         // engine matches them: a spell has one school, so any of them keeps it.
         let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
         for (field, value) in &self.facets {
-            if field == "creature_group" {
+            // Prices follow the noun.
+            if field == "creature_group" || field == "price_band" {
                 continue;
             }
             let phrase = facet_phrase(field, value);
@@ -237,6 +238,15 @@ impl Scope {
         } else {
             format!("{} {noun}", facets.join(" "))
         };
+        let prices: Vec<String> = self
+            .facets
+            .iter()
+            .filter(|(field, _)| field == "price_band")
+            .map(|(field, value)| facet_label(field, value).to_lowercase())
+            .collect();
+        if !prices.is_empty() {
+            phrase = format!("{phrase} priced {}", prices.join(" or "));
+        }
         if let Some(title) = &self.source_title {
             phrase = format!("{phrase} in {title}");
         }
@@ -518,6 +528,8 @@ mod tests {
             "Search Wizard archetypes"
         );
         // A category names the items itself, so the kind is not said twice.
+        let cheap = scope(EntryKind::Item, "price_band", "0-1");
+        assert_eq!(cheap.placeholder(), "Search items priced up to 1 gp");
         let rods = scope(EntryKind::Item, "item_category", "Rods");
         assert_eq!(rods.placeholder(), "Search Rods");
         assert_eq!(rods.label(), "Rods");

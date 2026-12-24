@@ -167,14 +167,14 @@ impl RowFacets {
         field: &str,
         n: usize,
         chosen: &[(String, String)],
-        rank: fn(&str) -> Option<u32>,
-    ) -> Vec<Option<u32>> {
+        rank: fn(&str) -> Option<u64>,
+    ) -> Vec<Option<u64>> {
         let picks: Vec<&str> = chosen
             .iter()
             .filter(|(f, _)| f == field)
             .map(|(_, value)| value.as_str())
             .collect();
-        let mut lowest: Vec<Option<u32>> = vec![None; n];
+        let mut lowest: Vec<Option<u64>> = vec![None; n];
         for value in self.values(field) {
             let picked =
                 picks.is_empty() || picks.iter().any(|p| p.eq_ignore_ascii_case(&value.value));
