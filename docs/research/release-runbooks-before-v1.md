@@ -252,7 +252,7 @@ Keep the previous release's `content/` directory outside `dist/` and `generated/
    `bytes` of that row in the live `content/manifest.json`. The SHA-256 equals the row's `sha256`.
 
 The result is the release's `docs/status/YYYY-MM-DD-<slug>.md` entry
-([Verify publication](../releasing.md#verify-publication), step 4). It records the schema versions exercised, the
+([Verify publication](../releasing.md#verify-publication), step 7). It records the schema versions exercised, the
 Chromium and WebKit results of steps 1 to 6, the iPhone simulator reading of step 7, and the live
 header and hash check of step 8, separate from CI and the deployment. Do not promote until steps 1
 to 7 pass.
