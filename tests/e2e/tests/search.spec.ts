@@ -2545,7 +2545,7 @@ async function checkInactiveResults(page: Page, width: number) {
   const checkNotice = async () => {
     await expect(page).toHaveURL(new RegExp(address + "$"));
     const notice = page.locator(".disabled-book-notice");
-    await expect(notice).toContainText("Search hides it by default. You can show inactive matches for one search.");
+    await expect(notice).toHaveText(`${offNotice("ref/invtalent/domino-effect").text} Manage books`);
     await expect(notice.getByRole("link", { name: "Manage books" })).toHaveAttribute("href", offNotice("ref/invtalent/domino-effect").href);
     expect(await storedMeta(page, "disabled_books")).toEqual(saved);
   };

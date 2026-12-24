@@ -6,6 +6,7 @@ use crate::views::footnotes;
 use crate::views::icons;
 use crate::views::rich::{keyed_headings, plain_text};
 use cast_iron_schema::headings::feature_heads;
+use cast_iron_schema::stat_layout;
 use cast_iron_schema::{Block, EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
 
@@ -46,14 +47,38 @@ fn is_publication_heading(heading: &Heading, publication_titles: &[String]) -> b
         .any(|publication| publication.trim().eq_ignore_ascii_case(title))
 }
 
-/// The outline stops: body headings minus publication names, and on a very long page minus its
-/// deepest levels. The filtered list keeps the renderer's keys, so every remaining link still
-/// reaches its heading, and a heading that the list leaves out keeps its address.
+/// The keys of the headings that the page does not draw, because the strip of a stat block took
+/// all that stood under them.
+fn emptied(body: &[Block]) -> Vec<String> {
+    if !body
+        .iter()
+        .any(|block| matches!(block, Block::StatBlock { .. }))
+    {
+        return Vec::new();
+    }
+    let layouts = stat_layout::layouts(body);
+    let gone = |block: &Block| {
+        layouts
+            .iter()
+            .any(|(index, layout)| layout.draws_nothing() && std::ptr::eq(&body[*index], block))
+    };
+    keyed_headings(body)
+        .into_iter()
+        .filter_map(|(block, key)| key.filter(|_| gone(block)))
+        .collect()
+}
+
+/// The outline stops: body headings minus publication names and headings without text, and on a
+/// very long page minus its deepest levels. The filtered list keeps the renderer's keys, so every
+/// remaining link still reaches its heading, and a heading that the list leaves out keeps its
+/// address.
 fn contents(body: &[Block], publication_titles: &[String]) -> Vec<Heading> {
+    let emptied = emptied(body);
     limit_depth(
         headings(body)
             .into_iter()
             .filter(|heading| !is_publication_heading(heading, publication_titles))
+            .filter(|heading| !emptied.contains(&heading.anchor))
             .collect(),
     )
 }
@@ -293,6 +318,31 @@ mod tests {
         assert!(contents(&[h(2, "  blood of shadows ", "b")], &titles).is_empty());
         // With no publication list the outline is unchanged.
         assert_eq!(contents(&body, &[]).len(), 4);
+    }
+
+    #[test]
+    fn a_heading_whose_rows_moved_into_the_strip_is_no_section() {
+        let stats = |rows: &[(&str, &str)]| Block::StatBlock {
+            title: None,
+            rows: rows
+                .iter()
+                .map(|(label, value)| cast_iron_schema::StatRow {
+                    label: (*label).into(),
+                    value: vec![Inline::text(*value)],
+                })
+                .collect(),
+        };
+        let body = vec![
+            stats(&[("CR", "1"), ("Init", "+0")]),
+            h(3, "Defense", "defense"),
+            stats(&[("AC", "10"), ("hp", "13"), ("Fort", "+1")]),
+            h(3, "Offense", "offense"),
+            stats(&[("Speed", "30 ft.")]),
+        ];
+        let titles: Vec<String> = contents(&body, &[]).into_iter().map(|h| h.title).collect();
+        assert_eq!(titles, ["Offense"]);
+        // Its address stays, so a saved link to it still opens the statistics.
+        assert_eq!(headings(&body)[0].anchor, "defense");
     }
 
     #[test]

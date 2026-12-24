@@ -545,7 +545,7 @@ fn levels_line(rows: &[(String, u8)]) -> Option<String> {
 }
 
 /// The add-on's body as the base page shows it: no stat block, because the entry's own stat
-/// block keeps the page's only accent rule, and every heading as a bold paragraph, so the
+/// block is the page's only one, and every heading as a bold paragraph, so the
 /// section's `h2` and the add-on's `h3` title stay its only headings.
 pub fn attached_body(body: &[Block]) -> Vec<Block> {
     body.iter()

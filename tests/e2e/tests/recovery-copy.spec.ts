@@ -416,19 +416,18 @@ test("A chapter that the book does not have is Chapter unavailable, with its own
   await expect(page.getByRole("heading", { level: 1, name: corebook.title, exact: true })).toBeVisible();
 });
 
-test("An entry of a turned-off book says so, and mentions Starred only when it is starred", async ({ page }) => {
+test("An entry of a turned-off book says so in one sentence, starred or not", async ({ page }) => {
   expect(thirdParty.length).toBeGreaterThan(0);
   const stub = corpus.catalog.entries.find((candidate: any) => candidate.source === thirdParty[0].id)!;
   await installLibrary(page);
   await waitControlled(page);
   await page.goto(`#/entry/${stub.id}`);
   const notice = page.locator(".disabled-book-notice");
-  await expect(notice).toContainText(`${offNotice(stub.id).text} Search hides it by default. You can show inactive matches for one search.`);
+  await expect(notice).toHaveText(`${offNotice(stub.id).text} Manage books`);
   await expect(notice.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", offNotice(stub.id).href);
-  await expect(notice).not.toContainText("Starred");
   expect(await visibleText(page)).not.toMatch(OLD_STATE_WORDS);
   await page.locator(".bookmark-toggle").click();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
-  await expect(notice).toContainText("It stays in your Starred list.");
+  await expect(notice).toHaveText(`${offNotice(stub.id).text} Manage books`);
   await capture(page, "entry-book-turned-off");
 });
