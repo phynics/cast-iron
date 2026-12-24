@@ -1633,7 +1633,7 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
-    hold_page(offset.is_some());
+    hold_page(restores_offset());
     offset
 }
 
@@ -1700,7 +1700,8 @@ pub fn restore_offset(y: f64) {
     reopen_disclosures();
     // The browser can have scrolled there already. The jump before this arrival is over all the same.
     mark_scroll();
-    return_to(y, left_by().as_ref());
+    // An address that is rewritten on the entry on screen is no return to an old control.
+    return_to(y, left_by().filter(|_| restores_offset()).as_ref());
 }
 
 /// The control that the reader left the page on screen by.
@@ -1947,10 +1948,14 @@ fn follow_reader() {
                 true
             };
             if on_page {
-                let pressed = (event.type_() == "click")
-                    .then(|| pressed_control(&event))
-                    .flatten();
+                let is_click = event.type_() == "click";
+                let pressed = is_click.then(|| pressed_control(&event)).flatten();
+                // A link that is pressed right after a scroll leaves the page before the scroll
+                // event of that frame, so the press saves the offset too.
                 restore(|restore| restore.reader_acts(pressed));
+                if is_click {
+                    remember_scroll();
+                }
             }
         },
     );
