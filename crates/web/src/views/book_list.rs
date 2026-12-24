@@ -21,6 +21,8 @@ use crate::route::{
 use crate::row_parents;
 use crate::views::book::go_to_row;
 use crate::views::browse::{RowParents, arranged, row_parents_of};
+use crate::views::categories;
+use crate::views::icons;
 use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
 use crate::views::section_switcher::reveal_current;
@@ -301,6 +303,33 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
             push(&book.route(Part::Kind(kind), sort, name.get_untracked()));
         })
     };
+    let filter = categories::has_filters(kind).then(|| {
+        let limited = Route::browse_kind(kind).with_source(Some(book.source.clone()));
+        let href = move || {
+            // Only a list that filters in place has a field for the text.
+            let text = if categories::filters_in_place(kind) {
+                name.get()
+            } else {
+                String::new()
+            };
+            limited.clone().with_name(text).href()
+        };
+        let title = book
+            .library
+            .source(&book.source)
+            .map(|source| source.title.as_str());
+        let label = format!(
+            "Filter the {} of {}",
+            kind_count(kind, total),
+            title.unwrap_or_default()
+        );
+        view! {
+            <a class="page-link" href=href aria-label=label>
+                <span>"Filter"</span>
+                {icons::chevron_right_large()}
+            </a>
+        }
+    });
 
     // The numbers decide the page order of a book with chapters, so its rows wait for all of them.
     let waits = book.chaptered;
@@ -360,7 +389,10 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     view! {
         <section class="book-part" aria-labelledby="book-part-head">
             <h2 class="sr-only" id="book-part-head">{kind.label()}</h2>
-            <div class="book-part-tools">{field}{order}</div>
+            <div class="book-part-tools">
+                {field}
+                <div class="book-part-order">{order}{filter}</div>
+            </div>
             <p class="status book-part-status" role="status">{status}</p>
             {list}
         </section>

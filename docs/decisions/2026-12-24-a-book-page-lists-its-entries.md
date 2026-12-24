@@ -1,8 +1,8 @@
 ---
 title: "A book page lists its entries"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-an-open-kind-of-a-book-links-to-its-filters"]
 issues: [1014]
 prs: []
 area: ui
