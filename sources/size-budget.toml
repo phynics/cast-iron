@@ -80,4 +80,7 @@ largest_file_bytes = 30970000
 # The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
-wasm_bytes = 4177000
+# Statistics as printed, with a strip of play values (#1013, #911): the rules that place every known
+# label of spells, items, hazards, afflictions and creatures (crates/schema/src/stat_layout.rs), and the
+# lines and strips that draw them. Added 66,608 bytes. Measured 4,240,827 bytes.
+wasm_bytes = 4244000
