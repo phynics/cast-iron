@@ -233,8 +233,9 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await expect(bonuses(page)).toHaveText(["+8", "+0"]);
   expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4) · Iterative");
 
+  // The change of one roll is not an option of the turn.
   await button(page, "Clear turn").click();
-  await expect(bonuses(page)).toHaveText(["+10", "+5"]);
+  await expect(bonuses(page)).toHaveText(["+10", "+0"]);
   await expect(page.getByText("Turn cleared.")).toBeVisible();
   await button(page, "Undo").click();
   await expect(toggle(turn(page), "Power Attack")).toBeChecked();
@@ -448,7 +449,8 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
   await button(sheet(page), "Save").click();
   await done(page);
   await expect(rolls(page)).toHaveCount(3);
-  const named = rolls(page).last();
+  // A named attack stands with the rolls of its base attack.
+  const named = rolls(page).nth(1);
   await expect(named).toContainText("Trip · Staff");
   await expect(named.locator("b")).toHaveText("+8");
 
@@ -463,7 +465,7 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
   };
   await change("Off hand", "Off training", "3", "5");
   await change("Primary hand", "Main training", "1", "2");
-  await expect(bonuses(page)).toHaveText(["+11", "+6", "+11"]);
+  await expect(bonuses(page)).toHaveText(["+11", "+11", "+6"]);
   const sum = await openRoll(page, named);
   await expect(part(sum, "To hit", "Off training")).toHaveText("+3");
   await expect(part(sum, "Damage", "Off training")).toHaveText("+5");
@@ -474,18 +476,18 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
   await expect(choose(sheet(page), "This roll")).toBeChecked();
   await number(sheet(page), "To hit").fill("2");
   await button(sheet(page), "Save").click();
-  await expect(bonuses(page).last()).toHaveText("+13");
+  await expect(named.locator("b")).toHaveText("+13");
   await row(sum, "Undo changes to this roll").click();
   await closeRoll(page);
-  await expect(bonuses(page).last()).toHaveText("+11");
+  await expect(named.locator("b")).toHaveText("+11");
 
   // A condition stays out of the totals.
   await row(turn(page), "Add a change").click();
   await number(sheet(page), "To hit").fill("4");
   await sheet(page).getByLabel("Name", { exact: true }).fill("Smite");
-  await sheet(page).getByText("Conditional", { exact: true }).click();
+  await choose(sheet(page), "^Conditional").check();
   await button(sheet(page), "Save").click();
-  await expect(bonuses(page)).toHaveText(["+11", "+6", "+11"]);
+  await expect(bonuses(page)).toHaveText(["+11", "+11", "+6"]);
   await expect(page.locator(".attack-conditions")).toContainText("+4 Smite");
 
   await row(turn(page), "Smite").click();

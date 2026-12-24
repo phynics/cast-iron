@@ -8529,6 +8529,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 
 .tool-rows-head > h2 {
   margin: 0;
+  padding-block: var(--space-1);
   font-size: 1.0625rem;
 }
 
