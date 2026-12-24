@@ -26,8 +26,15 @@ value) of every stat block and of the class summary card.
   work for the corpus.
 - **Labels decide the layout, not the kind of entry.** A block with a save and an onset is an affliction
   wherever it stands, as the poison of an animal companion does. A row that no rule knows is a line.
-- **A check over the library, not a sample.** `cargo xtask stat-blocks` compares every word, link and raised
-  mark of the source rows with the layout. It runs in `cargo xtask content`.
+- **A check over the library, not a sample.** `cargo xtask stat-blocks` runs in `cargo xtask content`. For
+  each part of a page (between two headings of level 1 or 2, so for each stat set) it proves that every
+  word, link and raised mark of a row is drawn as often as the corpus has it, in a pair that belongs to a
+  row of the same label; that the label drawn is that label or its listed short form; and that no heading
+  stays over nothing or goes without its text. It does not prove the order of rows or words, punctuation,
+  brackets or case, nor that two rows with one label in one part keep their own values, nor whether a value
+  belongs in the strip. It ends at the layout: the renderer, the `changed` tags and a body that the client
+  changes before it draws it are outside it.
+- **A heading goes when the strip took all its rows.** Its address stays, so a saved link still works.
 - **Two forms of paragraph move into the block:** the class and type lines above an NPC's statistics, and
   the bold-label lines (`Save:`, `Onset:`) below the price of a poison. They are statistics that the corpus
   still keeps as text.

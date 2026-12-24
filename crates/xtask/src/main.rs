@@ -40,8 +40,9 @@ cargo xtask <command>
                              generated/content) with the client's reader, write it again and
                              fail unless the bytes match. `content` runs it after the compile
   stat-blocks [dir]          Lay out the statistics of every entry of a compiled library (default
-                             generated/content) as the client does and fail when a row, a word or
-                             a link is lost or drawn twice. `content` runs it after the compile
+                             generated/content) as the client does and fail when a word or a link
+                             is lost, drawn twice or drawn under another label. `content` runs it after
+                             the compile
   build-site [--public-url P]
                              Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). The default public URL is
@@ -492,7 +493,9 @@ fn entries_round_trip(content: &Path) -> Result {
 }
 
 /// Lays out the statistics of every entry of the library in `content` as the client does, and
-/// fails when a row, a word or a link of a stat block is lost or drawn twice (#1013, #911).
+/// fails when a value is lost, drawn twice or drawn under the label of another row, or when a
+/// heading stays without its text (#1013, #911). `stat_layout::faults` says what it does not see.
+/// Headings that have nothing under them in the corpus are listed, and do not fail the check.
 fn stat_blocks(content: &Path) -> Result {
     let manifest_path = content.join("manifest.json");
     let manifest: cast_iron_schema::ContentManifest = serde_json::from_slice(
@@ -502,6 +505,7 @@ fn stat_blocks(content: &Path) -> Result {
     .map_err(|e| format!("{} is not a content manifest: {e}", manifest_path.display()))?;
     let (mut blocks, mut rows) = (0usize, 0usize);
     let mut faults = Vec::new();
+    let mut bare = Vec::new();
     for file in &manifest.files {
         if !file.logical_path().contains("/entries/") {
             continue;
@@ -516,6 +520,11 @@ fn stat_blocks(content: &Path) -> Result {
                     rows += own.len();
                 }
             }
+            bare.extend(
+                cast_iron_schema::stat_layout::bare_headings(&entry.body)
+                    .into_iter()
+                    .map(|title| format!("  {}: {title}", entry.id)),
+            );
             faults.extend(
                 cast_iron_schema::stat_layout::faults(&entry.body)
                     .into_iter()
@@ -534,11 +543,20 @@ fn stat_blocks(content: &Path) -> Result {
             .collect::<Vec<_>>()
             .join("\n");
         return Err(format!(
-            "the layout of the stat blocks loses or repeats values ({} findings):\n{shown}",
+            "the layout of the stat blocks loses, repeats or mislabels values ({} findings):\n{shown}",
             faults.len()
         ));
     }
-    println!("stat blocks: {rows} rows of {blocks} blocks are each drawn once");
+    if !bare.is_empty() {
+        println!(
+            "headings with nothing under them in the corpus: {}\n{}",
+            bare.len(),
+            bare.join("\n")
+        );
+    }
+    println!(
+        "stat blocks: the values of {rows} rows of {blocks} blocks are each drawn once, under their label"
+    );
     Ok(())
 }
 

@@ -303,7 +303,6 @@ fn a_creature_in_one_block_gets_the_printed_sections() {
         drawn(&layout.parts),
         [
             "CR 9",
-            "Mystery row kept",
             "| AC 25 / touch 14 / flat-footed 21",
             "| hp 92 / 8d10+48",
             "| Fort +14",
@@ -325,6 +324,7 @@ fn a_creature_in_one_block_gets_the_printed_sections() {
             "| Cha 17",
             "== Ecology",
             "Treasure standard",
+            "Mystery row kept",
         ]
     );
 }
@@ -545,10 +545,98 @@ fn a_part_of_a_value_keeps_its_links_and_marks() {
 }
 
 #[test]
-fn the_proof_finds_a_lost_word_and_a_repeated_link() {
+fn a_heading_whose_rows_all_stand_in_the_strip_goes() {
+    let body = [
+        heading(2, "Shopkeep"),
+        block(&[("CR", "1"), ("Init", "+0")]),
+        heading(3, "Defense"),
+        block(&[("AC", "10"), ("hp", "13 (3d8)"), ("Fort", "+1")]),
+        heading(3, "Offense"),
+        block(&[("Speed", "30 ft.")]),
+    ];
+    let layouts = sound(&body);
+    assert!(layouts[&2].draws_nothing());
+    assert!(layouts[&3].draws_nothing());
+    assert!(!layouts.contains_key(&0) && !layouts.contains_key(&4));
+
+    // A heading with one row left stays, and so does one that the corpus leaves empty.
+    let body = [
+        block(&[("CR", "1")]),
+        heading(3, "Defense"),
+        block(&[("AC", "10"), ("hp", "13"), ("DR", "5/magic")]),
+        heading(3, "Habitat"),
+    ];
+    let layouts = sound(&body);
+    assert!(!layouts.contains_key(&1) && !layouts.contains_key(&3));
+    assert_eq!(bare_headings(&body), ["Habitat"]);
+}
+
+#[test]
+fn an_unknown_row_stands_in_the_section_of_the_row_before_it() {
+    let body = [
+        heading(4, "Defense"),
+        block(&[
+            ("AC", "2"),
+            ("Hardness", "20"),
+            ("hp", "1,200 (599)"),
+            ("Base Save", "+0"),
+        ]),
+    ];
+    let layouts = sound(&body);
+    // The heading above names the section, so the block does not repeat it.
+    assert_eq!(drawn(&layouts[&1].parts), ["| AC 2", "| hp 1,200 / 599"]);
+    assert_eq!(drawn(&layouts[&1].below), ["Hardness 20", "Base Save +0"]);
+
+    let body = [block(&[
+        ("CR", "1"),
+        ("Acquired", "by a bite"),
+        ("AC", "10"),
+        ("hp", "9"),
+        ("Speed", "30 ft."),
+        ("Draft", "2 horses"),
+    ])];
+    let layouts = sound(&body);
+    assert_eq!(
+        drawn(&layouts[&0].parts),
+        ["CR 1", "Acquired by a bite", "| AC 10", "| hp 9"]
+    );
+    assert_eq!(
+        drawn(&layouts[&0].below),
+        ["== Offense", "Speed 30 ft.", "Draft 2 horses"]
+    );
+}
+
+#[test]
+fn the_proof_counts_words_for_each_row_and_part_of_the_page() {
     let mut tally = Tally::default();
-    tally.words("20 ft., fly", -1);
-    tally.words("20 ft.", 1);
-    assert_eq!(tally.0["fly"], -1);
-    assert_eq!(tally.0["20"], 0);
+    tally.words(0, "Speed", "20 ft., fly", -1);
+    tally.words(0, "speed", "20 ft.", 1);
+    let count = |tally: &Tally, at: usize, row: &str, word: &str| {
+        tally.counts[&(at, row.to_string(), word.to_string())]
+    };
+    assert_eq!(count(&tally, 0, "speed", "fly"), -1);
+    assert_eq!(count(&tally, 0, "speed", "20"), 0);
+    // The right value under another label, or in another stat set, is no match.
+    tally.words(0, "Space", "10", -1);
+    tally.words(0, "Reach", "10", 1);
+    tally.words(1, "Space", "10", 1);
+    assert_eq!(count(&tally, 0, "space", "10"), -1);
+    assert_eq!(count(&tally, 0, "reach", "10"), 1);
+    assert_eq!(count(&tally, 1, "space", "10"), 1);
+}
+
+#[test]
+fn the_proof_takes_a_label_only_for_its_own_row() {
+    let named = |label: &str, row: &str| {
+        names_its_row(&Pair {
+            label: label.into(),
+            rows: vec![row.into()],
+            ..Pair::default()
+        })
+    };
+    assert!(named("Feats", "feats"));
+    assert!(named("AC", "Armor class"));
+    assert!(named("Dmg (M)", "Weapon: Dmg (M)"));
+    assert!(!named("Ref", "Fort"));
+    assert!(!named("Reach", "Space"));
 }

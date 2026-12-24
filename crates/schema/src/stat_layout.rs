@@ -3,9 +3,9 @@
 //! `2026-12-24-statistics-as-printed-with-a-strip`).
 //!
 //! The corpus keeps statistics as labelled rows. This module arranges them and never rewrites
-//! them: every word of a row's value is in the layout exactly once, a label that no rule knows
-//! becomes a line of its own, and [`faults`] proves both for a body. `cargo xtask content` runs
-//! it on every entry of the library.
+//! them: every word of a row's value is in the layout exactly once, beside the label of its row,
+//! and a label that no rule knows becomes a line of its own. [`faults`] checks both for a body,
+//! and says what it does not check. `cargo xtask content` runs it on every entry of the library.
 //!
 //! The client draws a [`Layout`] in the order it holds, so the order here is the order of the
 //! screen and of a screen reader.
@@ -77,6 +77,13 @@ pub struct Layout {
     pub below: Vec<Part>,
 }
 
+impl Layout {
+    /// The block draws nothing: its text moved into another block, or its heading lost its text.
+    pub fn draws_nothing(&self) -> bool {
+        self.title.is_none() && self.parts.is_empty() && self.below.is_empty()
+    }
+}
+
 /// The title that the import gave to each spell's block. It says nothing on a spell's page.
 const GENERIC_TITLE: &str = "Spell statistics";
 
@@ -142,9 +149,13 @@ fn cut(items: &[Inline], from: usize, to: usize) -> Vec<Inline> {
 #[derive(Clone)]
 struct Row {
     label: String,
+    /// The label that the corpus writes. A row that a rule cut from another keeps the other's.
+    source: String,
     key: String,
     value: Vec<Inline>,
     text: String,
+    /// The section of a creature's row, as [`sections_of`] finds it among its neighbours.
+    section: usize,
 }
 
 impl Row {
@@ -154,9 +165,11 @@ impl Row {
         let label = label.trim();
         Row {
             label: label.to_string(),
+            source: label.to_string(),
             key: label.to_lowercase(),
             value: value.to_vec(),
             text,
+            section: TOP,
         }
     }
 
@@ -170,7 +183,7 @@ impl Row {
     fn pair(&self, label: &str, value: Vec<Inline>) -> Pair {
         Pair {
             label: label.to_string(),
-            rows: vec![self.label.clone()],
+            rows: vec![self.source.clone()],
             value,
             ..Pair::default()
         }
@@ -178,6 +191,14 @@ impl Row {
 
     fn whole(&self, label: &str) -> Pair {
         self.pair(label, self.value.clone())
+    }
+
+    /// `value`, a part of this row, as a row with the label `label`.
+    fn cut_off(&self, label: &str, value: &[Inline]) -> Row {
+        Row {
+            source: self.source.clone(),
+            ..Row::new(label, value)
+        }
     }
 
     /// A small line without a label.
@@ -726,6 +747,16 @@ fn placed(row: &Row) -> (Option<usize>, u8, u8, String) {
     (None, UNKNOWN, 0, label)
 }
 
+/// Gives each row of the block that opens a creature its section. A row that no rule knows goes
+/// with the known row before it: the hardness of a vehicle follows its armor class.
+fn sections_of(rows: &mut [Row]) {
+    let mut last = TOP;
+    for row in rows {
+        last = placed(row).0.unwrap_or(last);
+        row.section = last;
+    }
+}
+
 /// The rows of a distance that the import cut to a bare number get the printed unit back.
 fn with_feet(row: &Row) -> Vec<Inline> {
     let bare = row.text.starts_with(|ch: char| ch.is_ascii_digit())
@@ -821,8 +852,9 @@ fn abilities(rows: &mut Vec<Row>) -> Option<Part> {
     Some(Part::Strip(Strip::Abilities, cells))
 }
 
-/// The lines of one section, in the printed order. A row that no rule knows keeps its place in
-/// the source among its like, after the attacks or the abilities it belongs to.
+/// The lines of one section, in the printed order. The rows that no rule knows keep the order of
+/// the source among each other. They stand after the known rows of the section, but in Defense
+/// before the line that starts with damage reduction.
 fn section_lines(rows: Vec<Row>) -> Vec<Line> {
     let mut rows: Vec<(u8, u8, String, Row)> = rows
         .into_iter()
@@ -969,7 +1001,7 @@ fn vitals(blocks: &mut BTreeMap<usize, Vec<Row>>) -> Option<Part> {
         let end = number_end(&row.text);
         let rest = row.text[end..].trim_start_matches([';', ' ']);
         (!rest.is_empty()).then(|| {
-            Row::new(
+            row.cut_off(
                 "Init",
                 &row.part(row.text.len() - rest.len(), row.text.len()),
             )
@@ -1021,7 +1053,7 @@ fn ac_modifiers(row: &Row) -> Option<(usize, Row)> {
     if let Some(Inline::Text { v }) = value.first_mut() {
         *v = v.trim_start_matches([';', ' ']).to_string();
     }
-    (!plain_text(&value).trim().is_empty()).then(|| (end, Row::new("AC modifiers", &value)))
+    (!plain_text(&value).trim().is_empty()).then(|| (end, row.cut_off("AC modifiers", &value)))
 }
 
 fn armor_class(row: &Row) -> Pair {
@@ -1129,7 +1161,8 @@ fn creature_parts(mut rows: Vec<Row>, kind: Vec<Line>, strip: Option<Part>) -> V
     let ability = abilities(&mut rows);
     let mut sections: Vec<Vec<Row>> = vec![Vec::new(); SECTIONS.len()];
     for row in rows {
-        sections[placed(&row).0.unwrap_or(TOP)].push(row);
+        // A row that the strip left behind, as the armor modifiers, has a rule of its own.
+        sections[placed(&row).0.unwrap_or(row.section)].push(row);
     }
     let mut ability = ability;
     let mut out = Vec::new();
@@ -1193,6 +1226,8 @@ fn paragraph_row(block: &Block) -> Option<Row> {
 
 /// The layouts of a body, by the index of the block that each one draws. Every top-level stat
 /// block has one. A paragraph whose text moved into a block has an empty one: it draws nothing.
+/// So has a heading when everything under it moved, as the `Defense` of an NPC whose rows all
+/// stand in the strip.
 pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
     let mut out = BTreeMap::new();
     // The rows of each stat block, and the block that opens the creature it belongs to.
@@ -1209,6 +1244,7 @@ pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
                     .collect();
                 if opens_creature(&rows, opener.is_some()) {
                     opener = Some(index);
+                    sections_of(&mut rows);
                 } else if opener.is_none() {
                     // A poison sold as an item prints its rows as paragraphs after the price.
                     let more: Vec<Row> =
@@ -1267,9 +1303,16 @@ pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
                 creature_parts(rows, kind.unwrap_or_default(), strips.remove(&index)).into_iter();
             let parts = sections.next().unwrap_or_default();
             let mut below = Vec::new();
+            // A heading of the corpus right above the block already names its section.
+            let above = match index.checked_sub(1).map(|before| &body[before]) {
+                Some(Block::Heading { content, .. }) => plain_text(content),
+                _ => String::new(),
+            };
             for (name, section) in SECTIONS[1..].iter().zip(sections) {
                 if !section.is_empty() {
-                    below.push(Part::Section(name));
+                    if above.trim() != *name {
+                        below.push(Part::Section(name));
+                    }
                     below.extend(section);
                 }
             }
@@ -1307,6 +1350,24 @@ pub fn layouts(body: &[Block]) -> BTreeMap<usize, Layout> {
         framed |= layout.framed;
         out.insert(index, layout);
     }
+    // From the end, so that a heading over emptied headings goes too.
+    if out.values().any(Layout::draws_nothing) {
+        for (index, block) in body.iter().enumerate().rev() {
+            let Block::Heading { level: own, .. } = block else {
+                continue;
+            };
+            let mut under = (index + 1..body.len())
+                .take_while(
+                    |at| !matches!(&body[*at], Block::Heading { level, .. } if level <= own),
+                )
+                .map(|at| out.get(&at).is_some_and(Layout::draws_nothing))
+                .peekable();
+            // A heading that has nothing under it in the corpus is the corpus's to repair.
+            if under.peek().is_some() && under.all(|nothing| nothing) {
+                out.insert(index, Layout::default());
+            }
+        }
+    }
     out
 }
 
@@ -1324,82 +1385,226 @@ pub fn plain(rows: &[StatRow]) -> Layout {
 
 // ---- the proof ----------------------------------------------------------------------------
 
-/// What a reader can find in a body: each word, each link and each label, with its count.
+/// The labels that are drawn in another form than the corpus writes them. [`faults`] takes no
+/// other change of a label than its case, so a new short form needs a line here.
+const RENAMED: &[(&str, &str)] = &[
+    ("challenge rating", "CR"),
+    ("experience points", "XP"),
+    ("initiative", "Init"),
+    ("armor class", "AC"),
+    ("armor class", "AC modifiers"),
+    ("ac", "AC modifiers"),
+    ("hit points", "hp"),
+    ("defensive ability", "Defensive Abilities"),
+    ("spec att", "Special Attacks"),
+    ("base attack bonus", "Base Atk"),
+    ("combat maneuver bonus", "CMB"),
+    ("combat maneuver defense", "CMD"),
+    ("special qualities", "SQ"),
+];
+
+/// Whether the drawn label of `pair` names one of its rows.
+fn names_its_row(pair: &Pair) -> bool {
+    // The label is a part of the value, so its words are counted with the value.
+    if pair.in_value {
+        return true;
+    }
+    let label = pair.label.to_lowercase();
+    pair.rows.iter().any(|row| {
+        let row = row.to_lowercase();
+        label == row
+            || row.strip_prefix("weapon: ") == Some(&label)
+            || RENAMED.contains(&(row.as_str(), &pair.label))
+    })
+}
+
+/// The words, links and raised marks of values, counted for each part of the page (between two
+/// headings of level 1 or 2, so for each stat set) and each row label.
 #[derive(Default)]
-struct Tally(BTreeMap<String, i64>);
+struct Tally {
+    counts: BTreeMap<(usize, String, String), i64>,
+    /// The labels of rows that one pair draws together, as `Reach P` in `Reach`: the first one.
+    joined: BTreeMap<String, String>,
+}
 
 impl Tally {
-    fn add(&mut self, key: String, by: i64) {
-        *self.0.entry(key).or_default() += by;
+    fn add(&mut self, at: usize, row: &str, key: String, by: i64) {
+        let row = row.trim().to_lowercase();
+        let row = self.joined.get(&row).cloned().unwrap_or(row);
+        *self.counts.entry((at, row, key)).or_default() += by;
     }
 
-    fn words(&mut self, text: &str, by: i64) {
+    fn words(&mut self, at: usize, row: &str, text: &str, by: i64) {
         for word in text.split_whitespace() {
             let word = word
                 .trim_matches(['(', ')', '[', ']', ',', ';', ':'])
                 .to_lowercase()
                 .replace('—', "-");
             if !word.is_empty() {
-                self.add(word, by);
+                self.add(at, row, word, by);
             }
         }
     }
 
-    fn value(&mut self, items: &[Inline], by: i64) {
+    fn value(&mut self, at: usize, row: &str, items: &[Inline], by: i64) {
         let mut text = String::new();
         flat(items, &mut text);
-        self.words(&text, by);
-        self.nodes(items, by);
+        self.words(at, row, &text, by);
+        self.nodes(at, row, items, by);
     }
 
-    fn nodes(&mut self, items: &[Inline], by: i64) {
+    fn nodes(&mut self, at: usize, row: &str, items: &[Inline], by: i64) {
         for item in items {
             match item {
                 Inline::Link { target, anchor, c } => {
-                    self.add(format!("link to {target} {anchor:?}"), by);
-                    self.nodes(c, by);
+                    self.add(at, row, format!("link to {target} {anchor:?}"), by);
+                    self.nodes(at, row, c, by);
                 }
                 Inline::Sup { c } => {
-                    self.add("a raised mark".to_string(), by);
-                    self.nodes(c, by);
+                    self.add(at, row, "a raised mark".to_string(), by);
+                    self.nodes(at, row, c, by);
                 }
-                Inline::Em { c } | Inline::Strong { c } | Inline::Sub { c } => self.nodes(c, by),
+                Inline::Em { c } | Inline::Strong { c } | Inline::Sub { c } => {
+                    self.nodes(at, row, c, by);
+                }
                 Inline::Text { .. } | Inline::Break => {}
             }
         }
     }
 
-    fn pair(&mut self, pair: &Pair, labels: &mut BTreeMap<String, i64>) {
-        self.value(&pair.value, 1);
+    /// A pair without a row is a line that the corpus keeps as a paragraph; its row is ``.
+    fn pair(&mut self, at: usize, pair: &Pair, labels: &mut BTreeMap<String, i64>) {
+        let row = pair.rows.first().map_or("", String::as_str);
+        self.value(at, row, &pair.value, 1);
         if pair.in_value {
-            self.words(&pair.label, 1);
+            self.words(at, row, &pair.label, 1);
         }
         for row in &pair.rows {
             *labels.entry(row.clone()).or_default() += 1;
         }
         for under in &pair.under {
-            self.pair(under, labels);
+            self.pair(at, under, labels);
         }
     }
 }
 
-/// What the layouts of `body` lose or draw twice: empty for a sound one. Each finding is a
-/// sentence for a maintainer. The unit `ft.` that a bare distance gets back is no finding.
+/// The headings among `blocks` that stand over nothing: the end or a heading of the same or a
+/// higher level follows directly.
+fn bare(blocks: &[(usize, &Block)]) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    for (at, (index, block)) in blocks.iter().enumerate() {
+        let Block::Heading { level: own, .. } = block else {
+            continue;
+        };
+        let over = match blocks.get(at + 1) {
+            Some((_, Block::Heading { level, .. })) => level > own,
+            next => next.is_some(),
+        };
+        if !over {
+            out.insert(*index);
+        }
+    }
+    out
+}
+
+/// The titles of the headings that have nothing under them in the corpus itself. No layout made
+/// them so, and they are no fault of one.
+pub fn bare_headings(body: &[Block]) -> Vec<String> {
+    let blocks: Vec<(usize, &Block)> = body.iter().enumerate().collect();
+    bare(&blocks)
+        .into_iter()
+        .map(|at| title_of(&body[at]))
+        .collect()
+}
+
+fn title_of(block: &Block) -> String {
+    match block {
+        Block::Heading { content, .. } => plain_text(content),
+        _ => String::new(),
+    }
+}
+
+/// What the layouts of `body` get wrong: empty for a sound one. Each finding is a sentence for a
+/// maintainer.
+///
+/// It compares the rows of the top-level stat blocks, and the paragraphs that moved into them,
+/// with the layouts, separately for each part of the page between two headings of level 1 or 2:
+///
+/// - each word, link and raised mark of a value is drawn as often as the corpus has it, in a
+///   pair that belongs to a row of the same label;
+/// - the label drawn is the label of that row, in any case, or its form in `RENAMED`;
+/// - no heading loses all its text to the strip and stays, and none goes that has text.
+///
+/// It does not see:
+///
+/// - the order of rows and words, punctuation, brackets, the case of a letter, and whether a
+///   value stands in a line or in the strip;
+/// - two rows of one part of the page that share a label and swap their values, and an exchange
+///   between rows that one pair draws together (`School` with its descriptors);
+/// - the unit `ft.` that a bare distance gets back, beyond its count;
+/// - a stat block inside a list or a quote, which draws as printed;
+/// - anything the client does: how `rich.rs` draws a layout, its `changed` tags, and a body that
+///   the client changes before it draws it.
 pub fn faults(body: &[Block]) -> Vec<String> {
     let layouts = layouts(body);
     let mut tally = Tally::default();
     let mut labels: BTreeMap<String, i64> = BTreeMap::new();
     let mut out = Vec::new();
+    let mut drawn_pairs: Vec<(usize, &Pair)> = Vec::new();
+    let mut parts_of_page = Vec::new();
+    let mut at = 0;
+    for block in body {
+        at += usize::from(matches!(block, Block::Heading { level, .. } if *level <= 2));
+        parts_of_page.push(at);
+    }
+    for (index, layout) in &layouts {
+        for part in layout.parts.iter().chain(&layout.below) {
+            let pairs: Vec<&Pair> = match part {
+                Part::Section(_) => Vec::new(),
+                Part::Lines(lines) => lines.iter().flat_map(|line| &line.pairs).collect(),
+                Part::Strip(_, cells) => cells.iter().collect(),
+            };
+            for pair in pairs {
+                if pair.label.is_empty() {
+                    out.push("a line or a cell of the strip has no label".to_string());
+                }
+                drawn_pairs.push((parts_of_page[*index], pair));
+            }
+        }
+    }
+    for (_, pair) in &drawn_pairs {
+        let labelled = pair.under.iter().filter(|under| !under.label.is_empty());
+        for pair in std::iter::once(*pair).chain(labelled) {
+            if !pair.rows.is_empty() && !names_its_row(pair) {
+                out.push(format!(
+                    "a row labelled {} is drawn as {}",
+                    pair.rows.join(", "),
+                    pair.label
+                ));
+            }
+            if pair.rows.is_empty() && !pair.hidden {
+                out.push(format!("no row has the value drawn as {}", pair.label));
+            }
+        }
+        for row in pair.rows.iter().skip(1) {
+            tally
+                .joined
+                .insert(row.to_lowercase(), pair.rows[0].to_lowercase());
+        }
+    }
     // The unit that a creature's bare distance gets back is no printed word of the row.
-    let mut units = 0;
+    let mut units: BTreeMap<(usize, String), i64> = BTreeMap::new();
     for (index, block) in body.iter().enumerate() {
+        let at = parts_of_page[index];
         match block {
             Block::StatBlock { rows, .. } => {
                 for row in rows {
-                    tally.value(&row.value, -1);
+                    tally.value(at, &row.label, &row.value, -1);
                     *labels.entry(row.label.trim().to_string()).or_default() -= 1;
                     let row = Row::new(&row.label, &row.value);
-                    units += i64::from(with_feet(&row).len() > row.value.len());
+                    if with_feet(&row).len() > row.value.len() {
+                        *units.entry((at, row.key)).or_default() += 1;
+                    }
                 }
                 if !layouts.contains_key(&index) {
                     out.push(format!("block {index} has no layout"));
@@ -1408,50 +1613,60 @@ pub fn faults(body: &[Block]) -> Vec<String> {
             Block::Paragraph { content, .. } if layouts.contains_key(&index) => {
                 match paragraph_row(block) {
                     Some(row) => {
-                        tally.value(&row.value, -1);
+                        tally.value(at, &row.label, &row.value, -1);
                         *labels.entry(row.label).or_default() -= 1;
                     }
-                    None => tally.value(content, -1),
+                    None => tally.value(at, "", content, -1),
                 }
             }
             _ => {}
         }
     }
     let mut drawn = BTreeMap::new();
-    for layout in layouts.values() {
-        for part in layout.parts.iter().chain(&layout.below) {
-            match part {
-                Part::Section(_) => {}
-                Part::Lines(lines) => {
-                    for pair in lines.iter().flat_map(|line| &line.pairs) {
-                        if pair.label.is_empty() {
-                            out.push("a line has no label".to_string());
-                        }
-                        tally.pair(pair, &mut drawn);
-                    }
-                }
-                Part::Strip(_, cells) => {
-                    for cell in cells {
-                        if cell.label.is_empty() {
-                            out.push("a cell of the strip has no label".to_string());
-                        }
-                        tally.pair(cell, &mut drawn);
-                    }
-                }
-            }
-        }
+    for (at, pair) in &drawn_pairs {
+        tally.pair(*at, pair, &mut drawn);
     }
-    for (word, count) in tally.0 {
+    for ((at, row, word), count) in tally.counts {
         match count {
             0 => {}
-            1.. if word == "ft." && count <= units => {}
-            1.. => out.push(format!("drawn {count} times too often: {word}")),
-            _ => out.push(format!("lost {} times: {word}", -count)),
+            1.. if word == "ft."
+                && units
+                    .get(&(at, row.clone()))
+                    .is_some_and(|units| count <= *units) => {}
+            1.. => out.push(format!("drawn {count} times too often in {row}: {word}")),
+            _ => out.push(format!("lost {} times in {row}: {word}", -count)),
         }
     }
     for (label, count) in labels {
         if drawn.get(&label).copied().unwrap_or_default() < -count {
             out.push(format!("no line draws a row labelled {label}"));
+        }
+    }
+    let source: Vec<(usize, &Block)> = body.iter().enumerate().collect();
+    let gone = |index: &usize| layouts.get(index).is_some_and(Layout::draws_nothing);
+    let stays: Vec<(usize, &Block)> = source
+        .iter()
+        .filter(|(index, _)| !gone(index))
+        .copied()
+        .collect();
+    for index in bare(&stays).difference(&bare(&source)) {
+        out.push(format!(
+            "the heading {} stands over nothing",
+            title_of(&body[*index])
+        ));
+    }
+    for (index, block) in &source {
+        let Block::Heading { level: own, .. } = block else {
+            continue;
+        };
+        let next = stays.iter().find(|(at, _)| at > index);
+        let over = next
+            .is_some_and(|(_, next)| !matches!(next, Block::Heading { level, .. } if level <= own));
+        if gone(index) && over {
+            out.push(format!(
+                "the heading {} is gone, but not its text",
+                title_of(block)
+            ));
         }
     }
     out

@@ -592,6 +592,11 @@ impl Renderer {
 
     fn block(&mut self, item: &Block, top: bool) -> AnyView {
         match item {
+            // All its rows stand in the strip of the block above. Its address stays.
+            Block::Heading { .. } if self.layouts.contains_key(&std::ptr::from_ref(item)) => {
+                let key = self.keys.get(&std::ptr::from_ref(item)).cloned().flatten();
+                view! { <div id=key.as_deref().map(heading_dom_id)></div> }.into_any()
+            }
             Block::Heading {
                 level,
                 content,
@@ -1123,6 +1128,9 @@ impl Renderer {
     /// label-and-value lists, in the order of the screen. The parts are built in that order too,
     /// so the markers of a note count in it.
     fn stat_block(&mut self, layout: &Layout) -> AnyView {
+        if layout.draws_nothing() {
+            return ().into_any();
+        }
         let title_id = layout.title.as_ref().map(|_| unique("stat"));
         let heading = layout.title.clone().map(|title| {
             view! { <p class="stat-title" id=title_id.clone()>{title}</p> }

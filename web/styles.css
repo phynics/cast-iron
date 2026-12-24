@@ -16,7 +16,7 @@
   --ink-dim: #72685d;
   --line: #d3c8b7;
   /* Control edges (WCAG 1.4.11, 3:1 or more). Dividers and cards keep --line; a control's own border uses this.
-     Light #857a6d against bg #f4efe6 3.67, surface #fbf8f2 3.96, surface-2 #ebe4d8 3.32, stat-bg #efe8da 3.44. */
+     Light #857a6d against bg #f4efe6 3.67, surface #fbf8f2 3.96, surface-2 #ebe4d8 3.32. */
   --control-edge: #857a6d;
   --accent: #a2411a;
   --accent-ink: #fff8ef;
@@ -28,7 +28,6 @@
   --mark-ink: #2a2521;
   /* Under a match in a result title, which keeps the accent color: 4.5:1 or more in both themes. */
   --mark-title-bg: #f5dfa0;
-  --stat-bg: #efe8da;
   --shadow-edge: rgba(42, 37, 33, 0.22);
   --backdrop: rgba(0, 0, 0, 0.45);
 
@@ -77,7 +76,7 @@
     --ink-muted: #b4a99c;
     --ink-dim: #a09589;
     --line: #4b433b;
-    /* Dark #857a6e against bg #14110f 4.48, surface #221e1b 3.94, surface-2 #332d27 3.24, stat-bg #2b2623 3.57. */
+    /* Dark #857a6e against bg #14110f 4.48, surface #221e1b 3.94, surface-2 #332d27 3.24. */
     --control-edge: #857a6e;
     --accent: #e5864f;
     --accent-ink: #1c1917;
@@ -88,7 +87,6 @@
     --mark-bg: #6e5410;
     --mark-ink: #fbf3e2;
     --mark-title-bg: #3d2f0f;
-    --stat-bg: #2b2623;
     --shadow-edge: rgba(0, 0, 0, 0.55);
   }
 }
@@ -116,7 +114,6 @@
   --mark-bg: #6e5410;
   --mark-ink: #fbf3e2;
   --mark-title-bg: #3d2f0f;
-  --stat-bg: #2b2623;
   --shadow-edge: rgba(0, 0, 0, 0.55);
 }
 
