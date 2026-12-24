@@ -2,7 +2,7 @@
 title: "Test scope: owner rules of 2026-11-17"
 date: 2026-11-17
 status: partly-superseded
-superseded_by: ["2026-12-23-full-tests-only-before-a-release-or-after-a-substantial-change"]
+superseded_by: ["2026-12-23-full-tests-only-before-a-release-or-after-a-substantial-change", "2026-12-24-no-full-tests-for-a-single-pull-request"]
 issues: [462]
 prs: []
 area: process
