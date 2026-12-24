@@ -229,6 +229,7 @@ fn fold_row(fold: &Fold, node: &ChainNode, needs: Option<String>) -> AnyView {
     view! {
         <li class="chain-branch">
             <details
+                data-keep=node.id.to_string()
                 on:toggle=move |ev| {
                     if event_target::<web_sys::HtmlDetailsElement>(&ev).open() {
                         opened.set(true);
@@ -341,6 +342,7 @@ fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
             view! {
                 <li class="chain-head" node_ref=row>
                     <details
+                        data-keep=head.id.to_string()
                         open=is_wanted
                         on:toggle=move |ev| {
                             let open = event_target::<web_sys::HtmlDetailsElement>(&ev).open();
@@ -378,10 +380,11 @@ fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
 
 /// Writes the chain the reader opened into the address, in place of the current history entry,
 /// so Back from one of its feats returns to the chain. Closing the chain that the address names
-/// clears it; any other chain leaves the address alone.
+/// clears it; any other chain leaves the address alone. So does a chain that the app opens again
+/// after Back.
 fn remember_open(address: ReadSignal<Route>, head: &EntryId, open: bool) {
     let current = match address.get_untracked() {
-        Route::FeatChains { open } => open,
+        Route::FeatChains { open } if !route::is_reopening() => open,
         _ => return,
     };
     let target = if open {

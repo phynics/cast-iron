@@ -24,7 +24,7 @@ const BROWSER_SCROLLS: f64 = 1000.0;
 
 /// The form of [`Saved`]. A record in another form is ignored, so raise it with any change to what
 /// [`Left`] or [`Control`] mean.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// The most bytes that a record takes. The oldest entries go first.
 const SAVED_BYTES: usize = 100_000;
@@ -66,7 +66,8 @@ pub struct Left {
     pub control: Option<Control>,
     /// How much of a list the page showed, in the page's own unit.
     pub shown: Option<u32>,
-    /// The disclosures that the reader opened or closed, by key, and whether each is open.
+    /// The disclosures that the reader opened or closed, by the path of their identifiers, and
+    /// whether each is open.
     pub disclosures: Vec<(String, bool)>,
 }
 
@@ -107,6 +108,8 @@ pub struct Restore {
     /// Entries from least to most recently reached. The oldest is dropped past the limit.
     order: VecDeque<u32>,
     page: Option<Page>,
+    /// The entry that was on screen before this one.
+    before: Option<u32>,
     /// How many parts of a page are still to come.
     parts: u32,
     /// The last thing that the reader pressed, until they do something else.
@@ -123,6 +126,7 @@ impl Restore {
         {
             let is_new = !self.left.contains_key(&entry);
             self.left(before).control = pressed.filter(|_| is_new);
+            self.before = Some(before);
         }
         self.page = Some(Page { entry, to, phase });
         self.order.retain(|&known| known != entry);
@@ -322,6 +326,30 @@ impl Restore {
         self.parts = self.parts.saturating_sub(1);
     }
 
+    /// The page that the reader reads at `y` is about to be built again, such as after a choice of
+    /// books in another tab. It goes back to `y`, and to `row`, a link in view. Returns false when
+    /// the page is not the reader's yet: then it has a place to go to already.
+    pub fn hold(&mut self, y: f64, row: Option<Control>, now: f64) -> bool {
+        let Some(page) = self
+            .page
+            .as_mut()
+            .filter(|page| page.phase == Phase::Reading)
+        else {
+            return false;
+        };
+        page.to = Target::Offset(y);
+        page.phase = Phase::Holding {
+            at: y,
+            until: now + BROWSER_SCROLLS,
+            unasked: false,
+        };
+        let entry = page.entry;
+        let left = self.left(entry);
+        left.y = Some(y);
+        left.control = row.filter(|_| y > 0.0);
+        true
+    }
+
     /// Rows have come. While the app owns the scroll it returns where the page, now at `y`, has to
     /// go; the caller moves it and calls [`Self::settled`].
     pub fn target(&mut self, y: f64, now: f64) -> Option<(Target, Option<Control>)> {
@@ -407,6 +435,14 @@ impl Restore {
                 page.phase = Phase::Reading;
             }
         }
+    }
+
+    /// The disclosures of the page before, for a new entry of a page that stays built.
+    pub fn disclosed_before(&self) -> Vec<(String, bool)> {
+        self.before
+            .and_then(|entry| self.known(entry))
+            .map(|left| left.disclosures.clone())
+            .unwrap_or_default()
     }
 
     /// Keeps whether the disclosure `key` is open, for the entry that the browser is on. A page that
@@ -776,7 +812,7 @@ mod tests {
 
     #[test]
     fn a_disclosure_is_kept_for_the_entry_that_the_browser_is_on() {
-        let key = || "0 On this page".to_string();
+        let key = || "contents".to_string();
         let mut restore = Restore::default();
         read(&mut restore, A, 300.0);
         restore.disclose(Some(A), key(), true, true);
@@ -793,12 +829,45 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_is_built_again_under_the_reader_goes_back_to_their_row() {
+        let mut restore = Restore::default();
+        restore.arrive(A, true, None);
+        // Before the arrival frame the page has a place to go to already.
+        assert!(!restore.hold(0.0, None, 0.0));
+        restore.framed(0.0, 0.0);
+        restore.scrolled(Some(A), 1200.0, 0.0);
+        assert!(restore.hold(1200.0, Some(control("row")), 5000.0));
+        restore.part_added();
+        // Without its rows the page is short, and the browser moves it.
+        assert!(!restore.scrolled(Some(A), 0.0, 5010.0));
+        assert_eq!(
+            restore.target(0.0, 5020.0),
+            Some((Target::Offset(1200.0), Some(control("row"))))
+        );
+        assert!(!restore.settled(0.0));
+        restore.part_done();
+        assert!(restore.target(0.0, 5100.0).is_some());
+        assert!(restore.settled(1180.0));
+        assert_eq!(restore.known(A).unwrap().y, Some(1180.0));
+    }
+
+    #[test]
+    fn a_new_entry_of_the_page_on_screen_knows_the_disclosures_before_it() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 300.0);
+        assert!(restore.disclosed_before().is_empty());
+        restore.disclose(Some(A), "contents".into(), true, false);
+        restore.stay(B, 300.0);
+        assert_eq!(restore.disclosed_before(), [("contents".into(), true)]);
+    }
+
+    #[test]
     fn a_saved_place_can_be_written_down() {
         let left = Left {
             y: Some(12.5),
             control: Some(control("a")),
             shown: Some(2),
-            disclosures: vec![("0 On this page".into(), true)],
+            disclosures: vec![("contents".into(), true)],
         };
         let text = serde_json::to_string(&left).unwrap();
         assert_eq!(serde_json::from_str::<Left>(&text).unwrap(), left);
@@ -854,7 +923,7 @@ mod tests {
         assert_eq!(restore.save("#/", None), None);
         read(&mut restore, A, 1500.0);
         let text = restore.save("#/", None).unwrap();
-        let other = text.replace("\"format\":1", "\"format\":2");
+        let other = text.replace("\"format\":2", "\"format\":1");
         assert_ne!(text, other);
         for damaged in ["", "{}", "[1]", &text[..text.len() / 2], &other] {
             assert!(Restore::load(damaged, "#/").known(A).is_none(), "{damaged}");

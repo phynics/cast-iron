@@ -194,8 +194,9 @@ const GROUP_OPEN: usize = 16;
 /// first rows and offers `Show all {N}`, as a Referenced-by group does.
 fn group_view(class: &'static str, heading: String, items: Vec<RelRow>, cap: usize) -> AnyView {
     let n = items.len();
+    let keep = heading.clone();
     view! {
-        <details class="rel-group" open=n <= GROUP_OPEN>
+        <details class="rel-group" data-keep=keep open=n <= GROUP_OPEN>
             <summary>
                 {icons::chevron_right("disclosure-chevron")}
                 <span class="rel-group-name">{heading}</span>
@@ -453,7 +454,7 @@ fn class_panels(
                 view! {
                     <section class="rel" aria-labelledby="rel-archetypes">
                         <h2 id="rel-archetypes">"Archetypes "<span class="rel-count">{fmt::count(total)}</span></h2>
-                        <details class="rel-disclosure">
+                        <details class="rel-disclosure" data-keep="archetypes">
                             <summary>{icons::chevron_right("disclosure-chevron")}{format!("Show {}", fmt::pluralize(total, "archetype", "archetypes"))}</summary>
                             {groups}
                         </details>
@@ -636,6 +637,7 @@ fn mythic_panel(library: &Library, id: &EntryId, all: Option<&Relations>) -> Opt
 #[component]
 fn StaminaAddon(library: Library, id: EntryId) -> impl IntoView {
     let book = source_title(&library, &id);
+    let keep = format!("stamina {id}");
     let opened = RwSignal::new(false);
     let on_toggle = move |event: leptos::ev::Event| {
         if opened.get_untracked() {
@@ -644,7 +646,7 @@ fn StaminaAddon(library: Library, id: EntryId) -> impl IntoView {
         opened.set(event_target::<web_sys::HtmlDetailsElement>(&event).open());
     };
     view! {
-        <details class="rel-disclosure rel-stamina" on:toggle=on_toggle>
+        <details class="rel-disclosure rel-stamina" data-keep=keep on:toggle=on_toggle>
             <summary>{icons::chevron_right("disclosure-chevron")}{format!("Stamina · {book}")}</summary>
             {move || opened.get().then(|| view! {
                 <AddonBody library=library.clone() id=id.clone() loading="Loading the Stamina rules…" />
