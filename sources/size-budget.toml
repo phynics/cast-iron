@@ -80,4 +80,6 @@ largest_file_bytes = 30970000
 # The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
-wasm_bytes = 4177000
+# The races with a favored class option on a class page (#942): the small index, its pick logic and
+# the list with each race's printed text. Added 24,079 bytes. Measured 4,198,298 bytes.
+wasm_bytes = 4201000
