@@ -234,7 +234,7 @@ pub fn ArticleContents(body: Vec<Block>, id: EntryId) -> impl IntoView {
         })
         .collect_view();
     view! {
-        <details class="article-contents">
+        <details class="article-contents" data-keep="contents">
             <summary>{icons::chevron_right("disclosure-chevron")}"On this page"</summary>
             <nav aria-label="Article contents"><ol>{links}</ol></nav>
         </details>

@@ -139,7 +139,7 @@ pub fn LinkPanel(
                 })
                 .collect_view();
             Some(view! {
-                <details class="ref-block ref-fold" id=dom_id open=move || open.get()>
+                <details class="ref-block ref-fold" id=dom_id data-keep=dom_id open=move || open.get()>
                     <summary>
                         {icons::chevron_right("disclosure-chevron")}
                         <span class="ref-fold-name">{name}</span>
@@ -233,7 +233,7 @@ pub fn show_all(count: usize, rows: Rc<dyn Fn() -> AnyView>) -> AnyView {
     // A reactive closure must be `Send`; the rows stay on this thread.
     let rows = send_wrapper::SendWrapper::new(rows);
     view! {
-        <details class="backlink-more" on:toggle=move |event| {
+        <details class="backlink-more" data-keep="more" on:toggle=move |event| {
             let open = event
                 .target()
                 .and_then(|target| target.dyn_into::<web_sys::HtmlDetailsElement>().ok())

@@ -1,8 +1,8 @@
 ---
 title: "What the attack routine leaves out of a total, and what it only points out"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-the-attack-routine-shows-its-rolls-first"]
 issues: [967, 968, 977]
 prs: []
 area: ui
