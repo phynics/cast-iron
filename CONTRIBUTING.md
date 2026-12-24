@@ -16,9 +16,15 @@ there instead of creating a second task list in docs.
 5. Publish a reviewed range with [explicit release promotion](docs/releasing.md).
    Merging a development PR does not publish Pages.
 
-A closed implementation issue does not prove deployment. Record the release SHA,
-Pages run, and live verification in the issue or promotion PR. Leave acceptance
-issues open until the required device or corpus evidence exists.
+A closed implementation issue does not prove deployment. The release entry in
+`docs/status/` records the release SHA, the Pages run and the live verification.
+Leave acceptance issues open until the required device or corpus evidence exists.
+
+A pull request with a change that a reader can notice adds a line to
+`sources/changelog.toml`. Any other pull request says `Reader change: none` and why
+on a line of its own in its description. `Rust checks` fails without one of the two when the app
+or the library changes. After an edit of the description alone, run the failed job again.
+[The release guide](docs/releasing.md#what-the-changelog-says) says how to write the line.
 
 Docs retain design decisions, corpus limits, and verification evidence. Issues
 own outstanding work. [UI task history](docs/ui-tasks.md) retains earlier
@@ -30,15 +36,14 @@ local to the browser profile. Existing install and update requests are
 
 ## Decisions and the status log
 
-Add a file, not a section. A decision is `docs/decisions/YYYY-MM-DD-<slug>.md`; a corpus pin, a
-release or an acceptance record is `docs/status/YYYY-MM-DD-<slug>.md`. Each starts with front matter
+Add a file, not a section. A decision is `docs/decisions/YYYY-MM-DD-<slug>.md`; a release or an
+acceptance record is `docs/status/YYYY-MM-DD-<slug>.md`. A corpus pin records its checks in its pull request. Each starts with front matter
 (the keys are in the README of its directory). No other file changes, so two pull requests that each add
 one do not conflict: the READMEs hold instructions and no list of entries. `cargo xtask decisions-index`
 and `cargo xtask status-index` render an index into `target/docs-index/` when you want one.
 `cargo xtask check` fails on invalid front matter, a `superseded_by` that names no file, and a relative
 inline Markdown link that does not resolve in a root `*.md` file or under `docs/` or `.agents/`.
-`docs/status.md` is the one-screen current state; a pin or release PR edits only the lines that its
-change makes untrue. Do not edit the text of an old decision; set its `status` and `superseded_by` when a
+`docs/status.md` says what is live; only the pull request that records a release edits it. Do not edit the text of an old decision; set its `status` and `superseded_by` when a
 new one replaces it.
 
 ## Merge a pull request

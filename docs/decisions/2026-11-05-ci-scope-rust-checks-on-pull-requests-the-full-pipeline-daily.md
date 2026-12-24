@@ -2,7 +2,7 @@
 title: "CI scope: Rust checks on pull requests, the full pipeline daily on main"
 date: 2026-11-05
 status: partly-superseded
-superseded_by: ["2026-11-09-test-scope-affected-specs-locally-the-full-suite-once-in-ci", "2026-11-17-test-scope-owner-rules-of-2026-11-17"]
+superseded_by: ["2026-11-09-test-scope-affected-specs-locally-the-full-suite-once-in-ci", "2026-11-17-test-scope-owner-rules-of-2026-11-17", "2026-12-24-release-and-changelog-policy"]
 issues: []
 prs: []
 area: process

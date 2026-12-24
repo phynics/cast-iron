@@ -155,17 +155,17 @@ When you add a feature, add its row to the feature map, with its e2e test area a
 
 ## Record decisions and results
 
-A decision that a later reader cannot derive from code is a new file `docs/decisions/YYYY-MM-DD-<slug>.md` (front matter rules: `docs/decisions/README.md`); no other file changes. A pin, a release or an acceptance result is a new file `docs/status/YYYY-MM-DD-<slug>.md`. `docs/status.md` changes only where its current state changed. Never append to an old entry. `cargo xtask check` fails on invalid front matter, a `superseded_by` that names no file, a README that lists an entry, and a broken relative link. `cargo xtask decisions-index` renders the index into `target/docs-index/`.
+A decision that a later reader cannot derive from code is a new file `docs/decisions/YYYY-MM-DD-<slug>.md` (front matter rules: `docs/decisions/README.md`); no other file changes. A release or an acceptance result is a new file `docs/status/YYYY-MM-DD-<slug>.md`; a corpus pin records its checks in its pull request. Only the pull request that records a release edits `docs/status.md`. Never append to an old entry. `cargo xtask check` fails on invalid front matter, a `superseded_by` that names no file, a README that lists an entry, and a broken relative link. `cargo xtask decisions-index` renders the index into `target/docs-index/`.
 
 ## Corpus and schema changes
 
-Save the previously published library's `content/` directory outside `dist/` and `generated/` before rebuilding, so that you can install it in a browser and activate the replacement. Compile the new library with `cargo xtask content`. When the change touches ids, the legacy alias map (`aliases.toml` in the corpus), or books, also resolve every id of the last PSRD release against the new library; `docs/releasing.md` gives the commands and the tag that builds it.
+Save the previously published library's `content/` directory outside `dist/` and `generated/` before rebuilding, so that you can install it in a browser and activate the replacement. Compile the new library with `cargo xtask content`. When the change touches ids, the legacy alias map (`aliases.toml` in the corpus), or books, `cargo xtask content` resolves every id of `sources/published-ids.txt`, which includes the ids of the last PSRD release. For a format change, run the upgrade check of `docs/releasing.md`.
 
 Install the previous published library in a browser, bookmark an entry affected by the change, then activate the replacement. Verify the bookmark and entry before and after activation, then reload offline. Record which schema versions were exercised. A file-level ID check does not prove browser update behavior.
 
 Compile twice and compare all generated files when compiler output changes: `rm -rf generated`, run `cargo xtask content`, hash the tree, and repeat.
 
-Run `python3 scripts/check-publication.py` against the built distribution for corpus changes. It screens `dist/content` by default; pass a generated directory to screen another library. Record actual counts and limitations in the status log: add `docs/status/YYYY-MM-DD-<slug>.md`.
+Run `python3 scripts/check-publication.py` against the built distribution for corpus changes. It screens `dist/content` by default; pass a generated directory to screen another library. Record actual counts and limitations in the pull request.
 
 ## Browser test expectations
 
