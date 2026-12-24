@@ -45,6 +45,7 @@ pub mod race_traits;
 pub mod recent;
 pub mod recent_searches;
 pub mod related;
+pub mod release_notes;
 pub mod rich;
 pub mod saved_record;
 pub mod scope;

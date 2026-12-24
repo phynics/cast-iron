@@ -64,13 +64,14 @@ pub struct PrintingOrders {
 
 impl PrintingOrders {
     pub fn new(sources: &[SourceInfo]) -> Self {
-        let dates: std::collections::BTreeSet<&str> = sources
-            .iter()
-            .filter_map(|source| source.publication_date.as_deref())
-            .filter(|date| !date.is_empty())
-            .collect();
+        let dates: std::collections::BTreeSet<&str> = cast_iron_sort::set_of(
+            sources
+                .iter()
+                .filter_map(|source| source.publication_date.as_deref())
+                .filter(|date| !date.is_empty()),
+        );
         let rank_of_date: std::collections::BTreeMap<&str, u32> =
-            dates.into_iter().zip(1u32..).collect();
+            cast_iron_sort::map_of(dates.into_iter().zip(1u32..));
         Self {
             book_rank: source_ranks(sources)
                 .into_iter()

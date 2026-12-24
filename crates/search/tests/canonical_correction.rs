@@ -7,6 +7,8 @@
 //! cargo test --release -p cast-iron-search --test canonical_correction -- --ignored --nocapture
 //! ```
 
+#![allow(clippy::disallowed_methods)]
+
 use cast_iron_search::{CORRECTION_MAX_HITS, Filters, Query, SearchIndex};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

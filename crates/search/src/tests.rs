@@ -173,6 +173,25 @@ fn a_document_without_a_source_is_found_and_no_book_counts_it() {
 }
 
 #[test]
+fn two_spellings_of_a_facet_field_share_one_count() {
+    let spell =
+        |id: &str, field: &str| doc(id, "Fire", "spell", "core", "", &[(field, "evocation")]);
+    let idx = build(vec![
+        spell("spell:a", "School"),
+        spell("spell:b", "school"),
+        spell("spell:c", "school"),
+    ]);
+    let counts =
+        idx.filter_counts_masked("fire", &Filters::default(), &idx.eligible_mask(|_| true));
+    assert_eq!(counts.facet("SCHOOL", "evocation"), 3);
+    assert_eq!(counts.facets.len(), 1);
+    assert_eq!(
+        (counts.total, counts.kind("spell"), counts.source("core")),
+        (3, 3, 3)
+    );
+}
+
+#[test]
 fn eligible_facets_exclude_disabled_documents() {
     let idx = build(vec![
         doc(

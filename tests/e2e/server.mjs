@@ -7,7 +7,10 @@
 //   POST /__test/hook    {path, mode...} per-path fault: corrupt | stall (once) | abort | slow | status
 //   POST /__test/refuse  {on: bool}      destroy every request (a server that is not there)
 //   POST /__test/overlay {dir}           serve content/* from `dir` first (alternative library)
-//   POST /__test/shell {version?, date?} serve sw.js with an alternative shell version or date
+//   POST /__test/shell {version?, date?, release?, notes?}
+//                                        serve sw.js with an alternative shell version, date or app
+//                                        version (null: a worker of v1.0.0, which reports none), and
+//                                        changelog.json with other notes
 // Paths in hooks are relative to the prefix, such as "content/v123/entries/spell-000.json".
 
 import http from "node:http";
@@ -34,13 +37,15 @@ const TYPES = {
 
 export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.0.1" }) {
   const root = path.resolve(dist);
-  const state = { log: [], hooks: new Map(), overlay: null, shellVersion: null, shellDate: null, refuse: false, stalled: new Set() };
+  const state = { log: [], hooks: new Map(), overlay: null, shellVersion: null, shellDate: null, shellRelease: undefined, shellNotes: null, refuse: false, stalled: new Set() };
   const reset = () => {
     state.log = [];
     state.hooks.clear();
     state.overlay = null;
     state.shellVersion = null;
     state.shellDate = null;
+    state.shellRelease = undefined;
+    state.shellNotes = null;
     state.refuse = false;
     for (const res of state.stalled) res.destroy();
     state.stalled.clear();
@@ -84,13 +89,18 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
     else if (pathname === "/__test/refuse") state.refuse = Boolean(body.on);
     else if (pathname === "/__test/overlay") state.overlay = body.dir ? path.resolve(body.dir) : null;
     else if (pathname === "/__test/shell") {
-      const { version, date } = body;
+      const { version, date, release, notes } = body;
       if (version !== undefined && !/^[a-zA-Z0-9_-]+$/.test(version)) {
         return json(res, { error: "invalid shell version" }, 400);
       }
       if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
         return json(res, { error: "invalid shell date" }, 400);
       }
+      if (release != null && !/^\d+\.\d+\.\d+$/.test(release)) {
+        return json(res, { error: "invalid app version" }, 400);
+      }
+      state.shellRelease = release;
+      state.shellNotes = notes ?? null;
       state.shellVersion = version ?? null;
       state.shellDate = date ?? null;
     }
@@ -138,6 +148,12 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
       body = Buffer.from(body.toString().replace(/const SHELL_DATE = "[^"]*";/,
         `const SHELL_DATE = "${state.shellDate}";`));
     }
+    if (rel === "sw.js" && state.shellRelease !== undefined) {
+      body = Buffer.from(state.shellRelease === null
+        ? body.toString().replace(", release: RELEASE", "")
+        : body.toString().replace(/const SHELL_RELEASE = "[^"]*";/, `const SHELL_RELEASE = "${state.shellRelease}";`));
+    }
+    if (rel === "changelog.json" && state.shellNotes) body = Buffer.from(JSON.stringify(state.shellNotes));
     if (hook?.mode === "corrupt") {
       body = Buffer.from(body);
       body[Math.min(100, body.length - 1)] ^= 0x01; // same length, different hash

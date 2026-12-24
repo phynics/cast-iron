@@ -1,7 +1,8 @@
 use crate::build::cap_text;
 use crate::lookups::{TitleLookup, is_condition, title_lookups};
-use crate::text::{Tok, scan};
+use crate::text::{Tok, for_each_word, scan};
 use crate::{DocView, FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
+use std::collections::BTreeMap;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_PREFIX_TERMS: usize = 512;
@@ -554,6 +555,12 @@ impl SearchIndex {
         };
 
         let mut counts = FilterCounts::default();
+        // Counted under borrowed names, and each name is allocated once at the end. The three
+        // maps have one type, so the WASM holds one copy of the code: kinds and sources leave
+        // the second name empty.
+        let mut kinds: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+        let mut sources: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+        let mut facets: BTreeMap<(&str, &str), u32> = BTreeMap::new();
         // Reused per document so duplicate `(field, value)` pairs count once without allocating
         // a new set for every document.
         let mut seen: Vec<(&str, &str)> = Vec::new();
@@ -564,14 +571,14 @@ impl SearchIndex {
                 counts.total += 1;
             }
             if fail == 0 || Some(fail) == kind_bit {
-                *counts.kinds.entry(doc.kind.to_string()).or_default() += 1;
+                *kinds.entry((doc.kind.as_ref(), "")).or_default() += 1;
             }
             if fail == 0 || Some(fail) == source_bit {
                 if !doc.source.is_empty() {
-                    *counts.sources.entry(doc.source.to_string()).or_default() += 1;
+                    *sources.entry((doc.source.as_ref(), "")).or_default() += 1;
                 }
                 for book in self.extra_sources.get(&ord).into_iter().flatten() {
-                    *counts.sources.entry(book.clone()).or_default() += 1;
+                    *sources.entry((book.as_str(), "")).or_default() += 1;
                 }
             }
             seen.clear();
@@ -591,12 +598,22 @@ impl SearchIndex {
                     None => fail == 0,
                 };
                 if counts_here {
-                    *counts
-                        .facets
-                        .entry((field.to_lowercase(), value.to_string()))
-                        .or_default() += 1;
+                    *facets.entry((field.as_ref(), value.as_ref())).or_default() += 1;
                 }
             }
+        }
+        for ((kind, _), count) in kinds {
+            counts.kinds.insert(kind.to_owned(), count);
+        }
+        for ((source, _), count) in sources {
+            counts.sources.insert(source.to_owned(), count);
+        }
+        for ((field, value), count) in facets {
+            // Two spellings of a field name share one count.
+            *counts
+                .facets
+                .entry((field.to_lowercase(), value.to_owned()))
+                .or_default() += count;
         }
         counts
     }
@@ -1055,9 +1072,6 @@ impl SearchIndex {
         let mut alias_buf = String::new();
         timer.enter(Phase::Scoring);
         for &doc in &per_token[min_idx].docs {
-            if !accept(doc as usize) {
-                continue;
-            }
             let mut score = 0.0f32;
             let mut all_title = true;
             let mut ok = true;
@@ -1073,7 +1087,8 @@ impl SearchIndex {
                     }
                 }
             }
-            if !ok {
+            // `accept` can read the document's text (a quoted phrase), so it goes last.
+            if !ok || !accept(doc as usize) {
                 continue;
             }
             let d = &self.meta.docs[doc as usize];
@@ -1325,39 +1340,50 @@ fn contains_phrase(haystack: &str, phrase: &[String]) -> bool {
     if haystack.is_empty() || phrase.is_empty() {
         return false;
     }
-    let toks: Vec<String> = scan(haystack).into_iter().map(|t| t.norm).collect();
-    toks.windows(phrase.len())
-        .any(|w| w.iter().zip(phrase).all(|(a, b)| a == b))
+    // `live[i]`: the first `i + 1` words of the phrase end at the current word.
+    let last = phrase.len() - 1;
+    let mut live = vec![false; phrase.len()];
+    let mut found = false;
+    for_each_word(haystack, |word, _, _| {
+        if found {
+            return;
+        }
+        for i in (0..=last).rev() {
+            live[i] = (i == 0 || live[i - 1]) && word == phrase[i];
+        }
+        found = live[last];
+    });
+    found
 }
 
 fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
     if text.is_empty() || qtokens.len() < 2 {
         return 0.0;
     }
-    let toks = scan(text);
-    if toks.is_empty() {
-        return 0.0;
-    }
     let last = qtokens.len() - 1;
-    // Exact adjacent phrase in order.
-    if toks.len() >= qtokens.len()
-        && toks.windows(qtokens.len()).any(|w| {
-            w.iter().enumerate().all(|(i, t)| {
-                t.norm == qtokens[i] || (i == last && t.norm.starts_with(qtokens[i].as_str()))
-            })
-        })
-    {
+    // `live[i]`: the first `i + 1` query words end at the current word, adjacent and in order.
+    let mut live = vec![false; qtokens.len()];
+    let mut adjacent = false;
+    let mut positions: Vec<(usize, usize)> = Vec::new();
+    let mut pos = 0;
+    for_each_word(text, |word, _, _| {
+        if adjacent {
+            return;
+        }
+        for (i, q) in qtokens.iter().enumerate().rev() {
+            let hit = word == q || (i == last && word.starts_with(q.as_str()));
+            live[i] = hit && (i == 0 || live[i - 1]);
+            if hit {
+                positions.push((pos, i));
+            }
+        }
+        adjacent = live[last];
+        pos += 1;
+    });
+    if adjacent {
         return BOOST_PHRASE;
     }
     // Tightest span covering all query tokens.
-    let mut positions: Vec<(usize, usize)> = Vec::new();
-    for (pos, t) in toks.iter().enumerate() {
-        for (qi, q) in qtokens.iter().enumerate() {
-            if t.norm == *q || (qi == last && t.norm.starts_with(q.as_str())) {
-                positions.push((pos, qi));
-            }
-        }
-    }
     if positions.len() < qtokens.len() {
         return 0.0;
     }
@@ -1657,5 +1683,72 @@ fn snippet(body: &str, m: &Matcher) -> Snippet {
     Snippet {
         text: format!("{pre}{}{post}", body[start..end].replace('|', "·")),
         matches,
+    }
+}
+
+#[cfg(test)]
+mod word_walk_tests {
+    //! The walks over a text's words against the plain form that collects them first.
+    use super::*;
+
+    fn plain_contains(text: &str, phrase: &[String]) -> bool {
+        let words: Vec<String> = scan(text).into_iter().map(|t| t.norm).collect();
+        !phrase.is_empty() && words.windows(phrase.len()).any(|w| w == phrase)
+    }
+
+    fn plain_bonus(text: &str, query: &[String]) -> f32 {
+        let words = scan(text);
+        let last = query.len() - 1;
+        let is =
+            |word: &str, i: usize| word == query[i] || (i == last && word.starts_with(&query[i]));
+        let adjacent = words
+            .windows(query.len())
+            .any(|w| w.iter().enumerate().all(|(i, t)| is(&t.norm, i)));
+        if adjacent {
+            return BOOST_PHRASE;
+        }
+        // The shortest run of words that holds every query word, tried from every start.
+        let holds = |run: &[Tok]| (0..query.len()).all(|i| run.iter().any(|t| is(&t.norm, i)));
+        let span = (1..=words.len()).find(|&len| words.windows(len).any(holds));
+        span.map_or(0.0, |span| {
+            25.0 / (1.0 + span.saturating_sub(query.len()) as f32)
+        })
+    }
+
+    #[test]
+    fn a_walk_over_the_words_answers_as_the_collected_words_do() {
+        // Every text and query of a small alphabet, so repeats, overlaps ("a a b" in "a a a b")
+        // and words that match two query words ("ab" for "ab" and for the prefix "a") all occur.
+        let alphabet = ["a", "ab", "É'b", "c"];
+        let texts = |len: u32| {
+            (0..alphabet.len().pow(len)).map(move |mut n| {
+                let mut words = Vec::new();
+                for _ in 0..len {
+                    words.push(alphabet[n % alphabet.len()]);
+                    n /= alphabet.len();
+                }
+                words.join(", ")
+            })
+        };
+        let queries: Vec<Vec<String>> = (1..=3)
+            .flat_map(texts)
+            .map(|q| crate::tokenize(&q))
+            .collect();
+        for text in (0..=5).flat_map(texts) {
+            for query in &queries {
+                assert_eq!(
+                    contains_phrase(&text, query),
+                    plain_contains(&text, query),
+                    "{query:?} in {text:?}"
+                );
+                if query.len() > 1 {
+                    assert_eq!(
+                        phrase_proximity_bonus(&text, query),
+                        plain_bonus(&text, query),
+                        "{query:?} near in {text:?}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -29,6 +29,13 @@ export interface Manifest {
   files: ManifestFile[];
   /** The pinned corpus tag; absent on an older library. */
   corpus_tag?: string;
+  /** What the recent library releases changed, newest first; absent on an older library. */
+  releases?: ReleaseNotes[];
+}
+export interface ReleaseNotes {
+  version: string;
+  date?: string;
+  notes: string[];
 }
 
 /**
@@ -44,12 +51,22 @@ export function distManifest(): Manifest {
   return JSON.parse(fs.readFileSync(path.join(DIST, "content/manifest.json"), "utf8"));
 }
 
-/** The full shell version stamped into dist/sw.js. Settings shows only its first 8 characters. */
-export function distShellVersion(): string {
+function stamped(name: string): string {
   const sw = fs.readFileSync(path.join(DIST, "sw.js"), "utf8");
-  const match = /const SHELL_VERSION = "([^"]+)";/.exec(sw);
-  if (!match) throw new Error("dist/sw.js has no stamped SHELL_VERSION");
+  const match = new RegExp(`const ${name} = "([^"]+)";`).exec(sw);
+  if (!match) throw new Error(`dist/sw.js has no stamped ${name}`);
   return match[1];
+}
+
+/** The full shell version stamped into dist/sw.js. Settings shows only its first 8 characters. */
+export const distShellVersion = () => stamped("SHELL_VERSION");
+
+/** The app version stamped into dist/sw.js, such as `1.1.0`. */
+export const distRelease = () => stamped("SHELL_RELEASE");
+
+/** The app notes that dist ships, newest first. */
+export function distNotes(): ReleaseNotes[] {
+  return JSON.parse(fs.readFileSync(path.join(DIST, "changelog.json"), "utf8"));
 }
 
 /** The Settings value for a library: `v0.1.6 (v48ce0901…)`, or the hash alone. */
@@ -180,6 +197,10 @@ export class ServerControl {
   /** Another sw.js with the same shell hash, as a deployment that changes only the content gives. */
   shellDate(date: string) {
     return this.post("shell", { date });
+  }
+  /** Another app release. `release: null` is a worker of v1.0.0, which reports no version. */
+  shellRelease(version: string, release: string | null, notes: ReleaseNotes[]) {
+    return this.post("shell", { version, release, notes });
   }
   async state(): Promise<{ log: string[]; counts: Record<string, number>; stalled: number }> {
     return (await fetch(`${this.origin}/__test/state`)).json();
