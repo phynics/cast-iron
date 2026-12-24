@@ -1,8 +1,8 @@
 ---
 title: "The turned-off notice of an entry names its first book"
 date: 2026-12-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-the-turned-off-notice-is-one-sentence"]
 issues: [917]
 prs: []
 area: ui

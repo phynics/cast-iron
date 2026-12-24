@@ -629,7 +629,8 @@ impl Renderer {
             // All its rows stand in the strip of the block above. Its address stays.
             Block::Heading { .. } if self.layouts.contains_key(&std::ptr::from_ref(item)) => {
                 let key = self.keys.get(&std::ptr::from_ref(item)).cloned().flatten();
-                view! { <div id=key.as_deref().map(heading_dom_id)></div> }.into_any()
+                view! { <div class="section-moved" id=key.as_deref().map(heading_dom_id)></div> }
+                    .into_any()
             }
             Block::Heading {
                 level,

@@ -463,9 +463,9 @@ fn the_other_strips_follow_their_labels() {
         drawn(&weapon.parts),
         [
             "Cost 15 gp; Weight 4 lbs.",
+            "Range -",
             "| Damage 1d6 (small), 1d8 (medium)",
-            "| Critical 19-20/×2",
-            "| Range -"
+            "| Critical 19-20/×2"
         ]
     );
 
@@ -477,6 +477,43 @@ fn the_other_strips_follow_their_labels() {
     assert_eq!(
         drawn(&cloak.parts),
         ["Aura faint abjuration; CL 5th", "Slot shoulders"]
+    );
+}
+
+#[test]
+fn a_value_that_is_only_a_dash_is_a_line_and_no_cell() {
+    let parts = |rows: &[(&str, &str)]| drawn(&sound(&[block(rows)])[&0].parts);
+    // Without a value there is no strip.
+    assert_eq!(
+        parts(&[("Damage", "-"), ("Critical", "—"), ("Range", "–")]),
+        ["Damage -", "Critical —", "Range –"]
+    );
+    assert_eq!(
+        parts(&[
+            ("Casting time", "1 round"),
+            ("Range", "-"),
+            ("Saving throw", "-"),
+            ("Spell resistance", "no"),
+            ("Target", "-"),
+        ]),
+        [
+            "Range -",
+            "Saving throw -",
+            "Target -",
+            "| Casting time 1 round",
+            "| Spell resistance no",
+        ]
+    );
+    // The six scores and the vitals keep their places, as the books print them.
+    assert_eq!(
+        parts(&[
+            ("CR", "1"),
+            ("AC", "10"),
+            ("hp", "9"),
+            ("Fort", "-"),
+            ("Ref", "+1"),
+        ]),
+        ["CR 1", "| AC 10", "| hp 9", "| Fort -", "| Ref +1"]
     );
 }
 

@@ -1165,8 +1165,8 @@ export function offNotice(id: string): { text: string; href: string } {
   const [first, ...others] = memberBooks(catalog.entries.find((stub: any) => stub.id === id)!);
   const title: string = catalog.sources.find((source: any) => source.id === first)!.title;
   const text = others.length === 0
-    ? `This entry's book, ${title}, is turned off. Browse lists omit it.`
-    : `This entry's books, ${title} and ${others.length} ${others.length === 1 ? "other" : "others"}, are turned off. Browse lists omit it.`;
+    ? `This entry's book, ${title}, is turned off.`
+    : `This entry's books, ${title} and ${others.length} ${others.length === 1 ? "other" : "others"}, are turned off.`;
   // The app also escapes the marks that `encodeURIComponent` keeps.
   const q = encodeURIComponent(title).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return { text, href: `#/books/manage?q=${q}` };

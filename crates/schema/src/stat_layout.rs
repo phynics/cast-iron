@@ -377,6 +377,17 @@ fn take(rows: &mut Vec<Row>, key: &str) -> Option<Row> {
     Some(rows.remove(at))
 }
 
+/// The row for a cell of a play strip. A value that is only a dash is nothing to play with: its
+/// row stays with the others and prints as a line.
+fn take_value(rows: &mut Vec<Row>, key: &str) -> Option<Row> {
+    let at = rows.iter().position(|row| row.key == key)?;
+    (!is_dash(&rows[at].text)).then(|| rows.remove(at))
+}
+
+fn is_dash(text: &str) -> bool {
+    matches!(text.trim(), "-" | "–" | "—")
+}
+
 fn has(rows: &[Row], key: &str) -> bool {
     rows.iter().any(|row| row.key == key)
 }
@@ -384,24 +395,30 @@ fn has(rows: &[Row], key: &str) -> bool {
 /// A value longer than this takes a whole row of the strip, in the size of the text.
 const LONG: usize = 60;
 
-/// Whole rows come after the others, so no hole stays between two values.
-fn play_strip(mut cells: Vec<Pair>) -> Part {
+/// Whole rows come after the others, so no hole stays between two values. No cells, no strip.
+fn play_strip(mut cells: Vec<Pair>) -> Option<Part> {
+    if cells.is_empty() {
+        return None;
+    }
     for cell in &mut cells {
         cell.wide |= plain_text(&cell.value).chars().count() > LONG;
     }
     let (wide, narrow): (Vec<Pair>, Vec<Pair>) = cells.into_iter().partition(|cell| cell.wide);
-    Part::Strip(Strip::Play, narrow.into_iter().chain(wide).collect())
+    Some(Part::Strip(
+        Strip::Play,
+        narrow.into_iter().chain(wide).collect(),
+    ))
 }
 
-/// A strip of the rows with these labels.
-fn strip_of(rows: &mut Vec<Row>, cells: &[(&str, &str)]) -> Part {
+/// The cells of a strip for the rows with these labels.
+fn cells_of(rows: &mut Vec<Row>, cells: &[(&str, &str)]) -> Vec<Pair> {
     let mut out = Vec::new();
     for (key, label) in cells {
-        if let Some(row) = take(rows, key) {
+        if let Some(row) = take_value(rows, key) {
             out.push(peeled(&row, label));
         }
     }
-    play_strip(out)
+    out
 }
 
 /// What a spell aims at. Printed under one of these names, and at most two of them.
@@ -439,9 +456,9 @@ fn spell(mut rows: Vec<Row>) -> Vec<Part> {
         ("duration", "Duration"),
         ("saving throw", "Saving throw"),
     ] {
-        cells.extend(take(&mut rows, key).map(|row| peeled(&row, label)));
+        cells.extend(take_value(&mut rows, key).map(|row| peeled(&row, label)));
     }
-    if let Some(row) = take(&mut rows, "spell resistance") {
+    if let Some(row) = take_value(&mut rows, "spell resistance") {
         match cells.last_mut().filter(|cell| cell.label == "Saving throw") {
             Some(save) => save.under.push(row.whole("Spell resistance")),
             None => cells.push(peeled(&row, "Spell resistance")),
@@ -449,13 +466,15 @@ fn spell(mut rows: Vec<Row>) -> Vec<Part> {
     }
     let (aims, rest): (Vec<Row>, Vec<Row>) = rows
         .into_iter()
-        .partition(|row| AIMS.contains(&row.key.as_str()));
+        .partition(|row| AIMS.contains(&row.key.as_str()) && !is_dash(&row.text));
     cells.extend(aims.iter().map(|row| Pair {
         wide: true,
         ..row.whole(&row.label)
     }));
     lines.extend(plain_lines(&rest));
-    vec![Part::Lines(lines), play_strip(cells)]
+    std::iter::once(Part::Lines(lines))
+        .chain(play_strip(cells))
+        .collect()
 }
 
 /// The rows that say what a failed save or a sprung trap does. They stand below the block.
@@ -476,7 +495,7 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
     let all = |rows: &[Row], keys: &[&str]| keys.iter().all(|key| has(rows, key));
     let any = |rows: &[Row], keys: &[&str]| keys.iter().any(|key| has(rows, key));
     let mut below = Vec::new();
-    let strip = if has(&rows, "casting time") && any(&rows, &["range", "components"]) {
+    let cells = if has(&rows, "casting time") && any(&rows, &["range", "components"]) {
         return Ok(Layout {
             framed: true,
             parts: spell(rows),
@@ -484,7 +503,7 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
         });
     } else if all(&rows, &["fortitude dc", "addiction"]) {
         below = effects(&mut rows);
-        strip_of(
+        cells_of(
             &mut rows,
             &[
                 ("fortitude dc", "Fortitude DC"),
@@ -493,24 +512,19 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
             ],
         )
     } else if all(&rows, &["notice", "trigger"]) {
-        let notice = take(&mut rows, "notice").map(|row| Pair {
+        let notice = take_value(&mut rows, "notice").map(|row| Pair {
             wide: true,
             ..row.whole("Notice")
         });
-        let strip = strip_of(
+        let mut cells = cells_of(
             &mut rows,
             &[("hp", "hp"), ("trigger", "Trigger"), ("reset", "Reset")],
         );
-        match strip {
-            Part::Strip(kind, mut cells) => {
-                cells.extend(notice);
-                Part::Strip(kind, cells)
-            }
-            other => other,
-        }
+        cells.extend(notice);
+        cells
     } else if has(&rows, "trigger") && any(&rows, &["disable device", "disable device dc"]) {
         below = effects(&mut rows);
-        strip_of(
+        cells_of(
             &mut rows,
             &[
                 ("perception", "Perception"),
@@ -528,7 +542,7 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
         )
     {
         below = effects(&mut rows);
-        strip_of(
+        cells_of(
             &mut rows,
             &[
                 ("save", "Save"),
@@ -539,12 +553,11 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
             ],
         )
     } else if all(&rows, &["damage", "critical"]) {
-        let cells = ["damage", "critical", "range"]
+        ["damage", "critical", "range"]
             .into_iter()
-            .filter_map(|key| take(&mut rows, key))
+            .filter_map(|key| take_value(&mut rows, key))
             .map(|row| row.whole(&row.label))
-            .collect();
-        play_strip(cells)
+            .collect()
     } else if all(&rows, &["weapon: dmg (m)", "weapon: critical"]) {
         carried_weapon(&mut rows)
     } else {
@@ -554,7 +567,7 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
     if !rows.is_empty() {
         parts.push(Part::Lines(plain_lines(&rows)));
     }
-    parts.push(strip);
+    parts.extend(play_strip(cells));
     Ok(Layout {
         framed: true,
         parts,
@@ -564,13 +577,13 @@ fn by_labels(mut rows: Vec<Row>) -> Result<Layout, Vec<Row>> {
 }
 
 /// A weapon of the older rows, which hold one damage for each size.
-fn carried_weapon(rows: &mut Vec<Row>) -> Part {
+fn carried_weapon(rows: &mut Vec<Row>) -> Vec<Pair> {
     let name = |row: &Row| row.label.trim_start_matches("Weapon: ").to_string();
     let mut cells: Vec<Pair> = Vec::new();
     for key in [
         "dmg (m)", "dmg (s)", "dmg (l)", "dmg (t)", "critical", "range",
     ] {
-        let Some(row) = take(rows, &format!("weapon: {key}")) else {
+        let Some(row) = take_value(rows, &format!("weapon: {key}")) else {
             continue;
         };
         let pair = row.whole(&name(&row));
@@ -579,7 +592,7 @@ fn carried_weapon(rows: &mut Vec<Row>) -> Part {
             None => cells.push(pair),
         }
     }
-    play_strip(cells)
+    cells
 }
 
 // ---- creatures ----------------------------------------------------------------------------

@@ -2928,12 +2928,20 @@ mark {
 .rich:has(> .stat-block .strip-vitals):not(:has(> .stat-block .stat-section)) > [data-printed-level="3"] {
   margin: var(--space-4) 0 var(--space-1);
   padding-top: var(--space-2);
-  border-top: 1px solid var(--line);
+  border-top: var(--section-rule, 1px solid var(--line));
   font-family: var(--font-display);
   font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.3;
   color: var(--accent);
+}
+
+/* The lower rule of the block already divides it from the first section. The address of a section
+   that moved into the strip can stand between them. */
+.stat-frame + .stat-section,
+.stat-block:has(> .stat-frame:last-child) + [data-printed-level="3"],
+.stat-block:has(> .stat-frame:last-child) + .section-moved + [data-printed-level="3"] {
+  --section-rule: 0;
 }
 
 .companion-sheet .stat-row a {

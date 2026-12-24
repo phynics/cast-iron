@@ -4,7 +4,7 @@ date: 2026-12-24
 status: current
 superseded_by: []
 issues: [911, 1013]
-prs: []
+prs: [1021]
 area: ui
 ---
 
@@ -19,6 +19,10 @@ value) of every stat block and of the class summary card.
   of that decision stands.
 - **Lines as in the books, then a strip.** The values used in play stand in the strip, last in the block, so
   they are in one place on every page and close to the rules text. The rest are run-in lines.
+- **A dash is no play value.** A value that is only a dash stands as a line, so the strip has no empty cell.
+  A creature keeps its fixed places: the books print the six scores with a dash for a missing one, and a
+  save or an armor class would be missed if it moved.
+- **The first section has no hairline.** The lower accent rule stands right above it.
 - **The client arranges, the corpus words.** The client groups, orders and moves typed rows. It does not
   shorten or reword a value. Three changes of form are allowed, because the books print them so: the case of
   a first letter, the unit `ft.` after a creature's bare distance, and one form for a label that the corpus
