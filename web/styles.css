@@ -8455,9 +8455,39 @@ html:has(.fractional-result:not([hidden])) {
   margin-block: 0 var(--space-2);
 }
 
-/* Dice (#883) */
+/* The page of a tool (#1016): the result comes first and the inputs after it. On a wide screen, and on
+   a phone held sideways, the two stand side by side. The page is a container, so the columns follow the
+   width that the tool really has, also with large text. */
+.tool-page {
+  container: tool / inline-size;
+}
+
+.tool-page > h1 {
+  margin-block: 0 var(--space-2);
+}
+
+.tool-split {
+  display: grid;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* The result between the two accent rules of a stat block. */
+.tool-result {
+  min-inline-size: 0;
+  padding-block: var(--space-2);
+  border-block: 2px solid var(--accent);
+}
+
+@container tool (min-width: 36rem) {
+  .tool-split {
+    grid-template-columns: minmax(0, 1fr) minmax(21.25rem, 1.05fr);
+  }
+}
+
+/* Dice (#883, #1015) */
 .dice-page {
-  max-inline-size: 30rem;
+  display: flex;
+  flex-direction: column;
   font-variant-numeric: tabular-nums;
   /* Holding a die rolls it. Safari knows only the prefixed name, and a hold there also selects
      the text around the button, so the rule is for the page and not for the buttons. */
@@ -8466,44 +8496,78 @@ html:has(.fractional-result:not([hidden])) {
   -webkit-touch-callout: none;
 }
 
+/* On a phone held sideways the title stands beside the link to Tools, which leaves its line to the tool. */
+@media (max-height: 30rem) and (min-width: 36rem) {
+  .dice-page {
+    flex-flow: row wrap;
+    align-items: center;
+    column-gap: var(--space-4);
+  }
+
+  .dice-page > h1 {
+    margin-block: var(--space-2) 0;
+  }
+
+  .dice-page > .tool-split {
+    flex-basis: 100%;
+  }
+}
+
+/* On an upright phone the tool fills the view, so Roll stands at the thumb. The result takes the height
+   that the inputs leave, so a longer pool or a larger roll does not move Roll. */
+@media (max-width: 47.99rem) and (orientation: portrait) {
+  .dice-page {
+    min-block-size: calc(100svh - var(--header-h) - var(--nav-h) - var(--space-5) - env(safe-area-inset-bottom));
+  }
+}
+
+.dice-page > .tool-split {
+  flex-grow: 1;
+  grid-template-rows: 1fr auto;
+}
+
+/* The least height holds a total and one row of dice, also where the tool does not fill the view. */
 .dice-result {
   display: grid;
   place-items: center;
-  min-block-size: 7rem;
-  padding: var(--space-3);
+  min-block-size: 9rem;
   text-align: center;
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
 }
 
 .dice-result > .hint {
   margin: 0;
 }
 
-/* Names the roll, because the pool above it can have changed since. */
+/* Names the roll, because the pool below it can have changed since. */
 .dice-rolled {
   color: var(--ink-muted);
   font-size: var(--step--1);
+  line-height: 1.35;
   overflow-wrap: break-word;
 }
 
 .dice-total {
-  font: 700 2.5rem / var(--leading-tight) var(--font-display);
+  font: 700 3.25rem / 1.05 var(--font-display);
 }
 
 .dice-faces {
+  --die: 3rem;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+.dice-faces[data-many] {
+  --die: 2.125rem;
 }
 
 .dice-face {
   display: grid;
   place-items: center;
-  inline-size: 3rem;
-  block-size: 3rem;
+  inline-size: var(--die);
+  block-size: var(--die);
   font-weight: 700;
 }
 
@@ -8517,15 +8581,12 @@ html:has(.fractional-result:not([hidden])) {
   color: var(--control-edge);
 }
 
-.dice-face span {
+.dice-faces:not([data-many]) span span {
   font-size: var(--step-1);
 }
 
-.dice-face:only-child span {
-  font-size: var(--step-2);
-}
-
 @media (prefers-reduced-motion: no-preference) {
+  .dice-total,
   .dice-face {
     animation: dice-appear 150ms ease-out;
   }
@@ -8535,62 +8596,77 @@ html:has(.fractional-result:not([hidden])) {
   from { opacity: 0; }
 }
 
-.dice-pool {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+/* A second row of the pool grows upwards, into the room of the result. */
+.dice-inputs {
+  display: grid;
+  align-content: end;
   gap: var(--space-2);
-  margin-block: var(--space-2) var(--space-3);
-}
-
-.dice-terms {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
   min-inline-size: 0;
 }
 
-.dice-term {
+.dice-pool {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.0625rem, 1fr));
+  gap: var(--space-1);
+  align-items: center;
+  min-block-size: var(--touch);
+}
+
+.dice-none {
+  grid-column: 1 / -1;
+}
+
+.dice-clear {
+  grid-column: -2 / -1;
+  justify-self: end;
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+
+.dice-pool .btn[hidden] {
+  display: none;
+}
+
+.dice-pool .btn {
+  gap: 0.1875rem;
+  padding-inline: var(--space-1);
+  border-color: var(--control-edge);
   white-space: nowrap;
 }
 
-.dice-pool .btn,
-.dice-picker .btn {
-  min-inline-size: var(--touch);
-  padding-inline: var(--space-1);
-}
-
-.dice-pool > .btn svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
 /* The minus of a die in the pool, which a press takes away. */
-.dice-term .btn {
-  gap: var(--space-1);
-}
-
-.dice-term svg {
+.dice-pool svg {
   flex: none;
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--ink-muted);
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--accent);
 }
 
 .dice-limit {
-  margin-block: 0 var(--space-3);
+  margin: 0;
 }
 
 .dice-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-1);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
 .dice-picker .btn {
-  flex: 1 0 auto;
   position: relative;
+  min-block-size: 3rem;
+  padding: 0;
+  font-size: 1.0625rem;
+  border-color: var(--control-edge);
   touch-action: manipulation;
+}
+
+.dice-picker .btn:last-child {
+  grid-column: span 2;
+}
+
+.dice-picker .btn:has(> .dice-count:not([hidden])) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .dice-picker [aria-disabled="true"] {
@@ -8603,19 +8679,129 @@ html:has(.fractional-result:not([hidden])) {
   position: absolute;
   pointer-events: none;
   inset-block-start: -0.4rem;
-  inset-inline-end: 0.1rem;
-  padding-inline: var(--space-1);
+  inset-inline-end: -0.25rem;
+  padding-inline: 0.375rem;
   border-radius: var(--radius);
   color: var(--accent-ink);
   background: var(--accent);
-  font-size: var(--step--2);
-  line-height: 1.25;
+  font-size: 0.8125rem;
+  line-height: 1.4;
 }
 
 .dice-roll {
-  inline-size: 100%;
-  margin-block-start: var(--space-3);
+  min-block-size: 3.25rem;
+  font-size: 1.125rem;
   touch-action: manipulation;
+}
+
+/* The last rolls use the room beside the dice, so an upright phone has no list. */
+.dice-last {
+  display: none;
+  min-inline-size: 0;
+}
+
+.dice-last > h2 {
+  margin: 0;
+  padding-block: var(--space-2) var(--space-1);
+  border-block-start: 2px solid var(--accent);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.dice-last > ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dice-last li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-block: 0.3rem;
+  border-block-start: var(--border);
+  font-size: 0.9375rem;
+}
+
+.dice-last li > span {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+
+.dice-last b {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+/* Large text: three dice in a row, and the pool runs on, because its columns would hold one or two. */
+@container tool (max-width: 16.99rem) {
+  .dice-picker {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dice-picker .btn:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .dice-pool {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .dice-clear {
+    margin-inline-start: auto;
+  }
+}
+
+@container tool (min-width: 36rem) {
+  .dice-page > .tool-split {
+    flex-grow: 0;
+    /* 20 dice in the result, or two rows in the pool and its limit. */
+    grid-template-rows: minmax(18.5rem, auto) auto;
+  }
+
+  .dice-last:not([hidden]) {
+    display: block;
+    grid-column: 1 / -1;
+  }
+
+  /* A phone held sideways: one row of dice, so that everything is in view. */
+  @media (max-height: 30rem) {
+    .dice-page > .tool-split {
+      grid-template-rows: minmax(15.25rem, auto) auto;
+    }
+
+    .dice-roll {
+      min-block-size: var(--touch);
+    }
+
+    .dice-picker {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .dice-picker .btn {
+      font-size: 0.9375rem;
+    }
+
+    .dice-picker .btn:last-child {
+      grid-column: auto;
+    }
+  }
+}
+
+@container tool (min-width: 44rem) {
+  .dice-page > .tool-split {
+    grid-template-columns: minmax(0, 1fr) minmax(21.25rem, 1.05fr) minmax(0, 0.6fr);
+  }
+
+  /* The list goes on below the dice when it is longer, and moves neither the result nor Roll. */
+  .dice-last:not([hidden]) {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
 }
 
 /* Tools landing page (#866) */

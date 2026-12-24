@@ -1,8 +1,8 @@
 ---
 title: "A standalone Dice tool"
 date: 2026-12-20
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-dice-result-on-top-with-the-last-rolls"]
 issues: [883, 889]
 prs: []
 area: ui

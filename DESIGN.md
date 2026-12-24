@@ -220,7 +220,7 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 
 ### Breadcrumbs
 
-A breadcrumb lists the pages between a tab destination and the current page. The three interactive tool pages include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
+A breadcrumb lists the pages between a tab destination and the current page. The four interactive tool pages include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
 
 | Page | Breadcrumb |
 |---|---|
@@ -233,8 +233,8 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | Book page | none |
 | Chapter page | `{Book}` |
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
-| Home, Search, Books, Tools, Dice, Settings, Diagnostics, Legal, Not found | none |
-| Attack routine, Spellcasting, Fractional bonuses | `Tools` |
+| Home, Search, Books, Tools, Settings, Diagnostics, Legal, Not found | none |
+| Attack routine, Dice, Spellcasting, Fractional bonuses | `Tools` |
 | Entry opened with `?book=` that the book places (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row or sits outside every listed chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -395,9 +395,19 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Dice
 
-`#/quick/dice` opens from Tools. The order is the H1, the picker, Roll, the pool line and the result panel. The pool line and the panel grow with the dice, so they stand below Roll: no tap on a die moves Roll under the finger. Before the first roll the panel says `Tap a die to add it, then tap Roll.` After it, the panel starts with the dice that were rolled (`Rolled 8d6`), because the pool can change after the roll. A mixed pool shows the total above its face tiles. Each tile centers the number on an outline from the shared SVG icon set. A single die shows one tile. Tiles fade in over 150 ms and appear immediately with reduced motion. One polite live region announces the pool, faces and total in the same order as the result. A roll scrolls the total, or the face of a single die, into view when large text or a short view has it off the screen. The whole panel does not have to show, so that the page moves as little as possible.
+`#/quick/dice` opens from Tools. It is the first tool in the shared direction for tools (#1016): the result first, the inputs after it. Three classes hold what the other tools can use: `.tool-page` (the container), `.tool-split` (the result beside the inputs from 36 rem of its own width) and `.tool-result` (the result between two accent rules, as a stat block). The reasons are in the [decision](docs/decisions/2026-12-24-dice-result-on-top-with-the-last-rolls.md).
 
-The pool line groups dice from largest to smallest, for example `2d20 + d8`. Each group has a minus and removes one die, and the cross clears the pool. A second, visually hidden live region says the pool after each change (`2d20 + d8`, `Pool empty`). A full pool shows `20 dice maximum` under the pool line. The picker orders its buttons d4 to d100, with count badges for the dice in the pool. A tap adds a die. A 500 ms hold, Shift+Enter or Shift+Space rolls one die while keeping the pool, including at the 20-die cap. The wide Roll button rerolls the pool and stays disabled when the pool is empty. Controls have 44 px minimum targets. Pool and result state belong to the page, and the Dice card on Tools says `Clears when you leave the page`.
+- **Upright phone.** From the top: the result, the pool, the dice in two rows, `Roll`. The tool fills the view, so `Roll` stands above the tab bar, and all of it fits 390 × 844 without scrolling. There is no list of rolls.
+- **Wide screen and phone held sideways.** The result stands at the left and the inputs at the right. From 44 rem of its own width (a tablet too) the tool has a third column with `Last rolls`; between 36 and 44 rem the list stands below both. A view of at most 30 rem in height has the seven dice in one row, and the title beside the link to Tools.
+- **Nothing moves `Roll`.** The result takes the height that the inputs leave, so a second row of the pool grows upwards into its room. At 390 × 844, 844 × 390 and every larger view this holds for 20 dice of all seven kinds. On a smaller view (a browser with its bars, 320 px) `Roll` starts in view and holds for a usual pool; many dice or many kinds, and large text, can make the tool grow.
+- **Result.** Before the first roll it says `Tap a die to add it, then tap Roll.` After it, it names the dice that were rolled (`Rolled 8d6`), because the pool can change, then the total in `--font-display`, then a face tile for each die: the number on an outline from the shared icon set, smaller from 11 dice. The total of a single die is its face, so it has no tile. Total and tiles fade in over 150 ms, and appear at once with reduced motion.
+- **Pool.** One button for each kind, largest first, with an accent minus: a press removes one die. `Clear` stands at the end of its last row. An empty pool says `No dice yet`. A full pool shows `20 dice maximum` under it. The dice in the pool have an accent edge and a count badge in the picker, which runs from d4 to d100.
+- **Rolling.** A tap adds a die. A 500 ms hold, Shift+Enter or Shift+Space rolls one die and keeps the pool, also with 20 dice in it. `Roll` rolls the pool again, and is disabled while the pool is empty. A hold selects no text on this page.
+- **Last rolls.** Plain rows, the newest first: the dice, then the total. It keeps ten, and it clears when the reader leaves the page. It appears with the first roll.
+- **Announcements.** The result is one polite live region with the dice, the faces and the total. A second, hidden one says the pool after each change (`2d20 + d8`, `Pool empty`). The list is in no live region, so a roll is said once.
+- **Out of view.** A roll scrolls its total into view when large text or a small screen has it off the screen, by the least that shows it.
+
+Pool, result and list belong to the page, and the Dice card on Tools says `Clears when you leave the page`.
 
 ### Fractional bonuses
 

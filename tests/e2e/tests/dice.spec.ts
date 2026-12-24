@@ -5,6 +5,8 @@ import { installLibrary, waitControlled } from "./helpers";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const status = (page: Page) => page.getByRole("status").and(page.locator(".dice-result"));
 const pool = (page: Page) => page.getByRole("group", { name: "Dice pool" });
+const terms = (page: Page) => pool(page).getByRole("button", { name: /^Remove / });
+const last = (page: Page) => page.getByRole("region", { name: "Last rolls", exact: true });
 const faces = (page: Page) => page.locator(".dice-face");
 const EMPTY_HINT = "Tap a die to add it, then tap Roll.";
 
@@ -66,11 +68,12 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   const d20 = button(page, "d20");
   const d8 = button(page, "d8");
   await expect(roll).toBeDisabled();
-  await expect(clear).toBeDisabled();
+  await expect(clear).toBeHidden();
   await expect(status(page)).toHaveAttribute("aria-live", "polite");
   await expect(status(page)).toHaveAttribute("aria-atomic", "true");
   await expect(status(page)).toHaveText(EMPTY_HINT);
-  await expect(page.locator("main a")).toHaveCount(0);
+  await expect(pool(page)).toHaveText("No dice yet", { useInnerText: true });
+  await expect(page.locator("main a")).toHaveText(["Tools"]);
 
   const picker = page.getByRole("group", { name: "Add dice" });
   const dieNames = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
@@ -81,10 +84,10 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   await activate(d20, isMobile);
   await activate(d20, isMobile);
   await activate(d8, isMobile);
-  await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["2d20", "d8"]);
   await expect(d20.locator(".dice-count")).toHaveText("2");
   await expect(d8.locator(".dice-count")).toHaveText("1");
-  await expect(clear).toBeEnabled();
+  await expect(clear).toBeVisible();
   await expect(roll).toBeEnabled();
 
   const checkMixedRoll = async () => {
@@ -97,7 +100,7 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
     const total = values.reduce((sum, face) => sum + face, 0);
     await expect(page.locator(".dice-total")).toHaveText(String(total));
     await expect(status(page).locator(".sr-only")).toHaveText(`2d20 + d8: ${values.join(", ")}, total ${total}`);
-    await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
+    await expect(terms(page)).toHaveText(["2d20", "d8"]);
   };
 
   await activate(roll, isMobile);
@@ -129,13 +132,13 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
 
   await hold(d8, isMobile, async () => {
     await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
-    await expect(faces(page)).toHaveCount(1);
+    await expect(faces(page)).toHaveCount(0);
     expect(await d8.evaluate((el) => el.dispatchEvent(new MouseEvent("contextmenu", {
       bubbles: true, cancelable: true,
     })))).toBe(false);
   });
-  await expect(pool(page)).toHaveText("2d20 + d8", { useInnerText: true });
-  await expect(page.locator(".dice-total")).toHaveCount(0);
+  await expect(terms(page)).toHaveText(["2d20", "d8"]);
+  await expect(page.locator(".dice-total")).toHaveText(/^[1-8]$/);
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("");
   // Safari on iOS knows only the prefixed name, and no test here can make its long press.
   for (const node of [d8, page.locator(".dice-result"), page.getByRole("heading", { level: 1, name: "Dice" })]) {
@@ -145,26 +148,27 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   const removeD20 = button(page, "Remove d20");
   await expect(removeD20).toHaveAccessibleDescription("2d20");
   await activate(removeD20, isMobile);
-  await expect(pool(page)).toHaveText("d20 + d8", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["d20", "d8"]);
   await removeD20.press("Enter");
   await expect(d20).toBeFocused();
-  await expect(pool(page)).toHaveText("d8", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["d8"]);
   await activate(roll, isMobile);
-  await expect(faces(page)).toHaveCount(1);
-  await expect(page.locator(".dice-total")).toHaveCount(0);
+  await expect(page.locator(".dice-rolled")).toHaveText("Rolled d8");
+  await expect(faces(page)).toHaveCount(0);
   await activate(clear, isMobile);
   await expect(pool(page).getByRole("button")).toHaveCount(0);
   await expect(roll).toBeDisabled();
-  await expect(clear).toBeDisabled();
+  await expect(clear).toBeHidden();
   await expect(d8.locator(".dice-count")).toBeHidden();
   expect(requests).toEqual([]);
 
   await d8.press("Space");
-  await expect(pool(page)).toHaveText("d8", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["d8"]);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Dice", exact: true, level: 1 })).toBeVisible();
   await expect(pool(page).getByRole("button")).toHaveCount(0);
   await expect(status(page)).toHaveText(EMPTY_HINT);
+  await expect(last(page)).toHaveCount(0);
   await expect(roll).toBeDisabled();
 });
 
@@ -173,19 +177,19 @@ test("Dice supports touch and keyboard quick rolls at the cap with reduced motio
   const d20 = button(page, "d20");
   const d8 = button(page, "d8");
   for (let i = 0; i < 20; i++) await activate(d20, isMobile);
-  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["20d20"]);
   await expect(d20).toHaveAttribute("aria-disabled", "true");
   await expect(d8).toHaveAttribute("aria-disabled", "true");
   await activate(d8, isMobile, true);
   await expect(status(page)).toHaveText(EMPTY_HINT);
-  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["20d20"]);
 
   await hold(d8, isMobile, async () => {
     await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
   });
-  await expect(faces(page)).toHaveCount(1);
-  await expect(faces(page)).toHaveCSS("animation-name", "none");
-  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
+  await expect(faces(page)).toHaveCount(0);
+  await expect(page.locator(".dice-total")).toHaveCSS("animation-name", "none");
+  await expect(terms(page)).toHaveText(["20d20"]);
 
   const d4 = button(page, "d4");
   await d4.press("Shift+Enter");
@@ -195,17 +199,17 @@ test("Dice supports touch and keyboard quick rolls at the cap with reduced motio
   await d100.press("Shift+Space");
   await expect(d100).toBeFocused();
   await expect(status(page).locator(".sr-only")).toHaveText(/^d100: (?:[1-9]\d?|100)$/);
-  await expect(pool(page)).toHaveText("20d20", { useInnerText: true });
-  await expect(page.locator(".dice-total")).toHaveCount(0);
+  await expect(terms(page)).toHaveText(["20d20"]);
+  await expect(page.locator(".dice-total")).toHaveText(/^(?:[1-9]\d?|100)$/);
 
   await button(page, "Remove d20").press("Space");
   await expect(d8).toHaveAttribute("aria-disabled", "false");
   // The keyboard shortcut must suppress the ordinary Space click below the cap as well.
   await d8.press("Shift+Space");
   await expect(status(page).locator(".sr-only")).toHaveText(/^d8: [1-8]$/);
-  await expect(pool(page)).toHaveText("19d20", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["19d20"]);
   await d8.press("Enter");
-  await expect(pool(page)).toHaveText("19d20 + d8", { useInnerText: true });
+  await expect(terms(page)).toHaveText(["19d20", "d8"]);
   await activate(button(page, "Roll"), isMobile);
   await expect(faces(page)).toHaveCount(20);
 });
@@ -223,7 +227,7 @@ test("Dice keep Roll in place, name the dice that were rolled and tell how the p
   await expect(announced).toHaveAttribute("role", "status");
   await expect(announced).toBeEmpty();
 
-  // Neither the pool nor two rows of faces move Roll, so a second tap in one place rolls again.
+  // Neither the pool nor the faces move Roll, so a second tap in one place rolls again.
   for (let i = 0; i < 8; i++) await activate(d6, isMobile);
   await expect(announced).toHaveText("8d6");
   expect(await top()).toBe(before);
@@ -251,7 +255,125 @@ test("Dice keep Roll in place, name the dice that were rolled and tell how the p
   await expect(announced).toHaveText("19d6");
 });
 
-test("Dice show a roll that large text would leave below the screen (#979)", async ({ page, isMobile }) => {
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+test("Dice show the result over the dice and Roll on one phone screen, for every pool (#1015)", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const roll = button(page, "Roll");
+  const result = page.locator(".dice-result");
+  const place = async () => ({
+    result: Math.round((await box(result)).y),
+    d4: Math.round((await box(button(page, "d4"))).y),
+    roll: Math.round((await box(roll)).y),
+  });
+  const before = await place();
+  // All in view above the tab bar, and the dice stand in two rows.
+  const bar = (await box(page.getByRole("navigation", { name: "Primary" }))).y;
+  const end = await box(roll);
+  expect(end.y + end.height).toBeLessThanOrEqual(bar);
+  expect(new Set(await page.locator(".dice-picker button").evaluateAll((all) =>
+    all.map((el) => Math.round(el.getBoundingClientRect().top)))).size).toBe(2);
+
+  // 20 dice of all seven kinds: two rows in the pool, the limit and three rows of faces.
+  for (const die of ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]) await activate(button(page, die), isMobile);
+  for (let i = 0; i < 13; i++) await activate(button(page, "d6"), isMobile);
+  await expect(terms(page)).toHaveText(["d100", "d20", "d12", "d10", "d8", "14d6", "d4"]);
+  expect(await place()).toEqual(before);
+  await activate(roll, isMobile);
+  await expect(faces(page)).toHaveCount(20);
+  expect(await place()).toEqual(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const order = await Promise.all([result, pool(page), page.locator(".dice-picker"), roll].map(box));
+  for (let i = 1; i < order.length; i++) {
+    expect(order[i].y).toBeGreaterThanOrEqual(order[i - 1].y + order[i - 1].height);
+  }
+  const face = await box(faces(page).last());
+  expect(face.y + face.height).toBeLessThanOrEqual(order[0].y + order[0].height);
+  // An upright phone has no list.
+  await expect(page.locator(".dice-last")).toBeHidden();
+});
+
+test("Dice stand beside the result with the last rolls on a wide screen and a phone held sideways (#1015)", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const roll = button(page, "Roll");
+  await expect(last(page)).toHaveCount(0);
+  await activate(button(page, "d8"), isMobile);
+  await activate(button(page, "d6"), isMobile);
+  await activate(button(page, "d6"), isMobile);
+  const before = await box(roll);
+  expect(before.y + before.height).toBeLessThanOrEqual(390);
+  await activate(roll, isMobile);
+  const total = (await page.locator(".dice-total").textContent())!;
+  const rows = last(page).getByRole("listitem");
+  await expect(rows).toHaveText([`d8 + 2d6${total}`]);
+
+  // Side by side, all in view, and one live region announces the roll: the list is in none.
+  const beside = async () => {
+    const [result, inputs, list] = await Promise.all(
+      [page.locator(".dice-result"), page.locator(".dice-inputs"), last(page)].map(box));
+    expect(result.x + result.width).toBeLessThanOrEqual(inputs.x);
+    expect(inputs.x + inputs.width).toBeLessThanOrEqual(list.x);
+    expect(Math.abs(result.y - list.y)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+  };
+  await beside();
+  expect(await box(roll)).toEqual(before);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(await last(page).evaluate((el) => el.closest("[aria-live], [role=status]") === null
+    && el.querySelector("[aria-live], [role=status]") === null)).toBe(true);
+  await expect(page.locator(".dice-status")).toHaveText("d8 + 2d6");
+
+  // The newest roll stands first, and ten are kept.
+  await button(page, "d20").press("Shift+Enter");
+  await expect(rows).toHaveText([/^d20\d+$/, `d8 + 2d6${total}`]);
+  for (let i = 0; i < 9; i++) await button(page, "d4").press("Shift+Enter");
+  await expect(rows).toHaveCount(10);
+  await expect(rows.last()).toHaveText(/^d20\d+$/);
+  expect(await box(roll)).toEqual(before);
+  for (const [width, height] of [[1280, 800], [768, 1024]]) {
+    await page.setViewportSize({ width, height });
+    await beside();
+  }
+
+  // With less room the list goes on below the two columns.
+  await page.setViewportSize({ width: 667, height: 375 });
+  expect((await box(last(page))).y).toBeGreaterThan((await box(roll)).y);
+  expect((await box(page.locator(".dice-result"))).x).toBeLessThan((await box(page.locator(".dice-inputs"))).x);
+
+  // Leaving the page clears the list.
+  await page.goto("#/quick");
+  await page.getByRole("link", { name: "Dice", exact: true }).click();
+  await expect(status(page)).toHaveText(EMPTY_HINT);
+  await expect(last(page)).toHaveCount(0);
+});
+
+test("Dice fit narrow screens and 200% text without sideways scrolling (#1015)", async ({ page, isMobile }) => {
+  for (const [width, height, size] of [[320, 640, "100%"], [320, 640, "200%"], [390, 844, "200%"], [844, 390, "200%"], [1280, 800, "200%"]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+    const label = `${width} px at ${size}`;
+    for (const die of ["d100", "d100", "d12", "d10", "d6"]) await activate(button(page, die), isMobile);
+    await activate(button(page, "Roll"), isMobile);
+    await expect(page.locator(".dice-total"), label).toBeInViewport({ ratio: 0.99 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), label).toBe(width);
+    for (const control of await page.locator(".dice-page").getByRole("button").all()) {
+      const { x, width: wide, height: high } = await box(control);
+      expect(x, label).toBeGreaterThanOrEqual(0);
+      expect(x + wide, label).toBeLessThanOrEqual(width);
+      expect(wide, label).toBeGreaterThanOrEqual(44);
+      expect(high, label).toBeGreaterThanOrEqual(44);
+      expect(await control.evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el.querySelector("span:not(.dice-count)") ?? el.firstChild!);
+        const [inner, outer] = [text.getBoundingClientRect(), el.getBoundingClientRect()];
+        return inner.left >= outer.left && inner.right <= outer.right;
+      }), `${label}: the words stay inside the button`).toBe(true);
+    }
+    await activate(button(page, "Clear pool"), isMobile);
+  }
+});
+
+test("Dice show a roll that large text leaves outside the screen (#979)", async ({ page, isMobile }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await activate(button(page, "d20"), isMobile);
@@ -259,7 +381,8 @@ test("Dice show a roll that large text would leave below the screen (#979)", asy
   const roll = button(page, "Roll");
   await roll.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const offset = await page.evaluate(() => window.scrollY);
+  await expect(page.locator(".dice-result")).not.toBeInViewport({ ratio: 0.5 });
   await activate(roll, isMobile);
   await expect(page.locator(".dice-total")).toBeInViewport({ ratio: 0.99 });
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(offset);
+  expect(await page.evaluate(() => window.scrollY)).toBeLessThan(offset);
 });

@@ -1,8 +1,10 @@
 use super::{
+    crumbs::{Crumb, Crumbs},
     icons,
     util::{effect, scroll_nearest, set_title},
 };
-use crate::dice::{Die, POOL_LIMIT, POOL_SEPARATOR, Pool, Roll, roll, uniform_below};
+use crate::dice::{Die, LastRolls, POOL_LIMIT, Pool, Roll, roll, uniform_below};
+use crate::route::Route;
 use leptos::{html, prelude::*, tachys::renderer::Rndr};
 use std::time::Duration;
 use wasm_bindgen::{JsCast, closure::Closure};
@@ -63,14 +65,12 @@ struct DieControls {
     die: Die,
     add: Element,
     badge: Element,
-    term: Element,
-    plus: Element,
     remove: Element,
-    term_label: Element,
+    term: Element,
 }
 
 impl DieControls {
-    fn new(die: Die, pool: &Element) -> Self {
+    fn new(die: Die) -> Self {
         let add = Rndr::create_element("button", None);
         add.set_class_name("btn");
         add.set_text_content(Some(die.label()));
@@ -80,43 +80,36 @@ impl DieControls {
         let badge = append(&add, "span", "dice-count");
         attr(&badge, "aria-hidden", "true");
 
-        let term = append(pool, "span", "dice-term");
-        let plus = append(&term, "span", "");
-        attr(&plus, "aria-hidden", "true");
-        plus.set_text_content(Some(POOL_SEPARATOR));
-        let remove = append(&term, "button", "btn");
-        let term_label = append(&remove, "span", "");
+        let remove = Rndr::create_element("button", None);
+        remove.set_class_name("btn");
+        let term = append(&remove, "span", "");
         let term_id = format!("dice-term-{}", die.label());
         attr(&remove, "type", "button");
         attr(&remove, "aria-label", &format!("Remove {}", die.label()));
         attr(&remove, "aria-describedby", &term_id);
-        attr(&term_label, "id", &term_id);
+        attr(&term, "id", &term_id);
         // The mark says that a press takes one die away; the add button below has the same label.
         let _ = remove.append_child(&icons::minus());
         Self {
             die,
             add,
             badge,
-            term,
-            plus,
             remove,
-            term_label,
+            term,
         }
     }
 
-    fn sync(&self, count: u8, first: bool, at_limit: bool) {
+    fn sync(&self, count: u8, at_limit: bool) {
         attr(
             &self.add,
             "aria-disabled",
             if at_limit { "true" } else { "false" },
         );
-        toggle(&self.term, "hidden", count == 0);
+        toggle(&self.remove, "hidden", count == 0);
         toggle(&self.badge, "hidden", count == 0);
-        toggle(&self.plus, "hidden", first);
         if count > 0 {
             self.badge.set_text_content(Some(&count.to_string()));
-            self.term_label
-                .set_text_content(Some(&self.die.term(count)));
+            self.term.set_text_content(Some(&self.die.term(count)));
         }
     }
 }
@@ -141,6 +134,10 @@ struct DicePage {
     pool: Pool,
     controls: [DieControls; Die::DESCENDING.len()],
     result: Element,
+    last: LastRolls,
+    last_section: Element,
+    last_list: Element,
+    empty: Element,
     clear: Element,
     roll: Element,
     limit: Element,
@@ -155,17 +152,22 @@ impl DicePage {
                 .expect("Dice selector")
                 .expect("Dice control")
         };
-        let terms = find(".dice-terms");
         let picker = find(".dice-picker");
-        let controls = Die::DESCENDING.map(|die| DieControls::new(die, &terms));
-        for control in controls.iter().rev() {
-            let _ = picker.append_child(&control.add);
+        let clear = find(".dice-clear");
+        let controls = Die::DESCENDING.map(DieControls::new);
+        for control in &controls {
+            let _ = picker.prepend_with_node_1(&control.add);
+            let _ = clear.before_with_node_1(&control.remove);
         }
         let page = Self {
             pool: Pool::default(),
             controls,
             result: find(".dice-result"),
-            clear: find(".dice-clear"),
+            last: LastRolls::default(),
+            last_section: find(".dice-last"),
+            last_list: find(".dice-last ol"),
+            empty: find(".dice-none"),
+            clear,
             roll: find(".dice-roll"),
             limit: find(".dice-limit"),
             status: find(".dice-status"),
@@ -177,40 +179,33 @@ impl DicePage {
 
     fn sync_pool(&self) {
         let size = self.pool.len();
-        let first = self.pool.groups().next().map(|(die, _)| die);
         for control in &self.controls {
-            control.sync(
-                self.pool.count(control.die),
-                Some(control.die) == first,
-                size == POOL_LIMIT,
-            );
+            control.sync(self.pool.count(control.die), size == POOL_LIMIT);
         }
-        toggle(&self.clear, "disabled", size == 0);
+        toggle(&self.empty, "hidden", size > 0);
+        toggle(&self.clear, "hidden", size == 0);
         toggle(&self.roll, "disabled", size == 0);
         toggle(&self.limit, "hidden", size < POOL_LIMIT);
     }
 
-    fn show_roll(&self, pool: Pool) {
+    fn show_roll(&mut self, pool: Pool) {
         let outcome = browser_roll(pool);
         // Fresh tiles and a fresh text node also handle a repeat of the same roll.
         self.result.set_text_content(None);
-        self.fill_result(outcome);
-        // Large text puts the result below the screen. Its first line is enough: to show every
-        // face would move the page, and with it Roll, under the finger of a reader who rolls
-        // again.
-        if let Ok(Some(first)) = self
-            .result
-            .query_selector(".error, .dice-total, .dice-face")
-        {
+        if let Some(outcome) = &outcome {
+            self.fill_result(outcome);
+            self.list_roll(outcome);
+        } else {
+            append(&self.result, "span", "error").set_text_content(Some("Couldn't roll the dice."));
+        }
+        // Large text or a small screen can have the result out of view when Roll is pressed. Its
+        // first line is enough: to show every face would move the page further than needed.
+        if let Ok(Some(first)) = self.result.query_selector(".error, .dice-total") {
             scroll_nearest(&first);
         }
     }
 
-    fn fill_result(&self, outcome: Option<Roll>) {
-        let Some(outcome) = outcome else {
-            append(&self.result, "span", "error").set_text_content(Some("Couldn't roll the dice."));
-            return;
-        };
+    fn fill_result(&self, outcome: &Roll) {
         let body = append(&self.result, "div", "dice-outcome");
         append(&body, "span", "sr-only").set_text_content(Some(&outcome.announcement()));
         let visual = append(&body, "div", "");
@@ -218,15 +213,30 @@ impl DicePage {
         // The pool can change after the roll, so the result names its own dice.
         append(&visual, "div", "dice-rolled")
             .set_text_content(Some(&format!("Rolled {}", outcome.expression())));
-        if outcome.faces.len() > 1 {
-            append(&visual, "div", "dice-total").set_text_content(Some(&outcome.total.to_string()));
+        append(&visual, "div", "dice-total").set_text_content(Some(&outcome.total.to_string()));
+        // The total of a single die is its face.
+        if outcome.faces.len() < 2 {
+            return;
         }
         let faces = append(&visual, "div", "dice-faces");
-        for (die, face) in outcome.faces {
+        toggle(&faces, "data-many", outcome.faces.len() > 10);
+        for &(die, face) in &outcome.faces {
             let tile = append(&faces, "span", "dice-face");
             let _ = tile.append_child(&icons::die(die));
             append(&tile, "span", "").set_text_content(Some(&face.to_string()));
         }
+    }
+
+    /// The list is no live region: the result has announced the roll already.
+    fn list_roll(&mut self, outcome: &Roll) {
+        self.last.push(outcome);
+        self.last_list.set_text_content(None);
+        for (dice, total) in self.last.iter() {
+            let row = append(&self.last_list, "li", "");
+            append(&row, "span", "").set_text_content(Some(dice));
+            append(&row, "b", "").set_text_content(Some(&total.to_string()));
+        }
+        toggle(&self.last_section, "hidden", false);
     }
 
     fn click(&mut self, button: &Element, event: &Event) {
@@ -412,24 +422,33 @@ pub fn Dice() -> impl IntoView {
     });
 
     view! {
-        <div class="dice-page" node_ref=root>
+        <div class="wide tool-page dice-page" node_ref=root>
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1>"Dice"</h1>
-            // The controls come first. The pool line and the result grow with the dice, so
-            // nothing above Roll changes its height and Roll stays under the reader's finger.
-            <div class="dice-picker" role="group" aria-label="Add dice"></div>
-            <button type="button" class="btn btn-primary dice-roll" disabled>"Roll"</button>
-            <div class="dice-pool">
-                <div class="dice-terms" role="group" aria-label="Dice pool"></div>
-                <button type="button" class="btn dice-clear" aria-label="Clear pool" disabled>
-                    {icons::close()}
-                </button>
+            // The result takes the height that the inputs leave, so neither the dice of the pool
+            // nor those of a roll move Roll away from the reader's finger.
+            <div class="tool-split">
+                <div class="tool-result dice-result" role="status" aria-live="polite" aria-atomic="true">
+                    // The first roll takes the hint away.
+                    <p class="hint">"Tap a die to add it, then tap Roll."</p>
+                </div>
+                <div class="dice-inputs">
+                    <div class="dice-pool" role="group" aria-label="Dice pool">
+                        <span class="hint dice-none">"No dice yet"</span>
+                        <button type="button" class="text-btn dice-clear" aria-label="Clear pool" hidden>
+                            "Clear"
+                        </button>
+                    </div>
+                    <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
+                    <div class="dice-picker" role="group" aria-label="Add dice"></div>
+                    <button type="button" class="btn btn-primary dice-roll" disabled>"Roll"</button>
+                </div>
+                <section class="dice-last" aria-labelledby="dice-last-title" hidden>
+                    <h2 id="dice-last-title">"Last rolls"</h2>
+                    <ol></ol>
+                </section>
             </div>
-            <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
             <p class="sr-only dice-status" role="status"></p>
-            // The first roll takes the hint away.
-            <div class="dice-result" role="status" aria-live="polite" aria-atomic="true">
-                <p class="hint">"Tap a die to add it, then tap Roll."</p>
-            </div>
         </div>
     }
 }

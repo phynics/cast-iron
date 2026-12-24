@@ -167,8 +167,8 @@ test("From 48rem up the header content shares the wide column with Home", async 
   expect(Math.abs(narrow.last - 374), "last control right at 390").toBeLessThanOrEqual(1);
 });
 
-test("From 48rem up Settings, Legal, Dice and the footer start at the brand's left edge", async ({ page }) => {
-  for (const hash of ["#/settings", "#/legal", "#/quick/dice"]) {
+test("From 48rem up Settings, Legal and the footer start at the brand's left edge", async ({ page }) => {
+  for (const hash of ["#/settings", "#/legal"]) {
     await page.goto(hash);
     for (const width of [1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
@@ -192,6 +192,12 @@ test("From 48rem up Settings, Legal, Dice and the footer start at the brand's le
   for (const line of entry.footer) {
     expect(Math.abs(entry.brand - line.left), "entry footer vs brand at 1280").toBeLessThanOrEqual(1);
   }
+
+  // Dice sets its result, its dice and the last rolls side by side, so it takes the wide column (#1015).
+  await page.goto("#/quick/dice");
+  const dice = await columnEdges(page);
+  expect(Math.abs(dice.brand - dice.title), "Dice vs brand at 1280").toBeLessThanOrEqual(1);
+  expect(dice.content, "Dice column is wider than the measure at 1280").toBeGreaterThan(dice.measure);
 
   // The phone layout keeps its centred measure column and its 16 px footer padding.
   await page.goto("#/settings");
