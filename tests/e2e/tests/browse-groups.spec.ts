@@ -912,7 +912,7 @@ test("An item category that no active book holds shows the empty state with the 
   await installLibrary(page);
   await page.goto("#/browse/kind/item?facet=item_category:Nonesuch");
   const main = page.locator("main");
-  await expect(main.locator(".list-count")).toHaveText(`0 of ${count(itemCount)} items · Show all`);
+  await expect(main.locator(".list-count")).toHaveText(`0 of ${count(itemCount)} items`);
   await expect(categoryButton(page)).toHaveText("Category: Nonesuch");
   await expect(main.getByText("No Nonesuch in your active books.")).toBeVisible();
   // The way out is the page where the active set changes, not the read-only Books list.
@@ -978,7 +978,7 @@ test("Items filter by price and can be listed by price, and the items without on
   // The search filter panel offers the price for items, and never the exact amount.
   await page.goto("#/search?q=ring&kind=item");
   const filters = page.locator(".filters");
-  await expect(filters.getByRole("button", { name: "Item price: All prices", exact: true })).toBeVisible();
+  await expect(filters.getByRole("button", { name: "Price: All prices", exact: true })).toBeVisible();
   await expect(filters.getByText(/price_cp/)).toHaveCount(0);
 });
 
