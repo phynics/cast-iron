@@ -1,10 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect, corpusLabel, distManifest, distNotes, distRelease, distShellVersion, goOffline, goOnline, type Page } from "./fixtures";
+import { test, expect, DIST, corpusLabel, distManifest, distNotes, distRelease, distShellVersion, goOffline, goOnline, type Page } from "./fixtures";
 import { activeLibrary, buildNewerManifest, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
 const UPDATE_NAME = "App update ready. Open Settings";
+
+/** Removes a file from the installed app shell, or gives it other bytes. */
+const changeShellFile = (page: Page, file: string, text: string | null) =>
+  page.evaluate(async ([name, file, text]) => {
+    const cache = await caches.open(name!);
+    if (text === null) await cache.delete(file!);
+    else await cache.put(file!, new Response(text));
+  }, [`cast-iron-shell-${distShellVersion()}`, file, text]);
 
 test("App update waits for reload and keeps the installed library and Home bookmarks", async ({ page, context, server }) => {
   await installLibrary(page);
@@ -197,7 +205,11 @@ test("App update waits after a failed download that keeps the shell hash, and th
   const build = page.getByTestId("shell-build");
   const hash = distShellVersion().slice(0, 8);
   await expect(build).toContainText(hash);
+  const whole = await cacheContents(page);
+  // A file that the browser lost. Every other file is reused, so only this one needs the server.
+  await changeShellFile(page, "icons/icon-192.png", null);
   const before = await cacheContents(page);
+  expect(before).not.toEqual(whole);
   const check = page.getByRole("button", { name: "Check now", exact: true });
 
   // A corpus-only release: sw.js has another date, so a new worker installs into the cache
@@ -214,7 +226,7 @@ test("App update waits after a failed download that keeps the shell hash, and th
   await waitReady(page);
   await expect(build).toContainText(hash);
 
-  // The same update succeeds once every file arrives.
+  // The same update succeeds once every file arrives, and brings the lost file back.
   await goOnline(context, server);
   await server.unhook("icons/icon-192.png");
   await page.reload();
@@ -226,7 +238,51 @@ test("App update waits after a failed download that keeps the shell hash, and th
   // Cache.put moves a replaced entry to the end, so compare without the order.
   const sorted = (all: Record<string, string[]>) =>
     Object.fromEntries(Object.entries(all).map(([name, urls]) => [name, [...urls].sort()]));
-  expect(sorted(await cacheContents(page))).toEqual(sorted(before));
+  expect(sorted(await cacheContents(page))).toEqual(sorted(whole));
+});
+
+test("App update waits for the right bytes, and downloads only the files that changed or were damaged", async ({ page, server, guard }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  const check = page.getByRole("button", { name: "Check now", exact: true });
+  const update = page.getByTestId("app-update");
+  const downloaded = async () =>
+    [...new Set((await server.requests()).filter((p) => p !== "sw.js" && !p.startsWith("content/")))].sort();
+  const icon = "icons/icon-192.png";
+  await changeShellFile(page, icon, "damaged");
+
+  // The server hands out index.html with one wrong byte: the new worker refuses the update.
+  guard.allow(/ServiceWorker|service ?worker|not the file of this app version/i);
+  await server.shellVersion("reusing-shell");
+  await server.hook("index.html", "corrupt");
+  await check.click();
+  await expect(page.getByTestId("app-check-status")).toContainText("Reload this page while online and try again.");
+  await expect(update).toHaveCount(0);
+  expect(Object.keys(await cacheContents(page))).not.toContain("cast-iron-shell-reusing-shell");
+
+  await server.unhook("index.html");
+  await server.clearLog();
+  await check.click();
+  await expect(update.getByRole("button", { name: "Reload app", exact: true })).toBeVisible();
+  expect(await downloaded()).toEqual([icon, "index.html"]);
+  const next = (await cacheContents(page))["cast-iron-shell-reusing-shell"];
+  expect([...next].sort()).toEqual([...(await cacheContents(page))[`cast-iron-shell-${distShellVersion()}`]].sort());
+
+  await update.getByRole("button", { name: "Reload app", exact: true }).click();
+  await expect(page.getByTestId("shell-build")).toContainText("reusing-");
+  const stored = await page.evaluate(async (path) => {
+    const cache = await caches.open("cast-iron-shell-reusing-shell");
+    return Array.from(new Uint8Array(await (await cache.match(path))!.arrayBuffer()));
+  }, icon);
+  expect(Buffer.from(stored).equals(fs.readFileSync(path.join(DIST, icon)))).toBe(true);
+
+  // A release that changes only the library keeps the shell hash: nothing to download but sw.js.
+  await server.clearLog();
+  await server.shellVersion("reusing-shell", "2001-02-03");
+  await check.click();
+  await expect(update.getByRole("button", { name: "Reload app", exact: true })).toBeVisible();
+  expect(await downloaded()).toEqual([]);
 });
 
 test("App update waits for every file of a first install, and a failure leaves no shell cache", async ({ page, server, guard }) => {

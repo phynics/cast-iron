@@ -191,8 +191,9 @@ export class ServerControl {
   overlay(dir: string | null) {
     return this.post("overlay", { dir });
   }
-  shellVersion(version: string) {
-    return this.post("shell", { version });
+  /** Another shell: its own version and index.html, and with `date` another release date. */
+  shellVersion(version: string, date?: string) {
+    return this.post("shell", { version, date });
   }
   /** Another sw.js with the same shell hash, as a deployment that changes only the content gives. */
   shellDate(date: string) {

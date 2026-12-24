@@ -10,9 +10,12 @@
 //   POST /__test/shell {version?, date?, release?, notes?}
 //                                        serve sw.js with an alternative shell version, date or app
 //                                        version (null: a worker of v1.0.0, which reports none), and
-//                                        changelog.json with other notes
+//                                        changelog.json with other notes. Another version also has
+//                                        another index.html, as every real one does. sw.js lists the
+//                                        hash of each file as it is served
 // Paths in hooks are relative to the prefix, such as "content/v123/entries/spell-000.json".
 
+import crypto from "node:crypto";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -59,6 +62,14 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
   // The overlay (an alternative library) answers for content/ only and falls back to dist.
   const resolveFile = (rel) =>
     (state.overlay && rel.startsWith("content/") ? inside(state.overlay, rel) : null) ?? inside(root, rel);
+
+  // A shell file as the alternative shell has it, without the faults of a hook.
+  const shellFile = (rel, body) => {
+    if (rel === "index.html" && state.shellVersion) return Buffer.concat([body, Buffer.from(`<!-- ${state.shellVersion} -->\n`)]);
+    if (rel === "changelog.json" && state.shellNotes) return Buffer.from(JSON.stringify(state.shellNotes));
+    return body;
+  };
+  const sha256 = (body) => crypto.createHash("sha256").update(body).digest("hex");
 
   const readBody = (req) =>
     new Promise((resolve) => {
@@ -153,7 +164,12 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
         ? body.toString().replace(", release: RELEASE", "")
         : body.toString().replace(/const SHELL_RELEASE = "[^"]*";/, `const SHELL_RELEASE = "${state.shellRelease}";`));
     }
-    if (rel === "changelog.json" && state.shellNotes) body = Buffer.from(JSON.stringify(state.shellNotes));
+    if (rel === "sw.js") {
+      body = Buffer.from(body.toString().replace(/const SHELL_FILES = (\[.*?\]);/, (_, list) =>
+        `const SHELL_FILES = ${JSON.stringify(JSON.parse(list).map(([name]) =>
+          [name, sha256(shellFile(name, fs.readFileSync(path.join(root, name))))]))};`));
+    }
+    body = shellFile(rel, body);
     if (hook?.mode === "corrupt") {
       body = Buffer.from(body);
       body[Math.min(100, body.length - 1)] ^= 0x01; // same length, different hash

@@ -6,6 +6,7 @@
 "use strict";
 
 const SHELL_VERSION = "__SHELL_VERSION__";
+// One [path, SHA-256] pair for each file.
 const SHELL_FILES = "__SHELL_FILES__";
 const SHELL_DATE = "__SHELL_DATE__";
 const SHELL_RELEASE = "__SHELL_RELEASE__";
@@ -24,24 +25,18 @@ const SHELL_CACHE = SHELL_PREFIX + VERSION;
 // All URLs are relative to the scope, so the app works at / and at /cast-iron/.
 const SCOPE = self.registration.scope;
 const scoped = (path) => new URL(path, SCOPE).href;
-// Dotfiles such as .trunk-lock are build leftovers, not part of the app.
-const SHELL_URLS = new Set(DEV ? [] : SHELL_FILES.filter((f) => !/(^|\/)\./.test(f)).map(scoped));
+const SHELL_URLS = new Map(DEV ? [] : SHELL_FILES.map(([path, sha]) => [scoped(path), sha]));
 const INDEX_URL = scoped("index.html");
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       if (!DEV) {
-        // Every shell file must arrive whole, straight from the network, before anything is
-        // written. One failure fails the install. A deployment that keeps the shell hash installs
-        // into the cache that the active worker serves from, so that cache must stay untouched.
+        // Every shell file must be here with the right bytes before anything is written. One
+        // failure fails the install. A deployment that keeps the shell hash installs into the
+        // cache that the active worker serves from, so that cache must stay untouched.
         const files = await Promise.all(
-          [...SHELL_URLS].map(async (url) => {
-            const response = await fetch(new Request(url, { cache: "reload" }));
-            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-            // A body can still fail while it streams, so read all of it here.
-            return [url, new Response(await response.blob(), response)];
-          }),
+          [...SHELL_URLS].map(async ([url, sha]) => [url, await shellFile(url, sha)]),
         );
         const existed = await caches.has(SHELL_CACHE);
         const cache = await caches.open(SHELL_CACHE);
@@ -60,6 +55,32 @@ self.addEventListener("install", (event) => {
     })(),
   );
 });
+
+// The shell file at `url` with the hash `sha`: from the shell that is here already, else from the
+// browser's HTTP cache, where the page has just put most files of a first visit, else from the
+// network. The hash decides each time, so a file is reused only when its bytes are the same.
+async function shellFile(url, sha) {
+  for (const cacheName of await caches.keys()) {
+    if (!cacheName.startsWith(SHELL_PREFIX)) continue;
+    const kept = await verified(caches.match(url, { cacheName }), sha).catch(() => null);
+    if (kept) return kept;
+  }
+  const near = await verified(fetch(url), sha).catch(() => null);
+  return near || verified(fetch(new Request(url, { cache: "reload" })), sha);
+}
+
+// The response with its whole body. Fails unless the SHA-256 of the body is `sha`.
+async function verified(answer, sha) {
+  const response = await answer;
+  if (!response) throw new Error("not cached");
+  if (!response.ok) throw new Error(`${response.url}: HTTP ${response.status}`);
+  // A body can still fail while it streams, so read all of it here.
+  const body = await response.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (hex !== sha) throw new Error(`${response.url}: not the file of this app version`);
+  return new Response(body, response);
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(

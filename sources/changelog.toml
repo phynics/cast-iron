@@ -26,6 +26,7 @@ app = [
   "Home opens faster, also when you come back to it from another page.",
   "Searches for an exact phrase in quotation marks answer faster.",
   "The search results page responds a little faster while you type.",
+  "An app update downloads only the files that changed, and checks each file before it uses it.",
   "Holding a die to roll it no longer selects text on an iPhone or iPad.",
   "Traps can be filtered by type and challenge rating, and listed by challenge rating.",
   "Afflictions can be filtered by saving throw. Their list now takes more than one choice and has a name field.",
