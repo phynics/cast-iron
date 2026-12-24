@@ -8286,6 +8286,18 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   color: var(--accent);
 }
 
+/* The chevron keeps its place at the end of the row when the value goes below the name. */
+.tool-row:has(> .tool-row-chevron) {
+  padding-inline-end: 2.125rem;
+}
+
+.tool-row > .tool-row-chevron {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-2);
+  margin: auto 0;
+}
+
 .tool-row-off {
   color: var(--ink-muted);
 }
@@ -10083,10 +10095,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 @container tool (max-width: 10.5rem) {
-  /* The chevron stays beside the name. A value goes below them. */
+  /* No name breaks. */
   .tools-page .tool-row {
-    column-gap: var(--space-1);
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-2) 1.125rem;
+  }
+
+  .tools-page .tool-row > .tool-row-chevron {
+    inset-inline-end: 0;
   }
 
   .tools-page .tool-row-name {
