@@ -6,7 +6,7 @@ Describe the resulting behavior and material limits.
 ## Reader change
 
 <!-- If a reader can notice the change, copy the line that you added to sources/changelog.toml.
-If not, write "none" and why. CI reads this line when the app or the library changes. -->
+If not, write for example "none. Only tests change." CI reads this line when the app or the library changes. -->
 
 Reader change:
 

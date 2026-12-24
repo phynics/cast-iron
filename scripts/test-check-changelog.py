@@ -80,7 +80,7 @@ class ChangelogTests(unittest.TestCase):
         for path in (APP, 'web/sw.js', 'crates/content-compiler/src/lib.rs', 'crates/corpus/src/lib.rs',
                      'crates/schema/src/lib.rs', 'crates/search/src/lib.rs', 'crates/sort/src/lib.rs',
                      'crates/xtask/src/main.rs', 'Trunk.toml', 'sources/corpus.toml',
-                     'sources/legacy-sections.json'):
+                     'sources/corpus-dates.tsv', 'sources/legacy-sections.json'):
             with self.subTest(path=path):
                 self.assertEqual(self.invoke([path]), 1)
                 self.assertIn(path, self.output)
@@ -123,7 +123,10 @@ class ChangelogTests(unittest.TestCase):
         for body in ('Reader change: none', 'Text.\r\n\r\nReader change: none. Tests only.\r\n',
                      '**Reader change: none.** A refactoring.', '- reader change: None, only names',
                      '`Reader change: none` because', '**Reader change:** none', 'Reader change: none  ',
-                     'Reader change: none (tests only)', 'Reader change: none - tests only'):
+                     'Reader change: none (tests only)', 'Reader change: none - tests only',
+                     'Reader change: none because only tests change', '_Reader change: none._',
+                     '__Reader change:__ none', 'Reader change: _none_',
+                     'Strips the `<!--` marker.\n\nReader change: none. Tests only.'):
             with self.subTest(body=body):
                 self.assertEqual(self.invoke([APP], body=body), 0)
 

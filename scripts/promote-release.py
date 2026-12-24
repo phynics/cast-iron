@@ -150,7 +150,8 @@ def main():
     passed, refused = full_run(args.commit)
     if not passed:
         parser.error('; '.join(['no green full CI run for this exact commit', *refused,
-                                'start one on a branch that points at it: gh workflow run ci.yml --ref main']))
+                                'start one with: gh workflow run ci.yml --ref BRANCH, where BRANCH points at '
+                                'this commit (main only while it is the newest commit there)']))
     print('CI:', passed['url'], f'(on {passed["headBranch"]})', flush=True)
     print('Current release:', run('git', 'rev-parse', 'origin/release'), flush=True)
     print('Candidate:', args.commit, flush=True)

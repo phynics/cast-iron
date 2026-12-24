@@ -102,8 +102,8 @@ version or does not name the corpus tag of `sources/corpus.toml`.
 `Rust checks` runs `scripts/check-changelog.py` on each pull request. It fails in two cases:
 
 - The pull request changes the app or the library, no note of an unreleased block changed, and the
-  description has no line `Reader change: none`, with nothing or punctuation after "none". A new order or
-  a date is not a changed note. The paths that count are at the top of the script. All of `crates/xtask/`
+  description has no line `Reader change: none`, with nothing, punctuation or "because" after "none". A
+  new order or a date is not a changed note. The paths that count are at the top of the script. All of `crates/xtask/`
   is among them, because it builds the site. The version files and the tests in a crate's `tests/` folder
   are not.
 - The block of a version that has a tag changed. Only the text at the tag can be put back.
@@ -214,6 +214,7 @@ Do not switch to publishing from a branch folder, which would publish the source
 5. If a live check fails, do not create the tag. The fix can go out under the same version: promote it
    with `--replace-failed-release` ([Recover a failed release](#recover-a-failed-release)). Without that
    option the helper refuses the version that `release` already has, in case the tag was only forgotten.
+   Set the date of the block to the day of the new commit before you start its full CI run.
 6. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
    marks the version as used, so the next promotion needs a higher one:
 
@@ -248,16 +249,18 @@ library, unless the fault is in it.
    the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
    higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
-   the last commit: it is the release commit. Until 1.1.0 ships there is no live block: v1.0.0 has the
+   the last commit: it is the release commit, and its day must be the date of the block. Until 1.1.0 ships there is no live block: v1.0.0 has the
    version `0.1.0` in `Cargo.toml` and no `sources/changelog.toml`. Set the version to `1.0.1`, and add the
    file with a dated block for it.
 3. Open a pull request to `main` and merge it like any other, on a review and `Rust checks`. In the
    conflict, merge `main` into the branch, keep the version of `main`, and put the block of the fix below
-   the unreleased one. Two rules of `cargo xtask check` can need more in the same merge:
+   the unreleased one. Three rules of `cargo xtask check` can need more in the same merge:
    - The version of `main` must be higher than that of the fix. If it is not, raise it in `Cargo.toml` and
      in the unreleased block.
    - The corpus tag of `main` must not be lower than that of the fix. If the fix changed the pin, `main`
      needs a corpus tag that is at least as high and also holds the correction.
+   - The unreleased block must not have an earlier date than the fix. If it has one, remove it; the
+     release pull request of `main` sets it again.
 
    Use a merge commit, so that the release commit becomes part of the history of `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
@@ -270,7 +273,8 @@ library, unless the fault is in it.
 
 If the build or the deployment fails, the previous site stays live. Read the failed job. For a passing
 fault, rerun the failed run if its SHA is still the intended release, or dispatch `pages.yml` on
-`release` as shown above. Verify the SHA of the deployment.
+`release` as shown above. Verify the SHA of the deployment. For a fault in the code, fix it and promote the
+new commit under the same version with `--replace-failed-release`.
 
 For a fault that readers have, move forward. What can be taken back depends on the release:
 

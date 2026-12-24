@@ -27,14 +27,15 @@ CHANGELOG = 'sources/changelog.toml'
 # and the sources of the library. All of xtask counts, because one file of it holds both the site build
 # and the tools. Cargo.toml and Cargo.lock are left out: raising the version changes both.
 SHIPPED = re.compile(r'crates/(content-compiler|corpus|schema|search|sort|web|xtask)/|web/|Trunk\.toml$'
-                     r'|sources/(corpus\.toml|legacy-sections\.json)$')
+                     r'|sources/(corpus\.toml|corpus-dates\.tsv|legacy-sections\.json)$')
 # Tests and golden files of a crate are not shipped.
 TESTS = re.compile(r'crates/[^/]+/(tests|benches|examples)/')
 # One line. Markdown around the sentence is fine, other text before it is not. "none" ends the line or
-# has punctuation after it, so "Reader change: none of the lists jump any more" is not the sentence.
-NO_CHANGE = re.compile(r'^[^\w\n]*reader change[^\w\n]+none(?!-\w)[^\S\n]*($|[^\w\s])',
+# has punctuation or "because" after it: "Reader change: none of the lists jump now" is another sentence.
+NO_CHANGE = re.compile(r'^(?:[^\w\n]|_)*reader change(?:[^\w\n]|_)+none(?!-\w)[^\S\n]*($|[^\w\s]|_|because\b)',
                        re.IGNORECASE | re.MULTILINE)
-COMMENT = re.compile(r'<!--.*?(-->|\Z)', re.DOTALL)
+# GitHub shows a marker in backticks as text.
+COMMENT = re.compile(r'(?<!`)<!--.*?(-->|\Z)', re.DOTALL)
 
 
 def run(*args):
