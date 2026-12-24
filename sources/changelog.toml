@@ -1,0 +1,46 @@
+# What each release changed, in the words of a reader. Settings shows these notes
+# (docs/decisions/2026-12-23-release-notes-travel-with-the-files-they-describe.md).
+#
+# One [[release]] block per release, newest first:
+#
+#   version  the app version. The first block has the workspace version of Cargo.toml.
+#   date     the day of the release, YYYY-MM-DD. Only the newest block can be without one,
+#            until the pull request that prepares its release adds it.
+#   corpus   the corpus tag that the release ships (`tag` in sources/corpus.toml).
+#   app      what changed in the app.
+#   library  what changed in the rules library. Empty exactly when `corpus` is the tag of the
+#            release before. A compiler change that alters the library under the same tag is
+#            described in `app`: readers find library notes by their corpus tag.
+#
+# Write short, plain sentences: no issue numbers, schema numbers, hashes or Markdown, and no
+# words that only maintainers use, such as corpus, manifest or schema.
+# docs/releasing.md ("Prepare the version and its notes") says when to raise the version.
+# `cargo xtask check` validates this file.
+
+[[release]]
+version = "1.1.0"
+corpus = "v0.1.86"
+app = [
+  "Settings shows the version number of the app.",
+  "Settings shows what changed in the app and the rules library that you have, and what an update changes before you install it.",
+  "Home opens faster, also when you come back to it from another page.",
+  "Searches for an exact phrase in quotation marks answer faster.",
+  "The search results page responds a little faster while you type.",
+]
+library = []
+
+[[release]]
+version = "1.0.0"
+date = "2026-12-23"
+corpus = "v0.1.86"
+app = [
+  "The first numbered release of Cast Iron, an offline rules reference for Pathfinder First Edition.",
+  "Search over titles and full text, lists by category with filters, and the text of the books in their printed order.",
+  "Tools for the table: spellcasting worksheet, attack routine, dice, fractional bonuses and a quick reference.",
+  "Stars, recent pages and a reading point, all kept on your device only.",
+]
+library = [
+  "Class options that open at a higher level, such as grand hexes, are in groups of their own, each with the level that opens it.",
+  "311 more archetypes show which class features they replace, and their changes to class skills, saving throws and base attack bonus.",
+  "Topic pages that collect rules from several books no longer name one book as their source.",
+]

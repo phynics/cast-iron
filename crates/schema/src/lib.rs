@@ -49,6 +49,7 @@ pub mod hazards;
 pub mod headings;
 pub mod manifest_check;
 pub mod power;
+mod release_notes;
 pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
 pub use equipment::{
@@ -57,6 +58,7 @@ pub use equipment::{
 };
 #[cfg(feature = "printed-fields")]
 pub use hazards::{AfflictionFields, TrapFields};
+pub use release_notes::{APP_NOTES_FILE, NotesSince, ReleaseNotes, notes_since, version_numbers};
 pub use stat_sets::StatSet;
 mod tagged;
 pub mod topics;
@@ -1563,6 +1565,10 @@ pub struct ContentManifest {
     /// UTC date of the annotated corpus tag, independent of build and installation time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corpus_date: Option<String>,
+    /// What the recent library releases changed, newest first, up to and including this one.
+    /// Additive and optional like `corpus_tag`, and no part of `content_version`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub releases: Vec<ReleaseNotes>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

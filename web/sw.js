@@ -8,6 +8,7 @@
 const SHELL_VERSION = "__SHELL_VERSION__";
 const SHELL_FILES = "__SHELL_FILES__";
 const SHELL_DATE = "__SHELL_DATE__";
+const SHELL_RELEASE = "__SHELL_RELEASE__";
 
 // An unstamped copy (trunk serve, or a plain file server) has a string instead of a list.
 // It then caches nothing and leaves every request to the network.
@@ -15,6 +16,8 @@ const DEV = !Array.isArray(SHELL_FILES);
 const VERSION = DEV ? "dev" : SHELL_VERSION;
 // The commit date, or null when the build had no git checkout (a tarball build).
 const DATE = DEV || !SHELL_DATE ? null : SHELL_DATE;
+// The app version that a reader sees, such as 1.1.0. VERSION is the hash of the shell files.
+const RELEASE = DEV ? null : SHELL_RELEASE;
 const SHELL_PREFIX = "cast-iron-shell-";
 const SHELL_CACHE = SHELL_PREFIX + VERSION;
 
@@ -79,7 +82,7 @@ self.addEventListener("message", (event) => {
   if (message.type === "SKIP_WAITING") {
     event.waitUntil(self.skipWaiting());
   } else if (message.type === "GET_VERSION" && event.ports[0]) {
-    event.ports[0].postMessage({ version: VERSION, date: DATE });
+    event.ports[0].postMessage({ version: VERSION, date: DATE, release: RELEASE });
   }
 });
 

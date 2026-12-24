@@ -6,6 +6,7 @@ mod feature_map;
 mod legacy_sections;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use cast_iron_corpus::Changelog;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
@@ -73,8 +74,8 @@ cargo xtask <command>
   decisions-index            Render the index of docs/decisions/ (by area) into target/docs-index/decisions.md;
                              nothing is committed or overwritten
   status-index               Render the index of docs/status/ into target/docs-index/status.md
-  check                      Run fmt, clippy, tests, the feature-map check, the decisions and status
-                             checks, the AoN coverage check, and the WASM build
+  check                      Run fmt, clippy, tests, the feature-map check, the decisions, status and
+                             changelog checks, the AoN coverage check, and the WASM build
 ";
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -98,7 +99,7 @@ fn main() -> ExitCode {
         Some("build-site") => build_site(&args[1..]),
         Some("search-golden") => search_golden(&args[1..]),
         Some("size-budget") => size_budget(&args[1..]),
-        Some("stamp-shell") => stamp_shell(&root().join("dist"), commit_date().as_deref()),
+        Some("stamp-shell") => finish_shell(&root().join("dist")),
         Some("corpus-check") => corpus_check(&args[1..]),
         Some("corpus-fmt") => corpus_fmt(&args[1..]),
         Some("corpus-migrate") => cast_iron_corpus::cli::run_migrate(&args[1..]),
@@ -797,6 +798,12 @@ fn build_site(args: &[String]) -> Result {
     // library into place at once. This check refuses a library that is partly there or that
     // changed after the compile, whatever wrote it.
     verify_generated_content(&root().join(generated))?;
+    // Trunk copies every snippet directory that wasm-bindgen ever wrote here. The name of one changes
+    // with the workspace version, so an earlier build would leave a second, dead bridge in the shell.
+    let bindgen = root().join("target/wasm-bindgen");
+    if bindgen.is_dir() {
+        fs::remove_dir_all(&bindgen).map_err(|e| format!("{}: {e}", bindgen.display()))?;
+    }
     let trunk = trunk_program();
     run(&trunk, &["build", "--release", "--public-url", &public_url])?;
     let dist = root().join("dist");
@@ -806,8 +813,48 @@ fn build_site(args: &[String]) -> Result {
     verify_published_content(&dist.join("content"))?;
     fs::write(dist.join(".nojekyll"), "").map_err(|e| e.to_string())?;
     content_address_snippets(&dist)?;
-    let date = commit_date();
-    stamp_shell(&dist, date.as_deref())
+    finish_shell(&dist)
+}
+
+/// The version of the app: the workspace version, which this crate shares.
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Reads `sources/changelog.toml`. Its first block must describe `version`, so that the app
+/// never shows a number without its notes.
+fn read_changelog(path: &Path, version: &str) -> Result<Changelog> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let changelog = Changelog::parse(&text)?;
+    if changelog.newest() != version {
+        return Err(format!(
+            "sources/changelog.toml starts with {}, but the workspace version in Cargo.toml is {version}",
+            changelog.newest()
+        ));
+    }
+    Ok(changelog)
+}
+
+/// The newest block must name the pinned corpus, so that a pin cannot go out without its notes.
+fn changelog_names_corpus(changelog: &Changelog, pinned: Option<&str>) -> Result {
+    let named = changelog.newest_corpus();
+    if pinned == Some(named) {
+        return Ok(());
+    }
+    Err(format!(
+        "the newest block of sources/changelog.toml names corpus {named}, but sources/corpus.toml pins {}: \
+         set `corpus` and write the `library` notes (docs/releasing.md, \"Prepare the version and its notes\")",
+        pinned.unwrap_or("no tag")
+    ))
+}
+
+/// Adds the app notes to the shell in `dist` and stamps `sw.js`. The notes come first: they are a
+/// shell file, so the shell hash and the file list of the worker must cover them.
+fn finish_shell(dist: &Path) -> Result {
+    let changelog = read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
+    let notes = serde_json::to_vec(&changelog.app_notes()).map_err(|e| e.to_string())?;
+    let path = dist.join(cast_iron_schema::APP_NOTES_FILE);
+    fs::write(&path, notes).map_err(|e| format!("{}: {e}", path.display()))?;
+    stamp_shell(dist, APP_VERSION, commit_date().as_deref())
 }
 
 /// Checks the library in `content` against its `manifest.json`: the manifest first, then every
@@ -1257,9 +1304,9 @@ fn list_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result {
 
 /// Replaces the placeholders in `dist/sw.js`. A browser installs a new service worker
 /// only when the bytes of `sw.js` change, so the version derives from the shell's bytes.
-/// `date` is the ISO date of the commit being built; `None` leaves it empty, so Settings
-/// shows the shell hash alone.
-fn stamp_shell(dist: &Path, date: Option<&str>) -> Result {
+/// `release` is the app version. `date` is the ISO date of the commit being built; `None` leaves
+/// it empty, so Settings shows no date.
+fn stamp_shell(dist: &Path, release: &str, date: Option<&str>) -> Result {
     let sw_path = dist.join("sw.js");
     let template =
         fs::read_to_string(&sw_path).map_err(|e| format!("{}: {e}", sw_path.display()))?;
@@ -1289,7 +1336,12 @@ fn stamp_shell(dist: &Path, date: Option<&str>) -> Result {
     let version = hex(&digest.finalize())[..16].to_string();
     let names: Vec<&str> = shell.iter().map(|(path, _)| path.as_str()).collect();
     let list = serde_json::to_string(&names).map_err(|e| e.to_string())?;
-    for placeholder in ["__SHELL_VERSION__", "__SHELL_FILES__", "__SHELL_DATE__"] {
+    for placeholder in [
+        "__SHELL_VERSION__",
+        "__SHELL_FILES__",
+        "__SHELL_DATE__",
+        "__SHELL_RELEASE__",
+    ] {
         if !template.contains(placeholder) {
             return Err(format!("{placeholder} is missing from dist/sw.js"));
         }
@@ -1297,9 +1349,10 @@ fn stamp_shell(dist: &Path, date: Option<&str>) -> Result {
     let stamped = template
         .replace("__SHELL_VERSION__", &version)
         .replace("\"__SHELL_FILES__\"", &list)
-        .replace("__SHELL_DATE__", date.unwrap_or(""));
+        .replace("__SHELL_DATE__", date.unwrap_or(""))
+        .replace("__SHELL_RELEASE__", release);
     fs::write(&sw_path, stamped).map_err(|e| e.to_string())?;
-    println!("shell {version}: {} files", names.len());
+    println!("shell {release} {version}: {} files", names.len());
     Ok(())
 }
 
@@ -1357,6 +1410,8 @@ fn corpus_migrate_trades(args: &[String]) -> Result {
 fn check() -> Result {
     feature_map::check(&root())?;
     docs_index::check(&root())?;
+    let changelog = read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
+    changelog_names_corpus(&changelog, read_corpus_pin()?.tag.as_deref())?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",
@@ -1500,6 +1555,7 @@ mod tests {
             datasets: vec![],
             corpus_tag: None,
             corpus_date: None,
+            releases: vec![],
         };
         write_manifest(dir, &manifest);
         manifest
@@ -1625,6 +1681,7 @@ mod tests {
             datasets: vec![],
             corpus_tag: None,
             corpus_date: None,
+            releases: vec![],
         };
         write_manifest(dir, &manifest);
         manifest
@@ -2012,16 +2069,17 @@ mod tests {
         fs::create_dir_all(dir.join("content/v1")).unwrap();
         fs::write(
             dir.join("sw.js"),
-            "v='__SHELL_VERSION__';f=\"__SHELL_FILES__\";d='__SHELL_DATE__';",
+            "v='__SHELL_VERSION__';f=\"__SHELL_FILES__\";d='__SHELL_DATE__';r='__SHELL_RELEASE__';",
         )
         .unwrap();
         fs::write(dir.join("index.html"), "x").unwrap();
         fs::write(dir.join(".trunk-lock"), "").unwrap();
         fs::write(dir.join("content/v1/a.json"), "{}").unwrap();
-        stamp_shell(&dir, Some("2026-11-07")).unwrap();
+        stamp_shell(&dir, "1.2.3", Some("2026-11-07")).unwrap();
         let stamped = fs::read_to_string(dir.join("sw.js")).unwrap();
         assert!(stamped.contains("f=[\"index.html\"];"), "{stamped}");
         assert!(stamped.contains("d='2026-11-07';"), "{stamped}");
+        assert!(stamped.contains("r='1.2.3';"), "{stamped}");
         assert!(!stamped.contains("__SHELL_VERSION__"));
         assert!(!stamped.contains("__SHELL_DATE__"));
         fs::remove_dir_all(&dir).unwrap();
@@ -2034,15 +2092,34 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("sw.js"),
-            "v='__SHELL_VERSION__';f=\"__SHELL_FILES__\";d='__SHELL_DATE__';",
+            "v='__SHELL_VERSION__';f=\"__SHELL_FILES__\";d='__SHELL_DATE__';r='__SHELL_RELEASE__';",
         )
         .unwrap();
         fs::write(dir.join("index.html"), "x").unwrap();
-        stamp_shell(&dir, None).unwrap();
+        stamp_shell(&dir, "1.2.3", None).unwrap();
         let stamped = fs::read_to_string(dir.join("sw.js")).unwrap();
         assert!(stamped.contains("d='';"), "{stamped}");
         assert!(!stamped.contains("__SHELL_DATE__"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_changelog_starts_with_the_workspace_version() {
+        let path = root().join("sources/changelog.toml");
+        read_changelog(&path, APP_VERSION).unwrap();
+        let error = read_changelog(&path, "99.0.0").unwrap_err();
+        assert!(error.contains("Cargo.toml is 99.0.0"), "{error}");
+    }
+
+    #[test]
+    fn a_corpus_pin_without_its_changelog_line_fails() {
+        let changelog =
+            read_changelog(&root().join("sources/changelog.toml"), APP_VERSION).unwrap();
+        let named = changelog.newest_corpus().to_string();
+        changelog_names_corpus(&changelog, Some(&named)).unwrap();
+        let error = changelog_names_corpus(&changelog, Some("v99.0.0")).unwrap_err();
+        assert!(error.contains("pins v99.0.0"), "{error}");
+        assert!(changelog_names_corpus(&changelog, None).is_err());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { installedTest as test, expect, distManifest, distShellVersion, loadCorpus } from "./fixtures";
+import { installedTest as test, expect, distManifest, distRelease, distShellVersion, loadCorpus } from "./fixtures";
 import { installLibrary, waitControlled } from "./helpers";
 
 // One footer control, routed by the page: an entry opens the content issue form; every other
@@ -31,7 +31,7 @@ test("Other pages open the app form with the route and versions", async ({ page 
   await installLibrary(page);
   await waitControlled(page);
   const manifest = distManifest();
-  const shell = distShellVersion();
+  const shell = `${distRelease()} (${distShellVersion()})`;
 
   for (const route of ["#/settings", "#/"]) {
     await page.goto(route);
@@ -43,7 +43,7 @@ test("Other pages open the app form with the route and versions", async ({ page 
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    // The shell version arrives from the controlling service worker.
+    // The app version and the shell hash arrive from the controlling service worker.
     await expect
       .poll(async () => new URL((await link.getAttribute("href"))!).searchParams.get("app-version"))
       .toBe(shell);

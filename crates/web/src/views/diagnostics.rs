@@ -28,7 +28,7 @@ async fn collect(library: &Library, store: bool) -> Report {
         made_at: js_sys::Date::new_0().to_iso_string().into(),
         app: shell.map_or_else(
             || "not available until the app has been reloaded once".to_string(),
-            |info| fmt::app_label(info.date.as_deref(), &info.version),
+            |info| fmt::app_build(&info),
         ),
         library: LibraryFacts {
             label: fmt::corpus_label(manifest.corpus_tag.as_deref(), &active.content_version),

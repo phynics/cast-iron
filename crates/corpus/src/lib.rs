@@ -24,6 +24,7 @@
 
 mod block;
 mod books;
+mod changelog;
 mod check;
 mod check_features;
 mod check_memberships;
@@ -58,6 +59,7 @@ pub use books::{
     BOOKS_DIR, BookLayout, PAGE_ORDER_TITLE, UNPAGED_TITLE, book_index, is_clean_page,
     is_reserved_chapter, page_in,
 };
+pub use changelog::{Changelog, Release};
 pub use check::{
     AFFLICTION_TYPES, FEAT_TYPES, ITEM_BODY_SLOTS, ITEM_QUALITY_SLOTS, ITEM_SLOT_NONE,
     ITEM_TECH_SLOTS, PRINTED_SLOT_VALUES, Report, base_class_ids, check, fields_kind, fields_match,

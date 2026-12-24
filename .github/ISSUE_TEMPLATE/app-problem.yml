@@ -22,17 +22,17 @@ body:
     id: app-version
     attributes:
       label: App version
-      description: Settings shows the app version under "This app".
+      description: Settings shows the app version and its build under "Version & updates", "App".
   - type: input
     id: content-version
     attributes:
       label: Library content version
-      description: Settings shows the corpus and content version under "This app".
+      description: Settings shows the library version under "Version & updates", "Rules library".
   - type: input
     id: schema-version
     attributes:
       label: Library content format
-      description: Settings shows the content format under "This app".
+      description: Settings, Diagnostics shows the content format in the "library:" line under "Device and library".
   - type: textarea
     id: whats-wrong
     attributes:

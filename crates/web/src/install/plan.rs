@@ -469,6 +469,7 @@ mod tests {
             datasets: vec![],
             corpus_tag: None,
             corpus_date: None,
+            releases: vec![],
         }
     }
 

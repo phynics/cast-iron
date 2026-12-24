@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import subprocess
+import tomllib
 
 
 def run(*args):
@@ -12,6 +13,29 @@ def run(*args):
 
 def ancestor(older, newer):
     subprocess.run(['git', 'merge-base', '--is-ancestor', older, newer], check=True)
+
+
+def release_problem(commit):
+    """Why the version and notes of `commit` cannot be released, or None (docs/releasing.md)."""
+    def source(path):
+        return tomllib.loads(run('git', 'show', f'{commit}:{path}'))
+
+    version = source('Cargo.toml')['workspace']['package']['version']
+    newest = source('sources/changelog.toml')['release'][0]
+    corpus = source('sources/corpus.toml')['tag']
+    # Ask the remote: a local clone can miss a tag, or hold one that was never pushed.
+    if run('git', 'ls-remote', '--tags', 'origin', f'refs/tags/v{version}'):
+        return f'v{version} is already released; raise the workspace version in Cargo.toml'
+    if newest['version'] != version:
+        return f'sources/changelog.toml starts with {newest["version"]}, not with {version}'
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(newest.get('date', ''))):
+        return f'the block of {version} in sources/changelog.toml has no date'
+    if not newest.get('app') and not newest.get('library'):
+        return f'the block of {version} in sources/changelog.toml has no notes'
+    if newest['corpus'] != corpus:
+        return (f'the block of {version} in sources/changelog.toml names corpus {newest["corpus"]}, '
+                f'but sources/corpus.toml pins {corpus}')
+    return None
 
 
 def main():
@@ -32,6 +56,9 @@ def main():
         'refs/heads/release:refs/remotes/origin/release')
     ancestor(args.commit, 'origin/main')
     ancestor('origin/release', args.commit)
+    problem = release_problem(args.commit)
+    if problem:
+        parser.error(problem)
     runs = json.loads(run('gh', 'run', 'list', '--repo', 'phynics/cast-iron',
                          '--workflow', 'ci.yml', '--branch', 'main',
                          '--commit', args.commit, '--limit', '100',
