@@ -8686,11 +8686,19 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 /* Attack routine (#1016) */
 .attack-view {
   --tab-bar: 0rem;
+  /* The padding of the page, which the pinned line covers. */
+  --page-edge: var(--space-4);
 }
 
 @media (max-width: 47.99rem) {
   .attack-view {
     --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 30rem) {
+  .attack-view {
+    --page-edge: var(--space-3);
   }
 }
 
@@ -8792,10 +8800,11 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   align-items: center;
   gap: 0 var(--space-3);
   box-sizing: border-box;
-  inline-size: calc(100% + 2 * var(--space-4));
+  position: relative;
+  inline-size: calc(100% + 2 * var(--page-edge));
   min-block-size: 3rem;
-  margin-inline: calc(-1 * var(--space-4));
-  padding: 0.3rem var(--space-4);
+  margin-inline: calc(-1 * var(--page-edge));
+  padding: 0.3rem 2.25rem 0.3rem var(--page-edge);
   border: 0;
   border-block-end: 1px solid var(--control-edge);
   color: var(--ink);
@@ -8826,6 +8835,8 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 .attack-bar .tool-row-chevron {
+  position: absolute;
+  inset-inline-end: var(--page-edge);
   transform: rotate(-90deg);
 }
 
@@ -8973,11 +8984,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
     inset-block-start: calc(var(--pinned-top) + var(--space-2));
     max-block-size: calc(100dvh - var(--pinned-top) - var(--tab-bar) - var(--space-4));
     overflow-y: auto;
-  }
-
-  .attack-inputs .tool-rows-head:first-child {
-    min-block-size: 2rem;
-    align-items: start;
   }
 }
 
