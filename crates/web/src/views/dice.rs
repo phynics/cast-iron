@@ -135,7 +135,6 @@ struct DicePage {
     controls: [DieControls; Die::DESCENDING.len()],
     result: Element,
     last: LastRolls,
-    last_section: Element,
     last_list: Element,
     empty: Element,
     clear: Element,
@@ -164,7 +163,6 @@ impl DicePage {
             controls,
             result: find(".dice-result"),
             last: LastRolls::default(),
-            last_section: find(".dice-last"),
             last_list: find(".dice-last ol"),
             empty: find(".dice-none"),
             clear,
@@ -236,7 +234,6 @@ impl DicePage {
             append(&row, "span", "").set_text_content(Some(dice));
             append(&row, "b", "").set_text_content(Some(&total.to_string()));
         }
-        toggle(&self.last_section, "hidden", false);
     }
 
     fn click(&mut self, button: &Element, event: &Event) {
@@ -423,27 +420,31 @@ pub fn Dice() -> impl IntoView {
 
     view! {
         <div class="wide tool-page dice-page" node_ref=root>
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1>"Dice"</h1>
-            // The result takes the height that the inputs leave, so neither the dice of the pool
-            // nor those of a roll move Roll away from the reader's finger.
-            <div class="tool-split">
+            // Tab goes through the pool, the dice and Roll in this order in every view. The stylesheet
+            // moves only the result and the list, which take no focus.
+            <div class="dice-view">
+                <div class="tool-head">
+                    <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+                    <h1>"Dice"</h1>
+                </div>
+                // The result takes the height that the inputs leave, so neither the dice of the
+                // pool nor those of a roll move Roll away from the reader's finger.
                 <div class="tool-result dice-result" role="status" aria-live="polite" aria-atomic="true">
                     // The first roll takes the hint away.
                     <p class="hint">"Tap a die to add it, then tap Roll."</p>
                 </div>
-                <div class="dice-inputs">
-                    <div class="dice-pool" role="group" aria-label="Dice pool">
-                        <span class="hint dice-none">"No dice yet"</span>
-                        <button type="button" class="text-btn dice-clear" aria-label="Clear pool" hidden>
-                            "Clear"
-                        </button>
-                    </div>
+                <div class="dice-pool" role="group" aria-label="Dice pool">
+                    <span class="hint dice-none">"No dice yet"</span>
+                    <button type="button" class="text-btn dice-clear" aria-label="Clear pool" hidden>
+                        "Clear"
+                    </button>
+                </div>
+                <div class="dice-keys">
                     <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
                     <div class="dice-picker" role="group" aria-label="Add dice"></div>
                     <button type="button" class="btn btn-primary dice-roll" disabled>"Roll"</button>
                 </div>
-                <section class="dice-last" aria-labelledby="dice-last-title" hidden>
+                <section class="dice-last" aria-labelledby="dice-last-title">
                     <h2 id="dice-last-title">"Last rolls"</h2>
                     <ol role="list"></ol>
                 </section>

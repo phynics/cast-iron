@@ -168,7 +168,7 @@ test("Dice rolls and repeats a mixed pool offline, then removes and clears dice"
   await expect(page.getByRole("heading", { name: "Dice", exact: true, level: 1 })).toBeVisible();
   await expect(pool(page).getByRole("button")).toHaveCount(0);
   await expect(status(page)).toHaveText(EMPTY_HINT);
-  await expect(last(page)).toHaveCount(0);
+  await expect(page.locator(".dice-last li")).toHaveCount(0);
   await expect(roll).toBeDisabled();
 });
 
@@ -293,33 +293,22 @@ test("Dice show the result over the dice and Roll on one phone screen, for every
   await expect(page.locator(".dice-last")).toBeHidden();
 });
 
-test("Dice stand beside the result with the last rolls on a wide screen and a phone held sideways (#1015)", async ({ page, isMobile }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
+const SEVEN = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"];
+
+test("Dice show the last rolls, the result and the dice side by side on a tablet and a desktop (#1015)", async ({ page, isMobile }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   const roll = button(page, "Roll");
-  await expect(last(page)).toHaveCount(0);
-  await activate(button(page, "d8"), isMobile);
-  await activate(button(page, "d6"), isMobile);
-  await activate(button(page, "d6"), isMobile);
+  const rows = last(page).getByRole("listitem");
+  await expect(last(page).locator("ol")).toHaveAttribute("role", "list");
+  await expect(rows).toHaveCount(0);
   const before = await box(roll);
-  expect(before.y + before.height).toBeLessThanOrEqual(390);
+  for (const die of ["d8", "d6", "d6"]) await activate(button(page, die), isMobile);
   await activate(roll, isMobile);
   const total = (await page.locator(".dice-total").textContent())!;
-  await expect(last(page).locator("ol")).toHaveAttribute("role", "list");
-  const rows = last(page).getByRole("listitem");
   await expect(rows).toHaveText([`d8 + 2d6${total}`]);
-
-  // Side by side, all in view, and one live region announces the roll: the list is in none.
-  const beside = async () => {
-    const [result, inputs, list] = await Promise.all(
-      [page.locator(".dice-result"), page.locator(".dice-inputs"), last(page)].map(box));
-    expect(result.x + result.width).toBeLessThanOrEqual(inputs.x);
-    expect(inputs.x + inputs.width).toBeLessThanOrEqual(list.x);
-    expect(Math.abs(result.y - list.y)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
-  };
-  await beside();
   expect(await box(roll)).toEqual(before);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // One live region announces the roll: the list is in none.
   expect(await last(page).evaluate((el) => el.closest("[aria-live], [role=status]") === null
     && el.querySelector("[aria-live], [role=status]") === null)).toBe(true);
   await expect(page.locator(".dice-status")).toHaveText("d8 + 2d6");
@@ -331,50 +320,84 @@ test("Dice stand beside the result with the last rolls on a wide screen and a ph
   await expect(rows).toHaveCount(10);
   await expect(rows.last()).toHaveText(/^d20\d+$/);
   expect(await box(roll)).toEqual(before);
-  for (const [width, height] of [[1280, 800], [768, 1024]]) {
-    await page.setViewportSize({ width, height });
-    await beside();
-  }
 
-  // With less room the list goes on below the two columns.
-  await page.setViewportSize({ width: 667, height: 375 });
-  expect((await box(last(page))).y).toBeGreaterThan((await box(roll)).y);
-  expect((await box(page.locator(".dice-result"))).x).toBeLessThan((await box(page.locator(".dice-inputs"))).x);
+  for (const [width, height] of [[1280, 800], [820, 1180], [768, 1024]]) {
+    await page.setViewportSize({ width, height });
+    const label = `${width} px`;
+    const [head, picked, list, result, keys] = await Promise.all([
+      page.getByRole("heading", { level: 1 }), pool(page), last(page), page.locator(".dice-result"), page.locator(".dice-keys"),
+    ].map(box));
+    expect(Math.abs(head.y + head.height / 2 - picked.y - picked.height / 2), label).toBeLessThanOrEqual(2);
+    expect(picked.x, label).toBeGreaterThan(head.x + head.width);
+    expect(list.x + list.width, label).toBeLessThanOrEqual(result.x);
+    expect(result.x + result.width, label).toBeLessThanOrEqual(keys.x);
+    expect(Math.abs(result.y - list.y), label).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), label).toBe(width);
+  }
 
   // Leaving the page clears the list.
   await page.goto("#/quick");
   await page.getByRole("link", { name: "Dice", exact: true }).click();
   await expect(status(page)).toHaveText(EMPTY_HINT);
-  await expect(last(page)).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
 });
 
-test("Dice keep Roll in view on a phone held sideways, also between the bars of a browser (#1015)", async ({ page, isMobile }) => {
+test("Dice show only the result and the dice on a phone held sideways, with Roll in one place (#1015)", async ({ page, isMobile }) => {
   const roll = button(page, "Roll");
   const nav = page.getByRole("navigation", { name: "Primary" });
+  const clear = button(page, "Clear pool");
   for (const [width, height] of [[844, 390], [844, 340], [667, 320]]) {
     await page.setViewportSize({ width, height });
     const label = `${width} x ${height}`;
     const bar = await box(nav);
     const end = bar.y > height / 2 ? bar.y : height;
-    const before = await box(roll);
-    expect(before.y + before.height, label).toBeLessThanOrEqual(end);
+    // The place on the page: a press can scroll it by the pixels that keep a control clear of the tab bar.
+    const place = async () => {
+      const { x, y, width: wide, height: high } = await box(roll);
+      expect(y + high, `${label}: Roll in view`).toBeLessThanOrEqual(end);
+      return [x, Math.round(y + await page.evaluate(() => window.scrollY)), wide, high];
+    };
+    const before = await place();
     for (const die of ["d8", "d6", "d6"]) await activate(button(page, die), isMobile);
     await activate(roll, isMobile);
     await expect(faces(page)).toHaveCount(3);
-    const after = await box(roll);
-    expect(after.y + after.height, label).toBeLessThanOrEqual(end);
-    // Below 48 rem the tab bar takes the room that the fullest pool needs, and a press can scroll the
-    // page by the few pixels that keep a control clear of the bar.
-    if (width === 844) {
-      expect(after, label).toEqual(before);
-      for (const die of ["d4", "d10", "d12", "d20", "d100"]) await activate(button(page, die), isMobile);
-      for (let i = 0; i < 12; i++) await activate(button(page, "d6"), isMobile);
-      await expect(page.locator(".dice-limit")).toBeVisible();
-      await activate(roll, isMobile);
-      await expect(faces(page)).toHaveCount(20);
-      expect(await box(roll), label).toEqual(before);
+    expect(await place(), label).toEqual(before);
+    await expect(last(page)).toHaveCount(0);
+    for (const control of await page.locator(".dice-page").getByRole("button").all()) {
+      const { width: wide, height: high } = await box(control);
+      expect(wide, label).toBeGreaterThanOrEqual(44);
+      expect(high, label).toBeGreaterThanOrEqual(44);
     }
-    await activate(button(page, "Clear pool"), isMobile);
+    // The result takes about half of the width, and the dice stand in two rows.
+    const result = await box(page.locator(".dice-result"));
+    expect(result.width / width, label).toBeGreaterThan(0.4);
+    expect(new Set(await page.locator(".dice-picker button").evaluateAll((all) =>
+      all.map((el) => Math.round(el.getBoundingClientRect().top)))).size, label).toBe(2);
+
+    // 20 dice of seven kinds: the pool stays one line, and every face stays between the two rules.
+    for (const die of SEVEN.filter((die) => die !== "d6" && die !== "d8")) await activate(button(page, die), isMobile);
+    for (let i = 0; i < 12; i++) await activate(button(page, "d6"), isMobile);
+    await expect(page.locator(".dice-limit")).toBeVisible();
+    await activate(roll, isMobile);
+    await expect(faces(page)).toHaveCount(20);
+    expect(await place(), label).toEqual(before);
+    expect(new Set(await terms(page).evaluateAll((all) =>
+      all.map((el) => Math.round(el.getBoundingClientRect().top)))).size, label).toBe(1);
+    const [frame, face, rolled] = await Promise.all(
+      [page.locator(".dice-result"), faces(page).last(), page.locator(".dice-rolled")].map(box));
+    expect(rolled.y, label).toBeGreaterThanOrEqual(frame.y);
+    expect(face.y + face.height, label).toBeLessThanOrEqual(frame.y + frame.height);
+    if (width === 844) expect(await pool(page).evaluate((el) => el.scrollWidth <= el.clientWidth), label).toBe(true);
+    await expect(clear, label).toBeInViewport({ ratio: 1 });
+    await activate(clear, isMobile);
+  }
+
+  // Tab goes through the pool, the dice and Roll, as the eye does.
+  await activate(button(page, "d8"), isMobile);
+  await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Tools" }).focus();
+  for (const name of ["Remove d8", "Clear pool", ...SEVEN, "Roll"]) {
+    await page.keyboard.press("Tab");
+    await expect(button(page, name)).toBeFocused();
   }
 });
 

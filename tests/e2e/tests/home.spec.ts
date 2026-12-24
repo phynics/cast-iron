@@ -193,9 +193,10 @@ test("From 48rem up Settings, Legal and the footer start at the brand's left edg
     expect(Math.abs(entry.brand - line.left), "entry footer vs brand at 1280").toBeLessThanOrEqual(1);
   }
 
-  // Dice sets its result, its dice and the last rolls side by side, so it takes the wide column (#1015).
+  // Dice sets the last rolls, its result and its dice side by side, so it takes the wide column (#1015).
+  // Its title stands in one line with the link to Tools, which comes first.
   await page.goto("#/quick/dice");
-  const dice = await columnEdges(page);
+  const dice = await columnEdges(page, "main .crumbs a");
   expect(Math.abs(dice.brand - dice.title), "Dice vs brand at 1280").toBeLessThanOrEqual(1);
   expect(dice.content, "Dice column is wider than the measure at 1280").toBeGreaterThan(dice.measure);
 

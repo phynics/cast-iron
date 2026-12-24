@@ -26,7 +26,7 @@ app = [
   "Home opens faster, also when you come back to it from another page.",
   "Searches for an exact phrase in quotation marks answer faster.",
   "The search results page responds a little faster while you type.",
-  "Dice shows the result above the dice, and the whole tool fits the screen of a phone. On a wide screen, or with the phone held sideways, the result stands beside the dice, with a list of your last rolls.",
+  "Dice shows the result above the dice, and the whole tool fits the screen of a phone. With the phone held sideways the result stands beside the dice, and a tablet or a desktop also lists your last rolls.",
   "An app update downloads only the files that changed, and checks each file before it uses it.",
   "The app uses less memory, and reacts sooner to a tap while it prepares the search after a start.",
   "Holding a die to roll it no longer selects text on an iPhone or iPad.",
