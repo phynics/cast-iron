@@ -359,12 +359,14 @@ impl Step {
                             }
                         }
                         on:change=move |event| {
+                            // A browser reports the value also when the field goes with its page.
+                            let Some(last) = value.try_get_untracked() else { return };
                             let target: web_sys::HtmlInputElement = event_target(&event);
                             // An empty field is 0. Text that is no number leaves the last number.
                             let number = match target.value().parse::<i32>() {
                                 Ok(number) => number,
                                 Err(_) if target.check_validity() => 0,
-                                Err(_) => value.get_untracked(),
+                                Err(_) => last,
                             }
                             .clamp(min, max);
                             set.run(number);
