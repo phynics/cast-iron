@@ -19,6 +19,38 @@ def ancestor(older, newer):
     subprocess.run(['git', 'merge-base', '--is-ancestor', older, newer], check=True)
 
 
+CHANGELOG = 'sources/changelog.toml'
+
+
+def tagged_commits():
+    """The commit of each version tag. Asks the remote: a local clone can miss a tag, or hold one that
+    was never pushed."""
+    lines = [line.split() for line in run('git', 'ls-remote', '--tags', 'origin', 'refs/tags/v*').splitlines()]
+    # An annotated tag has a second line, which names its commit and comes after the first.
+    return {ref.removeprefix('refs/tags/').removesuffix('^{}'): commit for commit, ref in lines}
+
+
+def blocks(commit):
+    return {block['version']: block
+            for block in tomllib.loads(run('git', 'show', f'{commit}:{CHANGELOG}'))['release']}
+
+
+def changed_release(commit, tags):
+    """The first released version whose block in `commit` is not the one that readers got, or None.
+
+    The check of a pull request cannot see this when the tag came after it ran."""
+    current = blocks(commit)
+    for tag, released in sorted(tags.items()):
+        # v1.0.0 has no changelog.
+        if not run('git', 'ls-tree', '--name-only', released, CHANGELOG):
+            continue
+        version = tag.removeprefix('v')
+        block = blocks(released).get(version)
+        if block and current.get(version) != block:
+            return version
+    return None
+
+
 def app_version(commit):
     return tomllib.loads(run('git', 'show', f'{commit}:Cargo.toml'))['workspace']['package']['version']
 
@@ -31,8 +63,8 @@ def release_problem(commit, replace_failed=False):
     version = app_version(commit)
     newest = source('sources/changelog.toml')['release'][0]
     corpus = source('sources/corpus.toml')['tag']
-    # Ask the remote: a local clone can miss a tag, or hold one that was never pushed.
-    if run('git', 'ls-remote', '--tags', 'origin', f'refs/tags/v{version}'):
+    tags = tagged_commits()
+    if f'v{version}' in tags:
         return f'v{version} is already released; raise the workspace version in Cargo.toml'
     # The tag comes after the live checks. Without one, either the checks failed or it was forgotten.
     if app_version('origin/release') == version and not replace_failed:
@@ -53,6 +85,10 @@ def release_problem(commit, replace_failed=False):
     if newest['corpus'] != corpus:
         return (f'the block of {version} in sources/changelog.toml names corpus {newest["corpus"]}, '
                 f'but sources/corpus.toml pins {corpus}')
+    changed = changed_release(commit, tags)
+    if changed:
+        return (f'the block of {changed} in sources/changelog.toml is not the one at the tag v{changed}; '
+                'restore that block, and move a later note to the newest one')
     return None
 
 

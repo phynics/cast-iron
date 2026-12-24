@@ -30,10 +30,20 @@ PR_JOBS = {'Rust checks': 'success', 'Content compiler': 'skipped', 'Build the s
            'Chromium shard ${{ matrix.shard }}/4 (required)': 'skipped'}
 
 
+RELEASED = '''
+[[release]]
+version = "1.1.0"
+date = "2027-01-01"
+corpus = "v0.1.89"
+app = ["An older note."]
+library = []
+'''
+
+
 class PromotionTests(unittest.TestCase):
     def invoke(self, *, push=False, conclusion='success', failed_ancestor=None,
                remote='git@github.com:phynics/cast-iron.git', sha=SHA, ci_sha=SHA,
-               version='1.2.0', changelog=CHANGELOG, tags=(), live='1.1.0', day='2027-01-05',
+               version='1.2.0', changelog=CHANGELOG, tags=(), at_tag=None, live='1.1.0', day='2027-01-05',
                jobs=JOBS, event='workflow_dispatch', branch='main', runs=None, options=()):
         files = {
             'Cargo.toml': f'[workspace.package]\nversion = "{version}"\n',
@@ -42,6 +52,7 @@ class PromotionTests(unittest.TestCase):
         }
         self.message = io.StringIO()
         found = [jobs] if runs is None else runs
+        at_tag = at_tag or {}
 
         def output(*args):
             if args[:2] == ('git', 'show'):
@@ -49,10 +60,18 @@ class PromotionTests(unittest.TestCase):
                 if commit == 'origin/release':
                     self.assertEqual(path, 'Cargo.toml')
                     return f'[workspace.package]\nversion = "{live}"\n'
+                if commit in at_tag:
+                    self.assertEqual(path, 'sources/changelog.toml')
+                    return at_tag[commit]
                 self.assertEqual(commit, sha)
                 return files[path]
             if args[:4] == ('git', 'ls-remote', '--tags', 'origin'):
-                return ''.join(f'{SHA}\t{ref}' for ref in args[4:] if ref in tags)
+                self.assertEqual(args[4:], ('refs/tags/v*',))
+                # An annotated tag: the second line has the commit.
+                return ''.join(f'TAG\t{ref}\nat {ref}\t{ref}^{{}}\n'.replace('at refs/tags/', 'at-')
+                               for ref in tags).strip()
+            if args[:3] == ('git', 'ls-tree', '--name-only'):
+                return args[4] if args[3] in at_tag else ''
             if args[:4] == ('git', 'remote', 'get-url', '--push'):
                 return remote
             if args == ('git', 'log', '-1', '--format=%cs', sha):
@@ -154,6 +173,17 @@ class PromotionTests(unittest.TestCase):
     def test_a_block_for_another_corpus_stops_before_push(self):
         self.refuse('names corpus v0.1.89, but sources/corpus.toml pins v0.1.90',
                     changelog=CHANGELOG.replace('v0.1.90', 'v0.1.89'))
+
+    def test_a_released_block_that_changed_later_stops_before_push(self):
+        tags = ['refs/tags/v1.0.0', 'refs/tags/v1.1.0']
+        # v1.0.0 has no changelog at its tag.
+        released = {'tags': tags, 'at_tag': {'at-v1.1.0': RELEASED}}
+        self.invoke(push=True, changelog=CHANGELOG + RELEASED, **released)
+        late = RELEASED.replace('"An older note."', '"An older note.", "Merged after the tag."')
+        for name, older in (('a note more', late), ('no block', '')):
+            with self.subTest(name):
+                self.refuse('the block of 1.1.0 in sources/changelog.toml is not the one at the tag v1.1.0',
+                            changelog=CHANGELOG + older, **released)
 
     def test_a_run_without_the_full_pipeline_stops_before_push(self):
         # Such a run is a success on GitHub.

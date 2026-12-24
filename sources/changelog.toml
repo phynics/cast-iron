@@ -22,7 +22,7 @@ version = "1.1.0"
 corpus = "v0.1.86"
 app = [
   "Statistics of spells, items, hazards and creatures read as in the books, and the values that you use in play stand together at the end of the block.",
-  "After you update the rules library, items can be filtered and listed by price, traps by type and challenge rating, and afflictions by saving throw. These lists also have a name field, and their filters take more than one choice.",
+  "After you update the rules library, you can filter and sort items by price, filter traps by type and CR and sort them by CR, and filter afflictions by save. These lists have a name field, and their filters take more than one choice.",
   "After you update the rules library, a class page lists the favored class options that each race gives the class, with a link to the race.",
   "An entry lists what it refers to and where it is mentioned as short lines of names, and a long list opens a search that covers only those entries.",
   "Home opens faster, also when you come back to it. Search answers faster, most of all for an exact phrase in quotation marks. The app uses less memory, and reacts sooner to a tap after a start.",

@@ -33,8 +33,10 @@ BASE = OPEN + RELEASED
 
 
 class ChangelogTests(unittest.TestCase):
-    def invoke(self, paths, *, old=BASE, new=BASE, body='', pr=7, tags=('v1.0.0',)):
-        """Run the check. Returns its exit code; `self.output` is what it said."""
+    def invoke(self, paths, *, old=BASE, new=BASE, body='', pr=7, tags=('v1.0.0',),
+               at_tag=None, gh_fails=False):
+        """Run the check. Returns its exit code; `self.output` is what it said. `at_tag` is the
+        changelog at each tag; None means that the tagged commit has none."""
         self.calls = []
 
         def run(*args):
@@ -44,10 +46,17 @@ class ChangelogTests(unittest.TestCase):
             if args[:2] == ('git', 'diff'):
                 return ''.join(f'{p}\0' for p in paths)
             if args[:2] == ('git', 'show'):
-                return {'BASE': old, 'HEAD': new}[args[2].split(':')[0]]
+                return {'BASE': old, 'HEAD': new, 'COMMIT': at_tag}[args[2].split(':')[0]]
             if args[:2] == ('git', 'ls-remote'):
-                return ''.join(f'abc\trefs/tags/{t}\nabc\trefs/tags/{t}^{{}}\n' for t in tags)
+                return ''.join(f'TAG\trefs/tags/{t}\nCOMMIT\trefs/tags/{t}^{{}}\n' for t in tags)
+            if args[:2] == ('git', 'fetch'):
+                self.assertEqual(args[-1], 'COMMIT')
+                return ''
+            if args[:2] == ('git', 'ls-tree'):
+                return '' if at_tag is None else check.CHANGELOG + '\n'
             if args[:2] == ('gh', 'api'):
+                if gh_fails:
+                    raise subprocess.CalledProcessError(1, args)
                 self.assertEqual(args[2], f'repos/phynics/cast-iron/pulls/{pr}')
                 return json.dumps({'body': body})
             raise AssertionError(args)
@@ -70,14 +79,15 @@ class ChangelogTests(unittest.TestCase):
     def test_a_change_without_a_note_or_the_sentence_fails(self):
         for path in (APP, 'web/sw.js', 'crates/content-compiler/src/lib.rs', 'crates/corpus/src/lib.rs',
                      'crates/schema/src/lib.rs', 'crates/search/src/lib.rs', 'crates/sort/src/lib.rs',
-                     'sources/corpus.toml'):
+                     'crates/xtask/src/main.rs', 'Trunk.toml', 'sources/corpus.toml',
+                     'sources/legacy-sections.json'):
             with self.subTest(path=path):
                 self.assertEqual(self.invoke([path]), 1)
                 self.assertIn(path, self.output)
                 self.assertIn('gh run rerun', self.output)
 
     def test_other_files_need_nothing_and_do_not_ask_github(self):
-        paths = ['docs/releasing.md', 'Cargo.toml', 'Cargo.lock', 'crates/xtask/src/main.rs',
+        paths = ['docs/releasing.md', 'Cargo.toml', 'Cargo.lock', 'sources/size-budget.toml',
                  'crates/search/tests/golden/canonical-top50.txt', 'tests/e2e/tests/web/a.spec.ts',
                  '.github/workflows/ci.yml']
         self.assertEqual(self.invoke(paths), 0)
@@ -112,13 +122,17 @@ class ChangelogTests(unittest.TestCase):
     def test_the_sentence_is_enough_however_it_is_marked_up(self):
         for body in ('Reader change: none', 'Text.\r\n\r\nReader change: none. Tests only.\r\n',
                      '**Reader change: none.** A refactoring.', '- reader change: None, only names',
-                     '`Reader change: none` because', '**Reader change:** none'):
+                     '`Reader change: none` because', '**Reader change:** none', 'Reader change: none  ',
+                     'Reader change: none (tests only)', 'Reader change: none - tests only'):
             with self.subTest(body=body):
                 self.assertEqual(self.invoke([APP], body=body), 0)
 
     def test_text_about_the_sentence_is_not_the_sentence(self):
         template = (Path(__file__).parents[1] / '.github/pull_request_template.md').read_text()
         for body in ('', None, 'Say Reader change: none when there is none.', 'Reader change: nonexistent',
+                     'Reader change: none-existent rows are hidden',
+                     'Reader change:\n\nNone of the lists jump any more.', 'Reader change:\r\n\r\nNone.',
+                     'Reader change: none of the pages lose the place now',
                      'Reader change: the list opens faster', '<!--\nReader change: none\n-->',
                      '<!--\nReader change: none', template):
             with self.subTest(body=body):
@@ -134,6 +148,23 @@ class ChangelogTests(unittest.TestCase):
                 self.assertEqual(self.invoke([check.CHANGELOG], new=new, body='Reader change: none'), 1)
                 self.assertIn('v1.0.0 is released', self.output)
 
+    def test_a_released_block_can_go_back_to_its_text_at_the_tag(self):
+        wrong = BASE.replace('"A rule."', '"A rule.", "Late."')
+        self.assertEqual(self.invoke([check.CHANGELOG], old=wrong, new=BASE, at_tag=BASE), 0)
+        # Not to any other text, and a block cannot go away.
+        for new in (BASE.replace('A rule.', 'Another rule.'), OPEN):
+            with self.subTest(new=new):
+                self.assertEqual(self.invoke([check.CHANGELOG], old=wrong, new=new, at_tag=BASE), 1)
+        # The first release has no changelog at its tag, so nothing proves a way back.
+        for new in (BASE, OPEN):
+            with self.subTest(new=new, at_tag=None):
+                self.assertEqual(self.invoke([check.CHANGELOG], old=wrong, new=new), 1)
+
+    def test_a_version_on_release_without_a_tag_can_still_change(self):
+        # Its live checks can fail; the replacement keeps the number and adds its note to the block.
+        dated = BASE.replace('version = "1.1.0"', 'version = "1.1.0"\ndate = "2026-12-30"')
+        self.assertEqual(self.invoke([APP], old=dated, new=dated.replace('"Second."', '"Second.", "A fix."')), 0)
+
     def test_a_note_in_a_released_block_is_not_the_line(self):
         new = BASE.replace('"A rule."', '"A rule.", "More."')
         self.assertEqual(self.invoke([APP], new=new), 1)
@@ -144,8 +175,13 @@ class ChangelogTests(unittest.TestCase):
         self.assertEqual(self.invoke([APP], pr=None), 1)
         self.assertFalse(self.asked_github())
 
+    def test_no_answer_from_github_is_not_a_pass(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.invoke([APP], body='Reader change: none', gh_fails=True)
+        self.assertEqual(self.calls[-1][:2], ('gh', 'api'))
+
     def test_a_failed_command_is_not_a_pass(self):
-        failure = subprocess.CalledProcessError(1, ['gh'])
+        failure = subprocess.CalledProcessError(128, ['git'])
         with patch('sys.argv', ['check-changelog.py']), patch.object(check, 'run', side_effect=failure), \
                 self.assertRaises(subprocess.CalledProcessError):
             check.main()

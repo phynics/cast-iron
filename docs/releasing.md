@@ -2,8 +2,9 @@
 
 `main` collects finished work. `release` is what readers get: a push to it runs
 `.github/workflows/pages.yml`, which builds and publishes the site. Nothing moves from `main` to
-`release` on its own. Pull requests run only `Rust checks`; full CI runs belong to
-`main` ([AGENTS.md](../AGENTS.md), "Test scope").
+`release` on its own. Pull requests run only `Rust checks`. A release needs one full CI run of its exact
+commit. That is normally a run on `main`; for [an urgent fix](#ship-an-urgent-fix) it is a run on the
+branch of the fix ([AGENTS.md](../AGENTS.md), "Test scope").
 
 The first four sections are the policy. The rest is the procedure. The reasons are in the
 [decision](decisions/2026-12-24-release-and-changelog-policy.md) and the
@@ -101,14 +102,21 @@ version or does not name the corpus tag of `sources/corpus.toml`.
 `Rust checks` runs `scripts/check-changelog.py` on each pull request. It fails in two cases:
 
 - The pull request changes the app or the library, no note of an unreleased block changed, and the
-  description has no line `Reader change: none`. A new order or a date is not a changed note. The paths
-  that count are at the top of the script. The version files are not among them, and neither are the tests
-  in a crate's `tests/` folder.
-- The block of a version that has a tag changed.
+  description has no line `Reader change: none`, with nothing or punctuation after "none". A new order or
+  a date is not a changed note. The paths that count are at the top of the script. All of `crates/xtask/`
+  is among them, because it builds the site. The version files and the tests in a crate's `tests/` folder
+  are not.
+- The block of a version that has a tag changed. Only the text at the tag can be put back.
 
 The check reads the description when it runs. An edit of the description alone starts no run, so after you
 add the sentence, run the failed job again: `gh run rerun RUN_ID --failed`. A green result also stays when
-the sentence is removed later, so a reviewer reads the description. To try it before you push:
+the sentence is removed later, so a reviewer reads the description.
+
+A pull request can also pass, and merge after the release that tagged its block. Readers would never see
+that note. The next promotion compares each released block with its tag and stops. Then put the old text
+back, and move the note to the newest block.
+
+To try it before you push:
 
 ```sh
 python3 scripts/check-changelog.py            # without a pull request
@@ -122,6 +130,7 @@ Before the push, all of these must hold:
 | Gate | Checked by |
 |---|---|
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
+| The block of every released version is the one at its tag | `promote-release.py` |
 | The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
 | A successful full CI run of this exact commit, on any branch, with green content, site and Chromium jobs | `promote-release.py` |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
