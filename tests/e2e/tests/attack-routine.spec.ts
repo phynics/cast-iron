@@ -138,7 +138,10 @@ test("Cold setup, critical text, and follow-up rules work at the table", async (
         summary.parentElement!.addEventListener("toggle", () => resolve(), { once: true });
         (summary as HTMLElement).click();
       }));
+      // A flurry does not make the character a monk.
       await expect(byLabel(page, "Monk level")).toBeHidden();
+      await expect(bab).toBeVisible();
+      await expect(bab).toHaveValue("6");
     }
   }
   const rapid = byLabel(page, "Rapid Shot");
@@ -176,6 +179,14 @@ test("Cold setup, critical text, and follow-up rules work at the table", async (
   await clear.click();
   await expect(manual).toHaveCount(0);
   await expect(modifier).toHaveCount(0);
+  const undo = button(page, "Undo: Turn cleared.");
+  await undo.click();
+  await expect(clear).toBeFocused();
+  await expect(clear).toBeInViewport();
+  await expect(manual).toHaveCount(1);
+  await expect(undo).toBeHidden();
+  await clear.click();
+  await expect(manual).toHaveCount(0);
   await expect(first.getByLabel("Roll 1 weapon")).toHaveValue(await selectBox(page, "Primary weapon").inputValue());
   await button(page, "Add named attack").click();
   await expect(manual.locator(".attack-calculation")).not.toHaveAttribute("open");
@@ -302,8 +313,8 @@ test("Mixed attack routine stays offline, keeps its role overrides, and survives
   }
   await page.reload();
   await expect(page.getByRole("heading", { name: "Attack routine", level: 1 })).toBeVisible();
-  // The weapon is saved and is the primary weapon again. The base values are not saved.
-  await expect(copied(page)).toHaveText("1. Axe [Melee] +0 (1d6) · Primary");
+  // The weapon in hand and the base values are saved. The turn is not.
+  await expect(copied(page)).toHaveText("1. Axe [Melee] +10 (1d6 +4) · Primary\n2. Axe [Melee] +5 (1d6 +4) · Iterative");
   if (screenshotDir) {
     const initial = await page.locator(".attack-worksheet").evaluate((worksheet: HTMLElement) => {
       const walker = document.createTreeWalker(worksheet, NodeFilter.SHOW_ALL);
@@ -648,20 +659,31 @@ test("Extra damage rows, natural attacks, focus preservation, and 200% mobile la
   await expect(button(page, "Add extra damage")).toBeFocused();
   await button(page, "Save changes").click();
 
-  // Natural attacks full routine omits forced BAB iteratives, and secondary naturals work.
+  // Natural attacks have no iterative attacks. With a weapon they are secondary, and fewer.
   await selectBox(page, "Routine").selectOption({ label: "Full attack · Natural attacks" });
   await expect(rows(page)).toHaveCount(1);
   const exceptions = page.locator(details("Exceptions and weapon profiles"));
   await exceptions.click();
-  await button(page, "Add secondary natural attack").click();
-  await button(page, "Add secondary natural attack").click();
-  await selectBox(page, "Secondary natural weapon 1").selectOption({ label: "Wing · 1d6 · Ordinary" });
-  await selectBox(page, "Secondary natural weapon 2").selectOption({ label: "Wing · 1d6 · Ordinary" });
+  await page.locator(details("Weapon profiles")).last().click();
+  await button(page, "Edit Wing").click();
+  await editor(page).locator(details("Weapon traits")).click();
+  await editor(page).getByLabel("Natural attack", { exact: true }).check();
+  await editor(page).getByLabel("Attacks", { exact: true }).fill("2");
+  await editor(page).getByLabel("Attacks with a weapon in hand").fill("1");
+  await button(page, "Save changes").click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1)).toContainText("+15 · 1d6 +4");
+  await selectBox(page, "Routine").selectOption({ label: "Full attack" });
   await expect(rows(page)).toHaveCount(3);
-  await button(page, "Remove secondary attack 1").click();
-  await expect(button(page, "Remove secondary attack 1")).toBeFocused();
-  await button(page, "Remove secondary attack 1").click();
-  await expect(button(page, "Add secondary natural attack")).toBeFocused();
+  await byLabel(page, "Natural attacks too").check();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page).last()).toContainText("Secondary natural");
+  await expect(rows(page).last()).toContainText("+10 · 1d6 +2");
+  // Haste is one more roll and +1 on each. An extra attack does not add to it.
+  await byLabel(page, "Haste").check();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(rows(page).last()).toContainText("+11 · 1d6 +2");
+  await expect(byLabel(page, "Extra attack")).toHaveAccessibleDescription("Does not add to haste.");
 
   // Named attack & scoped modifier disambiguation and focus preservation.
   await button(page, "Add named attack").click();
@@ -682,9 +704,7 @@ test("Extra damage rows, natural attacks, focus preservation, and 200% mobile la
 
   // Spell Combat allows secondary natural attacks when active.
   await selectBox(page, "Routine").selectOption({ label: "Spell Combat" });
-  await button(page, "Add secondary natural attack").click();
-  await selectBox(page, "Secondary natural weapon 1").selectOption({ label: "Wing · 1d6 · Ordinary" });
-  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page)).toHaveCount(5);
 
   // Mobile 320px and 390px at 200% text enlargement have no horizontal overflow.
   await selectBox(page, "Routine").selectOption({ label: "Full attack" });
@@ -948,8 +968,9 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
       get.onsuccess = () => { open.result.close(); resolve(get.result ?? null); };
     };
   }));
-  await expect.poll(async () => JSON.parse((await saved())!).weapons.length).toBe(2);
-  expect(JSON.parse((await saved())!).version).toBe(1);
+  await expect.poll(async () => JSON.parse((await saved())!).characters[0].weapons.length).toBe(2);
+  const { version, characters } = JSON.parse((await saved())!);
+  expect([version, characters[0].values.bab, characters[0].values.strength]).toEqual([2, 6, 4]);
 
   await page.reload();
   await expect(copied(page)).toContainText("1. Axe [Thrown]");
@@ -989,14 +1010,14 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
 
   // The reader clears them, after a question.
   await button(page, "Reset worksheet").click();
-  await expect(page.getByText("Clear the worksheet and delete all saved weapons? You cannot undo this.")).toBeVisible();
+  await expect(page.getByText("Clear the worksheet and delete all saved weapons and base values? You cannot undo this.")).toBeVisible();
   await button(page, "Clear worksheet and weapons").click();
-  await expect.poll(async () => JSON.parse((await saved())!).weapons).toEqual([]);
+  await expect.poll(async () => JSON.parse((await saved())!).characters[0].weapons).toEqual([]);
   await page.reload();
   await expect(copied(page)).toContainText("Choose a weapon");
 });
 
-test("Saved weapons that cannot be read are kept until the reader deletes them", async ({ page }) => {
+test("Saved weapons of version 1.0 open, and data that cannot be read is kept until the reader deletes it", async ({ page }) => {
   const newer = JSON.stringify({ version: 9, weapons: [{ name: "Future blade" }] });
   const record = (value?: string) => page.evaluate((next) => new Promise<string | null>((resolve, reject) => {
     const open = indexedDB.open("cast-iron");
@@ -1009,18 +1030,30 @@ test("Saved weapons that cannot be read are kept until the reader deletes them",
       tx.oncomplete = () => { open.result.close(); resolve(get.result ?? null); };
     };
   }), value);
+  // What version 1.0.0 stored.
+  const first = JSON.stringify({ version: 1, last_id: 3, weapons: [
+    { id: 3, profile: { name: "Old sword", base: "1d8", crit: "19-20/x2", enhancement: 1 } },
+  ] });
+  await record(first);
+  await page.reload();
+  await expect(copied(page)).toContainText("1. Old sword [Melee] +1 (1d8 +1 · 19-20/x2)");
+  // It is written in the new form with the first change.
+  expect(await record()).toBe(first);
+  await byLabel(page, "STR modifier").fill("2");
+  await expect.poll(async () => JSON.parse((await record())!).characters?.[0].values.strength).toBe(2);
+  expect(JSON.parse((await record())!).characters[0].weapons[0].profile.name).toBe("Old sword");
   await record(newer);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Your saved weapons can't be read" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your saved characters can't be read" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Worksheet", exact: true })).toBeHidden();
   await page.getByText("Details for a bug report").click();
   await expect(page.locator(".recovery-details")).toContainText("Future blade");
   expect(await record()).toBe(newer);
 
-  await button(page, "Delete saved weapons").click();
-  await button(page, "Delete weapons").click();
+  await button(page, "Delete saved characters").click();
+  await button(page, "Delete characters").click();
   await expect(button(page, "Add weapon")).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Your saved weapons can't be read" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your saved characters can't be read" })).toHaveCount(0);
   await add(page, "Axe", "Ordinary", "Primary weapon");
   await expect.poll(async () => (await record())!.includes("Axe")).toBe(true);
 });

@@ -1,8 +1,8 @@
 ---
 title: "The attack routine saves its weapons and keeps its result in view"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-the-attack-routine-saves-characters"]
 issues: [920]
 prs: []
 area: ui

@@ -132,7 +132,7 @@ checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
 
 [[package]]
 name = "cast-iron-content-compiler"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "cast-iron-corpus",
  "cast-iron-schema",
@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "cast-iron-corpus"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "cast-iron-schema",
  "serde",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "cast-iron-schema"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "cast-iron-sort",
  "postcard",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "cast-iron-search"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "cast-iron-sort",
  "postcard",
@@ -173,11 +173,11 @@ dependencies = [
 
 [[package]]
 name = "cast-iron-sort"
-version = "1.1.1"
+version = "1.2.0"
 
 [[package]]
 name = "cast-iron-web"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "cast-iron-schema",
  "cast-iron-search",
@@ -1931,7 +1931,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "base64",
  "cast-iron-corpus",

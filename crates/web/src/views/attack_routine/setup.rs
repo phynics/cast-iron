@@ -8,17 +8,19 @@ pub(super) fn Setup() -> impl IntoView {
     let flurry = move || sheet.with(|s| s.routine.flurry());
     let casting = move || sheet.with(|s| s.routine == Routine::SpellCombat);
     let extra = Signal::derive(move || {
-        if sheet.with(|s| s.routine.full()) {
-            ""
-        } else {
+        if !sheet.with(|s| s.routine.full()) {
             "Requires a full attack."
+        } else if sheet.with(|s| s.combat.haste) {
+            "Does not add to haste."
+        } else {
+            ""
         }
     });
     let ki = Signal::derive(move || {
         sheet.with(|s| {
-            if s.routine == Routine::Original && s.monk_level < 4 {
+            if s.routine == Routine::Original && s.who.flurry_level() < 4 {
                 "Requires monk level 4."
-            } else if s.routine == Routine::Unchained && s.monk_level < 3 {
+            } else if s.routine == Routine::Unchained && s.who.flurry_level() < 3 {
                 "Requires monk level 3."
             } else {
                 ""
@@ -34,7 +36,7 @@ pub(super) fn Setup() -> impl IntoView {
                 s.choose_routine(routine);
             })}
             <div hidden=move || sheet.with(|s| s.routine == Routine::Natural)>
-                {select!(sheet, "Grip", Grip, |s: &Worksheet| s.roles().grip, |s: &mut Worksheet, value| s.roles_mut().grip = value)}
+                {select!(sheet, "Grip", Grip, Worksheet::grip, Worksheet::set_grip)}
                 <small>{move || sheet.with(Worksheet::grip_note)}</small>
             </div>
         </div>
@@ -49,20 +51,23 @@ pub(super) fn Setup() -> impl IntoView {
             </button>
             <button type="button" class="btn" hidden=move || !pair()
                 on:click=move |_| sheet.update(|s| {
-                    let roles = s.roles_mut();
-                    std::mem::swap(&mut roles.primary, &mut roles.off);
+                    std::mem::swap(&mut s.who.primary, &mut s.who.off);
                 })>"Swap hands"</button>
+            {check!(sheet, "Haste", combat.haste)}
+            <div hidden=move || !sheet.with(|s| {
+                s.routine != Routine::Natural && s.allows_naturals() && s.naturals().next().is_some()
+            })>{check!(sheet, "Natural attacks too", combat.natural)}</div>
             {check!(sheet, "Extra attack", combat.extra, "attack-extra-help", extra)}
         </div>
         <div hidden=move || !sheet.with(Worksheet::twf)>
-            {select!(sheet, "Two-weapon feats", Fighting, |s: &Worksheet| s.fighting, |s: &mut Worksheet, value| s.fighting = value)}
+            {select!(sheet, "Two-weapon feats", Fighting, |s: &Worksheet| s.who.fighting, |s: &mut Worksheet, value| s.who.fighting = value)}
             <div class="attack-grid">
-                {check!(sheet, "Double Slice", double_slice)}
-                {check!(sheet, "Shield Master", shield_master)}
+                {check!(sheet, "Double Slice", who.double_slice)}
+                {check!(sheet, "Shield Master", who.shield_master)}
             </div>
         </div>
         <div hidden=move || sheet.with(|s| s.routine != Routine::Natural)>
-            <p class="subtle">"Natural attacks roll without BAB iteratives. Add extra primary attacks as named attacks, and secondary attacks under Exceptions."</p>
+            <p class="subtle">"Every weapon that is marked as a natural attack rolls. Without one, the primary weapon does."</p>
         </div>
         <div hidden=move || !flurry()>
             <p class="subtle">"Flurry uses monk level plus other BAB. The off-hand chain and automatic secondary attacks are suspended."</p>
@@ -93,11 +98,7 @@ fn HandPicker(hand: Hand) -> impl IntoView {
         "Edit primary weapon"
     };
     let get = move |s: &Worksheet| {
-        if off {
-            s.roles().off
-        } else {
-            s.roles().primary
-        }
+        if off { s.who.off } else { s.who.primary }
     };
     view! {
         <div class="attack-hand">
@@ -108,7 +109,7 @@ fn HandPicker(hand: Hand) -> impl IntoView {
                     on:click=move |ev| page.open(ev, sheet.with_untracked(get), off)>"Edit"</button>
             </div>
             <WeaponPicker label=Signal::derive(move || label.into()) value=read(sheet, get)
-                set=write(sheet, move |s, value| if off { s.roles_mut().off = value } else { s.roles_mut().primary = value }) />
+                set=write(sheet, move |s, value| if off { s.who.off = value } else { s.who.primary = value }) />
         </div>
     }
 }
@@ -117,27 +118,33 @@ fn HandPicker(hand: Hand) -> impl IntoView {
 pub(super) fn BaseValues() -> impl IntoView {
     let page = expect_context::<Page>();
     let sheet = page.session.sheet;
+    let monk = move || sheet.with(|s| s.flurry() != Flurry::None);
     let open = sheet.with_untracked(|s| {
-        s.sequence_bab() == 0 && s.strength == 0 && s.dexterity == 0 && s.size == 0
+        s.sequence_bab() == 0
+            && s.who.strength == 0
+            && s.who.dexterity == 0
+            && s.who.size == Size::Medium
     });
     view! {
         <details class="attack-editor-section" node_ref=page.base_values open=open>
             <summary>{icons::chevron_right("disclosure-chevron")}<span>"Base values"</span><small>{move || sheet.with(|s| {
-                format!("BAB {:+} · STR {:+} · DEX {:+} · Size {:+}", s.normal_bab(), s.strength, s.dexterity, s.size)
+                format!("BAB {:+} · STR {:+} · DEX {:+} · {}", s.base_attack(), s.who.strength, s.who.dexterity, s.who.size.label())
             })}</small></summary>
             <div class="attack-grid attack-numbers">
-                <div hidden=move || sheet.with(|s| s.routine.flurry())>
-                    {number!(sheet, "Base attack bonus (BAB)", bab, 0, 99)}
+                <div hidden=monk>
+                    {number!(sheet, "Base attack bonus (BAB)", who.bab, 0, 99)}
                 </div>
-                <div hidden=move || !sheet.with(|s| s.routine.flurry())>
-                    {number!(sheet, "Monk level", monk_level, 1, 20)}
+                <div hidden=move || !monk()>
+                    <Number label="Monk level" min=1 max=20 value=read(sheet, |s| s.who.flurry_level())
+                        set=write(sheet, |s, level| s.who.monk_level = level) />
                 </div>
-                <div hidden=move || !sheet.with(|s| s.routine.flurry())>
-                    {number!(sheet, "Other class BAB", other_bab, 0, 99)}
+                <div hidden=move || !monk()>
+                    {number!(sheet, "Other class BAB", who.other_bab, 0, 99)}
                 </div>
-                {number!(sheet, "STR modifier", strength)}
-                {number!(sheet, "DEX modifier", dexterity)}
-                {number!(sheet, "Size attack adjustment", size)}
+                {number!(sheet, "STR modifier", who.strength)}
+                {number!(sheet, "DEX modifier", who.dexterity)}
+                {select!(sheet, "Size", Size, |s: &Worksheet| s.who.size, |s: &mut Worksheet, value| s.who.size = value)}
+                {select!(sheet, "Flurry of blows", Flurry, |s: &Worksheet| s.who.flurry, |s: &mut Worksheet, value| s.who.flurry = value)}
             </div>
         </details>
     }
@@ -167,71 +174,8 @@ pub(super) fn Exceptions() -> impl IntoView {
                         }) />
                 </ul>
             </details>
-            <div hidden=move || !sheet.with(Worksheet::allows_secondary)>
-                {check!(sheet, "Multiattack", multiattack)}
-                <KeyedRows ids=read(sheet, |s| s.roles().secondary.iter().map(|(id, _)| *id).collect())
-                    row=Callback::new(move |id| {
-                        let index = move || {
-                            sheet.with(|s| {
-                                s.roles()
-                                    .secondary
-                                    .iter()
-                                    .position(|(key, _)| *key == id)
-                                    .map(|i| i + 1)
-                            })
-                        };
-                        view! {
-                            <div class="attack-actions">
-                                <WeaponPicker label=Signal::derive(move || {
-                                        index().map_or_else(
-                                            || "Secondary natural weapon".into(),
-                                            |i| format!("Secondary natural weapon {i}"),
-                                        )
-                                    })
-                                    value=read(sheet, move |s| s.roles().secondary.iter()
-                                        .find(|(key, _)| *key == id).and_then(|(_, weapon)| *weapon))
-                                    set=write(sheet, move |s, weapon| {
-                                        if let Some((_, current)) = s.roles_mut().secondary.iter_mut().find(|(key, _)| *key == id) {
-                                            *current = weapon;
-                                        }
-                                    }) />
-                                <button type="button" class="btn"
-                                    id=format!("attack-secondary-remove-{id}")
-                                    aria-label=move || {
-                                        index().map_or_else(
-                                            || "Remove secondary attack".into(),
-                                            |i| format!("Remove secondary attack {i}"),
-                                        )
-                                    }
-                                    on:click=move |_| {
-                                        let target = sheet.with_untracked(|s| {
-                                            let list = &s.roles().secondary;
-                                            let pos = list.iter().position(|(key, _)| *key == id);
-                                            pos.and_then(|pos| {
-                                                list.get(pos + 1)
-                                                    .or_else(|| pos.checked_sub(1).and_then(|p| list.get(p)))
-                                                    .map(|(key, _)| format!("attack-secondary-remove-{key}"))
-                                            })
-                                            .unwrap_or_else(|| "attack-add-secondary".into())
-                                        });
-                                        focus_after_render(target);
-                                        page.session.forget_roll(Source::Secondary(id));
-                                        sheet.update(|s| {
-                                            s.roles_mut().secondary.retain(|(key, _)| *key != id);
-                                            s.roles_mut().restore(Source::Secondary(id));
-                                            let routine = s.routine;
-                                            s.modifiers.retain(|(_, m)| m.scope != Scope::Roll(routine, Source::Secondary(id)));
-                                        });
-                                    }>"Remove secondary attack"</button>
-                            </div>
-                        }.into_fresh()
-                    }) />
-                <div class="attack-actions">
-                    <button type="button" class="btn" id="attack-add-secondary" on:click=move |_| sheet.update(|s| {
-                        let id = s.id();
-                        s.roles_mut().secondary.push((id, None));
-                    })>"Add secondary natural attack"</button>
-                </div>
+            <div hidden=move || !sheet.with(|s| s.allows_naturals())>
+                {check!(sheet, "Multiattack", who.multiattack)}
             </div>
             <div>
                 <KeyedRows ids=read(sheet, |s| s.roles().manual.iter().map(|extra| extra.id).collect())
@@ -416,17 +360,20 @@ fn ModifierFields(id: u32, source: Option<Source>) -> impl IntoView {
             <label class="attack-field" hidden=roll>
                 "Applies to"
                 <select prop:value=move || match scope.get() {
+                    Scope::All => "all".into(),
                     Scope::Off => "off".into(),
                     Scope::Weapon(id) => weapon_value(sheet, Some(id)),
                     _ => "primary".into(),
                 } on:change=move |ev| {
                     let value = event_target_value(&ev);
                     let scope = match value.as_str() {
+                        "all" => Scope::All,
                         "off" => Scope::Off,
                         value => value.parse().map(|id| Scope::Weapon(WeaponId(id))).unwrap_or(Scope::Primary),
                     };
                     sheet.update(|s| edit(s, &|m| m.scope = scope));
                 }>
+                    <option value="all">"All rolls"</option>
                     <option value="primary">"Primary hand"</option>
                     <option value="off">"Off hand"</option>
                     <option value="removed" hidden>"Removed weapon"</option>

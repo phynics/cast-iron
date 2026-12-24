@@ -218,21 +218,18 @@ pub(super) fn WeaponEditor() -> impl IntoView {
             .retain(|entry| !entry.expression.trim().is_empty());
         let message = format!("Saved {}.", transaction.weapon.name);
         sheet.update(|s| {
-            if let Some(id) = transaction.id {
-                if let Some((_, stored)) = s.weapons.iter_mut().find(|(key, _)| *key == id) {
-                    *stored = transaction.weapon;
-                }
-            } else {
-                let id = s.add_weapon(transaction.weapon);
+            let id = s.save_weapon(transaction.id, transaction.weapon);
+            if transaction.id.is_none() {
                 match transaction.assignment {
                     Assignment::Keep => {}
-                    Assignment::Primary => s.roles_mut().primary = Some(id),
-                    Assignment::Off if s.twf() => s.roles_mut().off = Some(id),
+                    // A natural attack needs no hand.
+                    _ if s.weapon(id).is_some_and(|weapon| weapon.natural.is_some()) => {}
+                    Assignment::Primary => s.who.primary = Some(id),
+                    Assignment::Off if s.twf() => s.who.off = Some(id),
                     Assignment::Off => {}
                 }
             }
         });
-        page.session.persist();
         close(message);
     };
     let existing = move || draft.with(|d| d.id.is_some());
@@ -276,6 +273,7 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 (weapon.unarmed, "Unarmed strike"),
                 (weapon.shield, "Shield bash"),
                 (weapon.natural_power, "1½ STR natural attack"),
+                (weapon.natural.is_some(), "Natural attack"),
             ] {
                 if on {
                     traits.push(label);
@@ -435,6 +433,17 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             {check!(draft, "Unarmed strike", weapon.unarmed)}
                             {check!(draft, "Shield bash", weapon.shield)}
                             {check!(draft, "Primary natural attack with 1½ STR", weapon.natural_power)}
+                            <Check label="Natural attack" value=read(draft, |d| d.weapon.natural.is_some())
+                                set=write(draft, |d, on: bool| d.weapon.natural = on.then(Natural::default)) />
+                        </div>
+                        <div class="attack-grid" hidden=move || draft.with(|d| d.weapon.natural.is_none())>
+                            <Check label="Secondary" value=read(draft, |d| natural(d).secondary)
+                                set=write(draft, |d, on| set_natural(d, |n| n.secondary = on)) />
+                            <Number label="Attacks" min=1 max=9 value=read(draft, |d| natural(d).attacks.into())
+                                set=write(draft, |d, count: i32| set_natural(d, |n| n.attacks = count as u8)) />
+                            <Number label="Attacks with a weapon in hand" min=0 max=9
+                                value=read(draft, |d| natural(d).with_weapon.into())
+                                set=write(draft, |d, count: i32| set_natural(d, |n| n.with_weapon = count as u8)) />
                         </div>
                     </details>
                     <details class="attack-editor-section">
@@ -469,7 +478,6 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                             <button type="button" class="btn" id="attack-confirm-remove-weapon" on:click=move |_| {
                                 if let Some(id) = draft.with_untracked(|d| d.id) {
                                     sheet.update(|s| s.weapons.retain(|(key, _)| *key != id));
-                                    page.session.persist();
                                     page.opener.set_value(None);
                                     close("Weapon removed. Choose replacements for any gaps.".into());
                                 }
@@ -485,6 +493,16 @@ pub(super) fn WeaponEditor() -> impl IntoView {
                 </div>
             </form>
         </dialog>
+    }
+}
+
+fn natural(draft: &Draft) -> Natural {
+    draft.weapon.natural.unwrap_or_default()
+}
+
+fn set_natural(draft: &mut Draft, set: impl FnOnce(&mut Natural)) {
+    if let Some(natural) = &mut draft.weapon.natural {
+        set(natural);
     }
 }
 
