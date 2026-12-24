@@ -68,6 +68,8 @@ pub struct LibraryUpdate {
     pub version: String,
     pub bytes: u64,
     pub label: String,
+    /// The version tag of its rules. `None` when the manifest or an older saved check has none.
+    pub tag: Option<String>,
     /// What this library and the ones before it changed. Settings leaves out the releases that
     /// the reader already has.
     pub notes: Vec<ReleaseNotes>,
@@ -83,6 +85,7 @@ impl LibraryUpdate {
             version: manifest.content_version.clone(),
             bytes: manifest.total_bytes,
             label: crate::fmt::library_release(manifest),
+            tag: manifest.corpus_tag.clone(),
             notes: manifest.releases.clone(),
             manifest: Some(manifest.clone()),
             paused: None,
@@ -300,6 +303,7 @@ impl UpdateCtx {
                 .or_else(|| matches!(&result, Ok(UpdateCheck::UpToDate)).then_some(active_version)),
             known_bytes: found.as_ref().map_or(0, |update| update.bytes),
             known_label: found.as_ref().map(|update| update.label.clone()),
+            known_tag: found.as_ref().and_then(|update| update.tag.clone()),
             known_notes: found
                 .as_ref()
                 .map(|update| update.notes.clone())
@@ -346,6 +350,7 @@ impl UpdateCtx {
                     .known_label
                     .clone()
                     .unwrap_or_else(|| version.clone()),
+                tag: record.known_tag.clone(),
                 notes: record.known_notes.clone(),
                 manifest: None,
                 paused: None,
@@ -390,6 +395,7 @@ impl UpdateCtx {
             _ => {
                 *slot = Some(LibraryUpdate {
                     label: version.clone(),
+                    tag: None,
                     notes: vec![],
                     version,
                     bytes: record.map_or(0, |record| record.known_bytes),

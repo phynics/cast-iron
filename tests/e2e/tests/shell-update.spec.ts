@@ -617,6 +617,7 @@ test("Release notes of a library update stay with the offer after a reload, offl
       await summary.click();
       await expect(offer.getByRole("heading", { level: 4 })).toHaveText(["v99.0.2 · 1 Feb 2030", "v99.0.1 · 1 Jan 2030"]);
       await expect(offer.getByRole("listitem")).toHaveText(["New rules.", "Older new rules."]);
+      await expect(offer.getByText(SAME_RULES)).toHaveCount(0);
     };
     await expect(offer.getByRole("button", { name: "Download library update" })).toBeVisible();
     await expectNotes();
@@ -634,6 +635,31 @@ test("Release notes of a library update stay with the offer after a reload, offl
     await waitReady(page);
     await expect(offer.getByRole("button", { name: "Resume" })).toBeVisible();
     await expectNotes();
+  } finally {
+    next.cleanup();
+  }
+});
+
+const SAME_RULES = "The rules are the same. They were prepared again for new features.";
+
+test("A library update with the same rules says why it exists, also after a reload offline", async ({ page, context, server }) => {
+  // A newer library under the installed tag, as when only its preparation changed.
+  const next = buildNewerManifest();
+  try {
+    expect(next.manifest.corpus_tag).toBeTruthy();
+    await installLibrary(page);
+    await waitControlled(page);
+    await page.goto("#/settings");
+    await server.overlay(next.dir);
+    await page.getByRole("button", { name: "Check now", exact: true }).click();
+    const offer = page.getByTestId("library-update");
+    await expect(offer.getByText(SAME_RULES, { exact: true })).toBeVisible();
+    await expect(offer.locator("details.release-notes")).toHaveCount(0);
+
+    await goOffline(context, server);
+    await page.reload();
+    await waitReady(page);
+    await expect(offer.getByText(SAME_RULES, { exact: true })).toBeVisible();
   } finally {
     next.cleanup();
   }
