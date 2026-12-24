@@ -84,7 +84,7 @@ In a worktree that T3 Code created for your thread, the branch already exists (`
 
 Work in small commits, each with a verifiable state. A task is finished only after the checks for its kind of change pass (see "Test scope"). Report failures with their output.
 
-A PR with a change that readers notice adds its line to the newest block of `sources/changelog.toml`, in the words of a reader. Any other PR says `Reader change: none` and why in its description. A reviewer checks one or the other. When the newest block is already released, the PR first raises the version and adds a new block (`docs/releasing.md`, "What the changelog says" and "Prepare the version and its notes").
+A PR with a change that readers notice adds its line to the newest block of `sources/changelog.toml`, in the words of a reader. Any other PR says `Reader change: none` and why, on a line of its own in its description. CI checks that one of the two is there (`scripts/check-changelog.py`; after an edit of the description alone, run the failed job again), and a reviewer checks that it is true. When the newest block is already released, the PR first raises the version and adds a new block (`docs/releasing.md`, "What the changelog says" and "Prepare the version and its notes").
 
 Open PRs against `main` and use `Closes #N` only for completed acceptance, otherwise `Refs #N`. A merged PR is not a release. Record exact CI and Pages runs separately from local and live checks.
 
@@ -106,6 +106,7 @@ Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026
 | CI and build configuration: `.github/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Trunk.toml`, `tests/e2e/package*.json`, `playwright.config.ts`, `server.mjs` | `actionlint` for workflow files. `cargo xtask check` for Cargo or toolchain files | Yes, unless it only raises the app version |
 | `scripts/promote-release.py`, `scripts/test-promote-release.py` | `python3 scripts/test-promote-release.py` | No |
 | `scripts/check-publication.py`, `scripts/publication-license.py`, `scripts/test-check-publication.py` | `python3 scripts/test-check-publication.py`, and the screen on a built `dist/` when `check-publication.py` changed | No |
+| `scripts/check-changelog.py`, `scripts/test-check-changelog.py` | `python3 scripts/test-check-changelog.py` | No |
 | `scripts/merge-pr.py`, `scripts/test-merge-pr.py` | `python3 scripts/test-merge-pr.py`, and a preview (no `--merge`) on a real PR | No |
 | Rust outside `crates/web`: compiler, corpus, schema, search, xtask | `cargo xtask check`. Also `cargo xtask content` when the compiler, the schema, or the corpus pin changed | Only when the change bumps `SCHEMA_VERSION` or `INDEX_FORMAT_VERSION` |
 | UI: `crates/web`, `web/`, `tests/e2e` | `cargo xtask check`, then at most one spec (see Locally): `cargo xtask build-site --public-url /cast-iron/` and `--project=chromium` (add `--project=mobile-chromium` when `playwright.config.ts` lists the spec there) | No |

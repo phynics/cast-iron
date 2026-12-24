@@ -2,8 +2,9 @@
 
 `main` collects finished work. `release` is what readers get: a push to it runs
 `.github/workflows/pages.yml`, which builds and publishes the site. Nothing moves from `main` to
-`release` on its own. Pull requests run only `Rust checks`; full CI runs belong to
-`main` ([AGENTS.md](../AGENTS.md), "Test scope").
+`release` on its own. Pull requests run only `Rust checks`. A release needs one full CI run of its exact
+commit. That is normally a run on `main`; for [an urgent fix](#ship-an-urgent-fix) it is a run on the
+branch of the fix ([AGENTS.md](../AGENTS.md), "Test scope").
 
 The first four sections are the policy. The rest is the procedure. The reasons are in the
 [decision](decisions/2026-12-24-release-and-changelog-policy.md) and the
@@ -34,8 +35,9 @@ and the GitHub release copies it.
 - **Who and when:** the pull request that makes the change adds the line. A corpus pin sets `corpus`
   and writes the `library` lines.
 - **No line needed:** the pull request description says `Reader change: none` and why. Tests,
-  documents, refactoring, and a gain in speed or size that nobody would notice need no line. The
-  reviewer checks this.
+  documents, refactoring, and a gain in speed or size that nobody would notice need no line. CI checks
+  that one of the two is there ([Check the changelog line](#check-the-changelog-line)); the reviewer
+  checks that it is true.
 - **What to write:** one plain sentence for each thing that a reader can now do, see or stop working
   around. Use the names on the screen. Do not say how it works. Leave out issue numbers, formats,
   hashes, and words such as corpus, manifest or schema.
@@ -44,7 +46,7 @@ and the GitHub release copies it.
   stays the same, Settings shows no library notes, so nothing else explains that download.
 - **Before the release:** the release pull request puts the most useful line first, joins lines about
   one thing, and aims for eight lines or fewer in each list.
-- **After the release:** a block whose version has a tag does not change.
+- **After the release:** a block whose version has a tag does not change. CI refuses it.
 
 ## Which record holds what
 
@@ -79,10 +81,11 @@ links the pull requests of the pins that it ships.
 2. **Add a line** in each later pull request, as [above](#what-the-changelog-says).
 3. **Open the release pull request** when everything for the release is merged. It changes the newest
    block and nothing else: the date, the order and the wording. The date is the day it is merged,
-   because Settings also shows the day of the promoted commit.
-4. **Start the full CI run** on the merged commit: `gh workflow run ci.yml --ref main`. Another
-   run on `main` cancels it, also the daily one at 03:17 UTC until that is removed, and a run can start
-   only for the newest commit. So keep other merges back until it is green. If it fails, merge the fix and run again. Correct the date if the day has changed.
+   because Settings also shows the day of the promoted commit. The promotion stops when the two differ.
+4. **Start the full CI run** on the merged commit, before anything else merges:
+   `gh workflow run ci.yml --ref main`. It tests the commit that `main` has at that moment. Later merges
+   and other runs do not stop it. If it fails, merge the fix and run again. Correct the date if the day
+   has changed.
 
 Every promotion after a tagged release needs a higher version and a dated block with a note, also when a
 reader notices no change. In that case raise the third number and say "Maintenance only. Nothing changes
@@ -94,6 +97,32 @@ readers find library notes by their tag.
 `cargo xtask check` validates the file. It fails when the newest block does not have the workspace
 version or does not name the corpus tag of `sources/corpus.toml`.
 
+### Check the changelog line
+
+`Rust checks` runs `scripts/check-changelog.py` on each pull request. It fails in two cases:
+
+- The pull request changes the app or the library, no note of an unreleased block changed, and the
+  description has no line `Reader change: none`, with nothing, punctuation or "because" after "none". A
+  new order or a date is not a changed note. The paths that count are at the top of the script. All of
+  `crates/xtask/` is among them, because it builds the site. The version files and the tests in a crate's
+  `tests/` folder are not.
+- The block of a version that has a tag changed. Only the text at the tag can be put back.
+
+The check reads the description when it runs. An edit of the description alone starts no run, so after you
+add the sentence, run the failed job again: `gh run rerun RUN_ID --failed`. A green result also stays when
+the sentence is removed later, so a reviewer reads the description.
+
+A pull request can also pass, and merge after the release that tagged its block. Readers would never see
+that note. The next promotion compares each released block with its tag and stops. Then put the old text
+back, and move the note to the newest block.
+
+To try it before you push:
+
+```sh
+python3 scripts/check-changelog.py            # without a pull request
+python3 scripts/check-changelog.py --pr 1034  # with the description of this one
+```
+
 ## Promote a tested commit
 
 Before the push, all of these must hold:
@@ -101,8 +130,9 @@ Before the push, all of these must hold:
 | Gate | Checked by |
 |---|---|
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
-| The version has no tag; its block has a date, a note and the pinned corpus tag | `promote-release.py` |
-| A successful full CI run on `main` for this exact commit | `promote-release.py` finds a successful run; check that it ran the browser jobs |
+| The block of every released version is the one at its tag | `promote-release.py` |
+| The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
+| A successful full CI run of this exact commit, on any branch, with green content, site and Chromium jobs | `promote-release.py` |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
 | The whole range is read, including changes from other issues | you |
 
@@ -112,7 +142,8 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
 1. Choose the full SHA of a commit on `main` with a green full **CI** run for exactly that commit. A run
    that several substantial changes shared counts, if it tested this commit ([AGENTS.md](../AGENTS.md),
    "Test scope"). If there is none, start one while `main` still points at the commit:
-   `gh workflow run ci.yml --ref main`. The `Rust checks` of a pull request are not a full run. Review all
+   `gh workflow run ci.yml --ref main`. If `main` has moved on, push a branch that points at the commit and
+   start the run there with `--ref BRANCH`. The `Rust checks` of a pull request are not a full run. Review all
    changes since `release`, including changes from other issues.
 2. Preview the promotion. The helper fetches both branches, checks the gates above, and prints the range
    and the diff summary. It does not change your checkout.
@@ -136,8 +167,7 @@ force-pushed or deleted, and a `v*` tag cannot be moved or deleted. So check the
 the tag: a wrong tag stays.
 
 Do not open a pull request with base `release`. Its button can create commits that exist only on
-`release` and block the next fast-forward, and it starts a CI run with only the Rust checks that the
-helper could take for the full run. To read the range on GitHub, open
+`release` and block the next fast-forward. To read the range on GitHub, open
 `https://github.com/phynics/cast-iron/compare/release...FULL_MAIN_SHA`.
 
 If `release` ever diverges from `main`, bring its history into `main` with a merge-commit pull request,
@@ -181,8 +211,10 @@ Do not switch to publishing from a branch folder, which would publish the source
 4. Check a profile that had the previous release. In Settings, check for an app update and reload when
    offered. The library update is a separate step. Stars, active books and offline reading must survive
    both, and Settings must show the notes of the release.
-5. If a live check fails, do not create the tag. The fix can go out under the same version
-   ([Recover a failed release](#recover-a-failed-release)).
+5. If a live check fails, do not create the tag. The fix can go out under the same version: promote it
+   with `--replace-failed-release` ([Recover a failed release](#recover-a-failed-release)). Without that
+   option the helper refuses the version that `release` already has, in case the tag was only forgotten.
+   Set the date of the block to the day of the new commit before you start its full CI run.
 6. When the live checks pass, create the tag and the GitHub release at the promoted commit. The tag
    marks the version as used, so the next promotion needs a higher one:
 
@@ -217,32 +249,32 @@ library, unless the fault is in it.
    the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
    higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
-   the last commit: it is the release commit. Until 1.1.0 ships there is no live block: v1.0.0 has the
+   the last commit: it is the release commit, and its day must be the date of the block. Until 1.1.0 ships there is no live block: v1.0.0 has the
    version `0.1.0` in `Cargo.toml` and no `sources/changelog.toml`. Set the version to `1.0.1`, and add the
    file with a dated block for it.
 3. Open a pull request to `main` and merge it like any other, on a review and `Rust checks`. In the
    conflict, merge `main` into the branch, keep the version of `main`, and put the block of the fix below
-   the unreleased one. Two rules of `cargo xtask check` can need more in the same merge:
+   the unreleased one. Three rules of `cargo xtask check` can need more in the same merge:
    - The version of `main` must be higher than that of the fix. If it is not, raise it in `Cargo.toml` and
      in the unreleased block.
    - The corpus tag of `main` must not be lower than that of the fix. If the fix changed the pin, `main`
      needs a corpus tag that is at least as high and also holds the correction.
+   - The unreleased block must not have an earlier date than the fix. If it has one, remove it; the
+     release pull request of `main` sets it again.
 
    Use a merge commit, so that the release commit becomes part of the history of `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
-   commit of `main`, so give it a branch name of its own and start the run there.
-5. Promote the release commit, not the merge, and verify it like any release.
-
-`promote-release.py` refuses step 5 today: it accepts only CI runs on the branch `main`. Until it accepts
-a full run of the exact release commit wherever it ran
-([audit](research/release-process-audit-2026-12-24.md), finding 2), only the first way works. Do not push
-to `release` by hand without the owner's decision.
+   commit of `main`, so keep a branch on it and start the run there:
+   `gh workflow run ci.yml --ref BRANCH`.
+5. Promote the release commit, not the merge, and verify it like any release. The helper runs from your
+   checkout, so use the one on `main`: `release` can hold an older helper.
 
 ## Recover a failed release
 
 If the build or the deployment fails, the previous site stays live. Read the failed job. For a passing
 fault, rerun the failed run if its SHA is still the intended release, or dispatch `pages.yml` on
-`release` as shown above. Verify the SHA of the deployment.
+`release` as shown above. Verify the SHA of the deployment. For a fault in the code, fix it and promote the
+new commit under the same version with `--replace-failed-release`.
 
 For a fault that readers have, move forward. What can be taken back depends on the release:
 
@@ -300,8 +332,9 @@ profile in each, at phone size ([verification guide](../.agents/skills/verify/SK
    Open `http://127.0.0.1:4318/cast-iron/`. Install the library, star entries that the change touches,
    change the active books, and leave a Continue reading point.
 2. Stop that server. Build the new version in its own checkout with the same two `cargo xtask` lines, and
-   serve it on the same address, because the browser keeps the profile by address. The old app must keep its library. When the schema rises, it
-   must refuse the new library with the message that asks for an app update.
+   serve it on the same address, because the browser keeps the profile by address. The old app must keep
+   its library. When the schema rises, it must refuse the new library with the message that asks for an app
+   update.
 3. Reload into the new app. It must open the old library, also offline.
 4. Start the library update and interrupt it with the `stall` hook of the test server. The old library
    must stay active. Resume must finish the update and fetch only the missing files.

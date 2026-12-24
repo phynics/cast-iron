@@ -1754,6 +1754,12 @@ pub fn restores_offset() -> bool {
     ARRIVAL_OFFSET.get().is_some()
 }
 
+/// Whether the page is held at the offset that Back or Forward restored. The offset counts the rows
+/// that are still to come, so nothing may move the page to make room for them (#1033).
+pub fn holds_offset() -> bool {
+    ARRIVAL_OFFSET.get().is_some() && RESTORED_TO.get().is_some()
+}
+
 /// Sets the offset at which a restore left the page. `None` ends the restore.
 fn set_restored(y: Option<f64>) {
     RESTORED_TO.set(y);
@@ -1765,7 +1771,7 @@ fn set_restored(y: Option<f64>) {
 /// offset counts the rows that were there, and the scroll looks like one by the reader, which ends
 /// the restore. It lasts until the reader scrolls the page or the restore ends in another way.
 fn hold_page() {
-    let holds = ARRIVAL_OFFSET.get().is_some() && RESTORED_TO.get().is_some();
+    let holds = holds_offset();
     if let Some(page) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.document_element())

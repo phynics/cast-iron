@@ -21,30 +21,70 @@ corpus = "v0.1.90"
 app = ["A note."]
 library = []
 '''
+JOBS = {'Rust checks': 'success', 'Content compiler': 'success', 'Build the site': 'success',
+        'Chromium shard 1/2 (required)': 'success', 'Chromium shard 2/2 (required)': 'success',
+        # Informational: WebKit does not decide the result of a run.
+        'WebKit shard 1/1 (informational)': 'failure'}
+# What GitHub lists for a run that a pull request started.
+PR_JOBS = {'Rust checks': 'success', 'Content compiler': 'skipped', 'Build the site': 'skipped',
+           'Chromium shard ${{ matrix.shard }}/4 (required)': 'skipped'}
+
+
+RELEASED = '''
+[[release]]
+version = "1.1.0"
+date = "2027-01-01"
+corpus = "v0.1.89"
+app = ["An older note."]
+library = []
+'''
 
 
 class PromotionTests(unittest.TestCase):
     def invoke(self, *, push=False, conclusion='success', failed_ancestor=None,
                remote='git@github.com:phynics/cast-iron.git', sha=SHA, ci_sha=SHA,
-               version='1.2.0', changelog=CHANGELOG, tags=()):
+               version='1.2.0', changelog=CHANGELOG, tags=(), at_tag=None, live='1.1.0', day='2027-01-05',
+               jobs=JOBS, event='workflow_dispatch', branch='main', runs=None, options=()):
         files = {
             'Cargo.toml': f'[workspace.package]\nversion = "{version}"\n',
             'sources/changelog.toml': changelog,
             'sources/corpus.toml': 'tag = "v0.1.90"\n',
         }
         self.message = io.StringIO()
+        found = [jobs] if runs is None else runs
+        at_tag = at_tag or {}
 
         def output(*args):
             if args[:2] == ('git', 'show'):
                 commit, path = args[2].split(':')
+                if commit == 'origin/release':
+                    self.assertEqual(path, 'Cargo.toml')
+                    return f'[workspace.package]\nversion = "{live}"\n'
+                if commit in at_tag:
+                    self.assertEqual(path, 'sources/changelog.toml')
+                    return at_tag[commit]
                 self.assertEqual(commit, sha)
                 return files[path]
             if args[:4] == ('git', 'ls-remote', '--tags', 'origin'):
-                return ''.join(f'{SHA}\t{ref}' for ref in args[4:] if ref in tags)
+                self.assertEqual(args[4:], ('refs/tags/v*',))
+                # An annotated tag: the second line has the commit.
+                return ''.join(f'TAG\t{ref}\nat {ref}\t{ref}^{{}}\n'.replace('at refs/tags/', 'at-')
+                               for ref in tags).strip()
+            if args[:3] == ('git', 'ls-tree', '--name-only'):
+                return args[4] if args[3] in at_tag else ''
             if args[:4] == ('git', 'remote', 'get-url', '--push'):
                 return remote
+            if args == ('git', 'log', '-1', '--format=%cs', sha):
+                return day
             if args[:3] == ('gh', 'run', 'list'):
-                return json.dumps([{'headSha': ci_sha, 'conclusion': conclusion, 'url': 'CI URL'}])
+                self.assertNotIn('--branch', args)
+                self.assertEqual(args[args.index('--commit') + 1], sha)
+                return json.dumps([{'databaseId': number, 'headSha': ci_sha, 'headBranch': branch,
+                                    'event': event, 'conclusion': conclusion, 'url': f'CI URL {number}'}
+                                   for number in range(len(found))])
+            if args[:3] == ('gh', 'run', 'view'):
+                return json.dumps({'jobs': [{'name': name, 'conclusion': result}
+                                            for name, result in found[int(args[3])].items()]})
             return ''
 
         def execute(args, **kwargs):
@@ -52,7 +92,7 @@ class PromotionTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, args)
             return subprocess.CompletedProcess(args, 0)
 
-        argv = ['promote-release.py', sha] + (['--push'] if push else [])
+        argv = ['promote-release.py', sha] + (['--push'] if push else []) + list(options)
         with patch('sys.argv', argv), patch.object(promote, 'run', side_effect=output), \
                 patch.object(promote.subprocess, 'run', side_effect=execute) as commands, \
                 patch('builtins.print'), redirect_stderr(self.message):
@@ -133,6 +173,60 @@ class PromotionTests(unittest.TestCase):
     def test_a_block_for_another_corpus_stops_before_push(self):
         self.refuse('names corpus v0.1.89, but sources/corpus.toml pins v0.1.90',
                     changelog=CHANGELOG.replace('v0.1.90', 'v0.1.89'))
+
+    def test_a_released_block_that_changed_later_stops_before_push(self):
+        tags = ['refs/tags/v1.0.0', 'refs/tags/v1.1.0']
+        # v1.0.0 has no changelog at its tag.
+        released = {'tags': tags, 'at_tag': {'at-v1.1.0': RELEASED}}
+        self.invoke(push=True, changelog=CHANGELOG + RELEASED, **released)
+        late = RELEASED.replace('"An older note."', '"An older note.", "Merged after the tag."')
+        for name, older in (('a note more', late), ('no block', '')):
+            with self.subTest(name):
+                self.refuse('the block of 1.1.0 in sources/changelog.toml is not the one at the tag v1.1.0',
+                            changelog=CHANGELOG + older, **released)
+
+    def test_a_run_without_the_full_pipeline_stops_before_push(self):
+        # Such a run is a success on GitHub.
+        self.refuse('job "Content compiler" is skipped', jobs=PR_JOBS)
+        self.refuse('no job "Chromium shard"', jobs={'Rust checks': 'success'})
+        for name in ('Content compiler', 'Build the site', 'Chromium shard 2/2 (required)'):
+            for result in ('failure', 'cancelled', 'skipped', ''):
+                with self.subTest(name=name, result=result):
+                    self.refuse(f'job "{name}" is {result or "not finished"}', jobs={**JOBS, name: result})
+
+    def test_a_pull_request_run_never_counts(self):
+        # It tests the merge with main, whatever jobs it ran.
+        self.refuse('no green full CI run', event='pull_request')
+
+    def test_a_full_run_on_another_branch_counts(self):
+        self.invoke(push=True, branch='fix/urgent')
+        self.assertEqual(self.commands[-1], ['git', 'push', 'origin', f'{SHA}:refs/heads/release'])
+        # The commit must still be part of main, and ahead of release.
+        for missing in (SHA, 'origin/release'):
+            with self.subTest(missing=missing), self.assertRaises(subprocess.CalledProcessError):
+                self.invoke(push=True, branch='fix/urgent', failed_ancestor=missing)
+            self.assert_no_push()
+
+    def test_one_full_run_among_others_is_enough(self):
+        self.invoke(push=True, runs=[PR_JOBS, JOBS])
+        self.refuse('CI URL 1: job "Content compiler" is skipped', runs=[PR_JOBS, PR_JOBS])
+        self.refuse('no green full CI run', runs=[])
+
+    def test_a_date_that_is_not_the_day_of_the_commit_stops_before_push(self):
+        self.refuse('has the date 2027-01-05, but Settings will show 2027-01-06', day='2027-01-06')
+        # A date can also be written without quotation marks in TOML.
+        self.invoke(push=True, changelog=CHANGELOG.replace('"2027-01-05"', '2027-01-05'))
+
+    def test_the_version_on_release_needs_the_option(self):
+        self.refuse('release already has version 1.2.0', live='1.2.0')
+        self.invoke(push=True, live='1.2.0', options=['--replace-failed-release'])
+        self.assertEqual(self.commands[-1], ['git', 'push', 'origin', f'{SHA}:refs/heads/release'])
+
+    def test_the_option_does_not_open_a_released_version(self):
+        self.refuse('v1.2.0 is already released', live='1.2.0', tags=['refs/tags/v1.2.0'],
+                    options=['--replace-failed-release'])
+        self.refuse('has no date', live='1.2.0', options=['--replace-failed-release'],
+                    changelog=CHANGELOG.replace('date = "2027-01-05"\n', ''))
 
 
 if __name__ == '__main__':
