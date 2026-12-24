@@ -36,6 +36,7 @@ use leptos::prelude::*;
 
 use crate::book_source::{Retirement, aliased_book_source, retirement};
 use crate::class_sections::Section;
+use crate::linked::{Linked, Way};
 use crate::reading_place::{self, Place};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
@@ -90,6 +91,9 @@ pub enum Route {
         kinds: Vec<EntryKind>,
         sources: Vec<String>,
         facets: Vec<(String, String)>,
+        /// Only the entries that refer to one entry (`mentions=<entry id>`), or that it refers to
+        /// (`mentioned-in=<entry id>`). `None` only when the address has neither pair.
+        linked: Option<Linked>,
         /// The folded Book sections row is open (`sections=1`). It rides on the history entry so
         /// that Back from a section returns with the row open. Any new query or filter writes a
         /// route without it, so the row folds again.
@@ -202,6 +206,22 @@ impl Route {
             kinds: Vec::new(),
             sources: Vec::new(),
             facets: Vec::new(),
+            linked: None,
+            sections: false,
+        }
+    }
+
+    /// The entries of `kind` at one end of the references of `id`.
+    pub fn linked(id: &EntryId, way: Way, kind: EntryKind, q: impl Into<String>) -> Self {
+        Route::Search {
+            q: q.into(),
+            kinds: vec![kind],
+            sources: Vec::new(),
+            facets: Vec::new(),
+            linked: Some(Linked {
+                way,
+                id: id.to_string(),
+            }),
             sections: false,
         }
     }
@@ -528,6 +548,7 @@ impl Route {
                 kinds,
                 sources,
                 facets,
+                linked,
                 sections,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
@@ -541,6 +562,11 @@ impl Route {
                     pairs.push(format!("source={}", percent_encode(source)));
                 }
                 pairs.extend(facets.iter().map(facet_pair));
+                if let Some(Linked { way, id }) = linked {
+                    // An id is a path, and a query may hold a slash as it is (RFC 3986).
+                    let id = percent_encode(id).replace("%2F", "/");
+                    pairs.push(format!("{}={id}", way.key()));
+                }
                 if *sections {
                     pairs.push("sections=1".into());
                 }
@@ -960,7 +986,7 @@ pub use cast_iron_schema::books::toc_id;
 
 fn parse_search(query: Option<&str>) -> Route {
     let (mut q, mut kinds, mut sources) = (String::new(), Vec::new(), Vec::new());
-    let mut sections = false;
+    let (mut linked, mut sections) = (None, false);
     for (key, value) in query.into_iter().flat_map(query_pairs) {
         match key.as_str() {
             "q" => q = value,
@@ -969,7 +995,14 @@ fn parse_search(query: Option<&str>) -> Route {
             // A retired book id filters by the book that holds its entries now, so an old link
             // still matches entries by membership.
             "source" => sources.push(aliased_book_source(&value).to_string()),
-            _ => {}
+            // The first pair counts. An empty one stays: it names no entry, and the page says so.
+            key => {
+                if let (None, Some(way)) = (&linked, Way::ALL.into_iter().find(|w| w.key() == key))
+                {
+                    let id = value.trim().to_string();
+                    linked = Some(Linked { way, id });
+                }
+            }
         }
     }
     Route::Search {
@@ -977,6 +1010,7 @@ fn parse_search(query: Option<&str>) -> Route {
         kinds,
         sources,
         facets: parse_facets(query),
+        linked,
         sections,
     }
 }
@@ -2341,6 +2375,7 @@ mod tests {
                 kinds: vec![EntryKind::Feat],
                 sources: vec!["core".into()],
                 facets: vec![("feat_type".into(), "Combat".into())],
+                linked: None,
                 sections: false,
             }
             .href(),
@@ -3285,6 +3320,7 @@ mod tests {
                 ("school".into(), "evocation".into()),
                 ("level".into(), "a:b c".into()),
             ],
+            linked: None,
             sections: false,
         });
         round_trip(Route::search(""));
@@ -3297,6 +3333,7 @@ mod tests {
             kinds: vec![EntryKind::Spell],
             sources: Vec::new(),
             facets: vec![("school".into(), "evocation".into())],
+            linked: None,
             sections: true,
         };
         assert_eq!(
@@ -3316,8 +3353,53 @@ mod tests {
             kinds: Vec::new(),
             sources: Vec::new(),
             facets: Vec::new(),
+            linked: None,
             sections: true,
         });
+    }
+
+    #[test]
+    fn a_search_can_be_limited_to_the_entries_that_refer_to_one() {
+        let id = EntryId::parse("ref/feat/craft-wondrous-item").unwrap();
+        let route = Route::linked(&id, Way::Mentions, EntryKind::Item, "");
+        assert_eq!(
+            route.href(),
+            "#/search?kind=item&mentions=ref/feat/craft-wondrous-item"
+        );
+        round_trip(route);
+        let route = Route::linked(&id, Way::MentionedIn, EntryKind::Rule, "magic item");
+        assert_eq!(
+            route.href(),
+            "#/search?q=magic%20item&kind=rule&mentioned-in=ref/feat/craft-wondrous-item"
+        );
+        round_trip(route);
+        // An encoded slash reads the same, and so does an id that needs an escape.
+        let linked = |hash: &str| match Route::parse(hash) {
+            Route::Search { linked, .. } => linked,
+            _ => panic!("{hash} is not a search route"),
+        };
+        let mentions = |id: &str| {
+            Some(Linked {
+                way: Way::Mentions,
+                id: id.into(),
+            })
+        };
+        assert_eq!(
+            linked("#/search?mentions=ref%2Frule%2Fa&mentioned-in=ref/rule/b"),
+            mentions("ref/rule/a")
+        );
+        round_trip(Route::Search {
+            q: "slippers".into(),
+            kinds: Vec::new(),
+            sources: Vec::new(),
+            facets: Vec::new(),
+            linked: mentions("odd id & more"),
+            sections: false,
+        });
+        // A pair without a value still limits the search: the page says that it names no entry.
+        assert_eq!(linked("#/search?mentions="), mentions(""));
+        // An address without the pair is the search it always was.
+        assert_eq!(linked("#/search?q=fire&kind=spell"), None);
     }
 
     #[test]
@@ -3378,6 +3460,7 @@ mod tests {
                 kinds: vec![EntryKind::Spell],
                 sources: vec![],
                 facets: vec![],
+                linked: None,
                 sections: false,
             }
         );

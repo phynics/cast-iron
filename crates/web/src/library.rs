@@ -4,9 +4,11 @@
 use crate::book_presets::{self, Change};
 use crate::content_cache;
 use crate::diagnostics::{self, IndexLoad};
+use crate::discovery::CountedKey;
 use crate::graph::{BookLookup, Relations};
 use crate::gunzip;
 use crate::install;
+use crate::linked::Linked;
 use crate::lru::Lru;
 use crate::membership::{self, BookMembership};
 use crate::reading::{BookReading, ReadingCache};
@@ -719,11 +721,25 @@ impl Library {
         }
     }
 
+    /// [`Self::selection_masks`] of a search that is limited to the entries of `limit`.
+    pub(crate) fn limited_masks(
+        &self,
+        revision: u64,
+        limit: &Linked,
+        build: impl FnOnce() -> crate::discovery::SelectionMasks,
+    ) -> Rc<crate::discovery::SelectionMasks> {
+        if revision == self.0.selection_revision.get_untracked() {
+            self.0.discovery.limited(revision, limit, build)
+        } else {
+            Rc::new(build())
+        }
+    }
+
     /// The narrowed `entries` mask for `(revision, key)`, built at most once per pair (#790).
     pub(crate) fn counted_mask(
         &self,
         revision: u64,
-        key: u64,
+        key: CountedKey,
         build: impl FnOnce() -> cast_iron_search::EligibleMask,
     ) -> Rc<cast_iron_search::EligibleMask> {
         if revision == self.0.selection_revision.get_untracked() {
@@ -922,6 +938,11 @@ impl Library {
         manifest_has_file(&self.0.manifest, RELATIONS_FILE)
     }
 
+    /// Whether the library says which entries refer to an entry.
+    pub fn has_backlinks(&self) -> bool {
+        manifest_has_file(&self.0.manifest, BACKLINKS_FILE)
+    }
+
     pub fn has_spell_lists(&self) -> bool {
         manifest_has_file(&self.0.manifest, SPELL_LISTS_FILE)
     }
@@ -1100,7 +1121,7 @@ impl Library {
         if let Some(loaded) = self.0.backlinks.borrow().clone() {
             return Ok(loaded);
         }
-        let loaded = if manifest_has_file(&self.0.manifest, BACKLINKS_FILE) {
+        let loaded = if self.has_backlinks() {
             let path = format!("{}/{BACKLINKS_FILE}", self.version());
             let bytes = read_file(&self.0.cache, &self.0.manifest, BACKLINKS_FILE).await?;
             let index = parse_backlink_index(&bytes)
