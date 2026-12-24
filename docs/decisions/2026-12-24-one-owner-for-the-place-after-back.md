@@ -27,6 +27,11 @@ reader has not scrolled since", and "a section keeps its focus" for a page that 
 - **A hold says where.** It is the offset and the row of a return, the place in the text of `Continue
   reading`. Any other new visit has no hold: after its arrival frame the page is the reader's.
 
+- **An address that is rewritten on the entry on screen is no return.** The page keeps its offset and
+  is not held, so a view can scroll to the answer of the press that rewrote it (`Use this set`).
+- **A press saves the offset.** The scroll event comes a frame after the scroll, and a link that is
+  pressed before it would leave an old offset behind.
+
 ## When a restore ends
 
 - **The reader ends it, by input.** A wheel, a finger that moves, a press, or a key that scrolls ends

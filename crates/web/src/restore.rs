@@ -165,13 +165,21 @@ impl Restore {
     ///
     /// That offset wins over the place that the address names (#956). An address that is rewritten
     /// on the entry on screen is no return: the place that it names is new, and the page goes there.
+    /// Without such a place it stays at its offset, and the app holds it only when it did before.
+    /// A view that rewrites its address can scroll to what it did, such as `Use this set`.
     pub fn arrive(&mut self, entry: u32, named: bool, asked: Option<Place>) -> Option<f64> {
         let rewritten = self.entry() == Some(entry);
         let y = self
             .known(entry)
             .and_then(|left| left.y)
             .filter(|_| !(rewritten && named));
+        let held = self
+            .page
+            .as_ref()
+            .filter(|page| page.phase != Phase::Reading && y.is_some())
+            .map(|page| page.to.clone());
         let to = match (y, asked) {
+            (Some(_), _) if rewritten => held.unwrap_or(Target::Start { named }),
             (Some(y), _) => Target::Offset(y),
             (None, Some(place)) => Target::Place(place),
             (None, None) => Target::Start { named },
@@ -650,6 +658,25 @@ mod tests {
         restore.reader_acts(None);
         assert_eq!(restore.stay(B, 40.0), None);
         assert!(!restore.returned());
+    }
+
+    #[test]
+    fn an_address_that_is_rewritten_on_the_entry_on_screen_is_no_return() {
+        let mut restore = Restore::default();
+        restore.arrive(A, false, None);
+        restore.framed(0.0, 0.0);
+        // `Use this set` on Manage books: the page stays at its offset and is not held there, so
+        // the scroll to the answer counts.
+        assert_eq!(restore.arrive(A, false, None), Some(0.0));
+        assert!(!restore.returned());
+        restore.framed(0.0, 100.0);
+        assert!(!restore.is_holding());
+        assert!(restore.scrolled(Some(A), 322.0, 110.0));
+        assert_eq!(y(&restore, A), Some(322.0));
+        // A rewrite during a return leaves the return as it is.
+        let mut restore = back_to_a_short_page(1);
+        assert_eq!(restore.arrive(A, false, None), y(&restore, A));
+        assert!(restore.returned());
     }
 
     #[test]

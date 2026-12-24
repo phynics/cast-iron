@@ -23,6 +23,7 @@ corpus = "v0.1.87"
 app = [
   "Attack routine keeps your character after a reload.",
   "Back returns to the row that you left, on every page.",
+  "Spellcasting leaves the focus where you put it while it opens.",
 ]
 library = []
 

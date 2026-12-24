@@ -489,17 +489,16 @@ test("Back after an On this page jump opens the contents again at the row that w
 const inView = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
 
 /**
- * Presses `link`, which is `row` itself unless named, and returns where the top of `row` stood in the
- * view at that moment. A place that is read before the press can be old: rows above it still get their
- * page numbers, and Playwright scrolls a little for a link in a bar that sticks.
+ * Presses `row` and returns where its top stood in the view at that moment. A place that is read
+ * before the press can be old: rows above it still get their page numbers.
  */
-async function leaveBy(page: Page, row: Locator, link = row) {
+async function leaveBy(page: Page, row: Locator) {
   await row.evaluate((el) => {
     addEventListener("click", () => {
       (window as unknown as { pressedAt: number }).pressedAt = el.getBoundingClientRect().top;
     }, { capture: true, once: true });
   });
-  await link.click();
+  await row.click();
   return page.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt);
 }
 
@@ -604,7 +603,14 @@ test("Back to another part of the same book page finds the row that was left far
   // The rows above have their page numbers, so they are in memory on Back.
   await expect(page.locator("ul.book-rows > li").nth(300)).toContainText(/p\. \d/);
   await frames(page, 20);
-  const left = await leaveBy(page, row, page.locator("#book-parts").getByRole("link", { name: /^Classes / }));
+  // The press comes before the scroll event of its frame, and the link stands in a bar that sticks: only
+  // the offset at the press tells the place.
+  const left = await row.evaluate((el) => {
+    scrollBy(0, -7);
+    const top = el.getBoundingClientRect().top;
+    document.querySelector<HTMLAnchorElement>('#book-parts a[href$="kind=class"]')!.click();
+    return top;
+  });
   await expect(page).toHaveURL(/kind=class$/);
   await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
   await page.goBack();
