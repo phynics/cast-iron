@@ -18,26 +18,36 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
-version = "1.1.0"
+version = "1.2.0"
 corpus = "v0.1.87"
 app = [
+  "Attack routine keeps your base attack, ability modifiers, size, feats, weapon in hand and grip after a reload. Haste is a switch of its own, and Clear turn can be undone.",
+]
+library = []
+
+[[release]]
+version = "1.1.0"
+date = "2026-12-24"
+corpus = "v0.1.87"
+app = [
+  "Rows of a spell list give more room to what a spell does. After you update the rules library, most Expanded rows show the whole first sentence on a wide screen.",
   "Statistics of spells, items, hazards and creatures read as in the books, and the values that you use in play stand together at the end of the block.",
+  "The page of a book lists its entries: a short book in one list in page order, a longer one by kind, with a find field, a choice of A to Z or page order, and a link to the filters.",
   "After you update the rules library, you can filter and sort items by price, filter traps by type and CR and sort them by CR, and filter afflictions by save. These lists have a name field, and their filters take more than one choice.",
   "After you update the rules library, a class page lists the favored class options that each race gives the class, with a link to the race.",
-  "An entry lists what it refers to and where it is mentioned as short lines of names, and a long list opens a search that covers only those entries.",
-  "The page of a book lists its entries: a short book in one list in page order, a longer one by kind, with a find field, a choice of A to Z or page order, and a link to the filters.",
-  "Home opens faster, also when you come back to it. Search answers faster, most of all for an exact phrase in quotation marks. The app uses less memory, and reacts sooner to a tap after a start.",
-  "Settings shows the version of the app, what changed in the app and the rules library that you have, and what an update changes before you install it. An app update downloads only the files that changed, and checks each of them.",
   "Dice shows the result above the dice, and the whole tool fits the screen of a phone. With the phone held sideways the result stands beside the dice. A tablet or a desktop also lists your last rolls.",
-  "Attack routine keeps your base attack, ability modifiers, size, feats, weapon in hand and grip after a reload. Haste is a switch of its own, and Clear turn can be undone.",
-  "Holding a die to roll it no longer selects text on an iPhone or iPad.",
-  "The notice on an entry whose book is turned off is one short sentence.",
+  "Holding a die no longer selects text on an iPhone or iPad.",
+  "An entry lists what it refers to and where it is mentioned as short lines of names, and a long list opens a search that covers only those entries. The notice on an entry whose book is turned off is one short sentence.",
+  "Home opens faster, also when you come back to it. Search answers faster, most of all for an exact phrase in quotation marks. The app uses less memory, and reacts sooner to a tap after a start.",
   "Back returns to the row that you left on a class or race page, also when a list above it appears late.",
+  "Settings shows the version of the app, what changed in the app and the rules library that you have, and what an update changes before you install it. An app update downloads only the files that changed, and checks each of them.",
 ]
 library = [
   "26 poisons, the Crypt Fever disease and the Sealed Fate curse are corrected from the books. Several of the poisons drain an ability score where the text said damage.",
+  "Three poisons have the name that the book prints: Blackfingers' Silence, Blackfingers's Salt and Night's-Eye Dust.",
   "Akata, Draugr, Egregore, Ettercap, Ship in a Bottle, Waldgeist and the Spawning Canker appear when you filter creatures by challenge rating.",
-  "Shuriken and three other weapons show their weapon groups.",
+  "Shuriken and three other weapons list all the weapon groups that the books print for them.",
+  "The EMP, laser, sonic and zero beam cannons each have their own heading.",
 ]
 
 [[release]]

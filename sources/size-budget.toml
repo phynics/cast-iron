@@ -100,7 +100,9 @@ largest_file_bytes = 30970000
 # its old forms. The contents tree went. Added 49,571 bytes. Measured 4,361,037 bytes.
 # The link from an open kind of a book to its full list with filters (#1054). Measured 4,364,794 bytes,
 # with #1037 and #1043, which merged after the measurement above.
+# Spell rows that lead with the summary (#1031): the short wording of the casting times and saves, and the
+# row with its reading order. Added about 8.3 KB. Measured 4,373,118 bytes.
 # Attack routine saves characters (#1016): the saved form with its values and checklist, the reader of
-# the older record, natural attacks as weapons, haste, and undo. Added 36,656 bytes. Measured
-# 4,401,450 bytes.
-wasm_bytes = 4405000
+# the older record, natural attacks as weapons, haste, and undo. Added about 30.7 KB. Measured
+# 4,403,795 bytes.
+wasm_bytes = 4407000
