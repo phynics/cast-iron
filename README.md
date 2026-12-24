@@ -15,7 +15,7 @@ The library is compiled from a plain-text corpus of about 31,800 entries, kept i
 - Browse spell lists by class and level, then filter the list by name.
 - Open book contents and move between entries in the curated order. Source notes identify verified chapter order and remaining placement questions.
 - Search titles and full text, with category, source, and applicable field filters.
-- Read formatted entries, with a References section that links to the entries they cite.
+- Read formatted entries, with the entries that each one refers to and is mentioned in.
 - Find every starred entry on Home, open it, or remove its star.
 - Activate or disable installed books to control ordinary discovery without deleting downloads or stars.
 - See recently viewed entries on the home screen, and continue reading where you left a book.

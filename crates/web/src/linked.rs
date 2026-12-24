@@ -1,0 +1,502 @@
+//! Which entries refer to one another: the lines of the `Refers to` and `Mentioned in` panels,
+//! and the search limit that a long kind of either panel opens (#1012).
+//!
+//! The panel and the results page count the same rows, because both take the entries of the
+//! active books, show a revision and its base once, and fold the entries of one kind and one
+//! title into one row ([`crate::revisions::effective_hits`], [`crate::views::search::fold_key`]).
+
+use crate::graph::Relations;
+use crate::library::{Library, Resolution};
+use crate::revisions::{self, RevisionView};
+use crate::views::entry::unique_targets;
+use crate::views::related::needs;
+use crate::views::search::fold_key;
+use crate::views::util::sort_key;
+use cast_iron_schema::{BacklinkSource, EntryId, EntryKind, RelationKind, RuleEntry};
+use cast_iron_search::HitSummary;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+/// The most names of one kind that stand in a line. A longer kind is one row that opens a search.
+pub const LISTED: usize = 12;
+
+/// Which end of a reference the entries of a search are on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// They refer to the entry.
+    Mentions,
+    /// The entry refers to them.
+    MentionedIn,
+}
+
+impl Way {
+    pub const ALL: [Way; 2] = [Way::Mentions, Way::MentionedIn];
+
+    /// The key of the pair in a search address.
+    pub fn key(self) -> &'static str {
+        match self {
+            Way::Mentions => "mentions",
+            Way::MentionedIn => "mentioned-in",
+        }
+    }
+
+    /// The label of the limit: `Mentions Fireball`.
+    pub fn label(self, title: &str) -> String {
+        match self {
+            Way::Mentions => format!("Mentions {title}"),
+            Way::MentionedIn => format!("Mentioned in {title}"),
+        }
+    }
+}
+
+/// The limit of a search as its address has it. The id is the text of the address: a legacy id
+/// resolves on the page, and one that names no entry gives a message, never every entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    pub way: Way,
+    pub id: String,
+}
+
+/// The limit with its entries.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Limit {
+    /// The address, with the id that the catalog has.
+    pub linked: Linked,
+    pub title: String,
+    pub ids: BTreeSet<String>,
+}
+
+/// Why an address limits a search to nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoLimit {
+    /// The id names no entry of this library.
+    Unknown,
+    /// The entry has no references in this direction.
+    Nothing { title: String },
+    /// An older library, which does not say what refers to an entry.
+    NoIndex { title: String },
+    /// A file of the library cannot be read.
+    Failed(&'static str),
+}
+
+impl NoLimit {
+    pub fn message(&self, way: Way) -> String {
+        match self {
+            NoLimit::Unknown => "The entry in this link isn't in your library. The link may come \
+                                 from another version of Cast Iron."
+                .to_string(),
+            NoLimit::Nothing { title } => match way {
+                Way::Mentions => format!("No entry in your library mentions {title}."),
+                Way::MentionedIn => format!("{title} mentions no other entry."),
+            },
+            NoLimit::NoIndex { title } => {
+                format!("This version of the rules library can't list what mentions {title}.")
+            }
+            NoLimit::Failed(message) => message.to_string(),
+        }
+    }
+
+    /// The title for the label, when the entry is known.
+    pub fn title(&self) -> Option<&str> {
+        match self {
+            NoLimit::Nothing { title } | NoLimit::NoIndex { title } => Some(title),
+            NoLimit::Unknown | NoLimit::Failed(_) => None,
+        }
+    }
+}
+
+/// A referring or referenced entry, and the heading that the reference names.
+pub type Link = (EntryId, Option<String>);
+
+/// One row per source. The compiler already collapses a source's several anchors; this repeats
+/// the rule for a library that an older compiler wrote.
+pub fn collapse(sources: &[BacklinkSource]) -> Vec<Link> {
+    let mut by_source: BTreeMap<EntryId, Option<String>> = BTreeMap::new();
+    for BacklinkSource(source, anchor) in sources {
+        match by_source.get_mut(source) {
+            Some(existing) => {
+                if existing.as_deref() != anchor.as_deref() {
+                    *existing = None;
+                }
+            }
+            None => {
+                by_source.insert(source.clone(), anchor.clone());
+            }
+        }
+    }
+    by_source.into_iter().collect()
+}
+
+/// What an entry refers to: each target of its links once, without the entry itself and without
+/// the parts and archetypes that its relation panels list.
+pub fn refers_to(entry: &RuleEntry, relations: Option<&Relations>) -> Vec<Link> {
+    let listed: BTreeSet<&EntryId> = relations
+        .map(|relations| {
+            cast_iron_sort::set_of(
+                [RelationKind::Part, RelationKind::Archetype]
+                    .into_iter()
+                    .flat_map(|kind| relations.sources_of(&entry.id, kind)),
+            )
+        })
+        .unwrap_or_default();
+    unique_targets(&entry.links)
+        .into_iter()
+        .filter(|link| link.target != entry.id && !listed.contains(&link.target))
+        .map(|link| (link.target, link.anchor))
+        .collect()
+}
+
+/// One name of a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Name {
+    pub id: String,
+    pub title: String,
+    pub anchor: Option<String>,
+    /// How many entries of the kind have this title. The results page folds them into one row.
+    pub entries: usize,
+}
+
+/// The references of one kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindNames {
+    pub kind: EntryKind,
+    pub count: usize,
+    /// A to Z. Empty when the kind has more than [`LISTED`] names.
+    pub names: Vec<Name>,
+}
+
+/// The references of a panel by kind: first the kinds with few names, in the order of the kinds,
+/// then the long ones, the longest first. `links` are entries of active books.
+pub fn by_kind(
+    links: Vec<(HitSummary, Option<String>)>,
+    revisions: Option<&RevisionView>,
+    is_eligible: impl Fn(&str) -> bool,
+) -> Vec<KindNames> {
+    // The position of a link stands in `ord`, so its anchor is found again after the rewrite.
+    let mut anchors = Vec::with_capacity(links.len());
+    let mut hits = Vec::with_capacity(links.len());
+    for (mut hit, anchor) in links {
+        hit.ord = anchors.len() as u32;
+        anchors.push(anchor);
+        hits.push(hit);
+    }
+    if let Some(view) = revisions {
+        hits = revisions::effective_hits(hits, view, is_eligible);
+    }
+    let mut kinds =
+        EntryKind::ALL.map(|kind| (kind, BTreeMap::<String, (HitSummary, usize)>::new()));
+    for hit in hits {
+        let (kind, title) = fold_key(&hit.kind, &hit.title);
+        if let Some((_, names)) = kinds.iter_mut().find(|(known, _)| known.slug() == kind) {
+            match names.get_mut(&title) {
+                Some((_, entries)) => *entries += 1,
+                None => {
+                    names.insert(title, (hit, 1));
+                }
+            }
+        }
+    }
+    let mut out: Vec<KindNames> = kinds
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(kind, names)| KindNames {
+            kind,
+            count: names.len(),
+            names: if names.len() > LISTED {
+                Vec::new()
+            } else {
+                names
+                    .into_values()
+                    .map(|(hit, entries)| Name {
+                        anchor: anchors[hit.ord as usize].take(),
+                        id: hit.id,
+                        title: hit.title,
+                        entries,
+                    })
+                    .collect()
+            },
+        })
+        .collect();
+    for line in &mut out {
+        cast_iron_sort::sort_by_cached_key(&mut line.names, |name| sort_key(&name.title));
+    }
+    cast_iron_sort::sort_by_key(&mut out, |line| {
+        if line.names.is_empty() {
+            usize::MAX - line.count
+        } else {
+            0
+        }
+    });
+    out
+}
+
+/// The lines of a panel for the books that are active now.
+pub async fn lines(library: &Library, links: &[Link]) -> Vec<KindNames> {
+    let mut rows = Vec::with_capacity(links.len());
+    let mut feats = false;
+    for (id, anchor) in links {
+        let Some(stub) = library.stub(id).filter(|stub| library.is_stub_active(stub)) else {
+            continue;
+        };
+        feats |= stub.kind == EntryKind::Feat;
+        rows.push((
+            HitSummary {
+                ord: 0,
+                id: stub.id.to_string(),
+                title: stub.title.clone(),
+                kind: stub.kind.slug().to_string(),
+                source: String::new(),
+                score: 0.0,
+            },
+            anchor.clone(),
+        ));
+    }
+    // Only a feat has revisions, so another page does not read the relation graph for them.
+    let state = if feats {
+        library.revisions().await.ok().flatten()
+    } else {
+        None
+    };
+    by_kind(rows, state.as_ref().map(|state| state.view()), |id| {
+        EntryId::parse(id).is_ok_and(|id| library.is_entry_active(&id))
+    })
+}
+
+/// The entries that `linked` limits a search to, whether or not their books are active.
+pub async fn limit(library: &Library, linked: &Linked) -> Result<Rc<Limit>, NoLimit> {
+    let id = EntryId::parse(linked.id.clone()).map_err(|_| NoLimit::Unknown)?;
+    if library.stub(&id).is_none() {
+        let _ = library.ensure_aliases().await;
+    }
+    let id = match library.resolve(&id) {
+        Resolution::Canonical(id) | Resolution::Aliased { canonical: id, .. } => id,
+        Resolution::Retired { .. } | Resolution::Unknown(_) => return Err(NoLimit::Unknown),
+    };
+    let title = library
+        .stub(&id)
+        .map(|stub| stub.title.clone())
+        .ok_or(NoLimit::Unknown)?;
+    let failed = |error: crate::library::LibraryError| NoLimit::Failed(error.reader_message());
+    let ids: BTreeSet<String> = match linked.way {
+        Way::Mentions => {
+            if !library.has_backlinks() {
+                return Err(NoLimit::NoIndex { title });
+            }
+            let sources = library.backlinks(&id).await.map_err(failed)?;
+            cast_iron_sort::set_of(
+                sources
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|BacklinkSource(source, _)| source.to_string()),
+            )
+        }
+        Way::MentionedIn => {
+            let (entry, relations) = shown_entry(library, &id).await.map_err(failed)?;
+            cast_iron_sort::set_of(
+                refers_to(&entry, relations.as_deref())
+                    .into_iter()
+                    .map(|(target, _)| target.to_string()),
+            )
+        }
+    };
+    if ids.is_empty() {
+        return Err(NoLimit::Nothing { title });
+    }
+    Ok(Rc::new(Limit {
+        linked: Linked {
+            way: linked.way,
+            id: id.to_string(),
+        },
+        title,
+        ids,
+    }))
+}
+
+/// The entry as its page shows it, with the text of the revision that is in force, and the
+/// relation graph that its panels read.
+async fn shown_entry(
+    library: &Library,
+    id: &EntryId,
+) -> Result<(RuleEntry, Option<Rc<Relations>>), crate::library::LibraryError> {
+    let entry = library.entry(id).await?;
+    if !needs(entry.kind).relations {
+        return Ok((entry, None));
+    }
+    let Some(state) = library.revisions().await.ok().flatten() else {
+        return Ok((entry, None));
+    };
+    let view = state.view();
+    if view.for_revision(id).is_none()
+        && let Some(active) = view.in_force(id).filter(|active| active.is_revised())
+    {
+        let revision = library.entry(&active.revision).await?;
+        return Ok((
+            revisions::effective_entry(&entry, &revision),
+            Some(state.graph()),
+        ));
+    }
+    Ok((entry, Some(state.graph())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::search::grouped_hits;
+    use cast_iron_schema::{RelationEdge, RelationIndex};
+
+    fn source(id: &str, anchor: Option<&str>) -> BacklinkSource {
+        BacklinkSource(EntryId::parse(id).unwrap(), anchor.map(str::to_string))
+    }
+
+    fn hit(id: &str, title: &str, kind: EntryKind) -> HitSummary {
+        HitSummary {
+            ord: 0,
+            id: id.into(),
+            title: title.into(),
+            kind: kind.slug().into(),
+            source: String::new(),
+            score: 0.0,
+        }
+    }
+
+    fn plain(hits: Vec<HitSummary>) -> Vec<(HitSummary, Option<String>)> {
+        hits.into_iter().map(|hit| (hit, None)).collect()
+    }
+
+    #[test]
+    fn one_row_per_source_and_several_anchors_drop_the_anchor() {
+        let collapsed = collapse(&[
+            source("ref/rule/a", Some("one")),
+            source("ref/rule/a", Some("two")),
+            source("ref/rule/b", Some("one")),
+            source("ref/rule/b", Some("one")),
+        ]);
+        assert_eq!(
+            collapsed,
+            vec![
+                (EntryId::parse("ref/rule/a").unwrap(), None),
+                (
+                    EntryId::parse("ref/rule/b").unwrap(),
+                    Some("one".to_string())
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn short_kinds_are_named_a_to_z_and_long_ones_only_counted() {
+        let mut links = plain(
+            (0..LISTED + 1)
+                .map(|i| {
+                    hit(
+                        &format!("ref/rule/{i}"),
+                        &format!("Rule {i}"),
+                        EntryKind::Rule,
+                    )
+                })
+                .chain((0..40).map(|i| {
+                    hit(
+                        &format!("ref/item/{i}"),
+                        &format!("Item {i}"),
+                        EntryKind::Item,
+                    )
+                }))
+                .chain((0..LISTED).map(|i| {
+                    hit(
+                        &format!("ref/trait/{i}"),
+                        &format!("Trait {i}"),
+                        EntryKind::Trait,
+                    )
+                }))
+                .collect(),
+        );
+        links.push((hit("ref/feat/z", "zeal", EntryKind::Feat), None));
+        links.push((
+            hit("ref/feat/a", "Aim", EntryKind::Feat),
+            Some("aiming".into()),
+        ));
+        let lines = by_kind(links, None, |_| true);
+        let shape: Vec<_> = lines
+            .iter()
+            .map(|line| (line.kind, line.count, line.names.len()))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (EntryKind::Feat, 2, 2),
+                (EntryKind::Trait, LISTED, LISTED),
+                (EntryKind::Item, 40, 0),
+                (EntryKind::Rule, LISTED + 1, 0),
+            ]
+        );
+        assert_eq!(lines[0].names[0].title, "Aim");
+        assert_eq!(lines[0].names[0].anchor.as_deref(), Some("aiming"));
+        assert_eq!(lines[0].names[1].title, "zeal");
+    }
+
+    #[test]
+    fn the_panel_counts_the_rows_that_the_results_page_shows() {
+        // Two printings of one feat, one title in two kinds, and a feat with its revision.
+        let hits = vec![
+            hit("ref/feat/a", "Alertness", EntryKind::Feat),
+            hit("ref/feat/a-2", "alertness ", EntryKind::Feat),
+            hit("ref/spell/a", "Alertness", EntryKind::Spell),
+            hit("ref/feat/base", "Power Attack", EntryKind::Feat),
+            hit(
+                "ref/feat/revision",
+                "Power Attack (Revised)",
+                EntryKind::Feat,
+            ),
+        ];
+        let relations = Relations::new(RelationIndex {
+            counts: BTreeMap::new(),
+            edges: vec![RelationEdge(
+                EntryId::parse("ref/feat/revision").unwrap(),
+                RelationKind::Revision,
+                EntryId::parse("ref/feat/base").unwrap(),
+                None,
+            )],
+        });
+        for active in [true, false] {
+            let view = RevisionView::build(&relations, |_| active, |_| None);
+            let rows = grouped_hits(revisions::effective_hits(hits.clone(), &view, |_| true));
+            let lines = by_kind(plain(hits.clone()), Some(&view), |_| true);
+            assert_eq!(
+                lines.iter().map(|line| line.count).sum::<usize>(),
+                rows.len()
+            );
+            assert_eq!(rows.len(), if active { 3 } else { 4 });
+            let alertness = &lines
+                .iter()
+                .find(|line| line.kind == EntryKind::Feat)
+                .unwrap()
+                .names[0];
+            assert_eq!(
+                (alertness.title.as_str(), alertness.entries),
+                ("Alertness", 2)
+            );
+        }
+    }
+
+    #[test]
+    fn a_limit_that_lists_nothing_says_why() {
+        let nothing = NoLimit::Nothing {
+            title: "Aim".into(),
+        };
+        assert_eq!(
+            nothing.message(Way::Mentions),
+            "No entry in your library mentions Aim."
+        );
+        assert_eq!(
+            nothing.message(Way::MentionedIn),
+            "Aim mentions no other entry."
+        );
+        assert_eq!(nothing.title(), Some("Aim"));
+        assert_eq!(NoLimit::Unknown.title(), None);
+        assert!(
+            NoLimit::Unknown
+                .message(Way::Mentions)
+                .contains("isn't in your library")
+        );
+    }
+}

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { installedTest as test, expect } from "./fixtures";
 import { installLibrary } from "./helpers";
 
-// Relationship panels are sections with label counts (#573). References and Referenced by fold
+// Relationship panels are sections with label counts (#573). Refers to and Mentioned in fold
 // below 64 rem, and a long relationship list shows 8 rows and then `Show all {N}` (#572).
 
 const POWER_ATTACK = "#/entry/ref/feat/power-attack";
@@ -57,13 +57,13 @@ test("Class page fold counts have no border", async ({ page }) => {
   }
 });
 
-test("Referenced from folds below 64 rem and Leads to shows 8 rows with Show all", async ({ page }) => {
+test("Mentioned in folds below 64 rem and Leads to shows 8 rows with Show all", async ({ page }) => {
   await open(page, POWER_ATTACK, 390, 844);
   const refs = page.locator("#entry-backlinks");
   await expect(refs).toBeVisible();
   expect(await refs.evaluate((node) => node.tagName)).toBe("DETAILS");
   await expect(refs).not.toHaveAttribute("open", "");
-  await expect(refs.locator("> summary")).toHaveText(/Referenced from\s*[\d,]+/);
+  await expect(refs.locator("> summary")).toHaveText(/Mentioned in\s*[\d,]+/);
   for (const fold of await page.locator(".entry-refs details.ref-fold").all()) {
     await expect(fold).not.toHaveAttribute("open", "");
   }
@@ -93,7 +93,7 @@ test("Power Attack shows both lists open beside the body from 64 rem", async ({ 
   const panel = page.locator(".entry > .entry-refs");
   await expect(panel).toBeVisible();
   const folds = panel.locator("details.ref-fold");
-  await expect(folds.filter({ hasText: /^Referenced from/ })).toHaveCount(1);
+  await expect(folds.filter({ hasText: /^Mentioned in/ })).toHaveCount(1);
   for (const fold of await folds.all()) await expect(fold).toHaveAttribute("open", "");
   const body = (await page.locator(".entry > .rich").first().boundingBox())!;
   const box = (await panel.boundingBox())!;
@@ -145,15 +145,17 @@ test("A core race prints its standard traits, and each alternate one says what i
   }
 });
 
-test("A reference row puts its kind and book on their own line", async ({ page }) => {
+test("A reference panel names a short kind in one line and no book", async ({ page }) => {
   await open(page, "#/entry/ref/class/wizard", 390, 844);
-  const refs = page.locator(".entry-refs details.ref-fold").filter({ hasText: /^References/ });
+  const refs = page.locator("#entry-references");
   await refs.locator("> summary").click();
-  const row = refs.locator("ul.ref-list > li").first();
-  await expect(row.locator(".rel-meta")).toHaveText(/^[^·\s]/);
-  const title = (await row.locator("a").boundingBox())!;
-  const meta = (await row.locator(".rel-meta").boundingBox())!;
-  expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+  const line = refs.locator(".ref-line").first();
+  await expect(line.locator("li a").first()).toBeVisible();
+  await expect(refs.locator(".rel-meta")).toHaveCount(0);
+  const kind = (await line.locator(".ref-kind").boundingBox())!;
+  const name = (await line.locator("li a").first().boundingBox())!;
+  expect(name.x).toBeGreaterThan(kind.x + kind.width - 1);
+  expect(name.y).toBeLessThan(kind.y + kind.height);
 });
 
 test("A race caps each long Racial traits group at 8 rows", async ({ page }) => {

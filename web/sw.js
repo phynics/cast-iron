@@ -62,24 +62,34 @@ self.addEventListener("install", (event) => {
 async function shellFile(url, sha) {
   for (const cacheName of await caches.keys()) {
     if (!cacheName.startsWith(SHELL_PREFIX)) continue;
-    const kept = await verified(caches.match(url, { cacheName }), sha).catch(() => null);
-    if (kept) return kept;
+    const kept = await whole(caches.match(url, { cacheName })).catch(() => null);
+    if (kept?.sha === sha) return kept.response;
   }
-  const near = await verified(fetch(url), sha).catch(() => null);
-  return near || verified(fetch(new Request(url, { cache: "reload" })), sha);
+  const near = await whole(fetch(url)).catch(() => null);
+  if (near?.sha === sha) return near.response;
+  const last = await whole(fetch(new Request(url, { cache: "reload" })));
+  if (last.sha === sha || (url === INDEX_URL && isThisPage(last.body))) return last.response;
+  throw new Error(`${url}: not the file of this app version`);
 }
 
-// The response with its whole body. Fails unless the SHA-256 of the body is `sha`.
-async function verified(answer, sha) {
+// Security software can add a script to every page on its way to the reader. Our CSP blocks the
+// script and the app works, so such a page must not stop every install. It still names the
+// script, WASM and style files of this version; the page of another version names others.
+function isThisPage(body) {
+  const page = new TextDecoder().decode(body);
+  return SHELL_FILES.every(([path]) => !/^[^/]+\.(js|wasm|css)$/.test(path) || page.includes(path));
+}
+
+// The answer with its whole body and the SHA-256 of that. Fails for a miss and an HTTP error.
+async function whole(answer) {
   const response = await answer;
   if (!response) throw new Error("not cached");
   if (!response.ok) throw new Error(`${response.url}: HTTP ${response.status}`);
   // A body can still fail while it streams, so read all of it here.
   const body = await response.arrayBuffer();
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
-  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  if (hex !== sha) throw new Error(`${response.url}: not the file of this app version`);
-  return new Response(body, response);
+  const sha = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { response: new Response(body, response), body, sha };
 }
 
 self.addEventListener("activate", (event) => {
