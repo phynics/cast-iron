@@ -69,6 +69,12 @@ impl RowFacets {
         Self { fields, absent }
     }
 
+    /// Treats `field` as one the library does not index for this list: a choice of it narrows
+    /// nothing.
+    pub fn ignore(&mut self, field: &'static str) {
+        self.absent.push(field);
+    }
+
     /// The values of `field`, in index order. Empty for a field the library does not hold.
     pub fn values(&self, field: &str) -> &[FacetValue] {
         self.fields
