@@ -276,7 +276,8 @@ installedTest("The price, save and trap filters count and narrow only the entrie
   }
 });
 
-installedTest("The names of a reference panel are 34 px apart and wrap at 320 px with large text", async ({ page, context }) => {
+installedTest("The names of a reference panel are 34 px apart and wrap at 320 px with large text", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium can emulate a coarse pointer through its DevTools");
   await page.setViewportSize({ width: 320, height: 700 });
   await installLibrary(page);
   const devtools = await context.newCDPSession(page);
