@@ -110,8 +110,12 @@ pub fn covered_to() -> f64 {
 }
 
 impl Hold {
-    /// The element after the section and its place in the view, when the section is above it.
+    /// The element after the section and its place in the view, when the section is above it. On a
+    /// page that Back holds at its offset there is nothing to keep in place.
     pub fn take(section: NodeRef<leptos::html::Section>) -> Option<Hold> {
+        if crate::route::holds_offset() {
+            return None;
+        }
         let section = section.get_untracked()?;
         let bottom = document_top(&section) + f64::from(section.offset_height());
         if bottom > scrolled() + covered_to() {

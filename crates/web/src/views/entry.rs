@@ -391,7 +391,9 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     set_title(stub_title.as_deref().unwrap_or("Entry"));
     let fetch_id = id.clone();
     let fetch_library = library.clone();
-    let at_place = anchor.is_some() || route::restores_offset();
+    // The page is built before its arrival has run, so `restores_offset` would still answer for the
+    // page before it (#1033).
+    let at_place = anchor.is_some() || route::returns_below_top();
     // The address can name a place at or below the race list of a class page: a jump there needs
     // the rows in the page. Read here, because the context is gone after the first `await`.
     let needs_race_list = at_place
@@ -1214,7 +1216,7 @@ fn EntryView(
     // alternate one replaces (#985).
     let mut rendered_body = rendered_body;
     if kind == EntryKind::Race && !hide_body {
-        let at_place = live_anchor.is_some() || route::restores_offset();
+        let at_place = live_anchor.is_some() || route::returns_below_top();
         let texts = race_traits::load(&library, &entry, indexes.relations.as_deref(), at_place);
         indexes.trait_texts = Some(texts);
         if let Some((at, traits)) = race_traits::listed_in(&library, &rendered_body) {
