@@ -11,7 +11,6 @@
 use crate::book_slots;
 use crate::corpus_coverage;
 use crate::creature_rows;
-use crate::equipment_rows;
 use crate::family_rows;
 use crate::favored_options;
 use crate::hazard_rows;
@@ -24,6 +23,7 @@ use crate::published;
 use crate::relations;
 use crate::{lists, text};
 use cast_iron_corpus::Corpus;
+use cast_iron_corpus::equipment_rows;
 use cast_iron_schema::{DatasetRef, RelationCoverage, RuleEntry, SourceInfo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

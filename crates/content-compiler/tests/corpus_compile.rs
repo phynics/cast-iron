@@ -9,8 +9,8 @@ use cast_iron_corpus::{
 };
 use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, ContentManifest, CoverageHistory, EntryId, EntryKind,
-    Exclusion, Expansion, Inline, LegalNotices, LicenseText, ParagraphStyle, RuleEntry, SourceInfo,
-    TypedFields,
+    Exclusion, Expansion, Inline, ItemFields, LegalNotices, LicenseText, ParagraphStyle, RuleEntry,
+    SourceInfo, StatRow, TypedFields, WeaponClass, WeaponKind,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1648,4 +1648,65 @@ fn a_creature_with_several_stat_sets_stores_them_and_a_single_set_stores_none() 
     );
     assert_eq!(under("5"), ["ref/monster/air-elemental"]);
     assert_eq!(under("3"), ["ref/monster/ettercap"]);
+}
+
+/// `weapon.kind` (#1042): the corpus states it on the item, the library on the weapon. A library
+/// without it, from an older corpus, reads the same, and a reader of an older release, which has
+/// no such field, reads past it.
+#[test]
+fn the_reviewed_weapon_kind_is_written_on_the_weapon_and_older_readers_still_read() {
+    let corpus = temp("weapon-kind-corpus");
+    write_corpus(&corpus);
+    let weapon = |id: &str, kind: Option<WeaponKind>| {
+        let body = vec![Block::StatBlock {
+            title: None,
+            rows: [("Critical", "×2"), ("Category", "Ranged")]
+                .map(|(label, value)| StatRow {
+                    label: label.into(),
+                    value: vec![Inline::text(value)],
+                })
+                .to_vec(),
+        }];
+        let fields = TypedFields::Item(ItemFields {
+            weapon_kind: kind,
+            ..Default::default()
+        });
+        typed_entry(id, EntryKind::Item, "Sling", body, fields, vec![])
+    };
+    for entry in [
+        weapon("ref/eq-weapon/sling", Some(WeaponKind::Sling)),
+        weapon("ref/eq-weapon/unreviewed", None),
+    ] {
+        let path = corpus.join(entry_path(&entry.id));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, write_entry(&entry, &Config::default())).unwrap();
+    }
+    let out = temp("weapon-kind-out");
+    let outcome = compile_corpus(&corpus, &out, &temp("weapon-kind-reports"), None, None)
+        .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
+    let entries: Vec<serde_json::Value> = tree(&out.join(&outcome.content_version))
+        .iter()
+        .filter(|(path, _)| path.starts_with("entries") && path.ends_with(".json"))
+        .flat_map(|(_, bytes)| serde_json::from_slice::<Vec<serde_json::Value>>(bytes).unwrap())
+        .collect();
+    let find = |id: &str| entries.iter().find(|entry| entry["id"] == id).unwrap();
+
+    let sling = find("ref/eq-weapon/sling");
+    assert_eq!(sling["weapon"]["kind"], "sling");
+    assert!(sling["fields"].get("weapon_kind").is_none(), "{sling}");
+    let unreviewed = find("ref/eq-weapon/unreviewed");
+    assert!(unreviewed["weapon"].get("kind").is_none(), "{unreviewed}");
+
+    let read: RuleEntry = serde_json::from_value(sling.clone()).unwrap();
+    assert_eq!(read.weapon.unwrap().kind, Some(WeaponKind::Sling));
+    let read: RuleEntry = serde_json::from_value(unreviewed.clone()).unwrap();
+    assert_eq!(read.weapon.unwrap().kind, None);
+
+    // `WeaponFields` of a release without the field: it denies no unknown key.
+    #[derive(serde::Deserialize)]
+    struct Before {
+        class: Option<WeaponClass>,
+    }
+    let before: Before = serde_json::from_value(sling["weapon"].clone()).unwrap();
+    assert_eq!(before.class, Some(WeaponClass::Ranged));
 }

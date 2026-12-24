@@ -10,13 +10,14 @@ use crate::drift::{
     unfielded_feat_labels, unmarked_heading_cut,
 };
 use crate::entry::entry_path;
+use crate::equipment_rows;
 use crate::load::Corpus;
 use cast_iron_schema::headings::{
     granting_heading, headings_in_order, keyed_headings, plain_text, slugify,
 };
 use cast_iron_schema::{
     Block, BookNode, BookTree, EntryId, EntryKind, Inline, Relation, RelationKind, RelationLabel,
-    RuleEntry, TypedFields, class_statistics, stat_sets,
+    RuleEntry, TypedFields, WeaponClass, class_statistics, stat_sets,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -1728,6 +1729,7 @@ pub fn check(corpus: &Corpus) -> Report {
     check_unsettled_stat_sets(corpus, &mut report);
     note_unmarked_heading_cuts(corpus, &mut report);
     check_closed_vocabularies(corpus, &mut report);
+    check_weapon_kinds(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
     check_reserved_anchors(corpus, &mut report);
     check_replaces_features(corpus, &trade_keys, &mut report);
@@ -1911,6 +1913,41 @@ fn check_unfielded_feat_labels(corpus: &Corpus, report: &mut Report) {
         found.len(),
         examples.join(", ")
     ));
+}
+
+/// Judges the reviewed `weapon_kind` of items (#1042) against what the compiler reads from the
+/// stat blocks. A kind that has no weapon to go to is an error. A ranged weapon without a kind is
+/// a warning, with every such entry named: the values come book by book.
+fn check_weapon_kinds(corpus: &Corpus, report: &mut Report) {
+    let mut missing = Vec::new();
+    for stored in corpus.entries.values() {
+        if stored.entry.kind != EntryKind::Item {
+            continue;
+        }
+        let mut entry = stored.entry.clone();
+        equipment_rows::read(&mut entry, &mut Vec::new());
+        // `read` moves the kind into the weapon, so one that is left has no weapon.
+        if matches!(&entry.fields, TypedFields::Item(fields) if fields.weapon_kind.is_some()) {
+            report.problems.push(format!(
+                "{}:{}: `weapon_kind` on an entry without weapon statistics: its stat blocks give no weapon value (see `docs/corpus-format.md`, \"Weapon and armor statistics\")",
+                stored.path.display(),
+                line_of(&stored.text, "weapon_kind")
+            ));
+        }
+        if let Some(weapon) = &entry.weapon
+            && weapon.class == Some(WeaponClass::Ranged)
+            && weapon.kind.is_none()
+        {
+            missing.push(entry.id.as_str().to_string());
+        }
+    }
+    if !missing.is_empty() {
+        report.warnings.push(format!(
+            "{} entries of weapon class `ranged` have no `weapon_kind`: {}",
+            missing.len(),
+            missing.join(", ")
+        ));
+    }
 }
 
 /// Warns, once per run, about creatures with two or more `##` sections that print a
@@ -2367,6 +2404,7 @@ fn fields_are_empty(fields: &TypedFields) -> bool {
                 && fields.slot.is_none()
                 && fields.aura.is_none()
                 && fields.caster_level.is_none()
+                && fields.weapon_kind.is_none()
                 && fields.attributes.is_empty()
         }
         TypedFields::Class(fields) => {
@@ -3170,7 +3208,7 @@ mod tests {
     use crate::testkit::{corpus, corpus_in_format, heading, link, paragraph, rule};
     use cast_iron_schema::{
         BookIndex, BookNode, Citation, CreatureFields, EntryId, FeatFields, FeatureRef, Inline,
-        SeriesKind, Trade, TradeOp,
+        SeriesKind, StatRow, Trade, TradeOp, WeaponKind,
     };
 
     fn creature(id: &str, creature_type: &str) -> RuleEntry {
@@ -3331,6 +3369,69 @@ mod tests {
         entry.kind = EntryKind::Affliction;
         entry.tags = tags.iter().map(|tag| tag.to_string()).collect();
         entry
+    }
+
+    fn weapon(id: &str, kind: Option<WeaponKind>, rows: &[(&str, &str)]) -> RuleEntry {
+        let mut entry = item(id, None);
+        if let TypedFields::Item(fields) = &mut entry.fields {
+            fields.weapon_kind = kind;
+        }
+        entry.body = vec![Block::StatBlock {
+            title: None,
+            rows: rows
+                .iter()
+                .map(|(label, value)| StatRow {
+                    label: label.to_string(),
+                    value: vec![Inline::text(*value)],
+                })
+                .collect(),
+        }];
+        entry
+    }
+
+    #[test]
+    fn a_weapon_kind_needs_weapon_statistics() {
+        let report = check(&corpus(vec![weapon(
+            "ref/eq-weapon/a",
+            Some(WeaponKind::Thrown),
+            &[("Price", "1 gp")],
+        )]));
+        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+        assert!(
+            report.problems[0].contains("without weapon statistics"),
+            "{:?}",
+            report.problems
+        );
+        // A melee weapon can have a kind: it can also be thrown.
+        let report = check(&corpus(vec![weapon(
+            "ref/eq-weapon/a",
+            Some(WeaponKind::Thrown),
+            &[("Critical", "×2"), ("Category", "Light")],
+        )]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    }
+
+    #[test]
+    fn every_ranged_weapon_without_a_kind_is_named_in_one_warning() {
+        let ranged = [("Critical", "×2"), ("Category", "Ranged")];
+        let report = check(&corpus(vec![
+            weapon("ref/eq-weapon/a", None, &ranged),
+            weapon("ref/eq-weapon/b", Some(WeaponKind::Bow), &ranged),
+            weapon("ref/eq-weapon/c", None, &ranged),
+            weapon(
+                "ref/eq-weapon/d",
+                None,
+                &[("Critical", "×2"), ("Category", "Light")],
+            ),
+        ]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(
+            report.warnings,
+            [
+                "2 entries of weapon class `ranged` have no `weapon_kind`: ref/eq-weapon/a, ref/eq-weapon/c"
+            ]
+        );
     }
 
     #[test]

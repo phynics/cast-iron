@@ -38,6 +38,7 @@ pub mod cli;
 mod config;
 mod drift;
 mod entry;
+pub mod equipment_rows;
 mod error;
 mod features;
 mod files;
@@ -48,6 +49,7 @@ mod load;
 mod migrate;
 mod migrate_families;
 mod migrate_trades;
+pub mod printed_rows;
 #[cfg(test)]
 mod testkit;
 mod tomlutil;
