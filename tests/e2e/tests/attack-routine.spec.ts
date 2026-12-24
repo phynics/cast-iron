@@ -497,11 +497,12 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
 
   await row(turn(page), "Smite").click();
   // Its row is gone, so the focus goes to the next one, and the page stays where it is.
-  const place = await page.evaluate(() => scrollY);
+  const neighbor = async () => (await number(turn(page), "Other damage").boundingBox())!.y;
+  const place = await neighbor();
   await row(sheet(page), "Remove this change").click();
   await expect(row(turn(page), "Smite")).toHaveCount(0);
   await expect(toggle(turn(page), "Fight defensively")).toBeFocused();
-  expect(await page.evaluate(() => scrollY)).toBe(place);
+  expect(Math.abs(await neighbor() - place)).toBeLessThan(2);
 
   // Undo all roll changes takes a change that was added to one roll, and Undo brings it back.
   await expect(bonuses(page)).toHaveText(["+11", "+11", "+6"]);
