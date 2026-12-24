@@ -2700,90 +2700,214 @@ mark {
   color: var(--ink-dim);
 }
 
-/* Stat block: a compact ledger of labelled rows. */
+/* Statistics as the books print them (#1013, #911): run-in lines, and a strip of the values used in
+   play that closes the block. The two rules are the block's only frame. The block is a container, so
+   the strip follows the width it really has: a page, a dialog, or a page at 200% text. */
 .stat-block {
   margin: 0 0 var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  background: var(--stat-bg);
-  border: var(--border);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius);
-  font-size: var(--step--1);
-  line-height: 1.4;
+  container-type: inline-size;
+  font-size: var(--step-0);
+  line-height: 1.5;
+}
+
+.stat-frame {
+  overflow: hidden;
+  padding-top: var(--space-2);
+  border-block: 2px solid var(--accent);
+}
+
+.stat-frame > .stat-lines:last-child {
+  padding-bottom: var(--space-2);
+}
+
+.stat-frame + .stat-lines {
+  margin-top: var(--space-3);
 }
 
 .stat-title {
-  margin: 0 0 var(--space-1);
-  font-family: var(--font-display);
-  font-size: var(--step-1);
+  margin: 0.35rem 0 0;
   font-weight: 700;
 }
 
-.stat-block dl {
+.stat-block dl,
+.stat-block dd {
   margin: 0;
 }
 
+/* A line: labels and values run in, and a second line of text starts one step in. */
 .stat-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  padding: 0.2rem 0;
+  padding-left: 1rem;
+  text-indent: -1rem;
+}
+
+.stat-row dt,
+.stat-row dd {
+  display: inline;
+  overflow-wrap: break-word;
+}
+
+.stat-row dt {
+  font-weight: 700;
+}
+
+.stat-row dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-row:not(.stat-run) dd:not(:last-child)::after {
+  content: ";";
+}
+
+.stat-sub {
+  margin-left: 1rem;
+}
+
+/* The strip. Each cell draws its left and lower edge, and the frame cuts the outer ones. */
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  margin-top: var(--space-2);
   border-top: 1px solid var(--line);
 }
 
-.stat-row:first-child {
-  border-top: 0;
+.stat-cell {
+  min-width: 0;
+  margin: 0 0 -1px -1px;
+  padding: 0.4rem var(--space-2) 0.45rem 0.65rem;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
-/* The term takes a column (9rem, 6.5rem on a phone; a longer word widens it) and the value at
-   least 9rem beside it. When the row is too narrow for both (large text, a 320 px screen) the value drops to its own line under the
-   term. `break-word` splits a word only when it alone is wider than the line; `anywhere` made
-   the value's minimum width one letter and split words beside a wide term (#12 L6). */
-.stat-row dt {
-  flex: 0 0 auto;
-  min-width: min(9rem, 100%);
-  max-width: 100%;
+/* The first value of a row stands on the edge of the lines above it. */
+.stat-frame > .stat-strip {
+  margin-left: -0.65rem;
+}
+
+.stat-cell dt {
+  font-size: 0.8125rem;
+  line-height: 1.35;
   font-weight: 700;
-  letter-spacing: 0.03em;
   color: var(--ink-muted);
   overflow-wrap: break-word;
 }
 
-.stat-row dd {
-  flex: 1 1 9rem;
-  min-width: 0;
-  margin: 0;
+.stat-cell dd {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
   overflow-wrap: break-word;
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 30rem) {
-  .stat-row {
-    column-gap: var(--space-2);
-  }
-
-  .stat-row dt {
-    min-width: min(7.75rem, 100%);
-  }
-
-  /* `Spell resistance` fits, so every value of a spell table starts on one line (#970). The value
-     gives up what the term gains, and drops under the term at the same width as before. */
-  .stat-block:not(.class-card) dt {
-    min-width: min(8.5rem, 100%);
-  }
-
-  .stat-block:not(.class-card) dd {
-    flex-basis: 8.25rem;
-  }
+/* `long` and `none` stand alone here, so they start with a capital. */
+.stat-cell dd:not(.stat-under)::first-letter {
+  text-transform: uppercase;
 }
 
-.companion-sheet .stat-block {
+.stat-cell .stat-under {
+  font-family: var(--font-text);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.stat-wide,
+.stat-alone {
+  grid-column: 1 / -1;
+}
+
+.stat-wide dd:not(.stat-under) {
+  font-family: var(--font-text);
   font-size: var(--step-0);
+  font-weight: 400;
+  line-height: 1.4;
 }
 
-.companion-sheet .stat-row dt {
-  flex: 0 0 min(8.5rem, 100%);
-  min-width: 0;
+.strip-vitals {
+  grid-template-columns: 1.15fr 1.05fr 0.8fr;
+}
+
+.strip-vitals dd:not(.stat-under) {
+  font-size: var(--step-1);
+}
+
+.strip-vitals .stat-wide .stat-under {
+  font-size: 0.9375rem;
+  color: var(--ink);
+}
+
+.strip-abilities {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0.35rem 0 var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.strip-abilities .stat-cell {
+  padding: 0.35rem 0;
+}
+
+@container (min-width: 34rem) {
+  .strip-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .strip-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .strip-3 .stat-alone {
+    grid-column: auto;
+  }
+
+  .strip-vitals {
+    grid-template-columns: 1.8fr 1.2fr repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Very large text: a word such as `instantaneous` no longer fits half a row. */
+@container (max-width: 17rem) {
+  .stat-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strip-vitals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .strip-vitals .stat-cell:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+
+  .strip-abilities {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .stat-row {
+    padding-left: var(--space-2);
+    text-indent: calc(-1 * var(--space-2));
+  }
+
+  .stat-sub {
+    margin-left: var(--space-2);
+  }
+}
+
+/* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one
+   block. Orange belongs to rules, section headings and links. */
+.stat-section,
+.rich:has(> .stat-block :is(.strip-vitals, .stat-section)) > [data-printed-level="3"] {
+  margin: var(--space-4) 0 var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--accent);
 }
 
 .companion-sheet .stat-row a {
@@ -3133,11 +3257,22 @@ mark {
 
 .class-card .page-link {
   display: flex;
+  text-indent: 0;
   margin-left: 0;
 }
 
-.class-card .stat-row-action {
+/* A line whose only value is a link: the label stands beside it. */
+.class-card .stat-row-action,
+.class-card .stat-row-action dd {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  column-gap: var(--space-2);
+  text-indent: 0;
+}
+
+.class-card .stat-row-action {
+  padding-left: 0;
 }
 
 /* The class page's section switcher (#170 A): a bar of jump links that sticks under the masthead.
@@ -3168,14 +3303,6 @@ mark {
      Long skill lists wrap much less when they can use the whole card. */
   .class-card {
     margin-bottom: var(--space-1);
-  }
-
-  .class-card .stat-row {
-    padding-block: 0.15rem;
-  }
-
-  .class-card dd:has(> .class-skill-list) {
-    flex-basis: 100%;
   }
 
   .class-card .class-skill-list li {
@@ -3309,7 +3436,7 @@ mark {
 }
 
 .class-skill-list li {
-  padding: 0.15rem 0;
+  padding: 0.15rem 0 0.15rem 1rem;
 }
 
 .backlink-group {
@@ -3949,8 +4076,8 @@ main,
   margin: 0 0 var(--space-2);
 }
 
-/* A stacked add-on: no box, no tint and no left rule. The entry's own stat block keeps the
-   only accent rule on the page. */
+/* A stacked add-on: no box and no tint. The entry's own stat block keeps the only two
+   accent rules on the page. */
 .rel-addon > h2 {
   margin: 0 0 var(--space-2);
   font-size: var(--step-1);

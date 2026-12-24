@@ -63,8 +63,11 @@ test("Wizard's summary card holds the class basics at 390 px", async ({ page }) 
   await expect(list).toHaveAttribute("href", "#/spells/Wizard");
   expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-  // The card is a stat block: it keeps the left accent rule.
-  expect(await card(page).evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("4px");
+  // The card is a stat block: its lines stand between two rules, with no bar at the left.
+  expect(await card(page).locator(".stat-frame").evaluate((el) => {
+    const css = getComputedStyle(el);
+    return [css.borderTopWidth, css.borderBottomWidth, css.borderLeftWidth];
+  })).toEqual(["2px", "2px", "0px"]);
 
   // Class skills are shown directly in the card without a disclosure (#788).
   const skills = rowOf(page, "Class skills").locator(".class-skill-list");
@@ -134,8 +137,11 @@ test("Wizard's summary card holds the class basics at 1280 px", async ({ page })
   await expect(list).toHaveAttribute("href", "#/spells/Wizard");
   expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
-  // The card is a stat block: it keeps the left accent rule.
-  expect(await card(page).evaluate((el) => getComputedStyle(el).borderLeftWidth)).toBe("4px");
+  // The card is a stat block: its lines stand between two rules, with no bar at the left.
+  expect(await card(page).locator(".stat-frame").evaluate((el) => {
+    const css = getComputedStyle(el);
+    return [css.borderTopWidth, css.borderBottomWidth, css.borderLeftWidth];
+  })).toEqual(["2px", "2px", "0px"]);
 
   // Class skills are shown directly in the card without a disclosure (#788).
   const skills = rowOf(page, "Class skills").locator(".class-skill-list");

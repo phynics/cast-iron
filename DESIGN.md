@@ -17,7 +17,8 @@ All tokens are custom properties in `web/styles.css`. The color tokens have a li
 - **Shape:** `--radius` (6 px) for rectangles; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
 - **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--nav-h` (3.5rem), `--letter-h` (3rem), and `--switcher-h` (`calc(var(--touch) + 2 * var(--space-2))`), which `web/styles.css` declares in a second `:root` rule beside the section switcher, not in the first block.
 
-The stat block keeps its left accent rule; it is part of the identity.
+No block has an accent bar at its left. The stat block stands between two accent rules, which are part of
+the identity (see Stat block).
 
 Printed statistics (spells, creatures, items, afflictions, traps, skills) belong in a stat block. A creature's
 statistics are split by the printed sections, each a heading with its own block. Prose never sits inside
@@ -35,7 +36,7 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 - **iOS Dynamic Type.** Safari scales the root size with the system text size only when the font is a system text style, and only the `font` shorthand accepts one. `web/styles.css` sets `font: -apple-system-body` on `html` under `@supports (font: -apple-system-body)`, then restores `font-family` (`--font-text`) and `line-height` (`--leading`), which the shorthand resets. Other browsers do not match the query and keep the 16 px root.
 - **Default size.** At the default iOS text size (Large) `-apple-system-body` is 17 px, not 16 px, so the app is about 6 % larger on an iPhone than elsewhere, and grows or shrinks with Settings › Accessibility › Display & Text Size › Larger Text. No CSS keeps the default at 16 px and still follows the setting: the system text style is a keyword of the `font` shorthand, it cannot be used inside `calc()`, and a `rem` on the root element refers to the browser's initial size, not to the root's own. Do not scale the root by `16/17` or use `zoom`.
 - **Media queries do not see large text.** A media query's `rem` is the browser's default size, so a raised root size (a page that sets `font-size: 200%`, or Dynamic Type) does not move a breakpoint. A rule that must react to large text asks the element's own container (`@container`, whose `rem` is the real root size) or lets the content wrap; the breakpoint table below stays for layout classes.
-- **Value cells wrap between words.** A stat row (`.stat-row`) and a facts row (`.facts > div`) are flex rows that wrap: the term keeps a column (9 rem; below 30 rem, 8.5 rem in a stat block, 7.75 rem on the class card and 6.5 rem for facts; wider for a longer word) and the value takes at least 9 rem (8.25 rem in a stat block below 30 rem, 11 rem for facts) beside it. When both do not fit, the value drops under the term. Values and headings use `overflow-wrap: break-word`, never `anywhere` (it lets a flex item shrink to a letter): a word splits only when it alone is wider than the line.
+- **Value cells wrap between words.** A facts row (`.facts > div`) is a flex row that wraps: the term keeps a column (9 rem, or 6.5 rem below 30 rem; wider for a longer word) and the value takes at least 11 rem beside it. When both do not fit, the value drops under the term. A line of a stat block runs its label and value in, so it wraps as text; its strip changes its columns with the width of the block (see Stat block). Values and headings use `overflow-wrap: break-word`, never `anywhere` (it lets a flex item shrink to a letter): a word splits only when it alone is wider than the line.
 - **Masthead.** On a phone the wordmark scales into the space left by the controls so Search stays at the right edge of a single row. The wide form does the same: below 44 rem of its own width the wordmark gives way, and below 38 rem the tab labels become visually hidden.
 - **A name beside a count, a field beside a button.** The row wraps when the two do not fit: the count, the school of a spell, `Review`, `Cancel` or `Filters` takes the line below. The name keeps its words whole (`overflow-wrap: break-word`, never `anywhere` on a name that can shrink) and no name ends in an ellipsis on a row that wraps. At the usual size nearly every such row is still one line at 320 px.
 - **Short views.** The bars that stay at the top are sized in rem, so a phone held sideways or large text gives them most of the view. Below 22 rem of height the masthead scrolls away with the page, and below 14 rem the bar under it too (the letter bar, the section switcher, the mode bar and result line of a tool). The bottom tab bar stays. `short_view.rs` measures the view in real rem with a hidden box and writes `data-short` on the root element, so the rule covers the root size, page zoom and a larger default font alike (`docs/decisions/2026-12-23-a-short-view-lets-the-pinned-bars-scroll-away.md`). Position a sticky element with `--pinned-top`, not with `--header-h`.
@@ -485,7 +486,7 @@ An add-on section names its own citations. A converted add-on prints its typed l
 text; an unconverted body keeps its printed paragraph, so the section never prints a second line
 for the same citation. A mythic version with no printed citation falls back to its book name.
 
-No box, no tint, and no left rule; the stat block keeps the only one.
+No box, no tint and no accent rule; only the stat block has those.
 
 **Class page.** `Class options` is a `.jump-list` of `.jump` rectangles `{Group} {count}`, each opening `#/browse/kind/class_option?facet=group:{slug}`. The list page has the H1 `Class options`, a count line, and a group filter menu that reads the group facet from the search index (`option-groups.json` gives its labels); a class `.scope-pill` appears only when a group serves several classes. Archetype rows show a muted `Replaces {items}` from `replaces`. Option rows show only `{book}`, because the group is the selected filter.
 
@@ -549,15 +550,28 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 
 **Reference rows.** A row of `References` and `Referenced from` is the link (and the `at {heading}` link), then the kind and the book on their own muted line (`.rel-meta`), so no line starts with `·`.
 
+#### Stat block
+
+Printed statistics read as in the books: run-in lines between two accent rules, and a strip with the values used in play that closes the block (#1013, #911, [decision](docs/decisions/2026-12-24-statistics-as-printed-with-a-strip.md)). `crates/schema/src/stat_layout.rs` decides the lines and the strip; `rich.rs` draws them in that order.
+
+- **Lines** (`dl.stat-lines`, `.stat-row`). A bold label, then the value, with a hanging indent of 1 rem. Values that the books print on one line share one, with `;` between them (`Aura faint abjuration; CL 5th`). A label that no rule knows is a line of its own at the end. Words that read without a label (`Neutral Large magical beast`) keep the label for a screen reader (`.sr-only`).
+- **Strip** (`dl.stat-strip`, `.stat-cell`). A muted label over the value in `--font-display`, with hairline `--line` edges and no fill. Words in brackets at the end of a value and `see text` stand under it in small muted type (`.stat-under`). A value of more than 60 characters, and the target, area or effect of a spell, takes a whole row in text type.
+- **Colour.** Accent belongs to the two rules, the section headings of a creature and links. Labels in the strip are `--ink-muted`; labels of lines are `--ink`.
+- **Which values.** Spells: casting time, range, duration, saving throw with spell resistance under it, then the target, area or effect. Afflictions: save, onset, frequency, cure. Drugs: Fortitude DC, damage, addiction. Traps: Perception, Disable Device, trigger, reset. Haunts: hp, trigger, reset, then notice. Weapons: damage, critical, range. Creatures: see below. Any other block has lines only. The effect of an affliction or a trap stands under the lower rule.
+- **Width.** The block is a container. The strip has two columns, up to four from 34 rem of its own width, and one below 17 rem (very large text).
+- **Words.** The values are the printed words, never shortened. Only the case of a first letter follows its place in the line, a creature's bare distance (`Space 10`) gets its printed `ft.` back, and a label that the corpus writes in two ways has one form (`Armor class` and `AC` are `AC`).
+- **Proof.** `cargo xtask stat-blocks` fails when a row, a word or a link of the library is lost or drawn twice; `cargo xtask content` runs it.
+
+**Creatures and NPCs.** The top block holds CR and XP, what the creature is, senses with Perception, and aura. Its strip has armor class with touch and flat-footed, hit points with Hit Dice, initiative and the three saves: one row from 34 rem, two rows of three below. A note on the saves takes a whole row under them. Defense, Offense, Statistics and Ecology follow as lines under accent headings, without rules of their own; a creature whose statistics the corpus keeps in one block gets the same section names as text (`.stat-section`), which are no headings and have no anchor. The ability scores are a strip of six, and a missing score is a dash. A spell list has one line for each level or use. Each stat set has its own strip; a creature without an armor class has none.
+
 #### Class summary card
 
-A class page opens with `section.class-card.stat-block`, directly under the metadata line: the spell
-statistics card's ledger and left accent rule. Rows, in order: Hit Die, Base attack (`Good · +1 per
+A class page opens with `section.class-card.stat-block`, directly under the metadata line: the lines
+of a stat block between its two accent rules, without a strip. Lines, in order: Hit Die, Base attack (`Good · +1 per
 level`), Good saves, Skill ranks, Class skills, Alignment, Starting wealth, Spellcasting. A row
 appears only with a reliable value, so a prestige class shows four rows (five when its table has
 spell levels of its own) and a non-caster has no Spellcasting. Class skills lists the names by
-ability directly in the card. On phones the list uses the full width below its label so longer lists leave room for the section switcher above
-the bottom navigation. Spellcasting ends with a `.page-link` to the class's spell list. The
+ability directly in the card, one step in below the label. Spellcasting ends with a `.page-link` to the class's spell list. The
 card replaces the printed bold-label paragraphs it shows; it does not repeat them.
 
 On a class or prestige-class page, References and Referenced by are closed `details.ref-fold` rows

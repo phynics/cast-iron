@@ -9,9 +9,9 @@ use crate::outline::{self, Level};
 use crate::powers::{self, Placed, Plan};
 use crate::route::{self, Route};
 use cast_iron_schema::power::{Effect, upgrade_lead};
+use cast_iron_schema::stat_layout::{self, Layout, Line, LineKind, Pair, Part, Strip};
 use cast_iron_schema::{
-    Block, EntryId, EntryKind, FeatureFact, Inline, ParagraphStyle, StatRow, Table, TableCell,
-    TableRow,
+    Block, EntryId, EntryKind, FeatureFact, Inline, ParagraphStyle, Table, TableCell, TableRow,
 };
 use leptos::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -281,6 +281,8 @@ struct Renderer {
     /// The element each heading renders as, and the level whose look it keeps (#12, L3). A power
     /// name is keyed by the block that it starts at.
     levels: BTreeMap<*const Block, Level>,
+    /// How each stat block draws, and the paragraphs whose text moved into one (#1013, #911).
+    layouts: BTreeMap<*const Block, Layout>,
     /// Lowercase labels of the stat rows that a revision changed.
     changed: BTreeSet<String>,
     /// The headings where a class page's sections start, by heading key.
@@ -376,6 +378,11 @@ impl Renderer {
         Self {
             keys,
             levels: outline_of(body, plan),
+            layouts: cast_iron_sort::map_of(
+                stat_layout::layouts(body)
+                    .into_iter()
+                    .map(|(index, layout)| (std::ptr::from_ref(&body[index]), layout)),
+            ),
             changed: BTreeSet::new(),
             marks: BTreeMap::new(),
             features_lead: None,
@@ -610,6 +617,10 @@ impl Renderer {
                     None => heading(level, id, section, None, inlines(content)),
                 }
             }
+            // Its text stands in the stat block beside it.
+            Block::Paragraph { .. } if self.layouts.contains_key(&std::ptr::from_ref(item)) => {
+                ().into_any()
+            }
             Block::Paragraph { style, content } => {
                 if *style == ParagraphStyle::Normal
                     && let Some(target) = favored_rules(content)
@@ -674,7 +685,13 @@ impl Renderer {
             Block::Quote { content } => {
                 view! { <blockquote>{self.blocks(content)}</blockquote> }.into_any()
             }
-            Block::StatBlock { title, rows } => self.stat_block(title.as_deref(), rows),
+            Block::StatBlock { rows, .. } => {
+                let layout = self
+                    .layouts
+                    .remove(&std::ptr::from_ref(item))
+                    .unwrap_or_else(|| stat_layout::plain(rows));
+                self.stat_block(&layout)
+            }
             Block::EntryLink { target, title } => {
                 let row = self.entry_link_row(target, title);
                 view! { <ul class="entry-links">{row}</ul> }.into_any()
@@ -1100,40 +1117,119 @@ fn unique(prefix: &str) -> String {
 }
 
 /// Stat blocks and tables (#534). Their cells and values go through the same marker logic as a
-/// paragraph, so a footnote marker in one is the same link, and the note links back to it. The
-/// table and stat block markup is unchanged.
+/// paragraph, so a footnote marker in one is the same link, and the note links back to it.
 impl Renderer {
-    fn stat_block(&mut self, title: Option<&str>, rows: &[StatRow]) -> AnyView {
-        let title_id = title.map(|_| unique("stat"));
-        let heading = title.map(|t| {
-            let id = title_id.clone();
-            view! { <p class="stat-title" id=id>{t.to_string()}</p> }
+    /// Printed statistics as `stat_layout` arranged them: the lines and the strip are two
+    /// label-and-value lists, in the order of the screen. The parts are built in that order too,
+    /// so the markers of a note count in it.
+    fn stat_block(&mut self, layout: &Layout) -> AnyView {
+        let title_id = layout.title.as_ref().map(|_| unique("stat"));
+        let heading = layout.title.clone().map(|title| {
+            view! { <p class="stat-title" id=title_id.clone()>{title}</p> }
         });
-        let rows: Vec<AnyView> = rows
+        let parts = self.stat_parts(&layout.parts, title_id);
+        let below = self.stat_parts(&layout.below, None);
+        let framed = match layout.framed {
+            true => view! { <div class="stat-frame">{parts}</div> }.into_any(),
+            false => parts.into_any(),
+        };
+        view! { <div class="stat-block">{heading}{framed}{below}</div> }.into_any()
+    }
+
+    /// `title_id` names the first list.
+    fn stat_parts(&mut self, parts: &[Part], mut title_id: Option<String>) -> Vec<AnyView> {
+        parts
             .iter()
-            .map(|row| {
-                let changed = self
-                    .changed
-                    .contains(&row.label.trim().to_lowercase())
-                    .then(|| {
-                        view! { <span class="tag changed-tag">"changed"</span> }
-                    });
+            .map(|part| match part {
+                Part::Section(name) => {
+                    let id = unique("stat");
+                    title_id = Some(id.clone());
+                    view! { <p class="stat-section" id=id>{*name}</p> }.into_any()
+                }
+                Part::Lines(lines) => {
+                    let lines: Vec<AnyView> =
+                        lines.iter().map(|line| self.stat_line(line)).collect();
+                    view! { <dl class="stat-lines" aria-labelledby=title_id.take()>{lines}</dl> }
+                        .into_any()
+                }
+                Part::Strip(kind, cells) => {
+                    let narrow = cells.iter().filter(|cell| !cell.wide).count();
+                    let class = match (kind, narrow) {
+                        (Strip::Vitals, _) => "stat-strip strip-vitals",
+                        (Strip::Abilities, _) => "stat-strip strip-abilities",
+                        (Strip::Play, 4..) => "stat-strip strip-4",
+                        (Strip::Play, 3) => "stat-strip strip-3",
+                        (Strip::Play, _) => "stat-strip",
+                    };
+                    let cells: Vec<AnyView> = cells
+                        .iter()
+                        .enumerate()
+                        .map(|(index, cell)| {
+                            // The last value of an uneven strip fills its row of two.
+                            let alone = !cell.wide && index + 1 == narrow && narrow % 2 == 1;
+                            self.stat_cell(cell, alone)
+                        })
+                        .collect();
+                    view! { <dl class=class aria-labelledby=title_id.take()>{cells}</dl> }
+                        .into_any()
+                }
+            })
+            .collect()
+    }
+
+    fn stat_line(&mut self, line: &Line) -> AnyView {
+        let class = match line.kind {
+            LineKind::Plain => "stat-row",
+            LineKind::Run => "stat-row stat-run",
+            LineKind::Sub => "stat-row stat-sub",
+        };
+        let pairs: Vec<AnyView> = line
+            .pairs
+            .iter()
+            .map(|pair| {
+                view! { {self.stat_term(pair)}" "<dd>{self.marked_inlines(&pair.value, false)}</dd>" " }
+                    .into_any()
+            })
+            .collect();
+        view! { <div class=class>{pairs}</div> }.into_any()
+    }
+
+    fn stat_cell(&mut self, cell: &Pair, alone: bool) -> AnyView {
+        let class = match (cell.wide, alone) {
+            (true, _) => "stat-cell stat-wide",
+            (_, true) => "stat-cell stat-alone",
+            _ => "stat-cell",
+        };
+        let term = self.stat_term(cell);
+        let value = (!cell.value.is_empty() || cell.under.is_empty())
+            .then(|| view! { <dd>{self.marked_inlines(&cell.value, false)}</dd> }.into_any());
+        let under: Vec<AnyView> = cell
+            .under
+            .iter()
+            .map(|under| {
+                let label = (!under.label.is_empty()).then(|| format!("{} ", under.label));
+                let changed = self.changed_tag(under);
                 view! {
-                    <div class="stat-row">
-                        <dt>{row.label.clone()}{changed}</dt>
-                        <dd>{self.marked_inlines(&row.value, false)}</dd>
-                    </div>
+                    <dd class="stat-under">{label}{changed}{self.marked_inlines(&under.value, false)}</dd>
                 }
                 .into_any()
             })
             .collect();
-        view! {
-            <div class="stat-block">
-                {heading}
-                <dl aria-labelledby=title_id>{rows}</dl>
-            </div>
-        }
-        .into_any()
+        view! { <div class=class>{term}{value}{under}</div> }.into_any()
+    }
+
+    fn stat_term(&self, pair: &Pair) -> AnyView {
+        let class = pair.hidden.then_some("sr-only");
+        let changed = self.changed_tag(pair);
+        view! { <dt class=class>{pair.label.clone()}{changed}</dt> }.into_any()
+    }
+
+    /// The quiet `changed` label, when a revision changed a row that `pair` draws.
+    fn changed_tag(&self, pair: &Pair) -> Option<AnyView> {
+        pair.rows
+            .iter()
+            .any(|row| self.changed.contains(&row.to_lowercase()))
+            .then(|| view! { <span class="tag changed-tag">"changed"</span> }.into_any())
     }
 
     /// A class progression: the core columns, then any spell columns in a native disclosure. The
