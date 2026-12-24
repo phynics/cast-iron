@@ -556,10 +556,10 @@ fn Reader(library: Library) -> impl IntoView {
             views::util::set_title(title);
         }
         let next = route.clone();
-        // Back and Forward to an entry that was left earlier return to its scroll offset.
+        // Back and Forward to an entry that was left earlier return to its scroll offset, also when
+        // it is another choice on the page that is on screen.
         let restore = if within_search {
-            route::stay_at_entry();
-            None
+            route::stay_at_entry()
         } else {
             route::arrive_at_entry(&route)
         };
@@ -569,7 +569,15 @@ fn Reader(library: Library) -> impl IntoView {
         let ticket = FocusTicket::take();
         request_animation_frame(move || {
             let verdict = ticket.verdict();
-            if within_search || verdict == Verdict::Stale {
+            if verdict == Verdict::Stale {
+                return;
+            }
+            if within_search {
+                // The focus is the reader's: the page has stayed.
+                if let Some(y) = restore {
+                    route::restore_offset(y);
+                    route::activate_arrival_scroll();
+                }
                 return;
             }
             let moves_focus = verdict == Verdict::Proceed;

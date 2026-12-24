@@ -1962,14 +1962,20 @@ pub fn keep_disclosures() {
 }
 
 /// [`arrive_at_entry`] for a route change that keeps the page on screen, such as a choice in a
-/// filter menu. Nothing scrolls, but the history entry is another one: without its own scroll id,
-/// Back to it from another page would open it at the top (#945).
-pub fn stay_at_entry() {
+/// filter menu. A new choice does not move the page, but its history entry is another one: without
+/// its own scroll id, Back to it from another page would open it at the top (#945). Back and Forward
+/// between two choices return the offset to go to, as they do between two pages.
+pub fn stay_at_entry() -> Option<f64> {
     let y = scrolled_to();
     let entry = mark_current_entry(SCROLL_ID_FIELD);
-    restore(|restore| restore.stay(entry, y));
+    let offset = restore(|restore| restore.stay(entry, y));
+    if offset.is_some() {
+        ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
+    } else if !holds_offset() {
+        keep_disclosures();
+    }
     hold_page();
-    keep_disclosures();
+    offset
 }
 
 thread_local! {

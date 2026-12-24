@@ -152,10 +152,26 @@ impl Restore {
     }
 
     /// A route change that keeps the page on screen, such as a choice in a filter menu, while it is
-    /// at `y`. The page stays where it is (#945).
-    pub fn stay(&mut self, entry: u32, y: f64) {
+    /// at `y`. It returns an offset when the entry is one that the reader left earlier, or when the
+    /// frame of its arrival has still to come; the page then goes there. Otherwise the page stays
+    /// where it is (#945).
+    pub fn stay(&mut self, entry: u32, y: f64) -> Option<f64> {
+        match &self.page {
+            Some(page) if page.entry == entry => match (page.phase, &page.to) {
+                (Phase::Staged, Target::Offset(wanted)) => return Some(*wanted),
+                (Phase::Holding { .. }, _) => return None,
+                _ => {}
+            },
+            _ => {
+                if let Some(wanted) = self.known(entry).and_then(|left| left.y) {
+                    self.reach(entry, Target::Offset(wanted), Phase::Staged);
+                    return Some(wanted);
+                }
+            }
+        }
         self.reach(entry, Target::Start { named: false }, Phase::Reading);
         self.left(entry).y = Some(y);
+        None
     }
 
     /// The arrival frame has scrolled the page, to `y`. A new visit is the reader's from here on.
@@ -514,21 +530,44 @@ mod tests {
     }
 
     #[test]
-    fn a_choice_does_not_move_the_page() {
+    fn a_choice_does_not_move_the_page_and_back_from_it_does() {
         let mut restore = Restore::default();
         read(&mut restore, A, 300.0);
         // A choice adds entry B and the page stays. Left without a scroll, it has 300.
-        restore.stay(B, 300.0);
+        assert_eq!(restore.stay(B, 300.0), None);
         assert_eq!(y(&restore, B), Some(300.0));
         restore.scrolled(Some(B), 3000.0, 0.0);
+        // The rows change under the page, so the offset can be out of reach until they are there.
+        restore.part_added();
+        assert_eq!(restore.stay(A, 3000.0), Some(300.0));
+        restore.framed(300.0, 0.0);
+        restore.part_done();
+        assert!(restore.target(300.0, 20.0).is_some());
+        assert!(restore.settled(300.0));
+        assert_eq!(restore.stay(B, 300.0), Some(3000.0));
         assert_eq!(
             (y(&restore, A), y(&restore, B)),
             (Some(300.0), Some(3000.0))
         );
-        // It also ends an arrival whose frame a choice has cancelled.
+    }
+
+    #[test]
+    fn an_address_that_changes_on_the_entry_keeps_a_restore_and_ends_a_new_visit() {
+        let mut restore = back_to_a_short_page(1);
+        assert_eq!(restore.stay(A, 265.0), None);
+        assert!(restore.is_holding());
+        // Its frame was cancelled by the change, so the change scrolls instead.
+        restore.arrive(B, false, None);
+        assert_eq!(restore.stay(B, 0.0), Some(40.0));
         restore.arrive(3, false, None);
-        restore.stay(3, 0.0);
+        assert_eq!(restore.stay(3, 0.0), None);
         assert!(is_read(&restore, 3));
+        // Typing in a page that was restored: it is another list now.
+        restore.arrive(B, false, None);
+        restore.framed(40.0, 0.0);
+        restore.reader_acts();
+        assert_eq!(restore.stay(B, 40.0), None);
+        assert!(!restore.returned());
     }
 
     #[test]
