@@ -259,11 +259,13 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 After each route change the frame scrolls and then moves focus to `<main id="main" tabindex="-1">`, so a screen reader announces the new page. A reader's own later focus wins: the page scrolls and leaves focus alone.
 
-A new visit scrolls to the anchor or section in the address, or to the top. Back and Forward scroll to the offset where the reader left the page, also when the address names a place. The disclosures of an entry page, the whole Starred list on Home and the added pages of search results are open again as they were left. Back closes a full-screen layer or dialog, one level at a time, and stays on the page (decision `docs/decisions/2026-12-23-back-returns-to-the-offset-and-closes-a-dialog.md`).
+A new visit scrolls to the anchor or section in the address, or to the top. Back and Forward scroll to the offset where the reader left the page, also when the address names a place. The disclosures of an entry page, the branches of the feat chains, the folds of printings in a list by kind, the whole Starred list on Home and the added pages of search results are open again as they were left. Back closes a full-screen layer or dialog, one level at a time, and stays on the page (decision `docs/decisions/2026-12-23-back-returns-to-the-offset-and-closes-a-dialog.md`).
 
 The row that the reader left by is back at its place in the view, also when a line above it is new or comes late. Two filter states of one list each keep their own offset. A wheel, a moving finger, a press or a scrolling key ends this at once, and the page does not pull back after it. A scroll without such input, from a scrollbar or a screen reader, is undone at most once, in the first second and only while rows still load (decision `docs/decisions/2026-12-24-one-owner-for-the-place-after-back.md`).
 
-A reload keeps the place on the page, and Back after it still has its places. An app that is opened anew starts without them (decision `docs/decisions/2026-12-24-a-reload-keeps-the-place.md`).
+A reload keeps the place on the page, and Back after it still has its places. An app that is opened anew starts without them (decision `docs/decisions/2026-12-24-a-reload-keeps-the-place.md`). A choice of books in another tab builds the page again and keeps the place too.
+
+A disclosure that Back opens again has a `data-keep` identifier, which does not change with its words or counts (decision `docs/decisions/2026-12-24-a-disclosure-is-known-by-an-identifier.md`).
 
 After Back and Forward the focus is on the link or button that the reader left by, without a scroll, and without a ring when a mouse or a finger pressed it. When it is gone, `<main>` has the focus.
 

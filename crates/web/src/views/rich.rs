@@ -321,6 +321,8 @@ struct Renderer {
     changed: BTreeSet<String>,
     /// The headings where a class page's sections start, by heading key.
     marks: BTreeMap<String, Section>,
+    /// How many class progressions have been drawn, to tell their disclosures apart.
+    progressions: usize,
     /// The paragraph where a class page's Features section starts, when no heading does (#918).
     features_lead: Option<*const Block>,
     /// The footnotes of an entry page, once its body is split (#507).
@@ -419,6 +421,7 @@ impl Renderer {
             ),
             changed: BTreeSet::new(),
             marks: BTreeMap::new(),
+            progressions: 0,
             features_lead: None,
             notes: None,
             slot: None,
@@ -1281,8 +1284,9 @@ impl Renderer {
         let spells = split.spells.map(|spells| {
             let (summary, region) = progression::spells_labels(&spells);
             let table = self.rules_table(&spells, Some("progression-table"), Some(region));
+            self.progressions += 1;
             view! {
-                <details class="progression-spells">
+                <details class="progression-spells" data-keep=format!("spells {}", self.progressions)>
                     <summary>{summary}</summary>
                     {table}
                 </details>

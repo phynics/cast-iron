@@ -1,8 +1,8 @@
 ---
 title: "One owner for the place after Back, and the reader ends a restore"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-a-disclosure-is-known-by-an-identifier"]
 issues: [1033]
 prs: []
 area: ui

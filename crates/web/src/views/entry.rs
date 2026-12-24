@@ -699,7 +699,7 @@ fn EntryView(
             .collect_view();
         view! {
             <span class="meta-sep" aria-hidden="true">"·"</span>
-            <details class="meta-more">
+            <details class="meta-more" data-keep="sources">
                 <summary>{format!("+{} more", crate::fmt::count(n))}</summary>
                 <ul>{rows}</ul>
             </details>
@@ -876,7 +876,7 @@ fn EntryView(
         let body = page.original.body.clone();
         let original_sources = source_line(&page.original.sources, &library, None);
         view! {
-            <details class="rel-disclosure rel-original">
+            <details class="rel-disclosure rel-original" data-keep="original">
                 <summary>{icons::chevron_right("disclosure-chevron")}{format!("Original text · {book}")}</summary>
                 <div class="rich">{blocks(&body)}</div>
                 {original_sources}
@@ -1358,7 +1358,7 @@ fn EntryView(
                 {licence_line}<a href=Route::Legal.href()>"Legal and attribution"</a>
             </p>
             {has_provenance.then(|| view! {
-                <details class="provenance">
+                <details class="provenance" data-keep="provenance">
                     <summary>{icons::chevron_right("disclosure-chevron")}"Provenance"</summary>
                     <dl class="facts">{provenance}</dl>
                 </details>
