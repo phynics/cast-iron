@@ -5,6 +5,10 @@ import {
   bookTrees,
   corpusEntry,
   firstBookPlacement,
+  hasChapterList,
+  listedChapters,
+  pathStartsWith,
+  pathToEntry,
   installLibrary,
   openBookContents,
   openBookEntry,
@@ -159,11 +163,13 @@ test("Home categories connect races, class options, spell levels, and reference 
 });
 
 test("Books navigation opens a rule and keeps previous and next reading usable", async ({ page }) => {
-  // A placed rule with a following entry: the reader's book bar needs both neighbours.
+  // A rule in a listed chapter, with a following entry: the reader's book bar needs both neighbours.
   const rule = entries.find((entry) => {
     if (entry.kind !== "rule") return false;
     const book = firstBookPlacement(entry.id);
-    if (!book) return false;
+    if (!book || !hasChapterList(book)) return false;
+    const path = pathToEntry(book.chapters, entry.id)!;
+    if (!listedChapters(book).some((row) => pathStartsWith(path, row.path))) return false;
     const order = bookReadingOrder(book);
     return order.indexOf(entry.id) < order.length - 1;
   })!;

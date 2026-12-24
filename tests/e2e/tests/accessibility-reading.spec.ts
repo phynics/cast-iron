@@ -176,6 +176,8 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
       const el = document.activeElement as HTMLElement;
       const bar = document.querySelector('nav[aria-label="Primary"]')!.getBoundingClientRect();
       return {
+        // Past the last control the focus leaves the page.
+        left: el === document.body,
         inBar: !!el.closest('nav[aria-label="Primary"]'),
         inChapters: !!el.closest("ol.book-rows"),
         bottom: el.getBoundingClientRect().bottom,
@@ -184,6 +186,7 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
         name: (el.textContent ?? "").trim().slice(0, 40),
       };
     });
+    if (state.left) break;
     if (state.inBar) continue;
     expect(state.bottom, `focus step ${step} ("${state.name}") ends above the bottom tab bar`).toBeLessThanOrEqual(state.barTop + 0.5);
     scrolled = Math.max(scrolled, state.scrollY);
