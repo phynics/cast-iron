@@ -4,7 +4,7 @@
 
 Cast Iron is an offline rules reference for Pathfinder First Edition (PF1e), delivered as an installable progressive web app (PWA). It is written in Rust and compiled to WebAssembly with Leptos. After installation it works with no network connection. It has no backend. The project's code is MIT-licensed, code only (see [LICENSE](LICENSE); the full licensing picture, including OGL content, is in [LICENSES/README.md](LICENSES/README.md)). The project is unofficial.
 
-The library is compiled from a plain-text corpus of about 31,800 entries, kept in its own repository ([cast-iron-data](https://github.com/phynics/cast-iron-data)) and pinned in `sources/corpus.toml`. The corpus was written once from public Pathfinder datasets; Cast Iron no longer reads those datasets. It does not contain every published PF1e book or every standalone record family. See [status](docs/status.md) for local verification, the default switch, and deployment state.
+The library is compiled from a plain-text corpus of about 31,800 entries, kept in its own repository ([cast-iron-data](https://github.com/phynics/cast-iron-data)) and pinned in `sources/corpus.toml`. The corpus was written once from public Pathfinder datasets; Cast Iron no longer reads those datasets. It does not contain every published PF1e book or every standalone record family. See [status](docs/status.md) for the release that is live.
 
 ## What works now
 
@@ -58,8 +58,8 @@ After a compiler, schema, or corpus pin change, run `cargo xtask content` explic
 [GitHub Issues](https://github.com/phynics/cast-iron/issues) tracks new work.
 Follow [the contributor guide](CONTRIBUTING.md) from issue to branch and PR.
 `main` integrates changes; Pages publication uses explicit promotion to `release`.
-See [the release guide](docs/releasing.md) for promotion, verification, recovery,
-and the migration state.
+See [the release guide](docs/releasing.md) for version numbers, the changelog, promotion,
+verification, and recovery.
 
 ## Repository layout
 

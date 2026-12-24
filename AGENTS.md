@@ -5,8 +5,8 @@ Cast Iron is an offline-first PWA reference for the Pathfinder First Edition rul
 - Product source of truth: `docs/spec.md`. Do not rewrite it.
 - Decisions that refine the spec: one file each in `docs/decisions/` (rules and front matter: `docs/decisions/README.md`). Add a file `docs/decisions/YYYY-MM-DD-<slug>.md` for each decision that a later reader cannot derive from code. Do not edit another entry's text; when a decision replaces one, set the older entry's `status` and `superseded_by`. No list of entries is committed: `cargo xtask decisions-index` renders the index into `target/docs-index/`.
 - Development tracking: [GitHub Issues](https://github.com/phynics/cast-iron/issues). Search before creating an issue. Link each implementation PR to its issue. See `CONTRIBUTING.md`.
-- Integration and publication: `main` integrates work; `release` publishes Pages. Follow `docs/releasing.md` for explicit promotion, verification, and recovery. Never auto-promote main or reset release history.
-- Current state (pinned corpus, format versions, main versus release, open release gates, latest runs): `docs/status.md`, one screen. The log of pins, releases and acceptance results is one file each in `docs/status/`: a pin or release PR adds `docs/status/YYYY-MM-DD-<slug>.md` and edits only the few lines of `docs/status.md` that its change makes untrue. Distinguish local verification, CI, and deployment.
+- Integration and publication: `main` integrates work; `release` publishes Pages. Follow `docs/releasing.md` for version numbers, the changelog, explicit promotion, verification, urgent fixes, and recovery. Never auto-promote main or reset release history.
+- What is live: `docs/status.md`, one screen; only the PR that records a release edits it. What `main` holds: the files (`Cargo.toml`, `sources/corpus.toml`, the version constants), never a copy in a document. The log of releases and acceptance results is one file each in `docs/status/`; a corpus pin records its checks in its PR. Distinguish local verification, CI, and deployment.
 - Book-order evidence: `docs/research/book-order-evidence.md`. Read it before changing a curated book (`books/<publication-id>.toml`, or `books.toml` before corpus format 3) in the corpus; website menus and dataset order do not establish printed order.
 
 ## Commands
@@ -39,7 +39,7 @@ On Nix hosts, run each command inside the dev shell: `devenv shell -- <command>`
 
 To prove a change in the real app, use the `verify` skill in `.agents/skills/verify/SKILL.md`.
 
-The retired upstream import and the PSRD library build are preserved at the git tag `psrd-last-buildable`. `docs/releasing.md` says when to use it.
+The retired upstream import and the PSRD library build are preserved at the git tag `psrd-last-buildable`. `docs/research/release-runbooks-before-v1.md` shows how it was used.
 
 ## Layout
 
@@ -84,7 +84,7 @@ In a worktree that T3 Code created for your thread, the branch already exists (`
 
 Work in small commits, each with a verifiable state. A task is finished only after the checks for its kind of change pass (see "Test scope"). Report failures with their output.
 
-A PR with a change that readers notice adds its line to the newest block of `sources/changelog.toml`, in the words of a reader. When that block is already released, the PR first raises the version and adds a new block (`docs/releasing.md`, "Prepare the version and its notes").
+A PR with a change that readers notice adds its line to the newest block of `sources/changelog.toml`, in the words of a reader. Any other PR says `Reader change: none` and why in its description. A reviewer checks one or the other. When the newest block is already released, the PR first raises the version and adds a new block (`docs/releasing.md`, "What the changelog says" and "Prepare the version and its notes").
 
 Open PRs against `main` and use `Closes #N` only for completed acceptance, otherwise `Refs #N`. A merged PR is not a release. Record exact CI and Pages runs separately from local and live checks.
 
