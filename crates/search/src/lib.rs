@@ -37,6 +37,9 @@ use store::{PostingsSection, TextSection};
 /// explicit legacy decoder while installed libraries are upgraded.
 pub const INDEX_FORMAT_VERSION: u32 = 3;
 
+/// A facet that only orders a list (#943): the exact price of an item. No result counts it.
+pub const ORDER_FACET: &str = "price_cp";
+
 /// The kind of a book-section document: a node of a book's contents tree. Its id is not an
 /// entry id; the result opens `chapter` at `anchor` on the book's chapter page.
 pub const BOOK_SECTION_KIND: &str = "book-section";
@@ -213,6 +216,9 @@ impl DocLists {
                 .insert(source.clone(), ords.len() as u32);
         }
         for (field, values) in &lists.facets {
+            if field == ORDER_FACET {
+                continue;
+            }
             for (value, ords) in values {
                 lists
                     .totals

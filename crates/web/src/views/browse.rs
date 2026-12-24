@@ -34,6 +34,7 @@ use crate::views::util::{
     Shared, active_count_line, addon_name, group_letter, kind_name, local_resource, set_title,
     sort_key,
 };
+use cast_iron_schema::price::price_band;
 use cast_iron_schema::{
     ChallengeRating, EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
 };
@@ -62,25 +63,41 @@ pub fn group_by_letter(letters: &[char]) -> Vec<(GroupKey, Vec<usize>)> {
         .collect()
 }
 
-/// Indices into `ratings` (in 24ths) grouped by rating, lowest first or highest first. The rows
-/// without a rating are the last group either way, and rows keep their order inside a group.
-pub fn group_by_rating(ratings: &[Option<u32>], descending: bool) -> Vec<(GroupKey, Vec<usize>)> {
-    let mut order: Vec<usize> = (0..ratings.len()).collect();
-    cast_iron_sort::sort_by_key(&mut order, |&i| match ratings[i] {
+/// Indices into `values` grouped by `key_of` each value, lowest first or highest first, and by
+/// value inside a group. The rows without a value are last either way, and rows of one value keep
+/// their order. `key_of` must give neighbouring values one group.
+pub fn group_by_value(
+    values: &[Option<u64>],
+    descending: bool,
+    key_of: fn(Option<u64>) -> GroupKey,
+) -> Vec<(GroupKey, Vec<usize>)> {
+    let mut order: Vec<usize> = (0..values.len()).collect();
+    cast_iron_sort::sort_by_key(&mut order, |&i| match values[i] {
         None => (true, 0),
-        Some(rating) if descending => (false, u32::MAX - rating),
-        Some(rating) => (false, rating),
+        Some(value) if descending => (false, u64::MAX - value),
+        Some(value) => (false, value),
     });
     let mut groups: Vec<(GroupKey, Vec<usize>)> = Vec::new();
     for i in order {
-        let key =
-            GroupKey::Rating(ratings[i].map(|twenty_fourths| ChallengeRating { twenty_fourths }));
+        let key = key_of(values[i]);
         match groups.last_mut() {
             Some((last, list)) if *last == key => list.push(i),
             _ => groups.push((key, vec![i])),
         }
     }
     groups
+}
+
+/// The group of a rating, in 24ths.
+pub fn rating_key(rating: Option<u64>) -> GroupKey {
+    GroupKey::Rating(rating.map(|rating| ChallengeRating {
+        twenty_fourths: rating as u32,
+    }))
+}
+
+/// The group of a price, in copper pieces: its band.
+pub fn price_key(copper: Option<u64>) -> GroupKey {
+    GroupKey::Price(copper.map(price_band))
 }
 
 /// Entries of a kind as `(stub)` sorted by title.
@@ -1701,6 +1718,7 @@ pub(crate) fn LetterNav(
 ) -> impl IntoView {
     let nav_label = match keys.first() {
         Some(GroupKey::Rating(_)) => "Jump to challenge rating",
+        Some(GroupKey::Price(_)) => "Jump to price",
         _ => "Jump to letter",
     };
     crate::views::util::effect(move || {
@@ -1766,6 +1784,14 @@ pub(crate) fn LetterNav(
     }
 }
 
+/// A row's muted line with its note in front: `1,500 gp · Core Rulebook`.
+fn noted(note: Option<&str>, line: Option<String>) -> Option<String> {
+    match (note, line) {
+        (Some(note), Some(line)) => Some(format!("{note} · {line}")),
+        (note, line) => line.or_else(|| note.map(str::to_owned)),
+    }
+}
+
 /// An A to Z list. A long kind groups its rows by first letter and renders only the selected
 /// group, so a 3,000-entry category no longer puts every link in the document. Short kinds
 /// render as one flat list.
@@ -1784,6 +1810,10 @@ pub(crate) fn AzList(
     /// Who each row's parent is, so a row can name it and a fold can keep two rules apart.
     /// `None` for a kind with no parent, and for a list that the parent's own menu narrows.
     parents: Option<Shared<ParentMap>>,
+    /// What each row's muted line starts with, such as its price in price order. Printings of
+    /// one rule fold only while they say the same.
+    #[prop(optional_no_strip)]
+    notes: Option<Shared<Vec<Option<String>>>>,
     selected: Option<GroupKey>,
     focus: bool,
 ) -> impl IntoView {
@@ -1849,10 +1879,10 @@ pub(crate) fn AzList(
             }
             // Only rows of this group fold: in rating order, printings of one title with two
             // ratings are rows of two groups.
-            let entries = order
-                .iter()
-                .map(|&i| (i, &stubs[i]))
-                .map(|(i, stub)| SourceVariant {
+            let note_of = |i: usize| notes.as_ref().and_then(|notes| notes[i].as_deref());
+            let variant = |&i: &usize| {
+                let stub = &stubs[i];
+                SourceVariant {
                     id: stub.id.clone(),
                     title: stub.title.clone(),
                     source: source_titles[i]
@@ -1861,9 +1891,12 @@ pub(crate) fn AzList(
                     kind: stub.kind,
                     parent: parent_of(stub),
                     order: library.printing_order(stub),
-                })
+                }
+            };
+            let presentation_groups: Vec<_> = order
+                .chunk_by(|&a, &b| note_of(a) == note_of(b))
+                .flat_map(|run| group_variants(run.iter().map(variant).collect()))
                 .collect();
-            let presentation_groups = group_variants(entries);
             let variant_group_by_id = presentation_groups
                 .iter()
                 .enumerate()
@@ -1895,8 +1928,8 @@ pub(crate) fn AzList(
                         }
                     }
                     let line =
-                        row_parents::line(row_parents::is_alternate(stub), group.parent(), None)
-                            .unwrap_or_default();
+                        row_parents::line(row_parents::is_alternate(stub), group.parent(), None);
+                    let line = noted(note_of(i), line).unwrap_or_default();
                     let prerequisites = feats
                         .iter()
                         .flat_map(|feats| group.variants.iter().map(|v| feats.prerequisites(&v.id)))
@@ -1918,7 +1951,7 @@ pub(crate) fn AzList(
                                 parent_of(stub).as_ref(),
                                 book.as_deref(),
                             );
-                            entry_row(stub, line, summaries).into_any()
+                            entry_row(stub, noted(note_of(i), line), summaries).into_any()
                         }
                     });
                 }
@@ -1927,11 +1960,14 @@ pub(crate) fn AzList(
         }
     };
 
-    // Short lists keep the plain, ungrouped list. In rating order a row does not say its rating,
-    // so the headings stay, with every group open.
+    // Short lists keep the plain, ungrouped list. In another order than the name the rows alone
+    // do not show the groups, so the headings stay, with every group open.
     let short = stubs.len() <= GROUP_THRESHOLD;
-    let by_rating = matches!(groups.first(), Some((GroupKey::Rating(_), _)));
-    if short && !by_rating {
+    let by_name = !matches!(
+        groups.first(),
+        Some((GroupKey::Rating(_) | GroupKey::Price(_), _))
+    );
+    if short && by_name {
         let indices: Vec<usize> = (0..stubs.len()).collect();
         let rows = move || rows_for(&indices);
         return view! { <ul class="entry-list">{rows}</ul> }.into_any();
@@ -2704,10 +2740,10 @@ mod tests {
 
     #[test]
     fn ratings_group_in_numeric_order_either_way_with_the_unrated_last() {
-        let rating = |text: &str| crate::rating::rank(text);
+        let rating = |text: &str| crate::rating::rank(text).map(u64::from);
         let rows = [rating("10"), None, rating("1/2"), rating("2"), rating("10")];
         let headings = |descending| -> Vec<(String, Vec<usize>)> {
-            group_by_rating(&rows, descending)
+            group_by_value(&rows, descending, rating_key)
                 .into_iter()
                 .map(|(key, rows)| (key.heading(), rows))
                 .collect()
@@ -2731,6 +2767,44 @@ mod tests {
                 of("No CR", &[1])
             ]
         );
+    }
+
+    #[test]
+    fn prices_group_by_band_and_order_by_the_exact_amount_with_the_unpriced_last() {
+        // The rows come in title order. Two cost 5 gp; 1 gp and 2 gp are on two sides of a limit.
+        let rows = [Some(500), None, Some(200), Some(100), Some(500), None];
+        let headings = |descending| -> Vec<(String, Vec<usize>)> {
+            group_by_value(&rows, descending, price_key)
+                .into_iter()
+                .map(|(key, rows)| (key.heading(), rows))
+                .collect()
+        };
+        let of = |text: &str, rows: &[usize]| (text.to_string(), rows.to_vec());
+        assert_eq!(
+            headings(false),
+            [
+                of("Up to 1 gp", &[3]),
+                of("Over 1, up to 10 gp", &[2, 0, 4]),
+                of("No single price", &[1, 5])
+            ]
+        );
+        assert_eq!(
+            headings(true),
+            [
+                of("Over 1, up to 10 gp", &[0, 4, 2]),
+                of("Up to 1 gp", &[3]),
+                of("No single price", &[1, 5])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_note_leads_the_muted_line_of_its_row() {
+        let line = || Some("Core Rulebook".to_string());
+        assert_eq!(noted(Some("5 sp"), line()).unwrap(), "5 sp · Core Rulebook");
+        assert_eq!(noted(Some("5 sp"), None).unwrap(), "5 sp");
+        assert_eq!(noted(None, line()), line());
+        assert_eq!(noted(None, None), None);
     }
 
     fn facet(field: &str, value: &str) -> (String, String) {
