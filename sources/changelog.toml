@@ -22,7 +22,7 @@ version = "1.1.0"
 date = "2026-12-24"
 corpus = "v0.1.87"
 app = [
-  "Rows of a spell list give more room to what a spell does. After you update the rules library, most of them show the whole first sentence on a wide screen.",
+  "Rows of a spell list give more room to what a spell does. After you update the rules library, most Expanded rows show the whole first sentence on a wide screen.",
   "Statistics of spells, items, hazards and creatures read as in the books, and the values that you use in play stand together at the end of the block.",
   "The page of a book lists its entries: a short book in one list in page order, a longer one by kind, with a find field, a choice of A to Z or page order, and a link to the filters.",
   "After you update the rules library, you can filter and sort items by price, filter traps by type and CR and sort them by CR, and filter afflictions by save. These lists have a name field, and their filters take more than one choice.",
