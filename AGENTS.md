@@ -56,7 +56,7 @@ The retired upstream import and the PSRD library build are preserved at the git 
 | `docs/decisions/`, `docs/status/` | One Markdown file per decision and per status log entry, each with front matter and a static `README.md` (no list of entries). `scripts/split-docs.py` made them from the old single files |
 | `sources/corpus.toml` | Pin of the plain-text corpus (`phynics/cast-iron-data`): tag, commit, tree hash. To bump it: tag the corpus, append the verified UTC tagger date to `sources/corpus-dates.tsv` when available, update `tag`, `commit` and `tree_sha256` (`cargo xtask corpus-tree-hash <extracted dir>`), set `corpus` in the newest block of `sources/changelog.toml` to the new tag and write its `library` notes (`cargo xtask check` fails until the tags match), run `cargo xtask fetch-sources` and `cargo xtask content`, then `cargo xtask search-golden` and commit the golden |
 | `sources/changelog.toml` | What each release changed, in the words of a reader; Settings shows it. Its first version is the workspace `version` in `Cargo.toml`. A change that a reader can notice adds a note to the first block, and a corpus pin sets its `corpus` tag and `library` notes (`docs/releasing.md`, "Prepare the version and its notes") |
-| `scripts/` | Publication screen and release promotion scripts |
+| `scripts/` | Publication screen, release promotion and release archive scripts |
 | `LICENSE`, `LICENSES/` | MIT code license, OGL text, and the licensing of the corpus |
 | `generated/`, `dist/`, `.cache/` | Build output. Never commit these directories |
 | `tests/e2e` | Playwright acceptance tests |
@@ -106,6 +106,7 @@ Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026
 | CI and build configuration: `.github/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Trunk.toml`, `tests/e2e/package*.json`, `playwright.config.ts`, `server.mjs` | `actionlint` for workflow files. `cargo xtask check` for Cargo or toolchain files | Yes, unless it only raises the app version |
 | `scripts/promote-release.py`, `scripts/test-promote-release.py` | `python3 scripts/test-promote-release.py` | No |
 | `scripts/check-publication.py`, `scripts/publication-license.py`, `scripts/test-check-publication.py` | `python3 scripts/test-check-publication.py`, and the screen on a built `dist/` when `check-publication.py` changed | No |
+| `scripts/release-archive.py`, `scripts/test-release-archive.py` | `python3 scripts/test-release-archive.py`, and `build` twice on a saved Pages artifact with `cmp` when `release-archive.py` changed | No |
 | `scripts/check-changelog.py`, `scripts/test-check-changelog.py` | `python3 scripts/test-check-changelog.py` | No |
 | `scripts/merge-pr.py`, `scripts/test-merge-pr.py` | `python3 scripts/test-merge-pr.py`, and a preview (no `--merge`) on a real PR | No |
 | Rust outside `crates/web`: compiler, corpus, schema, search, xtask | `cargo xtask check`. Also `cargo xtask content` when the compiler, the schema, or the corpus pin changed | Only when the change bumps `SCHEMA_VERSION` or `INDEX_FORMAT_VERSION` |
