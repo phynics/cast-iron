@@ -2,6 +2,8 @@
 
 use crate::graph::{Relations, filtered_spell_lists};
 use crate::library::{Library, LibraryError};
+use crate::linked::{Limit, Linked};
+use crate::revisions::EffectiveRevisions;
 use cast_iron_schema::SpellLists;
 use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
@@ -51,7 +53,40 @@ impl SelectionMasks {
             ranks: index.active_doc_ranks(book_active),
         }
     }
+
+    /// The same masks for the documents of `ids` alone. No book section is one of them.
+    fn within(&self, index: &SearchIndex, ids: &BTreeSet<String>) -> Self {
+        let entries = index.narrow_mask(&self.entries, |doc| ids.contains(doc.id));
+        Self {
+            inactive: index.narrow_mask(&self.inactive, |doc| ids.contains(doc.id)),
+            sections: index.eligible_mask(|_| false),
+            both: entries.clone(),
+            entries,
+            ranks: self.ranks.clone(),
+        }
+    }
 }
+
+/// Whether a count includes the entry. Without a limit, a revision stands for nothing beside its
+/// base. A limit can hold the revision alone, and the list then shows it as the base's row, so it
+/// counts; a removed feat in the limit is a row too (#1012).
+fn counts_row(
+    revisions: &EffectiveRevisions,
+    eligible: &BTreeSet<String>,
+    limit: Option<&BTreeSet<String>>,
+    id: &str,
+) -> bool {
+    match limit {
+        None => !revisions.hides(id),
+        Some(limit) => !revisions
+            .view()
+            .repeats(id, |base| eligible.contains(base) && limit.contains(base)),
+    }
+}
+
+/// What a counted mask depends on besides the selection: the caller's own number, and the limit of
+/// the search.
+pub(crate) type CountedKey = (u64, Option<Linked>);
 
 /// The eligible id set and the search masks of one selection revision, shared by every
 /// [`Discovery`] at that revision. `Library::discovery` keeps one of these, so a page that asks
@@ -61,7 +96,10 @@ impl SelectionMasks {
 pub(crate) struct DiscoveryCache {
     cached: RefCell<Option<(u64, Rc<BTreeSet<String>>)>>,
     masks: RefCell<Option<(u64, Rc<SelectionMasks>)>>,
-    counted_mask: RefCell<Option<(u64, u64, Rc<EligibleMask>)>>,
+    /// The masks of the last limited search (#1012). They have a place of their own, so that a search
+    /// without the limit still finds its masks.
+    limited: RefCell<Option<(u64, Linked, Rc<SelectionMasks>)>>,
+    counted_mask: RefCell<Option<(u64, CountedKey, Rc<EligibleMask>)>>,
 }
 
 impl DiscoveryCache {
@@ -99,11 +137,29 @@ impl DiscoveryCache {
         masks
     }
 
+    /// The masks for `(revision, limit)`, built only when the cache holds another pair.
+    pub(crate) fn limited(
+        &self,
+        revision: u64,
+        limit: &Linked,
+        build: impl FnOnce() -> SelectionMasks,
+    ) -> Rc<SelectionMasks> {
+        if let Some((cached_revision, cached_limit, masks)) = self.limited.borrow().as_ref()
+            && *cached_revision == revision
+            && cached_limit == limit
+        {
+            return Rc::clone(masks);
+        }
+        let masks = Rc::new(build());
+        *self.limited.borrow_mut() = Some((revision, limit.clone(), Rc::clone(&masks)));
+        masks
+    }
+
     /// The narrowed `entries` mask for `(revision, key)`, built once and reused across keystrokes (#790).
     pub(crate) fn counted_mask(
         &self,
         revision: u64,
-        key: u64,
+        key: CountedKey,
         build: impl FnOnce() -> EligibleMask,
     ) -> Rc<EligibleMask> {
         if let Some((cached_revision, cached_key, mask)) = self.counted_mask.borrow().as_ref()
@@ -141,6 +197,8 @@ pub struct Discovery {
     eligible_ids: Rc<BTreeSet<String>>,
     /// The selection revision the ids belong to; it keys the search masks.
     revision: u64,
+    /// Every search, count and correction stays within these entries.
+    limit: Option<Rc<Limit>>,
 }
 
 impl Discovery {
@@ -149,7 +207,30 @@ impl Discovery {
             library,
             eligible_ids,
             revision,
+            limit: None,
         }
+    }
+
+    /// The same snapshot for a search that is limited to the entries of `limit`. Which entries are
+    /// active does not change.
+    pub fn within(&self, limit: Option<Rc<Limit>>) -> Self {
+        Self {
+            limit,
+            ..self.clone()
+        }
+    }
+
+    /// Whether the filter counts include the entry while `revisions` are in force.
+    pub fn counts(&self, revisions: Option<&EffectiveRevisions>, id: &str) -> bool {
+        let limit = self.limit.as_ref().map(|limit| &limit.ids);
+        revisions.is_none_or(|state| counts_row(state, &self.eligible_ids, limit, id))
+    }
+
+    /// Whether the limit of the search, if it has one, holds the entry.
+    pub fn in_limit(&self, id: &str) -> bool {
+        self.limit
+            .as_ref()
+            .is_none_or(|limit| limit.ids.contains(id))
     }
 
     /// The search index and the masks of this selection. The masks are built on the first search
@@ -161,11 +242,19 @@ impl Discovery {
     }
 
     fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
-        self.library.selection_masks(self.revision, || {
+        let whole = self.library.selection_masks(self.revision, || {
             SelectionMasks::build(index, &self.eligible_ids, |source| {
                 self.library.book_active(source)
             })
-        })
+        });
+        match &self.limit {
+            None => whole,
+            Some(limit) => self
+                .library
+                .limited_masks(self.revision, &limit.linked, || {
+                    whole.within(index, &limit.ids)
+                }),
+        }
     }
 
     /// Rank inactive entries by their own publications. Apply the mask before Quick search's limit.
@@ -286,7 +375,8 @@ impl Discovery {
         counted: impl Fn(&str) -> bool,
     ) -> Result<FilterCounts, LibraryError> {
         let (index, masks) = self.index_and_masks().await?;
-        let narrowed = self.library.counted_mask(self.revision, key, || {
+        let limit = self.limit.as_ref().map(|limit| limit.linked.clone());
+        let narrowed = self.library.counted_mask(self.revision, (key, limit), || {
             index.narrow_mask(&masks.entries, |doc| counted(doc.id))
         });
         Ok(index.filter_counts_masked(text, filters, &narrowed))
@@ -522,6 +612,128 @@ mod tests {
         let next = cache.masks(5, build);
         assert_eq!(builds.get(), 2);
         assert!(!Rc::ptr_eq(&first, &next));
+    }
+
+    #[test]
+    fn a_limit_narrows_every_mask_and_has_its_own_place_in_the_cache() {
+        use crate::linked::Way;
+        let index = masks_index();
+        let whole = SelectionMasks::build(&index, &BTreeSet::from(["a/one".to_string()]), |_| true);
+        let limit = |id: &str| Linked {
+            way: Way::Mentions,
+            id: id.into(),
+        };
+        let cache = DiscoveryCache::default();
+        let allowed = |mask: &EligibleMask| {
+            (0..index.doc_count())
+                .filter(|&ord| mask.allows(ord))
+                .map(|ord| index.doc(ord as u32).unwrap().id.to_string())
+                .collect::<Vec<_>>()
+        };
+        let ids = |id: &str| BTreeSet::from([id.to_string()]);
+        let one = cache.limited(1, &limit("x"), || whole.within(&index, &ids("a/one")));
+        assert_eq!(allowed(&one.entries), ["a/one"]);
+        assert!(allowed(&one.inactive).is_empty());
+        assert!(allowed(&one.sections).is_empty());
+        assert_eq!(allowed(&one.both), ["a/one"]);
+        // The entry of an inactive book stays a hidden match of the limited search.
+        let two = whole.within(&index, &ids("a/two"));
+        assert!(allowed(&two.entries).is_empty());
+        assert_eq!(allowed(&two.inactive), ["a/two"]);
+        // The same limit reads the cache. Another entry, the other way, or another selection builds.
+        let again = cache.limited(1, &limit("x"), || unreachable!("nothing changed"));
+        assert!(Rc::ptr_eq(&one, &again));
+        let builds = Cell::new(0);
+        let build = || {
+            builds.set(builds.get() + 1);
+            whole.within(&index, &ids("a/one"))
+        };
+        cache.limited(1, &limit("y"), build);
+        cache.limited(2, &limit("y"), build);
+        let other_way = Linked {
+            way: Way::MentionedIn,
+            id: "y".into(),
+        };
+        cache.limited(2, &other_way, build);
+        assert_eq!(builds.get(), 3);
+        // The counts of a limited search are not those of the whole selection.
+        let count = |key: CountedKey, mask: &EligibleMask| {
+            cache.counted_mask(1, key, || mask.clone()).allowed_count()
+        };
+        assert_eq!(count((0, None), &whole.both), 3);
+        assert_eq!(count((0, Some(limit("x"))), &one.both), 1);
+        assert_eq!(count((0, None), &whole.both), 3);
+    }
+
+    #[test]
+    fn a_limited_count_is_the_number_of_rows_when_only_a_revision_is_in_the_limit() {
+        use crate::revisions::effective_hits;
+        use crate::views::search::grouped_hits;
+        use cast_iron_schema::{EntryId, RelationEdge, RelationIndex, RelationKind, RelationLabel};
+        use cast_iron_search::{DocInput, IndexBuilder};
+        use std::collections::BTreeMap;
+        const BASE: &str = "ref/feat/base";
+        const REVISION: &str = "ref/feat/base/revised";
+        let mut builder = IndexBuilder::new();
+        for (id, source) in [(BASE, "book-a"), (REVISION, "book-b")] {
+            builder.add(DocInput {
+                id: id.into(),
+                title: "Power Attack".into(),
+                kind: "feat".into(),
+                source: source.into(),
+                text: "strike".into(),
+                ..DocInput::default()
+            });
+        }
+        let index = builder.build();
+        let ids = |ids: &[&str]| cast_iron_sort::set_of(ids.iter().map(|id| id.to_string()));
+        let query = Query {
+            text: "strike".into(),
+            limit: 50,
+            ..Default::default()
+        };
+        for label in [None, Some(RelationLabel::Removed)] {
+            let relations = Relations::new(RelationIndex {
+                counts: BTreeMap::new(),
+                edges: vec![RelationEdge(
+                    EntryId::parse(REVISION).unwrap(),
+                    RelationKind::Revision,
+                    EntryId::parse(BASE).unwrap(),
+                    label,
+                )],
+            });
+            // The base's book is on, or off.
+            for eligible in [ids(&[BASE, REVISION]), ids(&[REVISION])] {
+                let state = EffectiveRevisions::build(
+                    &relations,
+                    |id| eligible.contains(id.as_str()),
+                    |_| None,
+                    |_| None,
+                    |id| eligible.contains(id.as_str()),
+                );
+                let whole = SelectionMasks::build(&index, &eligible, |_| true);
+                for limit in [ids(&[REVISION]), ids(&[BASE]), ids(&[BASE, REVISION])] {
+                    let masks = whole.within(&index, &limit);
+                    let hits = index.search_summaries_masked(&query, &masks.entries);
+                    let rows = grouped_hits(effective_hits(hits, state.view(), |id| {
+                        eligible.contains(id)
+                    }));
+                    let mask = index.narrow_mask(&masks.entries, |doc| {
+                        counts_row(&state, &eligible, Some(&limit), doc.id)
+                    });
+                    let counts = index.filter_counts_masked("strike", &Filters::default(), &mask);
+                    let total =
+                        |group: &BTreeMap<String, u32>| group.values().sum::<u32>() as usize;
+                    assert_eq!(total(&counts.kinds), rows.len(), "{label:?} {limit:?}");
+                    assert_eq!(total(&counts.sources), rows.len(), "{label:?} {limit:?}");
+                }
+                // Without a limit the hidden revision still counts for nothing.
+                assert_eq!(
+                    counts_row(&state, &eligible, None, REVISION),
+                    !eligible.contains(BASE)
+                );
+            }
+        }
     }
 
     #[test]

@@ -295,6 +295,7 @@ impl Scope {
             kinds: vec![self.kind],
             sources: self.source.iter().cloned().collect(),
             facets: self.facets.clone(),
+            linked: None,
             sections: false,
         }
     }
@@ -703,6 +704,7 @@ mod tests {
                 kinds: vec![EntryKind::Feat],
                 sources: Vec::new(),
                 facets: Vec::new(),
+                linked: None,
                 sections: false,
             }
         );

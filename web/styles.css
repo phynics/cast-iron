@@ -1235,8 +1235,7 @@ mark {
   margin: 0 0 var(--space-4);
 }
 
-.entry-list li,
-.ref-list li {
+.entry-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1244,8 +1243,7 @@ mark {
   border-bottom: var(--border);
 }
 
-.entry-list a,
-.ref-list a {
+.entry-list a {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -1280,14 +1278,7 @@ mark {
   overflow-wrap: break-word;
 }
 
-.ref-list {
-  list-style: none;
-  padding: 0;
-}
-
-/* The kind and the book of a reference have their own line, so a long title never leaves a `·` at
-   the start of a line (#985). */
-.ref-list .rel-meta,
+/* The muted line under a row, so a long title never leaves a `·` at the start of a line (#985). */
 .rel-list .rel-meta {
   padding-bottom: var(--space-2);
 }
@@ -1310,8 +1301,7 @@ mark {
 }
 
 @media (pointer: fine) {
-  .entry-list a,
-  .ref-list a {
+  .entry-list a {
     min-height: 2.25rem;
   }
 }
@@ -3259,33 +3249,115 @@ mark {
   display: none;
 }
 
-.ref-block + .ref-block {
-  margin-top: var(--space-5);
-  padding-top: var(--space-3);
-  border-top: var(--border);
+/* The accent rule and the display face that head a block of facts. */
+.ref-block {
+  border-top: 2px solid var(--accent);
 }
 
-/* References and Referenced by fold under one summary line with the count. A class page keeps them
-   folded at every width; any other entry folds them below 64 rem and shows them open in the
+.ref-block + .ref-block {
+  margin-top: var(--space-3);
+}
+
+/* `Refers to` and `Mentioned in` fold under one summary line with the count. A class page keeps
+   them folded at every width; any other entry folds them below 64 rem and shows them open in the
    side panel from there. */
 .ref-fold > summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--touch);
   cursor: pointer;
   list-style: none;
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
 }
 
 .ref-fold > summary::-webkit-details-marker {
   display: none;
 }
 
+/* No word of the name breaks: with large text the count takes the line below. */
 .ref-fold-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: break-word;
+  flex: 1 1 auto;
+  width: min-content;
+}
+
+.ref-fold > summary .rel-count {
+  margin-inline-start: auto;
+}
+
+/* One kind of a reference panel as a line of a book's index: the kind, then its names. The names are
+   inline links in a running line, so they stand closer than a touch target: 34 px from line to line,
+   and each name is a box as high as its line (#1012). The gap after a comma is wider than a word
+   space, so two names do not read as one. A name breaks only when it is wider than the column. */
+.ref-line {
+  --ref-line: 2.125rem;
+  padding-inline-start: 0.875rem;
+  text-indent: -0.875rem;
+  font-size: 0.9375rem;
+  line-height: var(--ref-line);
+}
+
+.ref-line > ul {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ref-line li {
+  display: inline-block;
+  max-width: 100%;
+  margin-inline-end: 0.5em;
+  text-indent: 0;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+/* The padding fills the line around the glyphs and moves nothing. The link stays inline, so the comma
+   follows the last word of a name that breaks. */
+.ref-line a {
+  padding-block: calc((var(--ref-line) - 1.27em) / 2);
+}
+
+.ref-kind {
+  margin-inline-end: 0.3em;
+  font-weight: 700;
+}
+
+/* A kind with too many names for a line. */
+.ref-more {
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  border-top: var(--border);
+  font-size: 0.9375rem;
+}
+
+.ref-more > :first-child {
+  text-decoration: underline;
+}
+
+.ref-more:hover > :first-child {
+  text-decoration-thickness: 2px;
+}
+
+.ref-more .rel-count {
+  margin-inline-start: auto;
+}
+
+.ref-more-chevron {
+  flex: none;
+}
+
+@media (pointer: fine) {
+  .ref-line {
+    --ref-line: 1.95em;
+  }
 }
 
 /* The class summary card is a stat block with skills listed by ability. */
@@ -3478,14 +3550,6 @@ mark {
   padding: 0.15rem 0 0.15rem 1rem;
 }
 
-.backlink-group {
-  border-top: var(--border);
-}
-
-.backlink-group:first-of-type {
-  border-top: 0;
-}
-
 .backlink-more {
   margin: 0 0 var(--space-2);
 }
@@ -3502,11 +3566,6 @@ mark {
 
 .backlink-more > summary::-webkit-details-marker {
   display: none;
-}
-
-.backlink-anchor {
-  margin-left: var(--space-2);
-  overflow-wrap: anywhere;
 }
 
 .entry-foot {
@@ -3612,8 +3671,7 @@ main,
   min-width: 0;
 }
 
-.crumbs a,
-.ref-list a {
+.crumbs a {
   min-width: var(--touch);
 }
 
@@ -6372,7 +6430,7 @@ html:has(.quick-search[open]) {
   max-width: 100%;
   padding: 0 var(--space-3);
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: calc(var(--touch) / 2);
   background: var(--accent);
   color: var(--accent-ink);
   font: inherit;
