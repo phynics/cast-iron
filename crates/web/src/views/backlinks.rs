@@ -130,8 +130,9 @@ pub fn LinkPanel(
             let rows = long
                 .into_iter()
                 .map(|line| {
+                    let name = more_name(way, line.kind.label(), line.count);
                     view! {
-                        <a class="ref-more" href=Route::linked(&id, way, line.kind, "").href()>
+                        <a class="ref-more" href=Route::linked(&id, way, line.kind, "").href() aria-label=name>
                             <span>{line.kind.label()}</span>
                             <span class="rel-count">{fmt::count(line.count)}</span>
                             {icons::chevron_right("ref-more-chevron")}
@@ -156,7 +157,8 @@ pub fn LinkPanel(
 }
 
 /// The address, the text and the number of entries of one name. A title that several entries of the
-/// kind have opens the results page, which lists them under it.
+/// kind have opens the results page with the title as the text. That is a text search inside the
+/// limit: it finds those entries, and also others that hold the same words.
 fn name_link(id: &EntryId, way: Way, line: &KindNames, name: &Name) -> (String, String, usize) {
     let href = match EntryId::parse(name.id.clone()) {
         Ok(entry) if name.entries == 1 => {
@@ -170,6 +172,16 @@ fn name_link(id: &EntryId, way: Way, line: &KindNames, name: &Name) -> (String, 
         _ => Route::linked(id, way, line.kind, name.title.clone()).href(),
     };
     (href, name.title.clone(), name.entries)
+}
+
+/// The accessible name of a long kind. It starts with the visible words, and says what the link opens
+/// to a reader who meets it in a list of links, where both panels can have a row `Rules 30`.
+fn more_name(way: Way, label: &str, count: usize) -> String {
+    let which = match way {
+        Way::Mentions => "that mention this one",
+        Way::MentionedIn => "that this one refers to",
+    };
+    format!("{label} {}, search the entries {which}", fmt::count(count))
 }
 
 fn at_anchor(id: &EntryId, anchor: Option<String>) -> String {
@@ -275,6 +287,18 @@ mod tests {
         assert_eq!(
             href(Way::Mentions, &name),
             "#/search?q=Overview&kind=rule&mentions=ref/feat/dodge"
+        );
+    }
+
+    #[test]
+    fn a_long_kind_says_its_direction_after_the_visible_words() {
+        assert_eq!(
+            more_name(Way::Mentions, "Items", 2625),
+            "Items 2,625, search the entries that mention this one"
+        );
+        assert_eq!(
+            more_name(Way::MentionedIn, "Rules", 30),
+            "Rules 30, search the entries that this one refers to"
         );
     }
 

@@ -85,6 +85,9 @@ installedTest("Mentioned in names a short kind in a line and opens a long kind a
   const long = panel.locator("a.ref-more");
   expect((await long.locator(".rel-count").allTextContents()).map(number)).toEqual(counts);
 
+  // Away from its panel, the name of the link still says what it opens.
+  await expect(long.first()).toHaveAccessibleName("Items 2,625, search the entries that mention this one");
+
   await long.filter({ hasText: /^Items/ }).click();
   await expect(page).toHaveURL(/#\/search\?kind=item&mentions=ref\/feat\/craft-wondrous-item$/);
   await expect(pills(page)).toHaveText(["Mentions Craft Wondrous Item", "Items"]);

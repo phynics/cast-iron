@@ -371,7 +371,7 @@ A recent search stores the scope it ran in (the kind and any facet), not only it
 
 The limit is a pill beside the pill of the kind: `Mentions Craft Wondrous Item`, `Mentioned in Domains`, with the accessible name `Remove limit: …`. While it is on, the row has no `Searching in`, because the pill says what the page lists. The field reads `Search these items`. Text, kinds, publications, facets, their counts, the spelling correction and the hint about inactive books all stay inside the limit, and no book section is in it. The limit counts as one filter: `Filters · 2`, and `Clear filters` drops it. `All entries` in the row of kinds keeps it; `All entries` in the empty state drops it. A search with this limit is not kept as a recent search.
 
-The number on the entry is the number of results. Both fold one title of one kind into one row (`search::fold_key`).
+The number on the entry is the number of results. Both fold one title of one kind into one row (`search::fold_key`). A revised feat is one row, also when only its revision holds the reference, and the filter counts include it once.
 
 An address that gives nothing to list never shows every entry. The empty state says why in one sentence (`The entry in this link isn't in your library. …`, `No entry in your library mentions {title}.`) and offers `Search without this limit`.
 
@@ -561,8 +561,8 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The lines are 44 px apart, and each name is a box as high as its line, so the boxes of two lines never overlap. With a fine pointer the lines are 1.95 apart. A name stays in one piece and breaks only when it is wider than the column.
-- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place.
-- **A title that several entries of the kind have** counts once, as on the results page, and shows how many it stands for: `Overview (2)`. It opens the results page with the title as the text.
+- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place. Its accessible name keeps the visible words first and adds the direction: `Items 2,625, search the entries that mention this one`, or `… that this one refers to`.
+- **A title that several entries of the kind have** counts once, as on the results page, and shows how many it stands for: `Overview (2)`. It opens the results page with the title as the text, a text search inside the limit, so other references that hold the same words can follow.
 - **Sections of this page** is the last line, when another entry links to a heading of this one. It lists each such heading once, as a link to it.
 - **What counts.** Only entries of active books, with a revision and its base as one. The entry itself, and the parts and archetypes that its relation panels list, are left out.
 

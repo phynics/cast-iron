@@ -6,6 +6,10 @@
 //! ```text
 //! #/                                 Home
 //! #/search?q=..&kind=spell&source=core-rulebook&facet=school:evocation
+//!                                    `kind`, `source` and `facet` repeat. One of two pairs limits
+//!                                    the search to the references of an entry (#1012):
+//!                                    `mentions=<entry id>` to the entries that refer to it,
+//!                                    `mentioned-in=<entry id>` to those that it refers to
 //! #/browse (Home)                    #/browse/kind/<slug>     #/browse/source/<id>
 //! #/books                            the books in priority tiers, oldest first inside each tier
 //!                                    (one order; `#/books?sort=..` and `#/browse/books` are
