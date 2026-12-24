@@ -283,41 +283,39 @@ test("The Race menu narrows the racial traits to one race, and Quick search take
   await expect(main.getByRole("link", { name: "Show all racial traits" })).toBeVisible();
 });
 
-// ---- Afflictions: the Type menu (#592) ----
+// ---- Afflictions and traps: menus that filter in place (#592, #931) ----
 
+const activeOf = (kind: string): any[] => [...corpus.entries.values()].filter((entry: any) => entry.kind === kind && activeIds.has(entry.id));
 const afflictionCount = activeStubs.filter((stub) => stub.kind === "affliction").length;
-const afflictionsOfType = (type: string) =>
-  [...corpus.entries.values()].filter(
-    (entry) => entry.kind === "affliction" && activeIds.has(entry.id) && (entry.tags ?? []).includes(type),
-  ).length;
+const afflictionsOfType = (type: string) => activeOf("affliction").filter((entry) => (entry.tags ?? []).includes(type));
+/** The saving throw the printed save names; a bare DC and a missing row name none. */
+const saveOf = (entry: any): string | undefined => entry.affliction?.save?.match(/^(Fortitude|Reflex|Will) /)?.[1];
 
-test("The affliction Type menu narrows the list in place, Back returns to all types, and Quick search takes the type", async ({ page }) => {
+test("The affliction Type and Save menus narrow the list in place, and Quick search takes the choices", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/affliction");
   const main = page.locator("main");
   const button = main.getByRole("button", { name: /^Type: / });
   await expect(button).toHaveText("Type: All types");
   await expect(main.locator(".list-count")).toHaveText(`${count(afflictionCount)} afflictions`);
-  const disease = afflictionsOfType("disease");
-  expect(disease).toBeGreaterThan(0);
-  expect(disease).toBeLessThan(afflictionCount);
+  const diseases = afflictionsOfType("disease");
+  expect(diseases.length).toBeGreaterThan(0);
+  expect(diseases.length).toBeLessThan(afflictionCount);
 
-  // Six types: a panel with no find field, the selected value marked.
+  // Six types: a panel with no find field.
   await button.click();
   const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("searchbox")).toHaveCount(0);
   const list = panel.getByRole("list", { name: "Affliction type" });
-  await expect(list.getByRole("link", { name: /^All types/ })).toHaveAttribute("aria-current", "true");
-  const labels = ["Addiction", "Curse", "Disease", "Infestation", "Insanity", "Poison"];
-  for (const label of labels) {
-    await expect(list.getByRole("link", { name: `${label}, ${count(afflictionsOfType(label.toLowerCase()))}`, exact: true })).toBeVisible();
+  for (const label of ["Addiction", "Curse", "Disease", "Infestation", "Insanity", "Poison"]) {
+    const n = afflictionsOfType(label.toLowerCase()).length;
+    await expect(list.getByRole("checkbox", { name: `Type ${label}, ${count(n)} afflictions`, exact: true })).toBeVisible();
   }
-  await list.getByRole("link", { name: `Disease, ${count(disease)}`, exact: true }).click();
-
+  await list.getByRole("checkbox", { name: /^Type Disease, / }).check();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/affliction?facet=affliction_type:disease");
-  await expect(main.locator(".list-count")).toHaveText(`${count(disease)} of ${count(afflictionCount)} afflictions · Show all`);
-  await expect(main.getByRole("button", { name: "Type: Disease" })).toBeFocused();
+  await expect(main.locator(".list-count")).toHaveText(`${count(diseases.length)} of ${count(afflictionCount)} afflictions · Show all`);
+  await expect(main.getByRole("button", { name: "Type: Disease" })).toBeVisible();
   // Rows are listed, and none is a creature's poison.
   await expect(main.locator(".entry-list a").first()).toBeVisible();
   await expect(main.getByRole("link", { name: /^Poison \(Ex\)/ })).toHaveCount(0);
@@ -334,14 +332,25 @@ test("The affliction Type menu narrows the list in place, Back returns to all ty
   await expect(main.getByRole("button", { name: "Type: All types" })).toBeVisible();
   await expect(main.locator(".list-count")).toHaveText(`${count(afflictionCount)} afflictions`);
 
-  // The search filter panel offers the type for afflictions.
+  // Save: an affliction without a named save is in no choice, and the list counts them.
+  const fortitude = activeOf("affliction").filter((entry) => saveOf(entry) === "Fortitude");
+  const unnamed = activeOf("affliction").filter((entry) => !saveOf(entry));
+  expect(unnamed.length).toBeGreaterThan(0);
+  await page.goto("#/browse/kind/affliction?facet=affliction_save:Fortitude");
+  await expect(main.getByRole("button", { name: "Save: Fortitude" })).toBeVisible();
+  await expect(main.locator(".list-count")).toHaveText(`${count(fortitude.length)} of ${count(afflictionCount)} afflictions · Show all`);
+  await expect(main.locator(".list-note")).toHaveText(`${count(unnamed.length)} afflictions are not listed: the library has no save for them.`);
+
+  // The search filter panel offers the type and the save for afflictions.
   await page.goto("#/search?q=poison&kind=affliction");
-  await expect(page.locator(".filters").getByRole("button", { name: "Affliction type: All types", exact: true })).toBeVisible();
+  const filters = page.locator(".filters");
+  await expect(filters.getByRole("button", { name: "Affliction type: All types", exact: true })).toBeVisible();
+  await expect(filters.getByRole("group", { name: "Save" }).getByRole("checkbox", { name: /^Fortitude/ })).toBeAttached();
 });
 
 test("The poison type lists the creature afflictions titled Poison (Ex)", async ({ page }) => {
   await installLibrary(page);
-  const poison = afflictionsOfType("poison");
+  const poison = afflictionsOfType("poison").length;
   expect(poison).toBeGreaterThan(0);
   await page.goto("#/browse/kind/affliction?facet=affliction_type:poison&l=P");
   const main = page.locator("main");
@@ -357,6 +366,56 @@ test("A type that holds no affliction shows the empty state with the way out", a
   await expect(main.getByText("No Lycanthropy afflictions in your active books.")).toBeVisible();
   await expect(main.getByRole("link", { name: "Show all afflictions" })).toBeVisible();
   await expect(main.getByRole("link", { name: "Manage books" })).toBeVisible();
+});
+
+test("Traps filter by type and CR, and can be ordered by CR", async ({ page }) => {
+  await installLibrary(page);
+  const traps = activeOf("trap");
+  const ofKind = (kind: string) => traps.filter((entry) => (entry.trap?.trap_type ?? "").split(" and ").includes(kind));
+  const atCr = (low: number, high: number) =>
+    traps.filter((entry) => entry.trap?.cr && entry.trap.cr.twenty_fourths >= low * 24 && entry.trap.cr.twenty_fourths <= high * 24);
+  // A trap that prints two types is listed under each.
+  const both = traps.filter((entry) => entry.trap?.trap_type === "mechanical and technological");
+  expect(both.length).toBeGreaterThan(0);
+  expect(ofKind("technological")).toEqual(expect.arrayContaining(both));
+
+  await page.goto("#/browse/kind/trap");
+  const main = page.locator("main");
+  const listCount = main.locator(".list-count");
+  await expect(listCount).toHaveText(`${count(traps.length)} traps`);
+  const open = async (group: string) => {
+    const button = main.getByRole("button", { name: new RegExp(`^${group}: `) });
+    await button.click();
+    return page.locator(`#${await button.getAttribute("aria-controls")}`);
+  };
+
+  const types = (await open("Type")).getByRole("list", { name: "Trap type" });
+  await types.getByRole("checkbox", { name: `Type Technological, ${count(ofKind("technological").length)} ${ofKind("technological").length === 1 ? "trap" : "traps"}`, exact: true }).check();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/trap?facet=trap_type:technological");
+  await expect(listCount).toHaveText(`${count(ofKind("technological").length)} of ${count(traps.length)} traps · Show all`);
+  await types.getByRole("checkbox", { name: /^Type Mechanical, / }).check();
+  await expect(listCount).toHaveText(`${count(ofKind("mechanical").length)} of ${count(traps.length)} traps · Show all`);
+
+  // The CR range of the creature list.
+  await page.goto("#/browse/kind/trap");
+  const cr = await open("CR");
+  await cr.getByRole("combobox", { name: "From" }).selectOption({ label: "2" });
+  await cr.getByRole("combobox", { name: "To" }).selectOption({ label: "4" });
+  await expect(main.getByRole("button", { name: "CR: 2 to 4" })).toBeVisible();
+  await expect(listCount).toHaveText(`${count(atCr(2, 4).length)} of ${count(traps.length)} traps · Show all`);
+
+  // By CR the rows stand under rating headings, and a short list has no jump bar.
+  await main.getByRole("combobox", { name: "Sort", exact: true }).selectOption({ label: "Highest CR" });
+  await expect.poll(() => new URL(page.url()).hash).toContain("sort=cr-desc");
+  await expect(main.locator(".letter-head").first()).toHaveText(/^CR 4 /);
+  await expect(main.getByRole("navigation", { name: "Jump to challenge rating" })).toHaveCount(0);
+
+  // The search filter panel offers both for traps, and counts traps.
+  await page.goto("#/search?q=trap&kind=trap");
+  const filters = page.locator(".filters");
+  await expect(filters.getByRole("group", { name: "Trap type" })).toBeAttached();
+  await filters.getByRole("button", { name: "CR: All CRs", exact: true }).click();
+  await expect(filters.getByRole("checkbox", { name: /^CR 1, [\d,]+ traps?$/ })).toBeVisible();
 });
 
 // ---- Feats: the filter menu, filtering in place, Feat chains and the chain marker (#193 PR 2) ----

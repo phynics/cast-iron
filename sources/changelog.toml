@@ -27,6 +27,8 @@ app = [
   "Searches for an exact phrase in quotation marks answer faster.",
   "The search results page responds a little faster while you type.",
   "Holding a die to roll it no longer selects text on an iPhone or iPad.",
+  "Traps can be filtered by type and challenge rating, and listed by challenge rating.",
+  "Afflictions can be filtered by saving throw. Their list now takes more than one choice and has a name field.",
   "A class page lists the favored class options that each race gives the class, with a link to the race.",
 ]
 library = []

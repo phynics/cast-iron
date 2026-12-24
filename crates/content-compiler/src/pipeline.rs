@@ -530,6 +530,20 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 }
             }
         }
+        // Traps and afflictions keep `fields = none`: their statistics come from the printed rows.
+        if let Some(trap) = &entry.trap {
+            // `mechanical and technological` is a trap of each.
+            for kind in trap.trap_type.iter().flat_map(|kinds| kinds.split(" and ")) {
+                push(&mut facets, "trap_type", kind);
+            }
+            if let Some(cr) = trap.cr {
+                push(&mut facets, "cr", &cr.display());
+            }
+        }
+        let save = entry.affliction.as_ref().and_then(|a| a.save.as_deref());
+        if let Some(save) = save.and_then(save_name) {
+            push(&mut facets, "affliction_save", save);
+        }
         // A race's group is an optional entry field, not part of `TypedFields`.
         if let Some(group) = entry.race_group {
             push(&mut facets, "race_group", group.slug());
@@ -557,6 +571,14 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
         }
     }
     out
+}
+
+/// The saving throw that a printed save names: `Fortitude DC 17` is `Fortitude`, and `DC 22`
+/// names none.
+fn save_name(save: &str) -> Option<&str> {
+    save.split(' ')
+        .next()
+        .filter(|name| ["Fortitude", "Reflex", "Will"].contains(name))
 }
 
 /// Whether a creature is an `npc` or a `monster` (#910). The corpus says so in two ways: the entries
@@ -1396,6 +1418,58 @@ mod tests {
         ] {
             assert!(!facets.contains_key(&EntryId::parse(id).unwrap()), "{id}");
         }
+    }
+
+    #[test]
+    fn trap_and_affliction_facets_come_from_the_printed_rows() {
+        let trap = |id: &str, kind: &str, cr: Option<&str>| {
+            let mut trap = entry(id, EntryKind::Trap, 0);
+            trap.trap = Some(Box::new(cast_iron_schema::TrapFields {
+                trap_type: Some(kind.into()),
+                cr: cr.and_then(cast_iron_schema::ChallengeRating::parse),
+                ..Default::default()
+            }));
+            trap
+        };
+        let affliction = |id: &str, save: Option<&str>| {
+            let mut affliction = entry(id, EntryKind::Affliction, 0);
+            affliction.affliction = Some(Box::new(cast_iron_schema::AfflictionFields {
+                save: save.map(Into::into),
+                ..Default::default()
+            }));
+            affliction
+        };
+        let facets = canonical_facets(&[
+            trap("ref/trap/pit", "mechanical", Some("1/3")),
+            trap("ref/trap/ray", "mechanical and technological", None),
+            trap("ref/trap/rune", "magic and technological", Some("5")),
+            affliction("ref/affliction/fort", Some("Fortitude DC 17")),
+            affliction("ref/affliction/will", Some("Will DC 14")),
+            affliction("ref/affliction/unnamed", Some("DC 22")),
+            affliction("ref/affliction/unprinted", None),
+        ]);
+        let of = |id: &str| {
+            facets
+                .get(&EntryId::parse(id).unwrap())
+                .into_iter()
+                .flatten()
+                .map(|(field, value)| format!("{field}:{value}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of("ref/trap/pit"), ["trap_type:mechanical", "cr:1/3"]);
+        assert_eq!(
+            of("ref/trap/ray"),
+            ["trap_type:mechanical", "trap_type:technological"]
+        );
+        assert_eq!(
+            of("ref/trap/rune"),
+            ["trap_type:magic", "trap_type:technological", "cr:5"]
+        );
+        assert_eq!(of("ref/affliction/fort"), ["affliction_save:Fortitude"]);
+        assert_eq!(of("ref/affliction/will"), ["affliction_save:Will"]);
+        // A save is never guessed: a bare DC and a missing row have none.
+        assert!(of("ref/affliction/unnamed").is_empty());
+        assert!(of("ref/affliction/unprinted").is_empty());
     }
 
     #[test]

@@ -80,6 +80,8 @@ largest_file_bytes = 30970000
 # The app version and what each release changed (#1008, #1011): reading the notes of a shell and of a
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
+# The affliction and trap lists filter in place (#931): their facets, two menus and the order of the
+# traps by CR. Added 3,043 bytes. Measured 4,177,262 bytes.
 # The races with a favored class option on a class page (#942): the small index, its pick logic and
-# the list with each race's printed text. Added 20,476 bytes. Measured 4,194,695 bytes.
-wasm_bytes = 4197000
+# the list with each race's printed text. Added 20,864 bytes. Measured 4,198,126 bytes.
+wasm_bytes = 4199000

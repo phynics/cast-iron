@@ -1,4 +1,4 @@
-//! Challenge ratings of the creature list (#910): the scale of the range menu, and which ratings a
+//! Challenge ratings of the creature and trap lists (#910, #931): the scale of the range menu, and which ratings a
 //! range chooses.
 //!
 //! A range is a shortcut for ticks. Choosing 5 to 8 ticks 5, 6, 7 and 8, so the route holds plain
