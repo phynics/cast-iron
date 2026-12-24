@@ -349,6 +349,7 @@ fn a_corpus_compiles_to_a_verified_library_with_the_same_bytes_every_time() {
             "option-groups.json",
             "trades.json",
             "feat-prerequisites.json",
+            "favored-class-options.json",
         ] {
             assert!(
                 derived.iter().any(|path| path.ends_with(name)),

@@ -132,6 +132,21 @@ pub fn keyed_headings(body: &[Block]) -> Vec<(&Block, Option<String>)> {
     keyed
 }
 
+/// Where the section of the heading at `at` ends: the index of the next top-level block that is a
+/// heading of its level or above, else the length of the body.
+pub fn section_end(body: &[Block], at: usize) -> usize {
+    let level = |block: &Block| match block {
+        Block::Heading { level, .. } => Some(*level),
+        _ => None,
+    };
+    let Some(top) = body.get(at).and_then(level) else {
+        return body.len();
+    };
+    (at + 1..body.len())
+        .find(|&index| level(&body[index]).is_some_and(|found| found <= top))
+        .unwrap_or(body.len())
+}
+
 /// The top-level heading where a class page can insert an option row. Nested headings
 /// participate in key disambiguation, but a row cannot be inserted inside a quote or list.
 pub fn granting_heading(body: &[Block], anchor: &str) -> Option<usize> {

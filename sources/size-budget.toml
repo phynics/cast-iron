@@ -84,4 +84,6 @@ largest_file_bytes = 30970000
 # traps by CR. Added 3,043 bytes. Measured 4,177,262 bytes.
 # The item list filters by price range and lists by price (#943): the ranges, the price on a row and
 # the second order of the in-place list. Added 6,804 bytes. Measured 4,184,066 bytes.
-wasm_bytes = 4185000
+# The races with a favored class option on a class page (#942): the small index, its pick logic and
+# the list with each race's printed text. Added 21,604 bytes. Measured 4,206,045 bytes.
+wasm_bytes = 4207000
