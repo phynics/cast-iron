@@ -304,6 +304,7 @@ test("Dice stand beside the result with the last rolls on a wide screen and a ph
   expect(before.y + before.height).toBeLessThanOrEqual(390);
   await activate(roll, isMobile);
   const total = (await page.locator(".dice-total").textContent())!;
+  await expect(last(page).locator("ol")).toHaveAttribute("role", "list");
   const rows = last(page).getByRole("listitem");
   await expect(rows).toHaveText([`d8 + 2d6${total}`]);
 
@@ -345,6 +346,36 @@ test("Dice stand beside the result with the last rolls on a wide screen and a ph
   await page.getByRole("link", { name: "Dice", exact: true }).click();
   await expect(status(page)).toHaveText(EMPTY_HINT);
   await expect(last(page)).toHaveCount(0);
+});
+
+test("Dice keep Roll in view on a phone held sideways, also between the bars of a browser (#1015)", async ({ page, isMobile }) => {
+  const roll = button(page, "Roll");
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  for (const [width, height] of [[844, 390], [844, 340], [667, 320]]) {
+    await page.setViewportSize({ width, height });
+    const label = `${width} x ${height}`;
+    const bar = await box(nav);
+    const end = bar.y > height / 2 ? bar.y : height;
+    const before = await box(roll);
+    expect(before.y + before.height, label).toBeLessThanOrEqual(end);
+    for (const die of ["d8", "d6", "d6"]) await activate(button(page, die), isMobile);
+    await activate(roll, isMobile);
+    await expect(faces(page)).toHaveCount(3);
+    const after = await box(roll);
+    expect(after.y + after.height, label).toBeLessThanOrEqual(end);
+    // Below 48 rem the tab bar takes the room that the fullest pool needs, and a press can scroll the
+    // page by the few pixels that keep a control clear of the bar.
+    if (width === 844) {
+      expect(after, label).toEqual(before);
+      for (const die of ["d4", "d10", "d12", "d20", "d100"]) await activate(button(page, die), isMobile);
+      for (let i = 0; i < 12; i++) await activate(button(page, "d6"), isMobile);
+      await expect(page.locator(".dice-limit")).toBeVisible();
+      await activate(roll, isMobile);
+      await expect(faces(page)).toHaveCount(20);
+      expect(await box(roll), label).toEqual(before);
+    }
+    await activate(button(page, "Clear pool"), isMobile);
+  }
 });
 
 test("Dice fit narrow screens and 200% text without sideways scrolling (#1015)", async ({ page, isMobile }) => {

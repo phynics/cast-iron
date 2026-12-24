@@ -445,7 +445,7 @@ pub fn Dice() -> impl IntoView {
                 </div>
                 <section class="dice-last" aria-labelledby="dice-last-title" hidden>
                     <h2 id="dice-last-title">"Last rolls"</h2>
-                    <ol></ol>
+                    <ol role="list"></ol>
                 </section>
             </div>
             <p class="sr-only dice-status" role="status"></p>
