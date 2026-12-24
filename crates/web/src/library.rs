@@ -711,11 +711,16 @@ impl Library {
     }
 
     /// Reads the stored set again, for a page that comes back into view after another tab may have
-    /// changed it. A set that cannot be read leaves the page as it is.
-    pub async fn refresh_selection(&self) {
+    /// changed it. A set that cannot be read leaves the page as it is. `before_change` runs just
+    /// before another set is shown.
+    pub async fn refresh_selection(&self, before_change: fn()) {
         let _slot = self.wait_for_write_slot().await;
         if let Ok(stored) = store::stored_disabled_books().await {
-            self.show_selection(stored.unwrap_or_default());
+            let stored = stored.unwrap_or_default();
+            if stored != *self.0.disabled_books.borrow() {
+                before_change();
+            }
+            self.show_selection(stored);
         }
     }
 

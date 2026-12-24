@@ -124,14 +124,16 @@ pub fn scroll_nearest(element: &web_sys::Element) {
 }
 
 /// True while the viewport is at least 64 rem wide (the side-panel breakpoint of the stylesheet).
-/// It is read on load and follows the media query while the owner lives.
 pub fn at_least_64rem() -> ReadSignal<bool> {
+    matches_media("(min-width: 64rem)")
+}
+
+/// Whether the media query holds. It is read on load and followed while the owner lives.
+pub fn matches_media(query: &str) -> ReadSignal<bool> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     let (wide, set_wide) = signal(false);
-    let Some(query) =
-        web_sys::window().and_then(|w| w.match_media("(min-width: 64rem)").ok().flatten())
-    else {
+    let Some(query) = web_sys::window().and_then(|w| w.match_media(query).ok().flatten()) else {
         return wide;
     };
     set_wide.set(query.matches());

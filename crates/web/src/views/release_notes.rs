@@ -44,6 +44,17 @@ pub fn waiting(mut since: NotesSince, row: &str) -> Option<AnyView> {
     Some(fold(summary, body))
 }
 
+/// For an update that has no notes because its rules have the installed tag (#1044): the library
+/// was only prepared again, and the download needs a reason.
+pub fn same_rules(
+    since: &NotesSince,
+    installed: Option<&str>,
+    offered: Option<&str>,
+) -> Option<&'static str> {
+    (since.releases.is_empty() && installed.is_some() && installed == offered)
+        .then_some("The rules are the same. They were prepared again for new features.")
+}
+
 fn waiting_summary(since: &NotesSince, row: &str) -> Option<String> {
     let first = since.releases.first()?;
     let count = since.releases.len();
@@ -121,5 +132,29 @@ mod tests {
             Some("What changes in v0.2.12")
         );
         assert_eq!(summary(Some("v0.2.12")), None);
+    }
+
+    #[test]
+    fn only_an_update_with_the_installed_rules_and_no_notes_says_so() {
+        let release = |version: &str| ReleaseNotes {
+            version: version.to_string(),
+            date: None,
+            notes: vec!["New rules.".to_string()],
+        };
+        let says = |releases: &[ReleaseNotes], installed, offered| {
+            same_rules(&notes_since(releases, installed), installed, offered).is_some()
+        };
+        let old = [release("v0.1.87")];
+        let new = [release("v0.1.88"), release("v0.1.87")];
+        // The same tag.
+        assert!(says(&old, Some("v0.1.87"), Some("v0.1.87")));
+        // A new tag with notes, and without them.
+        assert!(!says(&new, Some("v0.1.87"), Some("v0.1.88")));
+        assert!(!says(&old, Some("v0.1.87"), Some("v0.1.88")));
+        // No installed library tag.
+        assert!(!says(&old, None, Some("v0.1.87")));
+        // An old manifest or saved check without a tag, on one side or both.
+        assert!(!says(&[], Some("v0.1.87"), None));
+        assert!(!says(&[], None, None));
     }
 }

@@ -457,11 +457,11 @@ fn skip_to_main(event: leptos::ev::MouseEvent) {
 }
 
 /// Follows the book choice of another tab: each time this page gets the focus or comes back into
-/// view it reads the stored set again.
+/// view it reads the stored set again. The page keeps the reader's place when it is another set.
 fn follow_book_choice(library: Library) {
     let read = move || {
         let library = library.clone();
-        spawn_local(async move { library.refresh_selection().await });
+        spawn_local(async move { library.refresh_selection(route::hold_place).await });
     };
     let shown = read.clone();
     let focus = window_event_listener(leptos::ev::focus, move |_| read());
@@ -594,8 +594,11 @@ fn Reader(library: Library) -> impl IntoView {
                 return;
             }
             if route::restores_offset() {
-                // Between two sections of the page on screen the focus goes with the section.
-                route::return_focus(section_jump, to_main);
+                // Between two sections of the page on screen the focus goes with the section. A
+                // reload leaves the focus alone as each first load does, but for such a section.
+                if !first || route.section().is_some() {
+                    route::return_focus(first || section_jump, to_main);
+                }
             } else if to_main {
                 focus_main();
             }

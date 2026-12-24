@@ -2,7 +2,7 @@
 title: "Back returns to the offset, and closes a full-screen dialog"
 date: 2026-12-23
 status: partly-superseded
-superseded_by: ["2026-12-24-one-owner-for-the-place-after-back"]
+superseded_by: ["2026-12-24-one-owner-for-the-place-after-back", "2026-12-24-a-reload-keeps-the-place"]
 issues: [956, 971]
 prs: []
 area: ui

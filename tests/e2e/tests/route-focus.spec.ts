@@ -547,6 +547,22 @@ const pageKinds: PageKind[] = [
   { kind: "spell", address: "#/entry/ref/spell/wish", row: (page) => page.locator("article.entry a:visible").last() },
   { kind: "kind list", address: "#/browse/kind/feat?l=P", row: (page) => page.locator("main .entry-list a").nth(60) },
   { kind: "short kind list", address: "#/browse/kind/class", row: (page) => page.locator("main .entry-list a").nth(40) },
+  {
+    kind: "kind list with an open fold",
+    address: "#/browse/kind/racial_trait?l=A",
+    open: ["main .source-variants >> nth=1 >> summary"],
+    row: (page) => page.locator("main .source-variants[open] a").last(),
+  },
+  {
+    kind: "feat chains",
+    address: "#/feats/chains",
+    open: [
+      ".chain-heads > li:nth-child(1) > details > summary",
+      ".chain-heads > li:nth-child(1) .chain-branch >> nth=-1 >> summary >> nth=0",
+      ".chain-heads > li:nth-child(3) > details > summary",
+    ],
+    row: (page) => page.locator(".chain-heads > li:nth-child(1) .chain-branch > details[open] > .chain-go a").first(),
+  },
   { kind: "spell list", address: "#/spells/Wizard", row: (page) => page.locator("main .spell-name").nth(200) },
   // The first visit to an entry puts `Continue reading` above the rows.
   { kind: "book page", address: "#/browse/book/core-rulebook?kind=item", row: (page) => page.locator("ul.book-rows > li > a").nth(300) },
@@ -617,6 +633,127 @@ test("Back to another part of the same book page finds the row that was left far
   await expect(page).toHaveURL(/kind=item$/);
   await expectInPlace(page, row, left);
 });
+
+/** Scrolls to a row far down the items of a long book and returns it, when its page numbers are there. */
+async function farDownItems(page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/book/core-rulebook?kind=item");
+  const rows = page.locator("ul.book-rows > li");
+  const row = rows.nth(300).locator("a").first();
+  await expect(rows.nth(300)).toContainText(/p\. \d/);
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page, 20);
+  return row;
+}
+
+test("A reload keeps the place in a long list, by the row and not by the offset (#1066)", async ({ page }) => {
+  const row = await farDownItems(page);
+  const left = await inView(row);
+  await page.reload();
+  await expectInPlace(page, row, left);
+  // As on each first load, nothing takes the focus.
+  await expect(row).not.toBeFocused();
+
+  // The page is 500 px higher above the row than it was, as after an update of the library.
+  await page.addInitScript(() => {
+    const places = JSON.parse(sessionStorage.getItem("cast-iron.places")!);
+    const id = places.on_screen[0];
+    for (const [entry, left] of places.entries) if (entry === id) left.y -= 500;
+    sessionStorage.setItem("cast-iron.places", JSON.stringify(places));
+  });
+  await page.reload();
+  await expectInPlace(page, row, left);
+});
+
+test("Back after a reload returns to the row that was left, and a new visit opens at the top (#1066)", async ({ page }) => {
+  const row = await farDownItems(page);
+  const left = await leaveBy(page, row);
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.goBack();
+  await expectInPlace(page, row, left);
+  await expect(row).toBeFocused();
+  await page.evaluate(() => { location.hash = "#/browse/book/core-rulebook?kind=feat"; });
+  await expect(page).toHaveURL(/kind=feat$/);
+  await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
+});
+
+test("An address that is new to its history entry opens at its section, and a reload stays there (#1066)", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/");
+  await expect(page.locator("main .cat").first()).toBeVisible();
+  await frames(page, 5);
+  // The entry keeps its mark, and the app does not see the change.
+  await page.evaluate(() => history.replaceState(history.state, "", "#/entry/ref/class/wizard?s=archetypes"));
+  await page.reload();
+  const heading = page.locator('[data-class-section="archetypes"]');
+  await expect(heading).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  await frames(page, 20);
+  const left = await inView(heading);
+  await page.reload();
+  await expectInPlace(page, heading, left);
+});
+
+test("A choice of books in another tab keeps the row in place and the lists open, also when their counts change (#1066)", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/entry/ref/feat/power-attack");
+  const list = page.locator('section[aria-labelledby="rel-leads"] details.backlink-more');
+  await list.locator("summary").click();
+  const row = list.getByRole("link", { name: "Improved Sunder", exact: true });
+  await expect(row).toBeAttached();
+  await frames(page, 10);
+  // The first link in view is the one that is held. Rows below it can go with their books.
+  await row.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await frames(page);
+  const count = () => list.locator("summary").innerText();
+
+  const other = await context.newPage();
+  await other.goto("#/books/manage");
+  const choose = async (name: string) => {
+    await other.getByRole("button", { name, exact: true }).click();
+    await expect(other.getByRole("status").filter({ hasText: `Applied ${name}.` })).toBeVisible();
+    await page.bringToFront();
+    // Two pages of one window do not take the focus from each other here.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  };
+  let before = await count();
+  const left = await inView(row);
+  await choose("Paizo Rulebooks");
+  await expect.poll(count).not.toBe(before);
+  await expectInPlace(page, row, left);
+
+  before = await count();
+  const again = await leaveBy(page, row);
+  await expect(page.getByTestId("entry-title")).toContainText("Improved Sunder");
+  await choose("Paizo Everything");
+  await page.goBack();
+  await expect.poll(count).not.toBe(before);
+  await expectInPlace(page, row, again);
+  await expect(row).toBeFocused();
+});
+
+for (const record of ["damaged", "blocked"]) {
+  test(`With a ${record} record a reload opens the page as a first visit does (#1066)`, async ({ page }) => {
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    const row = await farDownItems(page);
+    await page.addInitScript((record) => {
+      if (record === "damaged") sessionStorage.setItem("cast-iron.places", '{"format":1,"entries":[[');
+      else Object.defineProperty(window, "sessionStorage", { get: () => { throw new DOMException("", "SecurityError"); } });
+    }, record);
+    await page.reload();
+    await expect(row).toBeAttached();
+    await frames(page, 20);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await leaveBy(page, row);
+    await expect(page.getByTestId("entry-title")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
 
 test("After Back the next Tab goes on from the link that was left, and a link that is gone gives <main> the focus (#1033)", async ({ page, browserName }) => {
   // One column, so that the next link is the next row.

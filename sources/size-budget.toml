@@ -107,6 +107,10 @@ largest_file_bytes = 30970000
 # 4,404,763 bytes.
 # One owner for the place after Back (#1033), about 2 KB alone. Measured 4,412,805 bytes with #1016 in the
 # full CI run on main.
+# A reload keeps the place on the page (#1066): the JSON writer and reader of the saved places. Added about
+# 16.4 KB. Measured 4,429,438 bytes.
+# Identifiers on disclosures, and the hold for a choice of books in another tab (#1066): added about 2.5 KB.
+# Measured 4,431,953 bytes.
 # A search starts with the key press, and the rows come before the files of the rules (the decision
 # 2026-12-24-search-starts-with-the-key): the index read as a stream, the notes on listed rules, and spell
 # lists drawn in frames. Added 8,128 bytes. Measured 4,421,151 bytes.

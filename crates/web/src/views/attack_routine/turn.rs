@@ -1,0 +1,521 @@
+//! The options of the turn, what lasts longer, and the sheets of both.
+
+use super::*;
+use crate::attack_routine::signed;
+
+const TURN: &str = "attack-turn";
+
+pub(super) fn turn(page: Page) -> AnyView {
+    let sheet = page.session.sheet;
+    let sequence = page.sequence;
+    let feat_row = move |feat: Feat| {
+        let shown = derive(move || {
+            sheet.with(|s| {
+                s.who.has.feat(feat) && sequence.with(|all| s.blocked(feat, all).is_none())
+            })
+        });
+        let row = Row::switch(
+            feat.label(),
+            read_for(sheet, feat, |s, feat| s.combat.feat(feat)),
+            write_for(sheet, feat, |s, on, feat| s.combat.set_feat(feat, on)),
+        );
+        let effect = read_for(sheet, feat, |s, feat| s.effect(feat));
+        when(shown, vec![row.note(effect).view()])
+    };
+    let ki = Row::switch(
+        "Ki attack",
+        read(sheet, |s| s.combat.ki),
+        write(sheet, |s, on| s.combat.ki = on),
+    );
+    let spellstrike = Row::open("Spellstrike", page.opens(spellstrike_sheet))
+        .value(read(sheet, |s| s.combat.spellstrike.label().to_string()))
+        .note(read(sheet, |s| {
+            let free = s.grip() == Grip::One;
+            if free { "" } else { "Needs a free hand" }.to_string()
+        }));
+    let casting = step(
+        "Defensive casting penalty",
+        read(sheet, |s| s.combat.casting_penalty),
+        write(sheet, |s, n| s.combat.casting_penalty = n),
+    );
+    let naturals = Row::switch(
+        "Natural attacks too",
+        read(sheet, |s| s.combat.natural),
+        write(sheet, |s, on| s.combat.natural = on),
+    );
+    let haste = Row::switch(
+        "Haste",
+        read(sheet, |s| s.combat.haste),
+        write(sheet, |s, on| s.combat.haste = on),
+    );
+    let extra = Row::switch(
+        "Extra attack",
+        read(sheet, |s| s.combat.extra),
+        write(sheet, |s, on| s.combat.extra = on),
+    );
+    let defensive = Row::switch(
+        "Fight defensively",
+        read(sheet, |s| s.combat.defensive),
+        write(sheet, |s, on| s.combat.defensive = on),
+    );
+    let list = rows(vec![
+        Row::open("Routine", page.opens(routine_sheet))
+            .value(read(sheet, |s| s.routine.label().to_string()))
+            .view(),
+        when(
+            read(sheet, Worksheet::has_ki),
+            vec![ki.note(read(sheet, Worksheet::ki_effect)).view()],
+        ),
+        when(
+            read(sheet, |s| s.routine == Routine::SpellCombat),
+            vec![spellstrike.view(), casting.count(0, 99).view()],
+        ),
+        when(
+            read(sheet, |s| {
+                s.has_naturals() && s.routine != Routine::Natural && s.allows_naturals()
+            }),
+            vec![
+                naturals
+                    .note(read(sheet, |s| {
+                        let to_hit = if s.who.multiattack { "−2" } else { "−5" };
+                        format!("{to_hit} to hit, half Strength")
+                    }))
+                    .view(),
+            ],
+        ),
+        feat_row(Feat::Power),
+        feat_row(Feat::Aim),
+        feat_row(Feat::Rapid),
+        feat_row(Feat::Many),
+        when(
+            read(sheet, |s| !s.who.has.seen),
+            vec![
+                Row::open(
+                    "Feats and ways to attack",
+                    page.opens(character::character_sheet),
+                )
+                .calls(true)
+                .view(),
+            ],
+        ),
+        haste
+            .note(read(sheet, |s| {
+                let more = if s.routine.full() {
+                    ", one more roll"
+                } else {
+                    ""
+                };
+                format!("+1 to hit{more}")
+            }))
+            .view(),
+        when(
+            read(sheet, |s| s.routine.full() && !s.combat.haste),
+            vec![extra.view()],
+        ),
+        step(
+            "Other to hit",
+            read(sheet, |s| s.combat.attack),
+            write(sheet, |s, n| s.combat.attack = n),
+        )
+        .view(),
+        step(
+            "Other damage",
+            read(sheet, |s| s.combat.damage),
+            write(sheet, |s, n| s.combat.damage = n),
+        )
+        .view(),
+        roll::change_rows(page, None),
+        feat_row(Feat::Expertise),
+        defensive
+            .note(read(sheet, |s| {
+                format!(
+                    "−4 to hit, {} AC",
+                    if s.who.acrobatics { "+3" } else { "+2" }
+                )
+            }))
+            .view(),
+        Row::open(
+            "Add a change",
+            on(move |opener| page.add_change(None, opener)),
+        )
+        .view(),
+        live({
+            let blocked = memo(move || blocked(page));
+            move || {
+                let list = blocked.get().into_iter();
+                list.map(|(names, reason)| unusable(names, reason))
+                    .collect::<Vec<_>>()
+                    .into_any()
+            }
+        }),
+    ]);
+    let dodge = derive(move || match sequence.with(|s| s.dodge) {
+        0 => String::new(),
+        dodge => format!("{} dodge AC", signed(dodge)),
+    });
+    let clear = button(
+        "text-btn",
+        "Clear turn",
+        on(move |_| {
+            // The button goes away with its own press.
+            focus_id(TURN);
+            page.session
+                .act("Turn cleared.", |all| all.current.clear_turn());
+        }),
+    );
+    view! {
+        <section aria-labelledby=TURN hidden=move || sheet.with(|s| s.weapons.is_empty())>
+            <div class="tool-rows-head">
+                <h2 id=TURN tabindex="-1">"This turn"</h2>
+                <output aria-label="Dodge AC bonus">{words(dodge)}</output>
+                {when(read(sheet, Worksheet::has_turn), vec![clear])}
+            </div>
+            {list}
+        </section>
+    }
+    .into_fresh()
+}
+
+/// What the character has and the turn cannot use, with the reason.
+fn blocked(page: Page) -> Vec<(String, &'static str)> {
+    let mut list: Vec<(String, &'static str)> = Vec::new();
+    let mut add = |name: String, reason| match list.iter_mut().find(|(_, other)| *other == reason) {
+        Some((names, _)) => {
+            names.push_str(", ");
+            names.push_str(&name);
+        }
+        None => list.push((name, reason)),
+    };
+    page.session.sheet.with(|s| {
+        if s.combat.haste {
+            add("Extra attack".into(), "Does not add to haste");
+        } else if !s.routine.full() {
+            add("Extra attack".into(), "Needs a full attack");
+        }
+        for &feat in Feat::ALL {
+            if s.who.has.feat(feat)
+                && let Some(reason) = page.sequence.with(|all| s.blocked(feat, all))
+            {
+                let on = if s.combat.feat(feat) { " (on)" } else { "" };
+                add(format!("{}{on}", feat.label()), reason);
+            }
+        }
+    });
+    list
+}
+
+/// The word of a natural attack: `Primary, 2 attacks`.
+fn natural_line(natural: Natural) -> String {
+    let kind = if natural.secondary {
+        "Secondary"
+    } else {
+        "Primary"
+    };
+    match natural.attacks {
+        1 => kind.into(),
+        count => format!("{kind}, {count} attacks"),
+    }
+}
+
+fn held(sheet: &Worksheet, hand: Hand) -> Option<WeaponId> {
+    match hand {
+        Hand::Off => sheet.who.off,
+        Hand::Primary => sheet.who.primary,
+    }
+}
+
+fn hand_name(sheet: &Worksheet, hand: Hand) -> String {
+    match hand {
+        Hand::Off => "Off hand",
+        Hand::Primary if sheet.grip() == Grip::Pair => "Primary weapon",
+        Hand::Primary => "Weapon",
+    }
+    .into()
+}
+
+pub(super) fn setup(page: Page) -> AnyView {
+    let sheet = page.session.sheet;
+    let hand_row = move |hand: Hand, open: fn(Page) -> AnyView| {
+        Row::open(read_for(sheet, hand, hand_name), page.opens(open))
+            .value(derive(move || {
+                page.weapon_name(sheet.with(|s| held(s, hand)))
+            }))
+            .calls(read_for(sheet, hand, |s, hand| {
+                held(s, hand).and_then(|id| s.weapon(id)).is_none()
+            }))
+            .view()
+    };
+    let grip = Row::open("Grip", page.opens(grip_sheet))
+        .value(read(sheet, |s| s.grip().label().to_string()))
+        .note(read(sheet, |s| {
+            s.grip_note().unwrap_or_default().to_string()
+        }));
+    let swap = Row::act(
+        "Swap hands",
+        on(move |_| sheet.update(|s| std::mem::swap(&mut s.who.primary, &mut s.who.off))),
+    );
+    let naturals = read(sheet, |s| {
+        if s.has_naturals() {
+            s.naturals().map(|(id, _)| id.0).collect()
+        } else {
+            Vec::new()
+        }
+    });
+    let natural_row = move |id: u32| {
+        let id = WeaponId(id);
+        Row::open(
+            derive(move || page.weapon_name(Some(id))),
+            on(move |opener| page.edit_weapon(id, opener)),
+        )
+        .value(read_for(sheet, id, |s, id| {
+            let natural = s.weapon(id).and_then(|weapon| weapon.natural);
+            natural.map(natural_line).unwrap_or_default()
+        }))
+        .view()
+    };
+    let list = rows(vec![
+        when(
+            read(sheet, |s| s.routine != Routine::Natural),
+            vec![
+                hand_row(Hand::Primary, |page| weapons_sheet(page, Hand::Primary)),
+                when(
+                    // A bow has one grip. A crossbow can have a second one beside it.
+                    read(sheet, |s| {
+                        let weapon = s.who.primary.and_then(|id| s.weapon(id));
+                        let bow = |w: &Weapon| matches!(w.family, Family::Bow | Family::Composite);
+                        s.grip() == Grip::Pair || !weapon.is_some_and(bow)
+                    }),
+                    vec![grip.view()],
+                ),
+                when(
+                    read(sheet, |s| s.grip() == Grip::Pair),
+                    vec![
+                        hand_row(Hand::Off, |page| weapons_sheet(page, Hand::Off)),
+                        swap.view(),
+                    ],
+                ),
+            ],
+        ),
+        keyed(naturals, natural_row),
+        when(
+            read(sheet, Worksheet::has_naturals),
+            vec![
+                Row::act(
+                    "Add natural attack",
+                    on(move |opener| page.add_weapon(None, opener)),
+                )
+                .view(),
+            ],
+        ),
+        Row::open("Character", page.opens(character::character_sheet))
+            .note(read(sheet, character::values_line))
+            .view(),
+        Row::open("Named attack, copy, reset", page.opens(more_sheet)).view(),
+    ]);
+    let empty = read(sheet, |s| s.weapons.is_empty());
+    let add = button(
+        "btn btn-primary attack-add",
+        "Add weapon",
+        on(move |opener| page.add_weapon(Some(Hand::Primary), opener)),
+    );
+    let checklist = Row::open(
+        "Feats and ways to attack",
+        page.opens(character::character_sheet),
+    )
+    .note(read(sheet, |s| {
+        if s.who.has.seen {
+            character::values_line(s)
+        } else {
+            String::new()
+        }
+    }));
+    view! {
+        <section aria-labelledby="attack-setup">
+            <div class="tool-rows-head"><h2 id="attack-setup">"Setup"</h2></div>
+            {vec![
+                when(empty, vec![add]),
+                when(derive(move || !empty.get()), vec![list]),
+                when(derive(move || page.shows_values()), vec![character::values(page)]),
+                when(empty, vec![rows(vec![checklist.view()])]),
+            ]}
+        </section>
+    }
+    .into_fresh()
+}
+
+/// The choices of one value of the worksheet, as a sheet.
+fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
+    page: Page,
+    title: &'static str,
+    all: Vec<(T, &'static str)>,
+    get: fn(&Worksheet) -> T,
+    set: fn(&mut Worksheet, T),
+) -> AnyView {
+    let sheet = page.session.sheet;
+    let group = own_id();
+    let picks = all.into_iter().map(|(item, name)| {
+        Row::pick(
+            group.clone(),
+            name,
+            derive(move || sheet.with(get) == item),
+            on(move |()| sheet.update(|s| set(s, item))),
+        )
+        .view()
+    });
+    let body = vec![rows(picks.collect())];
+    (page.sheets).frame(words(title), page.short_result(), body, page.sheets.done())
+}
+
+fn routine_sheet(page: Page) -> AnyView {
+    let routines = page.session.sheet.with_untracked(Worksheet::routines);
+    let all = routines.into_iter().map(|item| (item, item.label()));
+    picks(
+        page,
+        "Routine",
+        all.collect(),
+        |s| s.routine,
+        Worksheet::choose_routine,
+    )
+}
+
+fn spellstrike_sheet(page: Page) -> AnyView {
+    let all = Spellstrike::ALL.iter().map(|&item| (item, item.label()));
+    picks(
+        page,
+        "Spellstrike",
+        all.collect(),
+        |s| s.combat.spellstrike,
+        |s, choice| s.combat.spellstrike = choice,
+    )
+}
+
+fn grip_sheet(page: Page) -> AnyView {
+    let all = Grip::ALL.iter().map(|&item| (item, item.label()));
+    picks(
+        page,
+        "Grip",
+        all.collect(),
+        Worksheet::grip,
+        Worksheet::set_grip,
+    )
+}
+
+/// The weapons for one hand. A tap uses one, and Edit opens its form.
+fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
+    let sheet = page.session.sheet;
+    let ids = read(sheet, |s| {
+        let list = s.weapons.iter();
+        list.filter(|(_, weapon)| weapon.natural.is_none())
+            .map(|(id, _)| id.0)
+            .collect()
+    });
+    let group = own_id();
+    let row = move |id: u32| {
+        let id = WeaponId(id);
+        Row::pick(
+            group.clone(),
+            derive(move || page.weapon_name(Some(id))),
+            read_for(sheet, (hand, id), |s, (hand, id)| held(s, hand) == Some(id)),
+            write_for(sheet, (hand, id), |s, (), (hand, id)| match hand {
+                Hand::Off => s.who.off = Some(id),
+                Hand::Primary => s.who.primary = Some(id),
+            }),
+        )
+        .note(read_for(sheet, id, |s, id| {
+            s.weapon(id).map(weapon_line).unwrap_or_default()
+        }))
+        .edit(on(move |opener| page.edit_weapon(id, opener)))
+        .view()
+    };
+    let add = Row::act(
+        "Add weapon",
+        on(move |opener| page.add_weapon(Some(hand), opener)),
+    );
+    let body = vec![rows(vec![keyed(ids, row), add.view()])];
+    (page.sheets).frame(
+        words(read_for(sheet, hand, hand_name)),
+        page.short_result(),
+        body,
+        page.sheets.done(),
+    )
+}
+
+fn more_sheet(page: Page) -> AnyView {
+    let sheet = page.session.sheet;
+    // The text that could not be copied, to copy by hand.
+    let text = RwSignal::new(None::<String>);
+    let copied = RwSignal::new(String::new());
+    let copy = move |_| {
+        let summary = page.sequence.with_untracked(Sequence::copy_text);
+        leptos::task::spawn_local(async move {
+            if crate::js::copy_text(&summary).await.is_ok() {
+                copied.try_set("Copied".into());
+            } else {
+                text.try_set(Some(summary));
+            }
+        });
+    };
+    let undo = move |_| {
+        (page.session).act("Roll changes undone.", |all| all.current.undo_rolls());
+        page.sheets.close_all(Close::Done);
+    };
+    let list = rows(vec![
+        Row::open(
+            "Add a named attack",
+            on(move |opener| page.open_named(None, opener)),
+        )
+        .view(),
+        Row::act("Copy routine", on(copy))
+            .value(read(copied, String::clone))
+            .view(),
+        when(
+            read(sheet, Worksheet::has_changed_rolls),
+            vec![Row::act("Undo all roll changes", on(undo)).view()],
+        ),
+        Row::act("Reset everything", on(move |opener| page.ask_reset(opener))).view(),
+    ]);
+    let copied = view! {
+        <span class="sr-only" role="status">{words(read(copied, String::clone))}</span>
+    };
+    let by_hand = live(move || {
+        let text = text.get();
+        text.map(|text| {
+            view! { <pre class="attack-copy" aria-label="Routine to copy" tabindex="0">{text}</pre> }
+        })
+        .into_any()
+    });
+    let body = vec![list, copied.into_fresh(), by_hand];
+    let title = words("Named attack, copy, reset");
+    (page.sheets).frame(title, ().into_any(), body, page.sheets.done())
+}
+
+impl Page {
+    pub(super) fn ask_reset(self, opener: Opener) {
+        let sheet = Sheet::new(move || reset_sheet(self)).asks();
+        self.sheets.open(sheet, opener);
+    }
+}
+
+fn reset_sheet(page: Page) -> AnyView {
+    let sheets = page.sheets;
+    let foot = vec![
+        button("btn", "Cancel", on(move |_| sheets.close(Close::Done))),
+        button(
+            "btn btn-primary tool-sheet-end",
+            "Delete",
+            on(move |_| {
+                page.session.reset();
+                sheets.close_all(Close::Done);
+            }),
+        ),
+    ];
+    let question = view! {
+        <p>"Delete every character and weapon on this device? You cannot undo this."</p>
+    };
+    sheets.frame(
+        words("Reset everything"),
+        ().into_any(),
+        vec![question.into_fresh()],
+        foot,
+    )
+}

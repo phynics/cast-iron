@@ -1278,6 +1278,7 @@ pub fn provide_route() {
         write.set(route);
     });
     on_cleanup(move || handle.remove());
+    load_places(read);
     follow_disclosures();
     follow_reader();
     provide_context(RouteContext { read });
@@ -1576,7 +1577,10 @@ thread_local! {
     static SETTLES: Cell<bool> = const { Cell::new(false) };
     /// The disclosures that a restore has opened or closed and that have yet to report it. Their
     /// rows are drawn after that report.
-    static TOGGLING: RefCell<Vec<LatePart>> = const { RefCell::new(Vec::new()) };
+    static TOGGLING: RefCell<Vec<(web_sys::HtmlDetailsElement, LatePart)>> =
+        const { RefCell::new(Vec::new()) };
+    /// Whether the last `toggle` came from [`TOGGLING`].
+    static REOPENS: Cell<bool> = const { Cell::new(false) };
     /// The focus as [`return_focus`] left it, and what it was told, while rows can still bring the
     /// control that the reader left by.
     static FOCUS: RefCell<Option<(FocusTicket, bool)>> = const { RefCell::new(None) };
@@ -1646,6 +1650,69 @@ pub fn activate_arrival_scroll() {
         hold_page(true);
         settle_later();
     }
+    save_places(None);
+}
+
+/// The `sessionStorage` key of the places that a reload keeps. The browser drops them with the
+/// history of the tab, which holds the marks of the entries.
+const PLACES_KEY: &str = "cast-iron.places";
+
+fn places() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+thread_local! {
+    /// The route on screen, for its address: the one in the browser can already be another.
+    static SHOWN: Cell<Option<ReadSignal<Route>>> = const { Cell::new(None) };
+}
+
+fn shown_address() -> Option<String> {
+    SHOWN.get()?.try_with_untracked(Route::href)
+}
+
+/// Writes the places for a reload. Storage that is blocked or full costs the places and no more.
+fn save_places(row: Option<Control>) {
+    if let Some(address) = shown_address()
+        && let Some(text) = restore(|restore| restore.save(&address, row))
+        && let Some(places) = places()
+    {
+        let _ = places.set_item(PLACES_KEY, &text);
+    }
+}
+
+/// Reads the places that the page before a reload wrote, and writes them when the app goes out of
+/// sight, comes back or closes. In between an arrival and the end of a restore write them; scrolling
+/// never does.
+fn load_places(shown: ReadSignal<Route>) {
+    SHOWN.set(Some(shown));
+    if let Some(address) = shown_address()
+        && let Some(places) = places()
+        && let Ok(Some(text)) = places.get_item(PLACES_KEY)
+    {
+        RESTORE.set(Restore::load(&text, &address));
+    }
+    for name in ["visibilitychange", "pagehide"] {
+        let handle = window_event_listener_untyped(name, |_| save_places(row_in_view()));
+        on_cleanup(move || handle.remove());
+    }
+}
+
+/// The first link in view under the bars. A link that sticks stands still while the page moves, so it
+/// tells no place.
+fn row_in_view() -> Option<Control> {
+    use wasm_bindgen::JsCast;
+    let top = crate::views::option_list::covered_to();
+    let bottom = window().inner_height().ok()?.as_f64()?;
+    let links = document()
+        .query_selector_all("main a[href]:not(.book-strip a, .letter-nav a, .entry-refs a)")
+        .ok()?;
+    (0..links.length())
+        .filter_map(|at| links.item(at)?.dyn_into::<web_sys::Element>().ok())
+        .find(|link| {
+            let place = link.get_bounding_client_rect();
+            place.height() > 0.0 && place.top() >= top && place.top() < bottom
+        })
+        .and_then(|link| control_of(&link, true))
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -1692,6 +1759,16 @@ fn hold_page(held: bool) {
         let _ = page.toggle_attribute_with_force("data-restoring", held);
     }
     HELD_AT.set(held.then(scrolled_to));
+}
+
+/// Keeps the reader's place while the page on screen is built again, such as after a choice of books
+/// in another tab. Call it just before the change.
+pub fn hold_place() {
+    let (y, row) = (scrolled_to(), row_in_view());
+    if restore(|restore| restore.hold(y, row, js::now_ms())) {
+        hold_page(true);
+        settle_later();
+    }
 }
 
 /// Scrolls to the offset that the arrival restores, in its frame. The disclosures open first,
@@ -1811,6 +1888,7 @@ fn settle() {
         if restore(|restore| restore.settled(y)) {
             FOCUS.set(None);
             reading_place::scrolled(y);
+            save_places(row_in_view());
         }
         hold_page(true);
     }
@@ -1825,6 +1903,15 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     if pressed.closest("dialog").ok()?.is_some() {
         return None;
     }
+    // A key press on a link or button arrives as a click of no button.
+    let quiet = click
+        .dyn_ref::<web_sys::UiEvent>()
+        .is_some_and(|click| click.detail() > 0);
+    control_of(&pressed, quiet)
+}
+
+/// How to find the link or button `pressed` again.
+fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
     // An id is the better name: the link on a rule in the results can change after the list is drawn.
     let id = pressed.id();
     let (name, value) = match pressed.get_attribute("href") {
@@ -1836,7 +1923,7 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     let same = document().query_selector_all(&selector).ok()?;
     let nth = (0..same.length()).find(|&nth| {
         same.item(nth)
-            .is_some_and(|node| node.is_same_node(Some(&pressed)))
+            .is_some_and(|node| node.is_same_node(Some(pressed)))
     })?;
     let mut above = pressed.parent_element();
     let mut in_scrolled_box = false;
@@ -1845,10 +1932,6 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
         in_scrolled_box |= parent.scroll_top() > 0;
         above = parent.parent_element();
     }
-    // A key press on a link or button arrives as a click of no button.
-    let quiet = click
-        .dyn_ref::<web_sys::UiEvent>()
-        .is_some_and(|click| click.detail() > 0);
     Some(Control {
         selector,
         nth,
@@ -2003,14 +2086,14 @@ pub fn returns_below_top() -> bool {
 
 // ---- open disclosures ------------------------------------------------------------------
 //
-// The entry page is built again on Back, and its disclosures are native `<details>` that start as
-// the page draws them. What the reader opened is part of their place: the offset counts it (#971).
+// A page is built again on Back, and its disclosures are native `<details>` that start as the page
+// draws them. What the reader opened is part of their place: the offset counts it (#971).
 
 /// On a disclosure that a restore has seen: the number of that arrival. The page can stay built
 /// from one arrival to the next.
 const REOPENED: &str = "data-reopened";
 
-/// Keeps the disclosures of an entry page as the reader leaves them. `toggle` does not bubble, so
+/// Keeps the disclosures of a page as the reader leaves them. `toggle` does not bubble, so
 /// the listener takes it on its way down.
 fn follow_disclosures() {
     use wasm_bindgen::JsCast;
@@ -2025,13 +2108,16 @@ fn follow_disclosures() {
             else {
                 return;
             };
-            drop(TOGGLING.with_borrow_mut(Vec::pop));
-            let Some((key, _)) = disclosures()
-                .into_iter()
-                .find(|(_, details)| details.is_same_node(Some(&target)))
-            else {
+            // One that the page draws open reports it too, so the element tells which one it is.
+            REOPENS.set(TOGGLING.with_borrow_mut(|parts| {
+                let before = parts.len();
+                parts.retain(|(details, _)| !details.is_same_node(Some(&target)));
+                parts.len() < before
+            }));
+            if !target.has_attribute(KEEP) {
                 return;
-            };
+            }
+            let key = disclosure_key(&target);
             // A disclosure that the page draws open reports it too, a moment later.
             let drawn = target.open() && !target.has_attribute(REOPENED);
             let entry = browser_entry();
@@ -2047,36 +2133,42 @@ fn follow_disclosures() {
     toggled.forget();
 }
 
-/// The disclosures of the entry page on screen, each with a key that a later build of the page
-/// gives it too: its summary, and which one of that name it is.
-fn disclosures() -> Vec<(String, web_sys::HtmlDetailsElement)> {
+/// The mark of a disclosure that the memory covers, on any page. Its value is an identifier that
+/// does not change with the words or the counts in the summary. It tells the disclosure from the
+/// others inside the same one: the path of the identifiers around it is the whole key.
+const KEEP: &str = "data-keep";
+
+fn disclosure_key(details: &web_sys::Element) -> String {
+    let mut key = String::new();
+    let mut at = Some(details.clone());
+    while let Some(element) = at {
+        if let Some(id) = element.get_attribute(KEEP) {
+            key.push_str(&id);
+            key.push('\n');
+        }
+        at = element.parent_element();
+    }
+    key
+}
+
+/// The disclosures on screen that the memory covers.
+fn disclosures() -> Vec<web_sys::HtmlDetailsElement> {
     use wasm_bindgen::JsCast;
-    let mut names: Vec<String> = Vec::new();
-    let mut found = Vec::new();
     let Some(list) = web_sys::window()
         .and_then(|window| window.document())
-        .and_then(|document| document.query_selector_all("article.entry details").ok())
+        .and_then(|document| document.query_selector_all("details[data-keep]").ok())
     else {
-        return found;
+        return Vec::new();
     };
-    for index in 0..list.length() {
-        let Some(details) = list
-            .item(index)
-            .and_then(|node| node.dyn_into::<web_sys::HtmlDetailsElement>().ok())
-        else {
-            continue;
-        };
-        let name = details
-            .query_selector("summary")
-            .ok()
-            .flatten()
-            .and_then(|summary| summary.text_content())
-            .unwrap_or_default();
-        let before = names.iter().filter(|known| **known == name).count();
-        found.push((format!("{before} {name}"), details));
-        names.push(name);
-    }
-    found
+    (0..list.length())
+        .filter_map(|index| list.item(index)?.dyn_into().ok())
+        .collect()
+}
+
+/// Whether the `toggle` that a view handles now is the app's, which opens or closes the disclosure
+/// again, and not the reader's.
+pub fn is_reopening() -> bool {
+    REOPENS.get()
 }
 
 /// Opens and closes the disclosures on screen as the reader left them at this history entry.
@@ -2088,30 +2180,38 @@ fn reopen_disclosures() {
         return;
     }
     let mark = ARRIVALS.get().to_string();
-    for (key, details) in disclosures() {
+    for details in disclosures() {
         // Once: from then on the reader opens and closes it.
         if details.get_attribute(REOPENED).as_ref() == Some(&mark) {
             continue;
         }
         // Each one is marked, so that the reader's next toggle counts as theirs.
         let _ = details.set_attribute(REOPENED, &mark);
+        let key = disclosure_key(&details);
         if let Some((_, open)) = left.iter().find(|(name, _)| *name == key)
             && details.open() != *open
         {
             details.set_open(*open);
             let part = late_part();
-            TOGGLING.with_borrow_mut(|parts| parts.push(part));
+            TOGGLING.with_borrow_mut(|parts| parts.push((details, part)));
         }
     }
 }
 
 /// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
 /// such as after a section tab. No `toggle` tells about them, and the entry's offset counts them.
+/// One that the entry before does not know is as the page draws it.
 pub fn keep_disclosures() {
+    let before = restore(|restore| restore.disclosed_before());
+    if before.is_empty() {
+        return;
+    }
     let entry = browser_entry();
-    for (key, details) in disclosures() {
-        let open = details.open();
-        restore(|restore| restore.disclose(entry, key, open, false));
+    for details in disclosures() {
+        let (key, open) = (disclosure_key(&details), details.open());
+        if before.iter().any(|(known, _)| *known == key) {
+            restore(|restore| restore.disclose(entry, key, open, false));
+        }
     }
 }
 

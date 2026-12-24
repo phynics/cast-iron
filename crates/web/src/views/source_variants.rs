@@ -211,6 +211,8 @@ pub fn SourceVariants(
     prerequisites: Vec<Option<String>>,
 ) -> impl IntoView {
     let count = group.variants.len();
+    let (rule, title) = fold_key(group.kind, group.parent(), &group.title);
+    let keep = format!("{} {title}", rule.replace('\0', " "));
     let (shared, own) = shared_line(prerequisites);
     let items = variant_labels(&group.variants, with_kind)
         .into_iter()
@@ -223,7 +225,7 @@ pub fn SourceVariants(
         })
         .collect_view();
     view! {
-        <details class="source-variants">
+        <details class="source-variants" data-keep=keep>
             <summary>
                 {icons::chevron_right("disclosure-chevron")}{group.title}
                 <span class="source-variant-count">{format!(" {}", crate::fmt::pluralize(count, "publication entry", "publication entries"))}</span>
