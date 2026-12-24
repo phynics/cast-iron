@@ -1,36 +1,58 @@
-//! The worksheet above the router, and the saved record of its weapons.
+//! The characters above the router, and their saved record.
 //!
 //! The record is kept as the Spellcasting worksheet keeps its own (`views/saved_record.rs`): a
 //! write goes through only while the stored text is the one this tab last saw. After a change in
-//! another tab, this tab stops writing until the reader loads the other tab's weapons.
+//! another tab, this tab stops writing until the reader loads the other tab's characters.
 
 use leptos::{prelude::*, task::spawn_local};
 
-use crate::attack_routine::{Routine, Source, Worksheet, saved::SavedWeapons};
+use crate::attack_routine::{Roster, Routine, Source, Undo, Worksheet, saved::SavedCharacters};
 use crate::views::saved_record::{self, Failure};
 
+/// The name is from version 1.0, which saved only weapons.
 const KEY: &str = "attack_routine_weapons";
-const WHAT: &str = "weapons";
+const WHAT: &str = "characters";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Session {
+    /// The character on screen.
     pub(super) sheet: RwSignal<Worksheet>,
+    others: RwSignal<Vec<Worksheet>>,
+    undo: RwSignal<Option<Undo>>,
     pub(super) expanded: RwSignal<Vec<(Routine, Source)>>,
     pub(super) follow_up_open: RwSignal<bool>,
     /// The stored text that this tab last read or wrote. `None` until it is read, and after
     /// another tab has changed it.
     record: RwSignal<Option<Option<String>>>,
+    /// The record of the characters as they were read or written. Another text is a change.
+    known: StoredValue<String>,
     loading: RwSignal<bool>,
     saving: RwSignal<bool>,
-    /// The weapons changed while a write was under way.
+    /// The characters changed while a write was under way.
     again: RwSignal<bool>,
     failure: RwSignal<Option<Failure>>,
 }
 
 impl Session {
     pub(crate) fn provide() {
-        provide_context(Self {
+        let session = Self::new();
+        provide_context(session);
+        crate::views::util::effect(move || {
+            let text = session.roster(text);
+            if session.record.with(Option::is_some)
+                && session.known.with_value(|known| *known != text)
+            {
+                session.persist();
+            }
+        });
+    }
+
+    fn new() -> Self {
+        Self {
             sheet: RwSignal::new(Worksheet::default()),
+            others: RwSignal::new(Vec::new()),
+            undo: RwSignal::new(None),
+            known: StoredValue::new(text(&Roster::default())),
             expanded: RwSignal::new(Vec::new()),
             follow_up_open: RwSignal::new(false),
             record: RwSignal::new(None),
@@ -38,7 +60,45 @@ impl Session {
             saving: RwSignal::new(false),
             again: RwSignal::new(false),
             failure: RwSignal::new(None),
-        });
+        }
+    }
+
+    fn roster<T>(self, read: impl FnOnce(&Roster) -> T) -> T {
+        read(&Roster {
+            current: self.sheet.get(),
+            others: self.others.get(),
+        })
+    }
+
+    fn set_roster(self, roster: Roster) {
+        self.others.set(roster.others);
+        self.sheet.set(roster.current);
+    }
+
+    /// Runs an action that clears or removes, and keeps one step back from it.
+    pub(super) fn act(self, message: &str, change: impl FnOnce(&mut Roster)) {
+        let before = untrack(|| self.roster(Roster::clone));
+        let mut after = before.clone();
+        change(&mut after);
+        self.set_roster(after.clone());
+        self.undo
+            .set(Some(Undo::new(message.into(), before, after)));
+    }
+
+    /// The message of the action that can be taken back. A later change ends it.
+    pub(super) fn undo_message(self) -> Option<String> {
+        self.undo.with(|undo| {
+            let undo = undo.as_ref()?;
+            let stands =
+                (self.sheet).with(|sheet| self.others.with(|others| undo.stands(sheet, others)));
+            stands.then(|| undo.message.clone())
+        })
+    }
+
+    pub(super) fn undo(self) {
+        if let Some(undo) = self.undo.try_update(Option::take).flatten() {
+            self.set_roster(undo.before);
+        }
     }
 
     pub(super) fn forget_roll(self, source: Source) {
@@ -47,7 +107,7 @@ impl Session {
             .update(|list| list.retain(|item| *item != key));
     }
 
-    /// Whether the weapons may change: the record is read and no other tab has changed it.
+    /// Whether the characters may change: the record is read and no other tab has changed it.
     pub(super) fn can_edit(self) -> bool {
         !self.loading.get() && self.record.with(Option::is_some)
     }
@@ -57,7 +117,7 @@ impl Session {
             Failure::Validation(message)
             | Failure::Read(message)
             | Failure::Retryable(message) => Some(message.clone()),
-            Failure::Corrupt { .. } => Some("Cast Iron couldn't read your saved weapons. They may be damaged or from a newer version.".into()),
+            Failure::Corrupt { .. } => Some("Cast Iron couldn't read your saved characters. They may be damaged or from a newer version.".into()),
         })
     }
 
@@ -119,24 +179,33 @@ impl Session {
         if changed != Some(true) {
             return;
         }
-        match SavedWeapons::parse(raw.as_deref()) {
+        let Some(text_read) = &raw else {
+            // Nothing is saved yet. What the reader has typed already is a change.
+            self.failure.set(None);
+            self.record.set(Some(raw));
+            return;
+        };
+        match SavedCharacters::parse(text_read) {
             Ok(saved) => {
                 self.failure.set(None);
-                self.sheet.update(|sheet| sheet.restore_weapons(saved));
+                let roster = untrack(|| self.roster(Roster::clone)).restore(saved);
+                // An older record stays as it is until the reader changes something.
+                self.known.set_value(text(&roster));
+                self.set_roster(roster);
                 self.record.set(Some(raw));
             }
             Err(message) => {
                 self.record.set(None);
                 self.failure.set(Some(Failure::Corrupt {
                     message,
-                    raw: raw.unwrap_or_default(),
+                    raw: text_read.clone(),
                 }));
             }
         }
     }
 
-    /// Writes the weapons after a change to them. A change during a write is written after it.
-    pub(super) fn persist(self) {
+    /// Writes the characters after a change to them. A change during a write is written after it.
+    fn persist(self) {
         if self.saving.get_untracked() {
             self.again.set(true);
             return;
@@ -149,11 +218,16 @@ impl Session {
         spawn_local(async move {
             loop {
                 self.again.try_set(false);
-                let Some(weapons) = self.sheet.try_with_untracked(Worksheet::saved_weapons) else {
+                let saved = self.sheet.try_with_untracked(|sheet| {
+                    self.others
+                        .try_with_untracked(|others| SavedCharacters::of(sheet, others))
+                });
+                let Some(saved) = saved.flatten() else {
                     return;
                 };
-                match saved_record::commit(KEY, WHAT, expected.as_deref(), &weapons).await {
+                match saved_record::commit(KEY, WHAT, expected.as_deref(), &saved).await {
                     Ok(Some(raw)) => {
+                        self.known.try_set_value(raw.clone());
                         expected = Some(raw);
                         self.record.try_set(Some(expected.clone()));
                         if self.again.try_get_untracked() != Some(true) {
@@ -163,7 +237,7 @@ impl Session {
                     Ok(None) => {
                         self.record.try_set(None);
                         self.failure.try_set(Some(Failure::Retryable(
-                            "The weapons changed in another tab, so your last change was not saved. Retry to load the saved weapons.".into(),
+                            "The characters changed in another tab, so your last change was not saved. Retry to load the saved characters.".into(),
                         )));
                         break;
                     }
@@ -177,16 +251,24 @@ impl Session {
         });
     }
 
-    /// Clears the worksheet and its saved weapons, also when the record cannot be read.
+    /// Clears the worksheet and the saved characters, also when the record cannot be read.
     pub(super) fn reset(self) {
         if let Some((_, raw)) = untrack(|| self.corrupt()) {
             self.record.set(Some(Some(raw)));
         }
-        self.sheet.update(Worksheet::reset);
+        let mut roster = untrack(|| self.roster(Roster::clone));
+        roster.reset();
+        self.set_roster(roster);
+        self.undo.set(None);
         self.expanded.set(Vec::new());
         self.follow_up_open.set(false);
         self.persist();
     }
+}
+
+fn text(roster: &Roster) -> String {
+    let saved = SavedCharacters::of(&roster.current, &roster.others);
+    serde_json::to_string(&saved).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -201,14 +283,16 @@ mod tests {
             base: "1d6".into(),
             ..Weapon::default()
         });
-        serde_json::to_string(&sheet.saved_weapons()).unwrap()
+        text(&Roster {
+            current: sheet,
+            others: Vec::new(),
+        })
     }
 
     #[test]
     fn a_read_takes_new_weapons_and_blocks_a_record_it_cannot_read() {
         Owner::new().with(|| {
-            Session::provide();
-            let session = expect_context::<Session>();
+            let session = Session::new();
             assert!(!session.can_edit());
             session.accept(None);
             assert!(session.can_edit());
@@ -231,12 +315,28 @@ mod tests {
     }
 
     #[test]
+    fn an_action_can_be_undone_until_the_next_change() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            session.accept(Some(stored("Axe")));
+            session.sheet.update(|s| s.combat.haste = true);
+            let clear = || session.act("Turn cleared.", |all| all.current.clear_turn());
+            clear();
+            assert!(!session.sheet.with(Worksheet::has_turn));
+            assert_eq!(session.undo_message().unwrap(), "Turn cleared.");
+            session.undo();
+            assert!(session.sheet.with(|s| s.combat.haste));
+            assert_eq!(session.undo_message(), None);
+            clear();
+            session.sheet.update(|s| s.who.bab = 3);
+            assert_eq!(session.undo_message(), None);
+        });
+    }
+
+    #[test]
     fn a_read_that_ends_after_the_session_is_gone_is_safe() {
         let owner = Owner::new();
-        let session = owner.with(|| {
-            Session::provide();
-            expect_context::<Session>()
-        });
+        let session = owner.with(Session::new);
         owner.cleanup();
         session.accept(Some(stored("Axe")));
         session.accept(Some("{broken".into()));

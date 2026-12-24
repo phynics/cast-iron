@@ -88,11 +88,24 @@ impl Breakdown {
 pub(crate) struct Roll {
     pub(crate) source: Source,
     pub(crate) hand: Hand,
+    /// A secondary natural attack.
+    pub(crate) secondary: bool,
     pub(crate) name: String,
     pub(crate) weapon: Option<WeaponId>,
     pub(crate) use_: Use,
     pub(crate) improvised: bool,
     pub(crate) math: Option<Breakdown>,
+}
+
+impl Roll {
+    /// What the roll is, beside its weapon: `Off hand`.
+    pub(crate) fn role(&self, haste: bool) -> &'static str {
+        match self.source {
+            Source::Extra if haste => "Haste",
+            _ if self.secondary => "Secondary natural",
+            source => source.label(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +119,7 @@ pub(crate) struct Sequence {
     pub(crate) aim_available: bool,
     pub(crate) melee: bool,
     pub(crate) spell_combat: bool,
+    pub(crate) haste: bool,
 }
 
 /// Stands for the bonus of a roll without a weapon.
@@ -175,7 +189,7 @@ impl Sequence {
                     "{}. {} [{use_}{improvised}]{result} · {}",
                     index + 1,
                     roll.name,
-                    roll.source.label()
+                    roll.role(self.haste)
                 )
             })
             .collect::<Vec<_>>()
@@ -190,6 +204,7 @@ struct Slot {
     step: i32,
     weapon: Option<WeaponId>,
     use_: Use,
+    secondary: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -216,19 +231,11 @@ fn damage_feat_step(bab: i32) -> i32 {
 }
 
 impl Worksheet {
-    pub(crate) fn normal_bab(&self) -> i32 {
-        match self.routine {
-            Routine::Original => self.other_bab + self.monk_level * 3 / 4,
-            Routine::Unchained => self.other_bab + self.monk_level,
-            _ => self.bab,
-        }
-    }
-
     pub(crate) fn sequence_bab(&self) -> i32 {
         if self.routine.flurry() {
-            self.other_bab + self.monk_level
+            self.who.other_bab + self.who.monk_level
         } else {
-            self.bab
+            self.who.base_attack()
         }
     }
 
@@ -271,18 +278,44 @@ impl Worksheet {
             step,
             weapon,
             use_,
+            secondary: false,
         }
     }
 
+    /// A roll of the weapon in hand. The routine of natural attacks, and a single attack with an
+    /// empty hand, take the first natural attack.
     fn primary(&self, source: Source, step: i32) -> Slot {
-        self.slot(source, Hand::Primary, step, self.roles().primary, None)
+        let empty = self.routine == Routine::Single && !self.is_armed();
+        match self.lead_natural() {
+            Some((id, natural)) if empty || self.routine == Routine::Natural => {
+                self.natural(source, id, natural.secondary)
+            }
+            _ => self.slot(source, Hand::Primary, step, self.who.primary, None),
+        }
+    }
+
+    fn is_armed(&self) -> bool {
+        self.who.primary.and_then(|id| self.weapon(id)).is_some()
+    }
+
+    fn natural(&self, source: Source, id: WeaponId, secondary: bool) -> Slot {
+        let (hand, step) = match secondary {
+            true if self.who.multiattack => (Hand::Off, -2),
+            true => (Hand::Off, -5),
+            false => (Hand::Primary, 0),
+        };
+        Slot {
+            secondary,
+            ..self.slot(source, hand, step, Some(id), None)
+        }
     }
 
     pub(crate) fn spell_combat(&self) -> bool {
-        self.routine == Routine::SpellCombat && self.roles().grip == Grip::One
+        self.routine == Routine::SpellCombat && self.grip() == Grip::One
     }
 
-    pub(crate) fn allows_secondary(&self) -> bool {
+    /// Whether natural attacks can stand in the routine.
+    pub(crate) fn allows_naturals(&self) -> bool {
         matches!(self.routine, Routine::Full | Routine::Natural) || self.spell_combat()
     }
 
@@ -291,13 +324,13 @@ impl Worksheet {
     fn one_handed_grip(&self, weapon: &Weapon) -> bool {
         weapon.handling == Handling::Two
             && !weapon.unarmed
-            && self.roles().grip == Grip::One
+            && self.grip() == Grip::One
             && !matches!(self.routine, Routine::Natural | Routine::SpellCombat)
     }
 
     /// The note that stands beside the grip.
     pub(crate) fn grip_note(&self) -> Option<&'static str> {
-        self.roles()
+        self.who
             .primary
             .and_then(|id| self.weapon(id))
             .is_some_and(|weapon| weapon.default_use == Use::Melee && self.one_handed_grip(weapon))
@@ -305,8 +338,25 @@ impl Worksheet {
     }
 
     fn slots(&self) -> Vec<Slot> {
-        let roles = self.roles();
-        let mut slots = vec![self.primary(Source::Primary(0), 0)];
+        let alone = self.routine == Routine::Natural;
+        let mut slots = Vec::new();
+        // With a weapon, every natural attack is a secondary one.
+        if alone || (self.combat.natural && self.allows_naturals()) {
+            for (id, natural) in self.naturals() {
+                let count = if alone {
+                    natural.attacks
+                } else {
+                    natural.with_weapon
+                };
+                let secondary = natural.secondary || !alone;
+                slots.extend(
+                    (0..count).map(|n| self.natural(Source::Natural(id, n), id, secondary)),
+                );
+            }
+        }
+        if !alone || slots.is_empty() {
+            slots.insert(0, self.primary(Source::Primary(0), 0));
+        }
         if self.routine.iteratives() {
             let iteratives = ((self.sequence_bab() - 1) / 5).clamp(0, 3) as u8;
             for index in 1..=iteratives {
@@ -314,7 +364,7 @@ impl Worksheet {
             }
         }
         if self.twf() {
-            for index in 0..=match self.fighting {
+            for index in 0..=match self.who.fighting {
                 Fighting::None | Fighting::Basic => 0,
                 Fighting::Improved => 1,
                 Fighting::Greater => 2,
@@ -323,7 +373,7 @@ impl Worksheet {
                     Source::Off(index),
                     Hand::Off,
                     -5 * i32::from(index),
-                    roles.off,
+                    self.who.off,
                     None,
                 ));
             }
@@ -334,12 +384,12 @@ impl Worksheet {
                 _ => &[(1, 0), (11, 0)],
             };
             for (index, &(level, step)) in thresholds.iter().enumerate() {
-                if self.monk_level >= level {
+                if self.who.monk_level >= level {
                     slots.push(self.primary(Source::Flurry(index as u8), step));
                 }
             }
             if self.combat.ki
-                && self.monk_level
+                && self.who.monk_level
                     >= if self.routine == Routine::Original {
                         4
                     } else {
@@ -347,9 +397,9 @@ impl Worksheet {
                     }
             {
                 let fallback = if self.routine == Routine::Original {
-                    roles.primary
+                    self.who.primary
                 } else {
-                    roles
+                    self.who
                         .primary
                         .filter(|id| self.weapon(*id).is_some_and(|weapon| weapon.unarmed))
                         .or_else(|| {
@@ -362,10 +412,10 @@ impl Worksheet {
                 slots.push(self.slot(Source::Ki, Hand::Primary, 0, fallback, None));
             }
         }
-        if self.routine.full() && self.combat.extra {
+        if self.routine.full() && (self.combat.extra || self.combat.haste) {
             slots.push(self.primary(Source::Extra, 0));
         }
-        for extra in &roles.manual {
+        for extra in &self.roles().manual {
             slots.push(self.slot(
                 Source::Manual(extra.id),
                 extra.hand,
@@ -374,25 +424,12 @@ impl Worksheet {
                 None,
             ));
         }
-        if self.allows_secondary() {
-            for (id, weapon) in &roles.secondary {
-                slots.push(self.slot(
-                    Source::Secondary(*id),
-                    Hand::Off,
-                    if self.multiattack { -2 } else { -5 },
-                    *weapon,
-                    None,
-                ));
-            }
-        }
         slots
     }
 
     fn order(slots: &mut [Slot]) {
         // Secondary attacks follow the manufactured routine. Ties preserve source order.
-        cast_iron_sort::sort_by_key(slots, |slot| {
-            (matches!(slot.source, Source::Secondary(_)), -slot.step)
-        });
+        cast_iron_sort::sort_by_key(slots, |slot| (slot.secondary, -slot.step));
     }
 
     fn has_weapon(&self, slot: &Slot) -> bool {
@@ -462,25 +499,7 @@ impl Worksheet {
                 .and_then(|id| self.weapon(id))
                 .is_some_and(Weapon::light),
         };
-        let follow_up = self
-            .roles()
-            .primary
-            .and_then(|id| self.weapon(id))
-            .map(|weapon| {
-                if weapon.default_use == Use::Projectile {
-                    Use::Projectile
-                } else {
-                    Use::Melee
-                }
-            })
-            .unwrap_or_default();
-        let follow_up = Slot {
-            source: Source::Primary(0),
-            hand: Hand::Primary,
-            step: 0,
-            weapon: self.roles().primary,
-            use_: follow_up,
-        };
+        let follow_up = self.follow_up();
         // The separate attack also uses these feats, so it counts beside the rolls.
         let armed = |melee: bool| {
             slots
@@ -498,16 +517,48 @@ impl Worksheet {
             follow_up: self.roll(follow_up, effects, true),
             dodge: expertise
                 + if self.combat.defensive {
-                    if self.combat.acrobatics { 3 } else { 2 }
+                    if self.who.acrobatics { 3 } else { 2 }
                 } else {
                     0
-                },
+                }
+                + i32::from(self.combat.haste),
             rapid_available: ranged.is_some() && self.routine != Routine::SpellCombat,
             many_available: many.is_some(),
             power_available,
             aim_available,
             melee,
             spell_combat: effects.spell_combat,
+            haste: self.combat.haste,
+        }
+    }
+
+    /// The single attack beside the routine. Changes to one roll do not touch it.
+    fn follow_up(&self) -> Slot {
+        let lead = self
+            .lead_natural()
+            .filter(|_| self.routine == Routine::Natural || !self.is_armed());
+        let (weapon, secondary) = match lead {
+            Some((id, natural)) => (Some(id), natural.secondary),
+            None => (self.who.primary, false),
+        };
+        let projectile = weapon
+            .and_then(|id| self.weapon(id))
+            .is_some_and(|weapon| weapon.default_use == Use::Projectile);
+        Slot {
+            source: Source::Primary(0),
+            hand: if secondary { Hand::Off } else { Hand::Primary },
+            step: match secondary {
+                true if self.who.multiattack => -2,
+                true => -5,
+                false => 0,
+            },
+            weapon,
+            use_: if projectile {
+                Use::Projectile
+            } else {
+                Use::Melee
+            },
+            secondary,
         }
     }
 
@@ -523,13 +574,23 @@ impl Worksheet {
         } else {
             staged.add_weapon(weapon.clone())
         };
-        staged.roles_mut().primary = Some(id);
+        let natural = weapon.natural;
+        if natural.is_some() {
+            // Its own first roll, among the natural attacks alone.
+            staged.routine = Routine::Natural;
+            staged.weapons.retain(|(key, _)| *key == id);
+        } else {
+            staged.who.primary = Some(id);
+            staged
+                .weapons
+                .retain(|(_, weapon)| weapon.natural.is_none());
+        }
         staged.roles_mut().restore(Source::Primary(0));
         staged
             .sequence()
             .rows
             .into_iter()
-            .find(|roll| roll.source == Source::Primary(0))
+            .find(|roll| natural.is_some() || roll.source == Source::Primary(0))
             .and_then(|roll| roll.math)
             .unwrap_or_default()
     }
@@ -556,6 +617,7 @@ impl Worksheet {
         Roll {
             source: slot.source,
             hand: slot.hand,
+            secondary: slot.secondary,
             name,
             weapon: slot.weapon,
             use_: slot.use_,
@@ -579,7 +641,7 @@ impl Worksheet {
             ..Breakdown::default()
         };
         let melee = slot.use_ == Use::Melee;
-        let secondary = matches!(slot.source, Source::Secondary(_));
+        let secondary = slot.secondary;
         // Flurry uses its own damage rules. A named roll still has a hand for scoped modifiers.
         let off_hand = slot.hand == Hand::Off && !secondary;
         let off = off_hand && !self.routine.flurry();
@@ -587,11 +649,11 @@ impl Worksheet {
             && !off
             && !secondary
             && self.routine != Routine::Natural
-            && self.roles().grip == Grip::Two
+            && self.grip() == Grip::Two
             && !weapon.light();
         let flurry = !follow_up && self.routine.flurry();
         let bab = if follow_up {
-            self.normal_bab()
+            self.who.base_attack()
         } else {
             self.sequence_bab()
         };
@@ -622,7 +684,7 @@ impl Worksheet {
         term(
             &mut result.attack,
             if secondary {
-                if self.multiattack {
+                if self.who.multiattack {
                     "Multiattack"
                 } else {
                     "Secondary natural attack"
@@ -640,9 +702,12 @@ impl Worksheet {
                 .attack
                 .push((attack.label().into(), self.ability(attack)));
         }
-        term(&mut result.attack, "Size", self.size);
+        term(&mut result.attack, "Size", self.who.size.attack());
         term(&mut result.attack, "Enhancement", weapon.enhancement);
         term(&mut result.attack, "Other attack", weapon.other_attack);
+        if self.combat.haste {
+            term(&mut result.attack, "Haste", 1);
+        }
         term(&mut result.attack, "Turn adjustment", self.combat.attack);
         if weapon.improvised(slot.use_) {
             term(&mut result.attack, "Improvised throw", -4);
@@ -667,7 +732,7 @@ impl Worksheet {
         }
         if slot.use_ == Use::Projectile
             && weapon.family == Family::Composite
-            && self.strength < weapon.rating
+            && self.who.strength < weapon.rating
         {
             term(&mut result.attack, "Below composite STR rating", -2);
             result
@@ -693,7 +758,7 @@ impl Worksheet {
                 );
             }
             if self.twf() && !secondary {
-                if self.shield_master && weapon.shield {
+                if self.who.shield_master && weapon.shield {
                     result
                         .attack
                         .push(("Shield Master removes TWF penalty".into(), 0));
@@ -705,7 +770,7 @@ impl Worksheet {
                     } else {
                         effects.first_off_light
                     };
-                    let penalty = match (self.fighting, off) {
+                    let penalty = match (self.who.fighting, off) {
                         (Fighting::None, true) => -10,
                         (Fighting::None, false) => -6,
                         _ => -4,
@@ -756,7 +821,7 @@ impl Worksheet {
                 Scaling::Auto if flurry && (self.routine == Routine::Original || weapon.monk()) => {
                     Scaling::Full
                 }
-                Scaling::Auto if secondary || (off && !self.double_slice) => Scaling::Half,
+                Scaling::Auto if secondary || (off && !self.who.double_slice) => Scaling::Half,
                 Scaling::Auto if two_handed || (melee && !off && weapon.natural_power) => {
                     Scaling::OneAndHalf
                 }
@@ -812,6 +877,7 @@ impl Worksheet {
 
         for (_, modifier) in &self.modifiers {
             let applies = match modifier.scope {
+                Scope::All => true,
                 Scope::Primary => slot.hand == Hand::Primary,
                 Scope::Off => off_hand,
                 Scope::Weapon(id) => slot.weapon == Some(id),
@@ -849,8 +915,8 @@ impl Worksheet {
 
     fn ability(&self, ability: Ability) -> i32 {
         match ability {
-            Ability::Strength => self.strength,
-            Ability::Dexterity => self.dexterity,
+            Ability::Strength => self.who.strength,
+            Ability::Dexterity => self.who.dexterity,
             _ => 0,
         }
     }

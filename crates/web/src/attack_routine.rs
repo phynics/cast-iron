@@ -1,18 +1,28 @@
-//! Attack worksheet. The calculator has no browser or storage dependency. The weapons have a saved
-//! form ([`saved`]); everything else lasts until a reload.
+//! Attack worksheet. The calculator has no browser or storage dependency. A [`Character`] and its
+//! weapons have a saved form ([`saved`]); the turn lasts until a reload.
 
 mod calculate;
 pub(crate) mod saved;
+mod undo;
 pub(crate) use calculate::{Breakdown, NO_WEAPON, Sequence};
+pub(crate) use undo::{Roster, Undo};
 
 macro_rules! choices {
     ($name:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
+        choices!($name = $first { $first => $first_label, $($value => $label),+ });
+    };
+    ($name:ident = $default:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
         // The variant names are the saved values.
-        #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
         pub(crate) enum $name {
-            #[default]
             $first,
             $($value),+
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self::$default
+            }
         }
 
         impl $name {
@@ -39,6 +49,18 @@ choices!(Routine {
 choices!(Grip { One => "One-handed", Two => "Two-handed", Pair => "Two weapons" });
 choices!(Handling { One => "One-handed", Light => "Light", Two => "Two-handed" });
 choices!(Fighting { None => "None", Basic => "Two-Weapon Fighting", Improved => "Improved TWF", Greater => "Greater TWF" });
+choices!(Flurry { None => "None", Original => "Original monk", Unchained => "Unchained monk" });
+choices!(Size = Medium {
+    Fine => "Fine",
+    Diminutive => "Diminutive",
+    Tiny => "Tiny",
+    Small => "Small",
+    Medium => "Medium",
+    Large => "Large",
+    Huge => "Huge",
+    Gargantuan => "Gargantuan",
+    Colossal => "Colossal",
+});
 choices!(Spellstrike { None => "None", Before => "Before weapon attacks", After => "After weapon attacks" });
 choices!(Family {
     Ordinary => "Ordinary",
@@ -69,6 +91,13 @@ impl Routine {
     }
 }
 
+impl Size {
+    /// The size modifier to attack rolls.
+    pub(crate) fn attack(self) -> i32 {
+        [8, 4, 2, 1, 0, -1, -2, -4, -8][self as usize]
+    }
+}
+
 impl Family {
     pub(crate) fn projectile(self) -> bool {
         matches!(
@@ -82,8 +111,29 @@ impl Family {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) struct WeaponId(pub(crate) u32);
+
+/// What makes a profile a natural attack: a claw, a bite.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Natural {
+    pub(crate) secondary: bool,
+    /// How many attacks it makes with the natural attacks alone.
+    pub(crate) attacks: u8,
+    /// How many are left while a hand holds a weapon.
+    pub(crate) with_weapon: u8,
+}
+
+impl Default for Natural {
+    fn default() -> Self {
+        Self {
+            secondary: false,
+            attacks: 1,
+            with_weapon: 1,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -117,7 +167,10 @@ pub(crate) struct Weapon {
     pub(crate) extra: Vec<ExtraDamage>,
     pub(crate) deadly_aim_excluded: bool,
     pub(crate) power_damage_excluded: bool,
+    /// The attack adds 1½ times the Strength modifier.
     pub(crate) natural_power: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) natural: Option<Natural>,
 }
 
 impl Weapon {
@@ -205,7 +258,8 @@ pub(crate) enum Source {
     Primary(u8),
     Off(u8),
     Flurry(u8),
-    Secondary(u32),
+    /// One attack of a natural attack, by its profile and its count.
+    Natural(WeaponId, u8),
     Extra,
     Rapid,
     Ki,
@@ -220,7 +274,7 @@ impl Source {
             Self::Primary(_) => "Iterative",
             Self::Off(_) => "Off hand",
             Self::Flurry(_) => "Flurry",
-            Self::Secondary(_) => "Secondary natural",
+            Self::Natural(..) => "Natural attack",
             Self::Extra => "Extra attack",
             Self::Rapid => "Rapid Shot",
             Self::Ki => "Ki",
@@ -232,7 +286,7 @@ impl Source {
     /// The first choice is the fallback if an edit invalidates both the override and default.
     pub(crate) fn allowed_uses(self, weapon: &Weapon) -> &'static [Use] {
         match self {
-            Self::Secondary(_) | Self::Spellstrike => &[Use::Melee],
+            Self::Natural(..) | Self::Spellstrike => &[Use::Melee],
             Self::Rapid if weapon.family.projectile() => &[Use::Projectile, Use::Thrown],
             Self::Rapid => &[Use::Thrown],
             _ => weapon.uses(),
@@ -249,13 +303,15 @@ pub(crate) enum Hand {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scope {
+    All,
     Primary,
     Off,
     Weapon(WeaponId),
     Roll(Routine, Source),
 }
 
-#[derive(Clone, Debug)]
+/// A change of the reader's own to the rolls of its scope.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Modifier {
     pub(crate) scope: Scope,
     pub(crate) name: String,
@@ -264,7 +320,7 @@ pub(crate) struct Modifier {
     pub(crate) extra: ExtraDamage,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Additional {
     pub(crate) id: u32,
     pub(crate) name: String,
@@ -273,16 +329,21 @@ pub(crate) struct Additional {
     pub(crate) step: i32,
 }
 
-#[derive(Clone, Debug, Default)]
+/// The options of one turn.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Combat {
     pub(crate) power: bool,
     pub(crate) expertise: bool,
     pub(crate) defensive: bool,
-    pub(crate) acrobatics: bool,
     pub(crate) aim: bool,
     pub(crate) rapid: bool,
     pub(crate) many: bool,
+    /// One more attack at the full bonus, and +1 to hit on every roll.
+    pub(crate) haste: bool,
+    /// One more attack from an effect like haste. It does not add to haste.
     pub(crate) extra: bool,
+    /// The natural attacks beside those of a weapon.
+    pub(crate) natural: bool,
     pub(crate) ki: bool,
     pub(crate) attack: i32,
     pub(crate) damage: i32,
@@ -290,7 +351,7 @@ pub(crate) struct Combat {
     pub(crate) spellstrike: Spellstrike,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Override {
     source: Source,
     /// None follows the role, Some points to an explicit profile, even if later deleted.
@@ -298,15 +359,11 @@ pub(crate) struct Override {
     uses: Vec<(WeaponId, Use)>,
 }
 
-#[derive(Clone, Debug, Default)]
+/// What the reader changed on the rolls of one routine.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Assignments {
-    pub(crate) primary: Option<WeaponId>,
-    pub(crate) off: Option<WeaponId>,
-    pub(crate) grip: Grip,
-    pub(crate) secondary: Vec<(u32, Option<WeaponId>)>,
     pub(crate) manual: Vec<Additional>,
     overrides: Vec<Override>,
-    visited: bool,
 }
 
 impl Assignments {
@@ -333,12 +390,20 @@ impl Assignments {
             entry.uses.retain(|(current, _)| *current != id);
         }
         entry.weapon = weapon;
+        self.drop_empty();
     }
 
-    pub(crate) fn set_use(&mut self, source: Source, id: WeaponId, use_: Use) {
+    fn set_use(&mut self, source: Source, id: WeaponId, use_: Option<Use>) {
         let entry = self.edit(source);
         entry.uses.retain(|(current, _)| *current != id);
-        entry.uses.push((id, use_));
+        entry.uses.extend(use_.map(|use_| (id, use_)));
+        self.drop_empty();
+    }
+
+    /// A roll with no choice of its own is not a changed roll.
+    fn drop_empty(&mut self) {
+        self.overrides
+            .retain(|entry| entry.weapon.is_some() || !entry.uses.is_empty());
     }
 
     pub(crate) fn restore(&mut self, source: Source) {
@@ -358,22 +423,76 @@ impl Assignments {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Worksheet {
+/// The feats and ways to attack that a character has. The turn offers these and no others.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Checklist {
+    /// The reader has seen the list, so an empty one is an answer.
+    pub(crate) seen: bool,
+    pub(crate) power: bool,
+    pub(crate) expertise: bool,
+    pub(crate) aim: bool,
+    pub(crate) rapid: bool,
+    pub(crate) many: bool,
+    pub(crate) natural: bool,
+    pub(crate) spell_combat: bool,
+}
+
+/// What lasts between sessions, beside the weapons. The field names are the saved names. A new
+/// field reads as its default from an older record.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Character {
+    pub(crate) name: String,
     pub(crate) bab: i32,
     pub(crate) strength: i32,
     pub(crate) dexterity: i32,
-    pub(crate) size: i32,
+    pub(crate) size: Size,
+    pub(crate) flurry: Flurry,
     pub(crate) monk_level: i32,
+    /// The base attack from other classes than monk.
     pub(crate) other_bab: i32,
-    pub(crate) routine: Routine,
+    pub(crate) has: Checklist,
     pub(crate) fighting: Fighting,
     pub(crate) shield_master: bool,
     pub(crate) double_slice: bool,
     pub(crate) multiattack: bool,
+    pub(crate) acrobatics: bool,
+    pub(crate) primary: Option<WeaponId>,
+    pub(crate) off: Option<WeaponId>,
+    pub(crate) grip: Grip,
+}
+
+impl Character {
+    /// The base attack outside a flurry. An original monk has three quarters of the monk level.
+    pub(crate) fn base_attack(&self) -> i32 {
+        match self.flurry {
+            Flurry::None => self.bab,
+            Flurry::Original => self.other_bab + self.monk_level * 3 / 4,
+            Flurry::Unchained => self.other_bab + self.monk_level,
+        }
+    }
+
+    pub(crate) fn set_flurry(&mut self, flurry: Flurry) {
+        self.flurry = flurry;
+        if flurry != Flurry::None {
+            self.monk_level = self.monk_level.max(1);
+        }
+    }
+}
+
+/// One character with its weapons and its turn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Worksheet {
+    /// Tells the characters of a [`Roster`] apart.
+    pub(crate) id: u32,
+    pub(crate) who: Character,
+    pub(crate) weapons: Vec<(WeaponId, Weapon)>,
+    pub(crate) routine: Routine,
     pub(crate) combat: Combat,
     pub(crate) modifiers: Vec<(u32, Modifier)>,
-    pub(crate) weapons: Vec<(WeaponId, Weapon)>,
+    /// The grip during Spell Combat, which needs a free hand. The saved grip stays as it is.
+    casting_grip: Grip,
     assignments: [Assignments; Routine::ALL.len()],
     next_id: u32,
 }
@@ -405,17 +524,46 @@ impl Worksheet {
             .map(|(_, weapon)| weapon)
     }
 
+    /// The natural attacks in the order of the list.
+    pub(crate) fn naturals(&self) -> impl Iterator<Item = (WeaponId, Natural)> {
+        self.weapons
+            .iter()
+            .filter_map(|(id, weapon)| Some((*id, weapon.natural?)))
+    }
+
+    /// The natural attack that stands for all in a single attack: the first primary one.
+    fn lead_natural(&self) -> Option<(WeaponId, Natural)> {
+        self.naturals()
+            .find(|(_, natural)| !natural.secondary)
+            .or_else(|| self.naturals().next())
+    }
+
+    pub(crate) fn grip(&self) -> Grip {
+        if self.routine == Routine::SpellCombat {
+            self.casting_grip
+        } else {
+            self.who.grip
+        }
+    }
+
+    pub(crate) fn set_grip(&mut self, grip: Grip) {
+        if self.routine == Routine::SpellCombat {
+            self.casting_grip = grip;
+        } else {
+            self.who.grip = grip;
+        }
+    }
+
     pub(crate) fn twf(&self) -> bool {
-        self.routine == Routine::Full && self.roles().grip == Grip::Pair
+        self.routine == Routine::Full && self.grip() == Grip::Pair
     }
 
     /// The hand that a new weapon fills unless the reader chooses otherwise.
     pub(crate) fn empty_hand(&self) -> Option<Hand> {
-        let roles = self.roles();
         let empty = |id: Option<WeaponId>| id.and_then(|id| self.weapon(id)).is_none();
-        if empty(roles.primary) {
+        if empty(self.who.primary) {
             Some(Hand::Primary)
-        } else if self.twf() && empty(roles.off) {
+        } else if self.twf() && empty(self.who.off) {
             Some(Hand::Off)
         } else {
             None
@@ -423,30 +571,53 @@ impl Worksheet {
     }
 
     pub(crate) fn choose_routine(&mut self, routine: Routine) {
-        if routine.flurry() && self.monk_level == 0 {
-            self.monk_level = 1;
+        match routine {
+            Routine::Original => self.who.set_flurry(Flurry::Original),
+            Routine::Unchained => self.who.set_flurry(Flurry::Unchained),
+            _ => {}
         }
-        if self.routine != routine {
-            let previous = self.roles();
-            let next = &self.assignments[routine as usize];
-            let initial = !next.visited;
-            let primary = previous.primary;
-            let off = previous.off;
-            let grip = previous.grip;
-            self.roles_mut().visited = true;
-            self.routine = routine;
-            if initial {
-                let roles = self.roles_mut();
-                roles.primary = primary;
-                roles.off = off;
-                roles.grip = if routine == Routine::SpellCombat {
-                    Grip::One
-                } else {
-                    grip
-                };
-            }
-            self.roles_mut().visited = true;
+        self.routine = routine;
+    }
+
+    /// The routine that a character opens with: natural attacks when it holds no weapon.
+    fn opening_routine(&self) -> Routine {
+        let armed = self.who.primary.and_then(|id| self.weapon(id)).is_some();
+        if !armed && self.naturals().next().is_some() {
+            Routine::Natural
+        } else {
+            Routine::Full
         }
+    }
+
+    /// Sets the use of a weapon on one roll. The usual use of the weapon is no change. Rapid Shot
+    /// follows another roll, so each choice counts there.
+    pub(crate) fn set_use(&mut self, source: Source, id: WeaponId, use_: Use) {
+        let usual = source != Source::Rapid
+            && (self.weapon(id)).is_some_and(|weapon| weapon.default_use == use_);
+        self.roles_mut()
+            .set_use(source, id, (!usual).then_some(use_));
+    }
+
+    /// Whether the roll differs from the other rolls by the reader's own choice.
+    pub(crate) fn is_changed(&self, source: Source) -> bool {
+        self.roles().assignment(source).is_some()
+            || (self.modifiers.iter()).any(|(_, m)| m.scope == Scope::Roll(self.routine, source))
+    }
+
+    pub(crate) fn undo_roll(&mut self, source: Source) {
+        self.roles_mut().restore(source);
+        let scope = Scope::Roll(self.routine, source);
+        self.modifiers.retain(|(_, m)| m.scope != scope);
+    }
+
+    /// Whether the turn has something that [`Self::clear_turn`] takes away.
+    pub(crate) fn has_turn(&self) -> bool {
+        self.combat != Combat::default()
+            || !self.modifiers.is_empty()
+            || self
+                .assignments
+                .iter()
+                .any(|roles| !roles.manual.is_empty())
     }
 
     pub(crate) fn clear_turn(&mut self) {
