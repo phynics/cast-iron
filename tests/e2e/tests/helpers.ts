@@ -1028,9 +1028,12 @@ export const bookStrip = (page: Page) => page.getByRole("navigation", { name: "P
 /** The rows of the chapter list on a book page. */
 export const chapterLinks = (page: Page) => page.locator("ol.book-rows > li > a");
 
-/** Whether the printed chapters are known: other books have only lists by page (`is_page_list`). */
-export const knowsChapters = (book: BookTree) =>
-  book.chapters.some((node) => node.title !== "Page order" && node.title !== "Unpaged");
+/**
+ * Whether a book opens on its chapters: they are known (other books have only lists by page,
+ * `is_page_list`), and at least one holds rules. Monster Codex and NPC Codex list none.
+ */
+export const hasChapterList = (book: BookTree) =>
+  book.chapters.some((node) => node.title !== "Page order" && node.title !== "Unpaged") && listedChapters(book).length > 0;
 
 /** The chapters of a book with their real tree paths, as `chapter_rows` builds them. */
 export function listedChapters(book: BookTree): { path: number[]; node: TocNode; title: string }[] {
@@ -1248,7 +1251,7 @@ export async function openBookEntry(
     keys ? locator.press("Enter") : locator.click();
   await openBookContents(page, book.title);
   // This is the navigation a reader takes, so the test never invents an entry URL.
-  if (knowsChapters(book)) {
+  if (hasChapterList(book)) {
     const chapter = listedChapters(book).find((row) => pathStartsWith(path, row.path));
     if (!chapter) throw new Error(`${book.title} has no listed chapter for ${entryId}.`);
     await activate(page.locator(`a#${tocId(chapter.path)}`));

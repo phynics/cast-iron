@@ -9,7 +9,7 @@ import {
   chapterLinks,
   installLibrary,
   isMember,
-  knowsChapters,
+  hasChapterList,
   listedChapters,
   listedChapterTitles,
   openBookGroups,
@@ -496,11 +496,11 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   await expect(page.getByTestId("chapter-title")).toBeVisible();
 });
 
-/** The breadcrumb of an entry opened from `book` (#571): the book, then the chapter page above the entry, unless the entry is that chapter's own row or the book has no known chapters. */
+/** The breadcrumb of an entry opened from `book` (#571): the book, then the chapter page above the entry, unless the entry is that chapter's own row or the book has no list of chapters. */
 function bookTrail(book: ReturnType<typeof bookTrees>[number], id: string): string[] {
   const path = pathOfEntry(book, id)!;
   const chapter = listedChapters(book).find((row) => row.path.every((part, depth) => path[depth] === part));
-  return !chapter || !knowsChapters(book) || path.length === chapter.path.length ? [book.title] : [book.title, chapter.title];
+  return !chapter || !hasChapterList(book) || path.length === chapter.path.length ? [book.title] : [book.title, chapter.title];
 }
 
 installedTest("An entry opened without a book lists its kind list, never Home, a tab or a printed section", async ({ page }) => {

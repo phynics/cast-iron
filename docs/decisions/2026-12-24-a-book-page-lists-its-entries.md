@@ -27,6 +27,9 @@ readers look for were on other pages.
 - **A list by page is no chapter.** `Page order` and `Unpaged` are names that the corpus tools gave to lists.
   `cast_iron_schema::books::is_page_list` names them for the client and the corpus checks. An entry of such a
   list has the crumb of its book alone, and previous and next cross no chapter there.
+- **14 books open on `Chapters`.** The chapters of the other two of the 16, Monster Codex and NPC Codex, hold
+  only kinds with a list page, so none is listed and the two open on their largest kind. Their page order
+  still needs the page numbers.
 - **`Chapters` lists the chapters only.** The sections under them are on the chapter pages. The old tree had
   them all on the book page, so the last chapters of a rulebook were many screens down.
 - **Every kind has the find field,** however small it is, so the page has one form and the field does not
@@ -34,7 +37,7 @@ readers look for were on other pages.
 - **The page number comes from the entry files.** The catalog has no page and no challenge rating. A list
   draws its titles at once and reads the files of its entries after that, in the order of the list. The
   alternative, a page table in the library, needs a schema change and a new download for every reader.
-  Page order needs no number in a book without chapters, because its tree is in page order. In a book with
+  Page order needs no number in a book without known chapters, because its tree is in page order. In a book with
   chapters it waits for the files, and a status line says so.
 - **A long list is drawn 80 rows in each frame,** so the first screen of 2,790 items is not late. Back draws
   it whole, because it must be as high as before to scroll to its place.

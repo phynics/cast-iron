@@ -32,7 +32,7 @@ import {
   writeMeta,
   waitResults,
   chapterLinks,
-  knowsChapters,
+  hasChapterList,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -253,13 +253,13 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   for (const source of sample) {
     await page.goto(`#/browse/source/${encodeURIComponent(source.id)}`);
     await expect(page.getByRole("heading", { level: 1, name: source.title })).toBeVisible();
-    // A web supplement the corpus has no tree for shows the notice instead of a list. A book whose
-    // chapters are known opens on them, with the review line; every other book on its entries.
+    // A web supplement the corpus has no tree for shows the notice instead of a list. A book that
+    // lists chapters opens on them, with the review line; every other book on its entries.
     const tree = trees.get(source.id);
     if (tree) {
       await expect(page.locator(".book-rows a").first()).toBeVisible();
-      await expect(page.locator("ol.book-rows")).toHaveCount(knowsChapters(tree) ? 1 : 0);
-      await expect(page.locator(".review-line")).toHaveCount(knowsChapters(tree) && tree.review.length ? 1 : 0);
+      await expect(page.locator("ol.book-rows")).toHaveCount(hasChapterList(tree) ? 1 : 0);
+      await expect(page.locator(".review-line")).toHaveCount(hasChapterList(tree) && tree.review.length ? 1 : 0);
     } else {
       await expect(page.getByText("This library has no chapter order for this book.")).toBeVisible();
     }

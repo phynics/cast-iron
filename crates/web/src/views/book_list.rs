@@ -9,7 +9,7 @@
 //! The first part has the plain address of the book, so one page has one address.
 
 use crate::book_list::{
-    Fact, ONE_LIST_MAX, kinds_by_size, places, row_text, sort_by_page, under_kinds,
+    Fact, ONE_LIST_MAX, kinds_by_size, knows_chapters, places, row_text, sort_by_page, under_kinds,
 };
 use crate::fmt;
 use crate::graph::BookLookup;
@@ -136,13 +136,15 @@ pub fn book_list(
     chapters: Option<(usize, Shared<ChapterView>)>,
     marked: Signal<Option<EntryId>>,
 ) -> AnyView {
+    // A book can have chapters of which none is listed, such as Monster Codex.
+    let chaptered = lookup.book_at(index).is_some_and(knows_chapters);
     let mut book = Book {
         library: library.clone(),
         source: source.to_string(),
         lookup,
         index,
         first: Part::Chapters,
-        chaptered: chapters.is_some(),
+        chaptered,
         marked,
     };
     let kinds = kinds_by_size(&library.kinds_of_source(source));
