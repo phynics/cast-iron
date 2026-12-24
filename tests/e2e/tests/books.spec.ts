@@ -799,8 +799,10 @@ installedTest("An open kind with filters links to its full list, limited to the 
   // The text of the find field goes along, because the item list has a name field.
   await page.locator("#list-filter").fill("ring");
   await expect(filter).toHaveAttribute("href", /^#\/browse\/kind\/item\?.*name=ring/);
-  const found = await bookRows(page).count();
+  const found = members(core.id, "item").filter((stub: any) => fold(stub.title).includes("ring")).length;
+  expect(found).toBeGreaterThan(1);
   expect(found).toBeLessThan(total);
+  await expect(bookRows(page)).toHaveCount(found);
   await page.evaluate(() => window.scrollTo(0, 120));
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   await filter.evaluate((element) => (element as HTMLAnchorElement).click());
