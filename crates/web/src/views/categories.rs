@@ -5,7 +5,7 @@
 //! building categories next, then the rest. Matches over `EntryKind` stay exhaustive, so a new
 //! kind cannot reach the hub without a description.
 
-use crate::route::Route;
+use crate::route::{ListSort, Route};
 use crate::views::filter_menu::MenuSpec;
 use crate::views::search::{list_facets, prune_facets};
 use cast_iron_schema::EntryKind;
@@ -140,6 +140,17 @@ pub const ITEM_CATEGORY_MENU: MenuSpec = MenuSpec {
     list_label: "Item category",
     singular: "category",
     plural: "categories",
+};
+
+/// The item price menu. The values are the bands of `cast_iron_schema::price`.
+pub const ITEM_PRICE_MENU: MenuSpec = MenuSpec {
+    field: "price_band",
+    group: "Price",
+    all_label: "All prices",
+    find_label: "Find a price",
+    list_label: "Item price",
+    singular: "price",
+    plural: "prices",
 };
 
 /// The class-option group menu. The labels come from `option-groups.json`, not from the facet
@@ -399,7 +410,7 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         // Races are listed under headings by `race_group`, see `grouped_by`.
         EntryKind::Race => Vec::new(),
         EntryKind::Trait => vec![Lens::Menu(TRAIT_CATEGORY_MENU)],
-        EntryKind::Item => vec![Lens::Menu(ITEM_CATEGORY_MENU)],
+        EntryKind::Item => vec![Lens::Menu(ITEM_CATEGORY_MENU), Lens::Menu(ITEM_PRICE_MENU)],
         EntryKind::Creature => vec![
             Lens::Menu(CREATURE_TYPE_MENU),
             Lens::Menu(CR_MENU),
@@ -433,7 +444,11 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
 pub fn filters_in_place(kind: EntryKind) -> bool {
     matches!(
         kind,
-        EntryKind::Feat | EntryKind::Creature | EntryKind::Affliction | EntryKind::Trap
+        EntryKind::Feat
+            | EntryKind::Creature
+            | EntryKind::Item
+            | EntryKind::Affliction
+            | EntryKind::Trap
     )
 }
 
@@ -446,9 +461,18 @@ pub fn leading_menus(kind: EntryKind) -> usize {
     }
 }
 
-/// True for a kind whose list can be put in rating order.
-pub fn sorts_by_rating(kind: EntryKind) -> bool {
-    matches!(kind, EntryKind::Creature | EntryKind::Trap)
+/// The orders a kind's list offers besides the name, and the index field they order by.
+pub fn list_order_of(kind: EntryKind) -> Option<(&'static str, [ListSort; 2])> {
+    match kind {
+        EntryKind::Creature | EntryKind::Trap => {
+            Some(("cr", [ListSort::RatingUp, ListSort::RatingDown]))
+        }
+        EntryKind::Item => Some((
+            cast_iron_search::ORDER_FACET,
+            [ListSort::PriceUp, ListSort::PriceDown],
+        )),
+        _ => None,
+    }
 }
 
 /// The field that shows whether the library has the data of `field` for an entry. A creature with
@@ -471,6 +495,7 @@ pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
         EntryKind::Deity => ("deity", "deities"),
         EntryKind::Affliction => ("affliction", "afflictions"),
         EntryKind::Trap => ("trap", "traps"),
+        EntryKind::Item => ("item", "items"),
         EntryKind::Template => ("template", "templates"),
         _ => ("entry", "entries"),
     }
@@ -616,7 +641,10 @@ mod tests {
             [Lens::Menu(spec), ..] => Some(*spec),
             _ => None,
         };
-        assert_eq!(menu(EntryKind::Item), Some(ITEM_CATEGORY_MENU));
+        assert_eq!(
+            lenses(EntryKind::Item),
+            [ITEM_CATEGORY_MENU, ITEM_PRICE_MENU].map(Lens::Menu)
+        );
         assert_eq!(menu(EntryKind::Trait), Some(TRAIT_CATEGORY_MENU));
         assert_eq!(menu(EntryKind::Archetype), Some(ARCHETYPE_CLASS_MENU));
         assert_eq!(menu(EntryKind::ClassOption), Some(CLASS_OPTION_GROUP_MENU));
@@ -697,13 +725,18 @@ mod tests {
         // A single-choice menu narrows by one value, so a hand-made URL keeps the first.
         assert_eq!(
             applied_facets(
-                EntryKind::Item,
+                EntryKind::Trait,
                 &[
-                    facet("item_category", "Rods"),
-                    facet("item_category", "Rings")
+                    facet("trait_category", "Combat"),
+                    facet("trait_category", "Faith")
                 ]
             ),
-            [facet("item_category", "Rods")]
+            [facet("trait_category", "Combat")]
+        );
+        // The exact price orders the item list and is no filter.
+        assert_eq!(
+            applied_facets(EntryKind::Item, &[facet("price_cp", "100")]),
+            []
         );
         // Facets that no creature menu owns stay with search.
         assert_eq!(

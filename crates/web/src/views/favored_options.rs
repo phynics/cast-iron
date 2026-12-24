@@ -10,7 +10,7 @@ use crate::route::Route;
 use crate::views::option_list::Hold;
 use crate::views::rich::{blocks, favored_rules_link};
 use crate::views::util::sort_key;
-use cast_iron_schema::{Block, EntryId};
+use cast_iron_schema::{Block, EntryId, EntryKind};
 use leptos::prelude::*;
 
 #[derive(Clone)]
@@ -93,8 +93,13 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
         rows.with(|rows| match rows {
             None => view! { <p class="hint">"Loading…"</p> }.into_any(),
             Some(None) => {
-                view! { <p class="hint">"The favored class options could not be loaded."</p> }
-                    .into_any()
+                view! {
+                    <p class="hint">
+                        "The favored class options could not be loaded. Each race page has its own: "
+                        <a class="xref" href=Route::browse_kind(EntryKind::Race).href()>"Browse races"</a>"."
+                    </p>
+                }
+                .into_any()
             }
             Some(Some(rows)) => {
                 let items = rows

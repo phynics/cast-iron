@@ -862,7 +862,7 @@ test("The item category menu finds one of many categories, filters in place, and
   await expect(find).toBeFocused();
   expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe("static");
   const list = panel.getByRole("list", { name: "Item category" });
-  expect(await list.getByRole("link").count()).toBeGreaterThan(40);
+  expect(await list.getByRole("checkbox").count()).toBeGreaterThan(40);
   await find.fill("zzzz");
   await expect(panel.getByRole("status")).toHaveText('No categories match "zzzz".');
   await panel.getByRole("button", { name: "Clear" }).click();
@@ -876,7 +876,8 @@ test("The item category menu finds one of many categories, filters in place, and
   expect(new URL(page.url()).hash).toBe("#/browse/kind/item");
   await button.click();
   await panel.getByRole("searchbox").fill("rods");
-  await list.getByRole("link", { name: `Rods, ${count(rods)}` }).click();
+  const choice = list.getByRole("checkbox", { name: `Category Rods, ${count(rods)} items`, exact: true });
+  await choice.check();
 
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item?facet=item_category:Rods");
   await expect(main.getByRole("heading", { level: 1, name: "Items" })).toBeVisible();
@@ -884,7 +885,9 @@ test("The item category menu finds one of many categories, filters in place, and
   await expect(line).toHaveText(`${count(rods)} of ${count(itemCount)} items · Show all`);
   await expect(line).not.toContainText("Rods");
   await expect(categoryButton(page)).toHaveText("Category: Rods");
-  await expect(categoryButton(page)).toBeFocused();
+  // The panel stays open for a second category, and the focus stays on the row.
+  await expect(panel).toBeVisible();
+  await expect(choice).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
   expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) items?/)?.[1]), 0)).toBe(rods);
@@ -910,13 +913,73 @@ test("An item category that no active book holds shows the empty state with the 
   await page.goto("#/browse/kind/item?facet=item_category:Nonesuch");
   const main = page.locator("main");
   await expect(main.locator(".list-count")).toHaveText(`0 of ${count(itemCount)} items`);
-  await expect(categoryButton(page)).toHaveText("Category: All categories");
+  await expect(categoryButton(page)).toHaveText("Category: Nonesuch");
   await expect(main.getByText("No Nonesuch in your active books.")).toBeVisible();
   // The way out is the page where the active set changes, not the read-only Books list.
   await expect(main.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
   await expect(main.getByRole("link", { name: "Choose books" })).toHaveCount(0);
   await main.locator("p.empty-actions").getByRole("link", { name: "Show all items" }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item");
+});
+
+test("Items filter by price and can be listed by price, and the items without one are counted", async ({ page }) => {
+  await installLibrary(page);
+  const items = activeOf("item");
+  const priced = items.filter((entry) => typeof entry.price_cp === "number");
+  const unpriced = items.length - priced.length;
+  // A limit belongs to the band that ends on it.
+  const cheap = priced.filter((entry) => entry.price_cp <= 100);
+  expect(cheap.length).toBeGreaterThan(0);
+  expect(priced.some((entry) => entry.price_cp === 100)).toBe(true);
+  expect(unpriced).toBeGreaterThan(0);
+
+  await page.goto("#/browse/kind/item");
+  const main = page.locator("main");
+  const line = main.locator(".list-count");
+  const price = main.getByRole("button", { name: /^Price: / });
+  await price.click();
+  const panel = page.locator(`#${await price.getAttribute("aria-controls")}`);
+  await panel.getByRole("checkbox", { name: `Price Up to 1 gp, ${count(cheap.length)} items`, exact: true }).check();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item?facet=price_band:0-1");
+  await expect(line).toHaveText(`${count(cheap.length)} of ${count(items.length)} items · Show all`);
+  await expect(main.locator(".list-note")).toHaveText(`${count(unpriced)} items are not listed: the library has no single price for them.`);
+
+  // The header search takes the price as its scope.
+  await page.locator("header.app-header").getByRole("button", { name: "Search", exact: true }).click();
+  await expect(quickField(page)).toHaveAttribute("placeholder", "Search items priced up to 1 gp");
+  await closeQuickSearch(page);
+
+  // By price: rows under their band, cheapest first, each with its price.
+  const sort = main.getByRole("combobox", { name: "Sort", exact: true });
+  await sort.selectOption({ label: "Lowest price" });
+  await expect.poll(() => new URL(page.url()).hash).toContain("sort=price");
+  await expect(main.locator(".letter-head").first()).toHaveText(/^Up to 1 gp /);
+  const lowest = Math.min(...cheap.map((entry) => entry.price_cp as number));
+  const coins = (copper: number) =>
+    [[Math.floor(copper / 100), "gp"], [Math.floor((copper % 100) / 10), "sp"], [copper % 10, "cp"]]
+      .filter(([n]) => n)
+      .map(([n, coin]) => `${count(n as number)} ${coin}`)
+      .join(", ") || "0 gp";
+  await expect(main.locator(".entry-list > li").first()).toContainText(coins(lowest));
+
+  // The whole list by price: the items without one are last in both directions.
+  for (const [label, slug, first] of [["Lowest price", "price", "Up to 1 gp "], ["Highest price", "price-desc", "Over 100,000 gp "]]) {
+    await page.goto(`#/browse/kind/item?sort=${slug}`);
+    await expect(sort.locator("option:checked")).toHaveText(label);
+    await expect(main.locator(".letter-head").first()).toHaveText(new RegExp(`^${first}`));
+    await expect(main.locator(".letter-head").last()).toHaveText(new RegExp(`^No single price ${count(unpriced)} items`));
+    await expect(main.getByRole("navigation", { name: "Jump to price" })).toBeVisible();
+    const heads = await main.locator(".letter-head").allInnerTexts();
+    expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) items?/)?.[1]), 0)).toBe(items.length);
+  }
+  await page.goto("#/browse/kind/item?sort=price&l=none");
+  await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
+
+  // The search filter panel offers the price for items, and never the exact amount.
+  await page.goto("#/search?q=ring&kind=item");
+  const filters = page.locator(".filters");
+  await expect(filters.getByRole("button", { name: "Price: All prices", exact: true })).toBeVisible();
+  await expect(filters.getByText(/price_cp/)).toHaveCount(0);
 });
 
 test("Traits, archetypes and spells each have one filter menu in the filter row and no pill wall", async ({ page }) => {

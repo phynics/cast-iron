@@ -530,6 +530,17 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 }
             }
         }
+        // The band is the list's price filter; the exact price only orders the list (#943).
+        if let Some(copper) = entry.price_cp {
+            let band =
+                &cast_iron_schema::price::PRICE_BANDS[cast_iron_schema::price::price_band(copper)];
+            push(&mut facets, "price_band", band.slug);
+            push(
+                &mut facets,
+                cast_iron_search::ORDER_FACET,
+                &copper.to_string(),
+            );
+        }
         // Traps and afflictions keep `fields = none`: their statistics come from the printed rows.
         if let Some(trap) = &entry.trap {
             // `mechanical and technological` is a trap of each.
@@ -1470,6 +1481,36 @@ mod tests {
         // A save is never guessed: a bare DC and a missing row have none.
         assert!(of("ref/affliction/unnamed").is_empty());
         assert!(of("ref/affliction/unprinted").is_empty());
+    }
+
+    #[test]
+    fn a_priced_item_has_its_band_and_its_exact_price() {
+        let item = |id: &str, price_cp: Option<u64>| {
+            let mut item = entry(id, EntryKind::Item, 0);
+            item.price_cp = price_cp;
+            item
+        };
+        let facets = canonical_facets(&[
+            item("ref/item/rope", Some(100)),
+            item("ref/item/lamp", Some(150_000)),
+            item("ref/item/free", Some(0)),
+            item("ref/item/artifact", None),
+        ]);
+        let of = |id: &str| {
+            facets
+                .get(&EntryId::parse(id).unwrap())
+                .into_iter()
+                .flatten()
+                .map(|(field, value)| format!("{field}:{value}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of("ref/item/rope"), ["price_band:0-1", "price_cp:100"]);
+        assert_eq!(
+            of("ref/item/lamp"),
+            ["price_band:1000-5000", "price_cp:150000"]
+        );
+        assert_eq!(of("ref/item/free"), ["price_band:0-1", "price_cp:0"]);
+        assert!(of("ref/item/artifact").is_empty());
     }
 
     #[test]
