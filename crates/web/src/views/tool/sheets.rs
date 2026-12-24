@@ -158,8 +158,14 @@ impl Sheets {
         forward: impl Fn() -> bool + 'static,
     ) -> AnyView {
         let dialog = NodeRef::<leptos::html::Dialog>::new();
-        self.entries
-            .watch(move |level| self.close_to(level, Close::Back), forward);
+        let page = address();
+        let back = move |level| {
+            // A link in a sheet leaves the page. That is no Back, and the sheet goes with the page.
+            if address() == page {
+                self.close_to(level, Close::Back);
+            }
+        };
+        self.entries.watch(back, forward);
         crate::views::util::effect(move || {
             let top = self.stack.with(|stack| stack.last().map(|(id, _)| *id));
             let Some(dialog) = dialog.get() else { return };
@@ -284,6 +290,12 @@ impl Sheets {
     }
 }
 
+/// The address of the page on screen, without its choices.
+fn address() -> String {
+    let hash = route::current_hash();
+    hash.split('?').next().unwrap_or_default().to_string()
+}
+
 fn title_id(id: u32) -> String {
     format!("tool-sheet-{id}")
 }
@@ -313,7 +325,7 @@ impl Place {
     /// Gives the focus to the control, or to the nearest one of a row. The page keeps its place.
     /// Returns false when nothing took it.
     pub(crate) fn focus(&self) -> bool {
-        // What is hidden or behind the dialog does not take the focus.
+        // What is behind the dialog does not take the focus.
         if self.control.as_ref().is_some_and(focus_still) {
             return true;
         }
@@ -337,7 +349,7 @@ impl Place {
     }
 }
 
-/// Every control of a row that has a Tab stop, in the order of the page.
+/// Every control of a row on screen that has a Tab stop, in the order of the page.
 fn row_controls() -> Vec<web_sys::HtmlElement> {
     let found = document()
         .query_selector_all(".tool-rows :is(a, button:not([tabindex]), input, select)")
@@ -345,8 +357,11 @@ fn row_controls() -> Vec<web_sys::HtmlElement> {
     let Some(found) = found else {
         return Vec::new();
     };
-    let controls = (0..found.length()).filter_map(|index| found.get(index)?.dyn_into().ok());
-    controls.collect()
+    (0..found.length())
+        .filter_map(|index| found.get(index)?.dyn_into::<web_sys::HtmlElement>().ok())
+        // What is hidden has no size.
+        .filter(|control| control.offset_height() > 0)
+        .collect()
 }
 
 /// Focuses without a scroll. Returns whether the element took the focus.
