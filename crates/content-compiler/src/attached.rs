@@ -47,13 +47,13 @@ pub fn option_groups(corpus: &Corpus, entries: &[RuleEntry]) -> OptionGroupIndex
 }
 
 /// What the trades lowering needs to know about the bases an entry trades against.
-type ClassAnchors<'a> = BTreeMap<&'a str, BTreeSet<String>>;
+type BaseAnchors<'a> = BTreeMap<&'a str, BTreeSet<String>>;
 
 /// The heading anchors of every base entry that an entry with trades names.
 ///
 /// A base is not always a class: the archetypes of familiars and animal companions trade against
 /// a rule entry. `corpus-check` accepts any kind there, so this does too.
-fn base_anchors(corpus: &Corpus) -> ClassAnchors<'_> {
+fn base_anchors(corpus: &Corpus) -> BaseAnchors<'_> {
     let bases: BTreeSet<&str> = corpus
         .entries
         .values()
@@ -76,7 +76,7 @@ fn base_anchors(corpus: &Corpus) -> ClassAnchors<'_> {
 /// Settles the `class` of every featured trade of one entry, in place.
 ///
 /// `candidates` are the base classes of the entry (the `archetype` relation targets of an
-/// archetype, the classes of the group of a class option) and `anchors` holds each class's
+/// archetype, the classes of the group of a class option) and `anchors` holds each base's
 /// heading anchors. A trade whose anchor only one candidate holds keeps no `class`, written or
 /// not. When several candidates hold the anchor, the trade must name one of them. An anchor that
 /// no candidate holds, or a class that is not a candidate or lacks the anchor, is an error.
@@ -88,7 +88,7 @@ fn lower_entry(
     id: &EntryId,
     trades: &mut [Trade],
     candidates: &[&str],
-    anchors: &ClassAnchors<'_>,
+    anchors: &BaseAnchors<'_>,
     strict: bool,
 ) -> Vec<String> {
     let mut errors = Vec::new();
@@ -218,7 +218,7 @@ mod tests {
         EntryId::parse("ref/arc-fighter/example").unwrap()
     }
 
-    fn anchors<'a>(rows: &[(&'a str, &[&str])]) -> ClassAnchors<'a> {
+    fn anchors<'a>(rows: &[(&'a str, &[&str])]) -> BaseAnchors<'a> {
         rows.iter()
             .map(|(class, keys)| (*class, keys.iter().map(|key| key.to_string()).collect()))
             .collect()
