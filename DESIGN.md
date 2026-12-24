@@ -578,8 +578,12 @@ one above the table, Features starts at the first paragraph after the table (#91
 `docs/decisions/2026-12-22-class-table-stop-and-scroll-mark.md`).
 Options is the stop of a base class that has an
 option group (see "Options section"). Requirements starts at the top-level `Requirements` heading,
-and Favored at the top-level `Favored Class Bonuses` heading. The section points to the Races
-list for bonuses in individual race entries and to the Advanced Race Guide for the general rules.
+and Favored at the top-level `Favored Class Bonuses` heading. The section links the Advanced Race
+Guide for the general rules and lists the races that print an option for the class (#942; decision
+`docs/decisions/2026-12-24-class-pages-list-favored-class-options.md`): one row per race in name
+order, the race's name as the row's heading and as a link to that option on the race page, then the
+printed text. One line counts the rows, and one more counts the races left out because their books
+are off. A class that no race names keeps its directions to the Races list.
 A prestige class has Overview, Requirements, Table
 and Features and gets the bar (#443): its
 introduction can run past 2,000 px at 390 px before the Requirements. The bar replaces the

@@ -20,37 +20,33 @@ struct Row {
     text: Vec<Block>,
 }
 
-async fn load(library: &Library, races: &[(EntryId, Vec<String>)]) -> Result<Vec<Row>, String> {
-    let ids: Vec<EntryId> = races.iter().map(|(id, _)| id.clone()).collect();
-    let read = library
-        .read_entries(&ids, |entry| {
-            let keys = races.iter().find(|(id, _)| *id == entry.id);
-            keys.map_or_else(Vec::new, |(_, keys)| {
-                keys.iter()
-                    .flat_map(|key| option_blocks(&entry.body, key).iter().cloned())
-                    .collect()
-            })
-        })
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut rows: Vec<Row> = read
-        .into_iter()
-        .filter_map(|(id, text)| {
-            let title = library.stub(&id)?.title.clone();
-            let anchor = races.iter().find(|race| race.0 == id)?.1.first()?.clone();
-            let href = Route::Entry {
-                id,
-                anchor: Some(anchor),
-                book: None,
-                section: None,
-                arch: Default::default(),
-            }
-            .href();
-            Some(Row { title, href, text })
-        })
-        .collect();
+/// The rows of `races`, by race name. Each entry is read with [`Library::entry`], which is
+/// already in the WASM; `read_entries` would add another copy of itself. `None` when one cannot
+/// be read.
+async fn load(library: &Library, races: &[(EntryId, Vec<String>)]) -> Option<Vec<Row>> {
+    let mut rows = Vec::with_capacity(races.len());
+    for (id, keys) in races {
+        let entry = library.entry(id).await.ok()?;
+        let mut text = Vec::new();
+        for key in keys {
+            text.extend_from_slice(option_blocks(&entry.body, key));
+        }
+        let href = Route::Entry {
+            id: id.clone(),
+            anchor: keys.first().cloned(),
+            book: None,
+            section: None,
+            arch: Default::default(),
+        }
+        .href();
+        rows.push(Row {
+            title: entry.title,
+            href,
+            text,
+        });
+    }
     cast_iron_sort::sort_by_key(&mut rows, |row| sort_key(&row.title));
-    Ok(rows)
+    Some(rows)
 }
 
 /// `own_heading` when the class's text has no `Favored Class Bonuses` heading for the list to
@@ -72,7 +68,7 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
         view! { <p class="hint">{format!("{who} {are} not listed: {their} books are turned off.")}</p> }
     });
     let section_ref = NodeRef::<leptos::html::Section>::new();
-    let (rows, set_rows) = signal_local(None::<Result<Vec<Row>, String>>);
+    let (rows, set_rows) = signal_local(None::<Option<Vec<Row>>>);
     if !races.is_empty() {
         leptos::task::spawn_local(async move {
             let result = load(&library, &races).await;
@@ -91,16 +87,16 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
             crate::route::finish_restore();
         });
     } else {
-        set_rows.set(Some(Ok(Vec::new())));
+        set_rows.set(Some(Some(Vec::new())));
     }
     let list = move || {
         rows.with(|rows| match rows {
             None => view! { <p class="hint">"Loading…"</p> }.into_any(),
-            Some(Err(_)) => {
+            Some(None) => {
                 view! { <p class="hint">"The favored class options could not be loaded."</p> }
                     .into_any()
             }
-            Some(Ok(rows)) => {
+            Some(Some(rows)) => {
                 let items = rows
                     .iter()
                     .map(|row| {

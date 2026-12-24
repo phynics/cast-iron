@@ -81,5 +81,5 @@ largest_file_bytes = 30970000
 # manifest, keeping them with the last check, and their lists in Settings. Added 30,725 bytes.
 # Measured 4,174,219 bytes.
 # The races with a favored class option on a class page (#942): the small index, its pick logic and
-# the list with each race's printed text. Added 24,079 bytes. Measured 4,198,298 bytes.
-wasm_bytes = 4201000
+# the list with each race's printed text. Added 20,476 bytes. Measured 4,194,695 bytes.
+wasm_bytes = 4197000
