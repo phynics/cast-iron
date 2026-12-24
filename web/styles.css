@@ -132,6 +132,11 @@ html {
   text-size-adjust: 100%;
 }
 
+/* Back and Forward are restoring the offset that was left (`hold_page` in `route.rs`). */
+html[data-restoring] {
+  overflow-anchor: none;
+}
+
 /* iOS Dynamic Type (#12 L6). Safari scales the root size with the system text size only when
    the font is a system text style, and only the `font` shorthand takes one. The shorthand also
    resets the family and line height, so they are restored; every other size is rem and follows.
@@ -3418,6 +3423,9 @@ mark {
 
   .class-card .class-skill-list li {
     padding-block: 0;
+    /* No hanging indent here: it costs the arcanist one more line. */
+    padding-left: 0;
+    text-indent: 0;
   }
 }
 

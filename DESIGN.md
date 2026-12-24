@@ -589,7 +589,8 @@ of a stat block between its two accent rules, without a strip. Lines, in order: 
 level`), Good saves, Skill ranks, Class skills, Alignment, Starting wealth, Spellcasting. A row
 appears only with a reliable value, so a prestige class shows four rows (five when its table has
 spell levels of its own) and a non-caster has no Spellcasting. Class skills lists the names by
-ability directly in the card, one step in below the label. Spellcasting ends with a `.page-link` to the class's spell list. The
+ability directly in the card, one step in below the label; on a phone their wrapped lines have no hanging
+indent, so that the text of the page starts on the first screen. Spellcasting ends with a `.page-link` to the class's spell list. The
 card replaces the printed bold-label paragraphs it shows; it does not repeat them.
 
 On a class or prestige-class page the reference panels are closed rows at the page end, on every
