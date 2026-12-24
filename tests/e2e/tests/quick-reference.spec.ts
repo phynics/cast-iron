@@ -228,6 +228,14 @@ test("Tools and Quick reference fit the screen and keep 44 px targets with enlar
           if (left < -1 || right > vw + 1) problems.push(`${el.textContent}: ${left} to ${right}`);
           if (el.scrollWidth > el.clientWidth + 1) problems.push(`${el.textContent}: ${el.scrollWidth} in ${el.clientWidth}`);
         }
+        // Something at the end that has no room beside the name goes below it. The chevron stays.
+        for (const el of document.querySelectorAll<HTMLElement>("main a.tool-row")) {
+          const chevron = el.querySelector(".tool-row-chevron")!.getBoundingClientRect();
+          const name = el.querySelector(".tool-row-name")!.getBoundingClientRect();
+          if (chevron.left < name.right || chevron.top > el.getBoundingClientRect().top + el.clientHeight / 2) {
+            problems.push(`${el.textContent}: the chevron is not beside the name`);
+          }
+        }
         return problems;
       }, fontSize);
       expect(problems, `${address} at ${width}px, ${fontSize}`).toEqual([]);
@@ -463,7 +471,7 @@ test("A rule of a book that is off says so, and a text that cannot be read says 
     for (const key of await caches.keys()) await (await caches.open(key)).delete(`content/${path}`);
   }, file);
   await name(page, "Shaken").click();
-  await expect(text(page, "Shaken")).toContainText("Part of the library can't be read on this device.");
+  await expect(text(page, "Shaken").getByRole("alert")).toContainText("Part of the library can't be read on this device.");
   await expect(text(page, "Shaken").getByRole("link", { name: "Open the page" })).toBeVisible();
 
   await page.goto("#/books/manage");
