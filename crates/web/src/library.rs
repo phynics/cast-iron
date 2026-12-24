@@ -26,7 +26,10 @@ use cast_iron_schema::{
     RelationLabel, ReplacesIndex, RetirementReason, RuleEntry, SPELL_LISTS_FILE, SourceInfo,
     SpellLists, TRADES_FILE, TradeIndex, backlink_shard, backlink_shard_path,
 };
-use cast_iron_search::{Hit, Query, SearchIndex};
+use cast_iron_search::{Hit, IndexLoader, Query, SearchIndex};
+use futures::FutureExt;
+use futures::future::{LocalBoxFuture, Shared};
+use js_sys::Uint8Array;
 use leptos::prelude::*;
 use send_wrapper::SendWrapper;
 use serde::de::DeserializeOwned;
@@ -35,6 +38,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 use web_sys::Cache;
+
+/// The running load of the search index, for every caller that waits for it.
+type IndexTask = Shared<LocalBoxFuture<'static, Result<Rc<SearchIndex>, LibraryError>>>;
 
 /// How long after the search index loads its correction table is built.
 const CORRECTION_WARM_DELAY_MS: u32 = 1500;
@@ -121,6 +127,8 @@ struct Inner {
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
     index: RefCell<Option<Rc<SearchIndex>>>,
+    /// The load of the search index while it runs. Everyone who asks meanwhile waits for this one.
+    index_load: RefCell<Option<IndexTask>>,
     /// The per-book facts behind the printing order of search and list folds, built on first
     /// use from the immutable catalog.
     printing_orders: std::cell::OnceCell<PrintingOrders>,
@@ -342,6 +350,7 @@ impl Library {
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
             index: RefCell::new(None),
+            index_load: RefCell::new(None),
             printing_orders: std::cell::OnceCell::new(),
             legal: RefCell::new(None),
             coverage: RefCell::new(None),
@@ -868,31 +877,70 @@ impl Library {
         Ok(parsed)
     }
 
-    /// The search index, loaded from `search.bin` on first use.
+    /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
+    /// so a second caller can arrive while it runs: both wait for the same load. It runs in a task
+    /// of its own and goes on when the screen that asked for it is gone.
     pub async fn search_index(&self) -> Result<Rc<SearchIndex>, LibraryError> {
         if let Some(index) = self.0.index.borrow().clone() {
             return Ok(index);
         }
+        let running = self.0.index_load.borrow().clone();
+        let load = running.unwrap_or_else(|| {
+            let library = self.clone();
+            let load = async move {
+                let loaded = library.load_index().await;
+                // After a failure the next caller tries again.
+                *library.0.index_load.borrow_mut() = None;
+                loaded
+            }
+            .boxed_local()
+            .shared();
+            *self.0.index_load.borrow_mut() = Some(load.clone());
+            leptos::task::spawn_local(load.clone().map(drop));
+            load
+        });
+        load.await
+    }
+
+    async fn load_index(&self) -> Result<Rc<SearchIndex>, LibraryError> {
         let read_started = diagnostics::now();
-        let bytes = read_file(&self.0.cache, &self.0.manifest, "search.bin").await?;
+        let bytes = read_file_bytes(&self.0.cache, &self.0.manifest, "search.bin").await?;
         let stored_bytes = manifest_row(&self.0.manifest, "search.bin")
-            .map_or(bytes.len() as u64, |row| row.bytes);
-        let decode_started = diagnostics::now();
-        let mut index = if self.0.manifest.schema_version < 9 {
-            SearchIndex::from_legacy_v2_bytes(&bytes)
-        } else {
-            SearchIndex::from_bytes(&bytes)
-        }
-        .map_err(|e| LibraryError::Corrupt {
+            .map_or(u64::from(bytes.length()), |row| row.bytes);
+        let read_ms = diagnostics::now() - read_started;
+        // The file stays outside the WASM memory, which never shrinks. Each step copies in what it
+        // reads, and the pause after it lets the browser answer the reader.
+        let part = |range: std::ops::Range<usize>| {
+            bytes
+                .subarray(range.start as u32, range.end as u32)
+                .to_vec()
+        };
+        let corrupt = |e: cast_iron_search::IndexError| LibraryError::Corrupt {
             path: format!("{}/search.bin", self.version()),
             message: format!("{e:?}"),
-        })?;
+        };
+        let mut started = diagnostics::now();
+        let mut decode_ms = 0.0;
+        let mut loader = SearchIndex::loader(
+            bytes.length() as usize,
+            &part(0..IndexLoader::HEADER_LEN),
+            self.0.manifest.schema_version < 9,
+        )
+        .map_err(corrupt)?;
+        while loader.step(part).map_err(corrupt)? {
+            decode_ms += diagnostics::now() - started;
+            crate::js::sleep(0).await;
+            started = diagnostics::now();
+        }
+        let mut index = loader.finish().map_err(corrupt)?;
         diagnostics::mark_index_load(IndexLoad {
-            read_ms: decode_started - read_started,
-            decode_ms: diagnostics::now() - decode_started,
-            bytes: bytes.len() as u64,
+            read_ms,
+            decode_ms: decode_ms + diagnostics::now() - started,
+            bytes: u64::from(bytes.length()),
             stored_bytes,
         });
+        drop(bytes);
+        crate::js::sleep(0).await;
         // Equal relevance orders by product line; equal relevance + product line orders by
         // latest printing; extra member books let book filters/chips see every printing (#790).
         index.configure(
@@ -1318,11 +1366,13 @@ fn manifest_row<'a>(manifest: &'a ContentManifest, relative: &str) -> Option<&'a
 /// none, by `miniz_oxide`. Either way the decoded length must equal `gzip.bytes`. The fallback
 /// also compares the SHA-256 of the decoded bytes, because the browser's decoder checks the
 /// CRC-32 itself and the fallback does not.
-async fn read_file(
+///
+/// The bytes stay outside the WASM memory; [`read_file`] copies them in.
+async fn read_file_bytes(
     cache: &Cache,
     manifest: &ContentManifest,
     relative: &str,
-) -> Result<Vec<u8>, LibraryError> {
+) -> Result<Uint8Array, LibraryError> {
     let logical = format!("{}/{relative}", manifest.content_version);
     let row =
         manifest_row(manifest, relative).ok_or_else(|| LibraryError::Missing(logical.clone()))?;
@@ -1330,7 +1380,6 @@ async fn read_file(
         return content_cache::read(cache, &row.path)
             .await
             .map_err(LibraryError::Storage)?
-            .map(|bytes| bytes.to_vec())
             .ok_or(LibraryError::Missing(logical));
     };
     let corrupt = |message: String| LibraryError::Corrupt {
@@ -1353,13 +1402,14 @@ async fn read_file(
         // itself.
         let size = usize::try_from(decoded.bytes)
             .map_err(|_| corrupt("the listed size is too large".into()))?;
-        gunzip::gunzip(&stored.to_vec(), size).map_err(|e| corrupt(e.into()))?
+        let decoded = gunzip::gunzip(&stored.to_vec(), size).map_err(|e| corrupt(e.into()))?;
+        Uint8Array::from(decoded.as_slice())
     };
-    if bytes.len() as u64 != decoded.bytes {
+    if u64::from(bytes.length()) != decoded.bytes {
         return Err(corrupt("the decoded size is not the listed size".into()));
     }
     if !native {
-        let sha256 = crate::js::sha256_hex(&js_sys::Uint8Array::from(bytes.as_slice()))
+        let sha256 = crate::js::sha256_hex(&bytes)
             .await
             .map_err(LibraryError::Storage)?;
         if sha256 != decoded.sha256 {
@@ -1367,6 +1417,17 @@ async fn read_file(
         }
     }
     Ok(bytes)
+}
+
+/// [`read_file_bytes`] for a file that is parsed whole.
+async fn read_file(
+    cache: &Cache,
+    manifest: &ContentManifest,
+    relative: &str,
+) -> Result<Vec<u8>, LibraryError> {
+    read_file_bytes(cache, manifest, relative)
+        .await
+        .map(|bytes| bytes.to_vec())
 }
 
 /// Reads the reverse-index descriptor: valid JSON that names the format this client reads and

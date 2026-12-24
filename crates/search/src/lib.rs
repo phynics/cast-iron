@@ -24,7 +24,7 @@ pub use mask::EligibleMask;
 #[cfg(feature = "profile")]
 pub use query::SearchTiming;
 pub use query::{Highlighter, HitSummary};
-pub use store::IndexError;
+pub use store::{IndexError, IndexLoader};
 pub use text::{normalize, tokenize};
 
 use metadata::MetaSection;
@@ -473,15 +473,20 @@ impl SearchIndex {
 
     /// Never panics; corrupt or truncated input yields `Err`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
-        let (m, p, t) = store::decode(INDEX_FORMAT_VERSION, bytes)?;
-        Ok(Self::from_parts(m, p, t, INDEX_FORMAT_VERSION))
+        store::decode(INDEX_FORMAT_VERSION, bytes)
+    }
+
+    /// Starts to read an index in steps. `len` is the size of the file and `header` its first
+    /// [`IndexLoader::HEADER_LEN`] bytes. `legacy_v2` as in [`Self::from_legacy_v2_bytes`].
+    pub fn loader(len: usize, header: &[u8], legacy_v2: bool) -> Result<IndexLoader, IndexError> {
+        let version = if legacy_v2 { 2 } else { INDEX_FORMAT_VERSION };
+        IndexLoader::new(version, len, header)
     }
 
     /// Reads an installed version 2 search index during the schema-9 transition.
     /// Callers must select this path explicitly from the library manifest version.
     pub fn from_legacy_v2_bytes(bytes: &[u8]) -> Result<Self, IndexError> {
-        let (m, p, t) = store::decode(2, bytes)?;
-        Ok(Self::from_parts(m, p, t, 2))
+        store::decode(2, bytes)
     }
 
     pub fn doc_count(&self) -> usize {
