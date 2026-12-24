@@ -60,26 +60,21 @@ def check_pr(pr, sha):
 
 
 def pick_run(runs, sha, jobs_of):
-    """Newest completed successful pull request run of `sha` whose required jobs passed.
-    Return (run, jobs, problems). `run` is None when no run qualifies; `problems`
-    then says why for each run that was considered."""
-    candidates = sorted((r for r in runs if r.get('headSha') == sha and r.get('event') == EVENT),
-                        key=lambda r: r['databaseId'], reverse=True)
-    problems = []
-    for run in candidates:
-        if run.get('status') != 'completed':
-            problems.append(f'{run["url"]}: {run.get("status")}, not completed')
-        elif run.get('conclusion') != 'success':
-            problems.append(f'{run["url"]}: run concluded {run.get("conclusion")}')
-        else:
-            jobs = jobs_of(run)
-            bad, _ = evaluate_jobs(jobs, PR_JOBS)
-            if not bad:
-                return run, jobs, []
-            problems.extend(f'{run["url"]}: {p}' for p in bad)
+    """The newest pull request run of `sha`, when it is complete and green. Return
+    (run, jobs, problems); `run` is None when it is not, and `problems` says why."""
+    candidates = [r for r in runs if r.get('headSha') == sha and r.get('event') == EVENT]
     if not candidates:
-        problems.append(f'no {EVENT} run of ci.yml found for {sha}')
-    return None, [], problems
+        return None, [], [f'no {EVENT} run of ci.yml found for {sha}']
+    run = max(candidates, key=lambda r: r['databaseId'])
+    if run.get('status') != 'completed':
+        return None, [], [f'{run["url"]}: {run.get("status")}, not completed']
+    if run.get('conclusion') != 'success':
+        return None, [], [f'{run["url"]}: run concluded {run.get("conclusion")}']
+    jobs = jobs_of(run)
+    bad, _ = evaluate_jobs(jobs, PR_JOBS)
+    if bad:
+        return None, [], [f'{run["url"]}: {p}' for p in bad]
+    return run, jobs, []
 
 
 def gh(*args):

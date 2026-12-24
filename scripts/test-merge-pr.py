@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the merge helper's pull request and CI evaluation with canned data."""
+import contextlib
 import importlib.util
+import io
+import json
 from pathlib import Path
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('merge_pr', Path(__file__).with_name('merge-pr.py'))
 merge = importlib.util.module_from_spec(spec)
@@ -88,21 +92,46 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(picked)
         self.assertEqual(len(problems), 1)
 
-    def test_in_progress_and_failed_runs_refused(self):
-        picked, _, problems = self.pick([run(2, status='in_progress', conclusion=''),
-                                         run(1, conclusion='failure')])
-        self.assertIsNone(picked)
-        self.assertIn('in_progress', problems[0])
-        self.assertIn('concluded failure', problems[1])
+    def test_only_the_newest_run_counts(self):
+        for newest, text in ((run(3, conclusion='failure'), 'concluded failure'),
+                             (run(3, status='in_progress', conclusion=''), 'in_progress')):
+            with self.subTest(text=text):
+                picked, _, problems = self.pick([run(1), newest, run(2)])
+                self.assertIsNone(picked)
+                self.assertIn(text, problems[0])
+        picked, _, _ = self.pick([run(1, conclusion='failure'), run(3), run(2)])
+        self.assertEqual(picked['databaseId'], 3)
 
     def test_green_run_with_a_bad_job_is_refused(self):
         picked, _, problems = self.pick([run(1)], jobs=[job('Rust checks', 'failure')])
         self.assertIsNone(picked)
         self.assertIn('Rust checks', problems[0])
 
-    def test_newest_qualifying_run_wins(self):
-        picked, _, _ = self.pick([run(1), run(3, conclusion='failure'), run(2)])
-        self.assertEqual(picked['databaseId'], 2)
+
+class MainTests(unittest.TestCase):
+    def call(self, *flags):
+        """Run main() with canned answers from git and gh. Return the merge commands."""
+        def answer(command, **_):
+            if command[0] == 'git':
+                return merge.ORIGINS[0]
+            if command[1:3] == ('pr', 'view'):
+                return json.dumps(PullRequestTests().pr())
+            if command[1:3] == ('run', 'list'):
+                return json.dumps([run(1)])
+            return json.dumps({'jobs': [job('Rust checks')]})
+        with mock.patch.object(merge.subprocess, 'check_output', answer), \
+                mock.patch.object(merge.subprocess, 'run') as ran, \
+                mock.patch('sys.argv', ['merge-pr.py', '7', SHA, *flags]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            merge.main()
+        return [call.args[0] for call in ran.call_args_list]
+
+    def test_a_preview_never_merges(self):
+        self.assertEqual(self.call(), [])
+
+    def test_merge_is_a_merge_commit_of_the_given_head(self):
+        self.assertEqual(self.call('--merge'), [[
+            'gh', 'pr', 'merge', '7', '--repo', merge.REPO, '--merge', '--match-head-commit', SHA]])
 
 
 if __name__ == '__main__':

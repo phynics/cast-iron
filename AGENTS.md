@@ -96,11 +96,11 @@ Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026
 
 - **Locally:** `cargo xtask check` always; `cargo xtask content` as well when the compiler, the schema or the corpus pin changed; and at most ONE e2e spec: the new spec the change adds or, when it adds none, the one spec that the feature map of the `verify` skill selects for the changed feature. No other specs, and no full browser suite. Broader coverage comes from the full CI runs on `main`. A change to docs or xtask needs no browser run.
 - **Merge:** a pull request that a reviewer has read merges on the required `Rust checks` status, whatever it changes. No pull request needs a full CI run on its branch. A reviewer does not run tests or builds.
-- **Full CI on `main`:** only a substantial change gets one: a large rework, or a change whose row below says so. Start it after the merge (`gh workflow run ci.yml --ref main`). Several changes share one run: when more substantial changes are about to merge, merge them first and start one run for all of them. Do not start one after an ordinary pull request or batch.
+- **Full CI on `main`:** run it before a release and after a substantial change: a large rework, or a change whose row below says so. No other change gets one. Start it after the merge (`gh workflow run ci.yml --ref main`). Several changes share one run: when more substantial changes are about to merge, merge them first and start one run for all of them. Do not start one after an ordinary pull request or batch.
 - **When a full run fails,** fix it in a new pull request. The fix needs no full run of its own: the next shared run, or the run before the release, covers it.
 - **Promotion** (`docs/releasing.md`) needs a green full run on the exact `main` SHA.
 
-| What changed | Local checks | Substantial: gets a (shared) full CI run on `main` after the merge |
+| What changed | Local checks | Substantial by its files: gets a (shared) full CI run on `main` after the merge. A large rework gets one whatever its row says |
 |---|---|---|
 | Docs only (`docs/`, `AGENTS.md`, `DESIGN.md`, `.agents/skills/`), or research scripts the build does not run (`scripts/*-nested.py`) | `cargo xtask check` always (it validates `docs/decisions/`, `docs/status/` and the Markdown links). Run a changed script. No build, no e2e | No |
 | CI and build configuration: `.github/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `Trunk.toml`, `tests/e2e/package*.json`, `playwright.config.ts`, `server.mjs` | `actionlint` for workflow files. `cargo xtask check` for Cargo or toolchain files | Yes, unless it only raises the app version |
