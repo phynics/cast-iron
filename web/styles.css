@@ -3288,11 +3288,12 @@ mark {
   margin-inline-start: auto;
 }
 
-/* One kind of a reference panel as a line of a book's index: the kind, then its names. The lines
-   are a touch target apart, and each name is a box as high as its line, so a finger hits one name
-   (#1012). A name breaks only when it is wider than the column. */
+/* One kind of a reference panel as a line of a book's index: the kind, then its names. The names are
+   inline links in a running line, so they stand closer than a touch target: 34 px from line to line,
+   and each name is a box as high as its line (#1012). The gap after a comma is wider than a word
+   space, so two names do not read as one. A name breaks only when it is wider than the column. */
 .ref-line {
-  --ref-line: var(--touch);
+  --ref-line: 2.125rem;
   padding-inline-start: 0.875rem;
   text-indent: -0.875rem;
   font-size: 0.9375rem;
@@ -3309,7 +3310,7 @@ mark {
 .ref-line li {
   display: inline-block;
   max-width: 100%;
-  margin-inline-end: 0.3em;
+  margin-inline-end: 0.5em;
   text-indent: 0;
   vertical-align: top;
   overflow-wrap: anywhere;

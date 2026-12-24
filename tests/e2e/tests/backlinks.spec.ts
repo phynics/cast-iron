@@ -211,7 +211,72 @@ installedTest("An address that limits the search to nothing says why and never l
   await expect.poll(() => results(page)).toBe(sum(await mentionsOf(page, legacy.target)));
 });
 
-installedTest("The names of a reference panel are a finger apart and wrap at 320 px with large text", async ({ page, context }) => {
+/** The options of one filter with their counts, read from their names: `Price Up to 1 gp, 12 items`. */
+async function options(page: Page, filter: RegExp) {
+  const filters = page.locator(".filters");
+  const button = filters.getByRole("button", { name: filter });
+  const group = filters.getByRole("group", { name: filter });
+  await expect(button.or(group).first()).toBeVisible();
+  const menu = (await button.count()) > 0;
+  if (menu && (await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  const box = menu ? page.locator(`#${await button.getAttribute("aria-controls")}`) : group;
+  const boxes = box.getByRole("checkbox");
+  await expect(boxes.first()).toHaveAttribute("aria-label", /, [\d,]+ \w+$/);
+  const names = await boxes.evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")!));
+  return { box, counts: names.map((name) => ({ name, n: number(/, ([\d,]+) \w+$/.exec(name)![1]) })) };
+}
+
+installedTest("The price, save and trap filters count and narrow only the entries of the limit", async ({ page }) => {
+  await installLibrary(page);
+  const off = new Set<string>((await storedMeta(page, "disabled_books")) ?? []);
+  const limited = (target: string, kind: string): any[] =>
+    [...new Set(backlinks.get(target)!.map((row) => row.source))].map((id) => corpus.entries.get(id)!)
+      .filter((entry) => entry.kind === kind && !entry.source_ids.every((book) => off.has(book)));
+  const saveOf = (entry: any) => /^(Fortitude|Reflex|Will) /.exec(entry.affliction?.save ?? "")?.[1];
+  const cases = [
+    {
+      target: CRAFT, kind: "item", filter: /^Price: /, facet: "price_band:100-1000", choice: /Over 100, up to 1,000 gp, /,
+      has: (entry: any) => typeof entry.price_cp === "number",
+      chosen: (entry: any) => entry.price_cp > 10_000 && entry.price_cp <= 100_000,
+    },
+    {
+      target: "ref/misc/fatigued", kind: "affliction", filter: /^Save/, facet: "affliction_save:Fortitude", choice: /^(Save )?Fortitude, /,
+      has: (entry: any) => !!saveOf(entry),
+      chosen: (entry: any) => saveOf(entry) === "Fortitude",
+    },
+    {
+      target: "ref/spell/fireball", kind: "trap", filter: /^(Trap type|Type)/, facet: "trap_type:magic", choice: /Magic, /,
+      has: (entry: any) => !!entry.trap?.trap_type,
+      chosen: (entry: any) => entry.trap?.trap_type === "magic",
+    },
+  ];
+  const titles = (entries: any[]) => new Set(entries.map((entry) => entry.title.trim().replace(/\s+/g, " ").toLowerCase())).size;
+  for (const { target, kind, filter, facet, choice, has, chosen } of cases) {
+    const all = limited(target, kind);
+    expect(all.filter(chosen).length, target).toBeGreaterThan(0);
+    const address = `#/search?kind=${kind}&mentions=${target}`;
+    await page.goto(`#/entry/${target}`);
+    await expect(page.locator("#entry-backlinks")).toBeVisible();
+    await page.goto(address);
+    await expect(pills(page).first()).toHaveText(`Mentions ${corpus.entries.get(target)!.title}`);
+    await expect.poll(() => results(page), address).toBe(titles(all));
+    // No option counts an entry outside the limit.
+    const { box, counts } = await options(page, filter);
+    expect(counts.reduce((n, row) => n + row.n, 0), address).toBe(all.filter(has).length);
+    expect(counts.find((row) => choice.test(row.name))?.n, address).toBe(all.filter(chosen).length);
+    await box.getByRole("checkbox", { name: choice }).check();
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/search?kind=${kind}&facet=${facet}&mentions=${target}`);
+    await expect.poll(() => results(page), facet).toBe(titles(all.filter(chosen)));
+    // Back drops the filter and keeps the limit, and Back again returns to the entry.
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).hash).toBe(address);
+    await expect.poll(() => results(page), address).toBe(titles(all));
+    await page.goBack();
+    await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get(target)!.title);
+  }
+});
+
+installedTest("The names of a reference panel are 34 px apart and wrap at 320 px with large text", async ({ page, context }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await installLibrary(page);
   const devtools = await context.newCDPSession(page);
@@ -228,14 +293,22 @@ installedTest("The names of a reference panel are a finger apart and wrap at 320
   expect(lines.length).toBeGreaterThan(20);
   for (const [at, box] of lines.entries()) {
     // The height of the glyphs in the box depends on the font of the host.
-    expect(box.bottom - box.y).toBeGreaterThanOrEqual(42);
-    // The centres of two lines are a finger apart, and no two names share a point.
+    expect(box.bottom - box.y).toBeGreaterThanOrEqual(32);
+    // The centres of two lines are 34 px apart or more, and no two names share a point.
     for (const other of lines.slice(at + 1)) {
       const between = Math.abs(box.y + box.bottom - other.y - other.bottom) / 2;
-      expect(between < 1 || between >= 43.5).toBe(true);
+      expect(between < 1 || between >= 33.5).toBe(true);
       const apart = box.right <= other.x + 0.5 || other.right <= box.x + 0.5 || box.bottom <= other.y + 1 || other.bottom <= box.y + 1;
       expect(apart).toBe(true);
     }
+  }
+  // The headings and the rows of long kinds are full targets, and two names on a line stand apart.
+  for (const target of await page.locator(".entry-refs summary:visible, .entry-refs a.ref-more:visible").all()) {
+    expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  for (const [at, box] of lines.slice(0, -1).entries()) {
+    const next = lines[at + 1];
+    if (Math.abs(next.y - box.y) < 1) expect(next.x - box.right).toBeGreaterThanOrEqual(8);
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
