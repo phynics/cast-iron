@@ -56,7 +56,7 @@ pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
 pub use equipment::{
     ArmorClass, ArmorFields, Critical, DamageSize, PhysicalDamage, TypesJoin, WeaponClass,
-    WeaponDamage, WeaponFields, WeaponProficiency,
+    WeaponDamage, WeaponFields, WeaponKind, WeaponProficiency,
 };
 #[cfg(feature = "printed-fields")]
 pub use hazards::{AfflictionFields, TrapFields};
@@ -943,6 +943,11 @@ pub struct ItemFields {
     pub aura: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caster_level: Option<String>,
+    /// The reviewed kind of a weapon (#1042), as the corpus states it. The compiler moves it to
+    /// `weapon.kind` of the entry, so a library does not hold it here.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_kind: Option<WeaponKind>,
     /// Remaining upstream attributes, in upstream order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<(String, String)>,

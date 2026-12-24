@@ -232,7 +232,7 @@ order:
 | `spell` | `school` (required), `subschools`, `descriptors`, `levels`, `casting_time`, `components`, `range`, `effects`, `duration`, `saving_throw`, `spell_resistance` |
 | `feat` | `feat_types`, `prerequisites`, `prerequisite_feats`, `benefit`, `normal`, `special` |
 | `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities` |
-| `item` | `category`, `price`, `weight`, `slot`, `aura`, `caster_level`, `attributes` |
+| `item` | `category`, `price`, `weight`, `slot`, `aura`, `caster_level`, [`weapon_kind`](#weapon-kind), `attributes` |
 | `class` | `class_type`, `hit_die`, `skill_ranks`, `class_skills`, `features` (format 4; see [Feature facts](#feature-facts-format-4)) |
 | `trait` | `category` (required), `detail` |
 | `racial_trait` | `alternate` (required boolean) |
@@ -1562,7 +1562,8 @@ are not read.
 
 The corpus states these values only in the stat blocks of `item` entries. The compiler reads them
 into the optional keys `weapon` and `armor` of the library entry (#671). An entry can have both, as
-a shield does. `attributes` and every corpus key stay as they are.
+a shield does. `attributes` and every corpus key stay as they are. One value of a weapon is not in
+print and is a corpus key: [`weapon_kind`](#weapon-kind).
 
 A stat block states a weapon when it has a row `Damage`, `Critical`, `Dmg (S)`, `Dmg (M)`,
 `Dmg (S)/(M)`, `Misfire` or `Weapon Class`, and armor when it has a row `Armor Bonus`,
@@ -1595,6 +1596,35 @@ The reader is strict, as for afflictions and traps: a value outside this table i
 | `armor.speed_30`, `speed_20` | `Speed`, or `Speed (30 ft.)` and `Speed (20 ft.)` | `30 ft./20 ft.` for `Speed`, the 30-foot value first; else `20 ft.`. |
 
 `Cost`, `Price`, `Weight` and `Usage` are not read here.
+
+### Weapon kind
+
+The printed rows do not say how a weapon attacks at range, so the corpus states it in the optional
+key `weapon_kind` of an item's `[fields]` (#1042). It is a reviewed value, not a printed one: it
+does not go into the stat block.
+
+```toml
+[fields]
+kind = "item"
+weapon_kind = "composite-bow"
+```
+
+| Value | Which weapons |
+|---|---|
+| `thrown` | the Thrown group, also the sling glove; a melee weapon with a range increment |
+| `sling` | sling, sling staff, double sling, kestros |
+| `composite-bow` | the composite bows, orc hornbow, horse bow, reflex bow |
+| `bow` | longbow, shortbow, thorn bow |
+| `crossbow` | the Crossbows group, the crank and slaver's crossbows, gastraphetes, stonebow |
+| `firearm` | weapons with a misfire value, and technological weapons with the firearms proficiency |
+| `projectile` | blowgun, wrist launchers, spear-sling, technological heavy weaponry |
+
+A melee weapon keeps its class: `thrown` on a dagger says that it can also be thrown. A weapon
+without a kind is used in melee, or makes no ranged attack roll. The compiler writes the value as
+`weapon.kind` of the library entry, and `fields` of the library does not hold it.
+
+`corpus-check` refuses any other value, and a kind on an entry without weapon statistics. It warns
+once, with every entry of weapon class `ranged` that has no kind.
 
 ## Item price
 
