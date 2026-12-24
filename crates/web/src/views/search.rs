@@ -1679,6 +1679,7 @@ pub fn Search() -> impl IntoView {
                     query.filters.kinds = every_kind();
                 }
                 let discovery = discovery.within(limit);
+                let counted = |id: &str| discovery.counts(revision_state.as_deref(), id);
                 // An address from a newer library names a facet this index lacks: show the
                 // search without it.
                 let mut without = current.clone();
@@ -1770,7 +1771,7 @@ pub fn Search() -> impl IntoView {
                 // The chosen kind has nothing: find the kinds that hold an entry of this name.
                 let named_kinds = if total == 0 && !current.kinds.is_empty() {
                     let mut named = discovery
-                        .named_kinds(&query, |id| counts_row(id))
+                        .named_kinds(&query, counted)
                         .await
                         .unwrap_or_default();
                     named.retain(|(kind, _)| !current.kinds.contains(kind));
@@ -1812,8 +1813,8 @@ pub fn Search() -> impl IntoView {
                 let fresh_counts = if include {
                     let mask = idx.eligible_mask(|doc| {
                         doc.kind != BOOK_SECTION_KIND
-                            && counts_row(doc.id)
                             && discovery.in_limit(doc.id)
+                            && counted(doc.id)
                     });
                     Some(idx.filter_counts_masked(&current.q, &query.filters, &mask))
                 } else {
@@ -1822,7 +1823,7 @@ pub fn Search() -> impl IntoView {
                             &current.q,
                             &query.filters,
                             has_revisions,
-                            |id| counts_row(id),
+                            counted,
                         )
                         .await
                         .ok()

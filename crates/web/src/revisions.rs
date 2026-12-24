@@ -149,6 +149,18 @@ impl RevisionView {
         self.by_base.get(base).is_some_and(|rows| rows.len() > 1)
     }
 
+    /// True for a revision that [`effective_hits`] folds into its base, when the base is `listed`
+    /// too. A count over the same entries leaves such a revision out, so the pair counts once and a
+    /// revision without its base still counts.
+    pub fn repeats(&self, id: &str, listed: impl Fn(&str) -> bool) -> bool {
+        EntryId::parse(id)
+            .ok()
+            .and_then(|id| self.for_revision(&id))
+            .is_some_and(|active| {
+                self.in_force(&active.base).is_some() && listed(active.base.as_str())
+            })
+    }
+
     /// The rows that a list must hide while `visible` says the entry's book is active.
     ///
     /// A revision hides when its base is visible, because the base row already shows the

@@ -3,6 +3,7 @@
 use crate::graph::{Relations, filtered_spell_lists};
 use crate::library::{Library, LibraryError};
 use crate::linked::{Limit, Linked};
+use crate::revisions::EffectiveRevisions;
 use cast_iron_schema::SpellLists;
 use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
@@ -63,6 +64,23 @@ impl SelectionMasks {
             entries,
             ranks: self.ranks.clone(),
         }
+    }
+}
+
+/// Whether a count includes the entry. Without a limit, a revision stands for nothing beside its
+/// base. A limit can hold the revision alone, and the list then shows it as the base's row, so it
+/// counts; a removed feat in the limit is a row too (#1012).
+fn counts_row(
+    revisions: &EffectiveRevisions,
+    eligible: &BTreeSet<String>,
+    limit: Option<&BTreeSet<String>>,
+    id: &str,
+) -> bool {
+    match limit {
+        None => !revisions.hides(id),
+        Some(limit) => !revisions
+            .view()
+            .repeats(id, |base| eligible.contains(base) && limit.contains(base)),
     }
 }
 
@@ -200,6 +218,12 @@ impl Discovery {
             limit,
             ..self.clone()
         }
+    }
+
+    /// Whether the filter counts include the entry while `revisions` are in force.
+    pub fn counts(&self, revisions: Option<&EffectiveRevisions>, id: &str) -> bool {
+        let limit = self.limit.as_ref().map(|limit| &limit.ids);
+        revisions.is_none_or(|state| counts_row(state, &self.eligible_ids, limit, id))
     }
 
     /// Whether the limit of the search, if it has one, holds the entry.
@@ -639,6 +663,77 @@ mod tests {
         assert_eq!(count((0, None), &whole.both), 3);
         assert_eq!(count((0, Some(limit("x"))), &one.both), 1);
         assert_eq!(count((0, None), &whole.both), 3);
+    }
+
+    #[test]
+    fn a_limited_count_is_the_number_of_rows_when_only_a_revision_is_in_the_limit() {
+        use crate::revisions::effective_hits;
+        use crate::views::search::grouped_hits;
+        use cast_iron_schema::{EntryId, RelationEdge, RelationIndex, RelationKind, RelationLabel};
+        use cast_iron_search::{DocInput, IndexBuilder};
+        use std::collections::BTreeMap;
+        const BASE: &str = "ref/feat/base";
+        const REVISION: &str = "ref/feat/base/revised";
+        let mut builder = IndexBuilder::new();
+        for (id, source) in [(BASE, "book-a"), (REVISION, "book-b")] {
+            builder.add(DocInput {
+                id: id.into(),
+                title: "Power Attack".into(),
+                kind: "feat".into(),
+                source: source.into(),
+                text: "strike".into(),
+                ..DocInput::default()
+            });
+        }
+        let index = builder.build();
+        let ids = |ids: &[&str]| cast_iron_sort::set_of(ids.iter().map(|id| id.to_string()));
+        let query = Query {
+            text: "strike".into(),
+            limit: 50,
+            ..Default::default()
+        };
+        for label in [None, Some(RelationLabel::Removed)] {
+            let relations = Relations::new(RelationIndex {
+                counts: BTreeMap::new(),
+                edges: vec![RelationEdge(
+                    EntryId::parse(REVISION).unwrap(),
+                    RelationKind::Revision,
+                    EntryId::parse(BASE).unwrap(),
+                    label,
+                )],
+            });
+            // The base's book is on, or off.
+            for eligible in [ids(&[BASE, REVISION]), ids(&[REVISION])] {
+                let state = EffectiveRevisions::build(
+                    &relations,
+                    |id| eligible.contains(id.as_str()),
+                    |_| None,
+                    |_| None,
+                    |id| eligible.contains(id.as_str()),
+                );
+                let whole = SelectionMasks::build(&index, &eligible, |_| true);
+                for limit in [ids(&[REVISION]), ids(&[BASE]), ids(&[BASE, REVISION])] {
+                    let masks = whole.within(&index, &limit);
+                    let hits = index.search_summaries_masked(&query, &masks.entries);
+                    let rows = grouped_hits(effective_hits(hits, state.view(), |id| {
+                        eligible.contains(id)
+                    }));
+                    let mask = index.narrow_mask(&masks.entries, |doc| {
+                        counts_row(&state, &eligible, Some(&limit), doc.id)
+                    });
+                    let counts = index.filter_counts_masked("strike", &Filters::default(), &mask);
+                    let total =
+                        |group: &BTreeMap<String, u32>| group.values().sum::<u32>() as usize;
+                    assert_eq!(total(&counts.kinds), rows.len(), "{label:?} {limit:?}");
+                    assert_eq!(total(&counts.sources), rows.len(), "{label:?} {limit:?}");
+                }
+                // Without a limit the hidden revision still counts for nothing.
+                assert_eq!(
+                    counts_row(&state, &eligible, None, REVISION),
+                    !eligible.contains(BASE)
+                );
+            }
+        }
     }
 
     #[test]
