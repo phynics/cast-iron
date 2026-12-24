@@ -2,7 +2,7 @@
 
 Made 2026-12-24 for [#1030](https://github.com/phynics/cast-iron/issues/1030), against `main` at `8bbb8cc3` and the live release `v1.0.0` (`d5dd6f8e`). File and line numbers are of `8bbb8cc3`. The pull requests and the 1.1.0 notes are counted up to `41974702`, later the same day. Sources: the repository, and the GitHub API read-only. Nothing was built, and no behaviour was tried in a browser. Where a finding rests on reading code alone, it says so.
 
-The policy that follows from it is in [releasing.md](../releasing.md); the choices are in the [decision](../decisions/2026-12-24-release-and-changelog-policy.md).
+The policy that follows from it is in [releasing.md](../releasing.md). On the same day the owner agreed to every proposal except a limit on how often to release; the [decision](../decisions/2026-12-24-release-and-changelog-policy.md) records that. The findings describe the state before it.
 
 ## Summary
 
@@ -14,7 +14,7 @@ The path from `main` to readers is sound: every one of the last 30 deployments s
 | 2 | An urgent fix cannot ship without everything else on `main`, and `main` cannot ship now | High |
 | 3 | The CI gate can accept a run without browser tests, and the release guide recommended the step that would cause it | Medium |
 | 4 | Nothing enforces the changelog line | Medium |
-| 5 | The rules for full CI runs contradicted each other; settled by [#1035](https://github.com/phynics/cast-iron/pull/1035), except for the daily run | Medium |
+| 5 | The rules for full CI runs contradicted each other; settled by [#1035](https://github.com/phynics/cast-iron/pull/1035) and the end of the daily run | Medium |
 | 6 | A run on `main` cancels another run on `main` | Medium |
 | 7 | `release` and the version tags have no protection | Medium |
 | 8 | The same facts are written in up to five records, and one copy was wrong | Medium |
@@ -93,7 +93,7 @@ One of the last 30 deployments has no entry of its own: `9db40c82` ([run](https:
 
 **Result, from the code, not tried in a browser.** A reader of v1.0.0 updates the app, reads that items can be filtered by price, and does not find the filter. Below that, under "Installed · v0.1.86 (v3b4719f8…) · Released 23 Dec 2026", stands "Update available · v0.1.86 (v10b853b8…) · Released 23 Dec 2026 · 38.9 MB", with no reason to download.
 
-**Fix.** Now: the line of such a feature says that it needs the library update (policy). Before 1.1.0 ships: change those four lines, or ship a new corpus tag with library notes. Later: Settings says in one sentence that the same rules were prepared again for new features, when an update has no notes.
+**Fix.** Now: the line of such a feature says that it needs the library update (policy). Before 1.1.0 ships, decided by the owner: change those four lines, and also ship a new corpus tag with library notes. Later: Settings says in one sentence that the same rules were prepared again for new features, when an update has no notes.
 
 ### 2. An urgent fix has no way of its own (High)
 
@@ -130,7 +130,7 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 **Settled** by the owner's [rule of 2026-12-24](../decisions/2026-12-24-no-full-tests-for-a-single-pull-request.md) and [#1035](https://github.com/phynics/cast-iron/pull/1035): no pull request needs a full run on its branch, substantial changes share one run on `main`, and a promotion needs a green run on its exact commit. The table in `AGENTS.md` and the merge helper follow it, and a change that only raises the app version is no longer substantial.
 
-**Open.** The daily run is still in `ci.yml`. The rule does not mention it, so it stays a choice for the owner.
+**Decided.** #1035 did not mention the daily run. The owner agreed on 2026-12-24 to remove it from `ci.yml`.
 
 ### 6. Runs on `main` cancel each other (Medium)
 
@@ -142,7 +142,7 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 **Facts.** The one ruleset covers `main`: it requires `Rust checks` and forbids force pushes and deletion. `release` and the tags have none. `docs/releasing.md` says never to force-push or reset `release`, but any push to it deploys, with or without the helper. The release `v1.0.0` is not immutable. In `cast-iron-data`, tags are "never moved or deleted" by rule, also without a ruleset; there the app is safe, because it pins the commit and a hash.
 
-**Fix.** A ruleset that forbids force pushes and deletion on `release`, and changes and deletion of `v*` tags. The helper keeps working.
+**Fix.** Done on 2026-12-24, after the owner agreed: one ruleset forbids force pushes and deletion on `release`, another forbids changing or deleting `v*` tags, and nobody can bypass them. The helper keeps working. The tags of `cast-iron-data` have no ruleset yet.
 
 ### 8. Too many copies of the same facts (Medium)
 
@@ -156,7 +156,7 @@ A fix built on `release` would pass every other check of the helper once it is m
 
 *Judgement:* that was right before v1, when the audience was the owner's table. With notes in Settings, each release now asks readers to read and to download.
 
-**Fix.** At most one planned release a week; corpus pins wait for it; urgent fixes at any time.
+**Outcome.** The audit proposed one planned release a week. The owner declined any limit at this early stage. The size of the download stays in the guide as information.
 
 ### 10. What can be taken back (Medium)
 

@@ -1,7 +1,7 @@
 ---
 title: "Release and changelog policy after v1"
 date: 2026-12-24
-status: proposed
+status: current
 superseded_by: []
 issues: [1030]
 prs: [1034]
@@ -10,7 +10,7 @@ area: releases
 
 # Release and changelog policy after v1, 2026-12-24
 
-Refs [#1030](https://github.com/phynics/cast-iron/issues/1030). The rules are in [releasing.md](../releasing.md). The evidence is in the [audit](../research/release-process-audit-2026-12-24.md). This entry holds the reasons, and it is a proposal until the owner agrees.
+Refs [#1030](https://github.com/phynics/cast-iron/issues/1030). The rules are in [releasing.md](../releasing.md). The evidence is in the [audit](../research/release-process-audit-2026-12-24.md). This entry holds the reasons. The owner agreed on 2026-12-24 to all of the proposal except a limit on how often to release.
 
 Before v1 a release was a commit for a small table of readers. Now a reader sees a number and a list of changes, and may skip releases.
 
@@ -20,6 +20,10 @@ Before v1 a release was a commit for a small table of readers. Now a reader sees
 - **A note says when it needs the library update.** A compiler change can alter the library under the same corpus tag. The app then offers a download without notes, as the [decision on release notes](2026-12-23-release-notes-travel-with-the-files-they-describe.md) accepts, so the app note must carry the reason.
 - **No document copies what a file on `main` says.** `docs/status.md` gave a wrong content version for `main` nine hours after it was written. It now describes the live release only.
 - **A corpus pin has no status entry.** Many pins never reach readers on their own. The pull request holds the checks, and the release entry links it. This replaces the pin entries of [one file per decision and per status entry](2026-11-17-one-file-per-decision-and-status-entry.md).
-- **At most one planned release a week.** Each changed library is a full download of about 39 MB. Urgent fixes do not wait.
+- **No limit on how often to release.** The proposal was one planned release a week, with corpus pins waiting for it. The owner declined it for this early stage. A corpus pin can ship on its own.
 - **An urgent fix can start from `release`.** Otherwise it brings along everything on `main`, or waits for it. The released commit still becomes part of `main` through a merge commit, so `release` stays an ancestor of `main` and moves only forward. The promotion script first has to accept the full run of that commit, which cannot run under the name `main`.
 - **An urgent fix keeps to the [test rule](2026-12-24-no-full-tests-for-a-single-pull-request.md).** It merges like any other pull request. Its one full run is the run that every promotion needs.
+- **No daily CI run.** The test rule asks for a full run only before a release or after a substantial change, and five of the seven daily runs from 17 to 23 December repeated a commit that was already green. This replaces the daily run of [the CI scope](2026-11-05-ci-scope-rust-checks-on-pull-requests-the-full-pipeline-daily.md).
+- **1.1.0 ships with a new corpus tag, and its app notes name the library update.** The library of 1.1.0 differs from the live one under the same tag. The new tag gives the download its own number, date and notes. The four app notes that need it say so, because a reader can update the app alone.
+- **GitHub protects `release` and the `v*` tags.** Two rulesets, set on 2026-12-24, forbid force pushes and deletion on `release`, and moving or deleting a `v*` tag. Nobody can bypass them, so a wrong tag needs a new version.
+- **Corpus tags keep counting `v0.1.N`.** Settings shows them beside the app version. A second scheme would say nothing more to a reader.

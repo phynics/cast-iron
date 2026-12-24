@@ -65,11 +65,10 @@ links the pull requests of the pins that it ships.
 
 ## When to release
 
-- The owner decides when. Aim for at most one planned release a week, when the newest block holds
-  something worth an update. Corpus pins wait for it: each changed library is a new download of about
-  39 MB for every reader.
-- [An urgent fix](#ship-an-urgent-fix) does not wait.
-- A release holds everything on `main`. Do not merge what must not ship.
+- The owner decides when. There is no limit on how often, and a corpus pin can ship on its own.
+- A release holds everything on `main`. Do not merge what must not ship. Only
+  [an urgent fix](#ship-an-urgent-fix) can leave the rest of `main` behind.
+- For information: a reader who takes a changed library downloads all of it, about 39 MB.
 
 ## Prepare the version and its notes
 
@@ -132,6 +131,10 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
    This is a normal fast-forward push. It never creates, resets or force-pushes `release`. A missing
    branch, a divergent history, missing CI or a denied push stops it. Do not work around these failures.
 
+GitHub enforces part of this with two rulesets, without exceptions for anyone: `release` cannot be
+force-pushed or deleted, and a `v*` tag cannot be moved or deleted. So check the commit before you create
+the tag: a wrong tag stays.
+
 Do not open a pull request with base `release`. Its button can create commits that exist only on
 `release` and block the next fast-forward, and it starts a CI run with only the Rust checks that the
 helper could take for the full run. To read the range on GitHub, open
@@ -192,7 +195,7 @@ Do not switch to publishing from a branch folder, which would publish the source
 ## Ship an urgent fix
 
 A fix is urgent when the app does not open or install, loses saved data, fails offline, or shows
-something that it must not publish. Everything else waits for the next planned release.
+something that it must not publish. Everything else goes out with an ordinary release of `main`.
 
 **When `main` can ship:** merge the fix, then release `main` as usual. This is the normal way, and a
 reason to keep `main` close to releasable.
