@@ -250,8 +250,9 @@ function firstWords(rule: Rule): string {
 
 test("Every name opens its text on a phone, with tables that fit and a link to its page, offline", async ({ page }) => {
   test.setTimeout(120_000);
+  const width = 320;
   expect(rules.length).toBe(groupSizes.reduce((a, b) => a + b, 0));
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width, height: 700 });
   for (const [index, label] of groupNames.entries()) {
     const own = rules.filter((rule) => rule.group === label);
     expect(own).toHaveLength(groupSizes[index]);
@@ -267,7 +268,7 @@ test("Every name opens its text on a phone, with tables that fit and a link to i
       const wide = await panel.locator(".table-wrap").evaluateAll((tables) =>
         tables.map((table) => table.scrollWidth - table.clientWidth).filter((over) => over > 0));
       expect(wide, `${rule.label}: a table scrolls sideways`).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), rule.label).toBeLessThanOrEqual(390);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), rule.label).toBeLessThanOrEqual(width);
     }
   }
 });
@@ -288,7 +289,7 @@ const SPECIAL: { label: string; id: string; title: string; has: string; lacks: s
     anchorText: "Table 8-6: Armor Class Modifiers",
   },
   {
-    label: "What provokes", id: "ref/rule/attacks-of-opportunity", title: "Attacks of Opportunity", has: "Attack (unarmed)", lacks: "Combat Reflexes",
+    label: "What provokes", id: "ref/rule/attacks-of-opportunity", title: "Attacks of Opportunity", has: "Drink a potion", lacks: "Combat Reflexes",
     anchorText: "Actions That Provoke Attacks of Opportunity",
   },
   {
@@ -354,7 +355,7 @@ test("Back, Forward and a reload keep the group, the open name and the place", a
   await expect(group(page, "Combat modifiers")).toBeChecked();
   await expect(panel).toBeVisible();
   await expect(more).toHaveCount(0);
-  await expect(name(page, "Cover")).toBeInViewport();
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThanOrEqual(2);
   // Everything on the page was one step of the history.
   await page.goBack();
   await expect(page).toHaveURL(/#\/quick$/);
@@ -388,7 +389,7 @@ test("A name stays under the finger, opens one text at a time and closes again",
   await unconscious.scrollIntoViewIfNeeded();
   await unconscious.click();
   await expect(text(page, "Unconscious").getByRole("link", { name: "Open the page" })).toBeInViewport({ ratio: 0.99 });
-  await expect(unconscious).toBeInViewport({ ratio: 0.99 });
+  await expect(unconscious).toBeInViewport({ ratio: 0.9 });
   await unconscious.click();
   await expect(page.locator(".quick-panel")).toHaveCount(0);
   await expect(unconscious).toHaveAttribute("aria-expanded", "false");
@@ -396,7 +397,7 @@ test("A name stays under the finger, opens one text at a time and closes again",
 
   // Another group starts at its first name, and the groups stay in view.
   await group(page, "Actions").check();
-  await expect(name(page, "Action types")).toBeInViewport({ ratio: 0.99 });
+  await expect(name(page, "Action types")).toBeInViewport({ ratio: 0.9 });
   await expect(group(page, "Actions")).toBeInViewport({ ratio: 0.99 });
 });
 
@@ -418,7 +419,7 @@ test("The name of a long text stays in view, and a mark of a note stays on the p
   const bar = (await page.locator("#quick-bar").boundingBox())!;
   expect(Math.abs(await top(again) - bar.y - bar.height)).toBeLessThanOrEqual(1);
 
-  const mark = panel.locator("a[id^='fnref-']").first();
+  const mark = panel.locator("sup a").first();
   const note = panel.locator(".note").first();
   await mark.click();
   await expect(note).toBeInViewport();

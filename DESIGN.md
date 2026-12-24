@@ -392,7 +392,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 `#/quick/reference` (`views/quick_reference.rs`) shows the rules that a table looks up in play, by name ([decision](docs/decisions/2026-12-24-quick-reference-shows-the-text-of-a-rule.md)).
 
-- **Four groups** in one bar that stays in view: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. With large text the bar has two lines.
+- **Four groups** in one bar that stays in view: **Conditions** (A to Z), **Actions**, **Combat modifiers**, **Every session**. On a small phone and with large text the bar has more lines and scrolls away.
 - **Names** stand in columns that read across: two on a phone, more where there is room, one with large text. A name whose rule the library does not hold is not there, and a group without names has no row on Tools.
 - **The text** opens below its name across all columns, one at a time. The next names stay where they were, and the tapped name does not move. A second tap closes the text. When the name has scrolled away its words stand in a line under the groups.
 - **What it says.** The text comes from the installed library, with links, tables and notes as on the page of the rule. A name that is a part of a rule shows that part. A long text shows its start and `More`. `Open the page` goes to the rule.
