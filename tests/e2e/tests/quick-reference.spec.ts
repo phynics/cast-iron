@@ -128,10 +128,6 @@ test("Tools gives interactive tools a dedicated section with descriptions and op
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tools", exact: true }))
       .toHaveAttribute("aria-current", "page");
     await expect(page.locator("main")).toBeFocused();
-    if (tool.name === "Dice") {
-      await expect(breadcrumb).toHaveCount(0);
-      continue;
-    }
     await expect(breadcrumb.getByRole("link")).toHaveText(["Tools"]);
     const toolsCrumb = breadcrumb.getByRole("link", { name: "Tools", exact: true });
     await expect(toolsCrumb).toHaveAttribute("href", "#/quick");
