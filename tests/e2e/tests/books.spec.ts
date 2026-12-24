@@ -887,17 +887,18 @@ installedTest("Back from an entry returns to the kind at the same scroll positio
   await row.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 60));
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
-  const before = await page.evaluate(() => Math.round(window.scrollY));
-  expect(before).toBeGreaterThan(5000);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(5000);
+  const top = () => row.evaluate((element) => element.getBoundingClientRect().top);
+  const before = await top();
   // The strip is on screen however far the list is scrolled.
   await expect(bookStrip(page).getByRole("link", { name: /^Items / })).toBeInViewport();
   await row.evaluate((element) => (element as HTMLAnchorElement).click());
   await expect(page.getByTestId("entry-title")).toBeVisible();
   await page.goBack();
   await expect(bookRows(page)).toHaveCount(total);
-  await expect
-    .poll(async () => Math.abs((await page.evaluate(() => Math.round(window.scrollY))) - before), { timeout: 5000 })
-    .toBeLessThanOrEqual(2);
+  // `Continue reading` stands over the rows now, and the row is where it was in the view (#1033).
+  await expect(page.locator("main a").filter({ hasText: "Continue reading" })).toBeAttached();
+  await expect.poll(async () => Math.abs((await top()) - before), { timeout: 5000 }).toBeLessThanOrEqual(2);
   await expect(row).toBeInViewport();
   // Another kind starts at its first rows, under the strip.
   await bookStrip(page).getByRole("link", { name: /^Classes / }).click();

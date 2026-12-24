@@ -31,7 +31,7 @@ app = [
   "Dice shows the result above the dice, and the whole tool fits the screen of a phone. With the phone held sideways the result stands beside the dice. A tablet or a desktop also lists your last rolls.",
   "Holding a die to roll it no longer selects text on an iPhone or iPad.",
   "The notice on an entry whose book is turned off is one short sentence.",
-  "Back returns to the row that you left on a class or race page, also when a list above it appears late.",
+  "Back returns to the row that you left on every kind of page, also between two choices of filters, and no longer moves the page once you scroll. With a keyboard you go on from the link that you opened.",
 ]
 library = [
   "26 poisons, the Crypt Fever disease and the Sealed Fate curse are corrected from the books. Several of the poisons drain an ability score where the text said damage.",

@@ -100,4 +100,7 @@ largest_file_bytes = 30970000
 # its old forms. The contents tree went. Added 49,571 bytes. Measured 4,361,037 bytes.
 # The link from an open kind of a book to its full list with filters (#1054). Measured 4,364,794 bytes,
 # with #1037 and #1043, which merged after the measurement above.
-wasm_bytes = 4366000
+# One owner for the place after Back (#1033): the state machine of the restore, the reader's input that
+# ends it, the row and the focus that return, and the parts of a page that are still to come. The old
+# checks in the views went. Added 7,378 bytes. Measured 4,372,172 bytes.
+wasm_bytes = 4375000
