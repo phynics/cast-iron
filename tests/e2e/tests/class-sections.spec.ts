@@ -944,16 +944,19 @@ test("A tapped stop is marked at once and without the stops between, also with r
       // The reader scrolls away by hand, and the mark leaves the tapped stop.
       await page.evaluate(() => scrollTo(0, 0));
       await expect(stop(page, "Overview")).toHaveAttribute("aria-current", "true");
-      // The address still names Features. A tap on it goes back there, and a reload opens there.
+      // The address still names Features. A tap on it goes back there.
       expect(await page.evaluate(() => location.hash)).toBe(`#/entry/${WIZARD}?s=features`);
       await stop(page, "Features").click();
       await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
       await expectAtTop(page, "features");
       await page.evaluate(() => scrollTo(0, 0));
       await expect(stop(page, "Overview")).toHaveAttribute("aria-current", "true");
+      // A reload keeps the reader's place, not the section that the address names (#1066).
       await page.reload();
-      await expectAtTop(page, "features");
-      await expect(stop(page, "Features")).toHaveAttribute("aria-current", "true");
+      await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+      await settled(page);
+      expect(await scrollY(page)).toBe(0);
+      await expect(stop(page, "Overview")).toHaveAttribute("aria-current", "true");
     }
   }
 });
