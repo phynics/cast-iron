@@ -854,9 +854,14 @@ test("Fractional bonuses marks a choice that the class table does not have, and 
   await choice(form, "Fortitude", "Good").check();
   await expect(form.getByRole("group", { name: "Fortitude", exact: true })).toHaveAccessibleDescription("The class table says Poor");
   await expectTotals(page, ["+2", "+3", "+3", "+1"]);
-  await back.click();
+  const said = page.locator(await page.getByRole("dialog").isVisible() ? ".tool-spoken" : "#fractional-announcement");
+  await expect(said).toHaveText("Level 3. Base attack +2, Fortitude +3, Reflex +3, Will +1.");
+  await back.focus();
+  await back.press("Enter");
   await expect(choice(form, "Fortitude", "Poor")).toBeChecked();
   await expect(back).toBeHidden();
+  // The button is gone, so a neighbor has the focus.
+  await expect(form.getByRole("button", { name: "Remove class", exact: true })).toBeFocused();
   await expectTotals(page, ["+2", "+1", "+3", "+1"]);
 
   // The name is the reader's. Without one the class has its own.
@@ -1041,7 +1046,10 @@ test("Fractional bonuses reads a class table late, not at all, or after the clas
   await expect(note(1)).toHaveText("Couldn’t read the class table. Choose how it advances.");
   await expectTotals(page, ["+2", "+1", "+1", "+3"]);
   form = await openClass(page, "Eldritch Knight");
-  await pressButton(form, "Read the class table again");
+  const again = form.getByRole("button", { name: "Read the class table again", exact: true });
+  await again.press("Enter");
+  await expect(again).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest(".fractional-form") !== null)).toBe(true);
 
   // The class goes while its table is read. Undo brings it back with it.
   await pressButton(form, "Remove class");
@@ -1101,7 +1109,36 @@ test("Fractional bonuses never overwrites another tab, and keeps data that it ca
   await pressButton(page, "Retry");
   await expect(classButton(page, "Rogue")).toBeVisible();
   await expect(level(page, "Wizard")).toHaveValue("5");
+  // The class whose form is open goes in the other tab.
+  await openClass(page, "Wizard");
+  await other.reload();
+  await openClass(other, "Wizard");
+  await pressButton(other.locator(".fractional-form"), "Remove class");
+  await expect.poll(async () => JSON.parse((await classRecord(page))!).classes.length).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(classButton(page, "Wizard")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.locator(".fractional-form")).toHaveCount(0);
   await other.close();
+
+  // Nothing can be added before the saved classes are read: `Retry` would replace it.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get;
+    let fails = sessionStorage.getItem("read") !== "tried";
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "fractional_bonuses" && fails) {
+        fails = false;
+        sessionStorage.setItem("read", "tried");
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key as IDBValidKey);
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved classes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a class", exact: true })).toHaveCount(0);
+  await pressButton(page, "Retry");
+  await expect(classButton(page, "Rogue")).toBeVisible();
 
   const newer = JSON.stringify({ version: 9, classes: [{ name: "Future class" }] });
   await classRecord(page, newer);

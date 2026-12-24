@@ -76,6 +76,9 @@ pub(crate) struct Keeper {
     /// The stored text that this tab last read or wrote. `None` until it is read, and after
     /// another tab has changed it.
     record: RwSignal<Option<Option<String>>>,
+    /// Whether the page has the saved work on screen. Before that, a change would be lost to the
+    /// record that `Retry` finds.
+    was_read: RwSignal<bool>,
     /// The text on screen when it was last read or written. Another one is a change.
     known: StoredValue<String>,
     loading: RwSignal<bool>,
@@ -98,6 +101,7 @@ impl Keeper {
             text,
             take,
             record: RwSignal::new(None),
+            was_read: RwSignal::new(false),
             known: StoredValue::new(text.get_untracked()),
             loading: RwSignal::new(false),
             saving: RwSignal::new(false),
@@ -122,9 +126,9 @@ impl Keeper {
         self.record.with(Option::is_some)
     }
 
-    /// Whether the page has something to show: the saved work, or why it cannot be read.
+    /// Whether the page can show the saved work. It stays so when a later read or a write fails.
     pub(crate) fn is_ready(self) -> bool {
-        self.can_edit() || self.failure.with(Option::is_some)
+        self.was_read.get() && self.corrupt().is_none()
     }
 
     pub(crate) fn corrupt(self) -> Option<(String, String)> {
@@ -209,6 +213,7 @@ impl Keeper {
             self.known.set_value(self.text.get_untracked());
         }
         self.failure.set(None);
+        self.was_read.set(true);
         self.record.set(Some(raw));
     }
 
@@ -259,6 +264,7 @@ impl Keeper {
     /// Writes what is on screen over a record that cannot be read.
     pub(crate) fn overwrite(self) {
         if let Some((_, raw)) = untrack(|| self.corrupt()) {
+            self.was_read.set(true);
             self.record.set(Some(Some(raw)));
         }
         self.persist();
@@ -344,10 +350,25 @@ mod tests {
             assert_eq!(word.get(), "edited");
 
             keeper.accept(Some("!".into()));
-            assert!(!keeper.can_edit() && keeper.is_ready() && !keeper.can_retry());
+            assert!(!keeper.can_edit() && !keeper.is_ready() && !keeper.can_retry());
             assert_eq!(keeper.corrupt().unwrap().1, "!");
             assert!(keeper.error().contains("saved words"));
             assert_eq!(word.get(), "edited");
+        });
+    }
+
+    #[test]
+    fn nothing_can_be_edited_before_the_first_read() {
+        Owner::new().with(|| {
+            let (keeper, _) = keeper();
+            (keeper.failure).set(Some(Failure::Read("Could not read.".into())));
+            assert!(!keeper.is_ready() && keeper.can_retry());
+            keeper.accept(Some("axe".into()));
+            assert!(keeper.is_ready());
+            // The saved work is on screen already, so it stays there.
+            keeper.record.set(None);
+            (keeper.failure).set(Some(Failure::Retryable("Changed.".into())));
+            assert!(keeper.is_ready());
         });
     }
 

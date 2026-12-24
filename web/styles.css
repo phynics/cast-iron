@@ -9305,6 +9305,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   overflow-wrap: break-word;
 }
 
+/* The names stay when the numbers scroll sideways. */
+.fractional-scroll :is(tbody th, thead td) {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface-2);
+}
+
 .fractional-table thead :is(th, td) {
   border: 0;
   color: var(--ink-muted);

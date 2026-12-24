@@ -250,9 +250,9 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 | Page | H1 focus |
 |---|---|
-| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine | The page can focus its H1. |
+| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine, Fractional bonuses | The page can focus its H1. |
 | Spellcasting | The frame ordinarily focuses `<main>`. Returning from a spell page restores focus to the originating control, with the spell level heading and then the H1 as fallbacks. |
-| Tools, Quick reference, Dice, Fractional bonuses, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
+| Tools, Quick reference, Dice, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
 | Search | The H1 is plain. Search focuses its field. |
 
 ### Focus on route change

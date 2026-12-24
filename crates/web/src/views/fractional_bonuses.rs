@@ -112,7 +112,7 @@ pub fn FractionalBonuses() -> impl IntoView {
     on_cleanup(move || shown.remove());
     session.read_tables(page.library);
 
-    let ready = memo(move || keeper.is_ready() && keeper.corrupt().is_none());
+    let ready = memo(move || keeper.is_ready());
     let tool = live(move || {
         if ready.get() {
             main_parts(page)
@@ -386,17 +386,12 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
         ));
     }
     let remove = move |opener| {
-        let place = Place::of(opener);
         let name = session.of(id, |row| row.shown_name().to_string());
         let message = format!("Removed {}", name.get_untracked());
         if session.sheet.get_untracked().is_some() {
             page.sheets.close(Close::Done);
         } else {
-            request_animation_frame(move || {
-                if !place.focus() {
-                    page.sheets.focus_title();
-                }
-            });
+            page.sheets.keep_focus(opener);
         }
         session.below.set(None);
         session.act(message, |classes| classes.rows.retain(|row| row.id != id));
@@ -409,7 +404,10 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
             vec![
                 Row::act(
                     "Back to the class table",
-                    on(move |_| session.change(id, |row, ()| row.follow_table()).run(())),
+                    on(move |opener| {
+                        page.sheets.keep_focus(opener);
+                        session.change(id, |row, ()| row.follow_table()).run(());
+                    }),
                 )
                 .view(),
             ],
@@ -419,7 +417,10 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
             vec![
                 Row::act(
                     "Read the class table again",
-                    on(move |_| session.read_again(id)),
+                    on(move |opener| {
+                        page.sheets.keep_focus(opener);
+                        session.read_again(id);
+                    }),
                 )
                 .view(),
             ],
@@ -432,6 +433,13 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
 fn class_sheet(page: Page, id: u32) -> AnyView {
     let session = page.session;
     let [fields, actions] = form(page, id);
+    // Another tab can remove the class.
+    let is_there = session.of(id, |_| true);
+    crate::views::util::effect(move || {
+        if !is_there.get() && session.sheet.get_untracked() == Some(Open::Class(id)) {
+            page.sheets.close(Close::Done);
+        }
+    });
     let body = view! { <div class="fractional-form">{rows(fields)}{rows(actions)}</div> };
     (page.sheets).frame(
         words(session.of(id, |row| row.shown_name().to_string())),
