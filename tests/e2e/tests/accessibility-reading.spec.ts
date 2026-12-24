@@ -170,6 +170,7 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   await expect(nav).toBeVisible();
   let scrolled = 0;
   let reachedChapters = false;
+  let reachedLastChapter = false;
   for (let step = 0; step < 40; step++) {
     await page.keyboard.press(tabKey);
     const state = await page.evaluate(() => {
@@ -180,6 +181,7 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
         left: el === document.body,
         inBar: !!el.closest('nav[aria-label="Primary"]'),
         inChapters: !!el.closest("ol.book-rows"),
+        atLastChapter: el === [...document.querySelectorAll("ol.book-rows a")].at(-1),
         bottom: el.getBoundingClientRect().bottom,
         barTop: bar.top,
         scrollY: window.scrollY,
@@ -191,8 +193,11 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
     expect(state.bottom, `focus step ${step} ("${state.name}") ends above the bottom tab bar`).toBeLessThanOrEqual(state.barTop + 0.5);
     scrolled = Math.max(scrolled, state.scrollY);
     reachedChapters ||= state.inChapters;
+    reachedLastChapter ||= state.atLastChapter;
   }
   expect(reachedChapters, "keyboard focus reaches the chapters of the book").toBe(true);
+  // A focus that drops to <body> on the way ends the walk too.
+  expect(reachedLastChapter, "the walk goes through all the chapters before it ends").toBe(true);
   expect(scrolled).toBeGreaterThan(0);
 
   // M2: a focused scope pill is fully visible, and the Filters button does not cover it.

@@ -22,6 +22,7 @@ version = "1.2.0"
 corpus = "v0.1.87"
 app = [
   "Attack routine keeps your base attack, ability modifiers, size, feats, weapon in hand and grip after a reload. Haste is a switch of its own, and Clear turn can be undone.",
+  "Back returns to the row that you left on every kind of page, also between two choices of filters, and no longer moves the page once you scroll. With a keyboard you go on from the link that you opened.",
 ]
 library = []
 

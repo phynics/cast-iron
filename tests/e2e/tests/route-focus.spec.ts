@@ -406,24 +406,6 @@ async function leaveAndReturn(page: Page, address: string, place: number, link: 
   await page.goBack();
 }
 
-for (const { name, address, link } of [
-  { name: "search results", address: "#/search?q=dragon", link: ".results a[href*='#/entry/']" },
-  { name: "filtered search results", address: "#/search?q=dragon&kind=feat", link: ".results a[href*='#/entry/']" },
-  { name: "a letter page", address: "#/browse/kind/spell?l=C", link: ".entry-list a" },
-  { name: "a CR group of the creature list", address: "#/browse/kind/creature?sort=cr&l=5", link: ".entry-list a" },
-]) {
-  test(`Back to ${name} returns to the reader's place (#946, #949)`, async ({ page }) => {
-    await installLibrary(page);
-    await leaveAndReturn(page, address, 1500, link);
-    await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
-    // The late scroll and the focus call each come within two frames of the rows.
-    await frames(page, 6);
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
-    // The search field takes the focus without moving the page.
-    if (address.startsWith("#/search")) await expect(page.locator("#search-input")).toBeFocused();
-  });
-}
-
 test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page }) => {
   await installLibrary(page);
   // Scroll the page when it is back and its results are not, whatever the speed of the host.
@@ -435,8 +417,11 @@ test("A reader who scrolls before the search results are back is not moved (#949
       (scrollTo as (...a: unknown[]) => void)(...args);
       if (args[1] === 1500 && !document.querySelector(".results a[href*='#/entry/']")) {
         w.readerScrolled += 1;
-        // After the app's frame, and before anything else can run.
-        queueMicrotask(() => scrollTo(0, 20));
+        // After the app's frame, and before anything else can run. A reader scrolls with the wheel.
+        queueMicrotask(() => {
+          document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+          scrollTo(0, 20);
+        });
       }
     }) as typeof window.scrollTo;
   });
@@ -446,6 +431,8 @@ test("A reader who scrolls before the search results are back is not moved (#949
   await frames(page, 6);
   expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
+  // The reader took no link, so the search field takes the focus, also without moving the page.
+  await expect(page.locator("#search-input")).toBeFocused();
 });
 
 test("Back to an address that names a place returns to the offset, and a new visit goes to the place (#956)", async ({ page }) => {
@@ -498,91 +485,223 @@ test("Back after an On this page jump opens the contents again at the row that w
   await expect(link).toBeInViewport();
 });
 
-test("Back to an entry opens the lists that were open, at the row that was left (#971)", async ({ page }) => {
-  // The page scrolls here. On a wide screen the list is a panel with a scroll of its own.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await installLibrary(page);
-  await page.goto("#/entry/ref/feat/power-attack");
-  const leads = page.locator('section[aria-labelledby="rel-leads"]');
-  const from = page.locator("#entry-backlinks");
-  const more = leads.locator("details.backlink-more");
-  await expect(from).toBeAttached();
-  await from.locator("> summary").click();
-  await more.locator("> summary").click();
-  const row = more.locator("li a").nth(20);
-  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await frames(page);
-  const offset = () => page.evaluate(() => Math.round(window.scrollY));
-  const left = await offset();
-  await row.click();
-  await expect(page).not.toHaveURL(/feat\/power-attack$/);
-  await expect(page.getByTestId("entry-title")).toBeVisible();
-  await frames(page);
-  await page.goBack();
-  await expect(from).toHaveJSProperty("open", true);
-  await expect(more).toHaveJSProperty("open", true);
-  await expect(row).toBeInViewport();
-  await expect.poll(offset).toBe(left);
-  // The page is held at the offset only until the reader scrolls: then the browser anchors again.
-  const anchoring = () => page.evaluate(() => getComputedStyle(document.documentElement).overflowAnchor);
-  expect(await anchoring()).toBe("none");
-  await page.evaluate(() => window.scrollBy(0, 200));
-  await expect.poll(anchoring).toBe("auto");
-});
-
 /** Where the top of `row` stands in the view. */
-const inView = (row: Locator) => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+const inView = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().top);
 
-test("Back to a class page finds the race that was tapped, with the late rows above it (#1033)", async ({ page }) => {
+/**
+ * Presses `link`, which is `row` itself unless named, and returns where the top of `row` stood in the
+ * view at that moment. A place that is read before the press can be old: rows above it still get their
+ * page numbers, and Playwright scrolls a little for a link in a bar that sticks.
+ */
+async function leaveBy(page: Page, row: Locator, link = row) {
+  await row.evaluate((el) => {
+    addEventListener("click", () => {
+      (window as unknown as { pressedAt: number }).pressedAt = el.getBoundingClientRect().top;
+    }, { capture: true, once: true });
+  });
+  await link.click();
+  return page.evaluate(() => (window as unknown as { pressedAt: number }).pressedAt);
+}
+
+/** The row stands where it stood, now and when the page has had time to move it again. */
+async function expectInPlace(page: Page, row: Locator, left: number) {
+  await expect(row).toBeAttached();
+  const off = async () => Math.abs((await inView(row)) - left);
+  await expect.poll(off).toBeLessThanOrEqual(2);
+  await frames(page, 20);
+  expect(await off()).toBeLessThanOrEqual(2);
+}
+
+/** Opens entries of many kinds, so that the rows of the page before leave memory and come late on Back. */
+async function openOthers(page: Page) {
+  const others = ["class/rogue", "race/dwarf", "class/cleric", "feat/dodge", "spell/shield", "class/fighter", "feat/toughness", "class/arcanist", "spell/bless"];
+  for (const other of others) {
+    await page.evaluate((other) => { location.hash = `#/entry/ref/${other}`; }, other);
+    await expect(page).toHaveURL(new RegExp(`${other}$`));
+    await expect(page.locator("article.entry .rich").first()).toBeVisible();
+    await frames(page, 5);
+  }
+  return others.length;
+}
+
+// One table for every kind of page that Back can return to (#1033). The row is compared with where
+// it stood in the view: an offset that is right on a page of another height shows another row.
+interface PageKind {
+  kind: string;
+  address: string;
+  /** The link that the reader leaves by. */
+  row: (page: Page) => Locator;
+  /** The rows that the page draws late are there. */
+  late?: string;
+  /** What the reader opens before. */
+  open?: string[];
+}
+const pageKinds: PageKind[] = [
+  { kind: "class page", address: "#/entry/ref/class/wizard", late: ".opt-row", row: (page) => page.locator(".fcb-list > li").filter({ hasText: "Half-Elf" }).getByRole("link").first() },
+  { kind: "race page", address: "#/entry/ref/race/elf", late: ".race-traits > li:has-text(': ')", row: (page) => page.locator("article.entry .rich a:visible").last() },
+  {
+    kind: "feat with open lists",
+    address: "#/entry/ref/feat/power-attack",
+    open: ["#entry-backlinks > summary", 'section[aria-labelledby="rel-leads"] details.backlink-more > summary'],
+    row: (page) => page.locator('section[aria-labelledby="rel-leads"] details.backlink-more li a').nth(20),
+  },
+  { kind: "spell", address: "#/entry/ref/spell/wish", row: (page) => page.locator("article.entry a:visible").last() },
+  { kind: "kind list", address: "#/browse/kind/feat?l=P", row: (page) => page.locator("main .entry-list a").nth(60) },
+  { kind: "short kind list", address: "#/browse/kind/class", row: (page) => page.locator("main .entry-list a").nth(40) },
+  { kind: "spell list", address: "#/spells/Wizard", row: (page) => page.locator("main .spell-name").nth(200) },
+  // The first visit to an entry puts `Continue reading` above the rows.
+  { kind: "book page", address: "#/browse/book/core-rulebook?kind=item", row: (page) => page.locator("ul.book-rows > li > a").nth(300) },
+  { kind: "chapter page", address: "#/browse/book/core-rulebook/combat", row: (page) => page.locator("main .chapter-page a[href*='#/entry/']").nth(20) },
+  { kind: "search", address: "#/search?q=dragon", row: (page) => page.locator(".results a[href*='#/entry/']").nth(15) },
+  { kind: "Home", address: "#/", row: (page) => page.locator("main .cat").last() },
+];
+for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
+  test(`Back to the ${kind} finds the row that was left, and its link has the focus (#1033)`, async ({ page }) => {
+    // The page scrolls here. On a wide screen some lists are panels with a scroll of their own.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installLibrary(page);
+    await page.goto(address);
+    if (late) await expect(page.locator(late).first()).toBeAttached();
+    for (const summary of open) await page.locator(summary).click();
+    const row = rowOf(page);
+    await expect(row).toBeAttached();
+    await frames(page, 10);
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await frames(page);
+    const here = page.url();
+    const left = await leaveBy(page, row);
+    await expect(page).not.toHaveURL(here);
+    await frames(page, 5);
+
+    // Straight back, and then over many pages.
+    await page.goBack();
+    await expect(page).toHaveURL(here);
+    await expectInPlace(page, row, left);
+    await expect(row).toBeFocused();
+    const again = await leaveBy(page, row);
+    await expect(page).not.toHaveURL(here);
+    const steps = await openOthers(page);
+    await page.evaluate((steps) => history.go(-steps - 1), steps);
+    await expect(page).toHaveURL(here);
+    await expectInPlace(page, row, again);
+    await expect(row).toBeFocused();
+    // A mouse or a finger sees no ring.
+    expect(await row.evaluate((el) => el.matches(":focus-visible"))).toBe(false);
+    // The reader scrolls on. The page follows, and the browser anchors again and moves nothing itself.
+    await page.evaluate(() => window.scrollBy(0, -40));
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).overflowAnchor)).toBe("auto");
+    await expectInPlace(page, row, again + 40);
+  });
+}
+
+test("Back to another part of the same book page finds the row that was left far down a long list (#1033)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
-  await page.goto("#/entry/ref/class/wizard");
-  const race = page.locator(".fcb-list > li").filter({ hasText: "Half-Elf" }).getByRole("link").first();
-  await expect(race).toBeAttached();
-  await expect(page.locator(".opt-row").first()).toBeAttached();
-  await race.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await frames(page);
-  const left = await inView(race);
-  await race.click();
-  await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
-  // The rows of another class push those of this one out of memory, so that they come late.
-  await page.goto("#/entry/ref/class/rogue");
-  await expect(page.getByTestId("entry-title")).toHaveText(/Rogue/);
-  await expect(page.locator(".fcb-list > li").first()).toBeAttached();
-  await expect(page.locator(".opt-row").first()).toBeAttached();
+  await page.goto("#/browse/book/core-rulebook?kind=item");
+  const row = page.locator("ul.book-rows > li > a").nth(300);
+  await expect(row).toBeAttached();
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // The rows above have their page numbers, so they are in memory on Back.
+  await expect(page.locator("ul.book-rows > li").nth(300)).toContainText(/p\. \d/);
+  await frames(page, 20);
+  const left = await leaveBy(page, row, page.locator("#book-parts").getByRole("link", { name: /^Classes / }));
+  await expect(page).toHaveURL(/kind=class$/);
+  await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
   await page.goBack();
-  await expect(page.getByTestId("entry-title")).toHaveText("Half-Elf");
-  await page.goBack();
-  await expect(page.getByTestId("entry-title")).toHaveText(/Wizard/);
-  await expect(page.locator(".opt-row").first()).toBeAttached();
-  await expect(race).toBeAttached();
-  await frames(page, 10);
-  expect(Math.abs((await inView(race)) - left)).toBeLessThanOrEqual(2);
+  await expect(page).toHaveURL(/kind=item$/);
+  await expectInPlace(page, row, left);
 });
 
-test("A return over many entries finds the row that was left on a race page (#1033)", async ({ page }) => {
+test("After Back the next Tab goes on from the link that was left, and a link that is gone gives <main> the focus (#1033)", async ({ page, browserName }) => {
+  // One column, so that the next link is the next row.
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
-  await page.goto("#/entry/ref/race/elf");
-  await expect(page.getByTestId("entry-title")).toHaveText("Elf");
-  // The texts of the traits come after the first paint: the place is final only with them.
-  await expect(page.locator(".race-traits > li").first()).toHaveText(/: \S/);
-  const row = page.locator("article.entry .rich a:visible").last();
+  await page.goto("#/browse/kind/feat?l=P");
+  // A new visit focuses the heading of the letter.
+  await expect(page.locator(".letter-head[tabindex]")).toBeFocused();
+  const rows = page.locator("main .entry-list a");
+  const row = rows.nth(60);
   await expect(row).toBeAttached();
-  await frames(page, 10);
+  await row.focus();
   await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await frames(page);
   const left = await inView(row);
-  // Entries of many kinds, so that the shards of the race page leave memory.
-  const others = ["class/rogue", "class/wizard", "class/cleric", "feat/dodge", "spell/fireball", "race/dwarf", "class/fighter", "feat/power-attack", "spell/shield", "class/arcanist"];
-  for (const other of others) {
-    await page.goto(`#/entry/ref/${other}`);
-    await expect(page.getByTestId("entry-title")).not.toHaveText("Elf");
-    await frames(page, 5);
-  }
-  await page.evaluate((steps) => history.go(-steps), others.length);
-  await expect(page.getByTestId("entry-title")).toHaveText("Elf");
-  await expect(row).toBeAttached();
-  await frames(page, 20);
-  expect(Math.abs((await inView(row)) - left)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  // A link of the app still gives <main> the focus.
+  await expect(page.locator("main#main")).toBeFocused();
+  await page.goBack();
+  await expectInPlace(page, row, left);
+  await expect(row).toBeFocused();
+  expect(await row.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  // Safari walks links with Option and Tab.
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(rows.nth(61)).toBeFocused();
+  expect(Math.abs((await inView(row)) - left)).toBeLessThan(200);
+
+  // A starred entry that loses its star on its own page has no row on Home any more.
+  await page.goto("#/entry/ref/feat/dodge");
+  const star = page.locator("article.entry .star-btn").first();
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  await page.locator(".home-bookmarks a").first().click();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await page.goBack();
+  await expect(page.locator("main .cat").first()).toBeVisible();
+  await expect(page.locator(".home-bookmarks")).toHaveCount(0);
+  await expect(page.locator("main#main")).toBeFocused();
 });
+
+// Two states of one page: the page stays, and Back goes to the place in the state before (#1033).
+for (const { name, address, choose } of [
+  {
+    name: "a spell list",
+    address: "#/spells/Wizard",
+    choose: async (page: Page) => {
+      await page.locator("main").getByRole("button", { name: /^School: / }).click();
+      await page.locator("main").getByRole("checkbox", { name: /^School Evocation, / }).click();
+    },
+  },
+  {
+    name: "Search",
+    address: "#/search?q=dragon",
+    choose: (page: Page) => page.locator("main").getByRole("checkbox").first().evaluate((el: HTMLElement) => el.click()),
+  },
+]) {
+  test(`Back and Forward between two filter states of ${name} return to the place in each (#1033)`, async ({ page }) => {
+    await installLibrary(page);
+    await page.goto(address);
+    const offset = () => page.evaluate(() => Math.round(window.scrollY));
+    const goTo = async (y: number) => {
+      await page.evaluate((y) => window.scrollTo(0, y), y);
+      await frames(page);
+      expect(await offset()).toBe(y);
+    };
+    const links = page.locator("main a[href*='#/entry/']");
+    await expect(links.nth(20)).toBeAttached();
+    await frames(page, 5);
+    const all = page.url();
+    await choose(page);
+    await expect(page).not.toHaveURL(all);
+    const chosen = page.url();
+    await frames(page, 10);
+    await goTo(1200);
+    await page.goBack();
+    await expect(page).toHaveURL(all);
+    await expect.poll(offset).toBeLessThan(1200);
+    await frames(page, 20);
+    await goTo(1500);
+    const first = await links.evaluateAll((all) => all.find((el) => el.getBoundingClientRect().top > 200)!.textContent);
+    for (const [step, url, y] of [["goForward", chosen, 1200], ["goBack", all, 1500]] as const) {
+      await page[step]();
+      await expect(page).toHaveURL(url);
+      await expect.poll(offset).toBe(y);
+      await frames(page, 20);
+      expect(await offset()).toBe(y);
+    }
+    expect(await links.evaluateAll((all) => all.find((el) => el.getBoundingClientRect().top > 200)!.textContent)).toBe(first);
+  });
+}

@@ -97,8 +97,6 @@ pub fn LinkPanel(
             if kinds.is_empty() {
                 return None;
             }
-            // Back can wait for this block, which the reader left open (#971).
-            crate::route::finish_restore();
             let total: usize = kinds.iter().map(|line| line.count).sum();
             let (long, short): (Vec<_>, Vec<_>) =
                 kinds.iter().partition(|line| line.names.is_empty());
@@ -244,7 +242,6 @@ pub fn show_all(count: usize, rows: Rc<dyn Fn() -> AnyView>) -> AnyView {
             // one opening (they may be a view that is replaced when rendered again).
             if open != opened.get_untracked() {
                 opened.set(open);
-                crate::route::finish_restore();
             }
         }>
             <summary>{icons::chevron_right("disclosure-chevron")}{format!("Show all {}", fmt::count(count))}</summary>
