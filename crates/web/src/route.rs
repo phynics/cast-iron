@@ -1762,19 +1762,26 @@ pub fn restore_offset(y: f64) {
 
 /// Finishes the restore of a page whose rows came after the arrival frame, in the next frame.
 /// Call it when the rows are set; a page whose rows come in parts calls it for each part. It does
-/// nothing on a new page, when the arrival frame is still to come, when the page is at the offset
-/// and no disclosure had to be opened, and when the reader has scrolled since (#949).
+/// nothing on a new page, when the arrival frame is still to come, and when the reader has scrolled
+/// since (#949).
+///
+/// Rows that come above the text on screen make the browser scroll on with that text. That is not
+/// the reader, so the page also counts as unmoved when it was at its place as the rows were set.
 pub fn finish_restore() {
-    leptos::prelude::request_animation_frame(|| {
+    let before = scrolled_to();
+    leptos::prelude::request_animation_frame(move || {
+        let unmoved = |restored: f64| {
+            (before - restored).abs() <= 1.0 || (scrolled_to() - restored).abs() <= 1.0
+        };
         if let (Some(wanted), Some(restored)) = (ARRIVAL_OFFSET.get(), RESTORED_TO.get()) {
-            let now = scrolled_to();
-            let reopened = reopen_disclosures();
-            if stopped_short(wanted, restored, now) || (reopened && (now - restored).abs() <= 1.0) {
+            let unmoved = unmoved(restored);
+            reopen_disclosures();
+            if unmoved {
                 scroll_to_offset(wanted);
                 RESTORED_TO.set(Some(scrolled_to()));
             }
         } else if let Some(restored) = RESTORED_TO.get()
-            && (scrolled_to() - restored).abs() <= 1.0
+            && unmoved(restored)
             && let Some(y) = arrival_place()
             && (y - restored).abs() > 1.0
         {
@@ -1925,10 +1932,9 @@ fn disclosures() -> Vec<(String, web_sys::HtmlDetailsElement)> {
 }
 
 /// Opens and closes the disclosures on screen as the reader left them at this history entry.
-/// Returns whether one changed.
-fn reopen_disclosures() -> bool {
+fn reopen_disclosures() {
     let Some(id) = current_entry_mark(SCROLL_ID_FIELD) else {
-        return false;
+        return;
     };
     let left = SCROLL_MEMORY.with(|memory| {
         memory
@@ -1939,10 +1945,9 @@ fn reopen_disclosures() -> bool {
             .unwrap_or_default()
     });
     if left.is_empty() {
-        return false;
+        return;
     }
     let mark = ARRIVALS.get().to_string();
-    let mut changed = false;
     for (key, details) in disclosures() {
         // Once: from then on the reader opens and closes it.
         if details.get_attribute(REOPENED).as_ref() == Some(&mark) {
@@ -1954,10 +1959,8 @@ fn reopen_disclosures() -> bool {
             && details.open() != *open
         {
             details.set_open(*open);
-            changed = true;
         }
     }
-    changed
 }
 
 /// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
