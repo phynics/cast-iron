@@ -1348,6 +1348,8 @@ mark {
   justify-content: center;
   min-width: var(--touch);
   min-height: var(--touch);
+  /* A price label such as `≤25k` is wider than a touch target; keep it apart from the next. */
+  padding: 0 var(--space-1);
   font: inherit;
   font-weight: 600;
   color: var(--accent);
@@ -4066,6 +4068,11 @@ main,
   margin-top: var(--space-3);
   margin-bottom: var(--space-3);
   max-width: 28rem;
+}
+
+/* A list with menus keeps its first row in the top half of a phone, also with `Sort` (#943). */
+.lenses ~ .list-filter {
+  margin-bottom: var(--space-2);
 }
 
 .level-head {
@@ -6896,6 +6903,37 @@ label.choice-row {
 .arch-list,
 .opt-list {
   margin: var(--space-3) 0 var(--space-4);
+}
+
+/* The races with a favored class option (#942): each race's name heads its row. */
+.fcb-section {
+  max-width: var(--measure);
+}
+
+.fcb-list {
+  margin: var(--space-2) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.fcb-list li {
+  border-bottom: var(--border);
+  overflow-wrap: break-word;
+}
+
+.fcb-list h3 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--step-0);
+}
+
+.fcb-list h3 a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.fcb-list p {
+  margin: 0 0 var(--space-3);
 }
 
 /* The two menus keep their whole text: each takes a row of its own at 390 px and they share a

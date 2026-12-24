@@ -583,6 +583,10 @@ impl SearchIndex {
             }
             seen.clear();
             for (field, value) in &doc.facets {
+                // Some 1,500 prices that no filter shows.
+                if field.as_ref() == crate::ORDER_FACET {
+                    continue;
+                }
                 if seen.contains(&(field.as_ref(), value.as_ref())) {
                     continue;
                 }

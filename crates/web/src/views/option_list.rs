@@ -111,14 +111,16 @@ pub fn covered_to() -> f64 {
 
 impl Hold {
     /// The element after the section and its place in the view, when the section is above it.
-    fn take(section: NodeRef<leptos::html::Section>) -> Option<Hold> {
+    pub fn take(section: NodeRef<leptos::html::Section>) -> Option<Hold> {
         let section = section.get_untracked()?;
         let bottom = document_top(&section) + f64::from(section.offset_height());
         if bottom > scrolled() + covered_to() {
             return None;
         }
+        // A section at the end of the text holds what follows the text.
         let below = section
-            .next_element_sibling()?
+            .next_element_sibling()
+            .or_else(|| section.parent_element()?.next_element_sibling())?
             .dyn_into::<web_sys::HtmlElement>()
             .ok()?;
         let in_view = document_top(&below) - scrolled();
@@ -132,7 +134,7 @@ impl Hold {
     /// Scrolls the page by what the held element has moved in the view since [`Self::take`]. The
     /// read forces layout, so the browser's own anchoring has been applied and only what it left is
     /// counted.
-    fn settle(self) {
+    pub fn settle(self) {
         // An arrival can scroll between the measurement and this frame (#825). Its
         // heading or restored offset supersedes the position we measured.
         if self.scroll_generation != crate::route::scroll_generation() || !self.below.is_connected()

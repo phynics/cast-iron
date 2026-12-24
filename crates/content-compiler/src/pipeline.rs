@@ -14,10 +14,11 @@ use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
-    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FEAT_PREREQUISITES_FILE,
-    LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, Rejection,
-    RelationIndex, RelationKind, RuleEntry, SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, TypedFields, topics,
+    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FAVORED_CLASS_OPTIONS_FILE,
+    FEAT_PREREQUISITES_FILE, FavoredClassOptions, LegalNotices, ManifestFile, OPTION_GROUPS_FILE,
+    OptionGroupIndex, RELATIONS_FILE, Rejection, RelationIndex, RelationKind, RuleEntry,
+    SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo, SpellLists, TRADES_FILE, TradeIndex, TypedFields,
+    topics,
 };
 use cast_iron_search::{BOOK_SECTION_KIND, DocInput, IndexBuilder};
 use sha2::{Digest, Sha256};
@@ -106,6 +107,9 @@ pub struct Library {
     /// Search facets per entry.
     pub facets: BTreeMap<EntryId, Vec<(String, String)>>,
     pub datasets: Vec<DatasetRef>,
+    /// The race headings that print a favored class option, by class
+    /// (`favored-class-options.json`).
+    pub favored_class_options: FavoredClassOptions,
     /// The pinned corpus tag, when the caller knows it. Display information only.
     pub corpus_tag: Option<String>,
     pub sources: Vec<SourceInfo>,
@@ -177,6 +181,7 @@ pub fn package(
         refused_rows,
         aliases_file,
         legacy_sections_file,
+        favored_class_options,
     } = library;
 
     // Shards and catalog.
@@ -328,6 +333,10 @@ pub fn package(
         (
             FEAT_PREREQUISITES_FILE,
             json_bytes(&crate::feat_rows::prerequisites(&entries))?,
+        ),
+        (
+            FAVORED_CLASS_OPTIONS_FILE,
+            json_bytes(&favored_class_options)?,
         ),
     ] {
         derived_bytes.insert(name.to_string(), bytes.len() as u64);
@@ -521,6 +530,31 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 }
             }
         }
+        // The band is the list's price filter; the exact price only orders the list (#943).
+        if let Some(copper) = entry.price_cp {
+            let band =
+                &cast_iron_schema::price::PRICE_BANDS[cast_iron_schema::price::price_band(copper)];
+            push(&mut facets, "price_band", band.slug);
+            push(
+                &mut facets,
+                cast_iron_search::ORDER_FACET,
+                &copper.to_string(),
+            );
+        }
+        // Traps and afflictions keep `fields = none`: their statistics come from the printed rows.
+        if let Some(trap) = &entry.trap {
+            // `mechanical and technological` is a trap of each.
+            for kind in trap.trap_type.iter().flat_map(|kinds| kinds.split(" and ")) {
+                push(&mut facets, "trap_type", kind);
+            }
+            if let Some(cr) = trap.cr {
+                push(&mut facets, "cr", &cr.display());
+            }
+        }
+        let save = entry.affliction.as_ref().and_then(|a| a.save.as_deref());
+        if let Some(save) = save.and_then(save_name) {
+            push(&mut facets, "affliction_save", save);
+        }
         // A race's group is an optional entry field, not part of `TypedFields`.
         if let Some(group) = entry.race_group {
             push(&mut facets, "race_group", group.slug());
@@ -548,6 +582,14 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
         }
     }
     out
+}
+
+/// The saving throw that a printed save names: `Fortitude DC 17` is `Fortitude`, and `DC 22`
+/// names none.
+fn save_name(save: &str) -> Option<&str> {
+    save.split(' ')
+        .next()
+        .filter(|name| ["Fortitude", "Reflex", "Will"].contains(name))
 }
 
 /// Whether a creature is an `npc` or a `monster` (#910). The corpus says so in two ways: the entries
@@ -1387,6 +1429,88 @@ mod tests {
         ] {
             assert!(!facets.contains_key(&EntryId::parse(id).unwrap()), "{id}");
         }
+    }
+
+    #[test]
+    fn trap_and_affliction_facets_come_from_the_printed_rows() {
+        let trap = |id: &str, kind: &str, cr: Option<&str>| {
+            let mut trap = entry(id, EntryKind::Trap, 0);
+            trap.trap = Some(Box::new(cast_iron_schema::TrapFields {
+                trap_type: Some(kind.into()),
+                cr: cr.and_then(cast_iron_schema::ChallengeRating::parse),
+                ..Default::default()
+            }));
+            trap
+        };
+        let affliction = |id: &str, save: Option<&str>| {
+            let mut affliction = entry(id, EntryKind::Affliction, 0);
+            affliction.affliction = Some(Box::new(cast_iron_schema::AfflictionFields {
+                save: save.map(Into::into),
+                ..Default::default()
+            }));
+            affliction
+        };
+        let facets = canonical_facets(&[
+            trap("ref/trap/pit", "mechanical", Some("1/3")),
+            trap("ref/trap/ray", "mechanical and technological", None),
+            trap("ref/trap/rune", "magic and technological", Some("5")),
+            affliction("ref/affliction/fort", Some("Fortitude DC 17")),
+            affliction("ref/affliction/will", Some("Will DC 14")),
+            affliction("ref/affliction/unnamed", Some("DC 22")),
+            affliction("ref/affliction/unprinted", None),
+        ]);
+        let of = |id: &str| {
+            facets
+                .get(&EntryId::parse(id).unwrap())
+                .into_iter()
+                .flatten()
+                .map(|(field, value)| format!("{field}:{value}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of("ref/trap/pit"), ["trap_type:mechanical", "cr:1/3"]);
+        assert_eq!(
+            of("ref/trap/ray"),
+            ["trap_type:mechanical", "trap_type:technological"]
+        );
+        assert_eq!(
+            of("ref/trap/rune"),
+            ["trap_type:magic", "trap_type:technological", "cr:5"]
+        );
+        assert_eq!(of("ref/affliction/fort"), ["affliction_save:Fortitude"]);
+        assert_eq!(of("ref/affliction/will"), ["affliction_save:Will"]);
+        // A save is never guessed: a bare DC and a missing row have none.
+        assert!(of("ref/affliction/unnamed").is_empty());
+        assert!(of("ref/affliction/unprinted").is_empty());
+    }
+
+    #[test]
+    fn a_priced_item_has_its_band_and_its_exact_price() {
+        let item = |id: &str, price_cp: Option<u64>| {
+            let mut item = entry(id, EntryKind::Item, 0);
+            item.price_cp = price_cp;
+            item
+        };
+        let facets = canonical_facets(&[
+            item("ref/item/rope", Some(100)),
+            item("ref/item/lamp", Some(150_000)),
+            item("ref/item/free", Some(0)),
+            item("ref/item/artifact", None),
+        ]);
+        let of = |id: &str| {
+            facets
+                .get(&EntryId::parse(id).unwrap())
+                .into_iter()
+                .flatten()
+                .map(|(field, value)| format!("{field}:{value}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of("ref/item/rope"), ["price_band:0-1", "price_cp:100"]);
+        assert_eq!(
+            of("ref/item/lamp"),
+            ["price_band:1000-5000", "price_cp:150000"]
+        );
+        assert_eq!(of("ref/item/free"), ["price_band:0-1", "price_cp:0"]);
+        assert!(of("ref/item/artifact").is_empty());
     }
 
     #[test]
