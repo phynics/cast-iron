@@ -12,9 +12,10 @@ use cast_iron_schema::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Longest gist, in characters. A row shows it on one line and cuts it with an ellipsis, so
-/// the file does not need more than a phone line can use.
-const GIST_CHARS: usize = 70;
+/// Longest gist, in characters. An Expanded row on a wide list has room for about 230 of them, so a
+/// gist that is cut here still fills its row and its ellipsis never stands before free space. At this
+/// limit 43 of 3,030 sentences are cut (2,422 at 70), and `lists.json.gz` is 48 KB larger than at 70.
+const GIST_CHARS: usize = 250;
 
 /// The first sentence of the description, for the second line of a list row. The statistics
 /// block, the `Sources:` line and headings are skipped; the first plain paragraph counts.
@@ -450,6 +451,15 @@ mod tests {
         assert_eq!(gist("Run! Hide."), "Run!");
         assert_eq!(gist("Is it done? Yes."), "Is it done?");
         assert_eq!(gist("Done. Next."), "Done");
+    }
+
+    #[test]
+    fn a_gist_keeps_a_sentence_that_two_wide_lines_can_show() {
+        let fly = "The subject can fly at a speed of 60 feet (or 40 feet if it wears medium or heavy armor, or if it carries a medium or heavy load)";
+        assert_eq!(gist(&[paragraph(&format!("{fly}. It can ascend."))]), fly);
+        let long = gist(&[paragraph(&"word ".repeat(80))]);
+        assert!(long.ends_with("word…"));
+        assert!((240..=251).contains(&long.chars().count()));
     }
 
     #[test]

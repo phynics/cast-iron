@@ -7687,6 +7687,21 @@ label.choice-row {
   line-height: 1.4;
 }
 
+/* A summary keeps to two lines, so that a level stays short enough to scan; the spell itself is one tap
+   away. Large text holds only a few words on a line and gets six. */
+.worksheet .worksheet-gist:not(:empty) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+
+@container worksheet (min-width: 18rem) {
+  .worksheet .worksheet-gist:not(:empty) {
+    -webkit-line-clamp: 2;
+  }
+}
+
 .worksheet-note {
   display: block;
   min-width: 0;
