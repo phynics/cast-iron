@@ -1341,6 +1341,8 @@ mark {
   justify-content: center;
   min-width: var(--touch);
   min-height: var(--touch);
+  /* A price label such as `≤25k` is wider than a touch target; keep it apart from the next. */
+  padding: 0 var(--space-1);
   font: inherit;
   font-weight: 600;
   color: var(--accent);
@@ -3915,6 +3917,11 @@ main,
   margin-top: var(--space-3);
   margin-bottom: var(--space-3);
   max-width: 28rem;
+}
+
+/* A list with menus keeps its first row in the top half of a phone, also with `Sort` (#943). */
+.lenses ~ .list-filter {
+  margin-bottom: var(--space-2);
 }
 
 .level-head {
