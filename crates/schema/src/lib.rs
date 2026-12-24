@@ -124,6 +124,10 @@ pub const TRADES_FILE: &str = "trades.json";
 /// a library built before it has no such file, and an older reader ignores it, so
 /// [`SCHEMA_VERSION`] stays. See [`FeatPrerequisites`].
 pub const FEAT_PREREQUISITES_FILE: &str = "feat-prerequisites.json";
+/// Name of the race headings that print a favored class option, by class, relative to the version
+/// directory. Optional and additive, as [`FEAT_PREREQUISITES_FILE`] is. See
+/// [`FavoredClassOptions`].
+pub const FAVORED_CLASS_OPTIONS_FILE: &str = "favored-class-options.json";
 /// Name of the spell-list index, relative to the version directory.
 pub const SPELL_LISTS_FILE: &str = "lists.json";
 /// Name of the book-order index, relative to the version directory.
@@ -1262,6 +1266,23 @@ impl FeatPrerequisites {
             .binary_search_by(|row| row.0.cmp(id))
             .ok()
             .map(|index| self.feats[index].1.as_str())
+    }
+}
+
+/// `favored-class-options.json`: for each class, the headings of the race entries that print a
+/// favored class option for it, as `[class, [[race, heading key], ...]]`. Classes sorted by id,
+/// and each class's rows by race id. The printed text stays on the race. Derived from the entries.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FavoredClassOptions {
+    pub classes: Vec<(EntryId, Vec<(EntryId, String)>)>,
+}
+
+impl FavoredClassOptions {
+    /// The rows of a class: empty when no race prints an option for it.
+    pub fn of(&self, class: &EntryId) -> &[(EntryId, String)] {
+        self.classes
+            .binary_search_by(|row| row.0.cmp(class))
+            .map_or(&[], |index| &self.classes[index].1)
     }
 }
 

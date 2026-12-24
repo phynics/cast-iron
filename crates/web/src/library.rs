@@ -18,11 +18,11 @@ use crate::views::book_tier::{
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
     BacklinkTarget, BookIndex, Catalog, ContentManifest, CoverageReport, EntryId, EntryKind,
-    EntryStub, FEAT_PREREQUISITES_FILE, FeatPrerequisites, LEGACY_SECTIONS_FILE, LegacySections,
-    LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE,
-    REPLACES_FILE, RelationIndex, RelationLabel, ReplacesIndex, RetirementReason, RuleEntry,
-    SPELL_LISTS_FILE, SourceInfo, SpellLists, TRADES_FILE, TradeIndex, backlink_shard,
-    backlink_shard_path,
+    EntryStub, FAVORED_CLASS_OPTIONS_FILE, FEAT_PREREQUISITES_FILE, FavoredClassOptions,
+    FeatPrerequisites, LEGACY_SECTIONS_FILE, LegacySections, LegalNotices, ManifestFile,
+    OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, REPLACES_FILE, RelationIndex,
+    RelationLabel, ReplacesIndex, RetirementReason, RuleEntry, SPELL_LISTS_FILE, SourceInfo,
+    SpellLists, TRADES_FILE, TradeIndex, backlink_shard, backlink_shard_path,
 };
 use cast_iron_search::{Hit, Query, SearchIndex};
 use leptos::prelude::*;
@@ -146,6 +146,7 @@ struct Inner {
     /// "this library has no such file".
     option_groups: RefCell<Option<Option<Rc<OptionGroupIndex>>>>,
     feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
+    favored_class_options: RefCell<Option<Option<Rc<FavoredClassOptions>>>>,
     /// Schema-4 typed replacements for archetypes and class options.
     trades: RefCell<Option<Option<Rc<TradeIndex>>>>,
     /// The optional reverse body-link descriptor. The outer `Option` is "not loaded yet";
@@ -351,6 +352,7 @@ impl Library {
             readings: ReadingCache::default(),
             option_groups: RefCell::new(None),
             feat_prerequisites: RefCell::new(None),
+            favored_class_options: RefCell::new(None),
             trades: RefCell::new(None),
             backlinks: RefCell::new(None),
             backlink_shards: RefCell::new(Lru::new(BACKLINK_SHARD_CACHE)),
@@ -1052,6 +1054,19 @@ impl Library {
             &self.0.feat_prerequisites,
             FEAT_PREREQUISITES_FILE,
             |index: FeatPrerequisites| index,
+        )
+        .await
+    }
+
+    /// The race headings with a favored class option, by class. `Ok(None)` for a library built
+    /// before the file (#942).
+    pub async fn favored_class_options(
+        &self,
+    ) -> Result<Option<Rc<FavoredClassOptions>>, LibraryError> {
+        self.lazy(
+            &self.0.favored_class_options,
+            FAVORED_CLASS_OPTIONS_FILE,
+            |index: FavoredClassOptions| index,
         )
         .await
     }

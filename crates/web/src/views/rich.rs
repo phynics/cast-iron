@@ -237,6 +237,41 @@ fn trick_paragraph(content: &[Inline]) -> Option<Vec<AnyView>> {
     Some(nodes)
 }
 
+/// The general rules of favored class options.
+const FAVORED_RULES: &str =
+    "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules";
+
+fn favored_rules_href(rules: &EntryId) -> String {
+    Route::Entry {
+        id: rules.clone(),
+        anchor: Some("favored-class-options".into()),
+        book: None,
+        section: None,
+        arch: Default::default(),
+    }
+    .href()
+}
+
+/// The paragraph that links the general rules, for a class page that lists the races itself
+/// (#942). `None` for a library without that rule.
+pub fn favored_rules_link(library: &Library) -> Option<AnyView> {
+    let rules = EntryId::parse(FAVORED_RULES).ok()?;
+    library.stub(&rules)?;
+    let href = favored_rules_href(&rules);
+    Some(
+        view! {
+            <p><a class="xref" href=href>"Read the general rules for favored class options"</a>"."</p>
+        }
+        .into_any(),
+    )
+}
+
+/// Whether a block is the placeholder that [`favored_rules`] replaces.
+pub fn is_favored_placeholder(block: &Block) -> bool {
+    matches!(block, Block::Paragraph { style: ParagraphStyle::Normal, content }
+        if favored_rules(content).is_some())
+}
+
 /// The imported class pages and their rule copies promise a separate list, but the
 /// link leads to general rules. Match the entire placeholder, including its formatting.
 /// The class token is sometimes wrong in the source, so never use it to infer a bonus.
@@ -261,8 +296,7 @@ fn favored_rules(items: &[Inline]) -> Option<&EntryId> {
         .strip_suffix(" are listed on the ")?;
     (!class.is_empty()
         && class.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-        && target.as_str()
-            == "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules"
+        && target.as_str() == FAVORED_RULES
         && anchor == "favored-class-options"
         && matches!(c.as_slice(), [Inline::Text { v }] if v == "separate class options page")
         && end == ".")
@@ -614,14 +648,7 @@ impl Renderer {
                 if *style == ParagraphStyle::Normal
                     && let Some(target) = favored_rules(content)
                 {
-                    let rules = Route::Entry {
-                        id: target.clone(),
-                        anchor: Some("favored-class-options".into()),
-                        book: None,
-                        section: None,
-                        arch: Default::default(),
-                    }
-                    .href();
+                    let rules = favored_rules_href(target);
                     return view! {
                         <p>
                             <a class="xref" href=Route::browse_kind(EntryKind::Race).href()>"Browse races"</a>

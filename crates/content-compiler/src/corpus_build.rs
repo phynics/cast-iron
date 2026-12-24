@@ -13,6 +13,7 @@ use crate::corpus_coverage;
 use crate::creature_rows;
 use crate::equipment_rows;
 use crate::family_rows;
+use crate::favored_options;
 use crate::hazard_rows;
 use crate::pipeline::{
     ALIASES_FILE, Failure, Library, Outcome, canonical_facets, check_no_markup_leaks, failure,
@@ -168,6 +169,7 @@ pub fn build_with_slots(
     let aliases = search_aliases(&entries);
     let mut facets = canonical_facets(&entries);
     family_rows::read(&entries, &mut facets, &mut refused_rows);
+    let favored_class_options = favored_options::read(&entries, &mut refused_rows);
     check_no_markup_leaks(&entries, &facets, &aliases, &coverage)?;
 
     let datasets: Vec<DatasetRef> = corpus
@@ -200,7 +202,7 @@ pub fn build_with_slots(
         active_rejected.len(),
     )];
     notes.push(format!(
-        "affliction, trap, weapon, armor, price and creature values: {} printed row(s) refused; see refused-rows.tsv",
+        "affliction, trap, weapon, armor, price and creature values, and favored class headings: {} printed row(s) refused; see refused-rows.tsv",
         refused_rows.len()
     ));
     let mut books = corpus.book_index();
@@ -246,6 +248,7 @@ pub fn build_with_slots(
         refused_rows,
         aliases_file,
         legacy_sections_file,
+        favored_class_options,
     })
 }
 

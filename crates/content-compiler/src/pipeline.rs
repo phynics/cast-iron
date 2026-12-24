@@ -13,10 +13,11 @@ use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
-    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FEAT_PREREQUISITES_FILE,
-    LegalNotices, ManifestFile, OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, Rejection,
-    RelationIndex, RelationKind, RuleEntry, SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, TypedFields, topics,
+    CoverageReport, DatasetRef, Decoded, EntryId, EntryKind, EntryStub, FAVORED_CLASS_OPTIONS_FILE,
+    FEAT_PREREQUISITES_FILE, FavoredClassOptions, LegalNotices, ManifestFile, OPTION_GROUPS_FILE,
+    OptionGroupIndex, RELATIONS_FILE, Rejection, RelationIndex, RelationKind, RuleEntry,
+    SCHEMA_VERSION, SPELL_LISTS_FILE, SourceInfo, SpellLists, TRADES_FILE, TradeIndex, TypedFields,
+    topics,
 };
 use cast_iron_search::{BOOK_SECTION_KIND, DocInput, IndexBuilder};
 use sha2::{Digest, Sha256};
@@ -105,6 +106,9 @@ pub struct Library {
     /// Search facets per entry.
     pub facets: BTreeMap<EntryId, Vec<(String, String)>>,
     pub datasets: Vec<DatasetRef>,
+    /// The race headings that print a favored class option, by class
+    /// (`favored-class-options.json`).
+    pub favored_class_options: FavoredClassOptions,
     /// The pinned corpus tag, when the caller knows it. Display information only.
     pub corpus_tag: Option<String>,
     pub sources: Vec<SourceInfo>,
@@ -168,6 +172,7 @@ pub fn package(
         refused_rows,
         aliases_file,
         legacy_sections_file,
+        favored_class_options,
     } = library;
 
     // Shards and catalog.
@@ -319,6 +324,10 @@ pub fn package(
         (
             FEAT_PREREQUISITES_FILE,
             json_bytes(&crate::feat_rows::prerequisites(&entries))?,
+        ),
+        (
+            FAVORED_CLASS_OPTIONS_FILE,
+            json_bytes(&favored_class_options)?,
         ),
     ] {
         derived_bytes.insert(name.to_string(), bytes.len() as u64);

@@ -1,5 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
-import { installedTest as test, expect, loadCorpus } from "./fixtures";
+import fs from "node:fs";
+import path from "node:path";
+import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
 import { installLibrary, openBookGroups, waitControlled } from "./helpers";
 
 // The section switcher of a class page (#170, part A): Overview · (Requirements) · Table (#918) · Features · (Options, #739) · Archetypes · Favored · Spells,
@@ -272,10 +274,9 @@ async function expectFavored(page: Page, id: string) {
   await expect(link).toBeInViewport({ ratio: 0.99 });
   await expect(section(page, FAVORED.slug)).toBeFocused();
   await expectAtTop(page, FAVORED.slug, { exact: false });
-  const directions = page.locator(`[data-class-section="${FAVORED.slug}"] + p`);
-  await expect(directions).toContainText("Look for your class under Favored Class Options.");
-  await expect(directions).not.toContainText("are listed on");
-  await expect(directions.getByRole("link", { name: "Browse races" })).toHaveAttribute("href", "#/browse/kind/race");
+  // The races are listed here (#942), in place of the printed line that says where to look.
+  await expect(page.locator(".fcb-list > li")).toHaveCount(favoredRaces(id).length);
+  await expect(page.locator("article.entry")).not.toContainText("class options page");
   await expect(rulesLink(page)).toHaveAttribute("href", `#/entry/${rulesId}?a=favored-class-options`);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 }
@@ -288,6 +289,72 @@ async function followRules(page: Page) {
   expect(await top(heading)).toBeGreaterThanOrEqual((await headerBottom(page)) - 1);
   await expect(page.locator("#h-favored-class-options + p")).toContainText("alternate rewards");
 }
+
+/** The races of a class in `favored-class-options.json`, by title, with the heading of each. */
+function favoredRaces(classId: string): { id: string; title: string; anchor: string }[] {
+  const index = JSON.parse(fs.readFileSync(path.join(GENERATED, corpus.version, "favored-class-options.json"), "utf8"));
+  const rows: [string, string][] = index.classes.find((row: [string]) => row[0] === classId)?.[1] ?? [];
+  return rows
+    .map(([id, anchor]) => ({ id, anchor, title: entryOf(id).title }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+const favoredRows = (page: Page) => page.locator(".fcb-list > li");
+
+test("A class page lists the races with a favored class option, and each name opens its option", async ({ page }) => {
+  const races = favoredRaces(ROGUE);
+  // A race prints an option for `Rogue`, not for the unchained class.
+  expect(races.length).toBeGreaterThan(20);
+  expect(favoredRaces("ref/class/unchained-rogue")).toEqual([]);
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  await openClass(page, ROGUE, 390, `?s=${FAVORED.slug}`);
+  await expect(favoredRows(page).getByRole("heading", { level: 3 })).toHaveText(races.map((race) => race.title));
+  await expect(page.locator(".fcb-section .list-count")).toHaveText(`${races.length} races`);
+  await expect(page.locator(".fcb-section")).not.toContainText("not listed");
+  const human = favoredRows(page).filter({ has: page.getByRole("link", { name: "Human", exact: true }) });
+  await expect(human).toContainText("The rogue gains +1/6 of a new rogue talent.");
+  for (const race of races) {
+    await expect(page.locator(`.fcb-list h3 a[href="#/entry/${race.id}?a=${race.anchor}"]`)).toHaveText(race.title);
+  }
+  await human.getByRole("link", { name: "Human", exact: true }).click();
+  await expect(page.locator("#h-rogue")).toBeInViewport();
+  await expect(page.locator("#h-rogue + p")).toContainText("new rogue talent");
+
+  // 200% text on the narrowest phone: the page does not scroll sideways.
+  await openClass(page, ROGUE, 320, `?s=${FAVORED.slug}`);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(favoredRows(page)).toHaveCount(races.length);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // A class with no option of its own keeps the printed line's directions.
+  for (const id of ["ref/class/unchained-rogue", "ref/class/samurai"]) {
+    await openClass(page, id, 390, `?s=${FAVORED.slug}`);
+    await expect(page.locator(`[data-class-section="${FAVORED.slug}"] + p`))
+      .toContainText("Look for your class under Favored Class Options.");
+    await expect(page.locator(".fcb-section")).toHaveCount(0);
+  }
+});
+
+test("The race list leaves out a race whose book is off, and says so", async ({ page }) => {
+  const races = favoredRaces(ROGUE);
+  // A race that one book alone holds: turning that book off hides it.
+  const alone = races.find((race) => (entryOf(race.id) as any).source_ids.length === 1)!;
+  const book = (entryOf(alone.id) as any).source_ids[0];
+  const hidden = races.filter((race) => (entryOf(race.id) as any).source_ids.every((id: string) => id === book));
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/books/manage");
+  await openBookGroups(page);
+  const toggle = page.locator(`.book-directory-item[data-book-id="${book}"]`).getByRole("checkbox");
+  await toggle.uncheck();
+  await expect(toggle).not.toBeChecked();
+  await openClass(page, ROGUE, 390, `?s=${FAVORED.slug}`);
+  await expect(favoredRows(page)).toHaveCount(races.length - hidden.length);
+  await expect(page.getByRole("link", { name: alone.title, exact: true })).toHaveCount(0);
+  await expect(page.locator(".fcb-section .hint")).toContainText(`not listed: ${hidden.length === 1 ? "its" : "their"} books are turned off.`);
+});
 
 test("Favored links open the general rules and lead to actual bonuses through Races", async ({ page }) => {
   await installLibrary(page);
@@ -310,8 +377,7 @@ test("Favored links open the general rules and lead to actual bonuses through Ra
     }
   }
   await openClass(page, WIZARD, 390, `?s=${FAVORED.slug}`);
-  await page.getByRole("link", { name: "Browse races", exact: true }).click();
-  await page.locator('.entry-list a[href="#/entry/ref/race/human"]').click();
+  await page.locator('.fcb-list a[href="#/entry/ref/race/human?a=wizard"]').click();
   await expect(page.locator("#h-favored-class-options")).toHaveText("Favored Class Options");
   await expect(page.locator("#h-wizard + p")).toContainText("Add one spell from the wizard spell list");
 });

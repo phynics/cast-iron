@@ -75,4 +75,6 @@ largest_file_bytes = 30970000
 # The app side of the format change before v1 (#940, #989, #993): topic pages without a book and
 # their group on Books, the level of an option group, and the note on archetypes that both change
 # class skills or skill ranks. Added 14,463 bytes. Measured 4,168,253 bytes.
-wasm_bytes = 4172000
+# The races with a favored class option on a class page (#942): the small index, its pick logic and
+# the list with each race's printed text. Added 24,480 bytes. Measured 4,193,297 bytes.
+wasm_bytes = 4196000
