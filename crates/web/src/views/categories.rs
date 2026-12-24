@@ -232,9 +232,9 @@ pub const CREATURE_TYPE_MENU: MenuSpec = MenuSpec {
     plural: "types",
 };
 
-/// The creature challenge rating menu. About 35 values, shown in numeric order by
-/// `sort_facet_pairs`, with a find field because there are more than ten.
-pub const CREATURE_CR_MENU: MenuSpec = MenuSpec {
+/// The challenge rating menu of creatures and traps. About 35 values, shown in numeric order by
+/// `sort_facet_pairs`, with a range in place of a find field.
+pub const CR_MENU: MenuSpec = MenuSpec {
     field: "cr",
     group: "CR",
     all_label: "All CRs",
@@ -296,6 +296,28 @@ pub const AFFLICTION_TYPE_MENU: MenuSpec = MenuSpec {
     all_label: "All types",
     find_label: "Find a type",
     list_label: "Affliction type",
+    singular: "type",
+    plural: "types",
+};
+
+/// The affliction save menu: the saving throw that the printed save names.
+pub const AFFLICTION_SAVE_MENU: MenuSpec = MenuSpec {
+    field: "affliction_save",
+    group: "Save",
+    all_label: "All saves",
+    find_label: "Find a save",
+    list_label: "Save",
+    singular: "save",
+    plural: "saves",
+};
+
+/// The trap type menu: magic, mechanical and technological.
+pub const TRAP_TYPE_MENU: MenuSpec = MenuSpec {
+    field: "trap_type",
+    group: "Type",
+    all_label: "All types",
+    find_label: "Find a type",
+    list_label: "Trap type",
     singular: "type",
     plural: "types",
 };
@@ -380,7 +402,7 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         EntryKind::Item => vec![Lens::Menu(ITEM_CATEGORY_MENU)],
         EntryKind::Creature => vec![
             Lens::Menu(CREATURE_TYPE_MENU),
-            Lens::Menu(CREATURE_CR_MENU),
+            Lens::Menu(CR_MENU),
             Lens::Menu(CREATURE_GROUP_MENU),
             Lens::Menu(CREATURE_SIZE_MENU),
             Lens::Menu(CREATURE_ALIGNMENT_MENU),
@@ -389,25 +411,30 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         EntryKind::Archetype => vec![Lens::Menu(ARCHETYPE_CLASS_MENU)],
         EntryKind::ClassOption => vec![Lens::Menu(CLASS_OPTION_GROUP_MENU)],
         EntryKind::RacialTrait => vec![Lens::Menu(RACIAL_TRAIT_RACE_MENU)],
-        EntryKind::Affliction => vec![Lens::Menu(AFFLICTION_TYPE_MENU)],
+        EntryKind::Affliction => vec![
+            Lens::Menu(AFFLICTION_TYPE_MENU),
+            Lens::Menu(AFFLICTION_SAVE_MENU),
+        ],
         EntryKind::Deity => vec![
             Lens::Menu(DEITY_ALIGNMENT_MENU),
             Lens::Menu(DEITY_DOMAIN_MENU),
             Lens::Menu(PANTHEON_MENU),
         ],
         EntryKind::Template => vec![Lens::Menu(TEMPLATE_TYPE_MENU)],
-        EntryKind::Rule
-        | EntryKind::PrestigeClass
-        | EntryKind::Skill
-        | EntryKind::Trap
-        | EntryKind::Haunt => Vec::new(),
+        EntryKind::Trap => vec![Lens::Menu(TRAP_TYPE_MENU), Lens::Menu(CR_MENU)],
+        EntryKind::Rule | EntryKind::PrestigeClass | EntryKind::Skill | EntryKind::Haunt => {
+            Vec::new()
+        }
     }
 }
 
 /// True for a kind whose list filters without a rebuild (#919): its menus take several values,
 /// which combine with OR, and it has a name field. The page is `views/live_list.rs`.
 pub fn filters_in_place(kind: EntryKind) -> bool {
-    matches!(kind, EntryKind::Feat | EntryKind::Creature)
+    matches!(
+        kind,
+        EntryKind::Feat | EntryKind::Creature | EntryKind::Affliction | EntryKind::Trap
+    )
 }
 
 /// How many menus of a kind a phone shows at once. The rest wait behind `More filters`, so that
@@ -421,7 +448,7 @@ pub fn leading_menus(kind: EntryKind) -> usize {
 
 /// True for a kind whose list can be put in rating order.
 pub fn sorts_by_rating(kind: EntryKind) -> bool {
-    kind == EntryKind::Creature
+    matches!(kind, EntryKind::Creature | EntryKind::Trap)
 }
 
 /// The field that shows whether the library has the data of `field` for an entry. A creature with
@@ -442,6 +469,8 @@ pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
         EntryKind::Feat => ("feat", "feats"),
         EntryKind::Creature => ("creature", "creatures"),
         EntryKind::Deity => ("deity", "deities"),
+        EntryKind::Affliction => ("affliction", "afflictions"),
+        EntryKind::Trap => ("trap", "traps"),
         EntryKind::Template => ("template", "templates"),
         _ => ("entry", "entries"),
     }
@@ -593,7 +622,14 @@ mod tests {
         assert_eq!(menu(EntryKind::ClassOption), Some(CLASS_OPTION_GROUP_MENU));
         assert_eq!(menu(EntryKind::RacialTrait), Some(RACIAL_TRAIT_RACE_MENU));
         assert_eq!(RACIAL_TRAIT_RACE_MENU.field, "racial_trait_race");
-        assert_eq!(menu(EntryKind::Affliction), Some(AFFLICTION_TYPE_MENU));
+        assert_eq!(
+            lenses(EntryKind::Affliction),
+            [AFFLICTION_TYPE_MENU, AFFLICTION_SAVE_MENU].map(Lens::Menu)
+        );
+        assert_eq!(
+            lenses(EntryKind::Trap),
+            [TRAP_TYPE_MENU, CR_MENU].map(Lens::Menu)
+        );
         assert_eq!(AFFLICTION_TYPE_MENU.field, "affliction_type");
         assert_eq!(ITEM_CATEGORY_MENU.field, "item_category");
         assert_eq!(TRAIT_CATEGORY_MENU.field, "trait_category");
@@ -615,7 +651,7 @@ mod tests {
             lenses(EntryKind::Creature),
             [
                 CREATURE_TYPE_MENU,
-                CREATURE_CR_MENU,
+                CR_MENU,
                 CREATURE_GROUP_MENU,
                 CREATURE_SIZE_MENU,
                 CREATURE_ALIGNMENT_MENU,
@@ -625,7 +661,7 @@ mod tests {
         );
         assert_eq!(leading_menus(EntryKind::Creature), 2);
         assert_eq!(CREATURE_TYPE_MENU.field, "creature_type");
-        assert_eq!(CREATURE_CR_MENU.field, "cr");
+        assert_eq!(CR_MENU.field, "cr");
         // A class option's group is a list filter, so its URL survives into the list.
         let group = [(
             CLASS_OPTION_GROUP_MENU.field.to_string(),
@@ -661,13 +697,13 @@ mod tests {
         // A single-choice menu narrows by one value, so a hand-made URL keeps the first.
         assert_eq!(
             applied_facets(
-                EntryKind::Affliction,
+                EntryKind::Item,
                 &[
-                    facet("affliction_type", "poison"),
-                    facet("affliction_type", "curse")
+                    facet("item_category", "Rods"),
+                    facet("item_category", "Rings")
                 ]
             ),
-            [facet("affliction_type", "poison")]
+            [facet("item_category", "Rods")]
         );
         // Facets that no creature menu owns stay with search.
         assert_eq!(

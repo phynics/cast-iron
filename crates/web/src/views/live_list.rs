@@ -13,6 +13,7 @@ use crate::list_filter::{Names, RowFacets, needle};
 use crate::rating::{self, End, Shown};
 use crate::revisions::EffectiveRevisions;
 use crate::route::{GroupKey, ListSort, Route, navigate, push, replace, use_route};
+use crate::row_parents;
 use crate::views::browse::{
     AzList, CHAIN_MARK_MIN, ChainMarks, FeatRowInfo, FeatRows, GROUP_THRESHOLD, LetterNav,
     arranged, book_count_line, book_empty_line, browse_all_label, focus_first_filter,
@@ -260,7 +261,12 @@ fn page(
         local_resource(async move {
             let index = library.search_index().await?;
             let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
-            Ok(Shared::new(RowFacets::read(&index, &fields, &ids)))
+            let mut facets = RowFacets::read(&index, &fields, &ids);
+            // A library from before traps had facets indexes `cr` for creatures alone.
+            if kind == EntryKind::Trap && !index.facet_fields().iter().any(|f| f == "trap_type") {
+                facets.ignore("cr");
+            }
+            Ok(Shared::new(facets))
         })
     };
 
@@ -345,13 +351,24 @@ fn page(
     );
     let sort_control = categories::sorts_by_rating(kind).then(|| {
         let route_with = route_with.clone();
-        sort_select(sort, move |order| {
-            push(&route_with(
-                applied.get_untracked(),
-                name.get_untracked(),
-                order,
-            ));
-        })
+        // A library without ratings for the kind has no order to offer.
+        let rated = Memo::new(move |_| {
+            facets.with(
+                |loaded| !matches!(loaded, Some(Ok(facets)) if facets.values("cr").is_empty()),
+            )
+        });
+        move || {
+            let route_with = route_with.clone();
+            rated.get().then(|| {
+                sort_select(sort, move |order| {
+                    push(&route_with(
+                        applied.get_untracked(),
+                        name.get_untracked(),
+                        order,
+                    ));
+                })
+            })
+        }
     });
     let links = categories::lenses(kind)
         .into_iter()
@@ -449,6 +466,11 @@ fn page(
         prerequisites: lines,
         revisions: revisions.clone(),
     });
+    // An affliction names its creature, from the catalog (#575).
+    let parents = (kind == EntryKind::Affliction).then(|| {
+        let title_of = |id: &EntryId| library.stub(id).map(|stub| stub.title.clone());
+        Shared::new(row_parents::from_stub_parents(&all, &title_of))
+    });
     let chosen_book: Vec<String> = source.iter().cloned().collect();
     let body = {
         let (library, book) = (library.clone(), book.clone());
@@ -475,7 +497,8 @@ fn page(
                 _ => match facets.with(|loaded| {
                     loaded.as_ref().map(|loaded| {
                         let facets = loaded.as_ref().ok()?;
-                        Some(facets.lowest("cr", all.len(), &applied, rating::rank))
+                        (!facets.values("cr").is_empty())
+                            .then(|| facets.lowest("cr", all.len(), &applied, rating::rank))
                     })
                 }) {
                     None => return ().into_any(),
@@ -548,8 +571,8 @@ fn page(
                 {jump}
                 <h2 class="sr-only">{if by_rating { "All, by CR" } else { "All, A to Z" }}</h2>
                 <AzList kind base
-                    feats=feats.clone() groups stubs source_titles show_source parents=None
-                    selected focus />
+                    feats=feats.clone() groups stubs source_titles show_source
+                    parents=parents.clone() selected focus />
             }
             .into_any()
         }

@@ -97,7 +97,8 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
         EntryKind::Archetype => &[("archetype_class", "Class")],
         EntryKind::ClassOption => &[("group", "Group")],
         EntryKind::RacialTrait => &[("racial_trait_race", "Race")],
-        EntryKind::Affliction => &[("affliction_type", "Type")],
+        EntryKind::Affliction => &[("affliction_type", "Type"), ("affliction_save", "Save")],
+        EntryKind::Trap => &[("trap_type", "Trap type"), ("cr", "CR")],
         EntryKind::Deity => &[
             ("deity_alignment", "Alignment"),
             ("domain", "Domain"),
@@ -121,8 +122,10 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578, #592, #673 and #910 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 9] = [
+/// Facet fields that a library compiled before #577, #578, #592, #673, #910 and #931 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 11] = [
+    "affliction_save",
+    "trap_type",
     "group",
     "racial_trait_race",
     "affliction_type",
@@ -268,7 +271,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", _)
         | (
             "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
-            | "affliction_type" | "deity_alignment" | "template_type",
+            | "affliction_type" | "trap_type" | "deity_alignment" | "template_type",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -402,7 +405,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         ),
         "feat_type" => (scoped(menus::FEAT_TYPE_MENU), ("feat", "feats")),
         "creature_type" => (scoped(menus::CREATURE_TYPE_MENU), CREATURES),
-        "cr" => (menus::CREATURE_CR_MENU, CREATURES),
+        "cr" => (menus::CR_MENU, CREATURES),
         "creature_group" => (scoped(menus::CREATURE_GROUP_MENU), CREATURES),
         "size" => (menus::CREATURE_SIZE_MENU, CREATURES),
         "alignment" => (menus::CREATURE_ALIGNMENT_MENU, CREATURES),
@@ -449,6 +452,8 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
             scoped(menus::AFFLICTION_TYPE_MENU),
             ("affliction", "afflictions"),
         ),
+        "affliction_save" => (menus::AFFLICTION_SAVE_MENU, ("affliction", "afflictions")),
+        "trap_type" => (scoped(menus::TRAP_TYPE_MENU), ("trap", "traps")),
         "deity_alignment" => (scoped(menus::DEITY_ALIGNMENT_MENU), DEITIES),
         "domain" => (scoped(menus::DEITY_DOMAIN_MENU), DEITIES),
         "pantheon" => (menus::PANTHEON_MENU, DEITIES),
@@ -1967,6 +1972,11 @@ pub fn Search() -> impl IntoView {
                 .filter(|g| !g.values.is_empty())
                 .collect()
         });
+        let mut groups = groups;
+        // A library from before traps had facets indexes `cr` for creatures alone (#931).
+        if !kinds.contains(&EntryKind::Creature) && !groups.iter().any(|g| g.field == "trap_type") {
+            groups.retain(|g| g.field != "cr");
+        }
         groups
     });
 
@@ -2436,8 +2446,16 @@ pub fn Search() -> impl IntoView {
             .into_iter()
             .map(|group| {
                 if !as_pills(group.values.len())
-                    && let Some((spec, noun)) = facet_menu_spec(group.field)
+                    && let Some((spec, mut noun)) = facet_menu_spec(group.field)
                 {
+                    // Traps have ratings too, so a rating does not count creatures alone.
+                    let kinds = state.with_untracked(|s| s.kinds.clone());
+                    if group.field == "cr" && kinds.contains(&EntryKind::Trap) {
+                        noun = match kinds[..] {
+                            [_] => ("trap", "traps"),
+                            _ => ("entry", "entries"),
+                        };
+                    }
                     return facet_menu(group, spec, noun);
                 }
                 let field = group.field;
@@ -3746,8 +3764,9 @@ mod tests {
         groups.sort_unstable();
         let total = groups.len();
         groups.dedup();
-        // `class_type` is offered by two kinds and is one field, so it appears twice above.
-        assert_eq!(groups.len(), total - 1, "{groups:?}");
+        // `class_type` and `cr` are each offered by two kinds and are one field, so each appears
+        // twice above.
+        assert_eq!(groups.len(), total - 2, "{groups:?}");
         assert_eq!(
             facet_menu_spec("creature_type").map(|(spec, _)| spec.group),
             Some("Creature type")
