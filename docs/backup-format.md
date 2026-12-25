@@ -46,7 +46,8 @@ Each part except `cast_iron_backup` can be missing. Then the file holds nothing 
 **Tools:** the record is what the tool itself saves, with its own version number inside. The readers of old
 records stay in the app: `attack_routine` in `crates/web/src/attack_routine/saved.rs`, `spellcasting` in
 `crates/web/src/spellcasting.rs`, `fractional_bonuses` in `crates/web/src/fractional_bonuses/saved.rs`,
-`encounter_builder` in `crates/web/src/encounter/saved.rs`. A record that was damaged on the device is a
+`encounter_builder` in `crates/web/src/encounter/saved.rs`, `racial_traits` in `crates/web/src/picks.rs`. A
+record that was damaged on the device is a
 JSON string with the damaged text. A tool that keeps several things, such as several encounters, keeps them
 in its one record.
 

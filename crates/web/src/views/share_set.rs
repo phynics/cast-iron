@@ -361,7 +361,7 @@ fn applied_line(library: &Library) -> String {
 }
 
 /// The address of the page without its hash: where a link to this app starts.
-fn page_address() -> String {
+pub(crate) fn page_address() -> String {
     web_sys::window()
         .and_then(|window| window.location().href().ok())
         .map(|href| href.split('#').next().unwrap_or("").to_string())

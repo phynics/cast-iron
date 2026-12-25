@@ -17,6 +17,7 @@ use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
+use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
@@ -160,6 +161,7 @@ struct Inner {
     rule_lists: RefCell<Option<Option<Rc<RuleLists>>>>,
     feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
     favored_class_options: RefCell<Option<Option<Rc<FavoredClassOptions>>>>,
+    race_facts: RefCell<Option<Option<Rc<RaceFactsIndex>>>>,
     /// Schema-4 typed replacements for archetypes and class options.
     trades: RefCell<Option<Option<Rc<TradeIndex>>>>,
     /// The optional reverse body-link descriptor. The outer `Option` is "not loaded yet";
@@ -368,6 +370,7 @@ impl Library {
             rule_lists: RefCell::new(None),
             feat_prerequisites: RefCell::new(None),
             favored_class_options: RefCell::new(None),
+            race_facts: RefCell::new(None),
             trades: RefCell::new(None),
             backlinks: RefCell::new(None),
             backlink_shards: RefCell::new(Lru::new(BACKLINK_SHARD_CACHE)),
@@ -1224,6 +1227,17 @@ impl Library {
             &self.0.favored_class_options,
             FAVORED_CLASS_OPTIONS_FILE,
             |index: FavoredClassOptions| index,
+        )
+        .await
+    }
+
+    /// The values, the standard traits and the alternate traits of each race. `Ok(None)` for a
+    /// library built before the file: a race page then has no cart (#1104).
+    pub async fn race_facts(&self) -> Result<Option<Rc<RaceFactsIndex>>, LibraryError> {
+        self.lazy(
+            &self.0.race_facts,
+            RACE_FACTS_FILE,
+            |index: RaceFactsIndex| index,
         )
         .await
     }

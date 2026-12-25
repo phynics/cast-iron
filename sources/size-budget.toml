@@ -140,4 +140,7 @@ largest_file_bytes = 30970000
 # their file, the mythic rows of the spell lists, the Slot menu, and the template list that now filters in
 # place. Added 60,055 bytes to the 4,724,700 with the Encounter tool above; the two together measured
 # 4,784,755 bytes.
-wasm_bytes = 4790000
+# Alternate racial traits in a cart (#1104): the calculation (20 KB), the reader of the race facts (20 KB), the
+# cart, the list and the race page that draws itself again after each pick (80 KB), and the framework code that
+# they are the first to use. Added 169,963 bytes to the 4,784,755 of main; measured 4,954,718 bytes.
+wasm_bytes = 4960000
