@@ -74,34 +74,38 @@ pub fn take_link_focus() -> bool {
 }
 
 /// Focuses an element after the frame has settled: the shell moves focus to `main` and restores
-/// the scroll offset in its own animation frame, and this must come after.
+/// the scroll offset in its own animation frame, and this must come after. A control that the
+/// reader has focused by then keeps the focus.
 pub fn focus_after_frame(id: &'static str) {
+    let ticket = FocusTicket::take();
+    focus_in_second_frame(id, true, move || !ticket.reader_moved_focus());
+}
+
+/// Like [`focus_after_frame`], but scrolls the element into view when it is off screen: the
+/// question that a share link or a typed code opens can sit below the first screen. It answers the
+/// reader's own act, so it takes the focus from any control.
+pub fn focus_and_reveal_after_frame(id: &'static str) {
+    focus_in_second_frame(id, false, || true);
+}
+
+fn focus_in_second_frame(
+    id: &'static str,
+    prevent_scroll: bool,
+    may_move: impl Fn() -> bool + 'static,
+) {
     request_animation_frame(move || {
         request_animation_frame(move || {
+            if !may_move() {
+                return;
+            }
             if let Some(element) = web_sys::window()
                 .and_then(|window| window.document())
                 .and_then(|document| document.get_element_by_id(id))
                 .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
             {
                 let options = web_sys::FocusOptions::new();
-                options.set_prevent_scroll(true);
+                options.set_prevent_scroll(prevent_scroll);
                 let _ = element.focus_with_options(&options);
-            }
-        });
-    });
-}
-
-/// Like [`focus_after_frame`], but scrolls the element into view when it is off screen: the
-/// question that a share link or a typed code opens can sit below the first screen.
-pub fn focus_and_reveal_after_frame(id: &'static str) {
-    request_animation_frame(move || {
-        request_animation_frame(move || {
-            if let Some(element) = web_sys::window()
-                .and_then(|window| window.document())
-                .and_then(|document| document.get_element_by_id(id))
-                .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = element.focus();
             }
         });
     });
