@@ -60,6 +60,7 @@ Follow [the contributor guide](CONTRIBUTING.md) from issue to branch and PR.
 `main` integrates changes; Pages publication uses explicit promotion to `release`.
 See [the release guide](docs/releasing.md) for version numbers, the changelog, promotion,
 verification, and recovery.
+[Keep Cast Iron alive](docs/continuity.md) says how to save, run, rebuild or fork the project without its maintainer.
 
 ## Repository layout
 
