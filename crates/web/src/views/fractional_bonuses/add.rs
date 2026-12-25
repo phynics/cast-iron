@@ -63,7 +63,7 @@ pub(super) fn sheet(page: Page) -> AnyView {
         choices.with_value(|choices| matches(choices, &needle))
     });
     let find = view! {
-        <input type="search" class="fractional-find" aria-label="Find a class" placeholder="Find a class"
+        <input type="search" class="tool-find" aria-label="Find a class" placeholder="Find a class"
             autocomplete="off" autofocus=true
             on:input=move |event| query.set(event_target_value(&event)) />
     };

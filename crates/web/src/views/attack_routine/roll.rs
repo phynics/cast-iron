@@ -579,7 +579,7 @@ fn change_sheet(page: Page) -> AnyView {
                 s.modifiers.push((id, change));
             }
         });
-        page.sheets.close(Close::Done);
+        page.close_saved::<ChangeDraft>();
     };
     let group = own_id();
     let picks = scopes.into_iter().map(|(scope, name)| {
@@ -634,7 +634,7 @@ fn change_sheet(page: Page) -> AnyView {
     ];
     if let Some(id) = start.id {
         let remove = move |_| {
-            page.sheets.close(Close::Done);
+            page.close_saved::<ChangeDraft>();
             page.session.act("Change removed.", |all| {
                 all.current.modifiers.retain(|(key, _)| *key != id);
             });
@@ -668,7 +668,7 @@ fn named_sheet(page: Page) -> AnyView {
                 s.roles_mut().manual.push(attack);
             }
         });
-        page.sheets.close(Close::Done);
+        page.close_saved::<NamedDraft>();
     };
     let group = own_id();
     let weapons = page.hand_weapons().into_iter().map(|(id, name, note)| {
@@ -711,7 +711,7 @@ fn named_sheet(page: Page) -> AnyView {
     ];
     if known {
         let remove = move |_| {
-            page.sheets.close(Close::Done);
+            page.close_saved::<NamedDraft>();
             page.session.act("Named attack removed.", |all| {
                 all.current.undo_roll(Source::Manual(id));
                 all.current.roles_mut().manual.retain(|item| item.id != id);

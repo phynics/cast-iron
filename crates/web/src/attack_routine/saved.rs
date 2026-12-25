@@ -191,7 +191,9 @@ impl Roster {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::attack_routine::{ExtraDamage, Family, Grip, Routine, Size, Source, Timing, Use};
+    use crate::attack_routine::{
+        ExtraDamage, Family, Grip, Kind, Routine, Size, Source, Timing, Use,
+    };
 
     fn text(roster: &Roster) -> String {
         serde_json::to_string(&SavedCharacters::of(&roster.current, &roster.others)).unwrap()
@@ -296,6 +298,41 @@ mod tests {
         assert!(text(&roster).starts_with(r#"{"version":2,"#));
         let none = load(r#"{"version":1,"last_id":7,"weapons":[]}"#);
         assert_eq!(none.current.who, Character::default());
+    }
+
+    /// A record as version 1.2.0 wrote it, with each type of weapon that its form had.
+    #[test]
+    fn the_weapons_of_version_1_2_come_back_unchanged() {
+        let raw = include_str!("version-1.2.0.json").trim_end();
+        let roster = load(raw);
+        assert_eq!(text(&roster), raw);
+        let kinds = roster.current.weapons.iter().map(|(_, weapon)| {
+            // What the form shows of a weapon changes nothing in it.
+            let mut same = weapon.clone();
+            same.set_kind(weapon.kind());
+            same.enhance(weapon.enhancement, false);
+            assert_eq!(same, *weapon);
+            (weapon.name.as_str(), weapon.kind())
+        });
+        let kinds: Vec<_> = kinds.collect();
+        assert_eq!(
+            kinds,
+            [
+                ("Longsword +1", Kind::One),
+                ("Dagger", Kind::Thrown),
+                ("Kama", Kind::Light),
+                ("Greatsword", Kind::Two),
+                ("Longbow", Kind::Bow),
+                ("Composite longbow +2", Kind::Composite),
+                ("Hand crossbow", Kind::Crossbow),
+                ("Sling", Kind::Sling),
+                ("Musket", Kind::Other),
+                ("Unarmed strike", Kind::Unarmed),
+                ("Heavy shield", Kind::One),
+                ("Claw", Kind::One),
+                ("Wing", Kind::One),
+            ]
+        );
     }
 
     #[test]

@@ -55,8 +55,11 @@ pub mod stat_layout;
 pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
 pub use equipment::{
-    ArmorClass, ArmorFields, Critical, DamageSize, PhysicalDamage, TypesJoin, WeaponClass,
-    WeaponDamage, WeaponFields, WeaponKind, WeaponProficiency,
+    ArmorClass, ArmorFields, PhysicalDamage, TypesJoin, WeaponFields, WeaponProficiency,
+};
+pub use equipment::{
+    ArmorValues, Critical, DamageSize, WeaponClass, WeaponDamage, WeaponEntry, WeaponKind,
+    WeaponValues, can_state_weapon,
 };
 #[cfg(feature = "printed-fields")]
 pub use hazards::{AfflictionFields, TrapFields};

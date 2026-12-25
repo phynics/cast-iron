@@ -12,8 +12,6 @@ pub(crate) struct Breakdown {
     pub(crate) base: String,
     crit: String,
     pub(crate) arrows: bool,
-    attack_ability: Option<usize>,
-    damage_ability: Option<usize>,
 }
 
 impl Breakdown {
@@ -28,13 +26,6 @@ impl Breakdown {
             text.push_str(&format!(", {} {label}", signed(*value)));
         }
         text
-    }
-
-    pub(crate) fn ability_terms(&self) -> [Option<&(String, i32)>; 2] {
-        [
-            self.attack_ability.map(|index| &self.attack[index]),
-            self.damage_ability.map(|index| &self.damage[index]),
-        ]
     }
 
     /// The base damage with its numbers: `1d8+9`.
@@ -909,7 +900,6 @@ impl Worksheet {
             slot.step,
         );
         if attack != Ability::None {
-            result.attack_ability = Some(result.attack.len());
             result
                 .attack
                 .push((attack.label().into(), self.ability(attack)));
@@ -1016,7 +1006,6 @@ impl Worksheet {
         }
 
         if damage != Ability::None {
-            result.damage_ability = Some(result.damage.len());
             let (label, cap) = match (slot.use_, damage, weapon.family) {
                 (Use::Projectile, Ability::Strength, Family::Bow) => ("Strength", 0),
                 (Use::Projectile, Ability::Strength, Family::Composite) => {

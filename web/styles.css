@@ -8972,6 +8972,26 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   margin-block-end: var(--space-3);
 }
 
+/* Where a new weapon comes from: a bar over the rows, without a visible name. */
+.tool-source > .tool-segments {
+  min-block-size: 0;
+  margin: 0;
+  padding: 0 0 var(--space-2);
+  border: 0;
+}
+
+.tool-source legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tool-source .tool-segments > div {
+  background: var(--surface);
+}
+
 /* The two sums of a roll. */
 .attack-sums {
   display: grid;
@@ -9253,7 +9273,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   font: 400 var(--step--1) / 1.3 var(--font-text);
 }
 
-.fractional-find {
+.tool-find {
   inline-size: 100%;
   min-block-size: 2.875rem;
   margin-block-end: var(--space-2);
@@ -9261,21 +9281,31 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   background: var(--bg);
 }
 
-.tool-sheet-body > .fractional-find + .tool-note:not(.sr-only) {
+.tool-sheet-body > .tool-find + .tool-note:not(.sr-only) {
   margin-block: var(--space-2) var(--space-3);
 }
 
 /* The field keeps its place while the list below it gets shorter. */
-.tool-sheets:has(.tool-sheet:not([hidden]) .fractional-find) {
+.tool-sheets:has(.tool-sheet:not([hidden]) .tool-find) {
   block-size: calc(100dvh - var(--space-5));
 }
 
-.tool-sheet:has(.fractional-find) {
+.tool-sheet:has(.tool-find) {
   block-size: 100%;
 }
 
-.tool-sheet:has(.fractional-find) > .tool-sheet-body {
+.tool-sheet:has(.tool-find) > .tool-sheet-body {
   flex: 1 1 0;
+}
+
+/* The weapon form shows the list before its rows. The list has nothing to save. */
+.tool-sheet:has(.tool-find) > .tool-sheet-form,
+.tool-sheet-form:has(.tool-find) > .tool-sheet-body {
+  flex: 1 1 0;
+}
+
+.tool-sheet-form:has(.tool-find) > .tool-sheet-foot > .btn-primary {
+  display: none;
 }
 
 .fractional-scroll {

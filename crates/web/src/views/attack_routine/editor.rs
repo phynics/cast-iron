@@ -1,4 +1,4 @@
-//! The form of one weapon.
+//! The form of one weapon. A new one comes from the library or is the reader's own.
 
 use super::forms::Form;
 use super::*;
@@ -13,9 +13,20 @@ pub(super) struct Draft {
     hand: Option<Hand>,
     /// Whether the new weapon goes into that hand.
     uses: bool,
+    /// The reader fills in a weapon of their own, and does not pick from the library.
+    own: bool,
+    /// What the reader picked, with the values that a choice in the form brings back.
+    picked: Option<Found>,
+    is_small: bool,
+    /// Whether the other end of a double weapon is saved too.
+    second: bool,
+    /// Nobody has said yet what kind of weapon it is.
+    asks_kind: bool,
+    /// The name is still that of the library, so the enhancement goes into it.
+    names: bool,
     next_extra_id: u32,
-    /// The weapon as the form opened, to tell whether there is input to lose.
-    start: Weapon,
+    /// The form as it opened, to tell whether there is input to lose.
+    start: (Weapon, bool),
 }
 
 impl Draft {
@@ -23,16 +34,83 @@ impl Draft {
         for (index, item) in weapon.extra.iter_mut().enumerate() {
             item.id = index as u32 + 1;
         }
+        let asks_kind = id.is_none() && weapon.natural.is_none();
         Self {
             open: true,
             id,
             next_extra_id: weapon.extra.len() as u32 + 1,
-            start: weapon.clone(),
+            start: (weapon.clone(), asks_kind),
+            asks_kind,
             weapon,
             hand,
             uses: true,
+            ..Self::default()
         }
     }
+
+    /// A new weapon without values. A weapon that prints no critical has this one.
+    fn blank(hand: Option<Hand>) -> Self {
+        let weapon = Weapon {
+            crit: CRITS[0].into(),
+            natural: hand.is_none().then(Natural::default),
+            ..Weapon::default()
+        };
+        Self::new(None, weapon, hand)
+    }
+
+    fn is_natural(&self) -> bool {
+        self.weapon.natural.is_some()
+    }
+
+    /// Whether the reader can still choose where the weapon comes from.
+    fn has_sources(&self) -> bool {
+        self.id.is_none() && self.hand.is_some() && self.picked.is_none() && !self.is_natural()
+    }
+
+    fn shows_library(&self) -> bool {
+        self.has_sources() && !self.own
+    }
+
+    /// Whether a roll of the weapon can be shown: it has dice, and is of a known kind.
+    fn is_ready(&self) -> bool {
+        !self.weapon.base.trim().is_empty() && !self.asks_kind && !self.shows_library()
+    }
+
+    /// The other end of the weapon that the reader picked.
+    fn second_end(&self) -> Option<Weapon> {
+        let name = self.weapon.plain_name();
+        self.picked.as_ref()?.second_end(self.is_small, name)
+    }
+
+    fn set_kind(&mut self, kind: Kind) {
+        self.weapon.set_kind(kind);
+        self.asks_kind = false;
+    }
+
+    fn set_small(&mut self, is_small: bool) {
+        self.is_small = is_small;
+        if let Some(picked) = &self.picked {
+            self.weapon.base = picked.weapon(is_small).base;
+        }
+    }
+
+    fn add_extra(&mut self) {
+        let id = self.next_extra_id;
+        self.next_extra_id += 1;
+        self.weapon.extra.push(ExtraDamage {
+            id,
+            ..ExtraDamage::default()
+        });
+    }
+}
+
+/// The weapon as it is saved: without space around its text, and without empty rows.
+fn tidy(mut weapon: Weapon) -> Weapon {
+    for text in [&mut weapon.name, &mut weapon.base, &mut weapon.crit] {
+        *text = text.trim().into();
+    }
+    (weapon.extra).retain(|entry| !entry.expression.trim().is_empty());
+    weapon
 }
 
 impl Form for Draft {
@@ -53,11 +131,14 @@ impl Form for Draft {
     }
 
     fn is_changed(&self) -> bool {
-        self.weapon != self.start
+        // An older record can hold an empty row or a space, which is no input of this form.
+        let (weapon, asks_kind) = &self.start;
+        self.asks_kind != *asks_kind || tidy(self.weapon.clone()) != tidy(weapon.clone())
     }
 
     fn name(&self) -> String {
         match self.weapon.name.trim() {
+            "" if self.is_natural() => "Natural attack".into(),
             "" => "Weapon".into(),
             name => name.into(),
         }
@@ -74,11 +155,7 @@ impl Form for Draft {
 
 impl Page {
     pub(super) fn add_weapon(self, hand: Option<Hand>, opener: Opener) {
-        let weapon = Weapon {
-            natural: hand.is_none().then(Natural::default),
-            ..Weapon::default()
-        };
-        self.open_weapon(Draft::new(None, weapon, hand), opener);
+        self.open_weapon(Draft::blank(hand), opener);
     }
 
     pub(super) fn edit_weapon(self, id: WeaponId, opener: Opener) {
@@ -93,12 +170,129 @@ impl Page {
             self.open_form(draft, opener);
         }
     }
+
+    /// Fills the open form in from the library. Nothing is saved before Save.
+    pub(super) fn pick(self, found: Found, is_small: bool) {
+        // What the reader has typed for a weapon of their own makes room, and can come back.
+        self.drop_input(self.draft.get_untracked());
+        self.draft.update(|d| {
+            *d = Draft {
+                weapon: found.weapon(is_small),
+                asks_kind: !found.states_kind,
+                names: true,
+                second: true,
+                is_small,
+                picked: Some(found),
+                ..Draft::blank(d.hand)
+            };
+        });
+        self.sheets.to_top();
+    }
+
+    /// Goes on with a weapon that the library does not have. The text of the search is its name.
+    pub(super) fn name_own(self, name: String, natural: bool) {
+        self.draft.update(|d| {
+            d.own = true;
+            d.weapon.name = name;
+            if natural {
+                d.weapon.natural = Some(Natural::default());
+                d.asks_kind = false;
+            }
+        });
+        request_animation_frame(|| {
+            focus_field(".tool-sheet:not([hidden]) input[aria-label=Damage]");
+        });
+    }
+
+    /// The first roll with the weapon of the form.
+    fn preview(self) -> Memo<Breakdown> {
+        memo(move || {
+            self.draft.with(|d| {
+                if d.open && d.is_ready() {
+                    (self.session.sheet).with(|s| s.preview(&d.weapon, d.id))
+                } else {
+                    Breakdown::default()
+                }
+            })
+        })
+    }
+
+    /// What a row of the form does that opens a sheet over it. A press beside that sheet must not
+    /// close the form below.
+    fn opens_choice(self, view: fn(Page) -> AnyView) -> Callback<Opener> {
+        on(move |opener| {
+            self.sheets
+                .open(Sheet::new(move || view(self)).asks(), opener)
+        })
+    }
 }
 
+/// The id of the row that asks for the kind.
+const KIND: &str = "attack-kind";
+
+/// The criticals that most weapons print. Another one is typed.
+const CRITS: [&str; 5] = ["×2", "19–20/×2", "18–20/×2", "×3", "×4"];
+
 fn weapon_form(page: Page) -> AnyView {
-    let sheet = page.session.sheet;
     let draft = page.draft;
     let submitted = RwSignal::new(false);
+    let title = read(draft, |d| {
+        match (d.id.is_some(), d.is_natural()) {
+            (_, true) => "Natural attack",
+            (true, false) => "Edit weapon",
+            (false, false) => "Add weapon",
+        }
+        .to_string()
+    });
+    let preview = page.preview();
+    let result = derive(move || {
+        if draft.with(Draft::is_ready) {
+            preview.with(|math| format!("{} {}", signed(math.bonus()), math.damage_line()))
+        } else {
+            String::new()
+        }
+    });
+    let source = segments(
+        "Where the weapon comes from",
+        &["From the library", "My own"],
+        read(draft, |d| d.own as usize),
+        write(draft, |d, index| d.own = index == 1),
+    );
+    let source = view! { <div class="tool-source">{source}</div> }.into_fresh();
+    let shows_library = memo(move || draft.with(Draft::shows_library));
+    let body = vec![
+        page.form_note(),
+        when(read(draft, Draft::has_sources), vec![source]),
+        live(move || {
+            if shows_library.get() {
+                picker::picker(page)
+            } else {
+                fields(page, preview, submitted)
+            }
+        }),
+    ];
+    let result = view! { <output aria-label="Weapon preview">{words(result)}</output> };
+    let save = move |()| {
+        // The Enter key of a phone hides its keyboard, and the list stays.
+        if draft.with_untracked(Draft::shows_library) {
+            page.sheets.focus_title();
+        } else if page.save_weapon() {
+            page.close_saved::<Draft>();
+        } else {
+            submitted.set(true);
+            request_animation_frame(|| {
+                if !focus_field(".tool-sheet:not([hidden]) [aria-invalid]") {
+                    focus_id(KIND);
+                }
+            });
+        }
+    };
+    (page.sheets).form(words(title), result.into_fresh(), body, on(save))
+}
+
+/// The rows of the values.
+fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> AnyView {
+    let draft = page.draft;
     let message = move |get: fn(&Weapon) -> &str,
                         missing: &'static str,
                         unusual: fn(&Weapon) -> bool,
@@ -106,7 +300,7 @@ fn weapon_form(page: Page) -> AnyView {
         derive(move || {
             let submitted = submitted.get();
             draft.with(|d| {
-                if submitted && !missing.is_empty() && get(&d.weapon).trim().is_empty() {
+                if submitted && get(&d.weapon).trim().is_empty() {
                     (missing, true)
                 } else if unusual(&d.weapon) {
                     (hint, false)
@@ -116,98 +310,49 @@ fn weapon_form(page: Page) -> AnyView {
             })
         })
     };
-    let preview = memo(move || {
-        draft.with(|d| {
-            if d.open {
-                sheet.with(|s| s.preview(&d.weapon, d.id))
-            } else {
-                Breakdown::default()
-            }
-        })
-    });
-    let result = derive(move || {
-        let ready = draft.with(|d| !d.weapon.base.trim().is_empty());
-        if ready {
-            preview.with(|math| format!("{} {}", signed(math.bonus()), math.damage_line()))
-        } else {
-            String::new()
-        }
-    });
-    let used = derive(move || {
-        let id = draft.with(|d| d.id);
-        let count = page.sequence.with(|s| {
-            s.rows
-                .iter()
-                .filter(|row| id.is_some() && row.weapon == id)
-                .count()
-        });
-        match count {
-            0 => String::new(),
-            1 => "Used in 1 roll".into(),
-            _ => format!("Used in {count} rolls"),
-        }
-    });
-    let name = entry(
-        "Weapon name",
-        "Longsword",
+    let is_new_natural = draft.with_untracked(|d| d.id.is_none() && d.is_natural());
+    let mut name = entry(
+        "Name",
+        if is_new_natural { "Claw" } else { "Longsword" },
         read(draft, |d| d.weapon.name.clone()),
-        write(draft, |d, text| d.weapon.name = text),
+        write(draft, |d, text| {
+            d.weapon.name = text;
+            d.names = false;
+        }),
     )
-    .message(message(|w| &w.name, "Enter a weapon name.", |_| false, ""));
+    .message(message(|w| &w.name, "Enter a name.", |_| false, ""));
+    if is_new_natural {
+        name = name.first();
+    }
     let base = entry(
-        "Base damage",
+        "Damage",
         "1d6",
         read(draft, |d| d.weapon.base.clone()),
         write(draft, |d, text| d.weapon.base = text),
     )
     .message(message(
         |w| &w.base,
-        "Enter base damage.",
+        "Enter dice or a number.",
         Weapon::unusual_base,
         "Usually dice or a number, such as 1d6.",
     ));
-    let crit = entry(
-        "Critical",
-        "19–20/×2",
-        read(draft, |d| d.weapon.crit.clone()),
-        write(draft, |d, text| d.weapon.crit = text),
-    )
-    .message(message(
-        |w| &w.crit,
-        "",
-        Weapon::unusual_crit,
-        "Usually a range and a multiplier, such as 19–20/×2.",
-    ));
-    let main = rows(vec![
-        name.first().view(),
-        choice(
-            "Weapon type",
-            labels(Family::ALL, Family::label),
-            read(draft, |d| d.weapon.family as usize),
-            write(draft, |d, index| d.weapon.set_family(Family::ALL[index])),
-        ),
-        base.view(),
-        crit.view(),
+    let size = page.session.sheet;
+    let has_size = move |choice: bool| {
+        derive(move || {
+            let own = size.with(|s| s.who.size);
+            let picked = draft.with(|d| d.picked.as_ref().map(Found::has_sizes));
+            own != Size::Medium && picked == Some(choice)
+        })
+    };
+    let natural = read(draft, Draft::is_natural);
+    let list = rows(vec![
         step(
             "Enhancement",
             read(draft, |d| d.weapon.enhancement),
-            write(draft, |d, n| d.weapon.enhancement = n),
+            write(draft, |d, n| d.weapon.enhance(n, d.names)),
         )
         .from(0)
         .view(),
-        choice(
-            "Default use",
-            read(draft, |d| {
-                let uses = d.weapon.uses().iter().map(|&use_| {
-                    let improvised = d.weapon.improvised(use_);
-                    let penalty = if improvised { ", improvised −4" } else { "" };
-                    (use_ as usize, format!("{}{penalty}", use_.label()))
-                });
-                uses.collect::<Vec<_>>()
-            }),
-            read(draft, |d| d.weapon.default_use as usize),
-            write(draft, |d, index| d.weapon.default_use = Use::ALL[index]),
-        ),
         when(
             read(draft, |d| d.weapon.family == Family::Composite),
             vec![
@@ -221,18 +366,80 @@ fn weapon_form(page: Page) -> AnyView {
             ],
         ),
         when(
-            read(draft, |d| {
-                d.id.is_none() && d.hand.is_some() && d.weapon.natural.is_none()
-            }),
+            read(draft, |d| d.second_end().is_some()),
             vec![
                 Row::switch(
-                    "Use it now",
-                    read(draft, |d| d.uses),
-                    write(draft, |d, on| d.uses = on),
+                    "Second end too",
+                    read(draft, |d| d.second),
+                    write(draft, |d, on| d.second = on),
                 )
+                .note(read(draft, |d| {
+                    d.second_end().as_ref().map(weapon_line).unwrap_or_default()
+                }))
                 .view(),
             ],
         ),
+        name.view(),
+        when(
+            has_size(true),
+            vec![segments_noted(
+                "Size",
+                "",
+                true,
+                &["Small", "Medium"],
+                read(draft, |d| !d.is_small as usize),
+                write(draft, |d, index| d.set_small(index == 0)),
+            )],
+        ),
+        when(has_size(false), vec![fact("Size", "Medium")]),
+        base.view(),
+        Row::open("Critical", page.opens_choice(crit_sheet))
+            .value(read(draft, |d| Breakdown::crit_of(&d.weapon.crit)))
+            .view(),
+        when(natural, natural_rows(draft)),
+        when(
+            derive(move || !natural.get()),
+            vec![
+                Row::open("Kind", page.opens_choice(kind_sheet))
+                    .id(KIND.into())
+                    .note(derive(move || {
+                        let is_missing = submitted.get() && draft.with(|d| d.asks_kind);
+                        if is_missing { "Choose a kind." } else { "" }.to_string()
+                    }))
+                    .value(read(draft, |d| {
+                        if d.asks_kind {
+                            "Choose".into()
+                        } else {
+                            d.weapon.kind().label().to_string()
+                        }
+                    }))
+                    .calls(read(draft, |d| d.asks_kind))
+                    .view(),
+            ],
+        ),
+        Row::open(
+            "Extra damage",
+            on(move |opener| {
+                draft.update(|d| {
+                    if d.weapon.extra.is_empty() {
+                        d.add_extra();
+                    }
+                });
+                page.opens_choice(extra_sheet).run(opener);
+            }),
+        )
+        .value(read(draft, |d| {
+            let extra = tidy(d.weapon.clone()).extra;
+            let extra: Vec<_> = extra.iter().map(|e| e.expression.trim()).collect();
+            match extra.len() {
+                0 => "None".into(),
+                _ => extra.join(" + "),
+            }
+        }))
+        .view(),
+        Row::open("More", page.opens_choice(more_sheet))
+            .note(read(draft, |d| more_line(&d.weapon)))
+            .view(),
     ]);
     let notes = live(move || {
         let notes = preview.with(|math| math.notes.clone()).into_iter();
@@ -241,272 +448,312 @@ fn weapon_form(page: Page) -> AnyView {
             .collect();
         notes.into_any()
     });
-    let copy = move |_| {
-        draft.update(|d| {
-            d.id = None;
-            d.weapon.name.push_str(" (copy)");
-        });
-        focus_field(NAME_FIELD);
-    };
-    let remove = move |_| {
-        let known = draft.with_untracked(|d| d.id.map(|id| (id, d.start.name.clone())));
-        let Some((id, name)) = known else { return };
-        page.sheets.close(Close::Done);
-        page.session.act(&format!("{name} removed."), |all| {
-            all.current.weapons.retain(|(key, _)| *key != id);
-        });
-    };
-    let existing = when(
-        read(draft, |d| d.id.is_some()),
-        vec![
-            rows_title("This weapon"),
-            rows(vec![
-                Row::act("Duplicate", on(copy)).note(used).view(),
-                Row::act("Remove weapon", on(remove)).view(),
-            ]),
-        ],
+    let uses = Row::switch(
+        "Use it now",
+        read(draft, |d| d.uses),
+        write(draft, |d, on| d.uses = on),
     );
-    let body = vec![
-        page.form_note(),
-        main,
+    let is_for_hand = read(draft, |d| {
+        d.id.is_none() && d.hand.is_some() && !d.is_natural()
+    });
+    vec![
+        list,
         notes,
-        traits(draft),
-        abilities(draft, preview),
-        others(draft),
-        existing,
-    ];
-    let title = read(draft, |d| {
-        match (d.id.is_some(), d.weapon.natural.is_some()) {
-            (true, _) => "Edit weapon",
-            (false, true) => "Add natural attack",
-            (false, false) => "Add weapon",
-        }
-        .to_string()
-    });
-    let result = view! { <output aria-label="Weapon preview">{words(result)}</output> };
-    let save = move |()| {
-        if page.save_form() {
-            page.sheets.close(Close::Done);
-        } else {
-            submitted.set(true);
-            focus_field(
-                if draft.with_untracked(|d| d.weapon.name.trim().is_empty()) {
-                    NAME_FIELD
-                } else {
-                    ".tool-sheet:not([hidden]) [aria-invalid]"
-                },
-            );
-        }
+        when(is_for_hand, vec![rows(vec![uses.view()])]),
+    ]
+    .into_any()
+}
+
+/// What only a natural attack has.
+fn natural_rows(draft: RwSignal<Draft>) -> Vec<AnyView> {
+    vec![
+        segments_noted(
+            "Type",
+            "",
+            true,
+            &["Primary", "Secondary"],
+            read(draft, |d| natural(d).secondary as usize),
+            write(draft, |d, index| {
+                set_natural(d, |n| n.secondary = index == 1);
+            }),
+        ),
+        step(
+            "Attacks",
+            read(draft, |d| natural(d).attacks.into()),
+            write(draft, |d, count| {
+                set_natural(d, |n| n.attacks = count as u8);
+            }),
+        )
+        .count(1, 9)
+        .view(),
+        step(
+            "With a weapon",
+            read(draft, |d| natural(d).with_weapon.into()),
+            write(draft, |d, count| {
+                set_natural(d, |n| n.with_weapon = count as u8);
+            }),
+        )
+        .count(0, 9)
+        .view(),
+        Row::switch(
+            "1½ × Strength",
+            read(draft, |d| d.weapon.natural_power),
+            write(draft, |d, on| d.weapon.natural_power = on),
+        )
+        .view(),
+    ]
+}
+
+/// What the sheet `More` holds that is not as usual.
+fn more_line(weapon: &Weapon) -> String {
+    let ability = |name, ability: Ability| match ability {
+        Ability::Auto => String::new(),
+        ability => format!("{name}: {}", ability.label()),
     };
-    (page.sheets).form(words(title), result.into_fresh(), body, on(save))
+    let bonus = |name, value| match value {
+        0 => String::new(),
+        value => format!("{name} {}", signed(value)),
+    };
+    let is_ranged = weapon.kind().is_ranged();
+    let is = |on: bool, name: &'static str| if on { name } else { "" };
+    let usual = weapon.family.projectile() || weapon.family == Family::Thrown;
+    joined(&[
+        &ability("To hit", weapon.attack),
+        &ability("Damage", weapon.damage),
+        &match weapon.scaling[weapon.default_use as usize] {
+            Scaling::Auto => String::new(),
+            share => format!("{} × Strength", share.label()),
+        },
+        is(
+            usual != (weapon.default_use != Use::Melee),
+            weapon.default_use.label(),
+        ),
+        is(
+            is_ranged && weapon.handling != Handling::One,
+            weapon.handling.label(),
+        ),
+        &bonus("To hit", weapon.other_attack),
+        &bonus("Damage", weapon.other_damage),
+        is(weapon.throwable && !is_ranged, "Made to be thrown"),
+        is(weapon.is_monk(), "Monk weapon"),
+        is(weapon.shield, "Shield bash"),
+        is(weapon.power_damage_excluded, "No Power Attack damage"),
+        is(weapon.deadly_aim_excluded, "No Deadly Aim damage"),
+    ])
 }
 
-const NAME_FIELD: &str = ".tool-sheet:not([hidden]) [autofocus]";
+/// A sheet over the form.
+fn choice_sheet(page: Page, title: &'static str, result: AnyView, body: Vec<AnyView>) -> AnyView {
+    (page.sheets).frame(words(title), result, body, page.sheets.back())
+}
 
-impl Page {
-    /// Puts the weapon of the form into the worksheet. Returns false without a name or damage.
-    fn save_form(self) -> bool {
-        let Draft {
-            id,
-            mut weapon,
-            hand,
-            uses,
-            ..
-        } = self.draft.get_untracked();
-        for text in [&mut weapon.name, &mut weapon.base, &mut weapon.crit] {
-            *text = text.trim().into();
-        }
-        if weapon.name.is_empty() || weapon.base.is_empty() {
-            return false;
-        }
-        weapon
-            .extra
-            .retain(|entry| !entry.expression.trim().is_empty());
-        let natural = weapon.natural.is_some();
-        self.session.sheet.update(|s| {
-            let saved = s.save_weapon(id, weapon);
-            if id.is_none() && !natural && uses {
-                match hand {
-                    Some(Hand::Primary) => s.who.primary = Some(saved),
-                    Some(Hand::Off) => s.who.off = Some(saved),
-                    None => {}
+fn kind_sheet(page: Page) -> AnyView {
+    let draft = page.draft;
+    let group = own_id();
+    let pick = |&kind: &Kind| {
+        Row::pick(
+            group.clone(),
+            kind.label(),
+            read_for(draft, kind, |d, kind| {
+                !d.asks_kind && d.weapon.kind() == kind
+            }),
+            write_for(draft, kind, |d, (), kind| d.set_kind(kind)),
+        )
+        .view()
+    };
+    let (melee, ranged) = Kind::ALL.split_at(Kind::Thrown as usize);
+    let body = vec![
+        rows(melee.iter().map(pick).collect()),
+        rows(ranged.iter().map(pick).collect()),
+    ];
+    choice_sheet(page, "Kind", ().into_any(), body)
+}
+
+fn crit_sheet(page: Page) -> AnyView {
+    let draft = page.draft;
+    let group = own_id();
+    let is_usual = |d: &Draft| CRITS.contains(&Breakdown::crit_of(&d.weapon.crit).as_str());
+    let mut list: Vec<_> = CRITS
+        .iter()
+        .map(|&crit| {
+            Row::pick(
+                group.clone(),
+                crit,
+                read_for(draft, crit, |d, crit| {
+                    Breakdown::crit_of(&d.weapon.crit) == crit
+                }),
+                write_for(draft, crit, |d, (), crit| d.weapon.crit = crit.into()),
+            )
+            .view()
+        })
+        .collect();
+    let other = entry(
+        "Other",
+        "15–20/×2",
+        derive(move || {
+            draft.with(|d| {
+                if is_usual(d) {
+                    String::new()
+                } else {
+                    d.weapon.crit.clone()
                 }
-            }
-            s.settle();
-        });
-        true
-    }
-}
-
-/// The choices of a type for `choice`.
-fn labels<T: Copy>(all: &[T], label: fn(T) -> &'static str) -> Signal<Vec<(usize, String)>> {
-    let all = all.iter().enumerate();
-    Signal::stored(
-        all.map(|(index, item)| (index, label(*item).into()))
-            .collect(),
+            })
+        }),
+        write(draft, |d, text| d.weapon.crit = text),
     )
+    .message(read(draft, |d| {
+        if d.weapon.unusual_crit() {
+            ("Usually a range and a multiplier, such as 19–20/×2.", false)
+        } else {
+            ("", false)
+        }
+    }));
+    list.push(other.view());
+    choice_sheet(page, "Critical", ().into_any(), vec![rows(list)])
 }
 
-fn traits(draft: RwSignal<Draft>) -> AnyView {
-    let summary = read(draft, |d| {
-        let weapon = &d.weapon;
-        let handling = if weapon.unarmed {
-            Handling::Light
+fn extra_sheet(page: Page) -> AnyView {
+    let draft = page.draft;
+    let preview = page.preview();
+    let result = derive(move || {
+        if draft.with(Draft::is_ready) {
+            preview.with(Breakdown::damage_text)
         } else {
-            weapon.handling
-        };
-        let thrown = weapon.throwable && weapon.family != Family::Thrown;
-        let monk = weapon.monk && weapon.family != Family::Monk;
-        joined(&[
-            handling.label(),
-            if thrown { "Designed to throw" } else { "" },
-            if monk { "Monk weapon" } else { "" },
-            if weapon.unarmed { "Unarmed strike" } else { "" },
-            if weapon.shield { "Shield bash" } else { "" },
-            if weapon.natural.is_some() {
-                "Natural attack"
-            } else {
-                ""
-            },
-        ])
+            String::new()
+        }
     });
-    let switch = move |name, get: fn(&Draft) -> bool, set: fn(&mut Draft, bool)| {
+    let ids = read(draft, |d| {
+        d.weapon.extra.iter().map(|extra| extra.id).collect()
+    });
+    let add = Row::act("Add another", on(move |_| draft.update(Draft::add_extra)));
+    let body = vec![
+        keyed(ids, move |id| extra_rows(draft, id)),
+        rows(vec![add.view()]),
+    ];
+    choice_sheet(page, "Extra damage", words(result), body)
+}
+
+fn extra_rows(draft: RwSignal<Draft>, id: u32) -> AnyView {
+    fn find(draft: &Draft, id: u32) -> Option<&ExtraDamage> {
+        draft.weapon.extra.iter().find(|extra| extra.id == id)
+    }
+    fn change(draft: &mut Draft, id: u32, change: impl FnOnce(&mut ExtraDamage)) {
+        if let Some(extra) = draft.weapon.extra.iter_mut().find(|extra| extra.id == id) {
+            change(extra);
+        }
+    }
+    rows(vec![
+        entry(
+            "Damage",
+            "1d6 fire",
+            read_for(draft, id, |d, id| {
+                find(d, id).map_or(String::new(), |extra| extra.expression.clone())
+            }),
+            write_for(draft, id, |d, text, id| {
+                change(d, id, |extra| extra.expression = text);
+            }),
+        )
+        .view(),
+        segments(
+            "When",
+            &["Every hit", "Once per roll", "Conditional"],
+            read_for(draft, id, |d, id| {
+                find(d, id).map_or(0, |extra| extra.timing as usize)
+            }),
+            write_for(draft, id, |d, index: usize, id| {
+                change(d, id, |extra| extra.timing = Timing::ALL[index]);
+            }),
+        ),
+    ])
+}
+
+fn names<T: Copy>(all: &[T], label: fn(T) -> &'static str) -> Vec<&'static str> {
+    all.iter().map(|&item| label(item)).collect()
+}
+
+/// What few weapons need. Its choices stand on the rows, so no other sheet opens over it.
+fn more_sheet(page: Page) -> AnyView {
+    let draft = page.draft;
+    let switch = move |name: &'static str, get: fn(&Draft) -> bool, set: fn(&mut Draft, bool)| {
         Row::switch(name, read(draft, get), write(draft, set)).view()
     };
-    let list = rows(vec![
-        choice(
-            "Size in the hand",
-            labels(Handling::ALL, Handling::label),
-            read(draft, |d| d.weapon.handling as usize),
-            write(draft, |d, index| d.weapon.handling = Handling::ALL[index]),
-        ),
-        when(
-            read(draft, |d| d.weapon.family != Family::Thrown),
-            vec![switch(
-                "Designed to throw",
-                |d| d.weapon.throwable,
-                |d, on| d.weapon.throwable = on,
-            )],
-        ),
-        when(
-            read(draft, |d| d.weapon.family != Family::Monk),
-            vec![switch(
-                "Monk weapon",
-                |d| d.weapon.monk,
-                |d, on| d.weapon.monk = on,
-            )],
-        ),
-        switch(
-            "Unarmed strike",
-            |d| d.weapon.unarmed,
-            |d, on| d.weapon.unarmed = on,
-        ),
-        switch(
-            "Shield bash",
-            |d| d.weapon.shield,
-            |d, on| d.weapon.shield = on,
-        ),
-        switch(
-            "Natural attack",
-            |d| d.weapon.natural.is_some(),
-            |d, on| d.weapon.natural = on.then(Natural::default),
-        ),
-        when(
-            read(draft, |d| d.weapon.natural.is_some()),
-            vec![
-                switch(
-                    "1½ × Strength",
-                    |d| d.weapon.natural_power,
-                    |d, on| d.weapon.natural_power = on,
-                ),
-                switch(
-                    "Secondary",
-                    |d| natural(d).secondary,
-                    |d, on| set_natural(d, |n| n.secondary = on),
-                ),
-                step(
-                    "Attacks",
-                    read(draft, |d| natural(d).attacks.into()),
-                    write(draft, |d, count| {
-                        set_natural(d, |n| n.attacks = count as u8);
-                    }),
-                )
-                .count(1, 9)
-                .view(),
-                step(
-                    "Attacks with a weapon in hand",
-                    read(draft, |d| natural(d).with_weapon.into()),
-                    write(draft, |d, count| {
-                        set_natural(d, |n| n.with_weapon = count as u8);
-                    }),
-                )
-                .count(0, 9)
-                .view(),
-            ],
-        ),
-    ]);
-    let open = draft.with_untracked(|d| d.id.is_none() && d.weapon.natural.is_some());
-    fold("Weapon traits", summary, open, vec![list])
-}
-
-fn abilities(draft: RwSignal<Draft>, preview: Memo<Breakdown>) -> AnyView {
-    let summary = derive(move || {
-        preview.with(|math| {
-            let terms = math.ability_terms().map(|term| {
-                term.map_or("None".into(), |(label, value)| {
-                    format!("{label} {}", signed(*value))
-                })
-            });
-            format!("To hit {} · Damage {}", terms[0], terms[1])
+    let abilities = names(Ability::ALL, Ability::label);
+    let uses = |count: usize| {
+        let choices = &names(Use::ALL, Use::label)[..count];
+        segments_noted(
+            "Usual use",
+            read(draft, |d| {
+                if d.weapon.improvised(d.weapon.default_use) {
+                    "−4 to hit".to_string()
+                } else {
+                    String::new()
+                }
+            }),
+            count == 2,
+            choices,
+            read(draft, |d| d.weapon.default_use as usize),
+            write(draft, |d, index: usize| {
+                d.weapon.default_use = Use::ALL[index];
+            }),
+        )
+    };
+    let is_use = |is_projectile: bool| {
+        read_for(draft, is_projectile, |d, is_projectile| {
+            !d.is_natural() && d.weapon.family.projectile() == is_projectile
         })
+    };
+    let used = derive(move || {
+        let id = draft.with(|d| d.id);
+        let count = page.sequence.with(|s| {
+            let rolls = s.rows.iter();
+            rolls.filter(|row| id.is_some() && row.weapon == id).count()
+        });
+        match count {
+            0 => String::new(),
+            1 => "Used in 1 roll".into(),
+            _ => format!("Used in {count} rolls"),
+        }
     });
     let list = rows(vec![
-        choice(
-            "To hit",
-            labels(Ability::ALL, Ability::label),
+        segments(
+            "Ability to hit",
+            &abilities,
             read(draft, |d| d.weapon.attack as usize),
-            write(draft, |d, index| d.weapon.attack = Ability::ALL[index]),
+            write(draft, |d, index: usize| {
+                d.weapon.attack = Ability::ALL[index]
+            }),
         ),
-        choice(
-            "Damage",
-            labels(Ability::ALL, Ability::label),
+        segments(
+            "Ability to damage",
+            &abilities,
             read(draft, |d| d.weapon.damage as usize),
-            write(draft, |d, index| d.weapon.damage = Ability::ALL[index]),
+            write(draft, |d, index: usize| {
+                d.weapon.damage = Ability::ALL[index]
+            }),
         ),
-        choice(
-            "Share of the damage",
-            labels(Scaling::ALL, Scaling::label),
+        segments(
+            "Share of Strength",
+            &names(Scaling::ALL, Scaling::label),
             read(draft, |d| {
                 d.weapon.scaling[d.weapon.default_use as usize] as usize
             }),
-            write(draft, |d, index| {
+            write(draft, |d, index: usize| {
                 d.weapon.scaling[d.weapon.default_use as usize] = Scaling::ALL[index];
             }),
         ),
-    ]);
-    fold("Ability modifiers", summary, false, vec![list])
-}
-
-fn others(draft: RwSignal<Draft>) -> AnyView {
-    let summary = read(draft, |d| {
-        let bonus = |name, value| match value {
-            0 => String::new(),
-            value => format!("{name} {}", signed(value)),
-        };
-        let extra = d.weapon.extra.iter();
-        let extra = extra
-            .filter(|term| !term.expression.trim().is_empty())
-            .count();
-        joined(&[
-            &bonus("To hit", d.weapon.other_attack),
-            &bonus("Damage", d.weapon.other_damage),
-            &match extra {
-                0 => String::new(),
-                count => format!("{count} extra damage"),
-            },
-        ])
-    });
-    let list = rows(vec![
+        when(is_use(false), vec![uses(2)]),
+        when(is_use(true), vec![uses(3)]),
+        when(
+            read(draft, |d| !d.is_natural() && d.weapon.kind().is_ranged()),
+            vec![segments(
+                "Handedness",
+                &names(Handling::ALL, Handling::label),
+                read(draft, |d| d.weapon.handling as usize),
+                write(draft, |d, index: usize| {
+                    d.weapon.handling = Handling::ALL[index];
+                }),
+            )],
+        ),
         step(
             "Other to hit",
             read(draft, |d| d.weapon.other_attack),
@@ -519,105 +766,105 @@ fn others(draft: RwSignal<Draft>) -> AnyView {
             write(draft, |d, n| d.weapon.other_damage = n),
         )
         .view(),
-        Row::switch(
-            "No Deadly Aim damage",
-            read(draft, |d| d.weapon.deadly_aim_excluded),
-            write(draft, |d, on| d.weapon.deadly_aim_excluded = on),
-        )
-        .view(),
-        Row::switch(
+        when(
+            read(draft, |d| !d.is_natural()),
+            vec![
+                when(
+                    read(draft, |d| !d.weapon.kind().is_ranged()),
+                    vec![switch(
+                        "Made to be thrown",
+                        |d| d.weapon.throwable,
+                        |d, on| d.weapon.throwable = on,
+                    )],
+                ),
+                switch(
+                    "Monk weapon",
+                    |d| d.weapon.is_monk(),
+                    |d, on| d.weapon.set_monk(on),
+                ),
+                switch(
+                    "Shield bash",
+                    |d| d.weapon.shield,
+                    |d, on| d.weapon.shield = on,
+                ),
+            ],
+        ),
+        switch(
             "No Power Attack damage",
-            read(draft, |d| d.weapon.power_damage_excluded),
-            write(draft, |d, on| d.weapon.power_damage_excluded = on),
-        )
-        .view(),
+            |d| d.weapon.power_damage_excluded,
+            |d, on| d.weapon.power_damage_excluded = on,
+        ),
+        when(
+            read(draft, |d| {
+                d.weapon.deadly_aim_excluded || d.weapon.kind().is_ranged() || d.weapon.throwable
+            }),
+            vec![switch(
+                "No Deadly Aim damage",
+                |d| d.weapon.deadly_aim_excluded,
+                |d, on| d.weapon.deadly_aim_excluded = on,
+            )],
+        ),
     ]);
-    let ids = read(draft, |d| {
-        d.weapon.extra.iter().map(|extra| extra.id).collect()
-    });
-    let add = Row::act(
-        "Add extra damage",
-        on(move |_| {
-            draft.update(|d| {
-                let id = d.next_extra_id;
-                d.next_extra_id += 1;
-                d.weapon.extra.push(ExtraDamage {
-                    id,
-                    ..ExtraDamage::default()
-                });
-            });
-        }),
-    )
-    .id(ADD_EXTRA.into());
-    let content = vec![
-        list,
-        keyed(ids, move |id| extra_rows(draft, id)),
-        rows(vec![add.view()]),
-    ];
-    fold("Other bonuses", summary, false, content)
-}
-
-const ADD_EXTRA: &str = "attack-add-extra-damage";
-
-fn remove_extra_id(id: u32) -> String {
-    format!("attack-extra-remove-{id}")
-}
-
-fn extra_rows(draft: RwSignal<Draft>, id: u32) -> AnyView {
-    fn find(draft: &Draft, id: u32) -> Option<&ExtraDamage> {
-        draft.weapon.extra.iter().find(|extra| extra.id == id)
-    }
-    fn change(draft: &mut Draft, id: u32, change: impl FnOnce(&mut ExtraDamage)) {
-        if let Some(extra) = draft.weapon.extra.iter_mut().find(|extra| extra.id == id) {
-            change(extra);
-        }
-    }
-    let remove = move |_| {
-        let next = draft.with_untracked(|d| {
-            let list = &d.weapon.extra;
-            let place = list.iter().position(|extra| extra.id == id)?;
-            let next = list
-                .get(place + 1)
-                .or_else(|| list.get(place.checked_sub(1)?));
-            next.map(|extra| remove_extra_id(extra.id))
+    let copy = move |_| {
+        draft.update(|d| {
+            d.id = None;
+            d.weapon.name.push_str(" (copy)");
         });
-        focus_after_render(next.unwrap_or_else(|| ADD_EXTRA.into()));
-        draft.update(|d| d.weapon.extra.retain(|extra| extra.id != id));
+        page.sheets.close(Close::Done);
     };
-    let title = read_for(draft, id, |d, id| {
-        let place = d.weapon.extra.iter().position(|extra| extra.id == id);
-        place.map_or(String::new(), |place| format!("Extra damage {}", place + 1))
-    });
-    vec![
-        rows_title(title),
-        rows(vec![
-            entry(
-                "Extra damage",
-                "1d6 fire",
-                read_for(draft, id, |d, id| {
-                    find(d, id).map_or(String::new(), |extra| extra.expression.clone())
-                }),
-                write_for(draft, id, |d, text, id| {
-                    change(d, id, |extra| extra.expression = text);
-                }),
-            )
-            .view(),
-            choice(
-                "When it applies",
-                labels(Timing::ALL, Timing::label),
-                read_for(draft, id, |d, id| {
-                    find(d, id).map_or(0, |extra| extra.timing as usize)
-                }),
-                write_for(draft, id, |d, index: usize, id| {
-                    change(d, id, |extra| extra.timing = Timing::ALL[index]);
-                }),
-            ),
-            Row::act("Remove extra damage", on(remove))
-                .id(remove_extra_id(id))
-                .view(),
-        ]),
-    ]
-    .into_any()
+    let remove = move |_| {
+        let known = draft.with_untracked(|d| d.id.map(|id| (id, d.start.0.name.clone())));
+        let Some((id, name)) = known else { return };
+        draft.set(Draft::default());
+        page.sheets.close_two(Close::Done);
+        page.session.act(&format!("{name} removed."), |all| {
+            all.current.weapons.retain(|(key, _)| *key != id);
+        });
+    };
+    let known = when(
+        read(draft, |d| d.id.is_some()),
+        vec![rows(vec![
+            Row::act("Duplicate", on(copy)).view(),
+            Row::act("Remove weapon", on(remove)).note(used).view(),
+        ])],
+    );
+    choice_sheet(page, "More", ().into_any(), vec![list, known])
+}
+
+impl Page {
+    /// Puts the weapon of the form into the worksheet. Returns false when a value is missing.
+    fn save_weapon(self) -> bool {
+        let draft = self.draft.get_untracked();
+        let second = draft.second_end().filter(|_| draft.second);
+        let Draft {
+            id,
+            weapon,
+            hand,
+            uses,
+            asks_kind,
+            ..
+        } = draft;
+        let weapon = tidy(weapon);
+        if weapon.name.is_empty() || weapon.base.is_empty() || asks_kind {
+            return false;
+        }
+        let hand = hand.filter(|_| id.is_none() && uses && weapon.natural.is_none());
+        self.session.sheet.update(|s| {
+            let first = s.save_weapon(id, weapon);
+            let second = second.map(|weapon| s.save_weapon(None, weapon));
+            match hand {
+                Some(Hand::Primary) => {
+                    s.who.primary = Some(first);
+                    s.who.off = second.or(s.who.off);
+                }
+                // The end in the off hand is the light one.
+                Some(Hand::Off) => s.who.off = Some(second.unwrap_or(first)),
+                None => {}
+            }
+            s.settle();
+        });
+        true
+    }
 }
 
 fn natural(draft: &Draft) -> Natural {
@@ -633,6 +880,34 @@ fn set_natural(draft: &mut Draft, set: impl FnOnce(&mut Natural)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_form_opens_a_saved_weapon_without_a_change() {
+        let raw = include_str!("../../attack_routine/version-1.2.0.json");
+        let saved = crate::attack_routine::saved::SavedCharacters::parse(raw).unwrap();
+        let sheet = Roster::default().restore(saved).current;
+        for (id, weapon) in &sheet.weapons {
+            let draft = Draft::new(Some(*id), weapon.clone(), None);
+            assert!(!draft.is_changed() && !draft.asks_kind && !draft.has_sources());
+        }
+    }
+
+    #[test]
+    fn a_new_weapon_has_to_have_a_kind() {
+        let mut draft = Draft::blank(Some(Hand::Primary));
+        assert!(draft.shows_library() && draft.asks_kind && !draft.is_changed());
+        draft.own = true;
+        draft.weapon.base = "1d6".into();
+        assert!(!draft.is_ready());
+        // Every weapon starts as a one-handed one, and that is no answer yet.
+        draft.weapon.base.clear();
+        draft.set_kind(Kind::One);
+        assert!(draft.is_changed());
+        // An open row for extra damage is no input.
+        let mut natural = Draft::blank(None);
+        natural.add_extra();
+        assert!(!natural.asks_kind && !natural.has_sources() && !natural.is_changed());
+    }
 
     #[test]
     fn back_keeps_a_changed_form_and_cancel_drops_it() {

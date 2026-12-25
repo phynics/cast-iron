@@ -52,15 +52,24 @@ async function character(page: Page, values: { bab?: string; str?: string; dex?:
   await done(page);
 }
 
-type Fields = { type?: string; damage?: string; crit?: string; use?: boolean };
+type Fields = { kind?: string; damage?: string; crit?: string; use?: boolean };
 
-/** Fills the open weapon form and saves it. */
-async function saveWeapon(page: Page, name: string, { type, damage = "1d6", crit, use }: Fields = {}) {
+/** Picks a value in the sheet of a row of the open form, and goes back to the form. */
+async function pickInForm(page: Page, name: string, value: string) {
+  await row(sheet(page), name).click();
+  await choose(sheet(page), `^${value}$`).check();
+  await button(sheet(page), "Back").click();
+}
+
+/** Fills the open weapon form with a weapon of the reader's own, and saves it. */
+async function saveWeapon(page: Page, name: string, { kind = "One-handed melee", damage = "1d6", crit, use }: Fields = {}) {
   const form = sheet(page);
-  await form.getByLabel("Weapon name").fill(name);
-  if (type) await form.getByLabel("Weapon type").selectOption({ label: type });
-  await form.getByLabel("Base damage").fill(damage);
-  if (crit) await form.getByLabel("Critical").fill(crit);
+  const own = form.getByRole("radio", { name: "My own", exact: true });
+  if (await own.isVisible()) await own.check();
+  await form.getByLabel("Name", { exact: true }).fill(name);
+  await form.getByLabel("Damage", { exact: true }).fill(damage);
+  if (crit) await pickInForm(page, "Critical", crit);
+  if (await row(form, "Kind").isVisible()) await pickInForm(page, "Kind", kind);
   if (use !== undefined) await toggle(form, "Use it now").setChecked(use);
   await button(form, "Save").click();
 }
@@ -139,28 +148,27 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   await bab.fill("6");
   await number(page, "Strength modifier").fill("4");
 
+  // The library is read when the form opens it, without a network. Titles that start with the text come first.
   await button(page, "Add weapon").click();
   const form = sheet(page);
-  const name = form.getByLabel("Weapon name");
-  const damage = form.getByLabel("Base damage");
-  await expect(name).toBeFocused();
+  const find = form.getByRole("searchbox", { name: "Find a weapon" });
+  await expect(find).toBeFocused();
+  await expect(button(form, "Save")).toBeHidden();
+  await find.fill("long");
+  const found = form.locator(".tool-row:visible");
+  await expect(found.filter({ hasText: "Longsword" })).toContainText("1d8, 19–20/×2");
+  const names = await found.locator(".tool-row-name").allInnerTexts();
+  expect(names.indexOf("Longsword")).toBeLessThan(names.indexOf("Composite longbow"));
+  await row(form, "Longsword").click();
+  await expect(form.getByRole("heading", { name: "Add weapon" })).toBeFocused();
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Longsword");
+  await expect(form.getByLabel("Damage", { exact: true })).toHaveValue("1d8");
+  await expect(row(form, "Critical")).toContainText("19–20/×2");
+  await expect(row(form, "Kind")).toContainText("One-handed melee");
   await expect(toggle(form, "Use it now")).toBeChecked();
-  await name.fill("   ");
-  await damage.fill("1d8");
-  await button(form, "Save").click();
-  await expect(name).toBeFocused();
-  await expect(name).toHaveAccessibleDescription("Enter a weapon name.");
-  await name.fill("Longsword");
-  await damage.fill("   ");
-  await button(form, "Save").click();
-  await expect(damage).toBeFocused();
-  await expect(damage).toHaveAccessibleDescription("Enter base damage.");
-  await damage.fill("banana");
-  await expect(damage).toHaveAccessibleDescription("Usually dice or a number, such as 1d6.");
-  await expect(damage).not.toHaveAttribute("aria-invalid", "true");
-  await damage.fill("1d8");
-  await form.getByLabel("Critical").fill(" 19-20/x2 ");
   await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d8+4, 19–20/×2");
+  // Nothing is saved before Save.
+  await expect(rolls(page)).toHaveCount(0);
   await button(form, "Save").click();
   await expect(dialog(page)).toBeHidden();
   // The button that opened the form is gone, so the title has the focus.
@@ -205,7 +213,7 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await add(page, "Axe");
   await toggle(turn(page), "Combat Expertise").check();
   await expect(page.getByLabel("Dodge AC bonus")).toHaveText("+1 dodge AC");
-  await expectRoll(single(page), "+3", "1d6+4");
+  await expectRoll(single(page), "+3", "1d6+4, ×2");
   await toggle(turn(page), "Combat Expertise").uncheck();
   await character(page, { bab: "6" });
   await expect(bonuses(page)).toHaveText(["+10", "+5"]);
@@ -219,7 +227,7 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await expect(bonuses(page)).toHaveText(["+9", "+9", "+4"]);
   await expect(turn(page).getByText("Does not add to haste")).toBeVisible();
   await expect(toggle(turn(page), "Extra attack")).toBeHidden();
-  await expect(rolls(page).nth(1).locator("small")).toHaveText("Haste · 1d6+8");
+  await expect(rolls(page).nth(1).locator("small")).toHaveText("Haste · 1d6+8, ×2");
   await toggle(turn(page), "Haste").uncheck();
   await toggle(turn(page), "Extra attack").uncheck();
 
@@ -231,7 +239,7 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await closeRoll(page);
   await expect(rolls(page).nth(1)).toContainText("changed");
   await expect(bonuses(page)).toHaveText(["+8", "+0"]);
-  expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4) · Iterative");
+  expect(await copyText(page)).toContain("Axe [Thrown, Improvised −4] +0 (1d6+4, ×2) · Iterative");
 
   // The change of one roll goes with the turn, and one Undo brings both back.
   await button(page, "Clear turn").click();
@@ -273,7 +281,7 @@ test("Quick search leads to the tools", async ({ page }) => {
 
 test("Two hands, the grip and the weapon form keep the focus and an unsaved weapon", async ({ page }) => {
   await character(page, { bab: "6", str: "4", dex: "3" });
-  await add(page, "Shared axe", { type: "Thrown-capable" });
+  await add(page, "Shared axe", { kind: "Thrown" });
   await pick(page, setup(page), "Grip", "Two weapons");
   await expect(row(setup(page), "Primary weapon")).toContainText("Shared axe");
   await expect(row(setup(page), "Off hand")).toContainText("Choose a weapon");
@@ -289,8 +297,8 @@ test("Two hands, the grip and the weapon form keep the focus and an unsaved weap
   await edit.focus();
   await page.keyboard.press("Enter");
   const form = sheet(page);
-  await expect(form.getByLabel("Weapon name")).toBeFocused();
-  await expect(form.getByRole("button", { name: /^Duplicate/ })).toContainText("Used in 3 rolls");
+  await expect(form.getByRole("heading", { name: "Edit weapon" })).toBeFocused();
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue("Shared axe");
   await number(form, "Enhancement").fill("3");
   await expect(bonuses(page)).toHaveText(before);
   await page.keyboard.press("Escape");
@@ -304,12 +312,16 @@ test("Two hands, the grip and the weapon form keep the focus and an unsaved weap
   await off.click();
   await edit.click();
   await page.mouse.click(5, 5);
-  await expect(form.getByLabel("Weapon name")).toBeVisible();
-  await form.getByLabel("Weapon type").selectOption({ label: "Composite bow" });
+  await expect(form.getByLabel("Name", { exact: true })).toBeVisible();
+  // Nor does a press beside a choice over the form.
+  await row(form, "Kind").click();
+  await page.mouse.click(5, 5);
+  await choose(sheet(page), "^Composite bow$").check();
+  await button(sheet(page), "Back").click();
   await number(form, "Strength rating").fill("2");
   await expect(form.getByLabel("Weapon preview")).toContainText("1d6+2");
   await expect(form.getByText("The bow adds no more Strength than its rating.")).toBeVisible();
-  await form.getByLabel("Weapon type").selectOption({ label: "Crossbow" });
+  await pickInForm(page, "Kind", "Crossbow");
   await expect(number(form, "Strength rating")).toBeHidden();
 
   // The buttons stay on a small screen with large text, and Tab stays in the dialog.
@@ -334,14 +346,17 @@ test("Two hands, the grip and the weapon form keep the focus and an unsaved weap
 
   // A copy of a weapon, and the way back from its removal.
   await editWeapon(page, "Shared axe", "Off hand");
+  await row(sheet(page), "More").click();
+  await expect(row(sheet(page), "Remove weapon")).toContainText("Used in 3 rolls");
   await row(sheet(page), "Duplicate").click();
-  await expect(sheet(page).getByLabel("Weapon name")).toHaveValue("Shared axe (copy)");
+  await expect(sheet(page).getByLabel("Name", { exact: true })).toHaveValue("Shared axe (copy)");
   await saveWeapon(page, "Copy");
   await done(page);
   await pick(page, setup(page), "Off hand", "Copy");
   await expect(row(setup(page), "Off hand")).toContainText("Copy");
   await editWeapon(page, "Copy", "Off hand");
-  await button(sheet(page), "Remove weapon").click();
+  await row(sheet(page), "More").click();
+  await row(sheet(page), "Remove weapon").click();
   await done(page);
   await expect(row(setup(page), "Off hand")).toContainText("Choose a weapon");
   await expect(bonuses(page)).toContainText(["—"]);
@@ -353,14 +368,14 @@ test("Two hands, the grip and the weapon form keep the focus and an unsaved weap
 
 test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the first roll", async ({ page }) => {
   await character(page, { bab: "6", str: "4", dex: "4" }, ["Rapid Shot", "Manyshot"]);
-  await add(page, "Bow", { type: "Bow" });
+  await add(page, "Bow", { kind: "Bow" });
   await editWeapon(page, "Bow");
-  await sheet(page).locator("summary", { hasText: "Other bonuses" }).click();
-  await button(sheet(page), "Add extra damage").click();
-  await sheet(page).getByLabel("Extra damage", { exact: true }).fill("2d6 precision");
-  await sheet(page).getByLabel("When it applies").selectOption({ label: "Once per roll" });
+  await row(sheet(page), "Extra damage").click();
+  await sheet(page).getByLabel("Damage", { exact: true }).fill("2d6 precision");
+  await choose(sheet(page), "^Once per roll$").check();
+  await button(sheet(page), "Back").click();
   await saveEdit(page);
-  await add(page, "Crossbow", { type: "Crossbow", use: false });
+  await add(page, "Crossbow", { kind: "Crossbow", use: false });
   await add(page, "Axe", { use: false });
   const [rapid, many] = [toggle(turn(page), "Rapid Shot"), toggle(turn(page), "Manyshot")];
   await rapid.check();
@@ -408,20 +423,21 @@ test("Rapid Shot stays ranged and Manyshot requires a bow projectile on the firs
 
 test("Bow strength limits agree in the preview, the sum and the copy", async ({ page }) => {
   await character(page, { bab: "6", str: "4", dex: "3" });
-  await add(page, "Bow", { type: "Bow" });
-  for (const [type, ability, str, attack, damage, dice] of [
-    ["Bow", "Auto", "4", "+9", null, "1d6"],
-    ["Bow", "Strength", "-3", "+9", "−3", "1d6−3"],
-    ["Composite bow", "Auto", "4", "+9", "+2", "1d6+2"],
-    ["Composite bow", "Strength", "1", "+7", "+1", "1d6+1"],
-    ["Composite bow", "Strength", "-3", "+7", "−3", "1d6−3"],
+  await add(page, "Bow", { kind: "Bow" });
+  for (const [kind, ability, str, attack, damage, dice] of [
+    ["Bow", "Auto", "4", "+9", null, "1d6, ×2"],
+    ["Bow", "Strength", "-3", "+9", "−3", "1d6−3, ×2"],
+    ["Composite bow", "Auto", "4", "+9", "+2", "1d6+2, ×2"],
+    ["Composite bow", "Strength", "1", "+7", "+1", "1d6+1, ×2"],
+    ["Composite bow", "Strength", "-3", "+7", "−3", "1d6−3, ×2"],
   ] as const) {
     await character(page, { str });
     const form = await editWeapon(page, "Bow");
-    await form.getByLabel("Weapon type").selectOption({ label: type });
-    if (type === "Composite bow") await number(form, "Strength rating").fill("2");
-    await form.locator("summary", { hasText: "Ability modifiers" }).click();
-    await form.getByLabel("Damage", { exact: true }).selectOption({ label: ability });
+    await pickInForm(page, "Kind", kind);
+    if (kind === "Composite bow") await number(form, "Strength rating").fill("2");
+    await row(form, "More").click();
+    await sheet(page).getByRole("group", { name: "Ability to damage" }).getByRole("radio", { name: ability }).check();
+    await button(sheet(page), "Back").click();
     await expect(form.getByLabel("Weapon preview")).toHaveText(`${attack} ${dice}`);
     await saveEdit(page);
     await expectRoll(rolls(page).first(), attack, dice);
@@ -432,20 +448,23 @@ test("Bow strength limits agree in the preview, the sum and the copy", async ({ 
     if (attack === "+7") await expect(part(sum, "To hit", "Below strength rating")).toHaveText("−2");
     await closeRoll(page);
   }
-  expect(await copyText(page)).toContain("1. Bow [Projectile] +7 (1d6−3) · Primary");
+  expect(await copyText(page)).toContain("1. Bow [Projectile] +7 (1d6−3, ×2) · Primary");
 
-  // Another family starts with its own scaling.
-  const form = await editWeapon(page, "Bow");
-  await form.locator("summary", { hasText: "Ability modifiers" }).click();
-  const share = form.getByLabel("Share of the damage");
-  await share.selectOption({ label: "Half" });
-  await form.getByLabel("Weapon type").selectOption({ label: "Crossbow" });
-  await expect(share.locator("option:checked")).toHaveText("Auto");
+  // Another kind starts with its own share of Strength.
+  await editWeapon(page, "Bow");
+  const share = sheet(page).getByRole("group", { name: "Share of Strength" });
+  await row(sheet(page), "More").click();
+  await share.getByRole("radio", { name: "½", exact: true }).check();
+  await button(sheet(page), "Back").click();
+  await expect(row(sheet(page), "More")).toContainText("½ × Strength");
+  await pickInForm(page, "Kind", "Crossbow");
+  await row(sheet(page), "More").click();
+  await expect(share.getByRole("radio", { name: "Auto" })).toBeChecked();
 });
 
 test("Changes and named attacks reach the rolls they are for", async ({ page }) => {
   await character(page, { bab: "6", str: "4", dex: "3" }, ["Power Attack"]);
-  await add(page, "Staff", { type: "Monk weapon" });
+  await add(page, "Staff");
   await row(setup(page), "Named attack, copy").click();
   await row(sheet(page), "Add a named attack").click();
   await sheet(page).getByLabel("Name", { exact: true }).fill("Trip");
@@ -536,22 +555,20 @@ test("Changes and named attacks reach the rolls they are for", async ({ page }) 
 test("Natural attacks, flurry and extra damage rows", async ({ page }) => {
   await character(page, { bab: "11", str: "4", dex: "3" });
   await add(page, "Longsword");
-  // Extra damage rows keep their input, and the focus stays in the list.
+  // Rows for extra damage keep their input. An empty one is not saved.
   await editWeapon(page, "Longsword");
   const form = sheet(page);
-  await form.locator("summary", { hasText: "Other bonuses" }).click();
-  await button(form, "Add extra damage").click();
-  await button(form, "Add extra damage").click();
-  const extra = form.getByLabel("Extra damage", { exact: true });
-  await extra.nth(0).fill("1d6 fire");
+  await row(form, "Extra damage").click();
+  const extra = sheet(page).getByLabel("Damage", { exact: true });
+  await extra.fill("1d6 fire");
+  await button(sheet(page), "Add another").click();
   await extra.nth(1).fill("1d6 acid");
-  await button(form, "Remove extra damage").first().click();
-  await expect(extra).toHaveCount(1);
-  await expect(extra).toHaveValue("1d6 acid");
-  await expect(button(form, "Remove extra damage")).toBeFocused();
-  await button(form, "Remove extra damage").click();
-  await expect(button(form, "Add extra damage")).toBeFocused();
+  await extra.nth(0).fill("");
+  await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("1d6+4 + 1d6 acid, ×2");
+  await button(sheet(page), "Back").click();
+  await expect(row(form, "Extra damage")).toContainText("1d6 acid");
   await saveEdit(page);
+  await expect(rolls(page).first().locator("small")).toHaveText("1d6+4 + 1d6 acid, ×2");
 
   // Natural attacks have no iterative attacks. With a weapon they are secondary, and fewer.
   await character(page, {}, ["Natural attacks"]);
@@ -563,7 +580,7 @@ test("Natural attacks, flurry and extra damage rows", async ({ page }) => {
   await expect(rolls(page)).toHaveCount(3);
   await toggle(turn(page), "Natural attacks too").check();
   await expect(rolls(page)).toHaveCount(4);
-  await expectRoll(rolls(page).last(), "+10", "Secondary · 1d6+2");
+  await expectRoll(rolls(page).last(), "+10", "Secondary · 1d6+2, ×2");
   await pick(page, turn(page), "Routine", "Natural attacks");
   await expect(bonuses(page)).toHaveText(["+15", "+15"]);
   await expect(row(setup(page), "Weapon")).toBeHidden();
@@ -682,7 +699,7 @@ test("Touch targets are 44 px and the controls have their names", async ({ page 
 test("Typing into a tapped number field replaces its value, and a second tap places the caret", async ({ page }, info) => {
   const tap = (field: Locator) => info.project.name === "mobile-chromium" ? field.tap() : field.click();
   await character(page, { bab: "6", str: "4", dex: "3" });
-  await add(page, "Bow", { type: "Composite bow" });
+  await add(page, "Bow", { kind: "Composite bow" });
   const other = number(turn(page), "Other to hit");
   await tap(other);
   await page.keyboard.type("-2");
@@ -707,11 +724,14 @@ test("Typing into a tapped number field replaces its value, and a second tap pla
 test("Saved weapons survive a reload and a library update, and one tab never overwrites another", async ({ page, context, server }) => {
   test.setTimeout(240_000);
   await character(page, { bab: "6", str: "4", dex: "3" });
-  await add(page, "Axe", { type: "Thrown-capable" });
-  const form = await editWeapon(page, "Axe");
-  await form.getByLabel("Default use").selectOption({ label: "Thrown" });
+  await add(page, "Axe", { kind: "One-handed melee" });
+  await editWeapon(page, "Axe");
+  await row(sheet(page), "More").click();
+  await toggle(sheet(page), "Made to be thrown").check();
+  await sheet(page).getByRole("group", { name: "Usual use" }).getByRole("radio", { name: "Thrown" }).check();
+  await button(sheet(page), "Back").click();
   await saveEdit(page);
-  await add(page, "Bow", { type: "Bow", use: false });
+  await add(page, "Bow", { kind: "Bow", use: false });
   const saved = () => page.evaluate(() => new Promise<string | null>((resolve, reject) => {
     const open = indexedDB.open("cast-iron");
     open.onerror = () => reject(open.error);
@@ -725,7 +745,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   expect([version, characters[0].values.bab, characters[0].values.strength]).toEqual([2, 6, 4]);
 
   await page.reload();
-  await expectRoll(rolls(page).first(), "+9", "1d6+4");
+  await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
 
   // Another tab adds a weapon. This tab's next change is refused, and Retry loads the other tab's.
   const other = await context.newPage();
@@ -753,7 +773,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
     await context.setOffline(true);
     await page.goto("#/quick/attack-routine");
     await page.reload();
-    await expectRoll(rolls(page).first(), "+9", "1d6+4");
+    await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
   } finally {
     replacement.cleanup();
   }
@@ -812,13 +832,13 @@ test("Saved weapons of version 1.0 open, and data that cannot be read is kept un
 
 test("Back closes one sheet, stays in the tool and keeps the input of the weapon form (#971)", async ({ page }) => {
   const tool = /#\/quick\/attack-routine$/;
-  const name = sheet(page).getByLabel("Weapon name");
+  const name = sheet(page).getByLabel("Name", { exact: true });
   const noEntry = () => expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
   const base = await page.evaluate(() => history.length);
 
   // An untouched form closes and leaves nothing behind.
   await button(page, "Add weapon").click();
-  await expect(name).toBeFocused();
+  await expect(sheet(page).getByRole("searchbox")).toBeFocused();
   await page.goBack();
   await expect(dialog(page)).toBeHidden();
   await expect(page).toHaveURL(tool);
@@ -826,6 +846,7 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
 
   // A form with input is put away. The same button, the notice and Forward show it again.
   await button(page, "Add weapon").click();
+  await choose(sheet(page), "My own").check();
   await name.fill("Longsword");
   await page.goBack();
   await expect(dialog(page)).toBeHidden();
@@ -841,15 +862,22 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await page.goForward();
   await expect(name).toHaveValue("Longsword");
 
-  // Escape drops the input. It takes the history entry of the form with it.
+  // Escape drops the input. It takes the history entry of the form with it. Undo brings the input back.
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
   await expect(button(page, "Continue")).toBeHidden();
+  await noEntry();
+  await expect(page.getByText("Longsword discarded.")).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(name).toHaveValue("Longsword");
+  await button(sheet(page), "Cancel").click();
+  await expect(dialog(page)).toBeHidden();
   await noEntry();
 
   // So does Save.
   await add(page, "Longsword");
   await expect(rolls(page)).toHaveCount(1);
+  await expect(page.getByText("discarded.")).toBeHidden();
   await noEntry();
   expect(await page.evaluate(() => history.length)).toBe(base + 1);
 
@@ -863,12 +891,14 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await expect(sheet(page).getByText("Save or cancel this before you open another.")).toBeVisible();
   await button(sheet(page), "Cancel").click();
   await row(sheet(page), "Add weapon").click();
+  await choose(sheet(page), "My own").check();
   await expect(name).toHaveValue("");
   await expect(sheet(page).getByText("Save or cancel this")).toBeHidden();
   await button(sheet(page), "Cancel").click();
 
   // The way back from a removal is in the sheet that stays open.
   await button(sheet(page), "Edit Longsword").click();
+  await row(sheet(page), "More").click();
   await row(sheet(page), "Remove weapon").click();
   await expect(choose(sheet(page), "^Longsword")).toHaveCount(0);
   await button(sheet(page), "Undo").click();
@@ -903,20 +933,127 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
 });
 
-test("The weapon form has the backdrop of the app and its folds work with the keyboard", async ({ page }) => {
-  await page.goto("#/quick/attack-routine");
+test("A weapon comes from the library or is the reader's own, and the form asks for what nobody stated", async ({ page }) => {
+  const form = sheet(page);
+  const find = form.getByRole("searchbox", { name: "Find a weapon" });
+  const name = form.getByLabel("Name", { exact: true });
+  const damage = form.getByLabel("Damage", { exact: true });
+  await character(page, { bab: "6", str: "4", dex: "3" });
   await button(page, "Add weapon").click();
-  expect(await dialog(page).evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor))
-    .toBe("rgba(0, 0, 0, 0.45)");
-  const fold = sheet(page).locator("summary", { hasText: "Other bonuses" });
-  const field = number(sheet(page), "Other to hit");
-  await expect(field).toBeHidden();
-  await fold.focus();
-  await page.keyboard.press("Enter");
-  await expect(field).toBeVisible();
-  await page.keyboard.press("Space");
-  await expect(field).toBeHidden();
-  await expect(fold).toBeFocused();
+  expect(await dialog(page).evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor)).toBe("rgba(0, 0, 0, 0.45)");
+
+  // A weapon of one's own: Save says what is missing, one value after the other.
+  await choose(form, "My own").check();
+  await expect(choose(form, "My own")).toBeFocused();
+  await name.fill("   ");
+  await button(form, "Save").click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription("Enter a name.");
+  await name.fill("Old axe");
+  await button(form, "Save").click();
+  await expect(damage).toBeFocused();
+  await expect(damage).toHaveAccessibleDescription("Enter dice or a number.");
+  await damage.fill("banana");
+  await expect(damage).toHaveAccessibleDescription("Usually dice or a number, such as 1d6.");
+  await damage.fill("1d6");
+  await button(form, "Save").click();
+  await expect(row(form, "Kind")).toBeFocused();
+  await expect(row(form, "Kind")).toContainText("Choose a kind.");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("");
+
+  // A pick from the library takes the place of this input, which can come back.
+  await choose(form, "From the library").check();
+  await find.fill("stitched");
+  await row(form, "Halfling stitched sling").click();
+  await expect(row(form, "Kind")).toContainText("Choose");
+  await expect(form.getByText("Old axe discarded.")).toBeVisible();
+  await button(form, "Undo").click();
+  await choose(form, "My own").check();
+  await expect(name).toHaveValue("Old axe");
+
+  // The library states no kind for this weapon, so the form asks. The name follows the enhancement until the reader types one.
+  await choose(form, "From the library").check();
+  await find.fill("stitched");
+  await row(form, "Halfling stitched sling").click();
+  await button(form, "Enhancement: one more").click();
+  await expect(name).toHaveValue("Halfling stitched sling +1");
+  await button(form, "Save").click();
+  await expect(row(form, "Kind")).toBeFocused();
+  await pickInForm(page, "Kind", "Sling");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d6+5, ×2");
+  await name.fill("Aunt");
+  await button(form, "Enhancement: one more").click();
+  await expect(name).toHaveValue("Aunt");
+  await button(form, "Save").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(row(setup(page), "Weapon")).toContainText("Aunt");
+
+  // Both ends of a double weapon, at the size of the character. The second is for the off hand.
+  await row(setup(page), "Character").click();
+  await row(sheet(page), "Size").click();
+  await choose(sheet(page), "^Small").check();
+  await button(sheet(page), "Back").click();
+  await done(page);
+  await row(setup(page), "Weapon").click();
+  await button(sheet(page), "Add weapon").click();
+  await find.fill("quarterstaff");
+  await row(form, "Quarterstaff").first().click();
+  await expect(damage).toHaveValue("1d4");
+  await expect(toggle(form, "Second end too")).toBeChecked();
+  await expect(toggle(form, "Second end too")).toHaveAccessibleDescription("1d4, ×2");
+  await choose(form, "^Medium$").check();
+  await expect(damage).toHaveValue("1d6");
+  await expect(row(form, "More")).toContainText("Monk weapon");
+  await button(form, "Save").click();
+  await done(page);
+  await pick(page, setup(page), "Grip", "Two weapons");
+  await expect(row(setup(page), "Primary weapon")).toContainText("Quarterstaff");
+  await expect(row(setup(page), "Off hand")).toContainText("Quarterstaff, second end");
+
+  // What the library does not have becomes a weapon of one's own, or a natural attack.
+  await row(setup(page), "Off hand").click();
+  await button(sheet(page), "Add weapon").click();
+  await find.fill("bite");
+  await expect(form.getByText("Not in the library")).toBeVisible();
+  await row(form, "Add “bite” as my own weapon").click();
+  await expect(name).toHaveValue("bite");
+  await expect(damage).toBeFocused();
+  await page.goBack();
+  await button(sheet(page), "Discard").click();
+  await button(sheet(page), "Add weapon").click();
+  await find.fill("bite");
+  await row(form, "Add “bite” as a natural attack").click();
+  await expect(form.getByRole("heading", { name: "Natural attack", exact: true })).toBeVisible();
+  await expect(row(form, "Kind")).toBeHidden();
+  await damage.fill("1d6");
+  await button(form, "Save").click();
+  await done(page);
+  await expect(row(setup(page), "bite")).toContainText("Primary");
+});
+
+test("The weapon form says why the library cannot be read, and Retry reads it", async ({ page }) => {
+  // The files of the library go away and come back under the same names.
+  const move = (from: string, to: string) => page.evaluate(async ([from, to]) => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (!request.url.includes(from)) continue;
+        const kept = await cache.match(request);
+        await cache.put(request.url.replace(from, to), kept!);
+        await cache.delete(request);
+      }
+    }
+  }, [from, to]);
+  await move("/entries/item-", "/entries/away-");
+  await button(page, "Add weapon").click();
+  await expect(sheet(page).getByText("Part of the library can't be read on this device.")).toBeVisible();
+  // The other way in stays open.
+  await expect(choose(sheet(page), "My own")).toBeEnabled();
+  await move("/entries/away-", "/entries/item-");
+  await button(sheet(page), "Retry").click();
+  await sheet(page).getByRole("searchbox").fill("longsword");
+  await expect(row(sheet(page), "Longsword").first()).toBeVisible();
+  await expect(button(sheet(page), "Retry")).toBeHidden();
 });
 
 test("A return to the app keeps the page, and Back from a rule keeps the open sum", async ({ page }) => {
