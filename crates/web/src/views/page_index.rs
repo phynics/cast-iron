@@ -42,12 +42,11 @@ pub struct OutLink {
     pub href: String,
 }
 
-/// Whether the page on screen has an index and the heading `anchor`. A move there scrolls the page
+/// Whether the page on screen has an index and the place `anchor`. A move there scrolls the page
 /// and does not build it again.
 pub fn shows(anchor: &str) -> bool {
-    let document = document();
-    document.get_element_by_id(PANEL_ID).is_some()
-        && document.get_element_by_id(&format!("h-{anchor}")).is_some()
+    document().get_element_by_id(PANEL_ID).is_some()
+        && Stop::Anchor(anchor.to_string()).element().is_some()
 }
 
 /// The marked row, and what decides it.

@@ -18,9 +18,12 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
-version = "1.3.1"
+version = "1.4.0"
 corpus = "v0.1.90"
 app = [
+  "Race pages open with a card of ability scores, size, speed, vision and languages.",
+  "An index on a race page leads to every trait and to the alternate traits.",
+  "Race pages no longer scroll sideways at very large text.",
   "Search finds names without their plural or possessive ending, such as cat grace or mage disjunction.",
   "Abbreviations work inside a longer search, such as improved twf, and clw finds Cure Light Wounds.",
   "Typing the name of a class, race or skill shows its page before rules of the same name.",

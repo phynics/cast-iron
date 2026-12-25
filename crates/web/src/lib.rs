@@ -57,6 +57,8 @@ pub mod powers;
 pub mod printings;
 pub mod pwa;
 mod quick_reference;
+pub mod race_sections;
+pub mod race_summary;
 pub mod rating;
 pub mod reading;
 pub mod reading_place;

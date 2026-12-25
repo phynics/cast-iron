@@ -2271,6 +2271,8 @@ mark {
 .rich {
   font-size: 1.0625rem;
   line-height: 1.6;
+  /* At large text one long word is wider than a small phone (#1084). */
+  overflow-wrap: break-word;
 }
 
 .rich > :where(p, ul, ol, blockquote, h2, h3, h4, h5, h6, .stat-block) {
@@ -2335,11 +2337,6 @@ mark {
 
 .rich .xref {
   text-decoration-thickness: 1px;
-}
-
-/* The bold trait names are single words, and large text makes them wider than a small phone. */
-.race-traits {
-  overflow-wrap: anywhere;
 }
 
 .link-preview {
@@ -3364,19 +3361,44 @@ mark {
   }
 }
 
-/* The class summary card (#1083): a stat block that opens with its strip, so the strip has its line
-   below it, then the lines. */
-.class-card {
+/* The card of a class page (#1083) and of a race page (#1084): a stat block that opens with its
+   strip, so the strip has its line below it, then the lines. */
+:is(.class-card, .race-card) {
   max-width: var(--measure);
   margin-top: var(--space-3);
 }
 
-.class-card .stat-frame {
+:is(.class-card, .race-card) .stat-frame {
   padding-top: 0;
 }
 
-.class-card .stat-lines {
+:is(.class-card, .race-card) .stat-lines {
   padding-top: var(--space-2);
+}
+
+/* The ability scores of a race. One that the race does not change is there in the quiet ink. */
+.stat-frame > .strip-race {
+  margin: 0 0 0 -1px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.strip-race .off dd {
+  color: var(--ink-dim);
+}
+
+.stat-frame > .strip-choice {
+  grid-template-columns: minmax(0, 1fr);
+  margin-left: -0.65rem;
+}
+
+/* The links to the other traits stand close, so each line has room for a finger. */
+.race-specs a {
+  padding-block: 0.35rem;
+}
+
+.race-specs dd {
+  line-height: 1.9;
 }
 
 .stat-frame > .strip-class {
@@ -3537,7 +3559,7 @@ mark {
   }
 
   /* Room above the bottom navigation for the first line of prose. */
-  .class-card {
+  :is(.class-card, .race-card) {
     margin-bottom: var(--space-1);
   }
 }
@@ -3778,7 +3800,8 @@ mark {
 /* A place starts below the masthead and the bar. The page already pads its scroll by the masthead,
    so this adds the bar's own height. */
 .entry [data-class-section],
-.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6) {
+.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6),
+.entry:has(> .page-index) #rel-traits {
   scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }
 
@@ -6279,7 +6302,7 @@ html:has(.home-undo.has-status) {
     outline-offset: -3px;
   }
 
-  .entry:has(> .page-index) > .class-card {
+  .entry:has(> .page-index) > :is(.class-card, .race-card) {
     margin-top: 0;
   }
 

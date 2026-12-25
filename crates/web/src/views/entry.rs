@@ -18,6 +18,8 @@ use crate::option_list;
 use crate::page_index;
 use crate::powers;
 use crate::printings;
+use crate::race_sections;
+use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
 use crate::store::{self, Bookmark};
@@ -34,9 +36,10 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
 use crate::views::page_index::{OutLink, PageIndex};
-use crate::views::race_traits::{self, StandardTraits};
+use crate::views::race_card::race_card;
+use crate::views::race_traits;
 use crate::views::recent;
-use crate::views::related::{Indexes, Related, needs};
+use crate::views::related::{Indexes, RACE_PANEL, Related, needs};
 use crate::views::rich::{
     RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts, plain_text,
 };
@@ -483,8 +486,13 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             }
         }
         indexes.printings = other_printings(&fetch_library, &entry, &indexes).await;
-        if entry.kind == EntryKind::Race && at_place {
-            race_traits::warm(&fetch_library, &entry, indexes.relations.as_deref()).await;
+        if entry.kind == EntryKind::Race {
+            indexes.listed = race_traits::read_listed(&fetch_library, &entry).await;
+            if at_place {
+                let relations = indexes.relations.as_deref();
+                let ids = race_traits::panel_traits(&entry.id, relations, indexes.listed.as_ref());
+                race_traits::warm(&fetch_library, &ids).await;
+            }
         }
         let weapon = fetch_library.weapon(&entry.id).await.ok().flatten();
         let mut loaded = LoadedEntry {
@@ -719,9 +727,12 @@ fn EntryView(
 
     let references = crate::linked::refers_to(&entry, indexes.relations.as_deref());
     let headings = heading_text(&entry.body);
-    // A class page has no side panel: its rows stay folded at every width. Any other entry folds
-    // them below 64 rem and shows them open in the side panel from there.
-    let fold_refs = matches!(entry.kind, EntryKind::Class | EntryKind::PrestigeClass);
+    // A page with an index has no side panel: its rows stay folded at every width. Any other entry
+    // folds them below 64 rem and shows them open in the side panel from there.
+    let fold_refs = matches!(
+        entry.kind,
+        EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Race
+    );
     let wide = crate::views::util::at_least_64rem();
     let refs_open = Signal::derive(move || !fold_refs && wide.get());
 
@@ -1151,6 +1162,35 @@ fn EntryView(
         }
         false => (None, rendered_body, None, None, Vec::new()),
     };
+    // A race page opens with its card, and each standard trait has a heading of its own (#1084).
+    let (page_head, rendered_body, race_features) = match kind == EntryKind::Race && !hide_body {
+        true => {
+            let layout = race_sections::lay_out(&rendered_body, indexes.listed.as_ref());
+            let summary = race_summary::read(&layout.traits);
+            let panel = race_traits::panel_traits(
+                &entry.id,
+                indexes.relations.as_deref(),
+                indexes.listed.as_ref(),
+            );
+            let rows = race_sections::index_rows(
+                &entry.title,
+                &layout.body,
+                (!panel.is_empty()).then_some((panel.len(), RACE_PANEL)),
+            );
+            let index = page_index::worth_an_index(&rows).then(|| {
+                view! { <PageIndex id=entry.id.clone() book=book.clone() rows out=None /> }
+            });
+            let has_index = index.is_some();
+            let card = race_card(&summary, &layout.traits, &entry.id, book.as_ref());
+            let features = layout.features();
+            let head = view! { {card}{index} }.into_any();
+            (Some((head, has_index)), layout.body, Some(features))
+        }
+        false => {
+            let head = class_head.map(|(head, has_index)| (head.into_any(), has_index));
+            (head, rendered_body, None)
+        }
+    };
     let mut body_inserts = class_inserts;
     if entry.id.as_str() == animal_companion::OVERVIEW
         && !hide_body
@@ -1182,9 +1222,10 @@ fn EntryView(
     // The class features that the entry lists print under their own heading (corpus format 4,
     // #540) and render as feature heads. Such an entry is converted: it has no power rows, so
     // the class-option layout stays out of its way.
-    let features = match hide_body {
-        true => Vec::new(),
-        false => entry.fields.features().to_vec(),
+    let features = match (hide_body, race_features) {
+        (true, _) => Vec::new(),
+        (false, Some(features)) => features,
+        (false, None) => entry.fields.features().to_vec(),
     };
     // A class option's powers take the layout. On a one-power page the power's facts sit in the
     // entry head, and its name is the title.
@@ -1245,23 +1286,12 @@ fn EntryView(
         _ => anchor.clone(),
     }
     .map(|anchor| resolve_anchor(&entry, &anchor));
-    // A race page shows the text of each standard racial trait that it lists, and what each
-    // alternate one replaces (#985).
-    let mut rendered_body = rendered_body;
+    // What each alternate racial trait of the panel replaces (#985).
     if kind == EntryKind::Race && !hide_body {
         let at_place = live_anchor.is_some() || route::returns_below_top();
-        let texts = race_traits::load(&library, &entry, indexes.relations.as_deref(), at_place);
-        indexes.trait_texts = Some(texts);
-        if let Some((at, traits)) = race_traits::listed_in(&library, &rendered_body) {
-            rendered_body.remove(at);
-            indexes.listed_traits = traits.iter().map(|(id, _)| id.clone()).collect();
-            body_inserts.push((
-                at,
-                Callback::new(move |()| {
-                    view! { <StandardTraits traits=traits.clone() texts=texts /> }.into_any()
-                }),
-            ));
-        }
+        let relations = indexes.relations.as_deref();
+        let ids = race_traits::panel_traits(&entry.id, relations, indexes.listed.as_ref());
+        indexes.trait_texts = Some(race_traits::load(&library, ids, at_place));
     }
     if let Some(section) = live.section()
         && live_anchor.is_none()
@@ -1313,8 +1343,8 @@ fn EntryView(
     let stat_sets = (!hide_body && stat_sets::listed(&entry)).then(|| {
         view! { <StatSetList sets=entry.stat_sets.clone() id=entry.id.clone() /> }
     });
-    // The index of a class page names every heading that the contents would.
-    let has_index = class_head.as_ref().is_some_and(|(_, has_index)| *has_index);
+    // The index names every heading that the contents would.
+    let has_index = page_head.as_ref().is_some_and(|(_, has_index)| *has_index);
     let contents = (!has_index).then(|| {
         view! { <ArticleContents body=contents_body id=entry.id.clone() /> }
     });
@@ -1366,7 +1396,7 @@ fn EntryView(
         {revision_notice}
         {collision_block}
         {original_disclosure}
-        {class_head.map(|(head, _)| head)}
+        {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
         <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
