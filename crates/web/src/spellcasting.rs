@@ -96,11 +96,14 @@ pub struct SlotNotes {
 }
 
 impl SlotNotes {
-    /// A domain slot cannot be given up, so a slot that becomes one is locked. The reader can take
-    /// the lock off again.
+    /// A domain slot cannot be given up, so a slot that becomes one is locked, and one that is a
+    /// domain slot no more is free again. The reader can change the lock.
     pub fn set_kind(&mut self, kind: SlotKind) {
+        let is_domain = kind == SlotKind::Domain;
+        if is_domain != (self.kind == SlotKind::Domain) {
+            self.nonconvertible = is_domain;
+        }
         self.kind = kind;
-        self.nonconvertible |= kind == SlotKind::Domain;
     }
 }
 

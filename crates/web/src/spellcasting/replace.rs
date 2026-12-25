@@ -411,11 +411,19 @@ mod tests {
             })
         };
         assert!(!keys(&with(&notes).unwrap()).contains(&key));
-        // The reader can say otherwise, and a school slot is like any other.
+        // The reader can say otherwise.
         notes.nonconvertible = false;
         assert!(keys(&with(&notes).unwrap()).contains(&key));
+        // A slot that is a domain slot no more is like any other.
+        notes.set_kind(SlotKind::Standard);
+        notes.set_kind(SlotKind::Domain);
+        assert!(notes.nonconvertible);
         notes.set_kind(SlotKind::School);
         assert!(keys(&with(&notes).unwrap()).contains(&key));
+        // A lock that the reader set stays while the kind is another one.
+        notes.nonconvertible = true;
+        notes.set_kind(SlotKind::Standard);
+        assert!(notes.nonconvertible);
     }
 
     #[test]
