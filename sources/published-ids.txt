@@ -18259,6 +18259,7 @@ ref/haunt/breach-to-the-quickening
 ref/haunt/buried-alive
 ref/haunt/choking-hands
 ref/haunt/cold-spot
+ref/haunt/cold-spot-harrowstone
 ref/haunt/crushing-terror
 ref/haunt/death-of-curchanus
 ref/haunt/demanding-dead
@@ -24368,6 +24369,7 @@ ref/monster/bonewrought-willow
 ref/monster/bore-worm-bore-worm-monarch
 ref/monster/bore-worm-bore-worm-swarm
 ref/monster/bore-worm-empress-bore-worm
+ref/monster/boreal-yrthak
 ref/monster/boruta
 ref/monster/botfly-botfly-swarm
 ref/monster/botfly-giant-botfly
@@ -28049,7 +28051,9 @@ ref/racial-trait/drow/alternate-racial-traits/defensive-training
 ref/racial-trait/drow/alternate-racial-traits/psychic-sensitivity
 ref/racial-trait/drow/alternate-racial-traits/shade-magic
 ref/racial-trait/drow/alternate-racial-traits/shadow-sorcery
+ref/racial-trait/duergar/alternate-racial-traits/ironskinned
 ref/racial-trait/duergar/alternate-racial-traits/magical-taskmaster
+ref/racial-trait/duergar/alternate-racial-traits/twilight-touched
 ref/racial-trait/duskwalker/alternate-racial-traits/abandoned
 ref/racial-trait/duskwalker/alternate-racial-traits/fosterling
 ref/racial-trait/duskwalker/alternate-racial-traits/olethross-agent
@@ -28377,7 +28381,11 @@ ref/racial-trait/oread/alternate-racial-traits/gemsoul-crystal-oread
 ref/racial-trait/oread/alternate-racial-traits/ironsoul-metal-oread
 ref/racial-trait/oread/alternate-racial-traits/isolated
 ref/racial-trait/oread/alternate-racial-traits/oread-gem-magic
+ref/racial-trait/ratfolk/alternate-racial-traits/cheek-pouches
+ref/racial-trait/ratfolk/alternate-racial-traits/cleanliness
+ref/racial-trait/ratfolk/alternate-racial-traits/lab-rat
 ref/racial-trait/ratfolk/alternate-racial-traits/market-dweller
+ref/racial-trait/ratfolk/alternate-racial-traits/surface-sprinter
 ref/racial-trait/sahuagin/alternate-racial-traits/sahuagin-song
 ref/racial-trait/sahuagin/alternate-racial-traits/stoic-defender
 ref/racial-trait/samsaran/alternate-racial-traits/mountaineer

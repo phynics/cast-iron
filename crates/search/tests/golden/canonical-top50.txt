@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus ce7c2b2d3ee07b831755247471da2d29e31ea8e8
-# tag v0.1.90
-# content v755c6886a2d8b79e
+# corpus 6e7cb3c784b15fdbf5291da63ae057a363bb0991
+# tag v1.0.0
+# content v8f63eaf886bddcd4
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -36,8 +36,8 @@ ref/feat/fire-tamer
 ref/spell/fire-breath
 ref/carried/monster-codex/rules/fire-giants
 ref/spell/fire-storm
-ref/eq-reagent/fire-fragment
 ref/eq-misc/fire-carrier
+ref/eq-reagent/fire-fragment
 ref/eq-material/fire-forged-steel
 ref/monster/giant-fire-fire-giant
 ref/monster/beetle-fire-beetle
@@ -143,14 +143,14 @@ ref/arc-barbarian/brutal-pugilist
 ref/umr/rake
 ref/carried/bestiary/rules/universal-monster-rules/rake
 ref/spell/wall-of-thorns/mythic
-ref/feat/kudzu-takeover
 ref/rule/escape-from-restraints
+ref/feat/kudzu-takeover
 ref/arc-monk/tetori
 ref/arc-barbarian/deepwater-rager
 ref/skill/escape-artist
 ref/spell/wall-of-bone
-ref/feat/kudzu-invasion
 ref/feat/greater-whip-mastery
+ref/feat/kudzu-invasion
 ref/feat/tatzlwyrm-claw-style
 ref/spell/hungry-earth
 ref/ragepower/suffocating-grip
@@ -219,8 +219,8 @@ ref/magic-weapon/sword-of-inner-fire
 ref/magic-artifact/sword-of-gluttony-ungarato
 ref/npc/sword-savant
 ref/magic-artifact/sword-of-valor
-ref/magic-artifact/sword-of-wrath-garvok
 ref/arc-paladin/sword-of-valor
+ref/magic-artifact/sword-of-wrath-garvok
 ref/magic-artifact/sword-of-lust-asheia
 ref/magic-weapon/sword-of-tempests
 ref/magic-weapon/sword-of-vengeance
@@ -291,8 +291,8 @@ ref/monster/goblin-monkey-goblin
 ref/feat/prone-shooter
 ref/feat/mobility
 ref/trait/expert-duelist-organized-play-4-3
-ref/trait/expert-duelist-guild-guide-8-0
 ref/trait/defender-of-the-society
+ref/trait/expert-duelist-guild-guide-8-0
 ref/feat/pinpoint-targeting
 ref/feat/scale-and-skin
 ref/arc-summoner/synthesist
@@ -543,6 +543,7 @@ ref/mystery/wind
 book-section/bestiary-2/2-20
 book-section/bestiary-4/2-10
 book-section/bestiary-4/2-10-1
+book-section/bestiary-5/1-362
 ref/arcaneschool/illusion
 ref/arc-ranger/urban-ranger
 ref/blessing/trickery
@@ -564,7 +565,6 @@ ref/magic-weapon/shade-bow
 ref/magic-wondrous/elixir-of-spirit-sight
 ref/invtalent/the-whole-time
 ref/talent/the-whole-time
-ref/spell/vanish
 query: potion
 ref/eq-misc/potion-sponge
 ref/feat/potion-glutton
@@ -707,9 +707,9 @@ ref/feat/stand-still
 ref/aspect/snake
 ref/magic-enh/fortuitous
 ref/feat/panther-style
+ref/spell/aspect-of-the-stag
 ref/feat/combat-reflexes
 ref/spell/expeditious-retreat/mythic
-ref/spell/aspect-of-the-stag
 ref/talent/opportunist
 ref/feat/suppress-regeneration
 ref/feat/improved-uncivilized-tactics
@@ -919,8 +919,8 @@ ref/rule/elephant-overview
 ref/feat/deadly-stroke
 ref/feat/spear-dancer
 ref/feat/dazzling-display
-ref/arc-fighter/aldori-defender
 ref/feat/dazzling-display/teitr
+ref/arc-fighter/aldori-defender
 ref/feat/disciple-of-the-sword
 query: fly
 ref/skill/fly
@@ -1180,8 +1180,8 @@ ref/sidekick/animal-companion/teitr
 query: antipaladin
 ref/class/antipaladin
 ref/ability/channel-energy
-ref/arc-antipaladin/dread-vanguard
 ref/magic-weapon/bastards-sting
+ref/arc-antipaladin/dread-vanguard
 ref/arc-antipaladin/fearmonger
 ref/spell/widen-auras
 ref/arc-antipaladin/insinuator
@@ -1237,8 +1237,8 @@ ref/arc-bard/arcane-duelist
 ref/ability/arcane-schools
 ref/pclass/arcane-archer
 ref/rule/pclass-arcane-archer/arcane-archer
-ref/arc-wizard/arcane-warden
 ref/feat/arcane-insight
+ref/arc-wizard/arcane-warden
 ref/arc-wizard/arcane-physician
 ref/trait/arcane-revitalization
 ref/arc-arcanist/arcane-tinkerer
@@ -1246,9 +1246,9 @@ ref/spell/arcane-disruption
 ref/feat/arcane-jinxer
 ref/feat/arcane-vendetta
 ref/arc-wizard/arcane-bomber
+ref/arc-familiar/arcane-amplifier
 ref/pclass/arcane-trickster
 ref/rule/pclass-arcane-trickster/arcane-trickster
-ref/arc-familiar/arcane-amplifier
 ref/magic-wondrous/arcane-battery
 ref/arc-bard/arcane-healer
 ref/rule/arcane-spells
@@ -1775,8 +1775,9 @@ ref/spell/burning-hands/mythic
 ref/carried/core-rulebook/rules/glossary/special-abilities/poison/burnt-othur-fumes
 ref/eq-poison/burnt-othur-fumes
 ref/rule/burning-buildings-and-crumbling-structures
-book-section/bestiary-5/1-309
-book-section/bestiary-5/1-309-1
+book-section/bestiary-5/1-311
+book-section/bestiary-5/1-311-1
+book-section/bestiary-6/1-273
 book-section/bestiary/3-7
 ref/misc/alchemical-burn
 ref/eq-weapon/bone-burn
@@ -1788,7 +1789,6 @@ ref/tech-weapon/mind-burner
 ref/magic-artifact/karzougs-burning-glaive
 ref/magic-rod/burning
 ref/magic-rod/rod-of-burning-blood
-ref/trait/blight-burned
 query: chaos
 ref/domain/chaos
 ref/blessing/chaos
@@ -1904,6 +1904,7 @@ ref/kinetic/cold-adaptation
 ref/monster/cold-rider
 ref/haunt/cold-spot
 ref/feat/cold-celerity
+ref/haunt/cold-spot-harrowstone
 ref/eq-reagent/cold-iron
 ref/trait/cold-fortitude
 ref/racial-trait/half-elf/alternate-racial-traits/cold-honed
@@ -1941,7 +1942,6 @@ ref/eq-weapon/blanch-bomb-cold-iron
 ref/feat/marid-coldsnap/stamina
 ref/eq-misc/weapon-blanch-cold-iron
 book-section/ultimate-magic/4-12-9
-ref/eq-weapon/pellet-grenade-cold-iron
 query: combat
 ref/rule/combat
 ref/carried/core-rulebook/rules/combat
@@ -2088,13 +2088,13 @@ ref/trait/scourge-of-the-darkness
 ref/racial-trait/darkborn/alternate-racial-traits/voice-in-the-darkness
 book-section/inner-sea-temples/1-3
 book-section/bestiary-2/2-23
-book-section/bestiary-5/1-363
-book-section/bestiary-5/1-363-1
+book-section/bestiary-5/1-386
+book-section/bestiary-5/1-386-1
+book-section/bestiary-6/1-330
 ref/arc-bard/sorrowsoul
 ref/arc-sorcerer/umbral-scion
 ref/druiddomain/panther
 ref/spirit/devil
-ref/order/order-of-the-eclipse
 query: death
 ref/domain/death
 ref/spelldef/death
@@ -2109,8 +2109,8 @@ ref/npc/death-master
 ref/pclass/death-slayer
 ref/npc/death-whisperer
 ref/magic-weapon/death-bill
-ref/monster/death-dog
 ref/rule/death-attacks
+ref/monster/death-dog
 ref/npc/death-priest
 ref/tech-weapon/death-ray
 ref/monster/death-worm
@@ -2215,8 +2215,8 @@ ref/spell/detect-magic
 ref/spell/detect-mindscape
 ref/spell/detect-relations
 ref/trait/detect-disobedience
-ref/spell/detect-undead
 ref/spell/detect-desires
+ref/spell/detect-undead
 ref/spell/detect-anxieties
 ref/spell/detect-radiation
 ref/carried/mythic-adventures/feats/detect-expertise/mythic
@@ -2338,8 +2338,8 @@ ref/magic-wondrous/belt-of-dwarvenkind
 ref/arc-monk/ouat
 ref/trait/ruthless
 ref/magic-wondrous/gray-gamblers-hat
-ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/trait/goldsniffer
+ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/trait/fungal-brewing
 ref/trait/grounded
 ref/trait/spellcasters-anathema
