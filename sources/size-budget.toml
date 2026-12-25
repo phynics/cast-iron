@@ -111,4 +111,7 @@ largest_file_bytes = 30970000
 # 16.4 KB. Measured 4,429,438 bytes.
 # Identifiers on disclosures, and the hold for a choice of books in another tab (#1066): added about 2.5 KB.
 # Measured 4,431,953 bytes.
-wasm_bytes = 4436000
+# Tools as rows with the saved work, and Quick reference with the text of its rules (#1016): the parts of an
+# entry that a name shows, and the page with its places in the history. Measured 4,454,262 bytes with #1079
+# and #1080, which came after the measurements above.
+wasm_bytes = 4458000

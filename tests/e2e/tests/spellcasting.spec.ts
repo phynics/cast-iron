@@ -151,7 +151,8 @@ test("individual slots keep stable duplicates, restrictions and the originating 
   await expect(slot(page, 2)).toContainText(sanctuary.title);
 
   await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
-  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
+  // The row also says the classes of the worksheet.
+  await page.getByRole("link", { name: /^Spellcasting/ }).click();
   await expect(slot(page, 2)).toContainText(sanctuary.title);
   await button(page, "Prepare").click();
   await slot(page, 2).getByRole("button", { name: /^Sanctuary ·/ }).click();

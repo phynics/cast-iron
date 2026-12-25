@@ -971,3 +971,32 @@ test("A return to the app keeps the page, and Back from a rule keeps the open su
   await expect(page).toHaveURL(/#\/quick\/attack-routine$/);
   await expect.poll(() => page.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
 });
+
+test("Back with the cursor in a number that was just typed leaves the tool, and the app goes on", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await number(page, "Strength modifier").pressSequentially("4");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Attack routine", exact: true }).click();
+  await expect(number(page, "Strength modifier")).toHaveValue(/4/);
+  expect(errors).toEqual([]);
+});
+
+test("A second Back right after the one that closed a sheet leaves the tool, and the app goes on", async ({ page }) => {
+  await add(page, "Longsword", { damage: "1d8" });
+  await row(setup(page), "Character").click();
+  await expect(sheet(page).getByRole("heading", { name: "Character", exact: true })).toBeVisible();
+  // Slow frames, so that the page is gone before the frame that gives the focus back.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) => window.setTimeout(() => frame(run), 500);
+  });
+  await page.goBack();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
+  await page.waitForTimeout(1200);
+  // The link also names the saved weapon.
+  await page.getByRole("link", { name: /^Attack routine/ }).click();
+  await expect(row(setup(page), "Character")).toBeVisible();
+});

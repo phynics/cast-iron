@@ -18,17 +18,33 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
-version = "1.2.0"
-corpus = "v0.1.87"
+version = "1.3.0"
+corpus = "v0.1.88"
 app = [
-  "Attack routine has a new page and keeps your character after a reload.",
-  "Back returns to the row that you left, on every page.",
-  "A reload keeps your place on the page.",
+  "Quick reference has its own page and shows the rule below its name.",
+  "Tools shows your saved work beside each tool.",
+]
+library = []
+
+[[release]]
+version = "1.2.0"
+date = "2026-12-25"
+corpus = "v0.1.88"
+app = [
+  "Attack routine has a new page that shows your rolls first.",
+  "Attack routine keeps your character after a reload.",
+  "Back and a reload return to the place that you left, on every page.",
   "Back opens the feat chains and the lists of printings that you had open.",
   "Spellcasting leaves the focus where you put it while it opens.",
   "Settings says why a library update can come with unchanged rules.",
 ]
-library = []
+library = [
+  "369 alternate racial traits and race heritages from later books are new.",
+  "Archetype filters on class pages catch more clashes between archetypes.",
+  "The Familiar and Animal Companion pages have a heading for each ability.",
+  "29 firearms now list the Firearms weapon group.",
+  "The three Shadow Rat creatures are corrected from the book.",
+]
 
 [[release]]
 version = "1.1.0"

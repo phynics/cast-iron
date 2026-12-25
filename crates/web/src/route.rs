@@ -44,6 +44,7 @@ use crate::class_sections::Section;
 use crate::focus_guard::{FocusTicket, Verdict, focus_main};
 use crate::js;
 use crate::linked::{Linked, Way};
+use crate::quick_reference::Place as QuickPlace;
 use crate::reading_place::{self, Place};
 use crate::restore::{Control, Restore, Target, is_page_key};
 use std::cell::{Cell, RefCell};
@@ -200,8 +201,10 @@ pub enum Route {
         /// The archetype list's choices (`?keep=` and `?with=`). Empty on every other page.
         arch: ArchFilter,
     },
-    /// Quick reference (#437): chips to the rules a table looks up mid-play. The Tools tab.
+    /// The Tools page: the tools and the groups of Quick reference. The Tools tab.
     Quick,
+    /// Quick reference: a group of rules, and the one that is open.
+    QuickReference(QuickPlace),
     Spellcasting,
     AttackRoutine,
     Dice,
@@ -554,6 +557,9 @@ impl Route {
             // Legacy saved-entry URLs now land on Home, where all stars are listed.
             ["bookmarks"] | ["collection", _] => Route::Home,
             ["quick"] => Route::Quick,
+            ["quick", "reference", place @ ..] => {
+                QuickPlace::parse(place, query).map_or_else(not_found, Route::QuickReference)
+            }
             ["quick", "spellcasting"] => Route::Spellcasting,
             ["quick", "attack-routine"] => Route::AttackRoutine,
             ["quick", "dice"] => Route::Dice,
@@ -760,6 +766,7 @@ impl Route {
                 }
             }
             Route::Quick => "#/quick".into(),
+            Route::QuickReference(place) => format!("#/quick/reference{}", place.path()),
             Route::Spellcasting => "#/quick/spellcasting".into(),
             Route::AttackRoutine => "#/quick/attack-routine".into(),
             Route::Dice => "#/quick/dice".into(),
@@ -2400,6 +2407,8 @@ mod tests {
         for route in [
             Route::Home,
             Route::Quick,
+            Route::QuickReference(QuickPlace::default()),
+            Route::QuickReference(QuickPlace::of_group(2)),
             Route::Spellcasting,
             Route::AttackRoutine,
             Route::Dice,

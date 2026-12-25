@@ -95,6 +95,13 @@ impl FocusTicket {
         )
     }
 
+    /// Whether a control has taken the focus since the ticket. `<main>` is not one: the shell gives
+    /// it the focus of each new page, and a page can have a better place.
+    pub fn reader_moved_focus(&self) -> bool {
+        focused_element()
+            .is_some_and(|now| now.id() != "main" && Some(&now) != self.focused.as_ref())
+    }
+
     /// In the next frame, focuses the first of `ids` that is on the page, and scrolls it into
     /// view. A reader who has moved on since the ticket was taken keeps their place.
     pub fn focus_after_render(self, ids: Vec<String>) {
