@@ -1,20 +1,20 @@
 ---
 title: "Prototype of the whole app in one HTML file"
 date: 2026-12-25
-status: proposed
+status: current
 superseded_by: []
 issues: [1052]
-prs: []
+prs: [1196]
 area: install-offline
 ---
 
 # Prototype of the whole app in one HTML file, 2026-12-25
 
-Refs [#1052](https://github.com/phynics/cast-iron/issues/1052). This is a proposal. The owner decides.
+Refs [#1052](https://github.com/phynics/cast-iron/issues/1052). The owner decided on the same day to publish the file as [Prepared Cast Iron](2026-12-25-prepared-cast-iron-is-a-download-beside-the-website.md). This entry keeps the measurements of the prototype, which had the library of 1.4.0.
 
 **Answer.** It works: one HTML file of 60.9 MB opens from disk with the network off and shows the home page after about 1 second in Chromium and Firefox and 4 seconds in WebKit. The normal build grows by 55 bytes.
 
-**Recommendation.** Build the single file for the golden release (#1053), with the library as gzip in base64, if the check in Safari on a Mac passes. If Safari does not open it, fall back to a desktop program that serves the same site on `localhost`. That fallback was not built or measured.
+**Recommendation at the time.** Build the single file for the golden release (#1053), with the library as gzip in base64, if the check in Safari on a Mac passes. If Safari does not open it, fall back to a desktop program that serves the same site on `localhost`. That fallback was not built or measured.
 
 ## What was built
 
@@ -85,5 +85,4 @@ This is stricter than the site: no `'self'` and no `connect-src`. No browser rep
 - **Stars and settings belong to one browser on one computer.** Firefox ties them to the name and folder of the file. The app cannot see that a rename lost them. A backup file moves them.
 - **Chromium gives all local files one storage.** Another HTML file on the same computer could read or change the stars, and two versions of this file share one database.
 - **If the browser refuses its storage,** the app opens, reads and searches, and a notice says that nothing is kept. It cannot say so when the browser accepts data and deletes it on closing.
-- **Before it ships:** Settings still shows the sections for installing the app and for persistent storage, "Share" on Manage books makes a link with the path of the file, and no check of `cargo xtask check` compiles the feature.
 - **Not checked:** Safari, phones, Windows, a computer with little memory, and screen readers.

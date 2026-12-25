@@ -10,7 +10,7 @@ use crate::library::{Library, use_library};
 use crate::pwa::InstallCtx;
 use crate::report;
 use crate::route::{self, Route, provide_route, replace, use_route};
-use crate::single_file::SINGLE_FILE;
+use crate::single_file::{APP_NAME, SINGLE_FILE, storage_notice};
 use crate::store::{self, ActiveLibrary};
 use crate::theme::{self, Theme};
 use crate::views::fresh::IntoFresh as _;
@@ -382,9 +382,6 @@ pub fn App() -> impl IntoView {
             }.into_any(),
             Boot::Install { notice } => view! { <InstallerScreen notice /> }.into_any(),
             Boot::OtherTab => view! { <OtherTabScreen /> }.into_any(),
-            #[cfg(feature = "single-file")]
-            Boot::Ready(library) => view! { <crate::single_file::StorageNotice /><Reader library /> }.into_any(),
-            #[cfg(not(feature = "single-file"))]
             Boot::Ready(library) => view! { <Reader library /> }.into_any(),
             Boot::BookSelection { active, message } => view! { <BookSelectionRecovery active message /> }.into_any(),
             #[cfg(feature = "single-file")]
@@ -635,7 +632,7 @@ fn Reader(library: Library) -> impl IntoView {
             <header class="app-header">
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
-                    <span class="sr-only">"Cast Iron"</span>
+                    <span class="sr-only">{APP_NAME}</span>
                 </a>
                 <nav aria-label="Primary">
                     <NavLink label="Home" route=Route::Home />
@@ -656,6 +653,7 @@ fn Reader(library: Library) -> impl IntoView {
             <InstallGuide />
             <QuickSearchLayer />
             <main id="main" tabindex="-1">
+                {storage_notice()}
                 <RouteView />
             </main>
             <footer class="app-footer">

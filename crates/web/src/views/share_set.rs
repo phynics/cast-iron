@@ -14,6 +14,7 @@ use crate::book_share::{self, Offer};
 use crate::focus_guard::{FocusTicket, Verdict, focus_after_render, focus_by_id};
 use crate::library::{Library, use_library};
 use crate::route::{self, Route, replace, use_route};
+use crate::single_file::{SINGLE_FILE, WEBSITE};
 use crate::views::active_books::{PAGE_HEADING, Recent, focus_and_reveal_after_frame, live_recent};
 use crate::views::icons;
 use leptos::prelude::*;
@@ -360,8 +361,12 @@ fn applied_line(library: &Library) -> String {
     }
 }
 
-/// The address of the page without its hash: where a link to this app starts.
+/// The address of the page without its hash: where a link to this app starts. The path of a file
+/// means nothing to another reader, so a link from there goes to the website.
 fn page_address() -> String {
+    if SINGLE_FILE {
+        return WEBSITE.to_string();
+    }
     web_sys::window()
         .and_then(|window| window.location().href().ok())
         .map(|href| href.split('#').next().unwrap_or("").to_string())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a built content library through its manifest.
+"""Read a built content library through its manifest, from its folder or from the single HTML file.
 
 A schema-8 library stores every file but `manifest.json` as one gzip member (`<name>.gz`), and
 its manifest row carries the decoded hash and size under `gzip` (docs/decisions/
@@ -9,21 +9,49 @@ This module hides the difference: every file is named by its logical path (the p
 reader that opens `entries/*.json` there finds nothing.
 """
 
+import base64
 import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
+
+
+BLOCK = re.compile(rb'<script type="application/octet-stream" id="([^"]+)" data-embedded>([^<]*)</script>')
+
+
+def page_files(page):
+    """The files inside the single HTML file, by name: `content/...`, `app.wasm` and the notices.
+    `cargo xtask single-file` writes them (crates/xtask/src/single_file.rs)."""
+    files = {}
+    for name, text in BLOCK.findall(Path(page).read_bytes()):
+        name = name.decode()
+        if name in files:
+            raise ValueError(f"The page holds a file twice: {name}")
+        files[name] = base64.b64decode(text, validate=True)
+    if "content/manifest.json" not in files:
+        raise ValueError(f"No library in {page}")
+    return files
 
 
 class Library:
     def __init__(self, content):
         self.content = Path(content)
-        self.manifest = json.loads((self.content / "manifest.json").read_text())
+        self.page = page_files(content) if self.content.is_file() else None
+        self.manifest = json.loads(self.stored("manifest.json"))
         self.version = self.manifest["content_version"]
         self.rows = {}
         for row in self.manifest["files"]:
             logical = row["path"][: -len(".gz")] if "gzip" in row else row["path"]
             self.rows[logical] = row
+
+    def stored(self, path):
+        """The stored bytes of a file of the library, by its path in the manifest."""
+        if self.page is None:
+            return (self.content / path).read_bytes()
+        if f"content/{path}" not in self.page:
+            raise FileNotFoundError(path)
+        return self.page[f"content/{path}"]
 
     def logical(self, name):
         """The logical path of `name`, which is relative to the version directory."""
@@ -42,7 +70,7 @@ class Library:
         return self.decode(row)
 
     def decode(self, row):
-        stored = (self.content / row["path"]).read_bytes()
+        stored = self.stored(row["path"])
         if len(stored) != row["bytes"] or hashlib.sha256(stored).hexdigest() != row["sha256"]:
             raise ValueError(f"Manifest mismatch: {row['path']}")
         if "gzip" not in row:

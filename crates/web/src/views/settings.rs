@@ -2,7 +2,7 @@
 //! never moves.
 
 #[cfg(not(feature = "single-file"))]
-use self::VersionSection as Version;
+use self::{InstallSection as Install, StorageSection as Storage, VersionSection as Version};
 use crate::app::{AppCheck, use_app};
 use crate::book_presets;
 use crate::content_cache;
@@ -18,7 +18,10 @@ use crate::pwa::use_install;
 use crate::report;
 use crate::route::{self, Route};
 #[cfg(feature = "single-file")]
-use crate::single_file::VersionSection as Version;
+use crate::single_file::{
+    InstallSection as Install, StorageSection as Storage, VersionSection as Version,
+};
+use crate::single_file::{RELEASES, SINGLE_FILE, storage_off};
 use crate::theme::{self, Theme};
 use crate::updates::use_updates;
 use crate::views::backup::Backup;
@@ -98,7 +101,6 @@ fn focus_storage_status() {
 #[component]
 pub fn Settings() -> impl IntoView {
     let app = use_app();
-    let install_ctx = use_install();
     let library = use_library();
     let active = library.active().clone();
 
@@ -110,18 +112,6 @@ pub fn Settings() -> impl IntoView {
             request_animation_frame(|| request_animation_frame(focus_updates));
         }
     });
-
-    let estimate = RwSignal::new(None::<StorageEstimate>);
-    let persisted = RwSignal::new(None::<bool>);
-    // The answer to the last "Request persistent storage" press; None until pressed.
-    let persist_answer = RwSignal::new(None::<bool>);
-    let refresh_storage = move || {
-        spawn_local(async move {
-            estimate.set(Some(js::storage_estimate().await));
-            persisted.set(Some(js::storage_persisted().await));
-        });
-    };
-    refresh_storage();
 
     // The conversion is retried on the next load, so this is a notice, not an error.
     let conversion_pending = library.migration_refused();
@@ -222,7 +212,9 @@ pub fn Settings() -> impl IntoView {
             <h2 id="set-library">"Library"</h2>
             <dl class="facts">
                 <div><dt>"Entries"</dt><dd data-testid="library-entries">{fmt::count(active.entry_count)}</dd></div>
-                <div><dt>"Installed"</dt><dd>{format_date(active.activated_at)}</dd></div>
+                {(!SINGLE_FILE).then(|| view! {
+                    <div><dt>"Installed"</dt><dd>{format_date(active.activated_at)}</dd></div>
+                })}
             </dl>
             <LibraryCheck />
             {conversion_pending.then(|| view! {
@@ -232,6 +224,47 @@ pub fn Settings() -> impl IntoView {
             })}
         </section>
 
+        <Install />
+
+        {(!storage_off()).then(|| view! { <Backup /><Storage /> })}
+
+        <section class="settings-section" aria-labelledby="set-help">
+            <h2 id="set-help">"Help"</h2>
+            <p>
+                <a class="page-link" href=Route::Diagnostics.href()>
+                    <span>"Diagnostics"</span>
+                    {icons::chevron_right_large()}
+                </a>
+            </p>
+            <p>
+                <a
+                    class="page-link"
+                    href=move || report_link.get().url
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label=move || report_link.get().label
+                >
+                    <span>"Report a problem"</span>
+                    {icons::chevron_right_large()}
+                </a>
+            </p>
+            <p>
+                <a class="page-link" href=Route::Legal.href()>
+                    <span>"Legal and attribution"</span>
+                    {icons::chevron_right_large()}
+                </a>
+            </p>
+        </section>
+    }
+}
+
+/// The website's Install section, with the way to the same app as one file.
+#[component]
+#[cfg_attr(feature = "single-file", allow(dead_code))]
+fn InstallSection() -> impl IntoView {
+    let install_ctx = use_install();
+    let prepared_mb = prepared_mb(use_library().manifest().total_bytes);
+    view! {
         <section class="settings-section" aria-labelledby="set-install">
             <h2 id="set-install">"Install"</h2>
             {move || if install_ctx.standalone() {
@@ -261,10 +294,44 @@ pub fn Settings() -> impl IntoView {
                     </p>
                 }.into_any()
             }}
+            <p>
+                <a class="page-link" href=RELEASES target="_blank" rel="noopener noreferrer" data-testid="prepared-link">
+                    <span>"Get Prepared Cast Iron"</span>
+                    {icons::external_link()}
+                    <span class="sr-only">" (opens in a new tab)"</span>
+                </a>
+            </p>
+            <p class="muted" data-testid="prepared-size">{format!(
+                "The whole app in one file, about {prepared_mb} MB. It works offline and never updates."
+            )}</p>
         </section>
+    }
+}
 
-        <Backup />
+/// The size of the download of Prepared Cast Iron in MB. The library is nearly all of it, so the
+/// installed one gives the size: base64 in a zip takes the room of the bytes that it encodes. The
+/// app adds about 3 MB.
+#[cfg_attr(feature = "single-file", allow(dead_code))]
+fn prepared_mb(library_bytes: u64) -> u64 {
+    (library_bytes + 3_000_000).div_ceil(1 << 20)
+}
 
+#[component]
+#[cfg_attr(feature = "single-file", allow(dead_code))]
+fn StorageSection() -> impl IntoView {
+    let estimate = RwSignal::new(None::<StorageEstimate>);
+    let persisted = RwSignal::new(None::<bool>);
+    // The answer to the last "Request persistent storage" press; None until pressed.
+    let persist_answer = RwSignal::new(None::<bool>);
+    let refresh_storage = move || {
+        spawn_local(async move {
+            estimate.set(Some(js::storage_estimate().await));
+            persisted.set(Some(js::storage_persisted().await));
+        });
+    };
+    refresh_storage();
+
+    view! {
         <section class="settings-section" aria-labelledby="set-storage">
             <h2 id="set-storage">"Storage"</h2>
             <p class="muted">"Your stars, book choices and worksheets are kept only in this browser on this device."</p>
@@ -303,34 +370,6 @@ pub fn Settings() -> impl IntoView {
                     <p class="muted">{if granted { PERSISTED_GRANTED } else { PERSIST_REQUEST_REFUSED }}</p>
                 })}
             </div>
-        </section>
-
-        <section class="settings-section" aria-labelledby="set-help">
-            <h2 id="set-help">"Help"</h2>
-            <p>
-                <a class="page-link" href=Route::Diagnostics.href()>
-                    <span>"Diagnostics"</span>
-                    {icons::chevron_right_large()}
-                </a>
-            </p>
-            <p>
-                <a
-                    class="page-link"
-                    href=move || report_link.get().url
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label=move || report_link.get().label
-                >
-                    <span>"Report a problem"</span>
-                    {icons::chevron_right_large()}
-                </a>
-            </p>
-            <p>
-                <a class="page-link" href=Route::Legal.href()>
-                    <span>"Legal and attribution"</span>
-                    {icons::chevron_right_large()}
-                </a>
-            </p>
         </section>
     }
 }
@@ -468,7 +507,7 @@ fn LibraryCheck() -> impl IntoView {
                 CheckState::Done(text) => text,
             }}
         </p>
-        {move || (!damaged.with(Vec::is_empty)).then(|| {
+        {move || (!SINGLE_FILE && !damaged.with(Vec::is_empty)).then(|| {
             let repair = repair.clone();
             view! {
                 <p>
@@ -501,6 +540,9 @@ fn LibraryCheck() -> impl IntoView {
 }
 
 fn damaged_line(files: usize, bytes: u64) -> String {
+    if SINGLE_FILE {
+        return "This file is damaged, so some pages may not open. Get it again.".to_string();
+    }
     let size = fmt::bytes(bytes);
     if files == 1 {
         format!(

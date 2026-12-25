@@ -1,11 +1,13 @@
 //! Packs a finished build and its library into one HTML file that opens from disk (#1052).
+//! It is published as Prepared Cast Iron (#1198), with a wordmark and an icon of its own in
+//! `web/prepared/`.
 //!
 //! The page holds everything as text: the style and the script inline, and the WASM and each stored
 //! library file as base64 in a data block (`<script type="application/octet-stream">`), which the
 //! browser keeps and never runs. `crates/web/js/embedded.js` reads the blocks. The policy of the
 //! page allows only the two styles and the one script, by hash, and no connection at all.
 
-use crate::{Result, list_files, read_manifest};
+use crate::{Result, list_files, read_manifest, stylesheet};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use regex::{Captures, Regex};
 use sha2::{Digest, Sha256};
@@ -16,8 +18,8 @@ use std::path::Path;
 /// The app starts from the bytes in the page. The rest of the glue is above this in the script.
 const BOOT: &str = "await __wbg_init({ module_or_path: embeddedBytes(\"app.wasm\") });\n";
 
-/// The page of the build in `dist` with the library in `content`.
-pub(crate) fn pack(dist: &Path, content: &Path) -> Result<String> {
+/// The page of the build in `dist` with the library in `content` and the look in `web/prepared`.
+pub(crate) fn pack(dist: &Path, content: &Path, web: &Path) -> Result<String> {
     let read = |path: &Path| fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
     let text = |path: &Path| {
         String::from_utf8(read(path)?).map_err(|_| format!("{} is not UTF-8", path.display()))
@@ -42,7 +44,9 @@ pub(crate) fn pack(dist: &Path, content: &Path) -> Result<String> {
         snippets.insert(format!("./{}", name.display()), text(&path)?);
     }
     let script = one_script(&text(&only(".js")?)?, &snippets)? + BOOT;
-    let style = inline_images(&text(&only(".css")?)?, |path| read(&dist.join(path)))?;
+    let look = stylesheet::strip(&text(&web.join("prepared/prepared.css"))?)?;
+    let style = format!("{}\n{look}", text(&only(".css")?)?);
+    let style = inline_images(&style, |path| read(&web.join(path)))?;
 
     let manifest = read_manifest(content)?;
     let mut blocks = String::new();
@@ -72,7 +76,10 @@ pub(crate) fn pack(dist: &Path, content: &Path) -> Result<String> {
 
     let page = page(
         &text(&dist.join("index.html"))?,
-        &read(&dist.join("icons/icon.svg"))?,
+        [
+            &read(&web.join("prepared/icon-192.png"))?,
+            &read(&web.join("prepared/icon.svg"))?,
+        ],
         &style,
         &script,
         &blocks,
@@ -154,20 +161,19 @@ fn no_module_syntax(name: &str, code: &str) -> Result {
     }
 }
 
-/// `css` with each image of `icons/` as a data address.
+/// `css` with each image of `icons/` and `prepared/` as a data address.
 fn inline_images(css: &str, read: impl Fn(&str) -> Result<Vec<u8>>) -> Result<String> {
     let mut failed = None;
-    let css =
-        regex(r#"url\("(icons/[^"?]+\.svg)[^"]*"\)"#).replace_all(
-            css,
-            |found: &Captures| match read(&found[1]) {
-                Ok(bytes) => format!("url(\"{}\")", svg(&bytes)),
-                Err(error) => {
-                    failed = Some(error);
-                    String::new()
-                }
-            },
-        );
+    let css = regex(r#"url\("((?:icons|prepared)/[^"?]+\.svg)[^"]*"\)"#).replace_all(
+        css,
+        |found: &Captures| match read(&found[1]) {
+            Ok(bytes) => format!("url(\"{}\")", svg(&bytes)),
+            Err(error) => {
+                failed = Some(error);
+                String::new()
+            }
+        },
+    );
     if let Some(error) = failed {
         return Err(error);
     }
@@ -185,8 +191,9 @@ fn svg(bytes: &[u8]) -> String {
 }
 
 /// The page: `index` of the build without its links, its base and its policy, with the parts in
-/// their place. The script comes before the blocks, so that a file that was cut off can say so.
-fn page(index: &str, icon: &[u8], style: &str, script: &str, blocks: &str) -> Result<String> {
+/// their place, and with a name and an icon (PNG, SVG) of its own. The script comes before the
+/// blocks, so that a file that was cut off can say so.
+fn page(index: &str, icon: [&[u8]; 2], style: &str, script: &str, blocks: &str) -> Result<String> {
     for (name, code) in [("script", script), ("style", style)] {
         let lower = code.to_ascii_lowercase();
         if lower.contains(&format!("</{name}")) || lower.contains("<!--") || code.contains('\r') {
@@ -195,6 +202,11 @@ fn page(index: &str, icon: &[u8], style: &str, script: &str, blocks: &str) -> Re
     }
     let html = regex(r"(?s)<script[ >].*?</script>").replace_all(index, "");
     let html = regex(r"\s*<(?:link|base)\b[^>]*>").replace_all(&html, "");
+    let title = "<title>Cast Iron</title>";
+    if !html.contains(title) {
+        return Err(format!("index.html has no {title}"));
+    }
+    let html = html.replace(title, "<title>Prepared Cast Iron</title>");
     let first_paint = regex(r"(?s)<style>(.*?)</style>")
         .captures(&html)
         .ok_or("index.html has no first-paint style")?[1]
@@ -223,9 +235,10 @@ fn page(index: &str, icon: &[u8], style: &str, script: &str, blocks: &str) -> Re
         .split_once("</body>")
         .ok_or("index.html has no </body>")?;
     Ok(format!(
-        "{}\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\n<style>{style}</style>\n</head>{body}<script type=\"module\">{script}</script>\n{blocks}</body>{end}",
+        "{}\n<link rel=\"icon\" type=\"image/png\" sizes=\"192x192\" href=\"data:image/png;base64,{}\">\n<link rel=\"icon\" type=\"image/svg+xml\" sizes=\"any\" href=\"{}\">\n<style>{style}</style>\n</head>{body}<script type=\"module\">{script}</script>\n{blocks}</body>{end}",
         head.trim_end(),
-        svg(icon)
+        STANDARD.encode(icon[0]),
+        svg(icon[1])
     ))
 }
 
@@ -266,8 +279,17 @@ mod tests {
 
     #[test]
     fn the_page_loads_nothing() {
-        let index = "<!doctype html>\n<html><head>\n<base href=\"./\"/>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\" />\n<link rel=\"manifest\" href=\"m\" />\n<style>a{}</style>\n<script type=\"module\">import x from './x.js';</script>\n</head><body><p>Loading</p></body></html>";
-        let page = page(index, b"<svg/>", "b{}", "run();", "<script>data</script>\n").unwrap();
+        let index = "<!doctype html>\n<html><head>\n<title>Cast Iron</title>\n<base href=\"./\"/>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'\" />\n<link rel=\"manifest\" href=\"m\" />\n<style>a{}</style>\n<script type=\"module\">import x from './x.js';</script>\n</head><body><p>Loading</p></body></html>";
+        let page = page(
+            index,
+            [b"PNG", b"<svg/>"],
+            "b{}",
+            "run();",
+            "<script>data</script>\n",
+        )
+        .unwrap();
+        assert!(page.contains("<title>Prepared Cast Iron</title>"));
+        assert!(page.contains("data:image/png;base64,UE5H"));
         assert!(!page.contains("<base") && !page.contains("manifest") && !page.contains("x.js"));
         assert!(!page.contains("'self'"));
         let hash = STANDARD.encode(Sha256::digest("run();"));
@@ -275,7 +297,7 @@ mod tests {
         assert!(page.contains(
             "<p>Loading</p><script type=\"module\">run();</script>\n<script>data</script>"
         ));
-        assert!(super::page(index, b"", "b{}", "'</script>'", "").is_err());
+        assert!(super::page(index, [b"", b""], "b{}", "'</script>'", "").is_err());
     }
 
     #[test]

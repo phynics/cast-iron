@@ -1,5 +1,5 @@
 // Draws the PNG app icons from web/icons/icon.svg and writes the new `?v=` hashes into index.html
-// and the manifest. Dev-only: run it after a change of the drawing and commit what it writes.
+// and the manifest. Draws the icon of the single HTML file from web/prepared/icon.svg. Dev-only: run it after a change of the drawing and commit what it writes.
 //
 //   node tests/e2e/render-icons.mjs
 //
@@ -116,6 +116,12 @@ for (const target of targets) {
   fs.writeFileSync(path.join(icons, target.file), png);
   written.push([target.file, png]);
 }
+const prepared = path.join(web, "prepared");
+const egg = { size: 192, shape: "any" };
+fs.writeFileSync(
+  path.join(prepared, "icon-192.png"),
+  encode(await draw(page, fs.readFileSync(path.join(prepared, "icon.svg"), "utf8"), egg), egg.size),
+);
 await browser.close();
 
 for (const name of ["index.html", "manifest.webmanifest"]) {

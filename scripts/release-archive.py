@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Pack one release of the site into an archive, or check that a release holds it.
+"""Pack one release of the site and its single HTML file, or check that a release holds both.
 
     release-archive.py build INPUT VERSION OUTDIR   # INPUT: the Pages artifact.tar, or a site folder
-    release-archive.py check VERSION                # the GitHub release holds both files
+    release-archive.py prepared PAGE INPUT VERSION OUTDIR   # PAGE: the file of cargo xtask single-file
+    release-archive.py check VERSION                # the GitHub release holds all files
 
 `build` checks every library file against `content/manifest.json`, adds a README and the license and
 notice files, and writes `cast-iron-site-vVERSION.tar` and its `.sha256`. The same site gives the same
 bytes. The tar is not compressed, so the bytes do not depend on a zlib version, and the library is
-already compressed. Nothing of INPUT is unpacked to disk. See docs/releasing.md.
+already compressed. Nothing of INPUT is unpacked to disk.
+
+`prepared` checks that PAGE holds the library, the notes and the notices of the site INPUT, byte for
+byte, and writes `prepared-cast-iron-VERSION.zip` with that one file, and its `.sha256`. The zip is
+compressed, because PAGE is base64: the same Python and zlib give the same bytes. See docs/releasing.md.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 from pathlib import Path, PurePosixPath
@@ -19,11 +25,18 @@ import re
 import subprocess
 import sys
 import tarfile
+import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "phynics/cast-iron"
 LICENSE_PATHS = ["LICENSE", "LICENSES"]
+# The first release with the single HTML file.
+FIRST_PREPARED = (1, 5, 0)
+
+reader_spec = importlib.util.spec_from_file_location("library_reader", Path(__file__).with_name("library-reader.py"))
+library_reader = importlib.util.module_from_spec(reader_spec)
+reader_spec.loader.exec_module(library_reader)
 
 
 class ArchiveError(Exception):
@@ -204,14 +217,55 @@ def archive_name(version):
     return f"cast-iron-site-v{version}.tar"
 
 
-def build(source, version, output, licenses):
+def prepared_name(version):
+    return f"prepared-cast-iron-{version}.zip"
+
+
+def write_digest(path):
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    Path(f"{path}.sha256").write_text(f"{digest}  {path.name}\n")
+    return digest
+
+
+def released_site(source, version):
+    """The files and the manifest of the site, which must be the site of `version`."""
     files = read_site(source)
     manifest = verify_library(files)
-    # A site that lists its releases must be the site of this version (v1.0.0 has no list).
+    # v1.0.0 has no list of its releases.
     if "changelog.json" in files:
         built = json.loads(files["changelog.json"])[0]["version"]
         if built != version:
             raise ArchiveError(f"The site is version {built}, not {version}")
+    return files, manifest
+
+
+def build_prepared(page, source, version, output):
+    site, _ = released_site(source, version)
+    held = library_reader.page_files(page)
+    app = held.pop("app.wasm", b"")
+    if not app.startswith(b"\0asm"):
+        raise ArchiveError("The page holds no app")
+    beside = {"changelog.json", "crate-licenses.txt"}
+    wanted = {name: data for name, data in site.items() if name.startswith("content/") or name in beside}
+    if not beside <= wanted.keys():
+        raise ArchiveError("The site has no notes or notices to compare with")
+    differ = sorted(name for name in wanted.keys() | held.keys() if wanted.get(name) != held.get(name))
+    if differ:
+        raise ArchiveError("The page and the site differ in: " + ", ".join(differ[:5]))
+
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / prepared_name(version)
+    info = zipfile.ZipInfo(path.with_suffix(".html").name, (1980, 1, 1, 0, 0, 0))
+    info.create_system, info.external_attr = 3, 0o100644 << 16
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(info, Path(page).read_bytes(), zipfile.ZIP_DEFLATED, 9)
+    return path, write_digest(path)
+
+
+def build(source, version, output, licenses):
+    files, manifest = released_site(source, version)
     base = base_path(files)
     top = f"cast-iron-{version}"
     site = "cast-iron" if base is None else base.strip("/") or "site"
@@ -226,15 +280,14 @@ def build(source, version, output, licenses):
     output.mkdir(parents=True, exist_ok=True)
     path = output / archive_name(version)
     write_archive(path, members)
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    Path(f"{path}.sha256").write_text(f"{digest}  {path.name}\n")
-    return path, digest
+    return path, write_digest(path)
 
 
 def missing_assets(version, names):
-    wanted = [archive_name(version), archive_name(version) + ".sha256"]
-    return [name for name in wanted if name not in names]
+    files = [archive_name(version)]
+    if tuple(map(int, version.split("."))) >= FIRST_PREPARED:
+        files.append(prepared_name(version))
+    return [name for file in files for name in (file, file + ".sha256") if name not in names]
 
 
 def check(version):
@@ -247,7 +300,7 @@ def check(version):
     missing = missing_assets(version, {asset["name"] for asset in json.loads(result.stdout)["assets"]})
     if missing:
         raise ArchiveError(f"The release v{version} does not hold: {', '.join(missing)}")
-    print(f"The release v{version} holds the archive and its hash file.")
+    print(f"The release v{version} holds its archives and their hash files.")
 
 
 def version_number(text):
@@ -265,12 +318,20 @@ def main():
     build_parser.add_argument("version", type=version_number)
     build_parser.add_argument("output", help="the folder for the two files")
     build_parser.add_argument("--ref", help="where LICENSE and LICENSES/ come from (default: the version's tag)")
+    prepared_parser = commands.add_parser("prepared", help="write the zip of the single HTML file and its hash file")
+    prepared_parser.add_argument("page", help="the file that cargo xtask single-file wrote")
+    prepared_parser.add_argument("input", help="the site of the same release: the Pages artifact.tar or a folder")
+    prepared_parser.add_argument("version", type=version_number)
+    prepared_parser.add_argument("output", help="the folder for the two files")
     check_parser = commands.add_parser("check", help="fail when the GitHub release lacks the files")
     check_parser.add_argument("version", type=version_number)
     args = parser.parse_args()
     try:
         if args.command == "check":
             check(args.version)
+        elif args.command == "prepared":
+            path, digest = build_prepared(args.page, args.input, args.version, args.output)
+            print(f"{digest}  {path}")
         else:
             licenses = git_licenses(args.ref or f"v{args.version}")
             path, digest = build(args.input, args.version, args.output, licenses)

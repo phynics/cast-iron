@@ -49,9 +49,10 @@ cargo xtask <command>
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). Every address in dist/ is
                              relative, so the site runs in any folder of a host
-  single-file                Build the app and the library of generated/content as one HTML file
-                             that opens from disk, target/single-file/cast-iron-<version>.html
-                             (a prototype, #1052; it does not touch dist/)
+  single-file                Build Prepared Cast Iron: the app and the library of generated/content
+                             as one HTML file that opens from disk,
+                             target/single-file/prepared-cast-iron-<version>.html. It does not
+                             touch dist/ (docs/releasing.md)
   search-golden              Regenerate crates/search/tests/golden/canonical-top50.txt (the top-50
                              ranking of 50 queries) from generated/content, for the pinned
                              corpus. Run it in every corpus-pin PR, after `content`, and read the
@@ -930,8 +931,10 @@ fn build_single_file(args: &[String]) -> Result {
     stylesheet::publish(&dist)?;
     write_licenses(&dist)?;
     write_app_notes(&dist)?;
-    let page = single_file::pack(&dist, &content)?;
-    let out = root().join(format!("target/single-file/cast-iron-{APP_VERSION}.html"));
+    let page = single_file::pack(&dist, &content, &root().join("web"))?;
+    let out = root().join(format!(
+        "target/single-file/prepared-cast-iron-{APP_VERSION}.html"
+    ));
     fs::write(&out, page).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("wrote {}", out.display());
     Ok(())
@@ -1564,6 +1567,22 @@ fn check() -> Result {
             "cast-iron-web",
             "--target",
             "wasm32-unknown-unknown",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    // The same for the build of the single HTML file, which nothing else here compiles.
+    run(
+        "cargo",
+        &[
+            "clippy",
+            "--package",
+            "cast-iron-web",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--features",
+            "single-file",
             "--",
             "-D",
             "warnings",

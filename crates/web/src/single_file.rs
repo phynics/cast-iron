@@ -9,23 +9,41 @@
 /// Whether this build reads its library from the page.
 pub const SINGLE_FILE: bool = cfg!(feature = "single-file");
 
+/// The name in the title of the page, in its masthead and in a problem report.
+pub const APP_NAME: &str = if SINGLE_FILE {
+    "Prepared Cast Iron"
+} else {
+    "Cast Iron"
+};
+
+/// Where the app is that installs and updates. A page from disk has no address to share.
+pub const WEBSITE: &str = "https://phynics.github.io/cast-iron/";
+
+/// Where the file is offered.
+pub const RELEASES: &str = "https://github.com/phynics/cast-iron/releases/latest";
+
 #[cfg(not(feature = "single-file"))]
 pub fn storage_off() -> bool {
     false
 }
+
+#[cfg(not(feature = "single-file"))]
+pub fn storage_notice() {}
 
 #[cfg(feature = "single-file")]
 pub use build::*;
 
 #[cfg(feature = "single-file")]
 mod build {
+    use super::{APP_NAME, RELEASES, WEBSITE};
     use crate::app::Boot;
     use crate::content_cache;
     use crate::fmt;
     use crate::js;
     use crate::library::{Library, use_library};
     use crate::store::{self, ActiveLibrary};
-    use crate::views::release_notes;
+    use crate::views::util::local_resource;
+    use crate::views::{icons, release_notes};
     use cast_iron_schema::ContentManifest;
     use leptos::prelude::*;
     use std::cell::Cell;
@@ -37,6 +55,8 @@ mod build {
         #[wasm_bindgen(js_name = embeddedCache)]
         fn embedded_cache() -> JsValue;
     }
+
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
 
     thread_local! {
         static STORAGE_OFF: Cell<bool> = const { Cell::new(false) };
@@ -87,21 +107,34 @@ mod build {
                 <main id="main" tabindex="-1" class="install-main recovery-main">
                     <h1>"This file is not complete"</h1>
                     <p class="error" role="alert">"Cast Iron can’t read the rules library in this file. The copy may have been cut off."</p>
-                    <p>"Get this file again from where you got it, and compare its size."</p>
+                    {outside(RELEASES, "Get the file again")}
                     {crate::views::util::recovery_details(detail)}
                 </main>
             </div>
         }
     }
 
-    /// Says that nothing will be kept, when the browser refused its storage.
-    #[component]
-    pub fn StorageNotice() -> impl IntoView {
+    /// Says that nothing will be kept, when the browser refused its storage. It stands above each
+    /// page, in the column of the page.
+    pub fn storage_notice() -> impl IntoView {
         storage_off().then(|| view! {
             <p class="notice" role="status" data-testid="storage-off">
                 "This browser does not keep stars and settings for this file. Reading and search work."
             </p>
         })
+    }
+
+    /// A link that leaves the file.
+    fn outside(href: &'static str, text: &'static str) -> impl IntoView {
+        view! {
+            <p>
+                <a class="page-link" href=href target="_blank" rel="noopener noreferrer">
+                    <span>{text}</span>
+                    {icons::external_link()}
+                    <span class="sr-only">" (opens in a new tab)"</span>
+                </a>
+            </p>
+        }
     }
 
     /// "Version & updates" for a file that has no updates.
@@ -110,15 +143,42 @@ mod build {
         let library = use_library();
         let manifest = library.manifest();
         let corpus = fmt::corpus_label(manifest.corpus_tag.as_deref(), &manifest.content_version);
+        let app_notes = local_resource(content_cache::shell_notes(APP_NAME));
         view! {
             <section class="settings-section" id="set-updates" tabindex="-1" aria-labelledby="set-updates-title">
                 <h2 id="set-updates-title">"Version"</h2>
                 <dl class="facts">
-                    <div><dt>"App"</dt><dd data-testid="shell-version">{env!("CARGO_PKG_VERSION")}</dd></div>
+                    <div><dt>{APP_NAME}</dt><dd data-testid="shell-version">{VERSION}</dd></div>
                     <div><dt>"Rules library"</dt><dd data-testid="library-version">{corpus}" · "{fmt::library_date(manifest)}</dd></div>
                 </dl>
-                <p class="muted">"The app and its library are in this one file. It never updates and never uses the network."</p>
+                {move || app_notes.with(|notes| match notes {
+                    None => release_notes::placeholder(),
+                    Some(notes) => release_notes::installed(notes.to_vec(), Some(VERSION), "app").into_any(),
+                })}
                 {release_notes::installed(manifest.releases.clone(), manifest.corpus_tag.as_deref(), "library")}
+                <p>"This file works offline and never updates."</p>
+                {outside(RELEASES, "Look for a newer file")}
+            </section>
+        }
+    }
+
+    /// A browser cannot install a page from disk, so this leads to the app that it can install.
+    #[component]
+    pub fn InstallSection() -> impl IntoView {
+        view! {
+            <section class="settings-section" aria-labelledby="set-install">
+                <h2 id="set-install">"Install"</h2>
+                {outside(WEBSITE, "Install the app that updates")}
+            </section>
+        }
+    }
+
+    #[component]
+    pub fn StorageSection() -> impl IntoView {
+        view! {
+            <section class="settings-section" aria-labelledby="set-storage">
+                <h2 id="set-storage">"Storage"</h2>
+                <p>"Your stars, book choices and worksheets are kept only in this browser. It can forget them when you rename or move the file, so save a backup first."</p>
             </section>
         }
     }

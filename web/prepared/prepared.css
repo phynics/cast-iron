@@ -1,0 +1,82 @@
+/* The masthead of the single HTML file, Prepared Cast Iron. `cargo xtask single-file` adds these rules
+   after styles.css; the website does not have them. The wordmark is the one of the website with a fried
+   egg in the pan and the word above it. */
+
+.brand {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+/* The accessible name of the link has the word already. */
+.brand::before {
+  content: "Prepared" / "";
+  margin: 0 0 0.3rem 1px;
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* The mask would cut off the egg, so the letters and the pan move to a layer above it. */
+.brand-mark {
+  position: relative;
+  background: none;
+  -webkit-mask: none;
+  mask: none;
+}
+
+/* The inside of the pan, in the units of the drawing: a circle of 36 at 658, -46. */
+.brand-mark::before {
+  position: absolute;
+  top: calc(42.6 / 129.6 * 100%);
+  left: calc(619 / 845.6 * 100%);
+  width: calc(72 / 845.6 * 100%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #2a2521 url("prepared/egg-light.svg") center / 100% 100% no-repeat;
+  content: "";
+}
+
+.brand-mark::after {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(
+    90deg,
+    var(--ink) 71.1%,
+    var(--accent) 71.1%,
+    color-mix(in oklab, var(--accent) 65%, var(--ink)) 78%,
+    var(--accent) 85.6%,
+    var(--ink) 85.6%
+  );
+  -webkit-mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
+  mask: url("icons/wordmark.svg") left center / 100% 100% no-repeat;
+  content: "";
+}
+
+/* On a dark page the pan is as dark as the page. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-mark::before {
+    background: url("prepared/egg-dark.svg") center / 100% 100% no-repeat;
+  }
+}
+
+:root[data-theme="dark"] .brand-mark::before {
+  background: url("prepared/egg-dark.svg") center / 100% 100% no-repeat;
+}
+
+@media (forced-colors: active) {
+  .brand-mark {
+    background: none;
+  }
+
+  .brand-mark::before {
+    display: none;
+  }
+
+  .brand-mark::after {
+    background: CanvasText;
+  }
+}
