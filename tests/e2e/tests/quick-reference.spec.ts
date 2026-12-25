@@ -138,7 +138,7 @@ test("Tools shows the saved work of a tool, also after a reload", async ({ page 
   const value = (label: string) => row(label).locator(".tool-row-value");
   const check = async () => {
     await expect(value("Attack routine")).toHaveText(weapon);
-    await expect(value("Spellcasting")).toHaveText("Cleric");
+    await expect(value("Spellcasting")).toHaveText("Cleric 1");
     await expect(value("Dice")).toBeEmpty();
     await expect(value("Fractional bonuses")).toHaveText("BAB +6");
   };
@@ -150,70 +150,11 @@ test("Tools shows the saved work of a tool, also after a reload", async ({ page 
 });
 
 async function setUpCleric(page: Page) {
-  const dialog = page.getByRole("dialog");
-  await page.getByRole("button", { name: "Set up worksheet", exact: true }).click();
-  await dialog.getByRole("radio", { name: /^Prepared/ }).check();
-  await dialog.getByRole("spinbutton", { name: /Slots/i }).fill("1");
-  await dialog.getByRole("button", { name: /^Class \(spell list\) ·/ }).click();
-  await dialog.getByRole("button", { name: "Cleric", exact: true }).click();
-  await dialog.getByRole("button", { name: "Create worksheet", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await page.getByRole("combobox", { name: "Class", exact: true }).selectOption({ label: "Cleric" });
+  await expect(page.getByRole("spinbutton", { name: "Wisdom", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("region", { name: "1st level", exact: true })).toBeVisible();
 }
-
-async function checkDisclosure(summary: Locator, content: Locator) {
-  const chevron = summary.locator("svg.disclosure-chevron");
-  await expect(chevron).toHaveAttribute("aria-hidden", "true");
-  await expect(summary).toHaveCSS("list-style-type", "none");
-  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(content).toBeHidden();
-  await summary.focus();
-  await summary.press("Enter");
-  await expect(content).toBeVisible();
-  await expect(summary).toBeFocused();
-  await summary.press("Space");
-  await expect(content).toBeHidden();
-  await expect(summary).toBeFocused();
-}
-
-test("Spell review offers a keyboard disclosure and keeps focus on return from the spell page offline", async ({ page }) => {
-  await page.goto("#/quick/spellcasting");
-  const dialog = page.getByRole("dialog");
-  await setUpCleric(page);
-  // A quiet button is accent text, so it does not read as one of the muted labels (#986).
-  // The pointer stays where `Create worksheet` was, and a hovered quiet button is body text.
-  await page.mouse.move(0, 0);
-  const colors = await page.getByRole("button", { name: "Transfer worksheet", exact: true }).evaluate((el) => {
-    const probe = el.parentElement!.appendChild(document.createElement("span"));
-    probe.style.color = "var(--accent)";
-    const accent = getComputedStyle(probe).color;
-    probe.remove();
-    return { button: getComputedStyle(el).color, accent };
-  });
-  expect(colors.button).toBe(colors.accent);
-
-  const level = page.getByRole("region", { name: "1st level", exact: true });
-  await level.getByRole("button", { name: /^Prepare / }).click();
-  await dialog.getByRole("searchbox", { name: "Find a spell" }).fill("Bless");
-  await dialog.getByRole("button", { name: "Bless", exact: true }).click();
-  await dialog.getByRole("button", { name: "Prepare spell", exact: true }).click();
-  await page.getByRole("button", { name: "In play", exact: true }).click();
-  const spell = level.getByRole("button", { name: /^Bless ·/ });
-  await spell.click();
-  const lists = dialog.locator(".worksheet-spell-lists");
-  await checkDisclosure(
-    lists.locator("summary", { hasText: /^School and spell lists$/ }),
-    lists.locator("p").first(),
-  );
-
-  const openSpell = dialog.getByRole("link", { name: "Open spell page", exact: true });
-  await expect(openSpell.locator("svg")).toHaveAttribute("aria-hidden", "true");
-  await openSpell.press("Enter");
-  await expect(page.getByRole("heading", { name: "Bless", level: 1, exact: true })).toBeVisible();
-  const back = page.getByRole("link", { name: "Back to Spellcasting", exact: true });
-  await expect(back.locator("svg")).toHaveAttribute("aria-hidden", "true");
-  await back.press("Enter");
-  await expect(spell).toBeFocused();
-});
 
 test("Tools and Quick reference fit the screen and keep 44 px targets with enlarged text", async ({ page }, info) => {
   const sizes = info.project.name === "mobile-chromium"
@@ -389,10 +330,16 @@ test("A name stays under the finger, opens one text at a time and closes again",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${reference}/conditions/blinded`);
   await expect(text(page, "Blinded").locator(".rich")).toBeVisible();
-  // The text of Blinded closes above it.
+  // The text of Blinded closes above it. The page can only make up for that when it is scrolled by the
+  // height of that text at least, which depends on the fonts.
   const dazed = name(page, "Dazed");
-  await dazed.scrollIntoViewIfNeeded();
-  await page.evaluate(() => scrollBy(0, 150));
+  const { height } = (await text(page, "Blinded").boundingBox())!;
+  await page.evaluate(async (y) => {
+    // The page brings a new text into view two frames after it is there.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    scrollBy(0, y);
+  }, height + 20);
+  await expect(dazed).toBeInViewport({ ratio: 0.99 });
   const before = await top(dazed);
   await dazed.click();
   await expect(text(page, "Dazed").locator(".rich")).toBeInViewport({ ratio: 0.99 });

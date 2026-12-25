@@ -36,6 +36,25 @@ test("Home lists Haunts as a category and the list holds the 45 haunts", async (
   await expect(page.locator(".entry-list a[href^='#/entry/ref/haunt/']")).toHaveCount(0);
 });
 
+test("Haunts filter by CR on their list and in search, and a haunt without one has none", async ({ page }) => {
+  await page.goto("#/browse/kind/haunt");
+  const main = page.locator("main");
+  const listCount = main.locator(".list-count");
+  await expect(listCount).toHaveText("45 haunts");
+  const button = main.getByRole("button", { name: /^CR: / });
+  await button.click();
+  const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
+  // The whole scale holds every haunt but the one that prints "-".
+  await panel.getByRole("combobox", { name: "From" }).selectOption({ label: "1/8" });
+  await expect(listCount).toContainText("44 of 45 haunts");
+  await expect(main).toContainText("1 haunt is not listed: the library has no CR for it.");
+
+  await page.goto("#/search?q=haunt&kind=haunt");
+  const filters = page.locator(".filters");
+  await filters.getByRole("button", { name: "CR: All CRs", exact: true }).click();
+  await expect(filters.getByRole("checkbox", { name: "CR 10, 5 haunts", exact: true })).toBeVisible();
+});
+
 test("A book lists its haunts as one of its parts, with the count", async ({ page }) => {
   const inBook = haunts.filter((stub: any) => isMember(stub, BOOK));
   expect(inBook.length, "Horror Adventures prints 26 haunts").toBe(26);

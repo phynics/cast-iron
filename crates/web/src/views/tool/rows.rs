@@ -328,6 +328,8 @@ pub(crate) struct Step {
     pub(crate) max: i32,
     /// A count or a level has no sign.
     pub(crate) has_sign: bool,
+    /// 0 stands for no number, and the buttons go from it to this one.
+    pub(crate) first: Option<i32>,
 }
 
 /// A bonus or a penalty.
@@ -340,6 +342,7 @@ pub(crate) fn step(name: impl Into<Words>, value: Signal<i32>, set: Callback<i32
         min: -99,
         max: 99,
         has_sign: true,
+        first: None,
     }
 }
 
@@ -364,6 +367,13 @@ impl Step {
         }
     }
 
+    /// Shows 0 as an empty field: the reader has not said the number. A press on a button starts at
+    /// `first`.
+    pub(crate) fn blank(self, first: i32) -> Self {
+        let first = Some(first);
+        Self { first, ..self }
+    }
+
     pub(crate) fn view(self) -> AnyView {
         let Self {
             name,
@@ -373,7 +383,16 @@ impl Step {
             min,
             max,
             has_sign,
+            first,
         } = self;
+        let is_blank = move || first.is_some() && value.get() == 0;
+        let text = move || {
+            if is_blank() {
+                String::new()
+            } else {
+                value.get().to_string()
+            }
+        };
         let head = head.unwrap_or_else(|| {
             let name = words(name.clone());
             view! { <span class="tool-row-name" aria-hidden="true">{name}</span> }.into_any()
@@ -383,7 +402,13 @@ impl Step {
             let name = name.clone();
             view! {
                 <button type="button" tabindex="-1" aria-label=move || format!("{}: {words}", name.get())
-                    on:click=move |_| set.run((value.get_untracked() + by).clamp(min, max))>{sign}</button>
+                    on:click=move |_| {
+                        let next = match (value.get_untracked(), first) {
+                            (0, Some(first)) => first,
+                            (value, _) => value + by,
+                        };
+                        set.run(next.clamp(min, max));
+                    }>{sign}</button>
             }
         };
         let (less, more) = (nudge(-1, "one less", "−"), nudge(1, "one more", "+"));
@@ -396,8 +421,9 @@ impl Step {
                 <label class="tool-number">
                     <span aria-hidden="true">{move || (has_sign && value.get() >= 0).then_some("+")}</span>
                     <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=move || name.get()
+                        placeholder=first.map(|_| "—")
                         style:inline-size=move || format!("{}ch", value.get().to_string().len())
-                        prop:value=move || value.get()
+                        prop:value=text
                         on:input=move |event| {
                             if let Ok(number) = event_target_value(&event).parse::<i32>() {
                                 set.run(number.clamp(min, max));
@@ -415,7 +441,8 @@ impl Step {
                             }
                             .clamp(min, max);
                             set.run(number);
-                            target.set_value(&number.to_string());
+                            let is_blank = first.is_some() && number == 0;
+                            target.set_value(&if is_blank { String::new() } else { number.to_string() });
                         } />
                 </label>
                 {more}
@@ -646,9 +673,28 @@ pub(crate) fn toast(notice: Signal<Option<Notice>>) -> AnyView {
 
 /// A line for each notice that there is.
 pub(crate) fn toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
+    toast_lines(notices, false)
+}
+
+/// The lines of a sheet. A notice from before the sheet opened stays on the page: in the sheet it
+/// takes the room of the rows, and has nothing to do with them.
+pub(super) fn new_toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
+    toast_lines(notices, true)
+}
+
+fn toast_lines(notices: Vec<Signal<Option<Notice>>>, only_new: bool) -> AnyView {
     let lines = notices.into_iter().map(|notice| {
+        let read = move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone()));
+        let old = StoredValue::new(only_new.then(|| untrack(read)).flatten());
         // A line stands until its text changes, so that it is said once.
-        let text = memo(move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone())));
+        let text = memo(move || {
+            let text = read();
+            if old.with_value(|old| old.is_some() && *old == text) {
+                return None;
+            }
+            old.set_value(None);
+            text
+        });
         live(move || {
             let Some(text) = text.get() else {
                 return ().into_any();

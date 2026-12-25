@@ -1,10 +1,11 @@
-//! The statistics of afflictions and traps, read from their printed rows (#670).
+//! The statistics of afflictions and traps (#670), and the CR of a haunt (#1077), read from
+//! their printed rows.
 //!
 //! The reader is strict. Every value has a closed list or a closed grammar; a row outside it
 //! gives no value and is reported. A missing label, or a printed dash, gives no value and no
 //! report. See `docs/corpus-format.md`, "Affliction and trap statistics".
 
-use crate::printed_rows::{Reader, Refusal, is_amount, number, rows};
+use crate::printed_rows::{Reader, Refusal, Row, is_amount, number, rows, stat_blocks};
 use cast_iron_corpus::AFFLICTION_TYPES;
 use cast_iron_schema::{AfflictionFields, ChallengeRating, EntryKind, RuleEntry, TrapFields};
 
@@ -44,7 +45,9 @@ const EXTRA_TRIGGERS: [&str; 1] = ["genetic"];
 const RESETS: [&str; 4] = ["none", "manual", "repair", "automatic"];
 
 /// Sets [`RuleEntry::affliction`] or [`RuleEntry::trap`] of `entry` from its body, and adds the
-/// rows it refuses to `refused`. Other kinds are left as they are.
+/// rows it refuses to `refused`. A haunt has no field: its CR is only checked here, so that a
+/// refused row is reported, and [`haunt_cr`] reads it for the search facet. Other kinds are left
+/// as they are.
 pub fn read(entry: &mut RuleEntry, refused: &mut Vec<Refusal>) {
     match entry.kind {
         EntryKind::Affliction => {
@@ -58,8 +61,35 @@ pub fn read(entry: &mut RuleEntry, refused: &mut Vec<Refusal>) {
             let fields = trap(&mut Reader::new(&entry.id, rows(&entry.body), refused));
             entry.trap = (fields != TrapFields::default()).then(|| Box::new(fields));
         }
+        EntryKind::Haunt => {
+            challenge_rating(&mut Reader::new(&entry.id, haunt_rows(entry), refused));
+        }
         _ => {}
     }
+}
+
+/// The printed CR of a haunt. [`read`] reports a row that this refuses.
+pub fn haunt_cr(entry: &RuleEntry) -> Option<ChallengeRating> {
+    challenge_rating(&mut Reader::new(
+        &entry.id,
+        haunt_rows(entry),
+        &mut Vec::new(),
+    ))
+}
+
+/// The rows of a haunt's stat blocks. [`rows`] stops at a title that follows a bold label, and a
+/// haunt often prints `**Sources:**` and its title before the block.
+fn haunt_rows(entry: &RuleEntry) -> Vec<Row> {
+    stat_blocks(&entry.body).concat()
+}
+
+/// The `CR` row of a trap or a haunt.
+fn challenge_rating(reader: &mut Reader) -> Option<ChallengeRating> {
+    reader.value(
+        &["CR", "Challenge rating"],
+        ChallengeRating::parse,
+        "not a challenge rating",
+    )
 }
 
 /// What a `Type` row names.
@@ -195,11 +225,7 @@ fn trap(reader: &mut Reader) -> TrapFields {
         },
         "not a trap type",
     );
-    let cr = reader.value(
-        &["CR", "Challenge rating"],
-        ChallengeRating::parse,
-        "not a challenge rating",
-    );
+    let cr = challenge_rating(reader);
     // The stat block prints `Perception: DC 20`, the paragraph form `Perception DC: 20`.
     let dc =
         |v: &str| number(v.strip_prefix("DC ").unwrap_or(v)).and_then(|n| u8::try_from(n).ok());
@@ -412,6 +438,29 @@ mod tests {
         };
         assert_eq!(entry.trap.as_deref(), Some(&expected));
         assert_eq!(refused, [("Disable Device DC".into(), "not one DC")]);
+    }
+
+    #[test]
+    fn a_haunt_reads_its_cr_and_reports_a_bad_one() {
+        for (body, cr, refusals) in [
+            ("::: statblock\nXP: 400\nCR: 1/2\n:::\n", Some("1/2"), 0),
+            ("::: statblock\nCR: -\n:::\n", None, 0),
+            (
+                "**Sources:** A Book pg 1\n\n**A Haunt**\n\n::: statblock\nCR: 3\n:::\n",
+                Some("3"),
+                0,
+            ),
+            ("::: statblock\nCR: varies\n:::\n", None, 1),
+        ] {
+            let (entry, refused) = load("haunt", "haunt", body);
+            assert_eq!(
+                haunt_cr(&entry),
+                cr.and_then(ChallengeRating::parse),
+                "{body}"
+            );
+            assert_eq!(refused.len(), refusals, "{body}");
+            assert_eq!(entry.trap, None);
+        }
     }
 
     /// The body owns the values: a corpus file cannot state one as a key.
