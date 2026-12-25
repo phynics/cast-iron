@@ -35,6 +35,10 @@ app = [
   "Long spell lists show their first rows sooner.",
   "Haunts can be filtered and ordered by CR.",
   "The Legal page shows the licenses of the libraries that the app uses.",
+  "Class pages have an index of every part and feature, with levels.",
+  "On a wide screen the index of a class stays beside the text.",
+  "The top of a class page shows its basics in less space.",
+  "A box at the top of a class opens its spell list or one spell level.",
 ]
 library = []
 

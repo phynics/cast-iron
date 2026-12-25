@@ -2,7 +2,7 @@
 title: "Class pages: favored-class bonuses stop"
 date: 2026-12-16
 status: partly-superseded
-superseded_by: ["2026-12-24-class-pages-list-favored-class-options"]
+superseded_by: ["2026-12-24-class-pages-list-favored-class-options", "2026-12-25-class-page-is-the-printed-page-with-an-index"]
 issues: [798]
 prs: [815]
 area: ui
