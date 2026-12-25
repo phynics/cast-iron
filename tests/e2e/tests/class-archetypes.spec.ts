@@ -419,3 +419,65 @@ test("The first choice from a bare or an anchored address leaves scroll and focu
     }
   }
 });
+
+test("The familiar and the animal companion list their archetypes as a class does (#1064)", async ({ page }) => {
+  await installLibrary(page);
+  // `value` is the companion's value of the Class filter in the Archetypes category.
+  const pages = [
+    { id: "ref/sidekick/familiar", name: "Familiar", value: "familiar", unplaced: ["Egotist", "School Familiar"] },
+    {
+      id: "ref/sidekick/animal-companion",
+      name: "Animal Companion",
+      value: "animal-companion",
+      unplaced: ["Accursed Companion", "Feytouched Companion", "Precocious Companion"],
+    },
+  ];
+  for (const { id, name, value, unplaced } of pages) {
+    const expected = archetypesOf(id);
+    expect(expected.length, id).toBeGreaterThan(15);
+    for (const width of WIDTHS) {
+      const label = `${name} at ${width}px`;
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      // Another page first: from a choice in a menu of this page, the address only changes the choice,
+      // and that does not move the page.
+      await page.goto("#/");
+      await expect(page.getByRole("heading", { level: 1, name, exact: true })).toHaveCount(0);
+      await page.goto(`#/entry/${id}?s=archetypes`);
+      await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+      await expect(page.locator('[data-class-section="archetypes"]'), label).toBeInViewport();
+      await expect(rowsOf(page), label).toHaveCount(expected.length);
+      expect(await rowTitles(rowsOf(page)), label).toEqual(titles(expected));
+      await expect(page.locator(".rich").getByText("Modifies or Replaces:"), label).toHaveCount(0);
+      await expect(page.locator(".entry-rel").getByRole("heading", { name: /^Archetypes/ }), label).toHaveCount(0);
+      // The rest of the page is that of a rule.
+      await expect(page.locator("section.class-card, .page-index"), label).toHaveCount(0);
+
+      await menu(page, "keep").click();
+      await panel(page, "keep").getByRole("checkbox", { name: /^Keep Improved Evasion, \d+ archetypes?$/ }).check();
+      let want = expectedNarrowed(expected, ["improved-evasion"]);
+      expect(want.compatible.length, label).toBeGreaterThan(0);
+      expect(await rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
+      expect(await rowTitles(list(page).locator("ul.arch-rows").nth(1)), label).toEqual(unplaced);
+      await expect(list(page), label).not.toContainText("class feature");
+      await countLine(page).getByRole("button", { name: "Show all" }).click();
+
+      const chosen = expected.find((row) => row.checked && (row.trades ?? []).length >= 2)!;
+      await menu(page, "with").click();
+      await panel(page, "with").getByRole("link", { name: new RegExp(`^${chosen.title}, \\d+$`) }).click();
+      want = expectedNarrowed(expected, [], chosen.id);
+      expect(await rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
+      expect(await overflow(page), label).toBeLessThanOrEqual(0);
+      // An archetype that names no feature of the page: the note does not call it a class feature.
+      for (const title of unplaced) {
+        const blocked = expected.find((row) => row.title === title)!;
+        await page.goto(`#/entry/${id}?s=archetypes&with=${encodeURIComponent(blocked.id)}`);
+        await expect(menu(page, "with"), label).toHaveText(`Combine with: ${title}`);
+        await expect(rowsOf(page), label).toHaveCount(0);
+        await expect(list(page), label).toContainText(/ features?[ ,].*so the filter cannot check any archetype against it/);
+        await expect(list(page), label).not.toContainText("class feature");
+      }
+    }
+    await page.goto(`#/browse/kind/archetype?facet=archetype_class:${value}`);
+    await expect(page.getByRole("button", { name: `Class: ${name}`, exact: true })).toBeVisible();
+  }
+});

@@ -3,6 +3,7 @@
 //! tests.
 
 use super::{footnotes, icons, progression};
+use crate::bold_features::Named;
 use crate::class_sections::Section;
 use crate::library::Library;
 use crate::outline::{self, Level};
@@ -310,6 +311,12 @@ pub fn blocks(items: &[Block]) -> Vec<AnyView> {
     Renderer::new(items).blocks(items)
 }
 
+/// The spell columns of a class table, as printed.
+pub fn spell_columns(table: &Table) -> AnyView {
+    let (_, region) = progression::spells_labels(table);
+    Renderer::new(&[]).rules_table(table, Some("progression-table"), Some(region))
+}
+
 /// Renders a body. Each heading finds its key by identity in the table that [`keyed_headings`]
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {
@@ -327,6 +334,8 @@ struct Renderer {
     progressions: usize,
     /// The paragraph where a class page's Features section starts, when no heading does (#918).
     features_lead: Option<*const Block>,
+    /// The paragraphs that a place of the address names, with its anchor (#1122).
+    named: BTreeMap<*const Block, String>,
     /// The footnotes of an entry page, once its body is split (#507).
     notes: Option<NoteState>,
     /// A view that takes its place right after the class page's Archetypes heading, before the
@@ -425,6 +434,7 @@ impl Renderer {
             marks: BTreeMap::new(),
             progressions: 0,
             features_lead: None,
+            named: BTreeMap::new(),
             notes: None,
             slot: None,
             before: BTreeMap::new(),
@@ -494,6 +504,13 @@ impl Renderer {
 
     fn with_features_lead(mut self, body: &[Block], lead: Option<usize>) -> Self {
         self.features_lead = lead.and_then(|at| body.get(at)).map(std::ptr::from_ref);
+        self
+    }
+
+    fn with_named(mut self, body: &[Block], named: &[Named]) -> Self {
+        self.named = cast_iron_sort::map_of(named.iter().filter_map(|named| {
+            Some((std::ptr::from_ref(body.get(named.at)?), named.key.clone()))
+        }));
         self
     }
 
@@ -695,8 +712,13 @@ impl Renderer {
                 let prose = top && *style == ParagraphStyle::Normal;
                 let section = (self.features_lead == Some(std::ptr::from_ref(item)))
                     .then_some(Section::Features);
+                let id = self
+                    .named
+                    .get(&std::ptr::from_ref(item))
+                    .map(|key| heading_dom_id(key));
                 view! {
                     <p
+                        id=id
                         class=class
                         data-rule-prose=prose.then_some("")
                         data-class-section=section.map(Section::slug)
@@ -1418,6 +1440,9 @@ pub fn RichBody(
     /// The index of the paragraph where the Features section starts, when no heading does (#918).
     #[prop(optional_no_strip)]
     features_lead: Option<usize>,
+    /// The paragraphs that print a feature of a prestige class (#1122).
+    #[prop(optional)]
+    named: Vec<Named>,
     /// The entry this body belongs to, and the book the reader came from. With an entry, the
     /// body's footnotes become one Notes group after the text (#507), and markers link to them.
     #[prop(optional)]
@@ -1453,6 +1478,7 @@ pub fn RichBody(
         .with_changed(changed)
         .with_marks(marks)
         .with_features_lead(&body, features_lead)
+        .with_named(&body, &named)
         .with_features(&features)
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);

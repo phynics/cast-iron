@@ -25,6 +25,7 @@ use crate::views::icons;
 use crate::views::util::{Shared, reveal_current, sort_key};
 use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TypedFields};
 use leptos::prelude::*;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
@@ -134,10 +135,17 @@ impl Hold {
         })
     }
 
+    /// Settles the hold in the next frame, when the rows are drawn, or in [`settle_holds`] before it.
+    /// Call it right after the change that draws the rows.
+    pub fn settle_next(self) {
+        HOLDS.with_borrow_mut(|holds| holds.push(self));
+        request_animation_frame(settle_holds);
+    }
+
     /// Scrolls the page by what the held element has moved in the view since [`Self::take`]. The
     /// read forces layout, so the browser's own anchoring has been applied and only what it left is
     /// counted.
-    pub fn settle(self) {
+    fn settle(self) {
         // An arrival can scroll between the measurement and this frame (#825). Its
         // heading or restored offset supersedes the position we measured.
         if self.scroll_generation != crate::route::scroll_generation() || !self.below.is_connected()
@@ -149,7 +157,22 @@ impl Hold {
             && let Some(window) = web_sys::window()
         {
             window.scroll_by_with_x_and_y(0.0, moved);
+            // The scroll event comes a frame later, and the page can be gone by then.
+            crate::route::remember_scroll();
         }
+    }
+}
+
+thread_local! {
+    /// The holds whose rows are on the page and that have yet to move it.
+    static HOLDS: RefCell<Vec<Hold>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Settles every hold that is due. Until then the page shows what came above the reader's place, so
+/// whoever reads that place calls this first (#1121).
+pub fn settle_holds() {
+    for hold in HOLDS.take() {
+        hold.settle();
     }
 }
 
@@ -337,11 +360,9 @@ pub fn OptionsSection(
                 if shown.try_get_untracked() == Some(index) {
                     let held = Hold::take(section_ref);
                     set_rows.set(Some(result));
-                    request_animation_frame(move || {
-                        if let Some(held) = held {
-                            held.settle();
-                        }
-                    });
+                    if let Some(held) = held {
+                        held.settle_next();
+                    }
                 }
                 drop(part);
             });

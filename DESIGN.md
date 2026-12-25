@@ -603,9 +603,9 @@ spell columns: Level is pinned (`position: sticky`, opaque in both themes, a 1 p
 shadow on its right), and it never wraps. An iterative attack bonus (`+11/+6/+1`) breaks after
 each slash. At 390 px Level, Base Attack Bonus, the saves and Special fit with no sideways scroll;
 Special wraps. A class with extra printed columns (Monk) scrolls sideways; the right edge shows a
-strong shadow that the scroll position removes at the end, built with CSS only. Spells per day is
-a native `details.progression-spells` below the core table: a 44 px summary `Spells per day`, a
-chevron, closed by default. A non-caster has no disclosure. Do not hide a stat column in a
+strong shadow that the scroll position removes at the end, built with CSS only. The spell columns of a
+class page are in the Spell Table. A rule that reprints a class keeps them in a native
+`details.progression-spells` below the core table, closed by default. Do not hide a stat column in a
 disclosure on any other table.
 
 Both parts repeat the column names above every fifth level (`tr.head-again`, muted `--surface-2`),
@@ -613,6 +613,33 @@ because a table of 20 levels is taller than a phone and its header row cannot st
 (`docs/decisions/2026-12-23-tables-keep-their-names-in-view.md`). The repeats are for the eye: the row
 is `aria-hidden` and its words are generated, so Find in page, a copy and a screen reader meet each name
 once. They are not printed.
+
+#### Spell Table
+
+Every class with spell columns has the part `Spell Table` right after its class table (#1159, decision
+`docs/decisions/2026-12-25-the-spell-table-is-its-own-control.md`; `views/spell_table.rs`). It holds the
+spells per day and the spells known or prepared. The index names it `Spell table`, and its address is
+`?s=spell-table`. It has no fold and no help text.
+
+- **The strip is the head of the table.** It shows the chosen level (`Level 7`, in the accent), the spell
+  levels, and a 44 px line of numbers for each table: `Per day`, and `Known` or `Prepared`. It sticks under
+  the index bar while the table scrolls. A view under 36rem high, and large text, leave no room for it, and
+  then it scrolls away with the page.
+- **A name in the strip shows its table** and is filled with the accent while it does. A class with one table
+  has the name as plain text.
+- **A row sets the level.** A row is 2rem high, less than the 44 px of other controls: a wrong tap costs one
+  more tap. The level name in the accent is the button. The chosen row has an accent tint and a 3 px accent
+  bar. One level takes Tab, and the arrow keys, Home and End move the choice. A screen reader hears the
+  numbers of the new level.
+- **Nothing moves on a tap.** Both tables have the same columns and rows. A column that one of them lacks is
+  empty there.
+- **The page starts at the 1st level on each visit.** The level is not stored, and it does not come from the
+  Spellcasting tool.
+- **From 64rem two tables stand side by side** under `Spells per day` and `Spells known`, without the strip.
+  The marked row runs across both.
+- **A prestige class** has its printed columns there (`+1 level of existing class`) and no control.
+- **The line to Table 1–3** (`Bonus spells for a high Charisma: Table 1–3`, #1160) stands below the table.
+- Find in page searches the table that is not shown, and shows it for a match. Print has both tables.
 
 #### Rules tables
 
@@ -701,13 +728,18 @@ with a chevron: `Spell list 650`.
   history entry or focus and announces nothing. A chosen row is marked at once and stays marked until the
   reader scrolls away from it. The list does not scroll by itself while a pointer is on it.
 - **A row is a link.** It moves the page to its place and the focus to the heading there. A part with a fixed
-  name has the address `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes` or
+  name has the address `?s=requirements`, `?s=table`, `?s=spell-table`, `?s=features`, `?s=options`, `?s=archetypes` or
   `?s=favored-class-bonuses`; any other heading has `?a=<anchor>`. Each jump is a history entry. The page is
   not built again, and the filters of its lists stay.
 - **The page stays one document,** so Find in page and a screen reader's heading list reach every part.
 - A page with fewer than three rows has no index and keeps `On this page`.
 
-On a class page `Class table` starts at the heading above the class progression table, and `Class features` at
+A prestige class prints each feature as a paragraph that starts with a bold name. That paragraph is the place
+of the feature's row, and the text keeps its look (#1122, decision
+`docs/decisions/2026-12-25-prestige-class-features-are-bold-names.md`).
+
+On a class page `Class table` starts at the heading above the class progression table, `Spell table` right
+after that table, and `Class features` at
 the `Class Features` heading after it, or at the first paragraph after the table when the page has one
 heading for both (#918). The section of the favored class options links the Advanced Race
 Guide for the general rules and lists the races that print an option for the class (#942; decision
@@ -740,6 +772,10 @@ before the section's introduction (#170, part D; decision
 `docs/decisions/2026-11-22-archetype-list-and-compatibility.md`). It replaces the printed blurbs
 (name, `Class:`, `Modifies or Replaces:`, `Description:` for each archetype) and the `Archetypes by
 Feature` matrix, and the `Archetypes` panel that used to close the page. The introduction stays.
+
+The page of the familiar and the page of the animal companion have the same list (#1064), with the same
+address (`?s=archetypes`). They are rules and not classes: they have no card and no index, and the texts of
+the list say `feature` where a class page says `class feature`.
 
 - **Row.** `li.arch-row` of the browse list: the archetype's name as a link to its own page, the book
   as a muted `.row-source` at the right, and under them one muted line, `Replaces Arcane bond,

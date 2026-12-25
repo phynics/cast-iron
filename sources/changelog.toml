@@ -21,6 +21,10 @@
 version = "1.5.0"
 corpus = "v0.1.90"
 app = [
+  "The spell table of a class is always open; tap a level to keep its numbers in view.",
+  "The index of a prestige class lists each of its features.",
+  "The familiar and animal companion pages list their archetypes, with Keep and Combine with.",
+  "A quick reload of a class page returns to the place where you were.",
   "Reference lists are lighter, and short titles stay whole with very large text.",
   "In Attack routine the parts of both sums of a roll start at the same height.",
 ]

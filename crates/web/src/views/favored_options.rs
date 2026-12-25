@@ -79,11 +79,9 @@ pub fn FavoredOptions(listed: Listed, own_heading: bool) -> impl IntoView {
             }
             let held = Hold::take(section_ref);
             set_rows.try_set(Some(result));
-            request_animation_frame(move || {
-                if let Some(held) = held {
-                    held.settle();
-                }
-            });
+            if let Some(held) = held {
+                held.settle_next();
+            }
             drop(part);
         });
     } else {

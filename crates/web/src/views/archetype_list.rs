@@ -1,5 +1,5 @@
 //! The archetype list of a class page and its compatibility filter (#170, part D; DESIGN.md,
-//! "Archetype list"). The rules are in [`crate::archetypes`]; this file draws them.
+//! "Archetype list"). The familiar and the animal companion page have it too (#1064). The rules are in [`crate::archetypes`]; this file draws them.
 //!
 //! One row per archetype: the name as a link to the archetype's own page, the book, and what it
 //! replaces and alters. Two filter menus narrow the list, the shared ones of DESIGN.md's "Filter
@@ -42,15 +42,16 @@ const WITH: MenuSpec = MenuSpec {
     plural: "archetypes",
 };
 
-/// The rows of a class: its archetypes in the active books, A to Z.
+/// The rows of a class, or of the familiar or animal companion: its archetypes in the active books,
+/// A to Z.
 pub fn rows_of(
     library: &Library,
-    class: &EntryId,
+    of: &EntryId,
     relations: &Relations,
     trades: Option<&TradeIndex>,
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = relations
-        .sources_of(class, cast_iron_schema::RelationKind::Archetype)
+        .sources_of(of, cast_iron_schema::RelationKind::Archetype)
         .into_iter()
         .map(|id| {
             let title = library
@@ -84,8 +85,9 @@ fn row_view(row: &Row, note: Option<String>) -> impl IntoView + use<> {
     }
 }
 
-/// Why nothing can be checked against the chosen archetype, or `None` when it can be.
-fn blocked_note(rows: &[Row], with: &Option<EntryId>) -> Option<String> {
+/// Why nothing can be checked against the chosen archetype, or `None` when it can be. `feature` is
+/// what the page calls the things that an archetype changes.
+fn blocked_note(rows: &[Row], with: &Option<EntryId>, feature: &str) -> Option<String> {
     let id = with.as_ref()?;
     match rows.iter().find(|row| &row.id == id) {
         None => Some(
@@ -94,36 +96,41 @@ fn blocked_note(rows: &[Row], with: &Option<EntryId>) -> Option<String> {
         ),
         Some(row) if row.is_checked() => None,
         Some(row) if !row.has_data() => Some(format!(
-            "The data does not say which class features {} changes, so the filter cannot check any archetype against it.",
+            "The data does not say which {feature}s {} changes, so the filter cannot check any archetype against it.",
             row.title
         )),
         Some(row) => Some(format!(
-            "Some trades of {} name no class feature, so the filter cannot check any archetype against it.",
+            "Some trades of {} name no {feature}, so the filter cannot check any archetype against it.",
             row.title
         )),
     }
 }
 
 /// The hint under the `Not checked` rows: what the data lacks for them.
-fn unchecked_hint(rows: &[Row], indexes: &[usize]) -> String {
+fn unchecked_hint(rows: &[Row], indexes: &[usize], feature: &str) -> String {
     let no_data = indexes.iter().any(|&index| !rows[index].has_data());
     let partial = indexes.iter().any(|&index| rows[index].has_data());
     let mut hint = Vec::new();
     if no_data {
-        hint.push("The data does not say which class features these change, so the filter cannot check them.");
+        hint.push(format!(
+            "The data does not say which {feature}s these change, so the filter cannot check them."
+        ));
     }
     if partial {
-        hint.push("Some trades of these name no class feature, so the filter cannot say whether they fit.");
+        hint.push(format!(
+            "Some trades of these name no {feature}, so the filter cannot say whether they fit."
+        ));
     }
     hint.join(" ")
 }
 
 #[component]
 pub fn ArchetypeList(
-    class: EntryId,
+    /// The class, or the familiar or animal companion.
+    of: EntryId,
     book: Option<String>,
-    /// The stop the choices keep in the address, when the page has the Archetypes stop.
-    section: Option<Section>,
+    /// `class feature` or `feature`.
+    feature: &'static str,
     rows: Vec<Row>,
     features: Vec<FeatureOption>,
 ) -> impl IntoView {
@@ -146,14 +153,14 @@ pub fn ArchetypeList(
     let keep = Memo::new(move |_| choice.with(|choice| choice.keep.clone()));
     let with = Memo::new(move |_| choice.with(|choice| choice.with.clone()));
     let route_for = {
-        let (class, book) = (class.clone(), book.clone());
+        let (of, book) = (of.clone(), book.clone());
         // The Options section's choices ride along unchanged: the class page has both lists.
         Shared::new(
             move |keep: Vec<String>, with: Option<EntryId>| Route::Entry {
-                id: class.clone(),
+                id: of.clone(),
                 anchor: None,
                 book: book.clone(),
-                section,
+                section: Some(Section::Archetypes),
                 arch: ArchFilter {
                     keep,
                     with,
@@ -295,14 +302,15 @@ pub fn ArchetypeList(
     };
     let blocked = {
         let rows = rows.clone();
-        move || with.with(|with| blocked_note(&rows, with))
+        move || with.with(|with| blocked_note(&rows, with, feature))
     };
     let unchecked = {
         let (rows, blocked) = (rows.clone(), blocked.clone());
         move || {
             shown.with(|s| {
                 (!s.unchecked.is_empty()).then(|| {
-                    let hint = blocked().unwrap_or_else(|| unchecked_hint(&rows, &s.unchecked));
+                    let hint =
+                        blocked().unwrap_or_else(|| unchecked_hint(&rows, &s.unchecked, feature));
                     let items = s
                         .unchecked
                         .iter()

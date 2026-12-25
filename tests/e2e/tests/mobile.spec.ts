@@ -1188,7 +1188,7 @@ async function cuePaints(page: Page, wrap: Locator): Promise<boolean> {
   return differingPixels(cued, plain) > CUE_TOLERANCE_PIXELS;
 }
 
-installedTest("Class progression at 390 px: Level stays pinned, the core columns fit, and spells per day sits in a disclosure", async ({ page }) => {
+installedTest("Class progression at 390 px: Level stays pinned, the core columns fit, and the spell table has a part of its own", async ({ page }) => {
   await installLibrary(page);
   const overflow = () =>
     page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
@@ -1211,18 +1211,14 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
   expect(await wrap.evaluate((el) => el.scrollWidth - el.clientWidth), "the core table needs no sideways scroll").toBeLessThanOrEqual(0);
   expect(await cuePaints(page, wrap), "Wizard's core table fits and shows no cue").toBe(false);
 
-  // The spell columns are not in this table; they sit in a closed disclosure with the slot table.
-  const disclosure = page.locator("details.progression-spells").first();
-  await expect(disclosure.locator("summary")).toHaveText("Spells per day");
-  expect((await disclosure.locator("summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await expect(disclosure).not.toHaveAttribute("open", "");
-  await disclosure.locator("summary").click();
-  const slots = disclosure.locator(".progression-table");
+  // The spell columns are not in this table; they have a part of their own (#1159).
+  await expect(page.locator("details.progression-spells")).toHaveCount(0);
+  const slots = page.locator(".spell-panel .progression-table");
   await expect(slots).toBeVisible();
   await expect(slots.locator("thead th")).toHaveText(["Level", "0", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"]);
   await expect(slots.locator("tbody tr:not(.head-again)")).toHaveCount(20);
   expect(await overflow()).toBeLessThanOrEqual(0);
-  expect(await cuePaints(page, disclosure.locator(".table-wrap")), "Wizard's slot table fits and shows no cue").toBe(false);
+  expect(await cuePaints(page, page.locator(".spell-panel .table-wrap")), "Wizard's slot table fits and shows no cue").toBe(false);
 
   // The spell columns are out of the core table, so a Wizard needs no sideways scroll. Monk has
   // four more columns, so its table scrolls. Level keeps its left edge and its opaque background
@@ -1253,10 +1249,10 @@ installedTest("Class progression at 390 px: Level stays pinned, the core columns
   expect(headBackground, "pinned header is opaque").not.toMatch(/rgba|transparent|\//);
   expect(await overflow()).toBeLessThanOrEqual(0);
 
-  // A non-caster has no disclosure, and its core columns fit as well.
+  // A non-caster has no spell table, and its core columns fit as well.
   await page.goto("#/entry/ref/class/fighter");
   await expect(page.locator(".progression-table").first()).toBeVisible();
-  await expect(page.locator("details.progression-spells")).toHaveCount(0);
+  await expect(page.locator(".spell-table")).toHaveCount(0);
   expect(await overflow()).toBeLessThanOrEqual(0);
   // Special keeps at least 90 px, and the iterative attack bonus of level 20 takes one value per
   // line: four lines, all at one left edge, none broken inside a value.
@@ -1349,15 +1345,14 @@ installedTest("Class progression at 1280 px: the spells table has the core table
   await page.goto("#/entry/ref/class/wizard");
   const core = page.locator(".progression-table").first();
   await expect(core).toBeVisible();
-  const disclosure = page.locator("details.progression-spells").first();
-  await disclosure.locator("summary").click();
+  const spells = page.locator(".spell-panel");
   const size = (table: Locator) => table.evaluate((el) => getComputedStyle(el).fontSize);
-  expect(await size(disclosure.locator(".progression-table"))).toBe(await size(core));
+  expect(await size(spells.locator(".progression-table"))).toBe(await size(core));
   // Nothing scrolls at this width, so neither table shows a cue.
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     expect(await cuePaints(page, page.locator(".table-wrap:has(> .progression-table)").first()), `core ${scheme}`).toBe(false);
-    expect(await cuePaints(page, disclosure.locator(".table-wrap")), `slots ${scheme}`).toBe(false);
+    expect(await cuePaints(page, spells.locator(".table-wrap")), `slots ${scheme}`).toBe(false);
   }
 });
 
