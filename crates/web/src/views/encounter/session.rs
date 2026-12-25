@@ -7,7 +7,7 @@ use crate::encounter::saved::{Creature, Encounter, Encounters, Outcome};
 use crate::views::saved_record::Keeper;
 use crate::views::tool::{derive, on, read};
 
-const KEY: &str = "encounters";
+const KEY: &str = "tool:encounter_builder";
 
 /// A sheet with a link, which is there again when the reader comes back.
 #[derive(Clone, Copy, PartialEq)]

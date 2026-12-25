@@ -90,7 +90,7 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
   await expect(sheet(page).locator(".encounter-sum")).toBeVisible();
   await done(page);
 
-  await expect.poll(async () => JSON.parse((await storedMeta(page, "encounters")) ?? "{}").encounters?.[0].creatures.length)
+  await expect.poll(async () => JSON.parse((await storedMeta(page, "tool:encounter_builder")) ?? "{}").encounters?.[0].creatures.length)
     .toBe(2);
   await page.reload();
   await expect(names(page)).toHaveText(["Stone Giant", "Gargoyle"]);
@@ -248,13 +248,13 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
 
-  await writeMeta(page, "encounters", '{"version":2}');
+  await writeMeta(page, "tool:encounter_builder", '{"version":2}');
   await page.reload();
   await expect(page.getByRole("heading", { name: "Your saved encounters can't be read" })).toBeVisible();
   await expect(result(page)).toHaveCount(0);
-  expect(await storedMeta(page, "encounters")).toBe('{"version":2}');
+  expect(await storedMeta(page, "tool:encounter_builder")).toBe('{"version":2}');
   await button(page, "Delete saved encounters").click();
   await button(sheet(page), "Delete").click();
   await expectResult(page, "—", "CR —", "0 XP", "");
-  await expect.poll(async () => JSON.parse(await storedMeta(page, "encounters")).version).toBe(1);
+  await expect.poll(async () => JSON.parse(await storedMeta(page, "tool:encounter_builder")).version).toBe(1);
 });

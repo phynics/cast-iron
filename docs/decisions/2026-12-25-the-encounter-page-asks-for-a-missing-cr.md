@@ -13,7 +13,7 @@ area: ui
 Adds the first page to [the encounter rules](2026-12-24-encounter-rules.md). The owner chose the design in
 issue #912.
 
-- **The record** has the key `encounters` and a version. It holds a list of encounters and the one that is open,
+- **The record** has the key `tool:encounter_builder` and a version. It holds a list of encounters and the one that is open,
   although the first page shows only one, so that several encounters need no other format. `Keeper` keeps its
   rules, as it does for [Fractional bonuses](2026-12-24-fractional-bonuses-saves-its-classes.md).
 - **The name, the printed CR and the CR that counts are saved with a creature.** The result needs no read of the
