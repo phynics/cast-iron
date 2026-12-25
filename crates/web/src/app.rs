@@ -519,6 +519,11 @@ fn Reader(library: Library) -> impl IntoView {
                 (&previous, &route),
                 (Some(Route::FeatChains { .. }), Route::FeatChains { .. })
             ) && route::is_current_arrival())
+            // So does opening a rule or a group of Quick reference.
+            || (matches!(
+                (&previous, &route),
+                (Some(Route::QuickReference(_)), Route::QuickReference(_))
+            ) && route::is_current_arrival())
             // Typing in the Find a book field of Books or Manage books edits `?q=` of the page.
             || previous.as_ref().is_some_and(|p| views::book_find::same_page(p, &route))
             // So does choosing an archetype filter on the class page that is on screen.
@@ -726,6 +731,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::FeatChains { .. }
         | Route::Entry { .. } => "Home",
         Route::Quick
+        | Route::QuickReference(_)
         | Route::Spellcasting
         | Route::AttackRoutine
         | Route::Dice
@@ -834,6 +840,8 @@ fn RouteView() -> impl IntoView {
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
             Route::FeatChains { .. } => Route::feat_chains(),
+            // So are the group and the open rule of Quick reference.
+            Route::QuickReference(_) => Route::QuickReference(Default::default()),
             // The section of a class page is a place on the page that is already on screen: a
             // jump scrolls it and must not rebuild it, which would drop open disclosures and the
             // focus on the switcher. The page reads its section from the route itself. A stop
@@ -920,6 +928,9 @@ fn RouteView() -> impl IntoView {
             id, anchor, book, ..
         } => view! { <Entry id anchor book /> }.into_fresh(),
         Route::Quick => view! { <Quick /> }.into_fresh(),
+        Route::QuickReference(_) => {
+            view! { <views::quick_reference::QuickReference /> }.into_fresh()
+        }
         Route::Spellcasting => view! { <views::spellcasting::Spellcasting /> }.into_fresh(),
         Route::AttackRoutine => view! { <AttackRoutine /> }.into_fresh(),
         Route::Dice => view! { <views::dice::Dice /> }.into_fresh(),
@@ -1070,6 +1081,8 @@ mod tests {
         }
         // Tools holds the quick rule links and interactive tool pages.
         assert_eq!(tab(&Route::Quick), Some("Tools"));
+        let reference = Route::QuickReference(Default::default());
+        assert_eq!(tab(&reference), Some("Tools"));
         assert_eq!(tab(&Route::AttackRoutine), Some("Tools"));
         assert_eq!(tab(&Route::Dice), Some("Tools"));
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));

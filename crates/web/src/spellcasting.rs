@@ -1027,6 +1027,14 @@ impl Worksheet {
                 .is_some_and(|class| class.style == Style::Individual)
     }
 
+    /// The classes in few words, for the Tools page: `Cleric 3 / Wizard 4`, or `3 classes`.
+    pub fn short_roster(&self) -> String {
+        match self.classes.len() {
+            0..=2 => self.roster_summary().replace(" · ", " / "),
+            many => format!("{many} classes"),
+        }
+    }
+
     pub fn roster_summary(&self) -> String {
         self.classes
             .iter()
