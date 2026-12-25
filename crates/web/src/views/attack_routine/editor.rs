@@ -210,7 +210,7 @@ impl Page {
     }
 
     fn open_weapon(self, draft: Draft, opener: Opener) {
-        if untrack(|| self.session.can_edit()) {
+        if untrack(|| self.session.keeper.is_ready()) {
             self.open_form(draft, opener);
         }
     }
@@ -248,9 +248,9 @@ impl Page {
         });
         // The size of the character decides the dice, so the form waits for both reads.
         crate::views::util::effect(move || {
-            if !session.can_edit() {
+            if !session.keeper.is_ready() {
                 // The page says what is wrong with the characters.
-                if session.error().is_some() && waits() {
+                if session.keeper.has_failed() && waits() {
                     self.sheets.close(Close::Done);
                 }
                 return;

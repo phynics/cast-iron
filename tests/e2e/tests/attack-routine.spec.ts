@@ -747,7 +747,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await page.reload();
   await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
 
-  // Another tab adds a weapon. This tab's next change is refused, and Retry loads the other tab's.
+  // Another tab adds a weapon. This tab's next change is refused, and the page takes the other tab's.
   const other = await context.newPage();
   await other.goto("#/quick/attack-routine");
   await add(other, "Club", { use: false });
@@ -755,12 +755,30 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await add(page, "Dagger", { use: false });
   await expect(page.getByRole("alert").filter({ hasText: "changed in another tab" })).toBeVisible();
   expect((await saved())!).not.toContain("Dagger");
-  await button(page, "Retry").click();
+  await expect(button(page, "Retry")).toBeHidden();
   await row(setup(page), "Weapon").click();
   await expect(choose(sheet(page), "^Club")).toBeVisible();
   await expect(choose(sheet(page), "^Dagger")).toHaveCount(0);
   await done(page);
   await other.close();
+
+  // A later visit whose read fails closes the tool until Retry, so nothing is typed in vain.
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "attack_routine_weapons") {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved characters" })).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await button(page, "Retry").click();
+  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved characters" })).toBeHidden();
+  await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
 
   const replacement = buildUpdatedLibrary("ATTACK-UPDATE");
   try {
