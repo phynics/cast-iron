@@ -1,17 +1,18 @@
-name: Delete the caches of a closed pull request
+name: Delete the caches of closed pull requests
 
 # A pull request's caches are readable by that pull request only. After it closes they use
 # space of the 10 GB that all caches share, until GitHub evicts them.
 #
-# pull_request_target runs the workflow file of the base branch with a token that can write,
-# also for a fork. So this job must never check out or run anything of the pull request. It
-# reads only the number of it.
+# It runs from main on a schedule, and not when a pull request closes: that event has no token
+# that can delete for a fork, and GitHub blocks pull_request_target on public repositories.
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 permissions:
   actions: write
+  pull-requests: read
 
 jobs:
   delete:
@@ -22,12 +23,17 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          ids=$(gh api --paginate "repos/$REPOSITORY/actions/caches?ref=refs/pull/$PR_NUMBER/merge&per_page=100" \
-            --jq '.actions_caches[].id')
-          for id in $ids; do
-            # GitHub can evict an entry between the list and this call.
-            gh api --method DELETE "repos/$REPOSITORY/actions/caches/$id" \
-              || echo "::warning::cache $id was not deleted"
+          caches=$(gh api --paginate "repos/$REPOSITORY/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | select(.ref | startswith("refs/pull/")) | "\(.id) \(.ref | split("/")[2])"')
+          numbers=$(echo "$caches" | cut -d' ' -f2 | sort -u)
+          for number in $numbers; do
+            state=$(gh api "repos/$REPOSITORY/pulls/$number" --jq .state)
+            echo "pull request $number is $state"
+            if [ "$state" != closed ]; then continue; fi
+            for id in $(echo "$caches" | grep " $number\$" | cut -d' ' -f1); do
+              # GitHub can evict an entry between the list and this call.
+              gh api --method DELETE "repos/$REPOSITORY/actions/caches/$id" \
+                || echo "::warning::cache $id was not deleted"
+            done
           done
