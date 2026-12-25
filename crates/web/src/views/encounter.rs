@@ -1,0 +1,287 @@
+//! Encounter: the result on top with the five budgets, then the party and the creatures by their
+//! rating. The encounters are saved.
+
+use cast_iron_schema::EntryId;
+use leptos::prelude::*;
+
+use crate::encounter::saved::{
+    Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, matches,
+    range_text, rating_text, ratings,
+};
+use crate::encounter::{Budget, Cr, Difficulty, Level};
+use crate::fmt::count;
+use crate::library::{Library, use_library};
+use crate::route::Route;
+use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::fresh::IntoFresh;
+use crate::views::tool::*;
+use crate::views::util::set_title;
+
+mod by_cr;
+mod creature;
+mod party;
+mod picker;
+mod session;
+
+use session::Open;
+pub(crate) use session::Session;
+
+/// The id of the page's H1, which can take the focus.
+const TITLE: &str = "encounter-title";
+
+const RULES: [(&str, &str); 2] = [
+    (
+        "Rule: designing encounters",
+        "ref/rule/designing-encounters",
+    ),
+    ("Rule: awarding experience", "ref/rule/awarding-experience"),
+];
+
+#[derive(Clone, Copy)]
+struct Page {
+    session: Session,
+    result: Memo<Outcome>,
+    sheets: Sheets,
+    /// The party stands in one row. It stays one until the reader leaves the page, so that no
+    /// creature moves when the last one goes.
+    settled: RwSignal<bool>,
+    shelf: RwSignal<picker::Shelf>,
+    /// The input of the form that adds by CR.
+    draft: RwSignal<by_cr::Draft>,
+    library: StoredValue<Library, LocalStorage>,
+}
+
+impl Page {
+    /// Opens a sheet that has a link.
+    fn open(self, open: Open, opener: Opener) {
+        let shown = self.session.sheet;
+        shown.set(Some(open));
+        let sheet = Sheet::new(move || match open {
+            Open::Creature(id) => creature::sheet(self, id),
+            Open::Sum => sum_sheet(self),
+        });
+        self.sheets
+            .open(sheet.closed(move |_| shown.set(None)), opener);
+    }
+
+    /// The last line of a sheet that changes the result, with the result.
+    fn foot(self) -> Vec<AnyView> {
+        let result = self.result;
+        let said = view! {
+            <p class="encounter-foot">
+                <b>{words(derive(move || result.with(Outcome::headline)))}</b>
+                <span>{words(derive(move || result.with(Outcome::short_text)))}</span>
+            </p>
+        };
+        let mut foot = vec![said.into_fresh()];
+        foot.extend(self.sheets.done());
+        foot
+    }
+}
+
+#[component]
+pub(crate) fn EncounterBuilder() -> impl IntoView {
+    set_title("Encounter");
+    let session = expect_context::<Session>();
+    let saved = session.saved;
+    let page = Page {
+        session,
+        result: memo(move || session.result()),
+        // A level without characters keeps its row until the sheet of the party closes.
+        sheets: Sheets::new(
+            TITLE,
+            on(move |()| {
+                if !saved.with_untracked(|saved| saved.open().is_tidy()) {
+                    saved.update(|saved| saved.open_mut().tidy());
+                }
+            }),
+        ),
+        settled: RwSignal::new(false),
+        shelf: RwSignal::new(picker::Shelf::Closed),
+        draft: RwSignal::new(by_cr::Draft::default()),
+        library: StoredValue::new_local(use_library()),
+    };
+    // The reader followed a link in a sheet and comes back.
+    if let Some(open) = session.sheet.get_untracked() {
+        session.sheet.set(None);
+        if page.sheets.come_back() {
+            page.open(open, None);
+        }
+    }
+    let settles = session.of(|open| open.even().is_none() || !open.creatures().is_empty());
+    crate::views::util::effect(move || {
+        if settles.get() {
+            page.settled.set(true);
+        }
+    });
+    // The way back from dropped input ends with the next change, as every Undo does.
+    crate::views::util::effect(move || {
+        saved.track();
+        let is_dropped =
+            |away: &Option<by_cr::PutAway>| away.as_ref().is_some_and(|away| !away.is_kept());
+        if session.put_away.with_untracked(is_dropped) {
+            session.put_away.set(None);
+        }
+    });
+    let keeper = session.keeper;
+    session.refresh_on_mount();
+    // Another tab may have changed the encounters while this one was out of view.
+    let shown =
+        window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
+    on_cleanup(move || shown.remove());
+
+    let ready = memo(move || keeper.is_ready());
+    let tool = live(move || {
+        if ready.get() {
+            main_parts(page)
+        } else {
+            ().into_any()
+        }
+    });
+    let ask_delete = move |opener| {
+        page.sheets.ask(
+            "Delete saved encounters",
+            "Delete every encounter on this device? You cannot undo this.",
+            "Delete",
+            move || session.reset(),
+            opener,
+        );
+    };
+    let undo = derive(move || {
+        let undo = move |_| {
+            page.sheets.focus_title();
+            session.undo();
+        };
+        Some(Notice {
+            text: session.undo_message()?,
+            actions: vec![("Undo", on(undo))],
+        })
+    });
+    let notices = vec![page.form_notice(), undo];
+    let head = view! {
+        <div class="tool-head">
+            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            <h1 id=TITLE tabindex="-1">"Encounter"</h1>
+        </div>
+    };
+    let parts = vec![
+        head.into_fresh(),
+        keeper.problems(TITLE, on(ask_delete)),
+        announcer(
+            "encounter-announcement",
+            ready.into(),
+            memo(move || page.result.with(Outcome::spoken)),
+        ),
+        tool,
+        toasts(notices.clone()),
+    ];
+    let forward = move || {
+        let kept = (session.put_away)
+            .with_untracked(|away| away.as_ref().is_some_and(by_cr::PutAway::is_kept));
+        kept && page.resume_form()
+    };
+    view! {
+        <div class="wide tool-page encounter-page">
+            <div class="encounter-view">{parts}</div>
+            {page.sheets.dialog_with(notices, forward)}
+        </div>
+    }
+    .into_fresh()
+}
+
+/// The result, the party and the creatures.
+fn main_parts(page: Page) -> AnyView {
+    let session = page.session;
+    let creatures = session.of(Encounter::order);
+    let add = Row::act(
+        "Add a creature",
+        on(move |opener| {
+            (page.sheets).open(Sheet::new(move || picker::sheet(page)), opener);
+        }),
+    );
+    let by_cr = Row::act("Add by CR", on(move |opener| page.add_by_cr(opener)));
+    view! {
+        <div class="encounter-side">{vec![result(page), party::party(page)]}</div>
+        <section class="encounter-creatures" aria-labelledby="encounter-creatures">
+            <div class="tool-rows-head"><h2 id="encounter-creatures">"Creatures"</h2></div>
+            {rows(vec![
+                keyed(creatures, move |id| creature::creature_row(page, id)),
+                add.view(),
+                by_cr.view(),
+            ])}
+        </section>
+    }
+    .into_fresh()
+}
+
+/// The difficulty, which opens its sum, and the budgets, of which one can be the goal.
+fn result(page: Page) -> AnyView {
+    let result = page.result;
+    let of = move |get: fn(&Outcome) -> String| words(derive(move || result.with(get)));
+    let none = derive(move || result.with(|result| result.difficulty().is_none()));
+    let budgets = Budget::ALL.map(|budget| {
+        let xp = derive(move || match result.get().apl {
+            Some(apl) => count(apl.budget(budget).xp()),
+            None => "—".into(),
+        });
+        let is_now = move || result.get().difficulty() == Some(Difficulty::Within(budget));
+        let is_goal = move || result.get().goal == Some(budget);
+        // A second press takes the goal back.
+        let press = move |_| {
+            (page.session.saved).update(|saved| {
+                let encounter = saved.open_mut();
+                encounter.goal = (encounter.goal != Some(budget)).then_some(budget);
+            });
+        };
+        view! {
+            <button type="button" aria-pressed=move || is_goal().to_string()
+                data-now=move || is_now().then_some("") on:click=press>
+                <span>{budget.label()}</span>" "<b>{words(xp)}</b>
+            </button>
+        }
+        .into_any()
+    });
+    let sum = move |event: web_sys::MouseEvent| page.open(Open::Sum, pressed(&event));
+    view! {
+        <section class="encounter-result" aria-label="Result">
+            <button type="button" class="encounter-line" data-none=move || none.get().then_some("")
+                aria-haspopup="dialog" on:click=sum>
+                <b>{of(|result| result.word().into())}</b>" "
+                <b>{of(Outcome::cr_text)}</b>" "
+                <span>{of(Outcome::xp_text)}</span>" "
+                <span>{of(Outcome::toward)}</span>
+            </button>
+            <div class="encounter-budgets" role="group" aria-label="Goal">{Vec::from(budgets)}</div>
+        </section>
+    }
+    .into_fresh()
+}
+
+/// How the result comes about, with the rules.
+fn sum_sheet(page: Page) -> AnyView {
+    let saved = page.session.saved;
+    let lines = live(move || {
+        let parts = saved.with(|saved| saved.open().breakdown()).into_iter();
+        let parts = parts.filter(|lines| !lines.is_empty()).map(|lines| {
+            let lines = lines.into_iter().map(|(name, value)| fact(name, value));
+            rows(lines.collect())
+        });
+        view! { <div class="encounter-sum">{parts.collect::<Vec<_>>()}</div> }.into_any()
+    });
+    let rules = RULES.iter().filter_map(|(name, id)| {
+        let id = EntryId::parse(*id).ok()?;
+        let is_there = (page.library).with_value(|library| library.stub(&id).is_some());
+        is_there.then(|| Row::link(*name, Route::entry(id).href()).view())
+    });
+    let body = vec![lines, rows(rules.collect())];
+    (page.sheets).frame(words("Sum"), ().into_any(), body, page.sheets.done())
+}
+
+#[cfg(test)]
+#[test]
+fn the_rules_of_the_sum_are_published() {
+    let published = include_str!("../../../../sources/published-ids.txt");
+    for (_, id) in RULES {
+        assert!(published.lines().any(|line| line == id), "{id}");
+    }
+}

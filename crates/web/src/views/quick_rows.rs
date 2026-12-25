@@ -67,7 +67,7 @@ pub enum Row {
 
 /// The muted line under the "Tools" row: the worksheets and rule links.
 pub const REFERENCE_DETAIL: &str =
-    "Attack routine · Dice · Spellcasting · Fractional bonuses · Quick reference";
+    "Attack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference";
 
 /// Resolves the stored visits into the rows to show. `resolve` maps a stored id to the entry it
 /// now opens, following an alias and dropping anything that no longer resolves. Two stored ids
