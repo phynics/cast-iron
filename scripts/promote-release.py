@@ -9,6 +9,8 @@ import tomllib
 # A run of a pull request skips these jobs and is a success all the same, so the result of the
 # run is not enough. A name matches a job that equals it or starts with it and a space.
 FULL_RUN_JOBS = ('Content compiler', 'Build the site', 'Chromium shard')
+# A commit without this job in its workflow checked the sizes in the site job.
+SIZE_JOB = 'Size budget'
 
 
 def run(*args):
@@ -92,10 +94,17 @@ def release_problem(commit, replace_failed=False):
     return None
 
 
-def job_problems(jobs):
+def wanted_jobs(commit):
+    """The jobs of a full run of `commit`. An urgent fix on an older release has its older workflow."""
+    workflow = run('git', 'show', f'{commit}:.github/workflows/ci.yml')
+    own = (SIZE_JOB,) if f'name: {SIZE_JOB}' in workflow.replace('\r', '') else ()
+    return FULL_RUN_JOBS + own
+
+
+def job_problems(jobs, wanted):
     """Why `jobs` are not those of a green full run."""
     problems = []
-    for want in FULL_RUN_JOBS:
+    for want in wanted:
         found = [j for j in jobs if j['name'] == want or j['name'].startswith(want + ' ')]
         if not found:
             problems.append(f'no job "{want}"')
@@ -109,6 +118,7 @@ def full_run(commit):
     runs = json.loads(run('gh', 'run', 'list', '--repo', 'phynics/cast-iron',
                           '--workflow', 'ci.yml', '--commit', commit, '--limit', '100',
                           '--json', 'databaseId,headSha,headBranch,event,conclusion,url'))
+    wanted = wanted_jobs(commit)
     refused = []
     for found in runs:
         # A run of a pull request tests its merge with main, not the commit that it names.
@@ -116,7 +126,7 @@ def full_run(commit):
             continue
         jobs = json.loads(run('gh', 'run', 'view', str(found['databaseId']), '--repo', 'phynics/cast-iron',
                               '--json', 'jobs'))['jobs']
-        problems = job_problems(jobs)
+        problems = job_problems(jobs, wanted)
         if not problems:
             return found, refused
         refused.append(f'{found["url"]}: {", ".join(problems)}')

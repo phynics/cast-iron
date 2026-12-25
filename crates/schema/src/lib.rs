@@ -50,6 +50,7 @@ pub mod headings;
 pub mod manifest_check;
 pub mod power;
 pub mod price;
+pub mod race;
 mod release_notes;
 pub mod stat_layout;
 pub mod stat_sets;
@@ -807,6 +808,10 @@ pub enum TypedFields {
     Archetype(ArchetypeFields),
     /// Class options and the items they replace (schema 4).
     ClassOption(ClassOptionFields),
+    /// The facts of a race (phynics/cast-iron-data#663). Only the corpus holds them: the compiler
+    /// writes them to `race-facts.json` and leaves `none` in the library entry.
+    #[cfg(feature = "printed-fields")]
+    Race(Box<race::RaceFields>),
     /// Rule, race, skill, affliction, and trap entries for now.
     None,
 }
@@ -834,6 +839,27 @@ pub struct SpellFields {
     pub saving_throw: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spell_resistance: Option<String>,
+    /// The short line that says the effect (phynics/cast-iron-data#669). Only the corpus holds
+    /// it: the compiler puts its text into `lists.json` and leaves it out of the library entry.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<SpellSummary>,
+}
+
+/// The summary line of a spell, printed in a book or written for this library. `corpus-check`
+/// requires either `written` or a `publication` with a `page`.
+#[cfg(feature = "printed-fields")]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SpellSummary {
+    /// Plain text on one line, word for word as printed for a printed line.
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    /// Written for this library; it names no book.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub written: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -992,6 +1018,18 @@ pub struct TraitFields {
 pub struct RacialTraitFields {
     /// True for an alternate racial trait, which replaces a standard trait of the race.
     pub alternate: bool,
+    /// What the trait does for each race that takes it (phynics/cast-iron-data#663). Only the
+    /// corpus holds this and the two keys below: the compiler moves them to `race-facts.json`.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternate_for: Vec<race::AlternateFor>,
+    /// Senses that a race needs to take the trait.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<race::Sense>,
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gives: Option<race::RaceGives>,
 }
 
 /// A feature that an entry prints under its own heading, and the level it is gained at (corpus

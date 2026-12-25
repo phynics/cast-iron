@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_PREFIX_TERMS: usize = 512;
-const PREFIX_WEIGHT: f32 = 0.5;
 const W_TITLE: f32 = 5.0;
 const W_ALIAS: f32 = 3.0;
 const W_TEXT: f32 = 1.0;
@@ -17,6 +16,11 @@ const BOOST_EXACT_TITLE: f32 = 1000.0;
 /// The rule entry of a condition stands above another entry with the same title, such as the
 /// paladin mercy that ends it (#975).
 const BOOST_CONDITION: f32 = 50.0;
+/// What the rule loses when a class, race or skill has the same name: `wizard` means the class, and
+/// the rule is often only the introduction to its archetypes in one book (#1149). The rule goes down
+/// and the page does not go up, so a creature and a race of one name keep their order.
+const RULE_BELOW_PAGE: f32 = 50.0;
+const PAGE_KINDS: [&str; 4] = ["class", "prestige_class", "race", "skill"];
 const BOOST_RULE_ALIAS: f32 = 600.0;
 const BOOST_TITLE_WORD_PREFIX: f32 = 500.0;
 const BOOST_RULE_ALIAS_PREFIX: f32 = 450.0;
@@ -28,7 +32,6 @@ const BOOST_FEATURE_ALIAS: f32 = 100.0;
 const BOOST_FEATURE_ALIAS_PREFIX: f32 = 75.0;
 const BOOST_PHRASE: f32 = 40.0;
 const PROXIMITY_TOP_K: usize = 200;
-const INFLECTION_WEIGHT: f32 = 0.7;
 /// The share of its score that a document keeps when another name of the query found it.
 const OTHER_NAME_SCALE: f32 = 0.85;
 /// A book-section document is a contents row, not a rule: it takes only this share of the title
@@ -106,6 +109,26 @@ impl PhaseTimer for ProfilingTimer {
     }
 }
 
+/// How a term of the index matches a word of the query.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TermMatch {
+    Exact,
+    /// The term starts with the word.
+    Prefix,
+    /// The term is another form of the word: singular, plural, possessive, base form (#793).
+    Form,
+}
+
+impl TermMatch {
+    fn weight(self) -> f32 {
+        match self {
+            Self::Exact => 1.0,
+            Self::Prefix => 0.5,
+            Self::Form => 0.7,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct TokHit {
     score: f32,
@@ -149,15 +172,15 @@ impl TokenHits {
 struct Matcher {
     exact: Vec<String>,
     prefix: Vec<String>,
-    /// Inflection stems `(stem, query_token_index)` for highlighting (#793).
-    stems: Vec<(String, usize)>,
+    /// Other forms `(form, query_token_index)` for highlighting (#793).
+    forms: Vec<(String, usize)>,
 }
 
 impl Matcher {
     fn is_match(&self, t: &str) -> bool {
         self.exact.iter().any(|q| q == t)
             || self.prefix.iter().any(|p| t.starts_with(p.as_str()))
-            || self.stems.iter().any(|(s, _)| s == t)
+            || self.forms.iter().any(|(s, _)| s == t)
     }
 
     fn token_index(&self, t: &str) -> Option<usize> {
@@ -171,17 +194,26 @@ impl Matcher {
                 })
             })
             .or_else(|| {
-                self.stems
+                self.forms
                     .iter()
                     .find_map(|(s, idx)| (s == t).then_some(*idx))
             })
+    }
+
+    /// Marks the words that the abbreviations of the query stand for.
+    fn mark_written_out(&mut self, words: Vec<String>) {
+        for word in words {
+            if !self.exact.contains(&word) {
+                self.exact.push(word);
+            }
+        }
     }
 
     /// Marks the words of the other names that the query was looked up by.
     fn mark_lookups(&mut self, lookups: &[TitleLookup]) {
         for word in lookups.iter().flat_map(|lookup| &lookup.words) {
             if !self.is_match(word) {
-                self.stems.push((word.clone(), 0));
+                self.forms.push((word.clone(), 0));
             }
         }
     }
@@ -264,13 +296,13 @@ impl SearchIndex {
         true
     }
 
-    /// (term index, weight) pairs for one query token.
-    fn expand(&self, q: &str, allow_prefix_always: bool) -> (Vec<(usize, f32)>, bool) {
+    /// The terms that match one query token, exact match first and other forms last.
+    fn expand(&self, q: &str, allow_prefix_always: bool) -> (Vec<(usize, TermMatch)>, bool) {
         let terms = &self.postings.terms;
         let mut out = Vec::new();
         let exact = terms.binary_search_by(|t| t.as_str().cmp(q)).ok();
         if let Some(i) = exact {
-            out.push((i, 1.0));
+            out.push((i, TermMatch::Exact));
         }
         let use_prefix = allow_prefix_always || exact.is_none();
         if use_prefix {
@@ -296,21 +328,23 @@ impl SearchIndex {
                 // floating-point sums the same between runs.
                 cast_iron_sort::sort(&mut found);
             }
-            out.extend(found.into_iter().map(|i| (i, PREFIX_WEIGHT)));
+            out.extend(found.into_iter().map(|i| (i, TermMatch::Prefix)));
         }
-        // Query-time morphological fallback (#793): preserves exact/prefix priority while
-        // recovering singular/base forms ("grappling" -> "grapple", "spells" -> "spell").
-        for stem in inflection_stems(q) {
-            if let Ok(i) = terms.binary_search_by(|t| t.as_str().cmp(stem.as_str()))
+        for form in word_forms(q) {
+            if let Ok(i) = terms.binary_search(&form)
                 && !out.iter().any(|&(existing, _)| existing == i)
             {
-                out.push((i, INFLECTION_WEIGHT));
+                out.push((i, TermMatch::Form));
             }
         }
         (out, use_prefix)
     }
 
-    fn token_hits<T: PhaseTimer>(&self, expansion: &[(usize, f32)], timer: &mut T) -> TokenHits {
+    fn token_hits<T: PhaseTimer>(
+        &self,
+        expansion: &[(usize, TermMatch)],
+        timer: &mut T,
+    ) -> TokenHits {
         let n = self.meta.docs.len() as f32;
         let m = &self.meta;
         let avg = |a: f32| a.max(1.0);
@@ -323,9 +357,10 @@ impl SearchIndex {
         let mut prefix_docs: Vec<u32> = Vec::new();
         let mut prefix_scores: Vec<f32> = Vec::new();
         let mut has_prefix = false;
-        for &(ti, weight) in expansion {
-            let is_inflection = weight == INFLECTION_WEIGHT;
-            let is_prefix = weight < 1.0;
+        for &(ti, how) in expansion {
+            let weight = how.weight();
+            // Completions and other forms share one IDF.
+            let is_prefix = how != TermMatch::Exact;
             if is_prefix && !has_prefix {
                 has_prefix = true;
                 prefix_scores.resize(m.docs.len(), 0.0);
@@ -339,7 +374,14 @@ impl SearchIndex {
             for p in self.postings.iter(ti) {
                 timer.exit(Phase::Lookup);
                 timer.enter(Phase::Scoring);
-                if is_inflection && map.get(p.doc).is_some() {
+                // Another form adds nothing to a document that the word already found, unless the
+                // form is in the title and the word is not: `cat` in the text of Cat's Grace.
+                let found = if how == TermMatch::Form {
+                    map.get(p.doc)
+                } else {
+                    None
+                };
+                if found.is_some_and(|hit| hit.in_title || p.tf_title == 0) {
                     timer.exit(Phase::Scoring);
                     timer.enter(Phase::Lookup);
                     continue;
@@ -356,9 +398,11 @@ impl SearchIndex {
                     let tf = tf as f32;
                     w * tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * len as f32 / avg(a)))
                 };
-                let s = part(p.tf_title, d.len_title, m.avg_title, W_TITLE)
-                    + part(p.tf_alias, d.len_alias, m.avg_alias, W_ALIAS)
-                    + part(p.tf_text, d.len_text, m.avg_text, W_TEXT);
+                let mut s = part(p.tf_title, d.len_title, m.avg_title, W_TITLE);
+                if found.is_none() {
+                    s += part(p.tf_alias, d.len_alias, m.avg_alias, W_ALIAS)
+                        + part(p.tf_text, d.len_text, m.avg_text, W_TEXT);
+                }
                 if is_prefix {
                     let slot = &mut prefix_scores[p.doc as usize];
                     if *slot == 0.0 && s == 0.0 {
@@ -478,11 +522,9 @@ impl SearchIndex {
                 mask.allows(doc) && self.doc_matches_phrases(doc, &phrases)
             });
             if phrases.is_empty()
-                && qtokens.len() == 1
-                && let Some(abbr) = expand_abbreviation(&qtokens[0])
+                && let Some(written) = written_out(&qtokens)
             {
-                let abbr_tokens: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
-                let extra = self.matching_doc_ids(&abbr_tokens, |doc| mask.allows(doc));
+                let extra = self.matching_doc_ids(&written, |doc| mask.allows(doc));
                 if !extra.is_empty() {
                     docs.extend(extra);
                     cast_iron_sort::sort(&mut docs);
@@ -684,17 +726,13 @@ impl SearchIndex {
 
     /// Builds the reusable highlighter for materializing summary hits.
     pub fn highlighter(&self, query: &Query) -> Highlighter {
-        let (raw_tokens, _) = parse_query_text(&query.text);
+        let (raw_tokens, phrases) = parse_query_text(&query.text);
         let qtokens = self.resolve_tokens(raw_tokens);
         let mut matcher = self.matcher(&qtokens).unwrap_or_else(empty_matcher);
-        if qtokens.len() == 1
-            && let Some(abbr) = expand_abbreviation(&qtokens[0])
+        if phrases.is_empty()
+            && let Some(written) = written_out(&qtokens)
         {
-            for &word in abbr {
-                if !matcher.exact.iter().any(|e| e == word) {
-                    matcher.exact.push(word.to_owned());
-                }
-            }
+            matcher.mark_written_out(written);
         }
         matcher.mark_lookups(&title_lookups(&query.text));
         Highlighter { matcher }
@@ -909,14 +947,9 @@ impl SearchIndex {
         timer: &mut T,
     ) -> Option<(Vec<(u32, f32)>, Matcher)> {
         let base = self.score_docs(qtokens, accept, timer);
-        let Some(abbr) = qtokens
-            .first()
-            .filter(|_| abbreviates && qtokens.len() == 1)
-            .and_then(|q| expand_abbreviation(q))
-        else {
+        let Some(words) = abbreviates.then(|| written_out(qtokens)).flatten() else {
             return base;
         };
-        let words: Vec<String> = abbr.iter().map(|s| (*s).to_owned()).collect();
         let extra = self.score_docs(&words, accept, timer);
         let Some((mut scored, mut matcher)) = base else {
             let (mut scored, matcher) = extra?;
@@ -928,11 +961,7 @@ impl SearchIndex {
         if let Some((extra, _)) = extra {
             merge_other_scores(&mut scored, extra);
         }
-        for word in words {
-            if !matcher.exact.contains(&word) {
-                matcher.exact.push(word);
-            }
-        }
+        matcher.mark_written_out(words);
         Some((scored, matcher))
     }
 
@@ -989,14 +1018,9 @@ impl SearchIndex {
             if prefixed {
                 matcher.prefix.push(q.clone());
             }
-            for stem in inflection_stems(q) {
-                if self
-                    .postings
-                    .terms
-                    .binary_search_by(|t| t.as_str().cmp(stem.as_str()))
-                    .is_ok()
-                {
-                    matcher.stems.push((stem, i));
+            for form in word_forms(q) {
+                if self.postings.terms.binary_search(&form).is_ok() {
+                    matcher.forms.push((form, i));
                 }
             }
         }
@@ -1036,14 +1060,9 @@ impl SearchIndex {
                 return None;
             }
             matcher.exact.push(q.clone());
-            for stem in inflection_stems(q) {
-                if self
-                    .postings
-                    .terms
-                    .binary_search_by(|t| t.as_str().cmp(stem.as_str()))
-                    .is_ok()
-                {
-                    matcher.stems.push((stem, i));
+            for form in word_forms(q) {
+                if self.postings.terms.binary_search(&form).is_ok() {
+                    matcher.forms.push((form, i));
                 }
             }
             if prefixed {
@@ -1063,6 +1082,9 @@ impl SearchIndex {
         let mut scored: Vec<(u32, f32)> = Vec::new();
         let mut nt = String::new();
         let mut alias_buf = String::new();
+        // Where the rules that the query names are in `scored`, and whether it names a page too.
+        let mut named_rules: Vec<usize> = Vec::new();
+        let mut names_page = false;
         timer.enter(Phase::Scoring);
         for &doc in &per_token[min_idx].docs {
             let mut score = 0.0f32;
@@ -1089,9 +1111,13 @@ impl SearchIndex {
             let mut boost = 0.0f32;
             if nt == qn {
                 boost = BOOST_EXACT_TITLE;
-                if d.kind.as_ref() == "rule" && is_condition(&nt) {
-                    boost += BOOST_CONDITION;
+                if d.kind.as_ref() == "rule" {
+                    if is_condition(&nt) {
+                        boost += BOOST_CONDITION;
+                    }
+                    named_rules.push(scored.len());
                 }
+                names_page |= PAGE_KINDS.contains(&d.kind.as_ref());
             } else {
                 let mut exact_alias = false;
                 let mut prefix_alias = false;
@@ -1131,6 +1157,11 @@ impl SearchIndex {
                 boost *= BOOK_SECTION_BOOST_SCALE;
             }
             scored.push((doc, score + boost));
+        }
+        if names_page {
+            for at in named_rules {
+                scored[at].1 -= RULE_BELOW_PAGE;
+            }
         }
         timer.exit(Phase::Scoring);
         Some((scored, matcher))
@@ -1293,7 +1324,7 @@ fn empty_matcher() -> Matcher {
     Matcher {
         exact: Vec::new(),
         prefix: Vec::new(),
-        stems: Vec::new(),
+        forms: Vec::new(),
     }
 }
 
@@ -1411,35 +1442,57 @@ fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
     }
 }
 
-fn inflection_stems(q: &str) -> Vec<String> {
-    let mut stems = Vec::new();
-    if q.len() < 4 || !q.is_ascii() {
-        return stems;
+/// Other forms of a query word that the index may hold instead: the plural and the possessive, whose
+/// apostrophe the index drops (`mage` for Mage's Disjunction), the singular, and the base form of a
+/// verb (`grappling` for `grapple`).
+fn word_forms(q: &str) -> Vec<String> {
+    let mut forms = Vec::new();
+    if q.len() < 3 || !q.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return forms;
     }
-    if q.ends_with("ies") && q.len() > 4 {
-        stems.push(format!("{}y", &q[..q.len() - 3]));
-    } else if q.ends_with("es") && q.len() > 4 {
-        stems.push(q[..q.len() - 2].to_owned());
-    } else if q.ends_with('s') && !q.ends_with("ss") {
-        stems.push(q[..q.len() - 1].to_owned());
+    // `ss` is not a plural, and a word that ends in a hiss takes `es`.
+    let hisses = |w: &str| ["s", "x", "z", "ch", "sh"].iter().any(|e| w.ends_with(e));
+    if !q.ends_with('s') {
+        forms.push(format!("{q}s"));
+        if let Some(stem) = q.strip_suffix('y') {
+            forms.push(format!("{stem}ies"));
+        }
+    }
+    if hisses(q) && (!q.ends_with('s') || q.ends_with("ss")) {
+        forms.push(format!("{q}es"));
+    }
+    if q.len() < 4 {
+        return forms;
+    }
+    if !q.ends_with("ss")
+        && let Some(one) = q.strip_suffix('s')
+    {
+        forms.push(one.to_owned());
+        if let Some(stem) = one.strip_suffix("ie") {
+            forms.push(format!("{stem}y"));
+        } else if let Some(stem) = one.strip_suffix('e')
+            && (hisses(stem) || stem.ends_with('o'))
+        {
+            forms.push(stem.to_owned());
+        }
     }
     if q.ends_with("ed") && q.len() > 4 {
         let s = &q[..q.len() - 2];
-        stems.push(s.to_owned());
-        stems.push(format!("{s}e"));
+        forms.push(s.to_owned());
+        forms.push(format!("{s}e"));
         if s.len() >= 2 && s.as_bytes()[s.len() - 1] == s.as_bytes()[s.len() - 2] {
-            stems.push(s[..s.len() - 1].to_owned());
+            forms.push(s[..s.len() - 1].to_owned());
         }
     }
     if q.ends_with("ing") && q.len() > 5 {
         let s = &q[..q.len() - 3];
-        stems.push(s.to_owned());
-        stems.push(format!("{s}e"));
+        forms.push(s.to_owned());
+        forms.push(format!("{s}e"));
         if s.len() >= 2 && s.as_bytes()[s.len() - 1] == s.as_bytes()[s.len() - 2] {
-            stems.push(s[..s.len() - 1].to_owned());
+            forms.push(s[..s.len() - 1].to_owned());
         }
     }
-    stems
+    forms
 }
 
 fn expand_abbreviation(q: &str) -> Option<&'static [&'static str]> {
@@ -1451,9 +1504,30 @@ fn expand_abbreviation(q: &str) -> Option<&'static [&'static str]> {
         "dr" => Some(&["damage", "reduction"]),
         "sr" => Some(&["spell", "resistance"]),
         "twf" => Some(&["two", "weapon", "fighting"]),
+        "itwf" => Some(&["improved", "two", "weapon", "fighting"]),
+        "gtwf" => Some(&["greater", "two", "weapon", "fighting"]),
+        "clw" => Some(&["cure", "light", "wounds"]),
+        "cmw" => Some(&["cure", "moderate", "wounds"]),
+        "csw" => Some(&["cure", "serious", "wounds"]),
+        "ccw" => Some(&["cure", "critical", "wounds"]),
         "bab" => Some(&["base", "attack", "bonus"]),
         _ => None,
     }
+}
+
+/// The words of a query with every known abbreviation written out. `None` when it has none.
+fn written_out(words: &[String]) -> Option<Vec<String>> {
+    if !words.iter().any(|word| expand_abbreviation(word).is_some()) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for word in words {
+        match expand_abbreviation(word) {
+            Some(long) => out.extend(long.iter().map(|w| (*w).to_owned())),
+            None => out.push(word.clone()),
+        }
+    }
+    Some(out)
 }
 
 fn split_compound<'a>(terms: &[String], q: &'a str) -> Option<(&'a str, &'a str)> {
@@ -1706,6 +1780,24 @@ mod word_walk_tests {
         span.map_or(0.0, |span| {
             25.0 / (1.0 + span.saturating_sub(query.len()) as f32)
         })
+    }
+
+    #[test]
+    fn a_word_has_the_forms_that_names_use() {
+        let forms = |q: &str| word_forms(q).join(" ");
+        assert_eq!(forms("mage"), "mages");
+        assert_eq!(forms("cat"), "cats");
+        assert_eq!(forms("witch"), "witchs witches");
+        assert_eq!(forms("ability"), "abilitys abilities");
+        assert_eq!(forms("blades"), "blade");
+        assert_eq!(forms("runes"), "rune");
+        assert_eq!(forms("abilities"), "abilitie ability");
+        assert_eq!(forms("zombies"), "zombie zomby");
+        assert_eq!(forms("torches"), "torche torch");
+        assert_eq!(forms("potatoes"), "potatoe potato");
+        assert_eq!(forms("cross"), "crosses");
+        assert_eq!(forms("ac"), "");
+        assert_eq!(forms("10th"), "");
     }
 
     #[test]

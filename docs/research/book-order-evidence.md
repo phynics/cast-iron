@@ -2,6 +2,8 @@
 
 > **Retired import.** The evidence below still governs the curated books in the corpus (`books.toml` before corpus format 3, `books/<publication-id>.toml` from it). The `book-order.toml` and upstream order file it names belonged to the retired import (git tag `psrd-last-buildable`) and no longer exist on `main`.
 
+> **Placement scripts.** The nested placement of the first books was written by one script for each book (`scripts/*-nested.py`) and `scripts/printed-chapter-groups.py`. They edited `books.toml`, which corpus format 3 replaced, so they were deleted. Commit `fa821442` is the last one that has them. Their results are in the corpus.
+
 This record distinguishes publisher evidence from the order present in the PSRD dataset. A rule-tree sequence is useful for grouping records, but does not establish printed chapter order. Only chapter titles, first pages, and order are recorded here; no book artwork or PDF text is reproduced.
 
 ## Core Rulebook

@@ -1,8 +1,8 @@
 ---
 title: "The masthead uses the copper skillet as the o in Iron"
 date: 2026-12-17
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-app-icons-are-drawn-from-one-svg"]
 issues: [818, 858]
 prs: []
 area: ui

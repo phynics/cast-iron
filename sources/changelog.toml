@@ -18,6 +18,22 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.4.0"
+corpus = "v0.1.90"
+app = [
+  "Settings can save your stars, books, tools and settings to a file and restore them.",
+  "Race pages open with a card of ability scores, size, speed, vision and languages.",
+  "An index on a race page leads to every trait and to the alternate traits.",
+  "Race pages no longer scroll sideways at very large text.",
+  "Search finds names without their plural or possessive ending, such as cat grace or mage disjunction.",
+  "Abbreviations work inside a longer search, such as improved twf, and clw finds Cure Light Wounds.",
+  "Typing the name of a class, race or skill shows its page before rules of the same name.",
+  "The app no longer pauses for a moment shortly after it starts on older phones.",
+  "The app icon is redrawn: sharp in a browser tab, and without blocks at the edge of the round Android icon.",
+]
+library = []
+
+[[release]]
 version = "1.3.0"
 date = "2026-12-25"
 corpus = "v0.1.90"

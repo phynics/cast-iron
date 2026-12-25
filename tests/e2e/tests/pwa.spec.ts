@@ -37,10 +37,14 @@ test("Application is installable where browser support allows", async ({ page, b
     const right = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
     return Math.abs(button.getBoundingClientRect().right - right);
   })).toBeLessThan(1);
-  const icons = [];
-  for (const [rel, size] of [["icon", 192], ["apple-touch-icon", 180]] as const) {
-    const url = await page.locator(`link[rel="${rel}"]`).evaluate((link: HTMLLinkElement) => link.href);
-    icons.push({ url, size });
+  const icons: { url: string; size: number | null }[] = [];
+  // The drawing has no size of its own; the PNG beside it is for browsers without SVG icons.
+  for (const [link, size] of [
+    ['link[rel="icon"][type="image/svg+xml"]', null],
+    ['link[rel="icon"][type="image/png"]', 192],
+    ['link[rel="apple-touch-icon"]', 180],
+  ] as const) {
+    icons.push({ url: await page.locator(link).evaluate((link: HTMLLinkElement) => link.href), size });
   }
   for (const [purpose, size] of [["any", 192], ["any", 512], ["maskable", 512]] as const) {
     const icon = manifest.icons.find((i: any) => i.sizes === `${size}x${size}` && i.type === "image/png" && i.purpose === purpose);
@@ -66,7 +70,8 @@ test("Application is installable where browser support allows", async ({ page, b
         }),
       url,
     );
-    expect(loaded).toEqual({ w: size, h: size });
+    if (size) expect(loaded).toEqual({ w: size, h: size });
+    else expect(loaded.w, url).toBeGreaterThan(0);
   }
 
   // The service worker controls the page, with a scope that matches the manifest.

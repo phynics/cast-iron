@@ -1,15 +1,17 @@
-//! The texts of a race's racial traits on the race page (#985).
+//! The texts of a race's racial traits on the race page (#985, #1084).
 //!
 //! A core race prints its standard racial traits as a list of links, one entry per trait. The page
-//! adds the text of each entry after its link, read from the library, so the corpus keeps one copy.
-//! An alternate trait in the panel below the text shows what it replaces, from its printed
-//! sentence. The texts come after the first paint; without them the page is the bare lists.
+//! reads those entries with its own, so that the card and the text are whole when they appear
+//! (`race_sections`), and the corpus keeps one copy. An alternate trait in the panel below the text
+//! shows what it replaces, from its printed sentence. Those lines come after the first paint;
+//! without them the panel is the bare list.
 
 use crate::graph::Relations;
 use crate::library::Library;
-use crate::route::{self, Route};
+use crate::race_sections::{Listed, ListedTrait};
+use crate::route;
 use crate::views::related::attached_body;
-use crate::views::rich::{blocks, inlines, plain_text};
+use crate::views::rich::plain_text;
 use cast_iron_schema::{Block, EntryId, EntryKind, Inline, RelationKind, RuleEntry};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -57,45 +59,65 @@ pub fn listed_in(library: &Library, body: &[Block]) -> Option<(usize, Vec<(Entry
     })
 }
 
-/// Every racial trait that the race page shows: the ones its body lists and the ones that name the
-/// race as their parent.
-fn shown_traits(
-    library: &Library,
-    race: &RuleEntry,
+/// The standard traits of a core race with the text of each, for the page's own text. `None` for a
+/// race that prints them itself. Texts that the library cannot read are empty.
+pub async fn read_listed(library: &Library, race: &RuleEntry) -> Option<Listed> {
+    let (at, links) = listed_in(library, &race.body)?;
+    let ids: Vec<EntryId> = links.iter().map(|(id, _)| id.clone()).collect();
+    let mut texts = library
+        .read_entries(&ids, |entry| attached_body(&entry.body))
+        .await
+        .unwrap_or_else(|error| {
+            leptos::logging::warn!("racial trait texts are off: {error}");
+            Vec::new()
+        });
+    let traits = links
+        .into_iter()
+        .map(|(id, name)| {
+            let found = texts.iter().position(|(text, _)| *text == id);
+            let body = found
+                .map(|found| texts.swap_remove(found).1)
+                .unwrap_or_default();
+            ListedTrait { id, name, body }
+        })
+        .collect();
+    Some(Listed { at, traits })
+}
+
+/// The traits of the panel below the text: the ones that name the race as their parent and that
+/// its text does not list.
+pub fn panel_traits(
+    race: &EntryId,
     relations: Option<&Relations>,
+    listed: Option<&Listed>,
 ) -> Vec<EntryId> {
-    let mut ids: Vec<EntryId> = listed_in(library, &race.body)
-        .map(|(_, traits)| traits.into_iter().map(|(id, _)| id).collect())
+    let mut ids: Vec<EntryId> = relations
+        .map(|relations| {
+            relations
+                .sources_of(race, RelationKind::Part)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default();
-    if let Some(relations) = relations {
-        for id in relations.sources_of(&race.id, RelationKind::Part) {
-            if !ids.contains(id) {
-                ids.push(id.clone());
-            }
-        }
+    if let Some(listed) = listed {
+        ids.retain(|id| listed.traits.iter().all(|item| item.id != *id));
     }
     ids
 }
 
-/// Reads the shards of the traits, so that [`load`] finds them in memory. A page that opens at an
-/// anchor or at an offset waits for this: the texts stand above the target and would push it down.
-pub async fn warm(library: &Library, race: &RuleEntry, relations: Option<&Relations>) {
-    let ids = shown_traits(library, race, relations);
-    if let Err(error) = library.read_entries(&ids, |_| ()).await {
+/// Reads the shards of the panel's traits, so that [`load`] finds them in memory. A page that opens
+/// at an anchor or at an offset waits for this: the lines can stand above the target.
+pub async fn warm(library: &Library, ids: &[EntryId]) {
+    if let Err(error) = library.read_entries(ids, |_| ()).await {
         leptos::logging::warn!("racial trait texts are off: {error}");
     }
 }
 
 /// Starts to read the texts. `at_once` is for a page whose shards are in memory (see [`warm`]);
 /// any other page is painted first.
-pub fn load(
-    library: &Library,
-    race: &RuleEntry,
-    relations: Option<&Relations>,
-    at_once: bool,
-) -> TraitTexts {
+pub fn load(library: &Library, ids: Vec<EntryId>, at_once: bool) -> TraitTexts {
     let (read, write) = signal_local(None::<Bodies>);
-    let ids = shown_traits(library, race, relations);
     if ids.is_empty() {
         return read;
     }
@@ -127,37 +149,6 @@ fn body_of<'a>(texts: &'a Option<Bodies>, id: &EntryId) -> Option<&'a [Block]> {
         .iter()
         .find(|(found, _)| found == id)
         .map(|(_, body)| body.as_slice())
-}
-
-/// The standard racial traits as the race page lists them: `Keen Senses: Half-Elves receive …`,
-/// in the form of the races that print the text. The name stays the link to the trait.
-#[component]
-pub fn StandardTraits(traits: Vec<(EntryId, String)>, texts: TraitTexts) -> impl IntoView {
-    let rows = traits
-        .into_iter()
-        .map(|(id, title)| {
-            let href = Route::entry(id.clone()).href();
-            view! {
-                <li>
-                    <strong><a class="xref" href=href>{title}</a></strong>
-                    {move || texts.with(|texts| body_of(texts, &id).map(trait_text))}
-                </li>
-            }
-        })
-        .collect_view();
-    view! { <ul class="race-traits">{rows}</ul> }
-}
-
-/// The text after a trait's name. The first paragraph runs on from the name.
-fn trait_text(body: &[Block]) -> AnyView {
-    match body {
-        [Block::Paragraph { content, .. }, rest @ ..] => {
-            let first = inlines(content);
-            let rest = blocks(&attached_body(rest));
-            view! { ": "{first}{rest} }.into_any()
-        }
-        _ => blocks(&attached_body(body)).into_any(),
-    }
 }
 
 /// The muted line of an alternate trait in the panel, once its text is there.

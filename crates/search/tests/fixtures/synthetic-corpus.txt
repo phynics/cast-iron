@@ -191,3 +191,69 @@ title: Magic
 kind: rule
 source: core
 text: Magic items and spells follow these rules. Fire is a magical effect only when a spell makes it.
+
+id: spell:cats-grace
+title: Cat's Grace
+kind: spell
+source: core
+text: The touched creature moves like a cat and gains a bonus to Dexterity.
+
+id: arc:cat-burglar
+title: Cat Burglar
+kind: archetype
+source: apg
+text: A thief who moves with grace, and as quietly as a cat.
+
+id: spell:mages-disjunction
+title: Mage's Disjunction
+kind: spell
+source: core
+text: Magic items in the area are disjoined, and spells are unraveled.
+
+id: item:runes-of-wealth
+title: Runes of Wealth
+kind: item
+source: apg
+text: A single rune is worth little, and the set is worth a lot.
+
+id: rule:run
+title: Run
+kind: rule
+source: core
+text: You can run as a full-round action.
+
+id: feat:improved-two-weapon-fighting
+title: Improved Two-Weapon Fighting
+kind: feat
+source: core
+text: You get a second attack with your off-hand weapon.
+
+id: class:scout
+title: Scout
+kind: class
+source: core
+text: A long page about the class. A scout reads the land, moves without a sound and strikes first. Hit die, skills, weapons and features of every level follow, and after them come the options.
+
+id: rule:scout-archetypes
+title: Scout
+kind: rule
+source: apg
+text: Archetypes of the scout.
+
+id: monster:troll
+title: Troll
+kind: monster
+source: core
+text: A troll heals.
+
+id: race:troll
+title: Troll
+kind: race
+source: apg
+text: Characters of this race have the traits that are listed here, among them a troll's healing.
+
+id: rule:troll
+title: Troll
+kind: rule
+source: core
+text: The troll.
