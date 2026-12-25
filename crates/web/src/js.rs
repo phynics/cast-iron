@@ -1,6 +1,7 @@
 //! Typed access to `js/bridge.js` and a few small browser helpers.
 //! Everything else in the crate stays in Rust.
 
+use crate::install::plan::BrowserFeatures;
 use js_sys::{Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -109,6 +110,24 @@ pub async fn sleep(ms: u32) {
     });
     let _clear = ClearTimeout(handle.get());
     let _ = JsFuture::from(promise).await;
+}
+
+/// What this browser offers of what an install needs. It only reads; nothing is called.
+pub fn browser_features() -> BrowserFeatures {
+    let get = |target: &JsValue, name: &str| {
+        Reflect::get(target, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)
+    };
+    // A missing parent reads as a missing feature: `Reflect::get` of `undefined` is an error.
+    let has = |target: &JsValue, name: &str| get(target, name).is_truthy();
+    let window: JsValue = js_sys::global().into();
+    BrowserFeatures {
+        // A browser too old to say is not taken for an insecure address.
+        secure_context: get(&window, "isSecureContext").as_bool() != Some(false),
+        cache: has(&window, "caches"),
+        service_worker: has(&get(&window, "navigator"), "serviceWorker"),
+        crypto_subtle: has(&get(&window, "crypto"), "subtle"),
+        indexed_db: has(&window, "indexedDB"),
+    }
 }
 
 /// Lowercase hex SHA-256, from `crypto.subtle`. Fails outside a secure context.

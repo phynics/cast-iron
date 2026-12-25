@@ -26,6 +26,7 @@ app = [
   "Fractional bonuses saves your classes on this device.",
   "Fractional bonuses shows the totals first, with one row for each class.",
   "Sum of each class shows how the fractions of Fractional bonuses add up.",
+  "An insecure address or an old browser now says why nothing can be downloaded.",
 ]
 library = []
 
