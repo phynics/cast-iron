@@ -2025,7 +2025,7 @@ fn lists_variant(value: &str, variant: &str) -> bool {
 }
 
 /// Warns, once per run, about markup that shows as text: emphasis that opens and closes around a
-/// comma, a link whose brackets stand in the wrong order, and an internal name with an underscore
+/// comma or a conjunction, a link whose brackets stand in the wrong order, and an internal name with an underscore
 /// (phynics/cast-iron-data#654).
 fn check_stray_markup(corpus: &Corpus, report: &mut Report) {
     let mut found: Vec<String> = Vec::new();
@@ -2053,11 +2053,11 @@ fn check_stray_markup(corpus: &Corpus, report: &mut Report) {
 
 /// The first fault of `check_stray_markup` in one body line.
 fn stray_markup(line: &str) -> Option<&'static str> {
-    if ["_,_", "_, and_", "_, or_", "_;_"]
+    if ["_,_", "_, and_", "_, or_", "_;_", ")_ or_ [", ")_ and_ ["]
         .iter()
         .any(|run| line.contains(run))
     {
-        return Some("italics around a comma");
+        return Some("italics around a comma or a conjunction");
     }
     let link_path = |rest: &str| {
         let name = rest.trim_start_matches(|c: char| c.is_ascii_lowercase());
@@ -2072,7 +2072,8 @@ fn stray_markup(line: &str) -> Option<&'static str> {
     let letter = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
     line.match_indices("\\_")
         .any(|(at, run)| {
-            letter(line[..at].chars().next_back()) && letter(line[at + run.len()..].chars().next())
+            let next = line[at + run.len()..].chars().next();
+            letter(line[..at].chars().next_back()) && (letter(next) || next == Some(']'))
         })
         .then_some("an internal name")
 }
@@ -3604,7 +3605,7 @@ mod tests {
         for (line, what) in [
             (
                 "_[bleed](ref/spell/bleed)_,_ [light](ref/spell/light)_",
-                Some("italics around a comma"),
+                Some("italics around a comma or a conjunction"),
             ),
             (
                 "**\\[Troll**(family/troll) Blood:\\] Used in items.",
@@ -3613,6 +3614,14 @@ mod tests {
             (
                 "\\[tooth fairies\\](ref/monster/tooth-fairy)",
                 Some("a link with its address as text"),
+            ),
+            (
+                "_[a](ref/spell/a)_ or_ [b](ref/spell/b)_",
+                Some("italics around a comma or a conjunction"),
+            ),
+            (
+                "one [bang\\_](ref/tech-weapon/bang-grenade)",
+                Some("an internal name"),
             ),
             ("**Class:** unchained\\_summoner", Some("an internal name")),
             (
