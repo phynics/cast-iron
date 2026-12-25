@@ -399,10 +399,10 @@ fn vision(item: &Printed) -> (Vec<String>, bool) {
 
 /// The languages that the race speaks, and the ones that a member can choose.
 fn languages(text: &str) -> Option<(String, Option<String>)> {
-    let spoken = match text.split_once(" begin play speaking ") {
-        Some((_, rest)) => rest,
-        None => text,
-    };
+    let after = |lead: &str| text.split_once(lead).map(|(_, rest)| rest);
+    let spoken = after(" begin play speaking ")
+        .or_else(|| after(" speak "))
+        .unwrap_or(text);
     let spoken = spoken.split(". ").next()?.trim_end_matches('.');
     // Without the usual sentence only a plain list is sure to be the spoken languages.
     let spoken = match (listed(spoken), text.contains(" begin play speaking ")) {
@@ -419,6 +419,7 @@ fn languages(text: &str) -> Option<(String, Option<String>)> {
         })
     };
     let bonus = chosen(" can choose from the following bonus languages: ")
+        .or_else(|| chosen(" can choose from the following languages: "))
         .or_else(|| chosen(" can choose from the following: "))
         .map(|names| {
             names
@@ -616,9 +617,17 @@ mod tests {
             )
         );
         assert_eq!(
-            languages("They cannot speak. They can choose from the following: Aklo."),
-            None
+            read(
+                "Merfolk speak Common and Aquan. Merfolk with high Intelligence scores can choose from the following languages: Aboleth, Aklo, and Sylvan."
+            ),
+            ("Common, Aquan".into(), Some("Aboleth, Aklo, Sylvan".into()))
         );
+        for unclear in [
+            "They cannot speak. They can choose from the following: Aklo.",
+            "Kuru speak a tongue of their own.",
+        ] {
+            assert_eq!(languages(unclear), None);
+        }
     }
 
     /// The entries of the compiled library, when this checkout has one.
