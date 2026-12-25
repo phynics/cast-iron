@@ -1775,7 +1775,9 @@ summary = { text = "Damage from the weapon stops regeneration.", written = true 
 markup. A final period is allowed, and the list leaves it out. `publication` is a row of
 `publications.toml`; it does not have to be one of the entry's `source_ids`, because a class list
 can stand in another book than the spell. `page` is the page of the class spell list. A written
-line has at most 75 characters; a printed line has no limit. `corpus-check` refuses a `summary`
+line has at most 96 characters; a printed line has no limit. A row ends a line that is too long
+in an ellipsis, so a written line starts with the most important part, in at most 55 characters
+that are true alone, and a detail can follow. `corpus-check` refuses a `summary`
 with both `written` and a book or with neither, a printed line without a page or with an unknown
 publication, and text that is empty, holds markup or has more than one line.
 
