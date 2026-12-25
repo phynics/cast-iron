@@ -510,7 +510,7 @@ pub(crate) fn check_race_facts(corpus: &Corpus, report: &mut Report) {
 }
 
 /// Why `text` is not one line of plain text.
-fn not_plain(text: &str) -> Option<&'static str> {
+pub(crate) fn not_plain(text: &str) -> Option<&'static str> {
     if text.trim().trim_end_matches('.').is_empty() {
         return Some("is empty");
     }
@@ -523,6 +523,9 @@ fn not_plain(text: &str) -> Option<&'static str> {
     }
     if text.trim() != text {
         return Some("starts or ends with a space");
+    }
+    if !crate::check::entity_references(text).is_empty() {
+        return Some("holds an HTML entity; write the character");
     }
     None
 }

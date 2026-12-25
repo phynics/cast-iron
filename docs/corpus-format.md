@@ -110,6 +110,7 @@ class level and the full body below.
 | `provenance` | array of tables | Optional. `dataset`, `record`, `path` of the upstream record the entry came from. **Frozen history: do not edit it, and leave it out of a new entry.** |
 | `license_refs` | array of strings | Omitted when it equals `[defaults] license_refs` in `corpus.toml` (today `["ogl-1.0a", "legal#community-use"]`). Written only for an entry that differs; an empty list is written as `license_refs = []`. Each value is a licence id from `legal.toml`, or `legal#community-use`. |
 | `relations` | array of tables | `kind` (`part`, `archetype`, `prerequisite`, `variant`, `addon`, `revision`), `target`, and an optional `label`. Labels are closed per kind: `or` on `prerequisite`; `alternate` on `part`; exactly one of `mythic`, `stamina`, `changes` on `addon`; none, `removed`, or `merged` on `revision`; none on `variant` and `archetype`. A feat's prerequisite relations are **derived** from `prerequisite_feats`, one per listed feat, in list order, so they are not stored. Only a prerequisite that the list cannot state stays here: one with a `label` (`or`) or one whose target is not in the list. |
+| `access` | array of tables | Optional, for any kind: who the entry is meant for. See [Access](#access). |
 | `sources` | repeated `[[sources]]` table | Optional. One row per printed citation, in print order. `publication` is a publication id that must also appear in `source_ids`; `page` is optional. See [`[[sources]]`](#sources). |
 | `expanded_in` | repeated `[[expanded_in]]` table | Optional. A book that expands the entry without printing it: `publication` (must not be in `source_ids`), optional `page`, optional `via` entry id. Never membership. See [`[[expanded_in]]`](#expanded_in). |
 
@@ -231,7 +232,7 @@ order:
 |---|---|
 | `spell` | `school` (required), `subschools`, `descriptors`, `levels`, `casting_time`, `components`, `range`, `effects`, `duration`, `saving_throw`, `spell_resistance`, [`summary`](#spell-summary-line) |
 | `feat` | `feat_types`, `prerequisites`, `prerequisite_feats`, `benefit`, `normal`, `special` |
-| `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities` |
+| `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities`, [`family_page`](#family-pages) |
 | `item` | `category`, `price`, `weight`, `slot`, `aura`, `caster_level`, [`weapon_kind`](#weapon-kind), `attributes` |
 | `class` | `class_type`, `hit_die`, `skill_ranks`, `class_skills`, `features` (format 4; see [Feature facts](#feature-facts-format-4)) |
 | `trait` | `category` (required), `detail` |
@@ -239,6 +240,7 @@ order:
 | `race` | [the race facts](#race-facts); a race without facts has `none` |
 | `archetype` | `features` (format 4; see [Feature facts](#feature-facts-format-4)), then `trades` (format 2; see [Trades](#trades)). Format 1: `replaces`, `alters` (printed feature names, in print order), `replaces_features`, `alters_features` (heading anchors of the base class, in print order) |
 | `class_option` | `group` (required slug from `option-groups.toml`), then `ability_type` (see [Ability type](#ability-type-of-a-class-option)), `features` and the same trade keys as `archetype`, with the group's classes as the base classes |
+| `list_row` | `list` (required), `summary`; see [Rule lists and mythic lines](#rule-lists-and-mythic-lines) |
 | `none` | none |
 
 `levels`, `effects`, and `attributes` are arrays of inline tables. `cr` is the
@@ -1791,7 +1793,7 @@ no second field: the compiler takes the id of X from the link in that sentence a
 ## Rule lists and mythic lines
 
 Some pages belong to a list that no typed kind gives: the occult rituals and the universal monster
-rules. The mythic version of a spell is a page of its own, and the spell lists mark its spell. An
+rules. Terms of a stat block get a short text the same way. The mythic version of a spell is a page of its own, and the spell lists mark its spell. An
 entry says which list it is in with `[fields] kind = "list_row"` (phynics/cast-iron#1168). The page
 itself does not change.
 
@@ -1816,8 +1818,16 @@ list = "mythic_spell"
 summary = { text = "The bonus grows with your tier.", written = true }
 ```
 
-`list` is one of `ritual`, `universal_monster_rule` and `mythic_spell`. Only an entry of
-`kind = "rule"` may use it. `summary` is optional and has the same shape and checks as a
+```toml
+[fields]
+kind = "list_row"
+list = "stat_term"
+summary = { text = "CMB is added to maneuver rolls. CMD is the DC against them.", written = true }
+```
+
+`list` is one of `ritual`, `universal_monster_rule`, `mythic_spell` and `stat_term`. Only an entry of
+`kind = "rule"` may use it. A `stat_term` row is on the rule that prints the term, and it needs a
+`summary`. For the other lists `summary` is optional. It has the same shape and checks as a
 [spell summary line](#spell-summary-line).
 
 The other values are read from the printed text, so nothing is typed twice:
@@ -1825,8 +1835,8 @@ The other values are read from the printed text, so nothing is typed twice:
 - A ritual prints `**School** <school> (…) […]; **Level** <1-9>` at the start of a paragraph. The
   row has the school without subschool and descriptors. `corpus-check` refuses a ritual without a
   readable school or level.
-- A monster rule prints `Ex`, `Su` or `Sp` in its first heading, as in `Grab (Ex)`, or else after
-  the bold names of its abilities. Four rules print none. `corpus-check` lists any other rule
+- A monster rule prints `Ex`, `Su` or `Sp` in its first heading, as in `Grab (Ex)`, or else inside
+  the bold names of its abilities, as in `**Walk (Su):**`. Four rules print none. `corpus-check` lists any other rule
   without one.
 - A `mythic_spell` row needs a `mythic` add-on relation to a spell that is on a class list, and a
   spell has one such row. `corpus-check` lists the mythic versions of spells that have no row.
@@ -1836,7 +1846,8 @@ The library entry keeps `kind = "none"`. The compiler writes the rows to the opt
 
 ```json
 {"rituals":[{"id":"ref/spell/…","level":4,"school":"divination","summary":"…"}],
- "universal_monster_rules":[{"id":"ref/umr/grab","ability_types":["Ex"],"summary":"…"}]}
+ "universal_monster_rules":[{"id":"ref/umr/grab","ability_types":["Ex"],"summary":"…"}],
+ "stat_terms":[{"id":"ref/rule/combat-maneuvers","summary":"…"}]}
 ```
 
 A row without a `summary` in the corpus shows the first sentence; for a ritual, the first sentence
@@ -1860,6 +1871,41 @@ family_page = true
 lists every other creature page that has no `cr`, no stat set and no mark. The compiler leaves
 the key out of the library entry and writes the ids in the optional key `family_pages` of
 `rule-lists.json`.
+
+## Access
+
+Some options are meant for a group: the worshipers of a faith, a race, the people of a region. The
+top-level header key `access` of any entry says so (phynics/cast-iron#1168):
+
+```toml
+access = [
+  { who = "ref/faith/gorum", strength = "common" },
+  { name = "Varisia", strength = "typical" },
+]
+```
+
+Each item has exactly one of `who`, the id of an entry, and `name`, plain text for a group that has
+no entry. Several items mean "any of them". `strength` is one of:
+
+| `strength` | Meaning |
+|---|---|
+| `required` | Only this group may use it. |
+| `typical` | Meant for the group. Others need the GM's permission or are exceptions. |
+| `common` | Widespread in the group, but open to all. |
+
+A mark never hides an entry. The formatter keeps the order of the items and writes one per line,
+after `relations`.
+
+`corpus-check` refuses a `who` that is not an entry or is the entry itself, a group that is named
+twice, a `name` that is not plain text or is an id, and a `required` item whose `who` is already a
+prerequisite of the entry.
+
+The library entry does not hold the key. The compiler writes the optional file `access.json`,
+sorted by id:
+
+```json
+{"entries":[["ref/feat/…",[{"who":"ref/faith/gorum","strength":"common"},{"name":"Varisia","strength":"typical"}]]]}
+```
 
 ## Item price
 

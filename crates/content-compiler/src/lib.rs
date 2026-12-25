@@ -1,5 +1,6 @@
 //! Native content compiler: the plain-text corpus to the Cast Iron content library.
 
+mod access;
 pub mod attached;
 pub mod backlinks;
 pub mod book_slots;

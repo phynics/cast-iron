@@ -594,7 +594,7 @@ fn spell_list_markers(body: &str) -> Vec<(usize, &'static str, &'static str)> {
 /// Well-formed HTML entity references in a front-matter string: `&mdash;`, `&times;`, `&#39;`,
 /// `&#x2014;`. The retired import left them in typed fields, where a reader or a filter would see
 /// the literal characters. Broken fragments (`&times&`) are not matched.
-fn entity_references(text: &str) -> Vec<String> {
+pub(crate) fn entity_references(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -1775,6 +1775,7 @@ pub fn check(corpus: &Corpus) -> Report {
     crate::check_race::check_spell_summaries(corpus, &mut report);
     crate::rule_lists::check_rule_lists(corpus, &mut report);
     crate::rule_lists::check_family_pages(corpus, &mut report);
+    crate::access::check_access(corpus, &mut report);
     check_variant_values(corpus, &mut report);
     check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);

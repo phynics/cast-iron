@@ -24,10 +24,17 @@ pub enum RuleList {
     UniversalMonsterRule,
     /// The mythic version of a spell. Its line goes to `lists.json`, not to `rule-lists.json`.
     MythicSpell,
+    /// A short text for a term of a stat block, such as CMB. It explains a value, not an ability.
+    StatTerm,
 }
 
 impl RuleList {
-    pub const ALL: [RuleList; 3] = [Self::Ritual, Self::UniversalMonsterRule, Self::MythicSpell];
+    pub const ALL: [RuleList; 4] = [
+        Self::Ritual,
+        Self::UniversalMonsterRule,
+        Self::MythicSpell,
+        Self::StatTerm,
+    ];
 
     /// The word of the corpus.
     pub const fn slug(self) -> &'static str {
@@ -35,6 +42,7 @@ impl RuleList {
             Self::Ritual => "ritual",
             Self::UniversalMonsterRule => "universal_monster_rule",
             Self::MythicSpell => "mythic_spell",
+            Self::StatTerm => "stat_term",
         }
     }
 }
@@ -70,6 +78,13 @@ pub struct MonsterRuleRow {
     pub summary: String,
 }
 
+/// One term of a stat block, on the rule that prints it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatTermRow {
+    pub id: EntryId,
+    pub summary: String,
+}
+
 /// `rule-lists.json`: the rows of each list, sorted by id.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RuleLists {
@@ -80,4 +95,6 @@ pub struct RuleLists {
     /// Creature pages that describe a family (phynics/cast-iron-data#683).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family_pages: Vec<EntryId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stat_terms: Vec<StatTermRow>,
 }
