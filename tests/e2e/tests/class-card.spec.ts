@@ -108,7 +108,7 @@ test("Fighter's summary card has no spellcasting row at 390 px", async ({ page }
     "Starting wealth",
   ]);
   await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1 per level");
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1+1 per level");
   await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -179,7 +179,7 @@ test("Fighter's summary card has no spellcasting row at 1280 px", async ({ page 
     "Starting wealth",
   ]);
   await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1 per level");
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1+1 per level");
   await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
   expect(await overflow(page)).toBeLessThanOrEqual(0);

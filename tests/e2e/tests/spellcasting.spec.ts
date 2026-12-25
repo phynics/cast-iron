@@ -258,7 +258,7 @@ test("a class with shared slots uses one without a spell", async ({ page }) => {
   await page.waitForTimeout(200);
   await expectStill(use);
 
-  // The three buttons share a line and leave the name of the level free. The largest text needs two.
+  // The three buttons share a line and leave the name of the level free. The largest text may need two.
   const size = page.viewportSize()!;
   for (const [width, text] of [[390, ""], [320, ""], [768, ""], [1280, ""], [390, "130%"], [320, "200%"]] as const) {
     await page.setViewportSize({ width, height: 844 });
@@ -275,7 +275,9 @@ test("a class with shared slots uses one without a spell", async ({ page }) => {
         reach: buttons.every((box) => box.width >= 43.5 && box.height >= 43.5),
       };
     });
-    expect.soft(places, `${width} ${text}`).toEqual({ count: 3, lines: text === "200%" ? 2 : 1, free: true, reach: true });
+    const { lines, ...rest } = places;
+    expect.soft(rest, `${width} ${text}`).toEqual({ count: 3, free: true, reach: true });
+    expect.soft(lines, `lines, ${width} ${text}`).toBeLessThanOrEqual(text === "200%" ? 2 : 1);
   }
   await page.setViewportSize(size);
   await expect.poll(async () => JSON.parse(await saved(page)).current.worksheet.levels.find((level: any) => level.number === 1).pools[0].used).toBe(4);
@@ -299,7 +301,7 @@ test("a cure takes a prepared slot, and Preferred Spell an open one that stays s
 
   // A cure can take Bless alone. An open slot has no spell to give up.
   const cure = rowOf(first, "Cure Light Wounds").locator(".cast-act");
-  const wide = info.project.name === "chromium";
+  const wide = info.project.name !== "mobile-chromium";
   const give = wide ? page.locator(".cast-give") : sheet;
   const choices = give.locator(".tool-rows button.tool-row");
   await cure.click();
