@@ -119,4 +119,9 @@ largest_file_bytes = 30970000
 # Fractional bonuses saves its classes (#1016): the record with its reader and writer, the rules of a saved
 # record that any tool can use, the sheets and the table. The old cards went. Measured 4,487,485 bytes with
 # the code of 1.2.0 and #1048, which came to main meanwhile.
-wasm_bytes = 4490000
+# The backup file (#1049): Settings saves the reader's data to a file and restores it. Storage failures
+# (#1132): recent searches read row by row, the unreadable update switch and the second try at the database
+# connection. Attack routine on `Keeper` (#1131): its own reader and writer of the record went. Measured
+# 4,519,742 bytes, 98,206 over main in CI at 55c2070f, which had none of the three; each was not measured
+# alone.
+wasm_bytes = 4525000
