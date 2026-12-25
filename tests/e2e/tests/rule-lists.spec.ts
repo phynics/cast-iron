@@ -236,3 +236,27 @@ installedTest("The CR menu of templates lists the changes, and a row says the pr
   await page.goto("#/search?q=creature&kind=template");
   await expect(page.locator(".filters").getByRole("button", { name: "CR change: All changes", exact: true })).toBeVisible();
 });
+
+installedTest("The spell table answers the pointer and a press", async ({ page }) => {
+  await installLibrary(page);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("#/entry/ref/class/sorcerer?s=spell-table");
+  const ground = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const known = page.locator(".spell-strip button[aria-pressed=false]").first();
+  await known.scrollIntoViewIfNeeded();
+  const steps = async (target: string, box: { x: number; y: number }) => {
+    await page.mouse.move(2, 2);
+    const rest = await ground(target);
+    await page.mouse.move(box.x, box.y);
+    const hover = await ground(target);
+    await page.mouse.down();
+    const pressed = await ground(target);
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    expect(new Set([rest, hover, pressed]).size, target).toBe(3);
+  };
+  const middle = (box: { x: number; y: number; width: number; height: number } | null) => ({ x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 });
+  await steps(".spell-strip button[aria-pressed=false]", middle(await known.boundingBox()));
+  const row = ".spell-panel:not([hidden]) tbody tr:not(.head-again, .is-chosen):nth-child(4) > td:nth-child(3)";
+  await steps(row, middle(await page.locator(row).first().boundingBox()));
+});

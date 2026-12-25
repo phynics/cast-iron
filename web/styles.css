@@ -3356,6 +3356,16 @@ mark {
   color: var(--accent-ink);
 }
 
+@media (hover: hover) {
+  .spell-strip button[aria-pressed="false"]:hover {
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  }
+}
+
+.spell-strip button[aria-pressed="false"]:active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
 .spell-strip tr:has(button[aria-pressed="false"]) td {
   color: var(--ink-muted);
 }
@@ -3387,6 +3397,7 @@ mark {
   }
 }
 
+.spell-control .spell-panel .rules-table tbody tr:not(.head-again):active > *,
 .spell-control .spell-panel .rules-table tbody tr.is-chosen > * {
   background: color-mix(in srgb, var(--accent) 15%, var(--surface));
 }
