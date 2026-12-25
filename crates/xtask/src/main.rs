@@ -4,6 +4,7 @@ mod aon_coverage;
 mod docs_index;
 mod feature_map;
 mod legacy_sections;
+mod notices;
 mod stylesheet;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -882,6 +883,9 @@ fn build_site(args: &[String]) -> Result {
     fs::write(dist.join(".nojekyll"), "").map_err(|e| e.to_string())?;
     content_address_snippets(&dist)?;
     stylesheet::publish(&dist)?;
+    // A shell file, so the worker stores it and the Legal page can show it offline.
+    let path = dist.join(cast_iron_schema::CRATE_LICENSES_FILE);
+    fs::write(&path, notices::generate()?).map_err(|e| format!("{}: {e}", path.display()))?;
     finish_shell(&dist)
 }
 
@@ -1481,6 +1485,8 @@ fn check() -> Result {
     docs_index::check(&root())?;
     let changelog = read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
     changelog_names_corpus(&changelog, read_corpus_pin()?.tag.as_deref())?;
+    // Fails for a license that may not ship and for a notice that is missing.
+    notices::generate()?;
     run("cargo", &["fmt", "--all", "--", "--check"])?;
     run(
         "cargo",

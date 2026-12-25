@@ -12,8 +12,8 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::util::{Shared, local_resource};
 use cast_iron_schema::{
-    CoverageReport, EntryId, Exclusion, LegalNotices, PublicationLicense, Rejection,
-    RelationCoverage,
+    CRATE_LICENSES_FILE, CoverageReport, EntryId, Exclusion, LegalNotices, PublicationLicense,
+    Rejection, RelationCoverage,
 };
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -42,6 +42,13 @@ pub fn Legal() -> impl IntoView {
             }.into_fresh(),
             Some(Ok(legal)) => legal_view(legal).into_fresh(),
         })}
+        <section aria-labelledby="software">
+            <h2 id="software" tabindex="-1">"App libraries"</h2>
+            <p>"The app is built with open-source Rust libraries."</p>
+            {lazy_details("crate-licenses", "License notices of the libraries".to_string(), || {
+                view! { <CrateLicenses /> }.into_any()
+            })}
+        </section>
         <h2 id="coverage" tabindex="-1">"Coverage"</h2>
         {move || coverage.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
@@ -72,6 +79,22 @@ pub fn Legal() -> impl IntoView {
             // Both files have settled, so the disclosure is built once and keeps its state.
             datasets.zip(report).and_then(|(datasets, report)| maintainer_details(datasets, report))
         }}
+    }
+}
+
+/// The notices file of the app shell. The worker has it, so it opens offline.
+#[component]
+fn CrateLicenses() -> impl IntoView {
+    let text = local_resource(crate::content_cache::shell_text(CRATE_LICENSES_FILE));
+    view! {
+        {move || text.with(|state| match state {
+            None => view! { <p class="status" role="status">"Loading…"</p> }.into_any(),
+            Some(Ok(text)) => view! { <pre class="legal-text">{text.clone()}</pre> }.into_any(),
+            Some(Err(error)) => view! {
+                <p class="error" role="alert">"Could not open the license notices."</p>
+                {crate::views::util::recovery_details(error.clone())}
+            }.into_any(),
+        })}
     }
 }
 
@@ -213,6 +236,7 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
         links.push(("notice-pending", "Section 15 notice pending"));
     }
     links.push(("dataset", "Dataset"));
+    links.push(("software", "App libraries"));
     links.push(("coverage", "Coverage"));
     view! {
         {contents_links(links)}
