@@ -116,4 +116,6 @@ largest_file_bytes = 30970000
 # and #1080, which came after the measurements above.
 # Fractional bonuses saves its classes (#1016): the record with its reader and writer, the rules of a saved
 # record that any tool can use, the sheets and the table. The old cards went. Measured 4,475,591 bytes.
-wasm_bytes = 4479000
+# With the code of 1.2.0, which came to main after that, and a record that takes the one of another tab at once,
+# measured 4,485,463 bytes.
+wasm_bytes = 4488000
