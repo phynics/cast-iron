@@ -427,7 +427,7 @@ test("a failed save, a failed read and another tab lose nothing", async ({ page,
   await expect(changed).toBeHidden();
   await expect.poll(spent).toBe(1);
 
-  // A later visit whose read fails keeps the worksheet, and a change is still saved.
+  // A later visit whose read fails closes the tool until `Retry`, so nothing is cast in vain.
   await page.evaluate((key) => {
     const get = IDBObjectStore.prototype.get;
     IDBObjectStore.prototype.get = function (name: IDBValidKey) {
@@ -441,8 +441,11 @@ test("a failed save, a failed read and another tab lose nothing", async ({ page,
   }, KEY);
   const unread = page.getByRole("alert").filter({ hasText: "Could not read the saved worksheet" });
   await expect(unread).toBeVisible();
-  await first.getByRole("button", { name: "Restore Sanctuary" }).click();
+  await expect(first).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create", exact: true })).toHaveCount(0);
+  await press(page, "Retry");
   await expect(unread).toBeHidden();
+  await first.getByRole("button", { name: "Restore Sanctuary" }).click();
   await expect.poll(spent).toBe(0);
 
   // Undo is for the worksheet that this tab changed last, and the other tab has another one.

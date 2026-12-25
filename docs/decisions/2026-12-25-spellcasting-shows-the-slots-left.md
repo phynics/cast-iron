@@ -27,7 +27,8 @@ names of its buttons.
   with its rule. `Cast` asks which spell is given up. The app does not decide whether a rule allows it.
 - **A change is on screen at once** and is saved after it, by the shared `Keeper`. No button waits. A change
   that could not be saved stays on screen with `Retry`. When another tab has changed the worksheet, the
-  page takes that one at once and says that the last change is lost.
+  page takes that one at once and says that the last change is lost. A later read that fails closes the tool
+  until `Retry`.
 - **`Use one` spends a shared slot without a spell.** The counters of the first worksheet asked for no
   spells, so a sorcerer can have none in the record.
 - **Undo in place of a question,** with one exception. The device keeps one previous worksheet. An import or a
