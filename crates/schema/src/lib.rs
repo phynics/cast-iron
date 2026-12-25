@@ -52,6 +52,7 @@ pub mod power;
 pub mod price;
 pub mod race;
 mod release_notes;
+pub mod rule_lists;
 pub mod stat_layout;
 pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
@@ -812,6 +813,10 @@ pub enum TypedFields {
     /// writes them to `race-facts.json` and leaves `none` in the library entry.
     #[cfg(feature = "printed-fields")]
     Race(Box<race::RaceFields>),
+    /// A row of a list of rules, or the mythic line of a spell (phynics/cast-iron#1168). Only the
+    /// corpus holds it: the compiler leaves `none` in the library entry.
+    #[cfg(feature = "printed-fields")]
+    ListRow(rule_lists::ListRowFields),
     /// Rule, race, skill, affliction, and trap entries for now.
     None,
 }
@@ -958,6 +963,12 @@ pub struct CreatureFields {
     /// The ability scores, in STR, DEX, CON, INT, WIS, CHA order. `-` where none applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abilities: Option<[String; 6]>,
+    /// The page describes a family and is not a creature that can be met
+    /// (phynics/cast-iron-data#683). Only the corpus holds it: the compiler lists the id in
+    /// `rule-lists.json` and leaves the key out of the library entry.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub family_page: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

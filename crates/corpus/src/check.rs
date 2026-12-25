@@ -964,7 +964,7 @@ fn field_display_texts(fields: &TypedFields) -> Vec<(&'static str, &str)> {
                 out.extend(row.note.as_deref().map(|note| ("alternates", note)));
             }
         }
-        TypedFields::None => {}
+        TypedFields::ListRow(_) | TypedFields::None => {}
     }
     out
 }
@@ -1019,6 +1019,7 @@ pub fn fields_kind(fields: &TypedFields) -> &'static str {
         TypedFields::Race(_) => "race",
         TypedFields::Archetype(_) => "archetype",
         TypedFields::ClassOption(_) => "class_option",
+        TypedFields::ListRow(_) => "list_row",
         TypedFields::None => "none",
     }
 }
@@ -1035,6 +1036,7 @@ pub fn fields_match(kind: EntryKind, fields: &TypedFields) -> bool {
         TypedFields::Race(_) => kind == EntryKind::Race,
         TypedFields::Archetype(_) => kind == EntryKind::Archetype,
         TypedFields::ClassOption(_) => kind == EntryKind::ClassOption,
+        TypedFields::ListRow(_) => kind == EntryKind::Rule,
         TypedFields::None => matches!(
             kind,
             EntryKind::Rule
@@ -1771,6 +1773,8 @@ pub fn check(corpus: &Corpus) -> Report {
     check_weapon_kinds(corpus, &mut report);
     crate::check_race::check_race_facts(corpus, &mut report);
     crate::check_race::check_spell_summaries(corpus, &mut report);
+    crate::rule_lists::check_rule_lists(corpus, &mut report);
+    crate::rule_lists::check_family_pages(corpus, &mut report);
     check_variant_values(corpus, &mut report);
     check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
@@ -2554,6 +2558,7 @@ fn fields_are_empty(fields: &TypedFields) -> bool {
                 && fields.special_attacks.is_none()
                 && fields.special_qualities.is_none()
                 && fields.abilities.is_none()
+                && !fields.family_page
         }
         TypedFields::Item(fields) => {
             fields.category.is_none()
@@ -2576,6 +2581,7 @@ fn fields_are_empty(fields: &TypedFields) -> bool {
         TypedFields::Race(fields) => **fields == Default::default(),
         TypedFields::Archetype(fields) => fields.trades.is_empty(),
         TypedFields::ClassOption(fields) => fields.group.is_empty() && fields.trades.is_empty(),
+        TypedFields::ListRow(_) => false,
         TypedFields::None => true,
     }
 }
