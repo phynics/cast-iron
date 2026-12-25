@@ -37,6 +37,9 @@ app = [
   "Haunts can be filtered and ordered by CR.",
   "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
   "The Legal page shows the licenses of the libraries that the app uses.",
+  "Class pages have an index of every part and feature, always open on a wide screen.",
+  "The top of a class page shows its basics in less space.",
+  "A box at the top of a class opens its spell list or one spell level.",
 ]
 library = []
 

@@ -8,6 +8,7 @@ use send_wrapper::SendWrapper;
 use std::future::Future;
 use std::ops::Deref;
 use std::rc::Rc;
+use wasm_bindgen::JsCast;
 
 /// What the counts on Browse and category pages are. They are totals for the active books and do
 /// not change with a search query or filter; Search shows filter-conditional counts instead.
@@ -43,6 +44,31 @@ impl<T> Deref for Shared<T> {
     type Target = T;
     fn deref(&self) -> &T {
         &self.0
+    }
+}
+
+/// Keeps the current link of a row that scrolls sideways in sight, now and whenever `track` says
+/// that another one is current: an address can open a part whose link is out of sight.
+pub fn reveal_current(row: NodeRef<leptos::html::Ul>, track: impl Fn() + 'static) {
+    effect(move || {
+        track();
+        request_animation_frame(move || {
+            if let Some(row) = row.try_get_untracked().flatten()
+                && let Ok(Some(link)) = row.query_selector("a[aria-current]")
+                && let Some(link) = link.dyn_ref::<web_sys::HtmlElement>()
+            {
+                reveal_link(&row, link);
+            }
+        });
+    });
+}
+
+/// The positioned row is the offset parent of each link. Leave page scrolling to the browser.
+pub fn reveal_link(row: &web_sys::HtmlElement, link: &web_sys::HtmlElement) {
+    let left = link.offset_left();
+    let right = left + link.offset_width();
+    if left < row.scroll_left() || right > row.scroll_left() + row.client_width() {
+        row.set_scroll_left(left - (row.client_width() - link.offset_width()) / 2);
     }
 }
 
@@ -130,7 +156,6 @@ pub fn at_least_64rem() -> ReadSignal<bool> {
 
 /// Whether the media query holds. It is read on load and followed while the owner lives.
 pub fn matches_media(query: &str) -> ReadSignal<bool> {
-    use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     let (wide, set_wide) = signal(false);
     let Some(query) = web_sys::window().and_then(|w| w.match_media(query).ok().flatten()) else {

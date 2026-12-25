@@ -1066,7 +1066,7 @@ impl Renderer {
     }
 }
 
-/// A heading where a class page section starts is the target of the switcher's link: it carries
+/// A heading where a class page section starts is the target of a link of the index: it carries
 /// `data-class-section` and can take focus (`tabindex="-1"`), and no other heading does.
 ///
 /// The element is the outline's (`level.element`), so an entry never skips a level below the

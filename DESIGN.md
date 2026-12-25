@@ -11,11 +11,11 @@ The file has six layers, from the most general to the most specific: Foundations
 All tokens are custom properties in `web/styles.css`. The color tokens have a light and a dark value (the dark ones in `:root:not([data-theme="light"])` under `prefers-color-scheme: dark`, and in `:root[data-theme="dark"]`).
 
 - **Colors:** `--bg`, `--surface`, `--surface-2`, `--ink`, `--ink-muted`, `--ink-dim`, `--line`, `--control-edge`, `--border` (the shorthand `1px solid var(--line)`), `--accent`, `--accent-ink`, `--focus`, `--error`, `--error-bg`, `--ok`, `--mark-bg`, `--mark-ink`, `--mark-title-bg` (under a match in a result title, which keeps the accent color), `--backdrop` (the `rgba(0, 0, 0, 0.45)` scrim behind a modal dialog: Quick search, the install guide, the panic notice), `--shadow-edge`.
-- **Control edges.** `--line` is for dividers, rules and cards; it is 1.44:1 (light) and 1.94:1 (dark) against the page and is not an edge to find a control by. When a border is the control's visible edge, it uses `--control-edge` (WCAG 1.4.11, at least 3:1): `#857a6d` in the light theme (3.67:1 on `--bg`, 3.32:1 on `--surface-2`), `#857a6e` in the dark one (4.48:1 on `--bg`, 3.24:1 on `--surface-2`). It applies to the filter menu button and the Filters toggle, unselected scope pills, spell-level tabs, filter chips, the book-section Jump links, the section switcher and the previous/next steps. The states keep their own borders: `--accent` for selected or narrowed, and `--ink-muted` for `.btn` and text fields. Cards, the disclosure row, lists and dividers stay `--line`.
+- **Control edges.** `--line` is for dividers, rules and cards; it is 1.44:1 (light) and 1.94:1 (dark) against the page and is not an edge to find a control by. When a border is the control's visible edge, it uses `--control-edge` (WCAG 1.4.11, at least 3:1): `#857a6d` in the light theme (3.67:1 on `--bg`, 3.32:1 on `--surface-2`), `#857a6e` in the dark one (4.48:1 on `--bg`, 3.24:1 on `--surface-2`). It applies to the filter menu button and the Filters toggle, unselected scope pills, spell-level tabs, filter chips, the book-section Jump links, the index bar and the spell list box of a class page, and the previous/next steps. The states keep their own borders: `--accent` for selected or narrowed, and `--ink-muted` for `.btn` and text fields. Cards, the disclosure row, lists and dividers stay `--line`.
 - **Type:** `--font-text`, `--font-display`, `--font-mono`, `--leading` (1.55), `--leading-tight` (1.2), `--step--2` to `--step-3` (see Type scale).
 - **Space:** `--space-1` to `--space-6` (0.25, 0.5, 0.75, 1, 1.5 and 2.5 rem).
 - **Shape:** `--radius` (6 px) for rectangles; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
-- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--nav-h` (3.5rem), `--letter-h` (3rem), and `--switcher-h` (`calc(var(--touch) + 2 * var(--space-2))`), which `web/styles.css` declares in a second `:root` rule beside the section switcher, not in the first block.
+- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--nav-h` (3.5rem), `--letter-h` (3rem), and `--index-bar-h` (`calc(var(--touch) + 2 * var(--space-2))`; 0 from 64rem, where a page has no index bar), which `web/styles.css` declares in a second `:root` rule beside the page index, not in the first block.
 
 No block has an accent bar at its left. The stat block stands between two accent rules, which are part of
 the identity (see Stat block).
@@ -39,7 +39,7 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 - **Value cells wrap between words.** A facts row (`.facts > div`) is a flex row that wraps: the term keeps a column (9 rem, or 6.5 rem below 30 rem; wider for a longer word) and the value takes at least 11 rem beside it. When both do not fit, the value drops under the term. A line of a stat block runs its label and value in, so it wraps as text; its strip changes its columns with the width of the block (see Stat block). Values and headings use `overflow-wrap: break-word`, never `anywhere` (it lets a flex item shrink to a letter): a word splits only when it alone is wider than the line.
 - **Masthead.** On a phone the wordmark scales into the space left by the controls so Search stays at the right edge of a single row. The wide form does the same: below 44 rem of its own width the wordmark gives way, and below 38 rem the tab labels become visually hidden.
 - **A name beside a count, a field beside a button.** The row wraps when the two do not fit: the count, the school of a spell, `Review`, `Cancel` or `Filters` takes the line below. The name keeps its words whole (`overflow-wrap: break-word`, never `anywhere` on a name that can shrink) and no name ends in an ellipsis on a row that wraps. At the usual size nearly every such row is still one line at 320 px.
-- **Short views.** The bars that stay at the top are sized in rem, so a phone held sideways or large text gives them most of the view. Below 22 rem of height the masthead scrolls away with the page, and below 14 rem the bar under it too (the letter bar, the section switcher, the mode bar and result line of a tool). The bottom tab bar stays. `short_view.rs` measures the view in real rem with a hidden box and writes `data-short` on the root element, so the rule covers the root size, page zoom and a larger default font alike (`docs/decisions/2026-12-23-a-short-view-lets-the-pinned-bars-scroll-away.md`). Position a sticky element with `--pinned-top`, not with `--header-h`.
+- **Short views.** The bars that stay at the top are sized in rem, so a phone held sideways or large text gives them most of the view. Below 22 rem of height the masthead scrolls away with the page, and below 14 rem the bar under it too (the letter bar, the bar of the page index, the mode bar and result line of a tool). The bottom tab bar stays. `short_view.rs` measures the view in real rem with a hidden box and writes `data-short` on the root element, so the rule covers the root size, page zoom and a larger default font alike (`docs/decisions/2026-12-23-a-short-view-lets-the-pinned-bars-scroll-away.md`). Position a sticky element with `--pinned-top`, not with `--header-h`.
 
 | Token | Size | Used for |
 |---|---|---|
@@ -62,8 +62,7 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 
 | Breakpoint | What changes |
 |---|---|
-| 23.99rem (max) | The class section switcher's links tighten their padding |
-| 30rem (max) | `main` side padding drops to `--space-3`; stat rows and the progression table tighten; the switcher's bleed shrinks |
+| 30rem (max) | `main` side padding drops to `--space-3`; stat rows and the progression table tighten; the bleed of the index bar shrinks |
 | 36rem | Home's category cards and Starred cells go from one to two columns; the book page's Previous and Next steps sit side by side |
 | 40rem | The relation lists take two columns |
 | 48rem | The bottom bar becomes the header's top nav; the filter menu's rows flow into columns |
@@ -481,7 +480,7 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 2. The head: the `h1` with the star beside it, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification).
 3. Notices: a book that is turned off, a revision in force, and a collision of revisions.
 4. The original-text disclosure of a revised entry.
-5. On a class page, the summary card and the section switcher, and `On this page` where the page keeps it. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).
+5. On a class page, the summary card, the spell list box and the page index. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).
 6. The body, ending in the footnotes group.
 7. The `Sources:` line, the `Expanded in:` line, the `Other printings:` line and the Archives of Nethys line.
 8. The relation panels (see Attached entries for the add-ons, and the related panels for the rest).
@@ -640,63 +639,69 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 
 #### Class summary card
 
-A class page opens with `section.class-card.stat-block`, directly under the metadata line: the lines
-of a stat block between its two accent rules, without a strip. Lines, in order: Hit Die, Base attack (`Good · +1 per
-level`), Good saves, Skill ranks, Class skills, Alignment, Starting wealth, Spellcasting. A row
-appears only with a reliable value, so a prestige class shows four rows (five when its table has
-spell levels of its own) and a non-caster has no Spellcasting. Class skills lists the names by
-ability directly in the card, one step in below the label; on a phone their wrapped lines have no hanging
-indent, so that the text of the page starts on the first screen. Spellcasting ends with a `.page-link` to the class's spell list. The
-card replaces the printed bold-label paragraphs it shows; it does not repeat them.
+A class page opens with `section.class-card.stat-block`, directly under the metadata line: a stat block
+that starts with its strip. The strip (`.strip-class`) has Hit Die, Attack (`+1`, `+¾` or `+½`), Good saves
+(`Fort, Will`) and Skill ranks (`2 + Int`), in one row, and in two rows when the card is under 17rem wide.
+A screen reader hears the attack bonus as `+3/4 per level`. The lines follow: Class skills, Alignment,
+Starting wealth, Spellcasting. Class skills are one run of text: each ability in the muted ink, then its
+skills. A value appears only when it is reliable. The card replaces the printed bold-label paragraphs it
+shows; it does not repeat them.
 
 On a class or prestige-class page the reference panels are closed rows at the page end, on every
-width (see Reference panels). A wide class page is one column with no side panel.
+width (see Reference panels).
 
-#### Class section switcher
+#### Spell list box
 
-A class page with at least three stops (Overview and two more) has `nav.section-switcher` under the
-summary card: **Overview · Requirements · Table · Features · Options · Archetypes · Favored · Spells**, only the stops the
-class has (Wizard and Arcanist seven, Fighter five). At 390 px four stops take the tighter padding and
-five or more also use `--step--2` type. The bar stays one row high and scrolls horizontally
-when needed to reveal the marked stop, including on a direct load or history jump.
-Table (accessible name `Class Table`) starts at the heading above the class progression table, and
-Features at the `Class Features` heading after it. When the page's only `Class Features` heading is the
-one above the table, Features starts at the first paragraph after the table (#918; decision
-`docs/decisions/2026-12-22-class-table-stop-and-scroll-mark.md`).
-Options is the stop of a base class that has an
-option group (see "Options section"). Requirements starts at the top-level `Requirements` heading,
-and Favored at the top-level `Favored Class Bonuses` heading. The section links the Advanced Race
+A class with a spell list has `nav.spell-box` under the card (#1082): one box with a hairline between its
+cells. The first cell reads `Spell list` over the number of spells and opens the list. Each spell level has a
+cell, a numeral over a count, that opens that level. More than four levels take two rows on a phone, and
+the first cell fills the space that is left; from 40rem of its own width the box is one row. A class that casts
+from the list of another class has the box of that list, with its name (`Sorcerer spell list`). `?s=spells`
+opens the page at the box. A class without spells has no box.
+
+#### Page index
+
+A long page whose text has parts and features has an index (`views/page_index.rs`; a class page since #1083,
+decision `docs/decisions/2026-12-25-class-page-is-the-printed-page-with-an-index.md`). It is one
+`nav[aria-label="Sections"]` with a link for the top of the page, each part and, one step in, each feature.
+A feature has its ability tag in muted italics and its level at the right; a part that lists items has their
+number there (`95 + 43` for two groups of options). The last row can lead out of the page, in the accent and
+with a chevron: `Spell list 650`.
+
+- **Below 64rem: a bar and a panel.** The bar is one 44 px button on an opaque `--bg` that runs to the page
+  gutters, with a short fade under its edge. It sticks at `--pinned-top` and names the place on screen on
+  one line, `Class features › Channel Energy (Su)`. Where both do not fit, the part is cut first; where it
+  would keep only a few letters, the feature stands alone. A screen reader hears both. A tap opens the list
+  from the bar to the bottom navigation, with the current row in view and in focus. Rows are 44 px with a
+  hairline, and all have the inset of the current one, so no text moves with the mark. A choice,
+  Escape and a tap beside the list close it; after the last two the focus returns to the button.
+- **From 64rem: a column** of 17rem, or 28 % of the page when that is less, at the left of the text on its whole
+  length. It sticks and scrolls by itself. There is no bar. The breadcrumb and the head of the entry stand
+  above both columns, and the star stands at the right edge of the text.
+- **The current row** is accent text on a tint of the accent with a 3 px accent bar at its left, and has
+  `aria-current="true"`. It is the place in view: it follows scrolling, and scrolling changes no address,
+  history entry or focus and announces nothing. A chosen row is marked at once and stays marked until the
+  reader scrolls away from it. The list does not scroll by itself while a pointer is on it.
+- **A row is a link.** It moves the page to its place and the focus to the heading there. A part with a fixed
+  name has the address `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes` or
+  `?s=favored-class-bonuses`; any other heading has `?a=<anchor>`. Each jump is a history entry. The page is
+  not built again, and the filters of its lists stay.
+- **The page stays one document,** so Find in page and a screen reader's heading list reach every part.
+- A page with fewer than three rows has no index and keeps `On this page`.
+
+On a class page `Class table` starts at the heading above the class progression table, and `Class features` at
+the `Class Features` heading after it, or at the first paragraph after the table when the page has one
+heading for both (#918). The section of the favored class options links the Advanced Race
 Guide for the general rules and lists the races that print an option for the class (#942; decision
 `docs/decisions/2026-12-24-class-pages-list-favored-class-options.md`): one row per race in name
 order, the race's name as the row's heading and as a link to that option on the race page, then the
 printed text. One line counts the rows, and one more counts the races left out because their books
 are off. A class that no race names keeps its directions to the Races list.
-A prestige class has Overview, Requirements, Table
-and Features and gets the bar (#443): its
-introduction can run past 2,000 px at 390 px before the Requirements. The bar replaces the
-`On this page` disclosure on base classes, whose list was 40 or more headings. A prestige class keeps
-its disclosure (where it has four headings or more) beside the bar, below it, because the disclosure
-reaches one feature and the bar does not. A page with only Overview and Features has no bar.
-
-It is a row of jump links, not tabs: Navigation role, `--radius` rectangles of 44 px, equal in rhythm,
-the marked stop in `--accent` with a 2 px underline and `aria-current="true"`. The mark is the section in
-view: it follows scrolling, and scrolling changes no address, history entry or focus and announces
-nothing. A tapped stop is marked at once and stays marked until the reader scrolls away from it. The row does
-not scroll sideways while a pointer is on the bar. It is `position: sticky` under the masthead (`top: var(--pinned-top)`), on an
-opaque `--bg` as wide as the column that runs out to the page gutters, with a short fade under its edge;
-its links keep to `--measure`. The whole page
-stays one document, so Find in page and a screen reader's heading list reach every section. A link
-moves the page to the start of its section and focus to that section's heading; the address
-records the stop as `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes`,
-`?s=favored-class-bonuses` or `?s=spells` (Overview has no value), which
-makes the stop a history entry. A section starts below the masthead and the bar
-(`scroll-margin-top`). On a wide screen a class page that has the switcher is one block column in
-document order, because a sticky grid item cannot leave its grid row.
 
 #### Archetype list
 
 A class page lists its archetypes in the Archetypes section, right under the `Archetypes` heading and
-before the section's introduction, also on a class that has no section switcher (#170, part D; decision
+before the section's introduction (#170, part D; decision
 `docs/decisions/2026-11-22-archetype-list-and-compatibility.md`). It replaces the printed blurbs
 (name, `Class:`, `Modifies or Replaces:`, `Description:` for each archetype) and the `Archetypes by
 Feature` matrix, and the `Archetypes` panel that used to close the page. The introduction stays.
@@ -727,7 +732,7 @@ Feature` matrix, and the `Archetypes` panel that used to close the page. The int
 - **State is route state**, as on every list page: `?keep=<anchor>` (once per feature, in the order
   chosen) and `?with=<archetype id>` beside `a`, `book` and `s`. A choice is a history entry, Back
   undoes it, a shared link opens filtered, and the page is not rebuilt for it (the frame leaves scroll
-  and focus alone). A stop of the section switcher keeps the choices.
+  and focus alone). A row of the page index keeps the choices.
 - **Trades only.** Compatibility is worked out from the trades recorded for each archetype and from
   nothing else, not from the printed matrix or the text; while a choice is active a hint under the
   count line says so. The gaps in the data are tracked in phynics/cast-iron-data#173.
@@ -739,7 +744,7 @@ Feature` matrix, and the `Archetypes` panel that used to close the page. The int
 #### Options section
 
 A base class that has at least one option group (rogue talents, domains, hexes; `option-groups.json`, a
-group belongs to the classes in its `classes`) has the **Options** stop of the switcher and a section of
+group belongs to the classes in its `classes`) has an Options row in the page index and a section of
 its own, between Features and Archetypes: the page draws it before the `Archetypes` heading (at the end of
 the body when a class has none). It lists the selectable abilities of the class, so the Features text keeps
 the rule and the list holds the 234 rogue talents (#739; decision
@@ -750,7 +755,7 @@ the rule and the list holds the 234 rogue talents (#739; decision
 - **Chips.** One per group of the class, in `nav[aria-label="Option groups"]`: the group's label and its
   count in the reader's active books, in the Navigation form (`.jump`, a rectangle of the card radius,
   never a pill). The chip that is shown is filled with `--accent` and marked `aria-current="true"`, the
-  form of the switcher. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
+  form of the page index. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
   itself never does. The row scrolls to the chip that is shown when a link opens a group further along. A group with no option in the active books has no chip. A group of a higher tier
   (`level` in `option-groups.json`: advanced rogue talents, major and grand hexes) comes after the
   groups without a level, from the lowest level, so the first chip is never a tier while the class has
@@ -780,7 +785,7 @@ the rule and the list holds the 234 rogue talents (#739; decision
   names the chip (none or an unknown slug is the class's first group); a chip resets the three filters.
   A chip or a menu choice is a history entry, Back undoes it, typing replaces the entry, and the page is
   not rebuilt (the frame leaves scroll and focus alone for a choice, also the first one from an address
-  that names no stop). The link row below scrolls to the section itself, and a stop of the switcher is a
+  that names no stop). The link row below scrolls to the section itself, and a row of the page index is a
   section jump that keeps the choices. The archetype list's `?keep=` and `?with=` keep their meaning and
   ride along.
 - **Late rows hold the page.** The rows of a group are read from their shards after the page has
@@ -946,7 +951,7 @@ Six tiers, in this order (`Rulebooks`, `Player Companions`, `Campaign Setting`, 
 
 **Up to 30 entries: one list.** Every entry in page order, each kind under a small `h2` (`.book-kind-head`: small serif capitals in the accent colour), the kinds in the order of their first page. A book of one kind has no heading. No strip, no find field, no order.
 
-**More entries: a strip and the open part.** The strip is `nav[aria-label="Parts of this book"]` with one `.jump` link per part, `{Kind} {count}`: `Chapters` first when the book has chapters to list, then the kinds with the most entries first, Rules too. The open part is filled with the accent and carries `aria-current="true"`, the form of the class section switcher. On a phone the strip is one row that scrolls sideways, scrolls to the open part, and stays at the top of the screen while the list scrolls. From 64rem it is a sticky column at the left. A book with one part has no strip. `Chapters` is the order of the book and no kind of entry: a thin rule parts it from the kinds, and while another part is open its text and border have the accent colour, without a fill.
+**More entries: a strip and the open part.** The strip is `nav[aria-label="Parts of this book"]` with one `.jump` link per part, `{Kind} {count}`: `Chapters` first when the book has chapters to list, then the kinds with the most entries first, Rules too. The open part is filled with the accent and carries `aria-current="true"`, the form of the page index. On a phone the strip is one row that scrolls sideways, scrolls to the open part, and stays at the top of the screen while the list scrolls. From 64rem it is a sticky column at the left. A book with one part has no strip. `Chapters` is the order of the book and no kind of entry: a thin rule parts it from the kinds, and while another part is open its text and border have the accent colour, without a fill.
 
 - **A kind** has the find field (`Find in 256 deities`) and the `Sort` select with `A to Z` and `Page order`, then a status line that is empty until there is a search (`12 of 256 deities`, `No deities match "xyz".`), then its rows. The find field filters the titles of the open kind only. A kind whose full list has filter menus also has the link `Filter` beside `Sort`, in the form of `Spell lists` in a filter row (`.page-link`). It opens the full list limited to the book, `#/browse/kind/<kind>?source=<id>`, with the text of the find field when that list has a name field. Its accessible name is `Filter the 1,022 items of Core Rulebook`.
 - **Chapters** lists the chapters in printed order, each row a link to its chapter page with a chevron, then the muted line `Section order not yet fully checked against the printed book` while the order is a draft. A chapter that the corpus marks (`collapse = true` in the curated book file) opens its entry. A chapter whose entries all have a list page is not listed. The corpus lists `New entries (page order)`, `Page order` and `Unpaged` are no chapters and appear nowhere.

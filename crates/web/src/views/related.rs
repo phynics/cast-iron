@@ -6,12 +6,8 @@
 //! the panel is on screen. A library of schema 1 or 2 has neither file; its entries then get no
 //! panel, and nothing around them breaks.
 
-use crate::class_sections::Section;
 use crate::fmt;
-use crate::graph::{
-    Relations, demote_headings, is_alternate_racial_trait, level_counts, list_of_class_entry,
-    list_total,
-};
+use crate::graph::{Relations, demote_headings, is_alternate_racial_trait};
 use crate::library::Library;
 use crate::route::Route;
 use crate::views::backlinks::{GROUP_PREVIEW, show_all};
@@ -21,11 +17,10 @@ use crate::views::icons;
 use crate::views::race_traits::{TraitTexts, replaces_view};
 use crate::views::rich::{blocks, plain_text};
 use crate::views::sources::source_line;
-use crate::views::spells::spells_noun;
 use crate::views::util::{local_resource, sort_key};
 use cast_iron_schema::{
     Block, EntryId, EntryKind, FavoredClassOptions, Inline, OptionGroupIndex, Relation,
-    RelationKind, RelationLabel, RuleEntry, SpellListClass, SpellLists, TradeIndex, TypedFields,
+    RelationKind, RelationLabel, RuleEntry, SpellLists, TradeIndex, TypedFields,
 };
 use leptos::prelude::*;
 use std::rc::Rc;
@@ -254,36 +249,6 @@ fn capped_list(class: &'static str, mut items: Vec<RelRow>, cap: usize) -> AnyVi
     .into_fresh()
 }
 
-/// Level links of one list, as in the spell hub.
-fn level_pills(list: &SpellListClass) -> impl IntoView + use<> {
-    let name = list.name.clone();
-    let items = level_counts(list)
-        .into_iter()
-        .map(|(level, n)| {
-            let href = Route::spell_list(name.clone(), Some(level)).href();
-            let label = format!(
-                "{name} {}, {}",
-                fmt::spell_level(level).to_lowercase(),
-                spells_noun(n)
-            );
-            let shown = if level == 0 {
-                fmt::spell_level(level)
-            } else {
-                level.to_string()
-            };
-            view! {
-                <li>
-                    <a class="lvl" href=href aria-label=label>
-                        <span class="lvl-n">{shown}</span>
-                        <span class="lvl-count">{fmt::count(n)}</span>
-                    </a>
-                </li>
-            }
-        })
-        .collect_view();
-    view! { <ol class="lvls">{items}</ol> }
-}
-
 /// The racial traits of a race that its text does not list: the alternate ones by book, each with
 /// the printed `Replaces …` line, and before them any standard trait that the text leaves out.
 fn race_panel(
@@ -359,28 +324,11 @@ fn class_panels(
     library: &Library,
     id: &EntryId,
     relations: Option<&Relations>,
-    lists: Option<&SpellLists>,
     option_groups: Option<&OptionGroupIndex>,
     trades: Option<&TradeIndex>,
     archetypes_listed: bool,
 ) -> Vec<AnyView> {
     let mut out = Vec::new();
-    if let Some(list) = lists.and_then(|l| list_of_class_entry(l, id)) {
-        let href = Route::spell_list(list.name.clone(), None).href();
-        out.push(
-            view! {
-                <section class="rel" aria-labelledby="rel-spells">
-                    <h2 id="rel-spells" data-class-section=Section::Spells.slug() tabindex="-1">"Spell list"</h2>
-                    <p>
-                        <a href=href>{format!("{} spell list", list.name)}</a>
-                        <span class="muted">{format!(" · {}", spells_noun(list_total(list)))}</span>
-                    </p>
-                    {level_pills(list)}
-                </section>
-            }
-            .into_fresh(),
-        );
-    }
     // Class options: one navigation rectangle per group this class takes, with the number of
     // options the active books keep. A shared group carries the class scope in the URL, so the
     // list page can name the class it came from.
@@ -1107,7 +1055,6 @@ pub fn Related(
                 &library,
                 &entry.id,
                 relations,
-                lists,
                 indexes.option_groups.as_deref(),
                 indexes.trades.as_deref(),
                 indexes.archetypes_in_page,
@@ -1157,7 +1104,7 @@ pub fn Related(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_schema::{FeatFields, Provenance};
+    use cast_iron_schema::{FeatFields, Provenance, SpellListClass};
     fn id(s: &str) -> EntryId {
         EntryId::parse(s).unwrap()
     }

@@ -2,7 +2,7 @@
 title: "Class pages: a Class Table stop, and a mark that follows scrolling"
 date: 2026-12-22
 status: partly-superseded
-superseded_by: ["2026-12-23-back-returns-to-the-offset-and-closes-a-dialog"]
+superseded_by: ["2026-12-23-back-returns-to-the-offset-and-closes-a-dialog", "2026-12-25-class-page-is-the-printed-page-with-an-index"]
 issues: [170, 918]
 prs: []
 area: ui

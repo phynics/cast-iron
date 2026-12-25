@@ -2,7 +2,7 @@
 title: "Class pages: summary card and folded references"
 date: 2026-11-17
 status: partly-superseded
-superseded_by: ["2026-11-22-entry-link-lists-fold-on-phones", "2026-12-23-casting-style-from-the-class-text"]
+superseded_by: ["2026-11-22-entry-link-lists-fold-on-phones", "2026-12-23-casting-style-from-the-class-text", "2026-12-25-class-page-is-the-printed-page-with-an-index"]
 issues: [170]
 prs: []
 area: ui

@@ -536,10 +536,12 @@ fn Reader(library: Library) -> impl IntoView {
         // That entry gets its own arrival, including its own Back/Forward offset.
         let within_search =
             within_search && (previous.as_ref() != Some(&route) || route::is_current_arrival());
-        // A jump to another section of the entry page that is on screen, also from an `?a=`
-        // address. The page scrolls, and focus stays on the switcher (or moves to the section's
-        // heading), not on <main>.
-        let section_jump = previous.as_ref().is_some_and(|p| p.is_section_jump(&route));
+        // A jump to another section or feature of the entry page that is on screen, also from an
+        // `?a=` address. The page scrolls, and focus moves to the heading of the place, not to
+        // <main>.
+        let section_jump = previous.as_ref().is_some_and(|p| {
+            p.is_section_jump(&route) || p.anchor_jump(&route).is_some_and(views::page_index::shows)
+        });
         // Another part or order of the book that is on screen is a new entry of the history. The
         // page goes back to the start of the list when the reader is past it, and focus stays on
         // the control.
@@ -580,7 +582,7 @@ fn Reader(library: Library) -> impl IntoView {
                 // (#956).
                 (_, _, Some(y)) => route::restore_offset(y),
                 (Some(anchor), _, None) => {
-                    route::scroll_to_anchor(&anchor);
+                    route::scroll_to_anchor_with(&anchor, section_jump && moves_focus);
                 }
                 // The page is not in the document yet on a first load: it jumps itself when it
                 // has rendered (`EntryView`). The jump moves focus to the section's heading,
@@ -843,10 +845,10 @@ fn RouteView() -> impl IntoView {
             // So are the group and the open rule of Quick reference.
             Route::QuickReference(_) => Route::QuickReference(Default::default()),
             // The section of a class page is a place on the page that is already on screen: a
-            // jump scrolls it and must not rebuild it, which would drop open disclosures and the
-            // focus on the switcher. The page reads its section from the route itself. A stop
-            // chosen from an `?a=` address clears the anchor; the page that shows that entry
-            // keeps its key, so the clear is not a rebuild either.
+            // jump scrolls it and must not rebuild it, which would drop open disclosures. The page
+            // reads its section from the route itself. A section chosen from an `?a=` address
+            // clears the anchor; the page that shows that entry keeps its key, so the clear is not
+            // a rebuild either. Nor is a move to a heading that the index of the page names.
             Route::Entry {
                 id, anchor, book, ..
             } => {
@@ -856,7 +858,10 @@ fn RouteView() -> impl IntoView {
                         anchor: shown_anchor,
                         book: shown_book,
                         ..
-                    } if anchor.is_none() && *shown_id == id && *shown_book == book => {
+                    } if *shown_id == id
+                        && *shown_book == book
+                        && anchor.as_deref().is_none_or(views::page_index::shows) =>
+                    {
                         Some(shown_anchor.clone())
                     }
                     _ => None,
