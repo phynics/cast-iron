@@ -77,6 +77,11 @@ enum Control {
         opens: bool,
         id: Option<String>,
     },
+    /// The row leads to another page.
+    Link {
+        href: String,
+        click: Option<Callback<web_sys::MouseEvent>>,
+    },
     Switch(Signal<bool>, Callback<bool>),
     Pick {
         /// The same for every choice of one list, and for no other list: see [`own_id`].
@@ -119,6 +124,19 @@ impl Row {
         let id = None;
         let opens = false;
         Self::new(name.into(), Control::Press { press, opens, id })
+    }
+
+    /// A row that goes to another page.
+    pub(crate) fn link(name: impl Into<Words>, href: String) -> Self {
+        Self::new(name.into(), Control::Link { href, click: None })
+    }
+
+    /// What a press on a link does besides going there.
+    pub(crate) fn click(mut self, run: Callback<web_sys::MouseEvent>) -> Self {
+        if let Control::Link { click, .. } = &mut self.control {
+            *click = Some(run);
+        }
+        self
     }
 
     /// A row that is on or off.
@@ -194,6 +212,18 @@ impl Row {
                     <span class="tool-row-value">{words(value)}</span>
                     {opens.then(|| icons::chevron_right("tool-row-chevron"))}
                 </button>
+            }
+            .into_fresh(),
+            Control::Link { href, click } => view! {
+                <a class="tool-row" href=href on:click=move |event| {
+                    if let Some(click) = click {
+                        click.run(event);
+                    }
+                }>
+                    <span class="tool-row-name">{words(name)}<small>{words(note)}</small></span>
+                    <span class="tool-row-value">{words(value)}</span>
+                    {icons::chevron_right("tool-row-chevron")}
+                </a>
             }
             .into_fresh(),
             Control::Switch(on, set) => {
