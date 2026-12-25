@@ -984,6 +984,7 @@ test("Back with the cursor in a number that was just typed leaves the tool, and 
 });
 
 test("A second Back right after the one that closed a sheet leaves the tool, and the app goes on", async ({ page }) => {
+  await add(page, "Longsword", { damage: "1d8" });
   await row(setup(page), "Character").click();
   await expect(sheet(page).getByRole("heading", { name: "Character", exact: true })).toBeVisible();
   // Slow frames, so that the page is gone before the frame that gives the focus back.
