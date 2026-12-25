@@ -609,11 +609,11 @@ Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or 
 
 A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
 
-**Race pages** (#985). A race that prints its standard racial traits as a list of links shows the text of each trait after its link: `Keen Senses: Half-Elves receive …`, the form of the races that print the texts. The texts are read from the trait entries after the first paint, so the page opens at its usual speed; a page that opens at an anchor or at a kept offset waits for them. The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. A race whose text does not list its standard traits keeps the heading `Racial traits` and the group `Standard racial traits`.
+**Race pages** (#985). The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. The lines are read after the first paint; a page that opens at an anchor or at a kept offset waits for them. For the text see Race page.
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class or prestige-class page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 apart. A name stays in one piece and breaks only when it is wider than the column.
@@ -697,6 +697,23 @@ Guide for the general rules and lists the races that print an option for the cla
 order, the race's name as the row's heading and as a link to that option on the race page, then the
 printed text. One line counts the rows, and one more counts the races left out because their books
 are off. A class that no race names keeps its directions to the Races list.
+
+#### Race page
+
+A race page is the printed page with a card and the page index (#1084, decision
+`docs/decisions/2026-12-25-race-page-is-the-printed-page-with-an-index.md`).
+
+- **Card** (`section.race-card.stat-block`, the frame of the class card). The strip has the six ability
+  scores, with a dash in the quiet ink where the race changes nothing; a choice stands in one cell
+  (`Ability scores +2 to one ability score`). Lines follow: `Size Medium; Speed 30 ft.`, `Type humanoid
+  (elf); Vision low-light vision`, `Languages Common, Elven; bonus Celestial, …`, and `Traits`, a link to
+  each standard trait that the lines above do not say in full. A value that the page prints in no known
+  sentence is left out (`race_summary.rs`). The text keeps every trait.
+- **Text.** Each standard trait is a feature head (see below) over its text, also in a core race, where
+  the name links the trait's own entry. The heading of the ability scores is `Ability Scores`, and the printed line stays.
+- **Index.** The parts in the order of the text, with their traits, subtypes and other subheadings one
+  step in. `Favored class options` has its number of classes and no row for each class. The last row,
+  `Alternate traits {N}`, leads to the end panel.
 
 #### Archetype list
 
