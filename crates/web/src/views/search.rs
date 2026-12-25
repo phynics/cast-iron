@@ -20,6 +20,7 @@ use crate::views::scope::{FilterPill, Scope, ScopePill};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
+use cast_iron_schema::item_slots::OTHER_SLOT;
 use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::rule_lists::ABILITY_TAGS;
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
@@ -248,6 +249,7 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             price_band_named(value).map_or(u32::MAX, |band| band as u32),
             String::new(),
         ),
+        "slot" => (u32::from(value == OTHER_SLOT), value.to_lowercase()),
         "ability_type" => {
             let rank = ABILITY_TAGS.iter().position(|known| *known == value);
             (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
@@ -311,6 +313,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
         ("creature_group", "monster") => "Monsters".into(),
+        ("slot", OTHER_SLOT) => "Other slots".into(),
         ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
         ("price_band", _) => price_band_named(value)
             .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
@@ -322,7 +325,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("creature_type", _)
         | (
             "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
-            | "affliction_type" | "trap_type" | "deity_alignment" | "template_type",
+            | "affliction_type" | "trap_type" | "deity_alignment" | "template_type" | "slot",
             _,
         ) => capitalize_words(value),
         // A group's label and a race's title come from the library (see `register_facet_titles`).
@@ -462,18 +465,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "alignment" => (menus::CREATURE_ALIGNMENT_MENU, CREATURES),
         "creature_subtype" => (menus::CREATURE_SUBTYPE_MENU, CREATURES),
         "item_category" => (scoped(menus::ITEM_CATEGORY_MENU), ITEMS),
-        "slot" => (
-            own(
-                "slot",
-                "Slot",
-                "All slots",
-                "Find a slot",
-                "Item slot",
-                "slot",
-                "slots",
-            ),
-            ITEMS,
-        ),
+        "slot" => (menus::ITEM_SLOT_MENU, ITEMS),
         "class_type" => (
             own(
                 "class_type",
@@ -1411,6 +1403,8 @@ fn row_tag(field: &str, value: &str) -> String {
         ("spell_level", "0") => "Cantrip".into(),
         ("spell_level", _) => format!("Level {value}"),
         ("cr", _) => format!("CR {value}"),
+        // Says less than no tag.
+        ("slot", OTHER_SLOT) => String::new(),
         ("affliction_save", _) => format!("{value} save"),
         _ => facet_label(field, value),
     }

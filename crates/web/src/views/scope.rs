@@ -11,6 +11,7 @@ use crate::views::categories::applied_facets;
 use crate::views::icons;
 use crate::views::search::facet_label;
 use cast_iron_schema::EntryKind;
+use cast_iron_schema::item_slots::OTHER_SLOT;
 use cast_iron_search::Filters;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,9 @@ fn is_cantrips(field: &str, value: &str) -> bool {
 fn facet_phrase(field: &str, value: &str) -> String {
     if is_cantrips(field, value) {
         return "Cantrips".to_string();
+    }
+    if field == "slot" && value == OTHER_SLOT {
+        return "Other slot".to_string();
     }
     match numeric_facet_name(field) {
         Some(name) => format!("{name} {value}"),
@@ -199,8 +203,8 @@ impl Scope {
             }
         }
         // Numbers lead so the phrase reads as a qualifier on the noun (`CR 10 Dragon creatures`),
-        // a size goes before the other qualities (`Large Undead creatures`), and a class comes
-        // last, next to the noun (`Evocation Wizard spells`).
+        // a size or a slot goes before the other qualities (`Large Undead creatures`), and a class
+        // comes last, next to the noun (`Evocation Wizard spells`).
         let rank = |field: &str, phrases: &[String]| -> u8 {
             if field == "class" {
                 3
@@ -208,7 +212,7 @@ impl Scope {
                 && !phrases.iter().any(|p| p == "Cantrips")
             {
                 0
-            } else if field == "size" {
+            } else if field == "size" || field == "slot" {
                 1
             } else {
                 2

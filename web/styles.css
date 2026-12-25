@@ -7534,6 +7534,13 @@ html:has(.quick-search[open]) {
   flex: 1 1 10rem;
 }
 
+/* `Lowest price` is whole beside a menu on a phone. */
+@media (max-width: 47.99rem) {
+  .list-sort:has([value="price"]) {
+    flex-basis: 11.75rem;
+  }
+}
+
 .filter-range {
   display: flex;
   flex-wrap: wrap;

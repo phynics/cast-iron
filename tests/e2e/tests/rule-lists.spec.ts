@@ -175,3 +175,38 @@ test("A library without the rule lists has no card, and the address says so", as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+installedTest("The Slot menu lists the common slots, then the others", async ({ page }) => {
+  await installLibrary(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/browse/kind/item");
+  const panel = await openMenu(page, "Slot: All slots");
+  await expect(panel.getByRole("searchbox", { name: "Find a slot" })).toBeFocused();
+  expect(labels(await panel.locator("label.choice-row").allInnerTexts()).map((text) => text.replace(/\s*[\d,]+$/, ""))).toEqual([
+    "Armor", "Belt", "Body", "Chest", "Eyes", "Feet", "Hands", "Head", "Headband", "Neck", "Ring", "Shield", "Shoulders", "Wrists", "Other slots",
+  ]);
+  const items = [...corpus.entries.values()].filter((entry) => entry.kind === "item");
+  const slotted = (slot: string) => items.filter((item) => new RegExp(`(^|[ ,])${slot}($|[ ,])`).test(item.fields?.slot ?? "")).length;
+  // An item that prints two slots is under each.
+  await panel.getByRole("checkbox", { name: `Slot Belt, ${slotted("belt")} items`, exact: true }).check();
+  await expect(listCount(page)).toContainText(`${slotted("belt")} of ${count(items.length)} items`);
+  await expect(panel.getByRole("checkbox", { name: `Slot Shoulders, ${slotted("shoulders")} items`, exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "Slot: Belt", exact: true })).toBeVisible();
+  // An item without a slot is complete, so the list does not say that something is missing.
+  await expect(main(page)).not.toContainText("not listed");
+  await page.keyboard.press("Escape");
+
+  // The order stands beside the menu on a phone, and its words are whole.
+  const sort = main(page).getByRole("combobox", { name: "Sort" });
+  await sort.selectOption({ label: "Lowest price" });
+  await expect(main(page).locator(".letter-head").first()).toBeVisible();
+  const [slotBox, sortBox] = [(await main(page).getByRole("button", { name: "Slot: Belt" }).boundingBox())!, (await sort.boundingBox())!];
+  expect(Math.abs(slotBox.y - sortBox.y)).toBeLessThan(2);
+  const words = await sort.evaluate((select: HTMLSelectElement) => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    const style = getComputedStyle(select);
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return context.measureText("Lowest price").width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  });
+  expect(words).toBeLessThanOrEqual(sortBox.width);
+});

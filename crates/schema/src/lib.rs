@@ -48,6 +48,7 @@ pub mod compact;
 pub mod equipment;
 pub mod hazards;
 pub mod headings;
+pub mod item_slots;
 pub mod manifest_check;
 pub mod power;
 pub mod price;

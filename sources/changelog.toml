@@ -29,6 +29,7 @@ app = [
   "In Attack routine the parts of both sums of a roll start at the same height.",
   "The spell list of a class shows each mythic version under its spell.",
   "Home has two new categories: Occult rituals and Monster rules.",
+  "Items can be filtered by slot.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

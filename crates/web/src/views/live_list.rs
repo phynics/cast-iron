@@ -32,6 +32,7 @@ use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
 use crate::views::search::{facet_label, sort_facet_pairs};
 use crate::views::util::{Shared, local_resource, set_title};
+use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, FeatPrerequisites};
 use leptos::prelude::*;
 use std::cell::OnceCell;
@@ -268,21 +269,28 @@ fn page(
     {
         fields.push(field);
     }
-    let facets: ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage> = {
-        let (library, all) = (library.clone(), all.clone());
-        local_resource(async move {
-            let index = library.search_index().await?;
-            let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
-            let mut facets = RowFacets::read(&index, &fields, &ids);
-            // An older library indexes `cr` for creatures, and at most for traps.
-            if matches!(kind, EntryKind::Trap | EntryKind::Haunt)
-                && !index.kind_has_facet(kind.slug(), "cr")
-            {
-                facets.ignore("cr");
-            }
-            Ok(Shared::new(facets))
-        })
-    };
+    let facets: LoadedFacets =
+        {
+            let (library, all) = (library.clone(), all.clone());
+            local_resource(async move {
+                let index = library.search_index().await?;
+                let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
+                let mut facets = RowFacets::read(&index, &fields, &ids);
+                // An older library indexes `cr` for creatures, and at most for traps.
+                if matches!(kind, EntryKind::Trap | EntryKind::Haunt)
+                    && !index.kind_has_facet(kind.slug(), "cr")
+                {
+                    facets.ignore("cr");
+                }
+                // An older library indexes the printed slots, which are too many and overlap.
+                if facets.values("slot").iter().any(|slot| {
+                    slot.value != OTHER_SLOT && !ITEM_SLOTS.contains(&slot.value.as_str())
+                }) {
+                    facets.ignore("slot");
+                }
+                Ok(Shared::new(facets))
+            })
+        };
 
     // Which rows the name leaves, then which the choices leave. The titles are made ready to
     // compare once, when the reader first types.
