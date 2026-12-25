@@ -6,7 +6,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Notice, Opener, button, keyed, toasts};
+use super::rows::{Notice, Opener, button, keyed, new_toasts};
 use super::state::on;
 use crate::route;
 use crate::views::dialog_entries::DialogEntries;
@@ -129,6 +129,23 @@ impl Sheets {
         });
     }
 
+    /// Closes the sheet that this is called in, with those over it, when what it shows is gone, such
+    /// as after a change in another tab.
+    pub(crate) fn needs(self, there: Signal<bool>) {
+        let Level(own) = expect_context();
+        crate::views::util::effect(move || {
+            if there.get() {
+                return;
+            }
+            // The press that took it away can have closed the sheet already.
+            let at = (self.stack)
+                .with_untracked(|stack| stack.iter().position(|(open, _)| *open == own));
+            if let Some(at) = at {
+                self.close_to(at as u32, Close::Done);
+            }
+        });
+    }
+
     /// Moves the focus to the title of the sheet on top, or of the page: for a button that goes
     /// away with its own press. The page keeps its place.
     pub(crate) fn focus_title(self) {
@@ -162,7 +179,7 @@ impl Sheets {
     }
 
     /// The dialog of a page that has notices. While a sheet is open the page is out of reach, so the
-    /// sheet shows them too, over its last line.
+    /// sheet shows the new ones too, over its last line.
     pub(crate) fn dialog_with(
         self,
         notices: Vec<Signal<Option<Notice>>>,
@@ -250,7 +267,7 @@ impl Sheets {
     ) -> AnyView {
         let id = title_id(expect_context::<Level>().0);
         let notices = use_context::<Notices>().filter(|notices| !notices.0.is_empty());
-        let notices = notices.map(|notices| toasts(notices.0));
+        let notices = notices.map(|notices| new_toasts(notices.0));
         view! {
             <div class="tool-sheet-head">
                 <h2 id=id tabindex="-1">{title}</h2>

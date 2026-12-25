@@ -127,14 +127,6 @@ impl ClassDraft {
         }
     }
 
-    /// The abilities to choose from: those of the class, and the one that it has.
-    pub fn abilities(&self) -> Vec<Ability> {
-        let known = Ability::of_class(&self.list);
-        (Ability::ALL.into_iter())
-            .filter(|ability| known.contains(ability) || self.spontaneous == Some(*ability))
-            .collect()
-    }
-
     /// Whether the slots stay as the worksheet has them. Another way to cast changes no number.
     fn keeps(&self, start: &Self) -> bool {
         self.by_hand.is_none()

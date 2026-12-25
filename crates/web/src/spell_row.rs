@@ -18,17 +18,6 @@ pub fn school_short(school: &str) -> &str {
     }
 }
 
-/// Longest summary in a worksheet row, in characters. The library cut a sentence at 70 with its final
-/// period, which a summary does not have, when these rows were laid out.
-const REMINDER_CHARS: usize = 69;
-
-/// The summary where the spellcasting worksheet reminds a reader of a chosen spell: only a whole
-/// sentence, and only a short one, so that the rows of a level stay low.
-pub fn reminder(gist: &str) -> Option<&str> {
-    (!gist.is_empty() && !gist.ends_with('…') && gist.chars().count() <= REMINDER_CHARS)
-        .then_some(gist)
-}
-
 /// The casting time that a row leaves out. The note above the rows says so.
 const USUAL: &str = "1 standard action";
 
@@ -157,20 +146,31 @@ pub fn saving_throw(printed: &str) -> String {
     }
 }
 
+/// The range for a row: the word of a range that grows with the caster level (`Close`), else the
+/// printed text (`50 ft.`). What stands in brackets and `see text` are in the spell.
+pub fn range(printed: &str) -> String {
+    let mut text = String::new();
+    let mut rest = printed.trim();
+    while let Some((before, bracket)) = rest.split_once('(') {
+        text.push_str(before.trim_end());
+        rest = bracket.split_once(')').map_or("", |(_, after)| after);
+    }
+    text.push_str(rest);
+    let text = text.strip_suffix("see text").unwrap_or(&text).trim_end();
+    let text = [";", ",", " or", " and"]
+        .iter()
+        .find_map(|joint| text.strip_suffix(joint))
+        .unwrap_or(text);
+    let mut chars = text.chars();
+    let first = chars.next();
+    first.map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_worksheet_shows_only_a_short_whole_summary() {
-        let whole = "The transmuted creatures move and act more quickly than normal";
-        assert_eq!(reminder(whole), Some(whole));
-        let limit = "é".repeat(69);
-        assert_eq!(reminder(&limit), Some(limit.as_str()));
-        assert_eq!(reminder(&"é".repeat(70)), None);
-        assert_eq!(reminder("The subject can fly at a speed of 60 feet…"), None);
-        assert_eq!(reminder(""), None);
-    }
 
     #[test]
     fn a_school_without_a_short_name_stays_whole() {
@@ -367,6 +367,27 @@ mod tests {
             ("yes (harmless)", "Save: yes (harmless)"),
         ] {
             assert_eq!(saving_throw(printed), shown, "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_range_is_its_word_or_its_distance() {
+        for (printed, short) in [
+            ("close (25 ft. + 5 ft./2 levels)", "Close"),
+            ("close (25 ft. + 5 ft./2 levels) or see text", "Close"),
+            (
+                "close (25 ft. + 5 ft./2 levels) or long (400 ft. + 40 ft./level); see text",
+                "Close or long",
+            ),
+            ("touch; see text", "Touch"),
+            ("touch (see text)", "Touch"),
+            ("up to 1 mile/level, see text", "Up to 1 mile/level"),
+            ("personal and 30 ft. (see text)", "Personal and 30 ft."),
+            ("0 ft.; see text", "0 ft."),
+            ("see text", ""),
+            ("", ""),
+        ] {
+            assert_eq!(range(printed), short, "{printed}");
         }
     }
 }

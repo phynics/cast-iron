@@ -406,10 +406,8 @@ mod tests {
         let one = sheet.apply(Change::RemoveClass(first)).unwrap();
         assert_eq!(one.conversions.len(), 1);
         assert!(one.level(0).is_some());
-        let off = Change::Cantrips {
-            class_id: second,
-            on: false,
-        };
-        assert!(one.apply(off).unwrap().level(0).is_none());
+        let mut off = one.clone();
+        off.set_cantrips(second, false).unwrap();
+        assert!(off.level(0).is_none());
     }
 }

@@ -10,7 +10,6 @@ mod draft;
 mod play;
 mod replace;
 pub use draft::ClassDraft;
-pub use play::Slots;
 pub use replace::{Ability, PREFERRED, Replacement};
 
 pub const MAX_COUNT: u8 = 99;
@@ -70,15 +69,6 @@ impl SlotKind {
 
     pub fn is_specialty(self) -> bool {
         Self::SPECIALTIES.contains(&self)
-    }
-
-    /// The key of this kind in a menu, which `from_key` reads.
-    pub fn key(self) -> String {
-        self.label().to_lowercase()
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.key() == key)
     }
 
     pub fn label(self) -> &'static str {
@@ -148,20 +138,6 @@ pub struct Pool {
 impl Pool {
     pub fn available(&self) -> u8 {
         self.capacity.saturating_sub(self.used)
-    }
-
-    pub fn balance(&self) -> String {
-        if self.bonus > 0 {
-            format!(
-                "{} of {} slots available ({} includes {} bonus)",
-                self.available(),
-                self.capacity,
-                self.capacity,
-                self.bonus
-            )
-        } else {
-            format!("{} of {} slots available", self.available(), self.capacity)
-        }
     }
 }
 
@@ -235,58 +211,6 @@ impl Level {
                 used: count(used),
                 bonus: count(bonus),
             });
-        }
-    }
-
-    /// The slots of one class at this level. `short` leaves out what is zero, for a line that
-    /// names several classes.
-    fn class_balance(&self, class: &CasterClass, short: bool) -> Option<String> {
-        if class.style != Style::Individual {
-            let pool = self.pool(class.id)?;
-            return Some(if short {
-                format!("{} of {} pooled", pool.available(), pool.capacity)
-            } else {
-                pool.balance()
-            });
-        }
-        let rows = || self.rows.iter().filter(|row| row.class_id == class.id);
-        let total = rows().count();
-        if total == 0 {
-            return None;
-        }
-        let open = (rows())
-            .filter(|row| row.spell.is_none() && !row.spent)
-            .count();
-        let spent = rows().filter(|row| row.spent).count();
-        let ready = total.saturating_sub(open + spent);
-        let mut parts = Vec::new();
-        for (count, state) in [(ready, "ready"), (open, "open"), (spent, "spent")] {
-            if count > 0 || !short {
-                parts.push(format!("{count} {state}"));
-            }
-        }
-        Some(parts.join(", "))
-    }
-
-    /// `3 ready, 1 open, 0 spent`, or a part for each class when several have slots here.
-    pub fn balance(&self, worksheet: &Worksheet) -> String {
-        if self.number == 0 {
-            return "Reusable".into();
-        }
-        let mut parts = Vec::new();
-        for class in &worksheet.classes {
-            if let Some(balance) = self.class_balance(class, true) {
-                parts.push((class, balance));
-            }
-        }
-        match parts.as_slice() {
-            [] => "0 slots".into(),
-            [(class, _)] => self.class_balance(class, false).unwrap_or_default(),
-            _ => parts
-                .iter()
-                .map(|(class, balance)| format!("{}: {balance}", class.name))
-                .collect::<Vec<_>>()
-                .join(" · "),
         }
     }
 }
@@ -913,24 +837,11 @@ pub enum Change {
         cantrips: bool,
     },
     RemoveClass(u32),
-    /// Whether a class has cantrips. Without them its cantrips leave the worksheet.
-    Cantrips {
-        class_id: u32,
-        on: bool,
-    },
     /// The spells that a class casts in the place of a prepared one.
     Spontaneous {
         class_id: u32,
         ability: Option<Ability>,
     },
-    AddLevel {
-        class_id: u32,
-        number: u8,
-        capacity: u8,
-        bonus: u8,
-        specialty: Option<SlotKind>,
-    },
-    RemoveLevel(u8),
     AddRow {
         class_id: u32,
         number: u8,
@@ -947,12 +858,6 @@ pub enum Change {
         class_id: Option<u32>,
     },
     Remove(u8, u32),
-    Capacity {
-        class_id: u32,
-        number: u8,
-        total: u8,
-        bonus: u8,
-    },
     Expend(u8, u32),
     /// Spends a prepared or an open slot for a spell that takes its place.
     GiveUp(u8, u32),
@@ -969,7 +874,6 @@ pub enum Change {
     Record(EntryId),
     Forget(EntryId),
     Conversion(Conversion),
-    AddConversions(Vec<Conversion>),
     RemoveConversion(u32),
 }
 
@@ -1017,41 +921,6 @@ impl Worksheet {
         worksheet.apply_templates(class_id, &templates, cantrips)?;
         worksheet.validate()?;
         Ok(worksheet)
-    }
-
-    pub fn new_simple(
-        style: Style,
-        list: String,
-        show_book: bool,
-        level: u8,
-        capacity: u8,
-        cantrips: bool,
-    ) -> Result<Self, &'static str> {
-        let name = if list.trim().is_empty() {
-            "Spellcaster".into()
-        } else {
-            list.trim().to_owned()
-        };
-        Self::new(
-            name,
-            style,
-            list,
-            show_book,
-            None,
-            None,
-            None,
-            vec![LevelTemplate {
-                level,
-                base: capacity,
-                bonus: 0,
-                specialty: None,
-            }],
-            cantrips,
-        )
-    }
-
-    pub fn primary_class(&self) -> &CasterClass {
-        &self.classes[0]
     }
 
     pub fn class(&self, id: u32) -> Option<&CasterClass> {
@@ -1570,7 +1439,6 @@ impl Worksheet {
             Change::UpdateClass { .. }
                 | Change::AddClass { .. }
                 | Change::FillClass { .. }
-                | Change::AddLevel { .. }
                 | Change::AddRow { .. }
                 | Change::Notes { .. }
         );
@@ -1641,75 +1509,8 @@ impl Worksheet {
                     lvl.number == 0 && cantrips || !lvl.pools.is_empty() || !lvl.rows.is_empty()
                 });
             }
-            Change::Cantrips { class_id, on } => next.set_cantrips(class_id, on)?,
             Change::Spontaneous { class_id, ability } => {
                 next.class_mut(class_id)?.spontaneous = ability;
-            }
-            Change::AddLevel {
-                class_id,
-                number,
-                capacity,
-                bonus,
-                specialty,
-            } => {
-                check(number <= 9 && capacity <= MAX_COUNT, "Invalid spell level.")?;
-                if number == 0 {
-                    check(
-                        next.level(0).is_none(),
-                        "Cantrips are already on the worksheet.",
-                    )?;
-                    next.ensure_level(0)?;
-                } else {
-                    let style = next.class(class_id).ok_or("Class is missing.")?.style;
-                    next.ensure_level(number)?;
-                    if style == Style::Individual {
-                        for _ in 0..capacity {
-                            next.add_row(class_id, number, None, SlotKind::Standard)?;
-                        }
-                        for _ in 0..bonus {
-                            next.add_row(class_id, number, None, SlotKind::Bonus)?;
-                        }
-                        if let Some(spec) = specialty {
-                            next.add_row(class_id, number, None, spec)?;
-                        }
-                    } else {
-                        let lvl = next.level_mut(number)?;
-                        check(
-                            lvl.pool(class_id).is_none(),
-                            "This class already has a pool at this level.",
-                        )?;
-                        let total = capacity
-                            .saturating_add(bonus)
-                            .saturating_add(u8::from(specialty.is_some()))
-                            .min(MAX_COUNT);
-                        lvl.pools.push(Pool {
-                            class_id,
-                            capacity: total,
-                            used: 0,
-                            bonus: bonus.min(total),
-                        });
-                    }
-                }
-            }
-            Change::RemoveLevel(number) => {
-                let index = next
-                    .levels
-                    .iter()
-                    .position(|level| level.number == number)
-                    .ok_or("Level is missing.")?;
-                check(
-                    next.levels[index].spent() == 0,
-                    "Restore all slots in this level before removing it.",
-                )?;
-                check(
-                    number == 0
-                        || next
-                            .levels
-                            .iter()
-                            .any(|level| level.number > 0 && level.number != number),
-                    "Keep at least one leveled spell slot.",
-                )?;
-                next.levels.remove(index);
             }
             Change::AddRow {
                 class_id,
@@ -1765,25 +1566,6 @@ impl Worksheet {
                     "Restore the slot before removing it.",
                 )?;
                 next.level_mut(number)?.rows.retain(|row| row.key != key);
-            }
-            Change::Capacity {
-                class_id,
-                number,
-                total,
-                bonus,
-            } => {
-                check(
-                    number > 0 && !next.class_is_individual(class_id, number),
-                    "Choose a shared slot pool.",
-                )?;
-                let pool = next
-                    .level_mut(number)?
-                    .pools
-                    .iter_mut()
-                    .find(|p| p.class_id == class_id)
-                    .ok_or("Pool is missing.")?;
-                pool.capacity = total;
-                pool.bonus = bonus.min(total);
             }
             Change::Expend(number, key) => {
                 check(number > 0, "Reusable cantrips do not spend slots.")?;
@@ -1854,11 +1636,6 @@ impl Worksheet {
                 *existing = reference;
             }
             Change::Conversion(reference) => next.add_conversion(reference)?,
-            Change::AddConversions(references) => {
-                for reference in references {
-                    next.add_conversion(reference)?;
-                }
-            }
             Change::RemoveConversion(key) => next.conversions.retain(|item| item.key != key),
         }
         if adds_slots {
@@ -1905,7 +1682,18 @@ mod tests {
     }
 
     fn new(style: Style) -> Worksheet {
-        Worksheet::new_simple(style, "Cleric".into(), true, 1, 2, true).unwrap()
+        Worksheet::new(
+            "Cleric".into(),
+            style,
+            "Cleric".into(),
+            true,
+            None,
+            None,
+            None,
+            vec![template(1, 2)],
+            true,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2099,11 +1887,9 @@ mod tests {
             assert_eq!(progression.default_specialty, kind, "{title}");
         }
         for kind in SlotKind::ALL {
-            assert_eq!(SlotKind::from_key(&kind.key()), Some(kind));
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(serde_json::from_str::<SlotKind>(&json).unwrap(), kind);
         }
-        assert_eq!(SlotKind::from_key("none"), None);
     }
 
     /// A two-level class table with one spell column, and a cantrip column when asked.
@@ -2319,15 +2105,8 @@ mod tests {
             [cleric, cleric, cleric, wizard]
         );
         assert_eq!(level.rows[0].key, first);
-        assert_eq!(
-            level.balance(&sheet),
-            "Cleric: 1 ready, 2 open · Wizard: 1 open"
-        );
         let single = sheet.apply(Change::RemoveClass(wizard)).unwrap();
-        assert_eq!(
-            single.level(1).unwrap().balance(&single),
-            "1 ready, 2 open, 0 spent"
-        );
+        assert_eq!(single.level(1).unwrap().rows, level.rows[..3]);
     }
 
     #[test]
@@ -2443,20 +2222,6 @@ mod tests {
         assert_eq!(
             move_to(&twice, second),
             Err("This class already has this cantrip.")
-        );
-    }
-
-    #[test]
-    fn a_pool_says_that_its_size_includes_the_bonus() {
-        let pool = Pool {
-            class_id: 1,
-            capacity: 4,
-            used: 4,
-            bonus: 1,
-        };
-        assert_eq!(
-            pool.balance(),
-            "0 of 4 slots available (4 includes 1 bonus)"
         );
     }
 
@@ -2592,7 +2357,7 @@ mod tests {
     #[test]
     fn transfer_alias_collisions_keep_prepared_rows_and_shared_pools() {
         let mut sheet = new(Style::Individual);
-        let prepared = sheet.primary_class().id;
+        let prepared = sheet.classes[0].id;
         let first = sheet.level(1).unwrap().rows[0].key;
         let second = sheet.level(1).unwrap().rows[1].key;
         let canonical = spell("bless");
@@ -2776,16 +2541,8 @@ mod tests {
                 .apply(Change::Expend(1, key))
                 .unwrap();
             assert!(worksheet.apply(Change::Expend(1, key)).is_err());
-            assert!(
-                worksheet
-                    .apply(Change::Capacity {
-                        class_id: cid,
-                        number: 1,
-                        total: 1,
-                        bonus: 0,
-                    })
-                    .is_err()
-            );
+            let fewer = worksheet.apply(fill(cid, vec![template(1, 1)])).unwrap();
+            assert_eq!(fewer.level(1).unwrap().pools[0].capacity, 2);
             let changed = worksheet
                 .apply(Change::Assign(1, key, spell("sanctuary")))
                 .unwrap()

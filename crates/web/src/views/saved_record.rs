@@ -150,7 +150,7 @@ impl Keeper {
                 Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
             ) => message.clone(),
             Some(Failure::Corrupt { .. }) => format!(
-                "Cast Iron couldn't read your saved {}. They may be damaged or from a newer version.",
+                "Cast Iron couldn't read your saved {}. The data may be damaged or from a newer version.",
                 self.what
             ),
         })
