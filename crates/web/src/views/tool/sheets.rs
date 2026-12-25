@@ -132,8 +132,11 @@ impl Sheets {
     /// Moves the focus to the title of the sheet on top, or of the page: for a button that goes
     /// away with its own press. The page keeps its place.
     pub(crate) fn focus_title(self) {
-        let top = (self.stack).with_untracked(|stack| stack.last().map(|(id, _)| title_id(*id)));
-        focus_id(top.as_deref().unwrap_or(self.home));
+        let top = |stack: &Vec<(u32, Sheet)>| stack.last().map(|(id, _)| title_id(*id));
+        // A second Back can leave the page before the frame after the first.
+        if let Some(top) = self.stack.try_with_untracked(top) {
+            focus_id(top.as_deref().unwrap_or(self.home));
+        }
     }
 
     /// For a control that can go away with its own press: the focus then goes to the nearest one of a
