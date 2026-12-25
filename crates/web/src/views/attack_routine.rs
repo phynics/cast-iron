@@ -4,7 +4,6 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::attack_routine::*;
-use crate::focus_guard::focus_by_id;
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
