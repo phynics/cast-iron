@@ -1,0 +1,33 @@
+name: Delete the caches of a closed pull request
+
+# A pull request's caches are readable by that pull request only. After it closes they use
+# space of the 10 GB that all caches share, until GitHub evicts them.
+#
+# pull_request_target runs the workflow file of the base branch with a token that can write,
+# also for a fork. So this job must never check out or run anything of the pull request. It
+# reads only the number of it.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  delete:
+    name: Delete caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ids=$(gh api --paginate "repos/$REPOSITORY/actions/caches?ref=refs/pull/$PR_NUMBER/merge&per_page=100" \
+            --jq '.actions_caches[].id')
+          for id in $ids; do
+            # GitHub can evict an entry between the list and this call.
+            gh api --method DELETE "repos/$REPOSITORY/actions/caches/$id" \
+              || echo "::warning::cache $id was not deleted"
+          done
