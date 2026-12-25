@@ -277,6 +277,39 @@ fn facet_ids_list_the_eligible_documents_with_a_value_ignoring_case() {
 }
 
 #[test]
+fn facet_rows_hold_what_the_lookups_of_each_value_find() {
+    let idx = build(vec![
+        doc("feat:a", "Alpha", "feat", "core", "", &[("t", "Combat")]),
+        doc(
+            "feat:b",
+            "Beta",
+            "feat",
+            "core",
+            "",
+            &[("t", "Combat"), ("t", "Style"), ("t", "Teamwork")],
+        ),
+        doc("feat:c", "Gamma", "feat", "core", "", &[("t", "Style")]),
+    ]);
+    // The list shows Beta before Alpha and leaves Gamma out.
+    let row_of = |id: &str| ["feat:b", "feat:a"].iter().position(|row| *row == id);
+    let rows = |value: &str, rows: &[usize]| (value.to_owned(), rows.to_vec());
+    assert_eq!(
+        idx.facet_rows("T", row_of),
+        [
+            rows("Combat", &[1, 0]),
+            rows("Style", &[0]),
+            rows("Teamwork", &[0])
+        ]
+    );
+    for (value, rows) in idx.facet_rows("t", row_of) {
+        let ids = idx.facet_ids_eligible("t", &value, |id| row_of(id).is_some());
+        assert!(ids.into_iter().filter_map(row_of).eq(rows));
+    }
+    assert!(idx.facet_rows("t", |_| None).is_empty());
+    assert!(idx.facet_rows("school", row_of).is_empty());
+}
+
+#[test]
 fn exact_rule_section_beats_an_item_title_prefix_in_general_search() {
     let mut rule = doc(
         "rule:special-attacks",

@@ -41,7 +41,6 @@ impl RowFacets {
                 .ok()
                 .map(|at| position[at])
         };
-        let held = |id: &str| row_of(id).is_some();
         let known = index.facet_fields();
         let absent = fields
             .iter()
@@ -52,16 +51,9 @@ impl RowFacets {
             .iter()
             .map(|field| {
                 let values = index
-                    .facet_values_eligible(field, held)
+                    .facet_rows(field, row_of)
                     .into_iter()
-                    .map(|(value, _)| FacetValue {
-                        rows: index
-                            .facet_ids_eligible(field, &value, held)
-                            .into_iter()
-                            .filter_map(row_of)
-                            .collect(),
-                        value,
-                    })
+                    .map(|(value, rows)| FacetValue { value, rows })
                     .collect();
                 (*field, values)
             })

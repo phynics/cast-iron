@@ -604,6 +604,31 @@ impl SearchIndex {
             .collect()
     }
 
+    /// Every value of a facet field with the rows of its documents, in index order. `row_of` gives
+    /// the row of a document id, or `None` for one that the list leaves out. A value without a row
+    /// is left out too. One walk over the field, where [`SearchIndex::facet_ids_eligible`] walks
+    /// over all values for each value.
+    pub fn facet_rows(
+        &self,
+        field: &str,
+        row_of: impl Fn(&str) -> Option<usize>,
+    ) -> Vec<(String, Vec<usize>)> {
+        let Some(values) = self.doc_lists().facets.get(&field.to_lowercase()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (value, ords) in values {
+            let docs = ords
+                .iter()
+                .filter_map(|&ord| self.meta.docs.get(ord as usize));
+            let rows: Vec<usize> = docs.filter_map(|doc| row_of(&doc.id)).collect();
+            if !rows.is_empty() {
+                out.push((value.clone(), rows));
+            }
+        }
+        out
+    }
+
     pub fn facet_fields(&self) -> Vec<String> {
         self.facet_fields_eligible(|_| true)
     }
