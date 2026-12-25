@@ -119,4 +119,8 @@ largest_file_bytes = 30970000
 # Fractional bonuses saves its classes (#1016): the record with its reader and writer, the rules of a saved
 # record that any tool can use, the sheets and the table. The old cards went. Measured 4,487,485 bytes with
 # the code of 1.2.0 and #1048, which came to main meanwhile.
-wasm_bytes = 4490000
+# The Encounter page (#912): the rules, the saved record, the sheets for a creature, its stat sets, the party
+# and the sum, and the list of creatures with their ratings. Added 107,581 bytes to the 4,421,536 of its base.
+# Measured 4,635,410 bytes with the backup file (#1049) and the storage fixes (#1132), which came to main
+# meanwhile.
+wasm_bytes = 4640000
