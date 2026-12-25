@@ -18249,6 +18249,7 @@ ref/feat/xenoglossy
 ref/feat/yai-mimic-spell
 ref/feat/zealous-mind
 ref/haunt/arcane-storm
+ref/haunt/baleful-apparition
 ref/haunt/belated-arrival
 ref/haunt/betrayal
 ref/haunt/bleeding-walls
@@ -18256,6 +18257,7 @@ ref/haunt/bloody-handprints
 ref/haunt/bountiful-feast
 ref/haunt/breach-to-the-quickening
 ref/haunt/buried-alive
+ref/haunt/choking-hands
 ref/haunt/cold-spot
 ref/haunt/crushing-terror
 ref/haunt/death-of-curchanus
@@ -18264,29 +18266,40 @@ ref/haunt/devouring-maws
 ref/haunt/dimensional-tear
 ref/haunt/dissolving-vat
 ref/haunt/droughts-end
+ref/haunt/ectoplasmic-miasma
 ref/haunt/enchanting-demise
 ref/haunt/eternal-pyre
+ref/haunt/fall-of-the-house-of-haunts
 ref/haunt/fallen-from-the-sky
 ref/haunt/final-soldier
 ref/haunt/flayed-suicide
 ref/haunt/flytrap
 ref/haunt/following-footsteps
 ref/haunt/foreboding-mist
+ref/haunt/ghastly-whispers
+ref/haunt/gjenganger
 ref/haunt/haunted-dungeon
+ref/haunt/headless-horseman
 ref/haunt/heart-explosion
 ref/haunt/insidious-presence
 ref/haunt/isolation-haunt
 ref/haunt/living-decay
+ref/haunt/mad-monk
 ref/haunt/malignant-weapon
 ref/haunt/network-of-lasers
+ref/haunt/orbs
 ref/haunt/psychic-echo-anger
 ref/haunt/rapping-spirit
+ref/haunt/restless-spirit
 ref/haunt/robotic-reactivation
 ref/haunt/scratching-behind-the-wall
 ref/haunt/servants-of-the-book
 ref/haunt/shifting-seasons
+ref/haunt/shrouded-lady
+ref/haunt/slamming-portal
 ref/haunt/soul-vortex
 ref/haunt/spawn-of-the-abyss
+ref/haunt/spectral-carriage
 ref/haunt/spectral-screams
 ref/haunt/spectral-vermin
 ref/haunt/twisted-wish
@@ -20120,6 +20133,7 @@ ref/magic-ring/ring-of-resumption
 ref/magic-ring/ring-of-retreat
 ref/magic-ring/ring-of-retribution
 ref/magic-ring/ring-of-return
+ref/magic-ring/ring-of-return-dimension-door
 ref/magic-ring/ring-of-revelation-greater
 ref/magic-ring/ring-of-revelation-lesser
 ref/magic-ring/ring-of-revelation-superior
@@ -21475,6 +21489,7 @@ ref/magic-wondrous/bottled-cloud
 ref/magic-wondrous/bottled-misfortune
 ref/magic-wondrous/bottled-scream
 ref/magic-wondrous/bottled-sunlight
+ref/magic-wondrous/bottled-sunlight-splash-weapon
 ref/magic-wondrous/bottled-yeti-fur
 ref/magic-wondrous/boulder-bag
 ref/magic-wondrous/boundary-chalk
@@ -24126,6 +24141,7 @@ ref/monster/animated-tank
 ref/monster/ankheg
 ref/monster/ankhrav
 ref/monster/ankou
+ref/monster/annis-hag-alter-ego
 ref/monster/ant-army-ant-swarm
 ref/monster/ant-giant-ant
 ref/monster/ant-knight-ant
@@ -24305,6 +24321,7 @@ ref/monster/blight-mountain-blight
 ref/monster/blight-sewer-blight
 ref/monster/blight-swamp-blight
 ref/monster/blight-tundra-blight
+ref/monster/blighted-fey-satyr
 ref/monster/blightspawn
 ref/monster/blightspawn-of-ghlaunder
 ref/monster/blindheim
@@ -24373,6 +24390,7 @@ ref/monster/bugbear-bugbear-lurker
 ref/monster/bugbear-bugbear-shadow-sneak
 ref/monster/bugbear-bugbear-stalker
 ref/monster/bugbear-bugbear-tyrant
+ref/monster/bugbear-echohusk
 ref/monster/buggane
 ref/monster/bulabar
 ref/monster/bulette
@@ -24461,6 +24479,7 @@ ref/monster/chelarac-chelarac-broodling
 ref/monster/chemosit
 ref/monster/cherufe
 ref/monster/chickcharney
+ref/monster/child-of-yog-sothoth
 ref/monster/chimera
 ref/monster/chimera-legendary-chimera
 ref/monster/chitikin
@@ -24520,6 +24539,7 @@ ref/monster/colossus-stone-colossus-mythic
 ref/monster/colossus-wood-colossus-mythic
 ref/monster/colour-out-of-space
 ref/monster/combusted
+ref/monster/commando-construct
 ref/monster/comozant-wyrd
 ref/monster/conqueror-worm
 ref/monster/contemplative
@@ -24952,6 +24972,8 @@ ref/monster/drake-sea-drake
 ref/monster/drake-shadow-drake
 ref/monster/drake-spire-drake
 ref/monster/draugr
+ref/monster/dread-lord
+ref/monster/dreamspawn-hungry-fog
 ref/monster/drekavac
 ref/monster/drocha-swarm
 ref/monster/drochtac
@@ -25027,6 +25049,7 @@ ref/monster/empyreal-lord-ragathiel
 ref/monster/empyreal-lord-vildeis
 ref/monster/encantado
 ref/monster/enchanter-heron
+ref/monster/enlightened-construct-clockwork-soldier
 ref/monster/ephemeral-echo
 ref/monster/erlking
 ref/monster/erotundee
@@ -25054,6 +25077,7 @@ ref/monster/fachen
 ref/monster/fading-fox
 ref/monster/faerie-mount
 ref/monster/fafnheir
+ref/monster/failed-prophet
 ref/monster/fallen
 ref/monster/familiar-archaeopteryx
 ref/monster/familiar-arctic-hare
@@ -25144,9 +25168,11 @@ ref/monster/festering-spirit
 ref/monster/festrog
 ref/monster/fetchling
 ref/monster/fext
+ref/monster/fey-wolverine
 ref/monster/fiend-bred-animal-chelish-hell-bred-dog
 ref/monster/fiend-bred-animal-quillcat
 ref/monster/fiend-bred-animal-stygian-hot-blooded-horse
+ref/monster/fiend-infused-stone-golem
 ref/monster/firbolg
 ref/monster/fire-elemental
 ref/monster/fire-whale
@@ -25191,6 +25217,7 @@ ref/monster/frog-poison-frog
 ref/monster/froghemoth
 ref/monster/frost-fir
 ref/monster/frost-worm
+ref/monster/frostfallen-mammoth
 ref/monster/fuldrex
 ref/monster/fungal-crawler
 ref/monster/fungus-queen
@@ -25255,6 +25282,7 @@ ref/monster/giant-belostomatid
 ref/monster/giant-cave-giant
 ref/monster/giant-cliff-giant
 ref/monster/giant-cloud-giant
+ref/monster/giant-cockroach-exoskeleton
 ref/monster/giant-desert-giant
 ref/monster/giant-devils-tooth
 ref/monster/giant-dragonfly
@@ -25300,6 +25328,7 @@ ref/monster/giant-sea-anemone
 ref/monster/giant-shadow-giant
 ref/monster/giant-slag-giant
 ref/monster/giant-slug
+ref/monster/giant-stag-beetle-exoskeleton
 ref/monster/giant-starfish
 ref/monster/giant-stargazer
 ref/monster/giant-stone-giant
@@ -25349,6 +25378,7 @@ ref/monster/gnoll-gnoll-rageborn
 ref/monster/gnoll-gnoll-ravager
 ref/monster/gnoll-gnoll-sergeant
 ref/monster/gnoll-gnoll-warden
+ref/monster/gnoll-mutant
 ref/monster/gnoph-keh
 ref/monster/goblin
 ref/monster/goblin-dog
@@ -25470,6 +25500,7 @@ ref/monster/gryph
 ref/monster/guardian-doll
 ref/monster/guardian-dragon-mythic
 ref/monster/guardian-scroll
+ref/monster/guardian-spirit-imp
 ref/monster/guecubu
 ref/monster/gug
 ref/monster/gunpowder-ooze
@@ -25491,6 +25522,7 @@ ref/monster/hangman-tree
 ref/monster/hanshepsu
 ref/monster/harionago
 ref/monster/harpy
+ref/monster/haunted-construct-scarecrow
 ref/monster/havero-havero-tentacle
 ref/monster/heart-thief
 ref/monster/heartrot-tree
@@ -25560,6 +25592,7 @@ ref/monster/hollow-one
 ref/monster/hollow-serpent
 ref/monster/hollow-serpent-lesser-hollow-serpent
 ref/monster/homunculus
+ref/monster/honored-of-kaoling
 ref/monster/hooded-harbinger
 ref/monster/hook-fly-giant-hook-fly
 ref/monster/hook-fly-hook-fly-swarm
@@ -25609,6 +25642,7 @@ ref/monster/ilzunae
 ref/monster/immortal-ichor
 ref/monster/immured
 ref/monster/impaler-shrike
+ref/monster/implacable-stalker
 ref/monster/impundulu
 ref/monster/incutilis
 ref/monster/incutilis-incutilis-lord
@@ -25731,6 +25765,7 @@ ref/monster/kraken
 ref/monster/kraken-qwoshokk
 ref/monster/krampus
 ref/monster/kravyad
+ref/monster/kreegwood-stalker
 ref/monster/krenshar
 ref/monster/kudimmu
 ref/monster/kurobozu
@@ -25739,6 +25774,7 @@ ref/monster/kuru
 ref/monster/kyrana
 ref/monster/kyton
 ref/monster/kyton-apocrisiarius
+ref/monster/kyton-apostle
 ref/monster/kyton-augur
 ref/monster/kyton-cantor
 ref/monster/kyton-demagogue-inkariax
@@ -25764,6 +25800,7 @@ ref/monster/lamp-blighter
 ref/monster/lampad
 ref/monster/lar
 ref/monster/larabay
+ref/monster/large-shadowfire-fire-elemental
 ref/monster/larva-of-the-outer-gods
 ref/monster/lashunta
 ref/monster/lava-child
@@ -25794,6 +25831,7 @@ ref/monster/lich-demilich
 ref/monster/lich-forsaken-lich
 ref/monster/lich-mythic
 ref/monster/lich-newt
+ref/monster/lich-psychic-lich
 ref/monster/lightning-elemental
 ref/monster/liminal-sprite
 ref/monster/linnorm-cairn-linnorm
@@ -25806,6 +25844,7 @@ ref/monster/linnorm-taiga-linnorm
 ref/monster/linnorm-tarn-linnorm
 ref/monster/linnorm-tor-linnorm
 ref/monster/lion
+ref/monster/lion-alebrije
 ref/monster/lion-dire-lion-spotted-lion
 ref/monster/litanu
 ref/monster/living-cave-painting
@@ -25877,6 +25916,7 @@ ref/monster/marax
 ref/monster/mardahamman
 ref/monster/mederach
 ref/monster/medusa
+ref/monster/medusa-animus-shade
 ref/monster/medusa-eygreas
 ref/monster/medusa-mythic
 ref/monster/megafauna-archelon
@@ -25931,6 +25971,7 @@ ref/monster/mokele-mbembe
 ref/monster/moldering-emperor
 ref/monster/moldwretch
 ref/monster/mome-rath
+ref/monster/mongrel-cave-giant
 ref/monster/mongrelman
 ref/monster/monkey-swarm
 ref/monster/moon-beast
@@ -25956,12 +25997,17 @@ ref/monster/muckdweller
 ref/monster/mud-elemental
 ref/monster/mudlord
 ref/monster/muhuru
+ref/monster/mummified-baboon
+ref/monster/mummified-crocodile
+ref/monster/mummified-elephant
+ref/monster/mummified-hippopotamus
 ref/monster/mummy
 ref/monster/mummy-lord
 ref/monster/mummy-mythic
 ref/monster/munavri
 ref/monster/murajau
 ref/monster/muse
+ref/monster/mutant-orc
 ref/monster/myceloid
 ref/monster/myrmecoleon-mythic
 ref/monster/nachzehrer
@@ -26137,6 +26183,7 @@ ref/monster/pixie-circle
 ref/monster/plague-swarm-bat-plague-swarm-mythic
 ref/monster/plague-swarm-locust-plague-swarm-mythic
 ref/monster/plague-swarm-rat-plague-swarm-mythic
+ref/monster/plagued-horse
 ref/monster/plankta
 ref/monster/plasma-ooze
 ref/monster/polevik
@@ -26150,6 +26197,7 @@ ref/monster/poppet-poppet-tiny
 ref/monster/porcupine
 ref/monster/porcupine-giant-porcupine
 ref/monster/portunus-mythic
+ref/monster/prana-ghost
 ref/monster/primeval-sea-creature-kronosaurus
 ref/monster/primeval-sea-creature-nothosaur
 ref/monster/primeval-sea-creature-zeuglodon
@@ -26268,6 +26316,7 @@ ref/monster/ray-stingray
 ref/monster/razormouth
 ref/monster/reaper-grim-reaper
 ref/monster/reaper-minor-reaper
+ref/monster/recycled-gearsman
 ref/monster/red-reaver
 ref/monster/redcap
 ref/monster/redkind
@@ -26318,6 +26367,7 @@ ref/monster/rougarou
 ref/monster/rukh
 ref/monster/rukh-juvenile-rukh
 ref/monster/rune-guardian
+ref/monster/runeslave-hill-giant
 ref/monster/rusalka
 ref/monster/rust-monster
 ref/monster/rust-risen
@@ -26400,6 +26450,7 @@ ref/monster/sea-worm-king-ragworm
 ref/monster/seahorse-giant-seahorse
 ref/monster/seahorse-killer-seahorse
 ref/monster/seaweed-siren
+ref/monster/seeded-lamia
 ref/monster/seilenos
 ref/monster/selkie
 ref/monster/sentinel-hut
@@ -26421,6 +26472,7 @@ ref/monster/seugathi-seugathi-savant
 ref/monster/sha
 ref/monster/shabti
 ref/monster/shadow
+ref/monster/shadow-animal-lion
 ref/monster/shadow-collector
 ref/monster/shadow-creature-shadow-roper
 ref/monster/shadow-fern
@@ -26519,6 +26571,7 @@ ref/monster/sorico
 ref/monster/sorrow-stitcher
 ref/monster/soucouyant
 ref/monster/soul-eater
+ref/monster/soulbound-annihilator-robot
 ref/monster/soulbound-doll
 ref/monster/soulbound-mannequin
 ref/monster/soulbound-shell
@@ -26566,6 +26619,7 @@ ref/monster/star-monarch
 ref/monster/star-spawn-of-cthulhu
 ref/monster/star-vampire
 ref/monster/steam-hog
+ref/monster/steam-powered-clockwork-dragon
 ref/monster/stirge
 ref/monster/storm-aurochs
 ref/monster/stormghost
@@ -26657,6 +26711,7 @@ ref/monster/tiger-dire-tiger-smilodon
 ref/monster/tikbalang
 ref/monster/tikoloshe
 ref/monster/time-dimensional
+ref/monster/titan-centipede-exoskeleton
 ref/monster/titan-danava-mythic
 ref/monster/titan-elysian
 ref/monster/titan-fomorian-titan-mythic
@@ -26721,6 +26776,7 @@ ref/monster/troll-troll-render
 ref/monster/troll-troll-ripper
 ref/monster/troll-troll-warden
 ref/monster/trollhound
+ref/monster/trompe-loeil-aristocrat
 ref/monster/troop-barrier-breaker-troop
 ref/monster/troop-cultist-troop
 ref/monster/troop-goblin-troop
@@ -26770,6 +26826,7 @@ ref/monster/undine
 ref/monster/undrella
 ref/monster/unfettered-phantom
 ref/monster/unicorn
+ref/monster/unknown
 ref/monster/unrisen
 ref/monster/uraeus
 ref/monster/urannag
@@ -26787,12 +26844,14 @@ ref/monster/valkyrie
 ref/monster/valonesse-hergrut
 ref/monster/vampire-enlightened-vampire
 ref/monster/vampire-mythic
+ref/monster/vampire-psychic-vampire
 ref/monster/vampire-servant-coffin-guard
 ref/monster/vampire-servant-weird-butler
 ref/monster/vampire-vampire-lord
 ref/monster/vampire-vampire-savage
 ref/monster/vampire-vampire-seducer
 ref/monster/vampire-vampire-warrior
+ref/monster/vampire-vetala
 ref/monster/vampiric-mist
 ref/monster/vanara
 ref/monster/vargouille
@@ -26857,12 +26916,14 @@ ref/monster/water-strider-giant-water-strider
 ref/monster/water-strider-nymph-water-strider
 ref/monster/water-strider-swarm
 ref/monster/water-wraith
+ref/monster/waxwork-human
 ref/monster/wayang
 ref/monster/weasel-dire-weasel
 ref/monster/weasel-giant-weasel
 ref/monster/weaverworm
 ref/monster/weedwhip
 ref/monster/wendigo
+ref/monster/weremantis
 ref/monster/whale
 ref/monster/whale-great-white-whale
 ref/monster/whaler-jellyfish
@@ -26903,6 +26964,7 @@ ref/monster/woundwyrm
 ref/monster/wrackworm
 ref/monster/wraith
 ref/monster/wraithwing
+ref/monster/wrathplated-clockwork-mage
 ref/monster/wretchghost
 ref/monster/wyrmwraith
 ref/monster/wyrwood
@@ -30068,6 +30130,7 @@ ref/rule/intrigue-room-augmentations
 ref/rule/intrigue-systems
 ref/rule/intrigue-themes
 ref/rule/introducing-words-of-power
+ref/rule/investigating-haunts
 ref/rule/investment
 ref/rule/investment-mechanics
 ref/rule/invisibility

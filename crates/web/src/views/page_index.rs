@@ -148,8 +148,14 @@ impl Mark {
     /// Follows scrolling and layout while the index is on the page.
     fn follow(&self) {
         let (on_scroll, on_resize, on_change) = (self.clone(), self.clone(), self.clone());
+        let on_address = self.clone();
         let scroll = window_event_listener(leptos::ev::scroll, move |_| on_scroll.on_scroll());
         let resize = window_event_listener(leptos::ev::resize, move |_| on_resize.on_layout());
+        // When Back comes before the app has seen the address of a tap, the route never changes
+        // (`provide_route`), so no jump follows and the tapped row must not stay marked.
+        let address = window_event_listener(leptos::ev::hashchange, move |_| {
+            on_address.expect_jump();
+        });
         // Every change that moves a place (rows that arrive, a disclosure, a filter) changes the
         // height of the page. The callback runs after layout, so its reads cost none.
         let changed = Closure::<dyn FnMut()>::new(move || on_change.on_layout());
@@ -162,6 +168,7 @@ impl Mark {
         on_cleanup(move || {
             scroll.remove();
             resize.remove();
+            address.remove();
             if let Some(observer) = &held.0 {
                 observer.disconnect();
             }

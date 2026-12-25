@@ -2,13 +2,13 @@ import { installedTest as test, expect, loadCorpus } from "./fixtures";
 import { installLibrary } from "./helpers";
 
 // A creature that prints several stat sets lists them on its entry page (#166). The pinned corpus
-// has real sets (corpus v0.1.41: Air Elemental and the other elementals, Waldgeist, Benaioh and
+// has real sets (corpus v0.1.90: the Aether Elemental and the other elementals, Waldgeist, Benaioh and
 // the goblin vulture pilot), so the spec reads the compiled library with no overlay. The
 // derivation, the drift rule and the CR facet are the native tests' business
 // (`cast_iron_schema::stat_sets`, the compiler's corpus tests).
 
 const corpus = loadCorpus();
-const TARGET = "ref/monster/air-elemental";
+const TARGET = "ref/monster/aether-elemental";
 const SECOND = "ref/monster/waldgeist";
 const CONTROL = [...corpus.entries.values()].find(
   (entry) => entry.kind === "creature" && entry.id !== TARGET && !((entry as any).stat_sets ?? []).length,
@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 
 test("a creature with several stat sets lists them with their rating and jumps to a set", async ({ page }) => {
   const sets: any[] = (corpus.entries.get(TARGET) as any)?.stat_sets ?? [];
-  expect(sets.map((set) => set.anchor), "Air Elemental has its six sets in the compiled library").toEqual([
+  expect(sets.map((set) => set.anchor), "Aether Elemental has its six sets in the compiled library").toEqual([
     "stat-small",
     "stat-medium",
     "stat-large",
@@ -37,12 +37,12 @@ test("a creature with several stat sets lists them with their rating and jumps t
     await expect(list).toHaveCount(1);
     const links = list.getByRole("link");
     await expect(links).toHaveCount(6);
-    await expect(links.nth(0)).toHaveAccessibleName("Small Air Elemental, CR 1 · Small");
-    await expect(links.nth(1)).toHaveAccessibleName("Medium Air Elemental, CR 3 · Medium");
-    await expect(links.nth(2)).toHaveAccessibleName("Large Air Elemental, CR 5 · Large");
-    await expect(links.nth(3)).toHaveAccessibleName("Huge Air Elemental, CR 7 · Huge");
-    await expect(links.nth(4)).toHaveAccessibleName("Greater Air Elemental, CR 9 · Huge");
-    await expect(links.nth(5)).toHaveAccessibleName("Elder Air Elemental, CR 11 · Huge");
+    await expect(links.nth(0)).toHaveAccessibleName("Small Aether Elemental, CR 1 · Small");
+    await expect(links.nth(1)).toHaveAccessibleName("Medium Aether Elemental, CR 3 · Medium");
+    await expect(links.nth(2)).toHaveAccessibleName("Large Aether Elemental, CR 5 · Large");
+    await expect(links.nth(3)).toHaveAccessibleName("Huge Aether Elemental, CR 7 · Huge");
+    await expect(links.nth(4)).toHaveAccessibleName("Greater Aether Elemental, CR 9 · Huge");
+    await expect(links.nth(5)).toHaveAccessibleName("Elder Aether Elemental, CR 11 · Huge");
     await expect(links.nth(5)).toHaveAttribute("href", `#/entry/${TARGET}?a=stat-elder`);
     // The list comes before the body it points into.
     const listTop = (await list.boundingBox())!.y;
@@ -51,10 +51,10 @@ test("a creature with several stat sets lists them with their rating and jumps t
   });
 
   await test.step("a link scrolls to its heading and the list keeps working after it", async () => {
-    await list.getByRole("link", { name: /Elder Air Elemental/ }).click();
+    await list.getByRole("link", { name: /Elder Aether Elemental/ }).click();
     await expect(page).toHaveURL(new RegExp(`#/entry/${TARGET}\\?a=stat-elder$`));
     await expect(page.locator("#h-stat-elder")).toBeInViewport();
-    await list.getByRole("link", { name: /Large Air Elemental/ }).click();
+    await list.getByRole("link", { name: /Large Aether Elemental/ }).click();
     await expect(page.locator("#h-stat-large")).toBeInViewport();
   });
 

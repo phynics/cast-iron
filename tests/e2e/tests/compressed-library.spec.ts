@@ -95,6 +95,39 @@ test("A corrupted gzip file stops the update and the old library stays active", 
   await expectEntryAndSearch(page);
 });
 
+test("A stored search index that is damaged or cut is reported, and gives no results", async ({ page, server, guard }) => {
+  test.setTimeout(300_000);
+  guard.allow(/search\.bin/);
+  await server.overlay(lib.dir);
+  await installLibrary(page);
+  await waitControlled(page);
+
+  // Each change is one that only the read can find: the installer has checked the file already.
+  const change = (how: "checksum" | "cut" | "restore") =>
+    page.evaluate(async ({ name, path, how }) => {
+      const cache = await caches.open(name);
+      const kept = await caches.open("test-kept-index");
+      if (!(await kept.match(path))) await kept.put(path, (await cache.match(path))!);
+      let bytes = new Uint8Array(await (await kept.match(path))!.arrayBuffer());
+      // A gzip file ends with its checksum (4 bytes) and its decoded size (4 bytes).
+      if (how === "checksum") bytes[bytes.length - 8] ^= 0xff;
+      if (how === "cut") bytes = bytes.slice(0, bytes.length >> 1);
+      await cache.put(path, new Response(bytes));
+    }, { name: `cast-iron-content-${lib.version}`, path: `content/${lib.version}/search.bin.gz`, how });
+
+  await page.goto("#/search?q=fireball");
+  await expect.poll(async () => (await hitTitles(page))[0]).toBe(entry.title);
+  for (const how of ["checksum", "cut"] as const) {
+    await change(how);
+    await page.reload();
+    await expect(page.getByRole("alert").filter({ hasText: /search\.bin is damaged/ }), how).toBeVisible({ timeout: 60_000 });
+    expect(await hitTitles(page), how).toEqual([]);
+  }
+  await change("restore");
+  await page.reload();
+  await expect.poll(async () => (await hitTitles(page))[0]).toBe(entry.title);
+});
+
 test("A browser without DecompressionStream reads a gzip library through the Rust fallback", async ({ page, context, server }) => {
   test.setTimeout(300_000);
   await context.addInitScript(() => {

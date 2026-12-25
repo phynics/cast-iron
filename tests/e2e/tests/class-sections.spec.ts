@@ -578,7 +578,7 @@ test("A class page lists the races with a favored class option, and each name op
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   // A class with no option of its own keeps the printed line's directions.
-  for (const id of ["ref/class/unchained-rogue", "ref/class/samurai"]) {
+  for (const id of ["ref/class/unchained-rogue", "ref/class/unchained-monk", "ref/class/samurai"]) {
     await openClass(page, id, 390, `?s=${FAVORED.slug}`);
     await expect(page.locator(`[data-class-section="${FAVORED.slug}"] + p`))
       .toContainText("Look for your class under Favored Class Options.");
@@ -899,6 +899,31 @@ test("A row is marked when the jump before it has only just run", async ({ page 
     await expect(section(page, FAVORED.slug)).toBeFocused();
     await settled(page);
     await expectCurrent(page, FAVORED.text, `Back after ${frames} frames`);
+    await expectAtTop(page, FAVORED.slug, { exact: false });
+  }
+});
+
+test("Back before the app has seen the jump leaves the row of the place on screen marked", async ({ page }) => {
+  await installLibrary(page);
+  for (const width of [1280, 390]) {
+    // The same address again would leave the page where it is.
+    await page.goto("#/");
+    await openClass(page, WIZARD, width, `?s=${FAVORED.slug}`);
+    await expectCurrent(page, FAVORED.text);
+    await expectAtTop(page, FAVORED.slug, { exact: false });
+    await settled(page);
+    await openIndex(page);
+    // The page is busy until the browser is back, so both events come when the address is the old
+    // one again, and the app leaves both out (#778).
+    await row(page, FEATURES.text).evaluate((link) => {
+      (link as HTMLElement).click();
+      history.back();
+      const end = performance.now() + 60;
+      while (performance.now() < end);
+    });
+    await expect.poll(() => hash(page)).toBe(`#/entry/${WIZARD}?s=${FAVORED.slug}`);
+    await settled(page);
+    await expectCurrent(page, FAVORED.text);
     await expectAtTop(page, FAVORED.slug, { exact: false });
   }
 });

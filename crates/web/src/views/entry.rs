@@ -3,6 +3,7 @@
 use crate::also_available;
 use crate::animal_companion;
 use crate::archetypes;
+use crate::attack_routine::Found;
 use crate::class_options;
 use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
@@ -264,6 +265,8 @@ struct LoadedEntry {
     indexes: Indexes,
     revision: Option<RevisionPage>,
     collision: Vec<CollisionRow>,
+    /// Attack routine can fill in its weapon form from the entry.
+    is_weapon: bool,
 }
 
 /// The title of the book that prints an entry, for notices and disclosures. `Other` when the
@@ -491,7 +494,9 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                 race_traits::warm(&fetch_library, &ids).await;
             }
         }
+        let weapon = fetch_library.weapon(&entry.id).await.ok().flatten();
         let mut loaded = LoadedEntry {
+            is_weapon: weapon.and_then(Found::new).is_some(),
             entry,
             indexes,
             revision: None,
@@ -582,6 +587,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                         indexes=loaded.indexes.clone()
                         revision=loaded.revision.clone()
                         collision=loaded.collision.clone()
+                        is_weapon=loaded.is_weapon
                         anchor=anchor.clone()
                         book=book.clone()
                     />
@@ -599,6 +605,7 @@ fn EntryView(
     indexes: Indexes,
     revision: Option<RevisionPage>,
     collision: Vec<CollisionRow>,
+    is_weapon: bool,
     anchor: Option<String>,
     book: Option<String>,
 ) -> impl IntoView {
@@ -1358,6 +1365,17 @@ fn EntryView(
     .map(|kind| {
         view! { " "<span class="ability-tag" data-testid="entry-ability-type">{format!("({kind})")}</span> }
     });
+    let use_weapon = is_weapon.then(|| {
+        view! {
+            <p class="opt-link entry-use">
+                <a class="page-link" href=route::attack_weapon_href(&entry.id)>
+                    <span>"Use in Attack routine"</span>
+                    {icons::chevron_right_large()}
+                </a>
+            </p>
+        }
+        .into_fresh()
+    });
     view! {
         <EntryCrumbs library=library.clone() id=entry.id.clone() book=book.clone() facts=trail_facts />
         <header class="entry-head">
@@ -1372,6 +1390,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
+            {use_weapon}
         </header>
         {disabled_book.then(|| off_notice(&library, &entry.id))}
         {revision_notice}

@@ -19,29 +19,44 @@
 
 [[release]]
 version = "1.3.0"
-corpus = "v0.1.88"
+date = "2026-12-25"
+corpus = "v0.1.90"
 app = [
-  "Quick reference has its own page and shows the rule below its name.",
-  "Tools shows your saved work beside each tool.",
-  "Fractional bonuses saves your classes on this device.",
-  "Fractional bonuses shows the totals first, with one row for each class.",
-  "Sum of each class shows how the fractions of Fractional bonuses add up.",
+  "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
+  "The page of a weapon can open it in Attack routine.",
+  "Class pages have an index of every part and feature, always open on a wide screen.",
+  "The top of a class page shows its basics in less space.",
+  "A box at the top of a class opens its spell list or one spell level.",
   "Spellcasting shows the slots left first, then a row for each spell.",
-  "Casting or restoring a spell no longer moves the page.",
   "Clerics and druids can cast spontaneously, and Preferred Spell can take an open slot.",
   "Spell slots are prepared one after the other in one list.",
-  "An insecure address or an old browser now says why nothing can be downloaded.",
+  "Casting or restoring a spell no longer moves the page.",
+  "Quick reference has its own page and shows the rule below its name.",
+  "Fractional bonuses shows the totals first, with one row for each class.",
+  "Sum of each class shows how the fractions of Fractional bonuses add up.",
+  "Fractional bonuses saves your classes on this device.",
+  "Tools shows your saved work beside each tool.",
   "Search shows its results sooner while you type, above all on older phones.",
   "Long spell lists show their first rows sooner.",
   "The app answers taps sooner while it starts, above all on older phones.",
   "Haunts can be filtered and ordered by CR.",
-  "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
+  "An insecure address or an old browser now says why nothing can be downloaded.",
   "The Legal page shows the licenses of the libraries that the app uses.",
-  "Class pages have an index of every part and feature, always open on a wide screen.",
-  "The top of a class page shows its basics in less space.",
-  "A box at the top of a class opens its spell list or one spell level.",
 ]
-library = []
+library = [
+  "Descriptions of deities, planes and factions left the library.",
+  "The background text of the Monster Codex chapters left the library; rules stay.",
+  "47 sample creatures, 13 haunts and the rules for investigating haunts are new.",
+  "A second Ring of Return and a second Bottled Sunlight are new.",
+  "Eight kinds of elemental have a full page for each size.",
+  "Base dragons show a base CR and are no longer found by a CR filter.",
+  "About 1,100 item variants show their own price, weight and caster level.",
+  "Many feats, spells, items, creatures, tables and traits are corrected from the books.",
+  "Missing text is back, such as caravan events, dragon descriptions and trap XP.",
+  "Stray italics, broken links and wrong names on some pages are fixed.",
+  "Two archetypes, Proclaimer and Bellflower Harvester, now show that they change alignment.",
+  "The Legal page has the printed notices of three more books.",
+]
 
 [[release]]
 version = "1.2.0"
