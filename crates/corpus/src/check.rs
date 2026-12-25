@@ -1775,6 +1775,7 @@ pub fn check(corpus: &Corpus) -> Report {
     crate::check_race::check_spell_summaries(corpus, &mut report);
     crate::rule_lists::check_rule_lists(corpus, &mut report);
     crate::rule_lists::check_family_pages(corpus, &mut report);
+    crate::access::check_access(corpus, &mut report);
     check_variant_values(corpus, &mut report);
     check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);

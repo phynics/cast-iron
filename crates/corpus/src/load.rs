@@ -8,6 +8,7 @@ use crate::files::{
     Exclusions, OptionGroups, Publication, read_aliases, read_books, read_curated_book,
     read_exclusions, read_history, read_legal, read_option_groups, read_publications,
 };
+use cast_iron_schema::access::Access;
 use cast_iron_schema::{AliasIndex, BookIndex, CoverageHistory, LegalNotices, RuleEntry};
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,6 +24,8 @@ pub struct Stored {
     /// The 1-based line of `text` that each top-level body block starts on, in body order. Empty
     /// when the parser did not record it (an entry built in a test).
     pub block_lines: Vec<usize>,
+    /// `access` of the front matter; it is not part of the library entry.
+    pub access: Vec<Access>,
 }
 
 /// A corpus directory, read and parsed. The stored files keep their text so a
@@ -268,13 +271,14 @@ impl Corpus {
                 }
             };
             match read_entry_with_lines(&relative, &text, &read_config_value) {
-                Ok((entry, block_lines)) => {
+                Ok((entry, block_lines, access)) => {
                     let id = entry.id.to_string();
                     let stored = Stored {
                         entry,
                         path: relative.clone(),
                         text,
                         block_lines,
+                        access,
                     };
                     if entries.insert(id.clone(), stored).is_some() {
                         errors.push(Error::new(&relative, 1, format!("duplicate entry id {id}")));

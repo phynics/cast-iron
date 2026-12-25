@@ -84,7 +84,7 @@ pub fn corpus_in_format(format: u32, entries: Vec<RuleEntry>) -> Corpus {
         let path = entry_path(&entry.id);
         // The lines come from the real parser, as the loader records them.
         let block_lines = crate::entry::read_entry_with_lines(&path, &text, &config)
-            .map(|(_, lines)| lines)
+            .map(|(_, lines, _)| lines)
             .unwrap_or_default();
         by_id.insert(
             entry.id.to_string(),
@@ -92,6 +92,7 @@ pub fn corpus_in_format(format: u32, entries: Vec<RuleEntry>) -> Corpus {
                 path,
                 text,
                 block_lines,
+                access: vec![],
                 entry,
             },
         );

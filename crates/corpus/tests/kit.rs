@@ -89,6 +89,7 @@ fn the_examples_check_as_one_corpus_with_no_drift() {
                 path: entry_path(&entry.id),
                 text,
                 block_lines: Vec::new(),
+                access: Vec::new(),
                 entry,
             },
         );

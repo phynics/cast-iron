@@ -41,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub mod access;
 pub mod books;
 pub mod class_statistics;
 pub mod compact;

@@ -110,6 +110,7 @@ class level and the full body below.
 | `provenance` | array of tables | Optional. `dataset`, `record`, `path` of the upstream record the entry came from. **Frozen history: do not edit it, and leave it out of a new entry.** |
 | `license_refs` | array of strings | Omitted when it equals `[defaults] license_refs` in `corpus.toml` (today `["ogl-1.0a", "legal#community-use"]`). Written only for an entry that differs; an empty list is written as `license_refs = []`. Each value is a licence id from `legal.toml`, or `legal#community-use`. |
 | `relations` | array of tables | `kind` (`part`, `archetype`, `prerequisite`, `variant`, `addon`, `revision`), `target`, and an optional `label`. Labels are closed per kind: `or` on `prerequisite`; `alternate` on `part`; exactly one of `mythic`, `stamina`, `changes` on `addon`; none, `removed`, or `merged` on `revision`; none on `variant` and `archetype`. A feat's prerequisite relations are **derived** from `prerequisite_feats`, one per listed feat, in list order, so they are not stored. Only a prerequisite that the list cannot state stays here: one with a `label` (`or`) or one whose target is not in the list. |
+| `access` | array of tables | Optional, for any kind: who the entry is meant for. See [Access](#access). |
 | `sources` | repeated `[[sources]]` table | Optional. One row per printed citation, in print order. `publication` is a publication id that must also appear in `source_ids`; `page` is optional. See [`[[sources]]`](#sources). |
 | `expanded_in` | repeated `[[expanded_in]]` table | Optional. A book that expands the entry without printing it: `publication` (must not be in `source_ids`), optional `page`, optional `via` entry id. Never membership. See [`[[expanded_in]]`](#expanded_in). |
 
@@ -1861,6 +1862,41 @@ family_page = true
 lists every other creature page that has no `cr`, no stat set and no mark. The compiler leaves
 the key out of the library entry and writes the ids in the optional key `family_pages` of
 `rule-lists.json`.
+
+## Access
+
+Some options are meant for a group: the worshipers of a faith, a race, the people of a region. The
+top-level header key `access` of any entry says so (phynics/cast-iron#1168):
+
+```toml
+access = [
+  { who = "ref/faith/gorum", strength = "common" },
+  { name = "Varisia", strength = "typical" },
+]
+```
+
+Each item has exactly one of `who`, the id of an entry, and `name`, plain text for a group that has
+no entry. Several items mean "any of them". `strength` is one of:
+
+| `strength` | Meaning |
+|---|---|
+| `required` | Only this group may use it. |
+| `typical` | Meant for the group. Others need the GM's permission or are exceptions. |
+| `common` | Widespread in the group, but open to all. |
+
+A mark never hides an entry. The formatter keeps the order of the items and writes one per line,
+after `relations`.
+
+`corpus-check` refuses a `who` that is not an entry or is the entry itself, a group that is named
+twice, a `name` that is not plain text or is an id, and a `required` item whose `who` is already a
+prerequisite of the entry.
+
+The library entry does not hold the key. The compiler writes the optional file `access.json`,
+sorted by id:
+
+```json
+{"entries":[["ref/feat/…",[{"who":"ref/faith/gorum","strength":"common"},{"name":"Varisia","strength":"typical"}]]]}
+```
 
 ## Item price
 

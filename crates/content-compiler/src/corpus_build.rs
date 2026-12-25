@@ -8,6 +8,7 @@
 //!
 //! The corpus is the source of truth.
 
+use crate::access;
 use crate::book_slots;
 use crate::corpus_coverage;
 use crate::creature_rows;
@@ -224,6 +225,10 @@ pub fn build_with_slots(
     ));
     notes.extend(race_facts.notes);
     notes.extend(rule_lists.note);
+    let access = access::take(&corpus).map(|(index, note)| {
+        notes.push(note);
+        index
+    });
     let mut books = corpus.book_index();
     cast_iron_schema::books::mark_listed_children(&mut books, &entries);
     let legacy_sections_file = match legacy_sections {
@@ -258,6 +263,7 @@ pub fn build_with_slots(
         race_report: race_facts.report,
         rule_lists: rule_lists.lists,
         mythic_lines: rule_lists.mythic,
+        access,
         books,
         option_groups,
         trades,

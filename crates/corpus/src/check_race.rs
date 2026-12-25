@@ -510,7 +510,7 @@ pub(crate) fn check_race_facts(corpus: &Corpus, report: &mut Report) {
 }
 
 /// Why `text` is not one line of plain text.
-fn not_plain(text: &str) -> Option<&'static str> {
+pub(crate) fn not_plain(text: &str) -> Option<&'static str> {
     if text.trim().trim_end_matches('.').is_empty() {
         return Some("is empty");
     }

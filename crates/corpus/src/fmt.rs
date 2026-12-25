@@ -7,7 +7,7 @@
 
 use crate::books::{BOOKS_DIR, BookLayout};
 use crate::config::write_config;
-use crate::entry::{entry_path, write_entry};
+use crate::entry::{entry_path, write_entry_with_access};
 use crate::error::Error;
 use crate::files::{
     write_aliases, write_books, write_curated_book, write_exclusions, write_history, write_legal,
@@ -112,7 +112,7 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
         let stored = &corpus.entries[entry.id.as_str()];
         compare(
             entry_path(&entry.id),
-            write_entry(entry, &corpus.config),
+            write_entry_with_access(entry, &stored.access, &corpus.config),
             &stored.text,
         );
     }
@@ -177,6 +177,7 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
 mod tests {
     use super::*;
     use crate::config::write_config;
+    use crate::entry::write_entry;
     use crate::files::{write_books, write_exclusions, write_legal};
     use crate::testkit::{corpus, heading, link, paragraph, rule};
     #[test]
