@@ -981,6 +981,8 @@ test("A weapon comes from the library or is the reader's own, and the form asks 
   await expect(row(form, "Kind")).toBeFocused();
   await pickInForm(page, "Kind", "Sling");
   await expect(form.getByLabel("Weapon preview")).toHaveText("+10 · 1d6+5");
+  // The app gives the focus back to the row a moment after the sheet closes.
+  await expect(row(form, "Kind")).toBeFocused();
   await name.fill("Aunt");
   await button(form, "Enhancement: one more").click();
   await expect(name).toHaveValue("Aunt");
