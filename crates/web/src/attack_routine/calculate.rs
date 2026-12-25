@@ -71,15 +71,23 @@ impl Breakdown {
 
     /// The damage of a roll in one line. A condition is no part of it.
     pub(crate) fn damage_line(&self) -> String {
-        self.damage(false)
+        self.with_crit(self.damage(false))
     }
 
     /// The damage of a roll, with what a condition adds to it.
     pub(crate) fn damage_text(&self) -> String {
-        self.damage(true)
+        self.with_crit(self.damage(true))
     }
 
-    fn damage(&self, conditions: bool) -> String {
+    fn with_crit(&self, damage: String) -> String {
+        match self.crit_text().as_str() {
+            "" => damage,
+            crit => format!("{damage}, {crit}"),
+        }
+    }
+
+    /// The damage, without the critical.
+    pub(crate) fn damage(&self, conditions: bool) -> String {
         let mut text = self.damage_per_hit();
         for extra in self.extras(Timing::Roll) {
             push_extra(&mut text, extra);
@@ -93,11 +101,6 @@ impl Breakdown {
                 push_extra(&mut text, extra);
                 text.push_str(" (conditional)");
             }
-        }
-        let crit = self.crit_text();
-        if !crit.is_empty() {
-            text.push_str(", ");
-            text.push_str(&crit);
         }
         text
     }

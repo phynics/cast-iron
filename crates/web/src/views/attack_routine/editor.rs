@@ -251,7 +251,7 @@ fn weapon_form(page: Page) -> AnyView {
     let preview = page.preview();
     let result = derive(move || {
         if draft.with(Draft::is_ready) {
-            preview.with(|math| format!("{} {}", signed(math.bonus()), math.damage_line()))
+            preview.with(|math| format!("{} · {}", signed(math.bonus()), math.damage(false)))
         } else {
             String::new()
         }
@@ -621,7 +621,7 @@ fn extra_sheet(page: Page) -> AnyView {
     let preview = page.preview();
     let result = derive(move || {
         if draft.with(Draft::is_ready) {
-            preview.with(Breakdown::damage_text)
+            preview.with(|math| math.damage(true))
         } else {
             String::new()
         }

@@ -156,7 +156,7 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   await expect(button(form, "Save")).toBeHidden();
   await find.fill("long");
   const found = form.locator(".tool-row:visible");
-  await expect(found.filter({ hasText: "Longsword" })).toContainText("1d8, 19–20/×2");
+  await expect(row(form, "Longsword")).toContainText("1d8, 19–20/×2");
   const names = await found.locator(".tool-row-name").allInnerTexts();
   expect(names.indexOf("Longsword")).toBeLessThan(names.indexOf("Composite longbow"));
   await row(form, "Longsword").click();
@@ -166,7 +166,7 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   await expect(row(form, "Critical")).toContainText("19–20/×2");
   await expect(row(form, "Kind")).toContainText("One-handed melee");
   await expect(toggle(form, "Use it now")).toBeChecked();
-  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d8+4, 19–20/×2");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 · 1d8+4");
   // Nothing is saved before Save.
   await expect(rolls(page)).toHaveCount(0);
   await button(form, "Save").click();
@@ -438,7 +438,7 @@ test("Bow strength limits agree in the preview, the sum and the copy", async ({ 
     await row(form, "More").click();
     await sheet(page).getByRole("group", { name: "Ability to damage" }).getByRole("radio", { name: ability }).check();
     await button(sheet(page), "Back").click();
-    await expect(form.getByLabel("Weapon preview")).toHaveText(`${attack} ${dice}`);
+    await expect(form.getByLabel("Weapon preview")).toHaveText(`${attack} · ${dice.split(",")[0]}`);
     await saveEdit(page);
     await expectRoll(rolls(page).first(), attack, dice);
     const sum = await openRoll(page, rolls(page).first());
@@ -879,7 +879,8 @@ test("Back closes one sheet, stays in the tool and keeps the input of the weapon
   await expect(rolls(page)).toHaveCount(1);
   await expect(page.getByText("discarded.")).toBeHidden();
   await noEntry();
-  expect(await page.evaluate(() => history.length)).toBe(base + 1);
+  // One entry for the form and one for the sheet of the kind over it.
+  expect(await page.evaluate(() => history.length)).toBe(base + 2);
 
   // A form that was put away comes before another weapon, and says why.
   await editWeapon(page, "Longsword");
@@ -979,7 +980,7 @@ test("A weapon comes from the library or is the reader's own, and the form asks 
   await button(form, "Save").click();
   await expect(row(form, "Kind")).toBeFocused();
   await pickInForm(page, "Kind", "Sling");
-  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 1d6+5, ×2");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 · 1d6+5");
   await name.fill("Aunt");
   await button(form, "Enhancement: one more").click();
   await expect(name).toHaveValue("Aunt");
