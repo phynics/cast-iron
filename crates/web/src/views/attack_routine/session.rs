@@ -8,6 +8,7 @@ use crate::store;
 use crate::views::saved_record::Keeper;
 
 use super::editor::Draft;
+use super::picker::Shelf;
 
 const KEY: &str = store::KEY_ATTACK_ROUTINE;
 const WHAT: &str = "characters";
@@ -24,6 +25,10 @@ pub(crate) struct Session {
     /// The weapon form. It is here, because its input outlives the page: Back can lead out of the
     /// tool, and the page of a weapon can ask for another form.
     pub(super) draft: RwSignal<Draft>,
+    /// The weapons of the library, so that a return to the tool reads no file again (#1137), and
+    /// the choice of books that they were read for.
+    pub(super) shelf: RwSignal<Shelf>,
+    pub(super) shelf_revision: StoredValue<u64>,
     others: RwSignal<Vec<Worksheet>>,
     undo: RwSignal<Option<Undo>>,
     pub(super) keeper: Keeper,
@@ -61,6 +66,8 @@ impl Session {
             chosen: RwSignal::new(Some(Source::Primary(0))),
             sum_open: RwSignal::new(false),
             draft: RwSignal::new(Draft::default()),
+            shelf: RwSignal::new(Shelf::Closed),
+            shelf_revision: StoredValue::new(0),
             others,
             undo: RwSignal::new(None),
             keeper: Keeper::new(KEY, WHAT, record, Callback::new(take)),

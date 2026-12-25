@@ -84,6 +84,25 @@ test("Leaving Spellcasting for an entry and coming back reads no spell file", as
   expect(await spellFiles()).toEqual([]);
 });
 
+test("Coming back to Attack routine reads no weapon file", async ({ page }) => {
+  await start(page);
+  const weaponFiles = async () => (await counts(page)).reads.filter((url) => url.includes("/entries/item"));
+  const longsword = page.locator(".tool-sheet:not([hidden])").getByRole("button", { name: /^Longsword/ });
+  const list = async () => {
+    await page.goto("#/quick/attack-routine");
+    await page.getByRole("button", { name: "Add weapon", exact: true }).click();
+    await page.getByRole("searchbox", { name: "Find a weapon" }).fill("long");
+    await expect(longsword).toBeVisible();
+  };
+  await list();
+  expect((await weaponFiles()).length).toBeGreaterThan(0);
+  await page.goto("#/entry/ref/rule/determine-bonuses");
+  await expect(page.locator(".entry h1")).toBeVisible();
+  await forget(page);
+  await list();
+  expect(await weaponFiles()).toEqual([]);
+});
+
 test("Book A, book B, book A reads the files of A once", async ({ page }) => {
   await start(page);
   const read = async () => (await counts(page)).reads.length;

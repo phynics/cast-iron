@@ -163,7 +163,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         named: RwSignal::new(roll::NamedDraft::default()),
         form_waits: RwSignal::new(false),
         dropped: RwSignal::new(None),
-        shelf: RwSignal::new(picker::Shelf::Closed),
+        shelf: session.shelf,
     };
     // Input that is in the form when the page goes stays, as after Back.
     on_cleanup(move || {
