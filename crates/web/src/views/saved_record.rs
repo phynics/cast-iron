@@ -77,7 +77,7 @@ pub(crate) struct Keeper {
     /// Puts the text of a record on screen, or says why it cannot be read.
     take: Callback<String, Result<(), String>>,
     /// The stored text that this tab last read or wrote. `None` until it is read. A later read that
-    /// fails leaves it: a write compares it with what is stored.
+    /// fails leaves it, so that a sheet that is open then can still save: a write compares the texts.
     record: RwSignal<Option<Option<String>>>,
     /// Whether the page has the saved work on screen. Before that, a change would be lost to the
     /// record that `Retry` finds.
@@ -132,9 +132,13 @@ impl Keeper {
         self.record.with_untracked(Option::is_some) && self.known.with_value(|known| *known != text)
     }
 
-    /// Whether the page can show the saved work. It stays so when a later read or a write fails.
+    /// Whether the page can show the saved work. It stays so when a write fails. A read that fails
+    /// closes the tool until `Retry`, as nobody knows whether another tab has changed the record.
     pub(crate) fn is_ready(self) -> bool {
-        self.was_read.get() && self.corrupt().is_none()
+        let unread = |failure: &Option<Failure>| {
+            matches!(failure, Some(Failure::Read(_) | Failure::Corrupt { .. }))
+        };
+        self.was_read.get() && !self.failure.with(unread)
     }
 
     pub(crate) fn corrupt(self) -> Option<(String, String)> {
@@ -411,17 +415,18 @@ mod tests {
     }
 
     #[test]
-    fn a_later_read_that_fails_leaves_the_record_so_that_a_change_is_written() {
+    fn a_later_read_that_fails_closes_the_tool_and_loses_no_change() {
         Owner::new().with(|| {
             let (keeper, word) = keeper();
             keeper.accept(Some("axe".into()));
             (keeper.failure).set(Some(Failure::Read("Could not read.".into())));
-            assert!(keeper.is_ready() && keeper.can_retry());
+            assert!(!keeper.is_ready() && keeper.can_retry());
+            // A sheet that was open can still make a change, which has a record to compare with.
             word.set("bow".into());
             assert!(keeper.is_unsaved());
-            // A read that finds the same record ends the failure and keeps the change.
+            // A read that finds the same record opens the tool and keeps the change.
             keeper.accept(Some("axe".into()));
-            assert!(!keeper.can_retry() && keeper.is_unsaved());
+            assert!(keeper.is_ready() && !keeper.can_retry() && keeper.is_unsaved());
             assert_eq!(word.get(), "bow");
         });
     }
