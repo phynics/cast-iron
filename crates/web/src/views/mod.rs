@@ -20,6 +20,7 @@ pub mod crumbs;
 pub mod diagnostics;
 mod dialog_entries;
 pub(crate) mod dice;
+pub(crate) mod encounter;
 pub mod entry;
 pub mod entry_contents;
 pub mod favored_options;

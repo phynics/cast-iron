@@ -211,6 +211,7 @@ pub enum Route {
     AttackRoutine,
     Dice,
     FractionalBonuses,
+    Encounter,
     Settings,
     /// Timings and storage that this device recorded, for a bug report (#423). It belongs to
     /// Settings in the navigation.
@@ -281,6 +282,17 @@ impl Route {
         Route::Entry {
             id,
             anchor: None,
+            book: None,
+            section: None,
+            arch: Default::default(),
+        }
+    }
+
+    /// An entry at a place in it.
+    pub fn entry_at(id: EntryId, anchor: Option<String>) -> Self {
+        Route::Entry {
+            id,
+            anchor,
             book: None,
             section: None,
             arch: Default::default(),
@@ -566,6 +578,7 @@ impl Route {
             ["quick", "attack-routine"] => Route::AttackRoutine,
             ["quick", "dice"] => Route::Dice,
             ["quick", "fractional-bonuses"] => Route::FractionalBonuses,
+            ["quick", "encounter"] => Route::Encounter,
             ["settings"] => Route::Settings,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
@@ -773,6 +786,7 @@ impl Route {
             Route::AttackRoutine => "#/quick/attack-routine".into(),
             Route::Dice => "#/quick/dice".into(),
             Route::FractionalBonuses => "#/quick/fractional-bonuses".into(),
+            Route::Encounter => "#/quick/encounter".into(),
             Route::Settings => "#/settings".into(),
             Route::Diagnostics => "#/settings/diagnostics".into(),
             Route::Legal => "#/legal".into(),
@@ -2514,6 +2528,7 @@ mod tests {
             Route::AttackRoutine,
             Route::Dice,
             Route::FractionalBonuses,
+            Route::Encounter,
             Route::Settings,
             Route::Diagnostics,
             Route::Legal,
