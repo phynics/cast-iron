@@ -1,8 +1,8 @@
 ---
 title: "CI: the size budget is its own job, and the Rust cache saves only successful jobs"
 date: 2026-12-25
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-pull-request-caches-are-deleted-once-a-day"]
 issues: [1138]
 prs: []
 area: process
