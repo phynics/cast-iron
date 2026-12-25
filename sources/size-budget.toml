@@ -130,4 +130,7 @@ largest_file_bytes = 30970000
 # Seven small tickets (#1172, #1174, #1160, #1137 and others): the queue of Recently viewed changes, the
 # build of the last update check, the line under spells per day and the return helper. Added 19,832 bytes to the 4,633,683 of main; measured
 # 4,653,515 bytes.
-wasm_bytes = 4660000
+# Four class page tickets: the spell table that is its own control (#1159), the features of a prestige class
+# in the index (#1122), the archetype list on the familiar and animal companion pages (#1064) and the place
+# after a quick reload (#1121). Added 46,978 bytes to the 4,653,515 of main; measured 4,700,493 bytes.
+wasm_bytes = 4705000
