@@ -287,12 +287,24 @@ impl IndexLoader {
         })
     }
 
-    /// Does the next step. `read` gives the bytes of a range of the file. False when the index is
-    /// complete.
-    pub fn step(&mut self, read: impl FnOnce(Range<usize>) -> Vec<u8>) -> Result<bool, IndexError> {
+    /// The range of the file that the next step reads, empty when it reads nothing. The ranges
+    /// follow each other from [`Self::HEADER_LEN`] to the end, so a caller can read a stream.
+    pub fn wants(&self) -> Range<usize> {
         let [meta_end, postings_end, text_end] = self.ends;
+        match (&self.meta, &self.postings, &self.text) {
+            (None, _, _) => Self::HEADER_LEN..meta_end,
+            (_, None, _) => meta_end..postings_end,
+            (_, _, None) => postings_end..text_end,
+            _ => text_end..text_end,
+        }
+    }
+
+    /// Does the next step. `read` gives the bytes of a range of the file, which is
+    /// [`Self::wants`]. False when the index is complete.
+    pub fn step(&mut self, read: impl FnOnce(Range<usize>) -> Vec<u8>) -> Result<bool, IndexError> {
+        let range = self.wants();
         let Some(meta) = &self.meta else {
-            let bytes = read(Self::HEADER_LEN..meta_end);
+            let bytes = read(range);
             self.meta = Some(if self.version == 2 {
                 decode_legacy_meta(&bytes)?
             } else {
@@ -301,8 +313,8 @@ impl IndexLoader {
             return Ok(true);
         };
         if self.postings.is_none() {
-            let ((terms, dfs, offsets), blob) = split_blob(read(meta_end..postings_end))
-                .ok_or(IndexError::Corrupt("section decode failed"))?;
+            let ((terms, dfs, offsets), blob) =
+                split_blob(read(range)).ok_or(IndexError::Corrupt("section decode failed"))?;
             let postings = PostingsSection {
                 terms,
                 dfs,
@@ -315,7 +327,7 @@ impl IndexLoader {
             return Ok(true);
         }
         let Some(text) = &self.text else {
-            let text = TextSection::parse(read(postings_end..text_end), self.version)?;
+            let text = TextSection::parse(read(range), self.version)?;
             if text.len() != meta.docs.len() {
                 return Err(IndexError::Corrupt("text/doc count mismatch"));
             }

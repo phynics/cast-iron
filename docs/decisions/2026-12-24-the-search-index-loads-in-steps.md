@@ -1,8 +1,8 @@
 ---
 title: "The search index loads in steps, from outside the WASM memory"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-the-search-index-is-read-as-a-stream"]
 issues: [1026]
 prs: []
 area: search
