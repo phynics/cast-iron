@@ -4,8 +4,9 @@ For a person who has to keep the project running without its maintainer. It says
 2026-12-24, at release v1.1.0. The planned work is in
 [#1051](https://github.com/phynics/cast-iron/issues/1051).
 
-**Open decision:** the owner has not yet decided whether to name a second maintainer. Until then, one
-GitHub account holds the code, the corpus, the releases and the site.
+**No second maintainer:** the owner decided on 2026-12-25 to name nobody for now. One GitHub account
+holds the code, the corpus, the releases and the site. If that account is lost, nobody can change the
+live site; the way to continue is a fork at another address (section 4).
 
 ## 1. What to preserve
 
