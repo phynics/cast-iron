@@ -8461,15 +8461,17 @@ button.cast-cell:enabled:active,
 .tool-pick > label {
   flex: 1 1 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-inline-size: 0;
   min-block-size: 2.875rem;
   padding: 0.1875rem var(--space-3);
 }
 
+/* With large text the value goes below the name, which keeps the room of a word. */
 .tool-pick .tool-row-name {
-  min-inline-size: 0;
+  min-inline-size: 4em;
 }
 
 .tool-pick input {
@@ -9492,6 +9494,24 @@ button.cast-cell:enabled:active,
   font-size: min(var(--step-3), 14cqi);
 }
 
+/* `New` stands at the end of the title. */
+.encounter-page .tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.encounter-page .tool-head > .crumbs {
+  flex-basis: 100%;
+}
+
+@container tool (min-width: 36rem) {
+  .encounter-page .tool-head > .crumbs {
+    flex-basis: auto;
+  }
+}
+
 /* The first line of the result stays in view on its own, so what holds it makes no box. */
 .encounter-side,
 .encounter-result {
@@ -9634,6 +9654,14 @@ button.cast-cell:enabled:active,
 .encounter-found[data-none] .tool-nudge > button:first-child,
 .encounter-found[data-none] .tool-number:not(:focus-within) {
   opacity: 0;
+}
+
+/* It is not higher than the title, so nothing moves when it comes or goes. */
+.encounter-new {
+  margin-inline-start: auto;
+  margin-block: calc(-1 * var(--space-1));
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
 }
 
 .encounter-cr select {

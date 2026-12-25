@@ -20,6 +20,7 @@ use crate::views::util::set_title;
 
 mod by_cr;
 mod creature;
+mod list;
 mod party;
 mod picker;
 mod session;
@@ -110,9 +111,13 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
         }
     }
     let settles = session.of(|open| open.even().is_none() || !open.creatures().is_empty());
+    let open = memo(move || saved.with(|saved| saved.open().id()));
+    let shown = StoredValue::new(open.get_untracked());
     crate::views::util::effect(move || {
-        if settles.get() {
-            page.settled.set(true);
+        // Another encounter starts with rows of its own.
+        let is_other = shown.try_update_value(|shown| std::mem::replace(shown, open.get()));
+        if settles.get() || is_other != Some(open.get()) {
+            page.settled.set(settles.get());
         }
     });
     // The way back from dropped input ends with the next change, as every Undo does.
@@ -163,6 +168,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1 id=TITLE tabindex="-1">"Encounter"</h1>
+            {live(move || ready.get().then(|| list::new_button(page)).into_any())}
         </div>
     };
     let parts = vec![
@@ -194,6 +200,10 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
 fn main_parts(page: Page) -> AnyView {
     let session = page.session;
     let creatures = session.of(Encounter::order);
+    let name = session.of(|encounter| match encounter.has_name() {
+        true => encounter.shown_name(),
+        false => "Creatures".into(),
+    });
     let add = Row::act(
         "Add a creature",
         on(move |opener| {
@@ -204,12 +214,13 @@ fn main_parts(page: Page) -> AnyView {
     view! {
         <div class="encounter-side">{vec![result(page), party::party(page)]}</div>
         <section class="encounter-creatures" aria-labelledby="encounter-creatures">
-            <div class="tool-rows-head"><h2 id="encounter-creatures">"Creatures"</h2></div>
+            <div class="tool-rows-head"><h2 id="encounter-creatures">{words(name)}</h2></div>
             {rows(vec![
                 keyed(creatures, move |id| creature::creature_row(page, id)),
                 add.view(),
                 by_cr.view(),
             ])}
+            {list::more(page)}
         </section>
     }
     .into_fresh()

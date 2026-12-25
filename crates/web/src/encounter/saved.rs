@@ -88,6 +88,14 @@ impl Creature {
         }
     }
 
+    /// How the name of an encounter without one says these: `2 × Shadow`.
+    fn counted_name(&self) -> String {
+        match self.number {
+            1 => self.shown_name(),
+            number => format!("{number} × {}", self.shown_name()),
+        }
+    }
+
     /// What the library prints, when the row counts with another rating.
     pub(crate) fn printed_note(&self) -> String {
         match self.printed {
@@ -125,7 +133,49 @@ pub(crate) struct Encounter {
     creatures: Vec<Creature>,
 }
 
+/// The creatures that stand in the name of an encounter without one.
+const IN_NAME: usize = 2;
+
 impl Encounter {
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// The name that the reader gave it, as typed.
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+
+    pub(crate) fn has_name(&self) -> bool {
+        !self.name.trim().is_empty()
+    }
+
+    /// The name, else the strongest creatures: `Spectre, 2 × Shadow, 3 more`.
+    pub(crate) fn shown_name(&self) -> String {
+        if self.has_name() {
+            return self.name.trim().into();
+        }
+        let rows = self.ordered();
+        let mut names: Vec<_> = (rows.iter().take(IN_NAME))
+            .map(|row| row.counted_name())
+            .collect();
+        match rows.len() {
+            0 => return "Empty encounter".into(),
+            all if all > IN_NAME => names.push(format!("{} more", all - IN_NAME)),
+            _ => {}
+        }
+        names.join(", ")
+    }
+
+    /// Whether there is nothing in it but a party.
+    pub(crate) fn is_blank(&self) -> bool {
+        !self.has_name() && self.creatures.is_empty() && self.goal.is_none()
+    }
+
     pub(crate) fn party(&self) -> &[Group] {
         &self.party
     }
@@ -392,6 +442,14 @@ impl Outcome {
         }
     }
 
+    /// `CR 8 · 4,800 XP`. Nothing without a creature that counts.
+    pub(crate) fn list_text(&self) -> String {
+        match self.cr() {
+            Some(_) => format!("{} · {}", self.cr_text(), xp(self.total)),
+            None => String::new(),
+        }
+    }
+
     /// `4,800 XP · 1,600 to Hard`
     pub(crate) fn short_text(&self) -> String {
         match self.toward() {
@@ -518,6 +576,69 @@ impl Encounters {
         };
         let count = self.encounters.iter().filter(has_work).count();
         (count > 0).then(|| pluralize(count, "encounter", "encounters"))
+    }
+
+    /// Every encounter in the order in which the reader made them.
+    pub(crate) fn ids(&self) -> Vec<u32> {
+        self.encounters.iter().map(Encounter::id).collect()
+    }
+
+    pub(crate) fn get(&self, id: u32) -> Option<&Encounter> {
+        self.encounters.iter().find(|encounter| encounter.id == id)
+    }
+
+    pub(crate) fn choose(&mut self, id: u32) {
+        if self.get(id).is_some() {
+            self.open = id;
+        }
+    }
+
+    /// Opens a new encounter for the party of the last one.
+    pub(crate) fn add(&mut self) {
+        let party = self.open().party.clone();
+        self.push_encounter(Encounter {
+            id: 0,
+            name: String::new(),
+            party,
+            goal: None,
+            creatures: Vec::new(),
+        });
+    }
+
+    /// Opens a copy of the encounter on screen.
+    pub(crate) fn duplicate(&mut self) {
+        let mut copy = self.open().clone();
+        if copy.has_name() {
+            copy.name = format!("{} copy", copy.name.trim());
+        }
+        self.push_encounter(copy);
+    }
+
+    /// Adds an encounter with ids of its own, and opens it.
+    fn push_encounter(&mut self, mut encounter: Encounter) {
+        let creatures = encounter
+            .creatures
+            .iter_mut()
+            .map(|creature| &mut creature.id);
+        for id in std::iter::once(&mut encounter.id).chain(creatures) {
+            self.last_id += 1;
+            *id = self.last_id;
+        }
+        self.open = encounter.id;
+        self.encounters.push(encounter);
+    }
+
+    /// Removes the encounter on screen and opens the next one. After the last one there is a new one
+    /// for the same party.
+    pub(crate) fn remove_open(&mut self) {
+        let gone = self.open;
+        if self.encounters.len() == 1 {
+            self.add();
+        }
+        let at = self.encounters.iter().position(|one| one.id == gone);
+        let at = at.unwrap_or_default();
+        self.encounters.remove(at);
+        self.open = self.encounters[at.min(self.encounters.len() - 1)].id;
     }
 
     /// The encounter on screen. There always is one: [`Self::parse`] refuses a record without it.
@@ -870,5 +991,72 @@ mod tests {
         assert_eq!(find("swarm bat"), [3]);
         let ratings = ["11", "1", "3"].map(|cr| Cr::parse(cr).unwrap());
         assert_eq!(range_text(&ratings), "CR 1 to 11");
+    }
+
+    #[test]
+    fn several_encounters_have_their_own_creatures_and_the_last_party() {
+        let mut saved = example();
+        saved.open_mut().goal = Some(Budget::Hard);
+        assert_eq!(saved.open().shown_name(), "stone-giant, 4 × gargoyle");
+        saved.open_mut().set_name(" Quarry ".into());
+        saved.add();
+        assert!(saved.open().is_blank());
+        assert_eq!(saved.open().shown_name(), "Empty encounter");
+        assert_eq!(saved.open().party_text(), "6 at level 8");
+        saved.set_number_of(&found("ghoul", Some("1")), 1);
+        saved.set_number_of(&found("shadow", Some("3")), 2);
+        saved.set_number_of(&found("ogre", Some("3")), 1);
+        saved.set_number_of(&found("bat", None), 1);
+        assert_eq!(saved.open().shown_name(), "2 × shadow, ogre, 2 more");
+        let [first, second] = saved.ids()[..] else {
+            panic!("two encounters");
+        };
+        assert_eq!(saved.get(first).unwrap().creatures().len(), 2);
+        saved.choose(first);
+        saved.choose(99);
+        assert_eq!(saved.open().shown_name(), "Quarry");
+        assert_eq!(saved.open().result().list_text(), "CR 10 · 9,600 XP");
+        assert_eq!(
+            saved.get(second).unwrap().result().list_text(),
+            "CR 6 · 2,800 XP"
+        );
+        assert_eq!(saved.summary().unwrap(), "2 encounters");
+        assert_eq!(Encounters::parse(&saved.text()), Ok(saved));
+    }
+
+    #[test]
+    fn a_copy_changes_nothing_of_its_original() {
+        let mut saved = example();
+        let first = saved.open().clone();
+        saved.duplicate();
+        assert_eq!(saved.open().shown_name(), first.shown_name());
+        let id = saved.open().order()[0];
+        assert!(first.creature(id).is_none());
+        saved.open_mut().remove(id);
+        saved.open_mut().set_name("Quarry".into());
+        saved.duplicate();
+        assert_eq!(saved.open().name(), "Quarry copy");
+        assert_eq!(saved.get(first.id()), Some(&first));
+        assert_eq!(saved.ids().len(), 3);
+        assert_eq!(Encounters::parse(&saved.text()), Ok(saved));
+    }
+
+    #[test]
+    fn a_removed_encounter_opens_its_neighbor_and_the_last_one_leaves_its_party() {
+        let mut saved = example();
+        saved.add();
+        saved.add();
+        let ids = saved.ids();
+        saved.choose(ids[1]);
+        saved.remove_open();
+        assert_eq!(saved.open().id(), ids[2]);
+        saved.remove_open();
+        assert_eq!(saved.open().id(), ids[0]);
+        saved.remove_open();
+        assert_eq!(saved.ids().len(), 1);
+        assert!(!ids.contains(&saved.open().id()));
+        assert!(saved.open().is_blank());
+        assert_eq!(saved.open().party_text(), "6 at level 8");
+        assert_eq!(Encounters::parse(&saved.text()), Ok(saved));
     }
 }
