@@ -11,6 +11,7 @@ use crate::reachability::{self, Report as ReachabilityReport};
 use crate::text::{blocks_text, inline_text};
 use cast_iron_corpus::Changelog;
 use cast_iron_schema::headings::feature_heads;
+use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
@@ -93,6 +94,13 @@ pub struct Library {
     pub entries: Vec<RuleEntry>,
     pub relations: RelationIndex,
     pub spell_lists: SpellLists,
+    /// For `lists.json`: `[position in spell_lists.spells, id]` of the spell that one functions
+    /// like.
+    pub functions_like: Vec<(u32, EntryId)>,
+    /// `race-facts.json`, when a race has facts.
+    pub race_facts: Option<RaceFactsIndex>,
+    /// `race-facts.tsv` of the reports.
+    pub race_report: String,
     pub books: BookIndex,
     /// The class-option vocabulary and its entries (schema 4).
     pub option_groups: OptionGroupIndex,
@@ -167,6 +175,9 @@ pub fn package(
         entries,
         relations,
         spell_lists,
+        functions_like,
+        race_facts,
+        race_report,
         books,
         option_groups,
         trades,
@@ -281,6 +292,7 @@ pub fn package(
         &reports.join("refused-rows.tsv"),
         refusals_tsv(&refused_rows).as_bytes(),
     )?;
+    write_file(&reports.join("race-facts.tsv"), race_report.as_bytes())?;
     if !errors.is_empty() {
         let mut lines = vec![format!("validation failed with {} error(s):", errors.len())];
         for e in errors.iter().take(50) {
@@ -309,7 +321,8 @@ pub fn package(
         cast_iron_schema::compact::CATALOG_FILE.into(),
         catalog_bytes,
     );
-    let packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
+    let mut packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
+    packed.functions_like = functions_like;
     let list_bytes = json_bytes(&packed)?;
     if packed.unpack()? != spell_lists {
         return Err("spell list round trip changed a detail".to_string().into());
@@ -341,6 +354,11 @@ pub fn package(
     ] {
         derived_bytes.insert(name.to_string(), bytes.len() as u64);
         files.insert(name.into(), bytes);
+    }
+    if let Some(facts) = race_facts {
+        let bytes = json_bytes(&facts)?;
+        derived_bytes.insert(RACE_FACTS_FILE.to_string(), bytes.len() as u64);
+        files.insert(RACE_FACTS_FILE.into(), bytes);
     }
     files.insert(BACKLINKS_FILE.into(), backlink_descriptor);
     for (path, bytes) in backlink_files {
@@ -519,7 +537,10 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
             // A class option's group is the slug of `option-groups.toml`.
             TypedFields::ClassOption(fields) => push(&mut facets, "group", &fields.group),
             // A racial trait's race comes from its `part` edge, below.
-            TypedFields::RacialTrait(_) | TypedFields::Archetype(_) | TypedFields::None => {}
+            TypedFields::RacialTrait(_)
+            | TypedFields::Race(_)
+            | TypedFields::Archetype(_)
+            | TypedFields::None => {}
         }
         // An affliction carries its type as a tag (phynics/cast-iron-data#171). Only the six
         // closed values become a facet value; any other tag stays a tag.
@@ -1369,8 +1390,10 @@ mod tests {
         standard.fields = TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields::default());
         standard.relations = vec![part("ref/race/dwarf")];
         let mut alternate = entry("ref/racial-trait/relic-seeker", EntryKind::RacialTrait, 0);
-        alternate.fields =
-            TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields { alternate: true });
+        alternate.fields = TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields {
+            alternate: true,
+            ..Default::default()
+        });
         alternate.relations = vec![part("ref/race/half-elf")];
         // A part of something that is not a racial trait gets no race facet.
         let mut other = entry("ref/rule/part", EntryKind::Rule, 0);

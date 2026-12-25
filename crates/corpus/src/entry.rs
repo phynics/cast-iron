@@ -275,6 +275,9 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             write_optional_string(out, "duration", &fields.duration);
             write_optional_string(out, "saving_throw", &fields.saving_throw);
             write_optional_string(out, "spell_resistance", &fields.spell_resistance);
+            if let Some(summary) = &fields.summary {
+                crate::race_fields::write_summary(out, summary);
+            }
         }
         TypedFields::Feat(fields) => {
             out.push_str("kind = \"feat\"\n");
@@ -352,6 +355,7 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             out.push_str("alternate = ");
             out.push_str(if fields.alternate { "true" } else { "false" });
             out.push('\n');
+            crate::race_fields::write_alternate(out, fields);
         }
         TypedFields::Archetype(fields) => {
             out.push_str("kind = \"archetype\"\n");
@@ -366,6 +370,10 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             write_optional_string(out, "ability_type", &fields.ability_type);
             crate::features::write_features(out, &fields.features);
             write_trades(out, &fields.trades, &fields.legacy_features, format);
+        }
+        TypedFields::Race(fields) => {
+            out.push_str("kind = \"race\"\n");
+            crate::race_fields::write_race(out, fields);
         }
         TypedFields::None => out.push_str("kind = \"none\"\n"),
     }
@@ -610,6 +618,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             "duration",
             "saving_throw",
             "spell_resistance",
+            "summary",
         ],
         "feat" => &[
             "kind",
@@ -657,7 +666,8 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             "class_skills",
         ],
         "trait" => &["kind", "category", "detail"],
-        "racial_trait" => &["kind", "alternate"],
+        "racial_trait" => &["kind", "alternate", "alternate_for", "requires", "gives"],
+        "race" => crate::race_fields::RACE_KEYS,
         "archetype" => &["kind"],
         "class_option" => &["kind", "group", "ability_type"],
         "none" => &["kind"],
@@ -724,6 +734,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             duration: optional("duration")?,
             saving_throw: optional("saving_throw")?,
             spell_resistance: optional("spell_resistance")?,
+            summary: crate::race_fields::read_summary(path, table, line("summary"))?,
         }),
         "feat" => TypedFields::Feat(FeatFields {
             feat_types: list("feat_types")?,
@@ -792,8 +803,8 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             category: string("category")?,
             detail: optional("detail")?,
         }),
-        "racial_trait" => TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields {
-            alternate: table
+        "racial_trait" => {
+            let alternate = table
                 .get("alternate")
                 .and_then(toml::Value::as_bool)
                 .ok_or_else(|| {
@@ -802,8 +813,12 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
                         line("alternate"),
                         "racial traits need `alternate = true|false`",
                     )
-                })?,
-        }),
+                })?;
+            TypedFields::RacialTrait(crate::race_fields::read_alternate(
+                path, table, &line, alternate,
+            )?)
+        }
+        "race" => TypedFields::Race(Box::new(crate::race_fields::read_race(path, table, &line)?)),
         "archetype" => {
             let (trades, legacy_features) = read_trades(path, table, format, &line)?;
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
@@ -1164,6 +1179,7 @@ mod tests {
                 duration: Some("1 min./level".into()),
                 saving_throw: None,
                 spell_resistance: None,
+                summary: None,
             }),
             tags: vec!["fog".into()],
             race_group: None,
@@ -1358,7 +1374,10 @@ mod tests {
                 category: "Combat".into(),
                 detail: Some("Race".into()),
             }),
-            TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields { alternate: true }),
+            TypedFields::RacialTrait(cast_iron_schema::RacialTraitFields {
+                alternate: true,
+                ..Default::default()
+            }),
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
                 trades: vec![
                     trade(TradeOp::Replaces, "Trap sense", Some("trap-sense")),

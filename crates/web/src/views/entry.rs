@@ -1945,7 +1945,12 @@ mod tests {
         let racial = |alternate| {
             of_kind(
                 EntryKind::RacialTrait,
-                TypedFields::RacialTrait(RacialTraitFields { alternate }),
+                // The workspace build turns on corpus-only fields; the client build has none.
+                #[allow(clippy::needless_update)]
+                TypedFields::RacialTrait(RacialTraitFields {
+                    alternate,
+                    ..Default::default()
+                }),
             )
         };
         assert_eq!(kind_link(&racial(true)).1, "Alternate racial trait");

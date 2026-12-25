@@ -14,6 +14,7 @@ name = "cast-iron-compile"
 path = "src/main.rs"
 
 [dependencies]
+cast-iron-sort.workspace = true
 cast-iron-corpus.workspace = true
 cast-iron-schema = { workspace = true, features = ["printed-fields"] }
 cast-iron-search.workspace = true

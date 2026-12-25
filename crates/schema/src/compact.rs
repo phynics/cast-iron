@@ -165,6 +165,12 @@ pub struct PackedLists {
     classes: Vec<SpellListClass>,
     facts: Vec<String>,
     details: Vec<(usize, usize, usize, String)>,
+    /// `[position in spells, id]`: the spell that the first sentence says a spell functions like.
+    /// Optional and additive; an older app ignores it. No page reads it yet, so the client is
+    /// built without it.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub functions_like: Vec<(u32, EntryId)>,
 }
 
 impl PackedLists {
@@ -197,6 +203,8 @@ impl PackedLists {
             classes: lists.classes.clone(),
             facts,
             details,
+            #[cfg(feature = "printed-fields")]
+            functions_like: Vec::new(),
         }
     }
 

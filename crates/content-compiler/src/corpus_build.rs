@@ -20,6 +20,7 @@ use crate::pipeline::{
 };
 use crate::price_rows;
 use crate::published;
+use crate::race_facts;
 use crate::relations;
 use crate::{lists, text};
 use cast_iron_corpus::Corpus;
@@ -156,6 +157,14 @@ pub fn build_with_slots(
     .map_err(failure)?;
 
     let spell_lists = lists::build(&entries);
+    // The corpus alone holds the summary lines and the race facts: an installed app refuses an
+    // entry with a kind that it does not know.
+    for entry in &mut entries {
+        if let cast_iron_schema::TypedFields::Spell(fields) = &mut entry.fields {
+            fields.summary = None;
+        }
+    }
+    let race_facts = race_facts::take(&mut entries);
     let relations = relations::index_over(&entries, RelationCoverage::default());
     let option_groups = crate::attached::option_groups(&corpus, &entries);
     let trades = crate::attached::trades(&corpus, &mut entries).map_err(|lines| Failure {
@@ -205,6 +214,13 @@ pub fn build_with_slots(
         "affliction, trap, weapon, armor, price and creature values, and favored class headings: {} printed row(s) refused; see refused-rows.tsv",
         refused_rows.len()
     ));
+    notes.push(format!(
+        "spell summary lines: {} printed, {} written for this library; {} spells say that they function like another spell",
+        spell_lists.printed_lines,
+        spell_lists.written_lines,
+        spell_lists.functions_like.len()
+    ));
+    notes.extend(race_facts.notes);
     let mut books = corpus.book_index();
     cast_iron_schema::books::mark_listed_children(&mut books, &entries);
     let legacy_sections_file = match legacy_sections {
@@ -234,6 +250,9 @@ pub fn build_with_slots(
         entries,
         relations: relations.index,
         spell_lists: spell_lists.lists,
+        functions_like: spell_lists.functions_like,
+        race_facts: race_facts.index,
+        race_report: race_facts.report,
         books,
         option_groups,
         trades,

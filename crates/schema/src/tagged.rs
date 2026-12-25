@@ -302,6 +302,8 @@ enum FieldsTag {
     RacialTrait,
     Archetype,
     ClassOption,
+    #[cfg(feature = "printed-fields")]
+    Race,
     None,
 }
 
@@ -321,6 +323,8 @@ impl<'de> TagFirst<'de> for TypedFields {
             FieldsTag::RacialTrait => TypedFields::RacialTrait(rest::<RacialTraitFields, A>(body)?),
             FieldsTag::Archetype => TypedFields::Archetype(rest::<ArchetypeFields, A>(body)?),
             FieldsTag::ClassOption => TypedFields::ClassOption(rest::<ClassOptionFields, A>(body)?),
+            #[cfg(feature = "printed-fields")]
+            FieldsTag::Race => TypedFields::Race(rest::<Box<crate::race::RaceFields>, A>(body)?),
             FieldsTag::None => {
                 no_fields(body)?;
                 TypedFields::None
@@ -458,7 +462,8 @@ mod tests {
     }
 
     fn fields() -> Vec<TypedFields> {
-        let all = vec![
+        #[allow(unused_mut)]
+        let mut all = vec![
             TypedFields::Spell(SpellFields {
                 school: "evocation".into(),
                 ..Default::default()
@@ -491,6 +496,8 @@ mod tests {
             TypedFields::ClassOption(ClassOptionFields::default()),
             TypedFields::None,
         ];
+        #[cfg(feature = "printed-fields")]
+        all.push(TypedFields::Race(Box::default()));
         for fields in &all {
             match fields {
                 TypedFields::Spell(_)
@@ -503,6 +510,8 @@ mod tests {
                 | TypedFields::Archetype(_)
                 | TypedFields::ClassOption(_)
                 | TypedFields::None => {}
+                #[cfg(feature = "printed-fields")]
+                TypedFields::Race(_) => {}
             }
         }
         all
