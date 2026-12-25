@@ -294,7 +294,7 @@ Home is `Your rules reference` as an `h1` (it takes `tabindex="-1"`), then, from
 
 1. A `.notice` when no book is active (`Open Manage books`), and the one-time third-party notice with a `Dismiss` `.btn-quiet`.
 2. `Starred` (an `h2`), only once the reader has a star.
-3. The category directory: `Categories` (the primary kinds as `.cats` cards: name, count and blurb), `More categories` (the other kinds as quiet cards) and `Shortcuts` (`.jump` links to `Spell lists by class and level` and `Feat chains`, only when the library has spell lists). Counts are totals for the active books, and the line above the cards says so.
+3. The category directory: `Categories` (the primary kinds as `.cats` cards: name, count and blurb), `More categories` (the other kinds as quiet cards) and `Shortcuts` (`.jump` links to `Spell lists by class and level` and `Feat chains`, only when the library has spell lists). `Occult rituals` and `Monster rules` close `More categories` (see Lists of rules). Counts are totals for the active books, and the line above the cards says so.
 
 Home no longer shows Recently viewed. It holds Starred and the category directory, and the teaching line remains until the first star. After a star is removed the `.undo-line` below the list stays at the bottom of the view, above the tab bar, until the reader reaches its place in the page. Starred shows six entries, then `See all (N)`. Its rows are cells of the same grid as the category cards (`.cats`): one column below 36rem, two from 36rem, three from 64rem, with the same column gap, so each cell has the edges of the card column below it. Each cell keeps its own hairline row: title, muted kind, star. The rows read left to right and then down (the DOM order).
 
@@ -328,6 +328,15 @@ A list folds entries into one `{title} · N publication entries` disclosure only
 - **Order inside a fold.** The links run in the order search gives equal results: product line, then the newest printing first (a book with no date last), then book title, then id. The summary takes the spelling of the first link's title. The fold keeps its place in the list. The requirements panel of a prestige class folds the same way.
 - **Accessibility.** The row link's accessible name is the title. The muted line follows as text, so a screen reader reads `Attributes, Dwarf · Advanced Race Guide`. No `aria-label` override.
 - **Phone and wide.** The muted line wraps under the title when it is long, as class-option rows do.
+
+### Lists of rules
+
+`Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to them, and their addresses do not depend on that.
+
+- **Head.** It is the head of a kind's list: `h1`, count line, menus, name field. Rituals have `Level` and `School`. Monster rules have `Type`: `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. The menus are multi-selects.
+- **Order.** Rituals stand under a heading for each level (`Level 4`, `16 rituals`). Monster rules run from A to Z.
+- **Row.** The title, then the school or the tags (`Ex, Su`) in muted text, then what the rule does in `--ink`. That line never wraps; it ends in an ellipsis.
+- **Older library.** It has no card, and the address says that the library does not have the list.
 
 ### Grouped lists
 

@@ -21,6 +21,7 @@ use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
 use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
+use cast_iron_schema::rule_lists::ABILITY_TAGS;
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
 use cast_iron_search::{
     BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
@@ -247,6 +248,10 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             price_band_named(value).map_or(u32::MAX, |band| band as u32),
             String::new(),
         ),
+        "ability_type" => {
+            let rank = ABILITY_TAGS.iter().position(|known| *known == value);
+            (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
+        }
         // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
         // not know follows them.
         "size" | "alignment" | "deity_alignment" => {
@@ -306,6 +311,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
         ("creature_group", "monster") => "Monsters".into(),
+        ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
         ("price_band", _) => price_band_named(value)
             .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
         // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop

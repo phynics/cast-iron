@@ -37,7 +37,14 @@ use leptos::prelude::*;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-type Facets = Vec<(String, String)>;
+pub(super) type Facets = Vec<(String, String)>;
+
+/// The address of a list with other choices, another name or another order.
+pub(super) type RouteWith = Shared<Box<dyn Fn(Facets, String, ListSort) -> Route>>;
+
+/// The values that a list filters by: `None` while they load.
+pub(super) type LoadedFacets =
+    ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage>;
 
 /// The part of a list's route that names the page. The letter, the choices and the name are the
 /// page's own state, so a change of them must not rebuild it.
@@ -309,12 +316,12 @@ fn page(
 
     let route_with = {
         let source = source.clone();
-        move |facets: Facets, name: String, sort: ListSort| {
+        RouteWith::new(Box::new(move |facets, name, sort| {
             Route::browse_kind_facets(kind, facets)
                 .with_source(source.clone())
                 .with_name(name)
                 .with_sort(sort)
-        }
+        }))
     };
 
     // ---- the filter row ----
@@ -337,7 +344,7 @@ fn page(
     for spec in specs {
         let state = MenuState::new();
         let (button, panel) = menu(
-            kind,
+            categories::count_noun(kind),
             spec,
             state,
             facets,
@@ -370,7 +377,7 @@ fn page(
             let route_with = route_with.clone();
             held.get().then(|| {
                 sort_select(sort, &orders, move |order| {
-                    push(&route_with(
+                    push(&(*route_with)(
                         applied.get_untracked(),
                         name.get_untracked(),
                         order,
@@ -597,7 +604,7 @@ fn page(
             };
             let requested = group.filter(|key| groups.iter().any(|(held, _)| held == key));
             let selected = requested.or_else(|| groups.first().map(|(key, _)| *key));
-            let base = route_with(applied, name, sort);
+            let base = (*route_with)(applied, name, sort);
             // A group the list does not have still opens the first one; the address follows.
             if group.is_some() && requested.is_none() {
                 let route = base.clone();
@@ -839,16 +846,16 @@ fn rating_range(chosen: Signal<Vec<String>>, on_change: Callback<Vec<String>>) -
 /// One menu of the filter row: its button, and the panel that goes under the row. The counts
 /// follow the name and the other menus, so each one is what a tick adds.
 #[allow(clippy::too_many_arguments)]
-fn menu(
-    kind: EntryKind,
+pub(super) fn menu(
+    noun: (&'static str, &'static str),
     spec: MenuSpec,
     state: MenuState,
-    facets: ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage>,
+    facets: LoadedFacets,
     applied: Memo<Facets>,
     name: Memo<String>,
     sort: Memo<ListSort>,
     named: Memo<Vec<bool>>,
-    route_with: impl Fn(Facets, String, ListSort) -> Route + Clone + Send + Sync + 'static,
+    route_with: RouteWith,
 ) -> (AnyView, AnyView) {
     let chosen = Signal::derive(move || {
         applied.with(|applied| {
@@ -909,7 +916,7 @@ fn menu(
         let route_with = route_with.clone();
         Callback::new(move |next: Vec<String>| {
             let facets = applied.with_untracked(|a| with_choices(a, spec.field, &next));
-            push(&route_with(
+            push(&(*route_with)(
                 facets,
                 name.get_untracked(),
                 sort.get_untracked(),
@@ -917,7 +924,7 @@ fn menu(
         })
     };
     let all_href = Signal::derive(move || {
-        route_with(
+        (*route_with)(
             applied.with(|a| with_choices(a, spec.field, &[])),
             name.get(),
             sort.get(),
@@ -959,7 +966,7 @@ fn menu(
             .collect();
         Some(view! {
             <MultiFilterMenuPanel spec state options chosen all_href
-                count_noun=categories::count_noun(kind) on_change count_of
+                count_noun=noun on_change count_of
                 hint=categories::OR_HINT
                 lead=is_rating.then(|| rating_range(chosen, on_change)) />
         })

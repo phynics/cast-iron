@@ -504,6 +504,11 @@ fn Reader(library: Library) -> impl IntoView {
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
             // So does a choice or a name on a kind list that filters in place (#919).
             || previous.as_ref().is_some_and(|p| live_list::same_list(p, &route))
+            // And on a list of rules (#1168).
+            || matches!(
+                (&previous, &route),
+                (Some(Route::RuleList { list: a, .. }), Route::RuleList { list: b, .. }) if a == b
+            )
             // A disclosure edits this history entry. A new visit to the same
             // page still needs its own scroll and focus arrival.
             || (matches!(
@@ -721,6 +726,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::Spells
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
+        | Route::RuleList { .. }
         | Route::Entry { .. } => "Home",
         Route::Quick
         | Route::QuickReference(_)
@@ -830,6 +836,7 @@ fn RouteView() -> impl IntoView {
             Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
                 live_list::page_key(kind, source)
             }
+            Route::RuleList { list, .. } => Route::rule_list(list),
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
             Route::FeatChains { .. } => Route::feat_chains(),
@@ -922,6 +929,9 @@ fn RouteView() -> impl IntoView {
             view! { <SpellListView class level /> }.into_fresh()
         }
         Route::FeatChains { .. } => view! { <FeatChains /> }.into_fresh(),
+        Route::RuleList { list, .. } => {
+            view! { <views::rule_lists::RuleListView list /> }.into_fresh()
+        }
         Route::Entry {
             id, anchor, book, ..
         } => view! { <Entry id anchor book /> }.into_fresh(),
@@ -1020,6 +1030,7 @@ mod tests {
                 name: String::new(),
             },
             Route::feat_chains(),
+            Route::rule_list(crate::route::RuleListPage::Rituals),
         ] {
             assert_eq!(tab(&inside), Some("Home"), "{inside:?}");
         }

@@ -96,9 +96,34 @@ impl OptionChoice {
     }
 }
 
+/// The lists of rules that are categories of their own without being a kind (#1168). The address
+/// names the list, not the page that links to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleListPage {
+    Rituals,
+    MonsterRules,
+}
+
+impl RuleListPage {
+    pub const ALL: [Self; 2] = [Self::Rituals, Self::MonsterRules];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Rituals => "occult-rituals",
+            Self::MonsterRules => "monster-rules",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Home,
+    /// A list of rules, with the choices of its menus and the text of its name field.
+    RuleList {
+        list: RuleListPage,
+        facets: Vec<(String, String)>,
+        name: String,
+    },
     Search {
         q: String,
         kinds: Vec<EntryKind>,
@@ -390,6 +415,15 @@ impl Route {
         self
     }
 
+    /// A list of rules with nothing chosen.
+    pub fn rule_list(list: RuleListPage) -> Self {
+        Self::RuleList {
+            list,
+            facets: Vec::new(),
+            name: String::new(),
+        }
+    }
+
     /// Parses `location.hash`, with or without the leading `#`.
     pub fn parse(hash: &str) -> Route {
         let raw = hash.strip_prefix('#').unwrap_or(hash);
@@ -511,6 +545,14 @@ impl Route {
                     _ => not_found(),
                 }
             }
+            ["lists", slug] => RuleListPage::ALL
+                .into_iter()
+                .find(|list| list.slug() == *slug)
+                .map_or_else(not_found, |list| Route::RuleList {
+                    list,
+                    facets: parse_facets(query),
+                    name: parse_text(query, "name"),
+                }),
             ["feats", "chains"] => Route::FeatChains {
                 open: Some(parse_text(query, "open"))
                     .filter(|id| !id.is_empty())
@@ -732,6 +774,18 @@ impl Route {
                 if !name.trim().is_empty() {
                     href.push(if schools.is_empty() { '?' } else { '&' });
                     href.push_str(&format!("name={}", percent_encode(name)));
+                }
+                href
+            }
+            Route::RuleList { list, facets, name } => {
+                let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
+                if !name.trim().is_empty() {
+                    pairs.push(format!("name={}", percent_encode(name)));
+                }
+                let mut href = format!("#/lists/{}", list.slug());
+                if !pairs.is_empty() {
+                    href.push('?');
+                    href.push_str(&pairs.join("&"));
                 }
                 href
             }
@@ -2550,6 +2604,32 @@ mod tests {
         ] {
             round_trip(route);
         }
+    }
+
+    #[test]
+    fn a_rule_list_has_an_address_of_its_own_with_its_choices_and_name() {
+        let rituals = Route::RuleList {
+            list: RuleListPage::Rituals,
+            facets: vec![
+                ("ritual_level".into(), "4".into()),
+                ("school".into(), "abjuration".into()),
+            ],
+            name: "camp & ward".into(),
+        };
+        assert_eq!(
+            rituals.href(),
+            "#/lists/occult-rituals?facet=ritual_level:4&facet=school:abjuration&name=camp%20%26%20ward"
+        );
+        round_trip(rituals);
+        round_trip(Route::rule_list(RuleListPage::MonsterRules));
+        assert_eq!(
+            Route::parse("#/lists/monster-rules"),
+            Route::rule_list(RuleListPage::MonsterRules)
+        );
+        assert!(matches!(
+            Route::parse("#/lists/nonesuch"),
+            Route::NotFound(_)
+        ));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::fmt;
 use crate::focus_guard::FocusTicket;
 use crate::library::{Library, LibraryError, use_library};
 use crate::revisions::EffectiveRevisions;
-use crate::route::{self, GroupKey, Route, navigate, replace, use_route};
+use crate::route::{self, GroupKey, Route, RuleListPage, navigate, replace, use_route};
 use crate::row_parents::{self, ParentMap};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
@@ -323,16 +323,26 @@ pub(super) fn row_parents_of(
     }
 }
 
-fn category_card(kind: EntryKind, n: usize) -> impl IntoView + use<> {
+fn category_card(route: Route, name: &'static str, n: usize, blurb: &'static str) -> AnyView {
     view! {
         <li>
-            <a class="cat" href=Route::browse_kind(kind).href()>
-                <span class="cat-name">{kind.label()}</span>
+            <a class="cat" href=route.href()>
+                <span class="cat-name">{name}</span>
                 <span class="cat-count">{fmt::count(n)}</span>
-                <span class="cat-blurb">{categories::blurb(kind)}</span>
+                <span class="cat-blurb">{blurb}</span>
             </a>
         </li>
     }
+    .into_any()
+}
+
+fn kind_card((kind, n): (EntryKind, usize)) -> AnyView {
+    category_card(
+        Route::browse_kind(kind),
+        kind.label(),
+        n,
+        categories::blurb(kind),
+    )
 }
 
 /// The category directory shared by Home and any other screen that lists every category.
@@ -342,22 +352,25 @@ pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
     let library = use_library();
     // The counts are totals for the effective rows: a revision replaces its base and a removed
     // or merged feat leaves the kind, so neither inflates the number on Home. The adjustment
-    // arrives with the relation graph; the cards render once without it, then settle.
-    let hidden_by_kind = {
+    // arrives with the relation graph; the cards render once without it, then settle. The lists of
+    // rules stand in a file of their own and come with it.
+    let loaded = {
         let library = library.clone();
         local_resource(async move {
-            let revisions = library.revisions().await.ok().flatten()?;
             let mut counts = HashMap::<EntryKind, usize>::new();
-            for id in revisions.rows().hidden_ids() {
-                if let Some(stub) = library.stub(id) {
-                    *counts.entry(stub.kind).or_default() += 1;
+            let lists = library.discovery().rule_lists().await.ok().flatten();
+            if let Ok(Some(revisions)) = library.revisions().await {
+                for id in revisions.rows().hidden_ids() {
+                    if let Some(stub) = library.stub(id) {
+                        *counts.entry(stub.kind).or_default() += 1;
+                    }
                 }
             }
-            Some(counts)
+            (counts, lists.unwrap_or_default())
         })
     };
     let directory = move || {
-        let hidden = hidden_by_kind.get().flatten().unwrap_or_default();
+        let (hidden, lists) = loaded.get().unwrap_or_default();
         let counts: Vec<(EntryKind, usize)> = library
             .discovery()
             .kind_counts()
@@ -371,19 +384,17 @@ pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
             .filter(|(_, n)| *n > 0)
             .collect();
         let (primary, more) = categories::arrange(&counts);
-        let primary = primary
-            .into_iter()
-            .map(|(kind, n)| category_card(kind, n))
-            .collect_view();
+        let primary = primary.into_iter().map(kind_card).collect_view();
+        let mut more: Vec<AnyView> = more.into_iter().map(kind_card).collect();
+        more.extend(RuleListPage::ALL.into_iter().filter_map(|list| {
+            let n = list.count(&lists);
+            (n > 0).then(|| category_card(Route::rule_list(list), list.title(), n, list.blurb()))
+        }));
         let more_section = (!more.is_empty()).then(|| {
-            let rows = more
-                .into_iter()
-                .map(|(kind, n)| category_card(kind, n))
-                .collect_view();
             view! {
                 <section aria-labelledby="by-kind-more">
                     <h2 id="by-kind-more" class="sub-head">"More categories"</h2>
-                    <ul class="cats cats-quiet" aria-describedby=note.then_some("by-kind-scope")>{rows}</ul>
+                    <ul class="cats cats-quiet" aria-describedby=note.then_some("by-kind-scope")>{more}</ul>
                 </section>
             }
         });

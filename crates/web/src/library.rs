@@ -17,6 +17,7 @@ use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
+use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
     BacklinkTarget, BookIndex, Catalog, ContentManifest, CoverageReport, EntryId, EntryKind,
@@ -156,6 +157,7 @@ struct Inner {
     /// Schema-4 class-option groups. The outer `Option` is "not loaded yet"; the inner one is
     /// "this library has no such file".
     option_groups: RefCell<Option<Option<Rc<OptionGroupIndex>>>>,
+    rule_lists: RefCell<Option<Option<Rc<RuleLists>>>>,
     feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
     favored_class_options: RefCell<Option<Option<Rc<FavoredClassOptions>>>>,
     /// Schema-4 typed replacements for archetypes and class options.
@@ -363,6 +365,7 @@ impl Library {
             legacy_sections: RefCell::new(None),
             readings: ReadingCache::default(),
             option_groups: RefCell::new(None),
+            rule_lists: RefCell::new(None),
             feat_prerequisites: RefCell::new(None),
             favored_class_options: RefCell::new(None),
             trades: RefCell::new(None),
@@ -1190,6 +1193,14 @@ impl Library {
                 index
             },
         )
+        .await
+    }
+
+    /// The rituals and the monster rules. `Ok(None)` for a library built before the file (#1168).
+    pub async fn rule_lists(&self) -> Result<Option<Rc<RuleLists>>, LibraryError> {
+        self.lazy(&self.0.rule_lists, RULE_LISTS_FILE, |lists: RuleLists| {
+            lists
+        })
         .await
     }
 

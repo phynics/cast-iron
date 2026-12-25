@@ -69,3 +69,109 @@ installedTest("A mythic version is a row under its spell, and the count is spell
   await expect(page).toHaveURL(new RegExp(`#/entry/${id}$`));
   await expect(page.getByRole("heading", { level: 1, name: "Protection from Evil, Mythic" })).toBeVisible();
 });
+
+installedTest("Occult rituals: the card, the levels, the menus and the name", async ({ page }) => {
+  await installLibrary(page);
+  const all = rules.rituals;
+  await page.goto("#/");
+  const card = page.locator("section[aria-labelledby=by-kind-more] a.cat").filter({ hasText: "Occult rituals" });
+  await expect(card.locator(".cat-count")).toHaveText(count(all.length));
+  await card.click();
+  await expect(page).toHaveURL(/#\/lists\/occult-rituals$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Occult rituals", exact: true })).toBeVisible();
+  await expect(listCount(page)).toHaveText(`${all.length} rituals`);
+  const levels = [...new Set<number>(all.map((ritual: any) => ritual.level))].sort();
+  const at = (level: number) => all.filter((ritual: any) => ritual.level === level).length;
+  expect(labels(await main(page).locator(".letter-head").allInnerTexts()).map((text) => text.replace(/\s+/g, " ")))
+    .toEqual(levels.map((level) => `Level ${level} ${at(level)} rituals`));
+  await expect(main(page).locator(".entry-list li")).toHaveCount(all.length);
+  const ward = all.find((ritual: any) => stubs.get(ritual.id)!.title === "Avoidance Ward");
+  const row = main(page).locator(".entry-list li", { hasText: "Avoidance Ward" });
+  await expect(row.locator(".row-source")).toHaveText(ward.school, { ignoreCase: true });
+  await expect(row.locator(".row-line")).toHaveText(ward.summary);
+
+  // Two levels add up, and the school narrows them.
+  const level = await openMenu(page, "Level: All levels");
+  await level.getByRole("checkbox", { name: `Level 4, ${at(4)} rituals`, exact: true }).check();
+  await level.getByRole("checkbox", { name: `Level 5, ${at(5)} rituals`, exact: true }).check();
+  await expect(listCount(page)).toHaveText(`${at(4) + at(5)} of ${all.length} rituals · Show all`);
+  await expect(level).toBeVisible();
+  await (await openMenu(page, "School: All schools")).getByRole("checkbox", { name: /^School Abjuration, / }).check();
+  const kept = all.filter((ritual: any) => ritual.level < 6 && ritual.school === "abjuration");
+  await expect(listCount(page)).toHaveText(`${kept.length} of ${all.length} rituals · Show all`);
+  expect(hash(page)).toBe("#/lists/occult-rituals?facet=ritual_level:4&facet=ritual_level:5&facet=school:abjuration");
+  await page.locator("#list-filter").fill("no such ritual");
+  await expect(main(page)).toContainText('No rituals match "no such ritual".');
+  await main(page).getByRole("link", { name: "Show all rituals" }).click();
+  await expect(listCount(page)).toHaveText(`${all.length} rituals`);
+  await page.goBack();
+  await expect(page.locator("#list-filter")).toHaveValue("no such ritual");
+
+  await page.goto("#/lists/occult-rituals");
+  await row.getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Avoidance Ward" })).toBeVisible();
+});
+
+installedTest("Monster rules: A to Z with their tags, and the counts follow the active books", async ({ page }) => {
+  await installLibrary(page);
+  const all = rules.universal_monster_rules;
+  await page.goto("#/lists/monster-rules");
+  await expect(listCount(page)).toHaveText(`${all.length} rules`);
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  const titles = await main(page).locator(".entry-list a").allInnerTexts();
+  expect(titles).toHaveLength(all.length);
+  const low = titles.map((title) => title.toLowerCase());
+  expect(low).toEqual([...low].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  const flight = main(page).locator(".entry-list li").filter({ has: page.getByRole("link", { name: "Flight", exact: true }) });
+  await expect(flight.locator(".row-source")).toHaveText("Ex, Su");
+  const panel = await openMenu(page, "Type: All types");
+  const spells = all.filter((rule: any) => rule.ability_types?.includes("Sp"));
+  expect(labels(await panel.locator("label.choice-row").allInnerTexts()).map((text) => text.replace(/\s*\d+$/, "")))
+    .toEqual(["Extraordinary (Ex)", "Supernatural (Su)", "Spell-Like (Sp)"]);
+  await panel.getByRole("checkbox", { name: /Spell-Like \(Sp\), / }).check();
+  await expect(listCount(page)).toHaveText(`${spells.length} of ${all.length} rules · Show all`);
+
+  // Only the Core Rulebook is on: the rows and the cards follow.
+  const off = bookSources().filter((book) => book !== "core-rulebook");
+  const inCore = (rows: any[]) => rows.filter((row) => visibleWithout(stubs.get(row.id)!, off));
+  await writeMeta(page, "disabled_books", off);
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/lists/monster-rules");
+  const left = inCore(all).length;
+  expect(left).toBeLessThan(all.length);
+  await expect(listCount(page)).toHaveText(left === 1 ? "1 rule" : `${left} rules`);
+  expect(inCore(rules.rituals)).toHaveLength(0);
+  await page.goto("#/");
+  await expect(page.locator("a.cat").first()).toBeVisible();
+  await expect(page.locator("a.cat", { hasText: "Occult rituals" })).toHaveCount(0);
+  await page.goto("#/lists/occult-rituals");
+  await expect(main(page)).toContainText("No rituals in your active books.");
+  await page.goto("#/spells/Wizard/1");
+  await expect(page.locator(".spell-row").first()).toBeVisible();
+  await expect(page.locator(".mythic-row")).toHaveCount(0);
+});
+
+// Plain `test`: it installs a variant library from a server overlay, so it needs a clean profile.
+test("A library without the rule lists has no card, and the address says so", async ({ page, server }) => {
+  const old = distManifest();
+  const files = old.files.filter((file) => !logicalPath(file).endsWith("/rule-lists.json"));
+  expect(files).toHaveLength(old.files.length - 1);
+  const total_bytes = files.reduce((sum, file) => sum + file.bytes, 0);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cast-iron-e2e-no-rule-lists-"));
+  try {
+    fs.mkdirSync(path.join(dir, "content"));
+    fs.writeFileSync(path.join(dir, "content/manifest.json"), JSON.stringify({ ...old, total_bytes, files }));
+    await server.overlay(dir);
+    await installLibrary(page);
+    await waitReady(page);
+    await expect(page.locator("a.cat", { hasText: "Templates" })).toBeVisible();
+    await expect(page.locator("a.cat", { hasText: /Occult rituals|Monster rules/ })).toHaveCount(0);
+    await page.goto("#/lists/occult-rituals");
+    await expect(main(page)).toContainText("This library does not have this list.");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

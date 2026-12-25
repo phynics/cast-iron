@@ -90,7 +90,7 @@ pub fn plan_for<'a>(title: &str, body: &'a [Block], features: &[FeatureFact]) ->
 
 /// The ability tag in words with the printed tag: `Supernatural (Su)`, `Extraordinary or
 /// Supernatural (Ex or Su)`.
-fn tag_in_words(tag: &str) -> String {
+pub(crate) fn tag_in_words(tag: &str) -> String {
     const WORDS: [(&str, &str); 3] = [
         ("Ex", "Extraordinary"),
         ("Su", "Supernatural"),
