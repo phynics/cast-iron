@@ -255,7 +255,7 @@ test("A tab on the old library records no continue point and reopens on the repl
   }
 });
 
-// The place in a long entry (#921). A class page has a section bar and rows that arrive late, so it
+// The place in a long entry (#921). A class page has an index and rows that arrive late, so it
 // is the hardest page to return to.
 const CLASS = "ref/class/rogue";
 const CLASS_BOOK = "core-rulebook";
@@ -268,17 +268,18 @@ async function openClassInBook(page: Page, hash = CLASS_IN_BOOK) {
   await afterRouteFrame(page);
 }
 
-/** The block of the entry text at the top of the free view, how much of it is above, and the marked stop. */
+/** The block of the entry text at the top of the free view, how much of it is above, and the marked row of
+ * the index. A wide view has no bar, so the masthead is what covers its top. */
 const reading = (page: Page) =>
   page.evaluate(() => {
-    const line = document.querySelector(".section-switcher")!.getBoundingClientRect().bottom;
+    const line = Math.max(...["header.app-header", ".page-index-bar"].map((each) => document.querySelector(each)!.getBoundingClientRect().bottom));
     const blocks = [...document.querySelectorAll("article.entry > .rich > *")];
     const at = blocks.findLastIndex((block) => block.getBoundingClientRect().top <= line + 1);
     const box = blocks[at]?.getBoundingClientRect();
     return {
       block: at,
       share: box ? Math.min(1, (line - box.top) / box.height) : 0,
-      stop: document.querySelector('.section-switcher [aria-current="true"]')?.textContent,
+      stop: document.querySelector('.page-index [aria-current="true"]')?.textContent,
       y: Math.round(scrollY),
     };
   });
@@ -287,7 +288,7 @@ const reading = (page: Page) =>
 async function readTo(page: Page, selector: string, share: number) {
   await page.evaluate(
     ({ selector, share }) => {
-      const bar = document.querySelector(".section-switcher")!.getBoundingClientRect();
+      const bar = document.querySelector(".page-index-bar")!.getBoundingClientRect();
       const box = document.querySelector(selector)!.getBoundingClientRect();
       // The bar is not stuck yet at the top of the page, so its height counts from the masthead.
       const covered = document.querySelector("header.app-header")!.getBoundingClientRect().height + bar.height;
@@ -385,7 +386,7 @@ test("The place of a continue point whose heading is gone is an earlier heading,
   await continueFromBook(page);
   // The heading is in view under the bar, with the space above it.
   await expect.poll(async () => page.evaluate((id) => {
-    const bar = document.querySelector(".section-switcher")!.getBoundingClientRect().bottom;
+    const bar = Math.max(...["header.app-header", ".page-index-bar"].map((each) => document.querySelector(each)!.getBoundingClientRect().bottom));
     return Math.abs(document.getElementById(id)!.getBoundingClientRect().top - bar);
   }, place.headings[2])).toBeLessThan(30);
 

@@ -925,7 +925,7 @@ progress {
 
 /* The scroll padding of the root is in `em`, which is the root's own font size and so the same as
    `rem`: WebKit resolves `rem` (and the tokens written in it) here at 16 px whatever that size is,
-   and at 200% text a jump then ends behind the masthead and the section switcher. */
+   and at 200% text a jump then ends behind the masthead and the index bar. */
 html {
   /* --header-h + --space-3 */
   scroll-padding-top: 4.5em;
@@ -1059,11 +1059,17 @@ main:has(> .wide, > .search-page, > .entry) {
 }
 
 :root[data-short="bars"] {
-  --switcher-h: 0rem;
+  --index-bar-h: 0rem;
 }
 
-:root[data-short="bars"] :is(.letter-nav, .section-switcher, .book-strip) {
+:root[data-short="bars"] :is(.letter-nav, .book-strip) {
   position: relative;
+}
+
+@media (max-width: 63.99rem) {
+  :root[data-short="bars"] .page-index {
+    position: relative;
+  }
 }
 
 :root[data-short="bars"] :is(.attack-bar, .cast-bar) {
@@ -2913,10 +2919,6 @@ mark {
     margin-left: var(--space-2);
   }
 
-  /* `(engineering),` just fits the line of a small phone. */
-  .stat-block .class-skill-list li {
-    padding-left: var(--space-2);
-  }
 }
 
 /* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one
@@ -3363,197 +3365,428 @@ mark {
   }
 }
 
-/* The class summary card is a stat block with skills listed by ability. */
+/* The class summary card (#1083): a stat block that opens with its strip, so the strip has its line
+   below it, then the lines. */
 .class-card {
   max-width: var(--measure);
   margin-top: var(--space-3);
 }
 
-.class-card .page-link {
+.class-card .stat-frame {
+  padding-top: 0;
+}
+
+.class-card .stat-lines {
+  padding-top: var(--space-2);
+}
+
+.stat-frame > .strip-class {
+  grid-template-columns: auto auto minmax(0, 1.3fr) auto;
+  margin-top: 0;
+  border-top: 0;
+}
+
+.class-card .stat-frame > .strip-class:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+/* `d8` stands as the books print it. */
+.strip-class .stat-cell dd::first-letter {
+  text-transform: none;
+}
+
+@container (min-width: 34rem) {
+  .stat-frame > .strip-class {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Large text: two values in a row. */
+@container (max-width: 17rem) {
+  .stat-frame > .strip-class {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The spell list of a class and its levels (#1082): one box, a hairline between its cells. A narrow
+   box takes two rows, and the first cell fills what the levels leave free (`class_card.rs`). */
+.spell-box {
+  max-width: var(--measure);
+  margin-block: var(--space-3);
+  container-type: inline-size;
+}
+
+.spell-box ol {
+  display: grid;
+  grid-template-columns: repeat(var(--c), minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+}
+
+.spell-box li {
+  display: grid;
+  min-width: 0;
+  /* The hairline between the cells. Cells that the levels do not fill stay empty. */
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.spell-box-all {
+  grid-column: span var(--s);
+}
+
+.spell-box a {
   display: flex;
-  text-indent: 0;
-  margin-left: 0;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 2.9rem;
+  padding: 0;
+  color: var(--accent);
+  line-height: 1.2;
+  text-decoration: none;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
 }
 
-/* A line whose only value is a link: the label stands beside it. */
-.class-card .stat-row-action,
-.class-card .stat-row-action dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-2);
-  text-indent: 0;
+.spell-box-all a {
+  padding: var(--space-1) 0.7rem;
+  font-weight: 700;
 }
 
-.class-card .stat-row-action {
-  padding-left: 0;
+.spell-box-all .lvl-count {
+  font-weight: 400;
 }
 
-/* The class page's section switcher (#170 A): a bar of jump links that sticks under the masthead.
-   A row of navigation rectangles (DESIGN.md, Navigation), the current stop filled like the spell
-   level links. The ::before runs the bar's background out to the page gutters, so text that
-   scrolls under it does not show beside it; the ::after is a short fade under its lower edge. */
+.spell-box a:hover {
+  background: var(--surface-2);
+}
+
+/* The box cuts off what stands outside it. */
+.spell-box a:focus-visible {
+  outline-offset: -3px;
+}
+
+@container (min-width: 40rem) {
+  .spell-box ol {
+    grid-template-columns: minmax(0, 2.2fr) repeat(var(--n), minmax(0, 1fr));
+  }
+
+  .spell-box-all {
+    grid-column: auto;
+  }
+}
+
+/* Large text: as many levels in a row as fit. */
+@container (max-width: 17rem) {
+  .spell-box ol {
+    grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr));
+  }
+
+  .spell-box-all {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 30rem) {
+  .spell-box {
+    margin-block: var(--space-2);
+  }
+}
+
+@media (forced-colors: active) {
+  .spell-box ol {
+    background: CanvasText;
+  }
+}
+
+/* The index of a long page (#1083). On a phone a bar sticks under the masthead: one button that names
+   the place on screen and opens the index over the text. The bar's ::before runs its background out
+   to the page gutters, so text that scrolls under it does not show beside it; the ::after is a short
+   fade under its lower edge. From 64rem the index is a column (see the grid of `.entry`). */
 :root {
-  --switcher-h: calc(var(--touch) + 2 * var(--space-2));
+  --index-bar-h: calc(var(--touch) + 2 * var(--space-2));
 }
 
-.section-switcher {
+.page-index {
+  /* The page's side padding at each width (`main`), so the bleed ends at the screen edge. */
+  --bleed: var(--space-4);
+  /* What the navigation covers at the bottom. */
+  --tab-bar: 0rem;
   position: sticky;
   top: var(--pinned-top);
   z-index: 4;
   margin-block: var(--space-3);
-  padding-block: var(--space-2);
-  /* The page's side padding at each width (`main`), so the bleed ends at the screen edge. */
-  --bleed: var(--space-4);
+}
+
+@media (max-width: 47.99rem) {
+  .page-index {
+    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
 }
 
 @media (max-width: 30rem) {
-  .section-switcher {
+  .page-index {
     --bleed: var(--space-3);
     margin-block: var(--space-1);
   }
 
-  /* Make room above the bottom navigation for the switcher and first line of prose.
-     Long skill lists wrap much less when they can use the whole card. */
+  /* Room above the bottom navigation for the first line of prose. */
   .class-card {
     margin-bottom: var(--space-1);
-  }
-
-  .class-card .class-skill-list li {
-    padding-block: 0;
-    /* No hanging indent here: it costs the arcanist one more line. */
-    padding-left: 0;
-    text-indent: 0;
   }
 }
 
 @media (min-width: 48rem) {
-  .section-switcher {
+  .page-index {
     --bleed: var(--space-5);
   }
 }
 
-.section-switcher::before,
-.section-switcher::after {
+.page-index-bar {
+  position: relative;
+  padding-block: var(--space-2);
+  container-type: inline-size;
+}
+
+.page-index-bar::before,
+.page-index-bar::after {
   content: "";
   position: absolute;
   pointer-events: none;
 }
 
-.section-switcher::before {
+.page-index-bar::before {
   inset: 0 calc(var(--bleed) * -1);
   z-index: -1;
   background: var(--bg);
 }
 
-.section-switcher::after {
+.page-index-bar::after {
   inset: 100% calc(var(--bleed) * -1) auto;
   height: var(--space-3);
   background: linear-gradient(var(--bg), transparent);
 }
 
-/* The links keep to the measure of the text. The bar's background is as wide as the column, so a
-   wide class table does not show beside it (#981). */
-.section-switcher ul {
-  position: relative;
+.page-index-bar > button {
   display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
   max-width: var(--measure);
-  /* Keep the sticky row the height assumed by the section scroll margin. */
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  gap: var(--space-1);
+  min-height: var(--touch);
+  padding: 0 0.75rem;
+  color: var(--ink);
+  font: 600 0.9375rem/1.2 var(--font-text);
+  text-align: start;
+  background: var(--surface);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.page-index-bar > button:hover {
+  border-color: var(--accent);
+}
+
+.page-index-bar svg {
+  flex: none;
+  color: var(--accent);
+}
+
+/* One line high, with the last row of the wrap in view. Where both names do not fit, the part is cut
+   first. Where the part would keep only a few letters, the feature wraps to a row of its own and the
+   part with its sign stands above the box, out of sight. A screen reader still hears it. */
+.page-index-place {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-end;
+  min-width: 0;
+  height: 1.2em;
+  overflow: clip;
+  white-space: pre;
+}
+
+.page-index-part {
+  display: flex;
+  /* The least that shows of a part: a few letters, the ellipsis and the sign. */
+  flex: 1 1 6em;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.page-index-part > [aria-hidden] {
+  flex: none;
+}
+
+.page-index-part > span:first-child,
+.page-index-feature {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-index-feature {
+  flex: none;
+  max-width: 100%;
+}
+
+/* Large text: the names take the room of the icon. */
+@container (max-width: 17rem) {
+  .page-index-bar svg:first-child {
+    display: none;
+  }
+}
+
+.page-index-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.page-index-list ol {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.page-index-list ol ol {
+  padding-inline-start: 1rem;
+}
+
+.page-index-list a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: var(--space-1) 0.6rem;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
   border-bottom: 1px solid var(--line);
 }
 
-.section-switcher li {
-  flex: 1 0 auto;
+.page-index-list a > span:first-child {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
-/* Keep the keyboard outline inside the scrolling row. */
-.section-switcher a:focus-visible {
-  outline-offset: -3px;
+.page-index-list ol ol a {
+  font-weight: 400;
 }
 
-.section-switcher a {
-  /* The sticky links start closer to the header than the root scroll padding.
-     Discount that gap so native focus scrolling leaves the reading position alone. */
-  scroll-margin-top: calc(var(--space-2) - var(--space-3));
-  min-width: var(--touch);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-  font-weight: 600;
-  line-height: 1.2;
-  text-align: center;
-  text-decoration: none;
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-
-.section-switcher a:hover {
+.page-index-list a:hover {
   background: var(--surface-2);
-  color: var(--ink);
 }
 
-.section-switcher a[aria-current="true"] {
+.page-index-list a:focus-visible {
+  outline-offset: 0;
+}
+
+.page-index-list .ability-tag {
+  color: var(--ink-muted);
+  font-size: 0.875em;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.page-index-list .jump-count {
+  flex: none;
+  margin-inline-start: auto;
+  font-weight: 400;
+}
+
+.page-index-list a[aria-current] {
   color: var(--accent);
-  background: transparent;
-  border-bottom-color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
-@media (max-width: 23.99rem) {
-  .section-switcher a {
-    padding: 0 var(--space-1);
-  }
+.page-index-list .page-index-out {
+  color: var(--accent);
 }
 
-/* Make room for more stops before the reader needs to scroll sideways. */
-@media (max-width: 30rem) {
-  .section-switcher:has(li:nth-child(4)) a {
-    padding: 0 var(--space-1);
-  }
-
-  .section-switcher:has(li:nth-child(5)) a {
-    font-size: var(--step--2);
-  }
-
-  .section-switcher:has(li:nth-child(5)) ul {
-    gap: 0.125rem;
-  }
+.page-index-out svg {
+  flex: none;
 }
 
-/* A section starts below the masthead and the bar. The page already pads its scroll by the
-   masthead, so this adds the bar's own height. */
-.entry [data-class-section] {
-  scroll-margin-top: calc(var(--switcher-h) + var(--space-1));
+.page-index-shade {
+  display: none;
 }
 
-/* The switcher sticks to the page, not to a grid row, so a wide class page that has one is one
-   column of blocks in the order of the document. */
-@media (min-width: 64rem) {
-  .entry:has(> .section-switcher) {
+@media (max-width: 63.99rem) {
+  .page-index:not(.is-open) .page-index-list {
+    display: none;
+  }
+
+  /* Open: the bar goes to the top of the view, wherever it was, and the list has the rest of the
+     view to the bottom navigation. The place of the bar in the page stays its size. */
+  .page-index.is-open {
+    z-index: 6;
+    min-height: calc(var(--touch) + 2 * var(--space-2));
+  }
+
+  .is-open > .page-index-bar,
+  .is-open > .page-index-list {
+    position: fixed;
+    inset-inline: 0;
+    padding-inline: max(var(--bleed), env(safe-area-inset-left), env(safe-area-inset-right));
+    background: var(--bg);
+  }
+
+  .is-open > .page-index-bar {
+    top: var(--pinned-top);
+    z-index: 1;
+  }
+
+  .is-open > .page-index-bar::after {
+    content: none;
+  }
+
+  .is-open > .page-index-list {
+    top: calc(var(--pinned-top) + var(--touch) + 2 * var(--space-2));
+    max-height: calc(100dvh - var(--pinned-top) - var(--touch) - 2 * var(--space-2) - var(--tab-bar));
+    /* The focus ring of the first and the last row. */
+    padding-block: 3px;
+    border-bottom: 1px solid var(--control-edge);
+  }
+
+  .is-open > .page-index-bar > button,
+  .is-open > .page-index-list > ol {
+    max-width: var(--measure);
+  }
+
+  .is-open .page-index-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* A tap beside the list closes it and reaches nothing under it. */
+  .is-open > .page-index-shade {
     display: block;
+    position: fixed;
+    inset: 0;
   }
 }
 
-.class-skill-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* A place starts below the masthead and the bar. The page already pads its scroll by the masthead,
+   so this adds the bar's own height. */
+.entry [data-class-section],
+.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6) {
+  scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }
 
-.class-skill-list li {
-  padding: 0.15rem 0 0.15rem 1rem;
+@media (forced-colors: active) {
+  .page-index-list a[aria-current] {
+    border-inline-start: 3px solid Highlight;
+  }
 }
 
 .backlink-more {
@@ -3602,6 +3835,7 @@ mark {
   .entry-use,
   .link-preview,
   .letter-nav,
+  .page-index,
   .view-probe {
     display: none;
   }
@@ -5993,6 +6227,75 @@ html:has(.home-undo.has-status) {
     border: 0;
     font-size: inherit;
     max-width: var(--measure);
+  }
+}
+/* A page with an index: the index stands at the left of the text on its whole length, and its list
+   sticks under the masthead with its own scroll. A share of the page keeps the column from taking
+   the text's room at large text. The index has no height of its own in the grid (`contain`), or the
+   rows beside it would share what it is taller than them. */
+@media (min-width: 64rem) {
+  :root {
+    --index-bar-h: 0rem;
+  }
+
+  .entry:has(> .rich):has(> .page-index) {
+    display: grid;
+    grid-template: none / min(17rem, 28%) minmax(0, 1fr);
+    gap: 0 var(--space-6);
+  }
+
+  .entry:has(> .page-index) > *,
+  .entry:has(> .page-index) > #entry-related {
+    grid-area: auto / 2;
+  }
+
+  .entry:has(> .page-index) > .crumbs {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .entry:has(> .page-index) > .entry-head {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  /* The title line ends where the text does: the column of the index, the gap and the text. */
+  .entry:has(> .page-index) > .entry-head .entry-title-row {
+    max-width: calc(min(17rem, 28%) + var(--space-6) + var(--measure));
+  }
+
+  .entry > .page-index {
+    grid-area: 3 / 1 / span 40;
+    align-self: stretch;
+    contain: size;
+    position: static;
+    margin: 0;
+  }
+
+  .page-index-bar {
+    display: none;
+  }
+
+  .page-index-list {
+    position: sticky;
+    top: calc(var(--pinned-top) + var(--space-3));
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
+  }
+
+  .page-index-list a {
+    min-height: 2.05rem;
+    font-size: 0.9375rem;
+    border-bottom: 0;
+  }
+
+  .page-index-list a:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .entry:has(> .page-index) > .class-card {
+    margin-top: 0;
+  }
+
+  .class-card:has(+ .spell-box) {
+    margin-bottom: 0;
   }
 }
 .article-contents .contents-level-3 {

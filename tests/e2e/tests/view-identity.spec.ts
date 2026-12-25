@@ -104,12 +104,11 @@ test("A class page is not rendered again by a section jump or by the archetype c
   await installLibrary(page);
   await page.goto(WIZARD);
   await expect(page.getByRole("heading", { level: 1, name: "Wizard" })).toBeVisible();
-  const switcher = page.getByRole("navigation", { name: "Sections" });
-  await expect(switcher).toBeVisible();
+  const index = page.getByRole("navigation", { name: "Sections" });
+  await expect(index).toBeVisible();
   await hold(page, ["main article.entry", ".entry-rel", ".entry-meta"]);
 
-  const stop = switcher.getByRole("link", { name: "Archetypes", exact: true });
-  await stop.click();
+  await index.getByRole("link", { name: /^Archetypes/ }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).toContain("s=archetypes");
   await expect(page.locator('[data-class-section="archetypes"]')).toBeInViewport();
   await expectHeld(page, "a jump to Archetypes");
@@ -137,7 +136,7 @@ test("A class page is not rendered again by a section jump or by the archetype c
   await expect(button).toBeFocused();
   await expectHeld(page, "a Combine with choice");
 
-  await switcher.getByRole("link", { name: "Overview", exact: true }).click();
+  await index.getByRole("link", { name: "Wizard", exact: true }).click();
   await expect.poll(() => page.evaluate(() => location.hash)).not.toContain("s=archetypes");
-  await expectHeld(page, "a jump back to Overview");
+  await expectHeld(page, "a jump back to the top");
 });

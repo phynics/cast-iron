@@ -40,7 +40,7 @@ pub fn listed(
 }
 
 /// Where the heading with `key` sits among the top-level blocks of `body`.
-fn heading_at(body: &[Block], key: &str) -> Option<usize> {
+pub fn heading_at(body: &[Block], key: &str) -> Option<usize> {
     let (heading, _) = keyed_headings(body)
         .into_iter()
         .find(|(_, found)| found.as_deref() == Some(key))?;

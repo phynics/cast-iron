@@ -278,14 +278,15 @@ async function checkBaseClassFeatures(page: Page, { id, feature: FEATURE }: Base
     await expect(followedHead.locator(".feature-name")).toHaveText(FEATURE.name);
   });
 
-  await test.step("the Features stop and the address of a feature reach its head; the switcher replaces On this page", async () => {
-    // A class page has the section switcher in place of the contents list (class-sections.spec.ts).
+  await test.step("the index row and the address of a feature reach its head; the index replaces On this page", async () => {
+    // A class page has the index in place of the contents list (class-sections.spec.ts).
     await page.goto(`#/entry/${id}`);
     await expect(page.locator("details.article-contents")).toHaveCount(0);
-    const stops = page.getByRole("navigation", { name: "Sections" });
-    const featuresStop = stops.getByRole("link", { name: "Features", exact: true });
-    await expect(featuresStop).toBeVisible();
-    await expect(featuresStop).toHaveAttribute("href", `#/entry/${id}?s=features`);
+    const rows = page.getByRole("navigation", { name: "Sections" }).getByRole("link");
+    await expect(rows.filter({ hasText: "Class features" })).toHaveAttribute("href", `#/entry/${id}?s=features`);
+    const featureRow = page.locator(`#page-index-panel a[href="#/entry/${id}?a=${FEATURE.anchor}"]`);
+    await expect(featureRow).toBeVisible();
+    await expect(featureRow).toContainText(`Level ${FEATURE.level}`);
     await page.goto(`#/entry/${id}?a=${FEATURE.anchor}`);
     await expect(page.locator(`#h-${FEATURE.anchor}`)).toHaveText(heads.get(FEATURE.anchor)!);
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${id}?a=${FEATURE.anchor}`);

@@ -305,7 +305,7 @@ test("Rules text search opens the matched heading and article contents link to r
 });
 
 test("Article contents lists sections, not its source books", async ({ page }) => {
-  // A class page has a section switcher instead of this disclosure (class-sections.spec.ts), so
+  // A class page has an index instead of this disclosure (class-sections.spec.ts), so
   // the check reads an article that has both a publication-name heading and four other sections.
   const publicationTitles = new Set<string>(
     corpus.catalog.sources.map((source: { title: string }) => source.title.trim().toLowerCase()),
@@ -313,7 +313,7 @@ test("Article contents lists sections, not its source books", async ({ page }) =
   const headingTitles = (entry: Entry) =>
     bodyHeadings(entry).map((heading) => heading.text.trim()).filter(Boolean);
   const article = firstEntry("an article with a publication-name heading and four sections", (entry) =>
-    // A class and a prestige class are left out: a class page may have a section switcher
+    // A class and a prestige class are left out: a class page may have an index
     // instead of this disclosure (class-sections.spec.ts).
     entry.kind !== "class" && entry.kind !== "prestige_class" &&
     headingTitles(entry).length >= 4 &&

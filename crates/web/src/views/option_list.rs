@@ -22,8 +22,7 @@ use crate::views::filter_menu::{
     one_open,
 };
 use crate::views::icons;
-use crate::views::section_switcher::reveal_current;
-use crate::views::util::{Shared, sort_key};
+use crate::views::util::{Shared, reveal_current, sort_key};
 use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TypedFields};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -91,15 +90,15 @@ fn scrolled() -> f64 {
         .unwrap_or(0.0)
 }
 
-/// How far down the page the sticky bar of a class page covers the view: the masthead and the
-/// switcher, less the bars that scroll away in a short view.
+/// How far down the page the sticky bars cover the view: the masthead and the bar of the page's
+/// index, less the bars that scroll away in a short view. A wide page has no index bar.
 pub fn covered_to() -> f64 {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return 0.0;
     };
     let bars: &[&str] = match pinned() {
-        Pinned::All => &["header.app-header", ".section-switcher"],
-        Pinned::SubBar => &[".section-switcher"],
+        Pinned::All => &["header.app-header", ".page-index-bar"],
+        Pinned::SubBar => &[".page-index-bar"],
         Pinned::Nothing => &[],
     };
     bars.iter()

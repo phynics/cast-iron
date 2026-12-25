@@ -1,8 +1,8 @@
 ---
 title: "Prestige classes: a Requirements stop in the section switcher"
 date: 2026-11-21
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-class-page-is-the-printed-page-with-an-index"]
 issues: [170, 443]
 prs: []
 area: ui

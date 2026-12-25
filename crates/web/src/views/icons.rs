@@ -54,6 +54,16 @@ pub fn chevron_down(class: &'static str) -> impl IntoView {
     }
 }
 
+/// Rows with a mark before each: the button that opens the index of a page.
+pub fn list() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>
+        </svg>
+    }
+}
+
 /// A right chevron for a disclosure that opens downwards. The open state rotates it in CSS.
 pub fn chevron_right(class: &'static str) -> impl IntoView {
     view! {

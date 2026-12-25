@@ -1,6 +1,6 @@
 //! Which bars stay at the top of a short view.
 //!
-//! The masthead and the bar under it (the A to Z row, the section switcher, the result line of
+//! The masthead and the bar under it (the A to Z row, the index of a class, the result line of
 //! the Attack routine) stay in view while the page scrolls. They are sized in `rem`, so a phone
 //! held sideways or a large text size gives them most of the screen, and the text gets what is
 //! left. A view that is short in lines of text therefore lets the masthead scroll away, and a

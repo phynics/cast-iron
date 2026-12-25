@@ -444,8 +444,8 @@ fn position(link: &Element, note: &HtmlElement) -> bool {
             }
         }
     }
-    if let Ok(Some(switcher)) = document.query_selector(".entry > .section-switcher") {
-        top = top.max(switcher.get_bounding_client_rect().bottom() + GAP);
+    if let Ok(Some(bar)) = document.query_selector(".page-index-bar") {
+        top = top.max(bar.get_bounding_client_rect().bottom() + GAP);
     }
     let link = link.get_bounding_client_rect();
     let note_rect = note.get_bounding_client_rect();

@@ -51,6 +51,7 @@ pub mod lru;
 pub mod membership;
 pub mod option_list;
 pub mod outline;
+pub mod page_index;
 pub mod panic_notice;
 pub mod powers;
 pub mod printings;

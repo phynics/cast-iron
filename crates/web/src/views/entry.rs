@@ -5,7 +5,7 @@ use crate::animal_companion;
 use crate::archetypes;
 use crate::attack_routine::Found;
 use crate::class_options;
-use crate::class_sections::{Section, Sections};
+use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
 use crate::favored_options;
 use crate::fmt;
@@ -15,6 +15,7 @@ use crate::library::{Library, Resolution, use_library};
 use crate::linked::Way;
 use crate::membership::preferred_book;
 use crate::option_list;
+use crate::page_index;
 use crate::powers;
 use crate::printings;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
@@ -24,7 +25,7 @@ use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
 use crate::views::book_tier::Tier;
-use crate::views::class_card::{SpellListLink, class_card};
+use crate::views::class_card::{class_card, spell_box};
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, EntryCrumbs, EntryFacts};
 use crate::views::entry_contents::{ArticleContents, JumpLink, lists_contents, resolve_anchor};
@@ -32,6 +33,7 @@ use crate::views::favored_options::FavoredOptions;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
+use crate::views::page_index::{OutLink, PageIndex};
 use crate::views::race_traits::{self, StandardTraits};
 use crate::views::recent;
 use crate::views::related::{Indexes, Related, needs};
@@ -39,7 +41,6 @@ use crate::views::rich::{
     RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts, plain_text,
 };
 use crate::views::search::facet_label;
-use crate::views::section_switcher::SectionSwitcher;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
@@ -402,7 +403,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     let needs_race_list = at_place
         || matches!(
             route::use_route().get_untracked().section(),
-            Some(Section::FavoredClassBonuses | Section::Spells)
+            Some(Section::FavoredClassBonuses)
         );
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
@@ -434,10 +435,13 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                 Err(error) => leptos::logging::warn!("relation panels are off: {error}"),
             }
         }
-        if wanted.spell_lists {
+        // Few prestige classes have a list of their own or cast from the list of a class.
+        let casts_from_list = entry.kind == EntryKind::PrestigeClass
+            && crate::graph::printed_list(&entry.body).is_some();
+        if wanted.spell_lists || casts_from_list {
             match fetch_library.discovery().spell_lists().await {
                 Ok(found) => indexes.spell_lists = found,
-                Err(error) => leptos::logging::warn!("spell list panel is off: {error}"),
+                Err(error) => leptos::logging::warn!("the spell list box is off: {error}"),
             }
         }
         if wanted.option_groups {
@@ -989,7 +993,7 @@ fn EntryView(
     // A class page opens with its summary card. The printed paragraphs that the card replaces
     // leave the body, so no fact shows twice; every other paragraph stays.
     let is_class = matches!(kind, EntryKind::Class | EntryKind::PrestigeClass);
-    let (class_card, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
+    let (class_head, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
         && !hide_body
     {
         true => {
@@ -997,11 +1001,16 @@ fn EntryView(
             let list = indexes
                 .spell_lists
                 .as_deref()
-                .and_then(|lists| crate::graph::list_of_class_entry(lists, &entry.id))
-                .map(|list| SpellListLink {
-                    name: list.name.clone(),
-                    href: Route::spell_list(list.name.clone(), None).href(),
-                });
+                .and_then(|lists| {
+                    let own = crate::graph::list_of_class_entry(lists, &entry.id);
+                    let borrowed = || {
+                        let words = crate::graph::printed_list(&entry.body)?;
+                        crate::graph::list_of_words(lists, &words)
+                    };
+                    own.map(|list| (list, false))
+                        .or_else(|| Some((borrowed()?, true)))
+                })
+                .filter(|(list, _)| !list.levels.is_empty());
             let body = class_summary::without(&entry.body, &read.consumed);
             let mut body = also_available::link_names(
                 body,
@@ -1023,9 +1032,8 @@ fn EntryView(
             if race_list.is_some() {
                 body.retain(|block| !is_favored_placeholder(block));
             }
-            // The switcher's stops come from the body that is rendered, so the heading keys
-            // they name are the ones on the page. A class with fewer than three stops keeps
-            // the contents disclosure instead.
+            // The sections and the index come from the body that is rendered, so the heading keys
+            // they name are the ones on the page.
             // A class lists its archetypes as rows in the Archetypes section, in place of the
             // printed blurbs and the matrix of X marks (#170, part D). A page that cannot be read
             // keeps its text and its panel.
@@ -1060,24 +1068,48 @@ fn EntryView(
                 Some((folded, key)) => (folded, Some(key)),
                 None => (body, None),
             };
-            // A base class with an option group has the Options stop, between Features and
-            // Archetypes (#739).
+            // A base class with an option group has the Options section, before Archetypes (#739).
             let option_groups = match (kind == EntryKind::Class, indexes.option_groups.as_deref()) {
                 (true, Some(index)) => option_view::groups_of(&library, index, &entry.id),
                 _ => Vec::new(),
             };
-            let read_sections = Sections::read(&body, has_list)
+            let sections = Sections::read(&body, has_list)
                 .with_options(!option_groups.is_empty())
                 .with_race_list(race_list.is_some());
-            let favored_at = favored_options::list_position(&body, read_sections.favored_key());
-            let own_heading = read_sections.favored_key().is_none();
-            let sections = Some(read_sections).filter(Sections::worth_a_switcher);
-            let mut inserts = match sections
-                .as_ref()
-                .filter(|sections| sections.has(Section::Options))
-            {
-                Some(sections) => options_inserts(&body, sections, &entry, &book, option_groups),
-                None => Vec::new(),
+            let favored_at = favored_options::list_position(&body, sections.favored_key());
+            let own_heading = sections.favored_key().is_none();
+            let options_at = sections
+                .archetypes_key()
+                .and_then(|key| favored_options::heading_at(&body, key))
+                .unwrap_or(body.len());
+            let index = index_rows(
+                &entry.title,
+                &body,
+                &sections,
+                entry.fields.features(),
+                &Drawn {
+                    options: options_row(&option_groups)
+                        .map(|(name, count)| (options_at, name, count)),
+                    archetypes: folded_key.is_some().then_some(rows.len()),
+                    races: race_list
+                        .as_ref()
+                        .map(|listed| (favored_at, listed.races.len())),
+                },
+            );
+            let index = page_index::worth_an_index(&index).then(|| {
+                let out = list.map(|(list, borrowed)| OutLink {
+                    name: match borrowed {
+                        true => format!("{} spell list", list.name),
+                        false => "Spell list".to_string(),
+                    },
+                    count: fmt::count(crate::graph::list_total(list)),
+                    href: Route::spell_list(list.name.clone(), None).href(),
+                });
+                view! { <PageIndex id=entry.id.clone() book=book.clone() rows=index out /> }
+            });
+            let mut inserts = match option_groups.is_empty() {
+                false => options_inserts(&body, options_at, &entry, &book, option_groups),
+                true => Vec::new(),
             };
             if let Some(listed) = race_list {
                 inserts.push((
@@ -1090,9 +1122,8 @@ fn EntryView(
             let slot = folded_key.map(|key| {
                 let (class, book) = (entry.id.clone(), book.clone());
                 let section = sections
-                    .as_ref()
-                    .filter(|sections| sections.has(Section::Archetypes))
-                    .map(|_| Section::Archetypes);
+                    .has(Section::Archetypes)
+                    .then_some(Section::Archetypes);
                 let features =
                     archetypes::feature_options(&rows, &archetypes::feature_headings(&body));
                 let list = Callback::new(move |()| {
@@ -1109,14 +1140,14 @@ fn EntryView(
                 });
                 (key, list)
             });
+            let has_index = index.is_some();
+            let head = view! {
+                {class_card(&read.summary)}
+                {list.map(|(list, borrowed)| spell_box(list, borrowed))}
+                {index}
+            };
             indexes.archetypes_in_page = slot.is_some();
-            (
-                class_card(&read.summary, list),
-                body,
-                sections,
-                slot,
-                inserts,
-            )
+            (Some((head, has_index)), body, Some(sections), slot, inserts)
         }
         false => (None, rendered_body, None, None, Vec::new()),
     };
@@ -1196,9 +1227,6 @@ fn EntryView(
                 (None, facts)
             }
         };
-    let switcher = class_sections.as_ref().map(|sections| {
-        view! { <SectionSwitcher id=entry.id.clone() book=book.clone() stops=sections.present() /> }
-    });
     let section_marks = class_sections
         .as_ref()
         .map(Sections::body_marks)
@@ -1285,9 +1313,9 @@ fn EntryView(
     let stat_sets = (!hide_body && stat_sets::listed(&entry)).then(|| {
         view! { <StatSetList sets=entry.stat_sets.clone() id=entry.id.clone() /> }
     });
-    // A prestige class keeps its contents disclosure beside the switcher: the switcher has only
-    // the stops, and the disclosure reaches one feature (#443).
-    let contents = (class_sections.is_none() || kind == EntryKind::PrestigeClass).then(|| {
+    // The index of a class page names every heading that the contents would.
+    let has_index = class_head.as_ref().is_some_and(|(_, has_index)| *has_index);
+    let contents = (!has_index).then(|| {
         view! { <ArticleContents body=contents_body id=entry.id.clone() /> }
     });
     let trail_facts = EntryFacts {
@@ -1338,8 +1366,7 @@ fn EntryView(
         {revision_notice}
         {collision_block}
         {original_disclosure}
-        {class_card}
-        {switcher}
+        {class_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
         <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
@@ -1407,13 +1434,28 @@ fn off_sentence(first: &str, others: usize, topic_page: bool) -> String {
     }
 }
 
+/// The name of the Options section in the index and its number of options. One group gives its own
+/// name; more give a number each, `95 + 43`.
+fn options_row(groups: &[cast_iron_schema::OptionGroup]) -> Option<(String, String)> {
+    let name = match groups {
+        [] => return None,
+        [only] => only.label.clone(),
+        _ => "Options".to_string(),
+    };
+    let counts: Vec<String> = groups
+        .iter()
+        .map(|group| fmt::count(group.entries.len()))
+        .collect();
+    Some((name, counts.join(" + ")))
+}
+
 /// The views that a class page draws among the blocks of its body for the Options section (#739):
-/// the row under each feature that grants a choice from a group, then the section itself, before
-/// the Archetypes heading (at the end of the body when the page has none). A group that no feature
+/// the row under each feature that grants a choice from a group, then the section itself at `at`,
+/// before the Archetypes heading (at the end of the body when the page has none). A group that no feature
 /// names has no row, and its chip in the section works all the same.
 fn options_inserts(
     body: &[Block],
-    sections: &Sections,
+    at: usize,
     entry: &RuleEntry,
     book: &Option<String>,
     groups: Vec<cast_iron_schema::OptionGroup>,
@@ -1437,15 +1479,6 @@ fn options_inserts(
             }),
         ));
     }
-    let at = sections
-        .archetypes_key()
-        .and_then(|key| {
-            cast_iron_schema::headings::keyed_headings(body)
-                .into_iter()
-                .find(|(_, found)| found.as_deref() == Some(key))
-        })
-        .and_then(|(heading, _)| body.iter().position(|block| std::ptr::eq(block, heading)))
-        .unwrap_or(body.len());
     let (class, book) = (entry.id.clone(), book.clone());
     inserts.push((
         at,

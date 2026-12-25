@@ -718,7 +718,7 @@ test("Large text in a short view lets the pinned bars scroll away with the page 
   }, bar);
   const pages = [
     { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".letter-nav" },
-    { route: "#/entry/ref/class/wizard", ready: ".progression-table", bar: ".section-switcher" },
+    { route: "#/entry/ref/class/wizard", ready: ".progression-table", bar: ".page-index-bar" },
   ];
   for (const { route, ready, bar } of pages) {
     await page.goto(route);
