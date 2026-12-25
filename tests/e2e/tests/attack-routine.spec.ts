@@ -996,6 +996,7 @@ test("A second Back right after the one that closed a sheet leaves the tool, and
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Tools", exact: true, level: 1 })).toBeVisible();
   await page.waitForTimeout(1200);
-  await page.getByRole("link", { name: "Attack routine", exact: true }).click();
+  // The link also names the saved weapon.
+  await page.getByRole("link", { name: /^Attack routine/ }).click();
   await expect(row(setup(page), "Character")).toBeVisible();
 });
