@@ -223,6 +223,8 @@ fn refresh_applies(shown: Option<&str>, stale: &str, loaded: &str) -> bool {
 /// Decides between installer and Reader. `active_library` is the only source of "ready".
 async fn boot_check() -> Boot {
     match store::active_library().await {
+        // A browser without IndexedDB at all gets the install screen's reason (#1048).
+        Err(_) if !js::browser_features().indexed_db => Boot::Install { notice: None },
         Err(error) => Boot::Fatal(error.to_string()),
         Ok(None) => {
             if store::pending_install().await.ok().flatten().is_none() {
