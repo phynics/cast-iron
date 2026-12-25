@@ -44,10 +44,9 @@ cargo xtask <command>
                              generated/content) as the client does and fail when a word or a link
                              is lost, drawn twice or drawn under another label. `content` runs it after
                              the compile
-  build-site [--public-url P]
-                             Build dist/ from generated/content (dist/content gets the manifest
-                             and the stored .gz files only). The default public URL is
-                             /cast-iron/, the GitHub Pages project path
+  build-site                 Build dist/ from generated/content (dist/content gets the manifest
+                             and the stored .gz files only). Every address in dist/ is
+                             relative, so the site runs in any folder of a host
   search-golden              Regenerate crates/search/tests/golden/canonical-top50.txt (the top-50
                              ranking of 50 queries) from generated/content, for the pinned
                              corpus. Run it in every corpus-pin PR, after `content`, and read the
@@ -855,18 +854,8 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
 }
 
 fn build_site(args: &[String]) -> Result {
-    let mut public_url = "/cast-iron/".to_string();
-    let mut rest = args.iter();
-    while let Some(flag) = rest.next() {
-        match flag.as_str() {
-            "--public-url" => {
-                public_url = rest.next().ok_or("--public-url needs a value")?.clone();
-            }
-            _ => return Err("usage: build-site [--public-url /path/]".into()),
-        }
-    }
-    if !public_url.starts_with('/') || !public_url.ends_with('/') {
-        return Err("--public-url must start and end with /".into());
+    if !args.is_empty() {
+        return Err("usage: build-site".into());
     }
     let generated = "generated/content";
     if !root().join(generated).join("manifest.json").exists() {
@@ -884,7 +873,7 @@ fn build_site(args: &[String]) -> Result {
         fs::remove_dir_all(&bindgen).map_err(|e| format!("{}: {e}", bindgen.display()))?;
     }
     let trunk = trunk_program();
-    run(&trunk, &["build", "--release", "--public-url", &public_url])?;
+    run(&trunk, &["build", "--release", "--public-url", "./"])?;
     let dist = root().join("dist");
     copy_library(&root().join(generated), &dist.join("content"))?;
     // What the site serves must be the library that was verified: every stored file against the

@@ -12,7 +12,7 @@ Tests alone do not prove a user-visible change. Build the site, run the acceptan
 From the repository root:
 
 ```sh
-cargo xtask build-site --public-url /cast-iron/
+cargo xtask build-site
 ```
 
 This fetches the pinned corpus and compiles the library into `generated/content/` when its manifest is missing, builds the WebAssembly app with Trunk, and writes `dist/`. Run `cargo xtask check` as well before you finish.
@@ -143,6 +143,7 @@ Find the row for the change. Run the e2e tests in that area with `--grep`, and r
 | Router follows a burst of hash changes, and the panic notice (#468) | whole file (`router-burst.spec.ts`) | `crates/web/src/route.rs`, `crates/web/src/app.rs`, `crates/web/src/lib.rs`, `crates/web/src/panic_notice.rs`, `crates/web/src/views/search.rs`, `web/styles.css` |
 | Content updates | whole file (`update.spec.ts`) | `crates/web/src/install.rs`, `crates/web/src/updates.rs`, `crates/web/src/views/settings.rs`, `crates/web/src/views/header_action.rs` |
 | Gzip library files: the reader decodes them through the browser or the Rust fallback, and the installer stores them as they are (precompressed library, slice 2) | whole file (`compressed-library.spec.ts`; also `--project=webkit`) | `crates/web/src/library.rs`, `crates/web/src/gunzip.rs`, `crates/web/src/js.rs`, `crates/web/src/content_cache.rs`, `crates/web/js/bridge.js`, `tests/e2e/server.mjs`, `docs/decisions/2026-11-27-precompressed-library.md` |
+| One build in any folder: install, offline reload, entry and search at `/`, `/cast-iron/` and a deeper folder (#1047) | whole file (`any-path.spec.ts`; also `--project=webkit`) | `crates/xtask/src/main.rs` (`build_site`), `web/index.html`, `web/sw.js`, `web/manifest.webmanifest`, `tests/e2e/server.mjs` |
 | PWA install metadata | `installable` (`pwa.spec.ts`) | `web/manifest.webmanifest`, `web/index.html` |
 | Mobile layout, class tables and rules tables | whole file (`mobile.spec.ts`; the `mobile-chromium` project only) | `web/styles.css`, `crates/web/src/views/browse.rs`, `crates/web/src/views/rich.rs`, `crates/web/src/views/progression.rs` |
 | Legal and attribution | `Licensing` (`legal.spec.ts`) | `crates/web/src/views/legal.rs` |

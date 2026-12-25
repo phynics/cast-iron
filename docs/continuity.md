@@ -36,7 +36,9 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open <http://localhost:8000/cast-iron/> and install the library. After that you can stop the server.
 
-- The site works **only under `/cast-iron/`** ([#1047](https://github.com/phynics/cast-iron/issues/1047)).
+- A release up to 1.2.0 works **only under `/cast-iron/`**. A later one works in any folder of a web
+  server ([#1047](https://github.com/phynics/cast-iron/issues/1047)). Put only one copy on each host name
+  and port: two copies there share one library in the browser.
 - A browser gives offline storage only to `localhost` or HTTPS. A phone therefore cannot use a server
   on your computer by its network address. Host the files over HTTPS for that.
 - Keep the same address and port. The browser keeps the library for that address only.
@@ -59,7 +61,7 @@ git checkout v1.1.0
 cargo install trunk --version 0.22.1 --locked
 cargo xtask fetch-sources     # downloads the corpus and checks its tree hash
 cargo xtask content           # writes generated/content/
-cargo xtask build-site        # writes dist/, for the path /cast-iron/
+cargo xtask build-site        # writes dist/, which runs in any folder
 ```
 
 You also need `rustup`, Git, `curl`, `tar`, `perl`, Python 3.11 or newer and a C linker. On x86_64
@@ -98,11 +100,11 @@ has not been tried ([#1053](https://github.com/phynics/cast-iron/issues/1053)).
 
 1. Fork both repositories. In `sources/corpus.toml`, set `repository` to your corpus. It must be a
    `https://github.com/…` address.
-2. Choose the path. `cargo xtask build-site --public-url /your-path/` (or `/`) builds for it.
+2. Choose where the site will live. One build runs in any folder
+   ([releasing.md](releasing.md#where-the-built-site-runs)).
 3. Change what still names the old project:
    - the links in `crates/web/src/report.rs`, `app.rs` and `views/legal.rs`, and their tests. The legal
      page must show **your** contact, and the corpus `LICENSES/community-use.md` too;
-   - `--public-url /cast-iron/` in `.github/workflows/pages.yml` and `ci.yml`;
    - the repository name in `scripts/promote-release.py` and `scripts/release-archive.py`;
    - the `/cast-iron/` path of the browser tests in `tests/e2e/`, if you run them.
 4. Host `dist/` on any static HTTPS host. For GitHub Pages: enable Actions, set the Pages source to
