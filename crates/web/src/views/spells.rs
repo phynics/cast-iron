@@ -6,7 +6,7 @@ use crate::density;
 use crate::fmt;
 use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
 use crate::library::{Library, LibraryError, use_library};
-use crate::route::{Route, push, restores_offset, use_route};
+use crate::route::{Route, push, returns_to_place, use_route};
 use crate::spell_row;
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
@@ -506,7 +506,7 @@ fn ListPage(
             .into_any();
         }
         let all: usize = groups.iter().map(|(_, spells)| spells.len()).sum();
-        let drawn = drawn_in_frames(all.div_ceil(ROWS_PER_FRAME), restores_offset());
+        let drawn = drawn_in_frames(all.div_ceil(ROWS_PER_FRAME), returns_to_place());
         let mut before = 0;
         let sections = groups
             .into_iter()

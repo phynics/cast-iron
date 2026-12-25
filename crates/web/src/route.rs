@@ -2091,6 +2091,12 @@ pub fn returns_below_top() -> bool {
         .is_some_and(|y| y > 0.0)
 }
 
+/// Whether a list has to be as high as it was left, because the page returns to a place in it. On
+/// Back between two parts of one page the list is built before the arrival is recorded.
+pub fn returns_to_place() -> bool {
+    restores_offset() || (!is_current_arrival() && returns_below_top())
+}
+
 // ---- open disclosures ------------------------------------------------------------------
 //
 // A page is built again on Back, and its disclosures are native `<details>` that start as the page

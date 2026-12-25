@@ -16,8 +16,7 @@ use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
 use crate::route::{
-    ListSort, Route, is_current_arrival, late_part, push, replace, restores_offset,
-    returns_below_top, scroll_to_anchor, use_route,
+    ListSort, Route, late_part, push, replace, returns_to_place, scroll_to_anchor, use_route,
 };
 use crate::row_parents;
 use crate::views::book::go_to_row;
@@ -382,9 +381,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     let list = move || {
         let rows = shown.get()?;
         (!rows.is_empty()).then(|| {
-            // On Back between two parts of a book this runs before the arrival is recorded.
-            let returns = restores_offset() || (!is_current_arrival() && returns_below_top());
-            let whole = returns || marked.with(Option::is_some);
+            let whole = returns_to_place() || marked.with(Option::is_some);
             let items = in_frames(rows, whole, row.clone());
             view! { <ul class="entry-list book-rows">{items}</ul> }
         })
