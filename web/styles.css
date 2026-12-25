@@ -9126,7 +9126,7 @@ button.cast-cell:enabled:active,
   line-height: 1.35;
 }
 
-.attack-copy {
+.tool-copy {
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

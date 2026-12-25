@@ -96,6 +96,22 @@ impl Creature {
         }
     }
 
+    /// `4 × Ghoul, CR 1, 1,600 XP`
+    fn copy_line(&self) -> String {
+        let name = format!("{} × {}", self.number, self.shown_name());
+        match self.cr {
+            None => format!("{name}, not counted"),
+            Some(cr) => {
+                let total = xp(total_xp([(self.number.into(), cr)]));
+                if self.name.trim().is_empty() {
+                    format!("{name}, {total}")
+                } else {
+                    format!("{name}, CR {}, {total}", cr.label())
+                }
+            }
+        }
+    }
+
     /// What the library prints, when the row counts with another rating.
     pub(crate) fn printed_note(&self) -> String {
         match self.printed {
@@ -174,6 +190,32 @@ impl Encounter {
     /// Whether there is nothing in it but a party.
     pub(crate) fn is_blank(&self) -> bool {
         !self.has_name() && self.creatures.is_empty() && self.goal.is_none()
+    }
+
+    /// The encounter for the notes of the reader: its name, what it comes to, the party, and a line
+    /// for each row of creatures.
+    pub(crate) fn copy_text(&self) -> String {
+        let result = self.result();
+        let mut lines = Vec::new();
+        if self.has_name() {
+            lines.push(self.shown_name());
+        }
+        let mut total = Vec::new();
+        if result.cr().is_some() {
+            total.extend([result.word().to_string(), result.cr_text()]);
+        }
+        total.push(match (result.each(), result.cr()) {
+            (Some(each), Some(_)) => format!("{} ({} each)", xp(result.total), count(each)),
+            _ => xp(result.total),
+        });
+        if result.uncounted > 0 {
+            total.push(format!("{} not counted", result.uncounted));
+        }
+        lines.push(total.join(", "));
+        let apl = result.apl.map(|apl| format!(", APL {}", apl.get()));
+        lines.push(self.party_text() + &apl.unwrap_or_default());
+        lines.extend(self.ordered().iter().map(|row| row.copy_line()));
+        lines.join("\n")
     }
 
     pub(crate) fn party(&self) -> &[Group] {
@@ -1058,5 +1100,34 @@ mod tests {
         assert!(saved.open().is_blank());
         assert_eq!(saved.open().party_text(), "6 at level 8");
         assert_eq!(Encounters::parse(&saved.text()), Ok(saved));
+    }
+
+    #[test]
+    fn an_encounter_as_text() {
+        let mut saved = example();
+        assert_eq!(
+            saved.open().copy_text(),
+            "Challenging, CR 10, 9,600 XP (1,600 each)\n6 at level 8, APL 9\n\
+             1 × stone-giant, CR 8, 4,800 XP\n4 × gargoyle, CR 4, 4,800 XP"
+        );
+        saved.open_mut().set_name("Quarry".into());
+        saved.add_by_cr("", Cr::parse("1/2").unwrap(), 2);
+        saved.set_number_of(&found("bat", None), 3);
+        let text = saved.open().copy_text();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(
+            lines[..2],
+            [
+                "Quarry",
+                "Challenging, CR 10, 10,000 XP (1,666 each), 3 not counted"
+            ]
+        );
+        assert_eq!(lines[5..], ["2 × CR 1/2, 400 XP", "3 × bat, not counted"]);
+        let mut saved = Encounters::default();
+        saved.set_number_of(&found("bat", None), 1);
+        assert_eq!(
+            saved.open().copy_text(),
+            "0 XP, 1 not counted\n4 at level 1, APL 1\n1 × bat, not counted"
+        );
     }
 }

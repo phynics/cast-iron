@@ -27,7 +27,7 @@ app = [
   "A quick reload of a class page returns to the place where you were.",
   "Reference lists are lighter, and short titles stay whole with very large text.",
   "In Attack routine the parts of both sums of a roll start at the same height.",
-  "Encounter keeps several named encounters.",
+  "Encounter keeps several named encounters and copies one as text.",
 ]
 library = []
 

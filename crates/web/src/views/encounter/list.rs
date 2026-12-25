@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The way to the other encounters. A first visit has none.
+/// The way to the other encounters and to the text of this one. A first visit has neither.
 pub(super) fn more(page: Page) -> AnyView {
     let session = page.session;
     let saved = session.saved;
@@ -12,8 +12,22 @@ pub(super) fn more(page: Page) -> AnyView {
     let open = on(move |opener| {
         (page.sheets).open(Sheet::new(move || sheet(page)), opener);
     });
-    let row = Row::open("Saved encounters", open).value(number);
-    when(several, vec![rows(vec![row.view()])])
+    let [copy, by_hand] = copy_row(
+        "Copy as text",
+        "Encounter to copy",
+        session.of(Encounter::copy_text),
+    );
+    let has_creatures = session.of(|encounter| !encounter.creatures().is_empty());
+    when(
+        several,
+        vec![
+            rows(vec![
+                Row::open("Saved encounters", open).value(number).view(),
+                when(has_creatures, vec![copy]),
+            ]),
+            when(has_creatures, vec![by_hand]),
+        ],
+    )
 }
 
 /// The button of the page for the next encounter. It goes when there is nothing to leave.
