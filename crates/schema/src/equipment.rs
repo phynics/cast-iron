@@ -5,12 +5,13 @@
 //! groups, as a shield does. The one exception is [`WeaponKind`], which print does not state: the
 //! corpus stores it as the reviewed `weapon_kind` of an item.
 //!
-//! The client does not read these keys yet. Without the `printed-fields` feature these fields
-//! of [`crate::RuleEntry`] are zero-sized and skipped, as for [`crate::hazards`].
+//! Without the `printed-fields` feature these fields of [`crate::RuleEntry`] are zero-sized and
+//! skipped, as for [`crate::hazards`]. The client leaves it off, and reads what a tool needs of a
+//! weapon with [`WeaponEntry`], which passes over the rest of an entry.
 
+use crate::EntryId;
 #[cfg(not(feature = "printed-fields"))]
 use crate::hazards::Absent;
-#[cfg(feature = "printed-fields")]
 use serde::{Deserialize, Serialize};
 
 /// What [`crate::RuleEntry::weapon`] holds.
@@ -49,7 +50,6 @@ pub enum WeaponProficiency {
 /// bonus on damage, among other things. A melee weapon that can be thrown is [`Self::Thrown`]
 /// and keeps its [`WeaponClass`]. A weapon without a kind is used in melee, or makes no ranged
 /// attack roll.
-#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WeaponKind {
@@ -101,7 +101,6 @@ impl WeaponKind {
 }
 
 /// The group of the weapon table. A ranged weapon is `Ranged`, whatever hands it takes.
-#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WeaponClass {
@@ -112,7 +111,6 @@ pub enum WeaponClass {
 }
 
 /// The two sizes that the weapon tables print.
-#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DamageSize {
@@ -120,7 +118,6 @@ pub enum DamageSize {
     Medium,
 }
 
-#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WeaponDamage {
     pub size: DamageSize,
@@ -129,7 +126,6 @@ pub struct WeaponDamage {
 }
 
 /// A threat range and a multiplier: `19-20/×2` is from 19, times 2; `×3` is from 20.
-#[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Critical {
     pub from: u8,
@@ -191,6 +187,61 @@ pub struct WeaponFields {
     pub capacity: Option<u32>,
 }
 
+/// An entry as a list of weapons reads it. The text and the other values are passed over, so a
+/// whole shard costs little.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeaponEntry {
+    pub id: EntryId,
+    pub title: String,
+    #[serde(default)]
+    pub weapon: Option<WeaponValues>,
+    #[serde(default)]
+    pub armor: Option<ArmorValues>,
+}
+
+/// The part of `WeaponFields` that an attack needs.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeaponValues {
+    #[serde(default)]
+    pub kind: Option<WeaponKind>,
+    #[serde(default)]
+    pub class: Option<WeaponClass>,
+    #[serde(default)]
+    pub damage: Vec<WeaponDamage>,
+    #[serde(default)]
+    pub critical: Vec<Critical>,
+    #[serde(default)]
+    pub special: Vec<String>,
+}
+
+/// The part of `ArmorFields` that tells a shield from armor.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArmorValues {
+    #[serde(default)]
+    pub class: Option<String>,
+}
+
+impl ArmorValues {
+    pub fn is_shield(&self) -> bool {
+        self.class.as_deref() == Some("shield")
+    }
+}
+
+/// Whether the entry can state a weapon, by its id. The items fill dozens of shards and weapons are
+/// in a few, so a list of weapons reads only the shards of these ids. `cargo xtask content` fails
+/// when a weapon with damage and a critical has another id.
+pub fn can_state_weapon(id: &EntryId) -> bool {
+    [
+        "ref/eq-weapon/",
+        "ref/tech-weapon/",
+        "ref/eq-armor/",
+        "ref/eq-armorenh/",
+        "ref/carried/",
+    ]
+    .iter()
+    .any(|start| id.as_str().starts_with(start))
+}
+
 /// `Shield` says that the bonus is a shield bonus.
 #[cfg(feature = "printed-fields")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,4 +274,48 @@ pub struct ArmorFields {
     pub speed_30: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed_20: Option<u16>,
+}
+
+#[cfg(all(test, feature = "printed-fields"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_of_weapons_reads_what_the_compiler_writes() {
+        let fields = WeaponFields {
+            kind: Some(WeaponKind::CompositeBow),
+            proficiency: Some(WeaponProficiency::Martial),
+            class: Some(WeaponClass::Ranged),
+            damage: vec![WeaponDamage {
+                size: DamageSize::Small,
+                ends: vec!["1d6".into(), "1d4".into()],
+            }],
+            critical: vec![Critical {
+                from: 19,
+                multiplier: 2,
+            }],
+            range: Some(110),
+            special: vec!["double".into()],
+            ..WeaponFields::default()
+        };
+        let armor = ArmorFields {
+            class: Some(ArmorClass::Shield),
+            ..ArmorFields::default()
+        };
+        let entry = serde_json::json!({
+            "id": "ref/eq-weapon/bow", "kind": "item", "title": "Bow", "body": [{"type": "rule"}],
+            "weapon": fields, "armor": armor,
+        });
+        let read: WeaponEntry = serde_json::from_value(entry).unwrap();
+        let weapon = read.weapon.unwrap();
+        assert_eq!((weapon.kind, weapon.class), (fields.kind, fields.class));
+        assert_eq!(
+            (weapon.damage, weapon.critical),
+            (fields.damage, fields.critical)
+        );
+        assert_eq!(weapon.special, fields.special);
+        assert!(read.armor.unwrap().is_shield() && can_state_weapon(&read.id));
+        let light: WeaponValues = serde_json::from_str(r#"{"class":"light"}"#).unwrap();
+        assert!(light.kind.is_none() && light.damage.is_empty());
+    }
 }

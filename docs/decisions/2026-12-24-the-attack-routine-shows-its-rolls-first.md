@@ -1,8 +1,8 @@
 ---
 title: "The attack routine shows its rolls first, and changes them in sheets"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-the-weapon-form-starts-from-the-library"]
 issues: [1016]
 prs: []
 area: ui

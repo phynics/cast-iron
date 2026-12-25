@@ -119,8 +119,12 @@ test("Tools shows the saved work of a tool, also after a reload", async ({ page 
   await page.getByRole("button", { name: "Add weapon", exact: true }).click();
   const form = page.getByRole("dialog");
   const weapon = "Longsword of the very long and winding name";
-  await form.getByLabel("Weapon name").fill(weapon);
-  await form.getByLabel("Base damage").fill("1d8");
+  await form.getByRole("radio", { name: "My own", exact: true }).check();
+  await form.getByLabel("Name", { exact: true }).fill(weapon);
+  await form.getByLabel("Damage", { exact: true }).fill("1d8");
+  await form.getByRole("button", { name: /^Kind/ }).click();
+  await form.getByRole("radio", { name: "One-handed melee", exact: true }).check();
+  await form.getByRole("button", { name: "Back", exact: true }).click();
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form).toBeHidden();
 

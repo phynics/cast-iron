@@ -24,7 +24,8 @@ use cast_iron_schema::{
     FeatPrerequisites, LEGACY_SECTIONS_FILE, LegacySections, LegalNotices, ManifestFile,
     OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, REPLACES_FILE, RelationIndex,
     RelationLabel, ReplacesIndex, RetirementReason, RuleEntry, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, backlink_shard, backlink_shard_path,
+    SpellLists, TRADES_FILE, TradeIndex, WeaponEntry, backlink_shard, backlink_shard_path,
+    can_state_weapon,
 };
 use cast_iron_search::{Hit, IndexLoader, Query, SearchIndex};
 use futures::FutureExt;
@@ -881,6 +882,28 @@ impl Library {
             .zip(found)
             .filter_map(|(id, value)| value.map(|value| (id.clone(), value)))
             .collect())
+    }
+
+    /// The entries of the active books that state a weapon. It reads the few shards that can hold
+    /// one, past the cache of [`Self::entry`]: the text of the entries is not kept.
+    pub async fn weapons(&self) -> Result<Vec<WeaponEntry>, LibraryError> {
+        let items = self.entries_of_kind(EntryKind::Item);
+        let mut paths: Vec<&str> = items
+            .filter(|stub| can_state_weapon(&stub.id))
+            .map(|stub| stub.shard.as_str())
+            .collect();
+        cast_iron_sort::sort(&mut paths);
+        paths.dedup();
+        let mut weapons = Vec::new();
+        for path in paths {
+            let entries: Vec<WeaponEntry> =
+                read_json(&self.0.cache, &self.0.manifest, path).await?;
+            weapons.extend(
+                (entries.into_iter())
+                    .filter(|entry| entry.weapon.is_some() && self.is_entry_active(&entry.id)),
+            );
+        }
+        Ok(weapons)
     }
 
     async fn shard(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {

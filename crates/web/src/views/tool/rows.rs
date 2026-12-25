@@ -517,6 +517,7 @@ fn segments_view(
 
 /// A choice from a longer list in a row, with the list of the system. A choice is its place in the
 /// type and its label.
+#[allow(dead_code, reason = "for a tool with long lists")]
 pub(crate) fn choice(
     name: impl Into<String>,
     choices: impl Into<Signal<Vec<(usize, String)>>>,
@@ -526,6 +527,7 @@ pub(crate) fn choice(
     choice_view(name.into(), choices.into(), value, set)
 }
 
+#[allow(dead_code, reason = "for a tool with long lists")]
 fn choice_view(
     name: String,
     choices: Signal<Vec<(usize, String)>>,
@@ -619,6 +621,7 @@ impl Entry {
 }
 
 /// Rows that most readers do not need, behind their name.
+#[allow(dead_code, reason = "for a tool with rows that few readers need")]
 pub(crate) fn fold(
     title: impl Into<Words>,
     note: impl Into<Words>,
@@ -628,6 +631,7 @@ pub(crate) fn fold(
     fold_view(title.into(), note.into(), open, content)
 }
 
+#[allow(dead_code, reason = "for a tool with rows that few readers need")]
 fn fold_view(title: Words, note: Words, open: bool, content: Vec<AnyView>) -> AnyView {
     view! {
         <details class="tool-fold" open=open>

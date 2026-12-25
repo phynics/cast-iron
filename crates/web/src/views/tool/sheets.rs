@@ -95,6 +95,11 @@ impl Sheets {
         self.close_to(self.depth().saturating_sub(1), how);
     }
 
+    /// Closes the sheet on top and the one below it, such as a form with a choice over it.
+    pub(crate) fn close_two(self, how: Close) {
+        self.close_to(self.depth().saturating_sub(2), how);
+    }
+
     pub(crate) fn close_all(self, how: Close) {
         self.close_to(0, how);
     }
@@ -154,6 +159,16 @@ impl Sheets {
         if let Some(top) = self.stack.try_with_untracked(top) {
             focus_id(top.as_deref().unwrap_or(self.home));
         }
+    }
+
+    /// Shows the sheet on top from its first row and gives its title the focus, when other rows take
+    /// the place of a list.
+    pub(crate) fn to_top(self) {
+        let body = document().query_selector(".tool-sheet:not([hidden]) .tool-sheet-body");
+        if let Ok(Some(body)) = body {
+            body.set_scroll_top(0);
+        }
+        self.focus_title();
     }
 
     /// For a control that can go away with its own press: the focus then goes to the nearest one of a

@@ -1,12 +1,6 @@
 //! Attack worksheet. The calculator has no browser or storage dependency. A [`Character`] and its
 //! weapons have a saved form ([`saved`]); the turn lasts until a reload.
 
-mod calculate;
-pub(crate) mod saved;
-mod undo;
-pub(crate) use calculate::{Breakdown, NO_WEAPON, Roll, Sequence, rule};
-pub(crate) use undo::{Roster, Undo};
-
 macro_rules! choices {
     ($name:ident { $first:ident => $first_label:literal, $($value:ident => $label:literal),+ $(,)? }) => {
         choices!($name = $first { $first => $first_label, $($value => $label),+ });
@@ -38,6 +32,16 @@ macro_rules! choices {
     };
 }
 
+mod calculate;
+mod found;
+mod kind;
+pub(crate) mod saved;
+mod undo;
+pub(crate) use calculate::{Breakdown, NO_WEAPON, Roll, Sequence, rule};
+pub(crate) use found::{Found, find, shelf, takes_small};
+pub(crate) use kind::Kind;
+pub(crate) use undo::{Roster, Undo};
+
 choices!(Routine {
     Full => "Full attack",
     Natural => "Natural attacks",
@@ -62,19 +66,25 @@ choices!(Size = Medium {
     Colossal => "Colossal",
 });
 choices!(Spellstrike { None => "None", Before => "Before weapon attacks", After => "After weapon attacks" });
-choices!(Family {
-    Ordinary => "Ordinary",
-    Thrown => "Thrown-capable",
-    Monk => "Monk weapon",
-    Bow => "Bow",
-    Composite => "Composite bow",
-    Crossbow => "Crossbow",
-    Sling => "Sling",
-    OtherProjectile => "Other projectile",
-});
+/// The saved type of a weapon. The reader sees its [`Kind`]. The variant names are the saved values.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Family {
+    #[default]
+    Ordinary,
+    /// A weapon that is thrown first of all.
+    Thrown,
+    /// Only a record of version 1.2 and older has it: [`Weapon::monk`] says the same.
+    Monk,
+    Bow,
+    Composite,
+    Crossbow,
+    Sling,
+    OtherProjectile,
+}
+
 choices!(Use { Melee => "Melee", Thrown => "Thrown", Projectile => "Projectile" });
 choices!(Ability { Auto => "Auto", Strength => "Strength", Dexterity => "Dexterity", None => "None" });
-choices!(Scaling { Auto => "Auto", Half => "Half", Full => "Full", OneAndHalf => "1½ ×" });
+choices!(Scaling { Auto => "Auto", Half => "½", Full => "1", OneAndHalf => "1½" });
 choices!(Timing { Hit => "Per hit", Roll => "Once per roll", Conditional => "Conditional" });
 
 choices!(Feat {

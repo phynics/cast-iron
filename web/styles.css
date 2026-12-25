@@ -7633,12 +7633,13 @@ label.choice-row {
 .tool-nudge {
   display: flex;
   align-items: center;
+  max-inline-size: 100%;
   margin-inline-start: auto;
 }
 
 .tool-nudge > button {
-  flex: none;
-  inline-size: 2.875rem;
+  flex: 0 1 2.875rem;
+  min-inline-size: 44px;
   min-block-size: 2.75rem;
   padding: 0;
   border: 0;
@@ -7706,6 +7707,10 @@ label.choice-row {
   padding: 0.1875rem var(--space-3);
 }
 
+.tool-pick .tool-row-name {
+  min-inline-size: 0;
+}
+
 .tool-pick input {
   flex: none;
   inline-size: 1.25rem;
@@ -7739,6 +7744,7 @@ label.choice-row {
 .tool-segments > div {
   clear: both;
   display: flex;
+  flex-wrap: wrap;
   border: 1px solid var(--control-edge);
   border-radius: 0.5rem;
   overflow: hidden;
@@ -7749,18 +7755,18 @@ label.choice-row {
   position: relative;
   display: grid;
   place-items: center;
-  min-inline-size: 0;
-  min-block-size: 2.75rem;
+  /* A choice is as wide as its longest word, and goes below the others without the room. */
+  min-inline-size: min-content;
+  min-block-size: calc(2.75rem + 1px);
+  /* The bar cuts the outer lines. */
+  margin: -1px 0 0 -1px;
+  border-block-start: var(--border);
+  border-inline-start: var(--border);
   padding-inline: var(--space-1);
   color: var(--ink-muted);
   font-size: var(--step--1);
   line-height: 1.2;
   text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.tool-segments label + label {
-  border-inline-start: var(--border);
 }
 
 .tool-segments input {
@@ -8248,6 +8254,35 @@ label.choice-row {
   margin-block-end: var(--space-3);
 }
 
+/* The one note of this row says that the choice is missing. */
+#attack-kind small {
+  color: var(--error);
+}
+
+.tool-sheet-body > .tool-note:not(.sr-only) + * {
+  margin-block-start: var(--space-3);
+}
+
+/* Where a new weapon comes from: a bar over the rows, without a visible name. */
+.tool-source > .tool-segments {
+  min-block-size: 0;
+  margin: 0;
+  padding: 0 0 var(--space-2);
+  border: 0;
+}
+
+.tool-source legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tool-source .tool-segments > div {
+  background: var(--surface);
+}
+
 /* The two sums of a roll. */
 .attack-sums {
   display: grid;
@@ -8536,6 +8571,16 @@ label.choice-row {
 
 .tool-sheet:has(.tool-find) > .tool-sheet-body {
   flex: 1 1 0;
+}
+
+/* The weapon form shows the list before its rows. The list has nothing to save. */
+.tool-sheet:has(.tool-find) > .tool-sheet-form,
+.tool-sheet-form:has(.tool-find) > .tool-sheet-body {
+  flex: 1 1 0;
+}
+
+.tool-sheet-form:has(.tool-find) > .tool-sheet-foot > .btn-primary {
+  display: none;
 }
 
 .fractional-scroll {
