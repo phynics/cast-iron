@@ -715,6 +715,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::BrowseKind {
             source: Some(book), ..
         } if (held.holds)(book) => "Books",
+        Route::BrowseKind { adds: true, .. } => "Tools",
         Route::Home
         | Route::BrowseKind { .. }
         | Route::BrowseSource(_)
@@ -827,9 +828,9 @@ fn RouteView() -> impl IntoView {
             // and must not be rebuilt for a choice, which would close its open menu.
             Route::SpellList { class, level, .. } => Route::spell_list(class, level),
             // So are the letter, the choices and the name of a kind list that filters in place.
-            Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
-                live_list::page_key(kind, source)
-            }
+            Route::BrowseKind {
+                kind, source, adds, ..
+            } if filters_in_place(kind) => live_list::page_key(kind, source, adds),
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
             Route::FeatChains { .. } => Route::feat_chains(),
@@ -896,9 +897,9 @@ fn RouteView() -> impl IntoView {
     move || match page.get().0 {
         Route::Home => view! { <Home /> }.into_fresh(),
         Route::Search { .. } => view! { <Search /> }.into_any(),
-        Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
-            view! { <LiveList kind source /> }.into_fresh()
-        }
+        Route::BrowseKind {
+            kind, source, adds, ..
+        } if filters_in_place(kind) => view! { <LiveList kind source adds /> }.into_fresh(),
         Route::BrowseKind {
             kind,
             group,
@@ -1087,6 +1088,9 @@ mod tests {
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
         assert_eq!(tab(&Route::FractionalBonuses), Some("Tools"));
         assert_eq!(tab(&Route::Encounter), Some("Tools"));
+        let adds = Route::encounter_creatures(Vec::new());
+        assert_eq!(tab(&adds), Some("Tools"));
+        assert_eq!(tab(&adds.with_adds(false)), Some("Home"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

@@ -76,15 +76,41 @@ impl Session {
         self.saved.with(|saved| saved.open().result())
     }
 
-    /// Removes a creature, and keeps one step back from it.
+    /// Removes a creature.
     pub(super) fn remove(self, id: u32) {
+        let name = |saved: &Encounters| saved.open().creature(id).map(Creature::shown_name);
+        if let Some(name) = self.saved.with_untracked(name) {
+            self.act(format!("Removed {name}"), |saved| {
+                saved.open_mut().remove(id)
+            });
+        }
+    }
+
+    /// Opens a new encounter.
+    pub(super) fn add(self) {
+        self.act("New encounter".into(), Encounters::add);
+    }
+
+    pub(super) fn duplicate(self) {
+        let name = self.shown_name();
+        self.act(format!("Duplicated {name}"), Encounters::duplicate);
+    }
+
+    /// Removes the encounter on screen.
+    pub(super) fn remove_open(self) {
+        let name = self.shown_name();
+        self.act(format!("Removed {name}"), Encounters::remove_open);
+    }
+
+    fn shown_name(self) -> String {
+        (self.saved).with_untracked(|saved| saved.open().shown_name())
+    }
+
+    /// Changes the encounters, and keeps one step back.
+    fn act(self, message: String, change: impl FnOnce(&mut Encounters)) {
         let before = self.saved.get_untracked();
-        let Some(name) = before.open().creature(id).map(Creature::shown_name) else {
-            return;
-        };
-        self.saved.update(|saved| saved.open_mut().remove(id));
+        self.saved.update(change);
         let after = self.saved.get_untracked();
-        let message = format!("Removed {name}");
         self.undo.set(Some(Undo {
             message,
             before,
@@ -181,6 +207,18 @@ mod tests {
             (session.change_creature(ids[1], Creature::set_number)).run(4);
             assert_eq!(session.undo_message(), None);
             assert_eq!(session.short(), "CR 5");
+
+            session.add();
+            assert_eq!(session.short(), "");
+            assert_eq!(session.undo_message().unwrap(), "New encounter");
+            session.undo();
+            assert_eq!(session.short(), "CR 5");
+            let kept = session.saved.get_untracked();
+            session.remove_open();
+            assert_eq!(session.undo_message().unwrap(), "Removed 4 × Pit");
+            assert!(session.saved.with(|saved| saved.open().is_blank()));
+            session.undo();
+            assert_eq!(session.saved.get_untracked(), kept);
         });
     }
 }

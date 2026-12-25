@@ -244,6 +244,28 @@ fn a_tool_is_replaced_with_a_word_and_never_by_nothing() {
     );
 }
 
+#[test]
+fn a_backup_holds_every_encounter() {
+    use crate::encounter::{Cr, saved::Encounters};
+    let mut saved = Encounters::default();
+    for name in ["Crypt door", "Hill ambush", ""] {
+        saved.add();
+        saved.open_mut().set_name(name.into());
+        saved.add_by_cr("Pit", Cr::ONE, 2);
+    }
+    let old = device(
+        &[],
+        &[(store::KEY_ENCOUNTER_BUILDER, to_json(&saved.text()))],
+    );
+    let empty = Device::default();
+    let plan = planned(&file(&old), &empty);
+    assert_eq!(plan.lines[0].label, "Encounter");
+    assert_eq!(plan.lines[0].text, "3 encounters");
+    let new = restored(&plan, &empty);
+    let text: String = parse(&new.meta[store::KEY_ENCOUNTER_BUILDER]).unwrap();
+    assert_eq!(Encounters::parse(&text), Ok(saved));
+}
+
 /// The rule of the tools: a record with a field that this version does not know is not taken, so
 /// that no later write drops the field.
 #[test]

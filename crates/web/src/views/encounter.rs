@@ -1,12 +1,12 @@
 //! Encounter: the result on top with the five budgets, then the party and the creatures by their
 //! rating. The encounters are saved.
 
-use cast_iron_schema::EntryId;
+use cast_iron_schema::{EntryId, EntryStub};
 use leptos::prelude::*;
 
 use crate::encounter::saved::{
-    Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, matches,
-    range_text, rating_text, ratings,
+    Away, Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
+    rating_text, ratings,
 };
 use crate::encounter::{Budget, Cr, Difficulty, Level};
 use crate::fmt::count;
@@ -20,10 +20,12 @@ use crate::views::util::set_title;
 
 mod by_cr;
 mod creature;
+mod list;
 mod party;
 mod picker;
 mod session;
 
+pub(crate) use picker::{Adding, Adds};
 use session::Open;
 pub(crate) use session::Session;
 
@@ -46,13 +48,64 @@ struct Page {
     /// The party stands in one row. It stays one until the reader leaves the page, so that no
     /// creature moves when the last one goes.
     settled: RwSignal<bool>,
-    shelf: RwSignal<picker::Shelf>,
+    /// The former ids of the library are read. They are read only for a creature that
+    /// the catalog does not have.
+    knows_ids: RwSignal<bool>,
     /// The input of the form that adds by CR.
     draft: RwSignal<by_cr::Draft>,
     library: StoredValue<Library, LocalStorage>,
 }
 
 impl Page {
+    /// The entry of a creature in the library, also after it has moved to another id.
+    fn stub(self, entry: &EntryId) -> Option<EntryStub> {
+        self.knows_ids.track();
+        self.library.with_value(|library| {
+            let entry = library.canonical_target(entry);
+            library.stub(&entry).cloned()
+        })
+    }
+
+    /// Why the lists of the reader do not have a creature. A missing one says nothing until the
+    /// former ids are read.
+    fn away(self, id: u32) -> Option<Away> {
+        let entry = |saved: &Encounters| saved.open().creature(id)?.entry.clone();
+        let Some(stub) = self.stub(&self.session.saved.with(entry)?) else {
+            return self.knows_ids.get().then_some(Away::Gone);
+        };
+        self.library.with_value(|library| {
+            let book = || Some(library.source(library.row_book(&stub)?)?.title.clone());
+            (!library.is_stub_active(&stub)).then(|| Away::Off(book().unwrap_or_default()))
+        })
+    }
+
+    fn away_text(self, id: u32) -> Signal<String> {
+        derive(move || self.away(id).as_ref().map(Away::text).unwrap_or_default())
+    }
+
+    /// Reads the former ids when a creature is not in the catalog.
+    fn look_for_missing(self) {
+        let missing = memo(move || {
+            self.session.saved.with(|saved| {
+                let entries = saved.open().creatures().iter();
+                let mut entries = entries.filter_map(|creature| creature.entry.as_ref());
+                (self.library).with_value(|library| entries.any(|id| library.stub(id).is_none()))
+            })
+        });
+        crate::views::util::effect(move || {
+            if !missing.get() || self.knows_ids.get_untracked() {
+                return;
+            }
+            let library = self.library.get_value();
+            leptos::task::spawn_local(async move {
+                // Without them an old id would read as gone.
+                if library.ensure_aliases().await.is_ok() {
+                    self.knows_ids.try_set(true);
+                }
+            });
+        });
+    }
+
     /// Opens a sheet that has a link.
     fn open(self, open: Open, opener: Opener) {
         let shown = self.session.sheet;
@@ -67,17 +120,21 @@ impl Page {
 
     /// The last line of a sheet that changes the result, with the result.
     fn foot(self) -> Vec<AnyView> {
-        let result = self.result;
-        let said = view! {
-            <p class="encounter-foot">
-                <b>{words(derive(move || result.with(Outcome::headline)))}</b>
-                <span>{words(derive(move || result.with(Outcome::short_text)))}</span>
-            </p>
-        };
-        let mut foot = vec![said.into_fresh()];
+        let mut foot = vec![result_line(self.result)];
         foot.extend(self.sheets.done());
         foot
     }
+}
+
+/// `Challenging · CR 8` over `4,800 XP · 1,600 to Hard`
+fn result_line(result: Memo<Outcome>) -> AnyView {
+    view! {
+        <p class="encounter-foot">
+            <b>{words(derive(move || result.with(Outcome::headline)))}</b>
+            <span>{words(derive(move || result.with(Outcome::short_text)))}</span>
+        </p>
+    }
+    .into_fresh()
 }
 
 #[component]
@@ -98,7 +155,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
             }),
         ),
         settled: RwSignal::new(false),
-        shelf: RwSignal::new(picker::Shelf::Closed),
+        knows_ids: RwSignal::new(false),
         draft: RwSignal::new(by_cr::Draft::default()),
         library: StoredValue::new_local(use_library()),
     };
@@ -109,10 +166,15 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
             page.open(open, None);
         }
     }
+    page.look_for_missing();
     let settles = session.of(|open| open.even().is_none() || !open.creatures().is_empty());
+    let open = memo(move || saved.with(|saved| saved.open().id()));
+    let shown = StoredValue::new(open.get_untracked());
     crate::views::util::effect(move || {
-        if settles.get() {
-            page.settled.set(true);
+        // Another encounter starts with rows of its own.
+        let is_other = shown.try_update_value(|shown| std::mem::replace(shown, open.get()));
+        if settles.get() || is_other != Some(open.get()) {
+            page.settled.set(settles.get());
         }
     });
     // The way back from dropped input ends with the next change, as every Undo does.
@@ -163,6 +225,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1 id=TITLE tabindex="-1">"Encounter"</h1>
+            {live(move || ready.get().then(|| list::new_button(page)).into_any())}
         </div>
     };
     let parts = vec![
@@ -194,22 +257,24 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
 fn main_parts(page: Page) -> AnyView {
     let session = page.session;
     let creatures = session.of(Encounter::order);
-    let add = Row::act(
-        "Add a creature",
-        on(move |opener| {
-            (page.sheets).open(Sheet::new(move || picker::sheet(page)), opener);
-        }),
-    );
+    let name = session.of(|encounter| match encounter.has_name() {
+        true => encounter.shown_name(),
+        false => "Creatures".into(),
+    });
+    // `Done` in the list puts the focus back on the row with this id.
+    let add = Row::act("Add a creature", on(move |_| picker::open(session)));
+    let add = add.id("encounter-add".into());
     let by_cr = Row::act("Add by CR", on(move |opener| page.add_by_cr(opener)));
     view! {
         <div class="encounter-side">{vec![result(page), party::party(page)]}</div>
         <section class="encounter-creatures" aria-labelledby="encounter-creatures">
-            <div class="tool-rows-head"><h2 id="encounter-creatures">"Creatures"</h2></div>
+            <div class="tool-rows-head"><h2 id="encounter-creatures">{words(name)}</h2></div>
             {rows(vec![
                 keyed(creatures, move |id| creature::creature_row(page, id)),
                 add.view(),
                 by_cr.view(),
             ])}
+            {list::more(page)}
         </section>
     }
     .into_fresh()
