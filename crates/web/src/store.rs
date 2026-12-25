@@ -465,28 +465,33 @@ where
     Ok(result)
 }
 
-/// Applies a change to a user record only if it still matches the reader's snapshot.
-pub async fn compare_meta(key: &str, expected: Option<&str>, next: &str) -> Result<bool> {
+/// Applies a change to a user record only if it still matches the reader's snapshot. Else it writes
+/// nothing and gives the stored text, `Some(None)` for no record.
+pub async fn compare_meta(
+    key: &str,
+    expected: Option<&str>,
+    next: &str,
+) -> Result<Option<Option<String>>> {
     let tx = Tx::begin(&[META], true).await?;
     let compared = async {
         let store = tx.store(META)?;
         let key = JsValue::from_str(key);
         let value = request(store.get(&key).map_err(Into::into)).await?;
         let current: Option<String> = from_js(value)?;
-        let matches = current.as_deref() == expected;
-        if matches {
-            request(
-                store
-                    .put_with_key(&JsValue::from_str(next), &key)
-                    .map_err(Into::into),
-            )
-            .await?;
+        if current.as_deref() != expected {
+            return Ok(Some(current));
         }
-        Ok(matches)
+        request(
+            store
+                .put_with_key(&JsValue::from_str(next), &key)
+                .map_err(Into::into),
+        )
+        .await?;
+        Ok(None)
     }
     .await;
     let committed = tx.finish().await;
-    compared.and_then(|matches| committed.map(|()| matches))
+    compared.and_then(|other| committed.map(|()| other))
 }
 
 pub async fn remove_meta(key: &str) -> Result<()> {

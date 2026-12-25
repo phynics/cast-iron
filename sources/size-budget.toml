@@ -116,4 +116,7 @@ largest_file_bytes = 30970000
 # and #1080, which came after the measurements above.
 # The reason on the install screen for an insecure address or a missing browser feature (#1048): the
 # decision, the reading of the browser and the two messages. Measured 4,461,773 bytes.
-wasm_bytes = 4466000
+# Fractional bonuses saves its classes (#1016): the record with its reader and writer, the rules of a saved
+# record that any tool can use, the sheets and the table. The old cards went. Measured 4,487,485 bytes with
+# the code of 1.2.0 and #1048, which came to main meanwhile.
+wasm_bytes = 4490000

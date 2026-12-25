@@ -319,7 +319,9 @@ fn line(class: &'static str, name: Words, note: Words, value: Words) -> AnyView 
 
 /// A number between a minus and a plus. The number can also be typed.
 pub(crate) struct Step {
-    pub(crate) name: String,
+    pub(crate) name: Words,
+    /// What stands in the place of the name, such as a button.
+    pub(crate) head: Option<AnyView>,
     pub(crate) value: Signal<i32>,
     pub(crate) set: Callback<i32>,
     pub(crate) min: i32,
@@ -329,9 +331,10 @@ pub(crate) struct Step {
 }
 
 /// A bonus or a penalty.
-pub(crate) fn step(name: impl Into<String>, value: Signal<i32>, set: Callback<i32>) -> Step {
+pub(crate) fn step(name: impl Into<Words>, value: Signal<i32>, set: Callback<i32>) -> Step {
     Step {
         name: name.into(),
+        head: None,
         value,
         set,
         min: -99,
@@ -346,6 +349,12 @@ impl Step {
         Self { min, ..self }
     }
 
+    /// Shows this in the place of the name, which then only labels the number.
+    pub(crate) fn head(self, head: AnyView) -> Self {
+        let head = Some(head);
+        Self { head, ..self }
+    }
+
     pub(crate) fn count(self, min: i32, max: i32) -> Self {
         Self {
             min,
@@ -358,29 +367,35 @@ impl Step {
     pub(crate) fn view(self) -> AnyView {
         let Self {
             name,
+            head,
             value,
             set,
             min,
             max,
             has_sign,
         } = self;
+        let head = head.unwrap_or_else(|| {
+            let name = words(name.clone());
+            view! { <span class="tool-row-name" aria-hidden="true">{name}</span> }.into_any()
+        });
         // The number takes the arrow keys, so Tab goes past the two buttons.
-        let nudge = |by: i32, words: &str, sign: &'static str| {
+        let nudge = |by: i32, words: &'static str, sign: &'static str| {
+            let name = name.clone();
             view! {
-                <button type="button" tabindex="-1" aria-label=format!("{name}: {words}")
+                <button type="button" tabindex="-1" aria-label=move || format!("{}: {words}", name.get())
                     on:click=move |_| set.run((value.get_untracked() + by).clamp(min, max))>{sign}</button>
             }
         };
         let (less, more) = (nudge(-1, "one less", "−"), nudge(1, "one more", "+"));
         view! {
             <div class="tool-row tool-step">
-                <span class="tool-row-name" aria-hidden="true">{name.clone()}</span>
+                {head}
                 <span class="tool-nudge">
                 {less}
                 // A finger that lands beside the digits reaches the field too.
                 <label class="tool-number">
                     <span aria-hidden="true">{move || (has_sign && value.get() >= 0).then_some("+")}</span>
-                    <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=name
+                    <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=move || name.get()
                         style:inline-size=move || format!("{}ch", value.get().to_string().len())
                         prop:value=move || value.get()
                         on:input=move |event| {
@@ -418,11 +433,32 @@ pub(crate) fn segments(
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
-    segments_view(name.into(), choices, value, set)
+    let class = "tool-row tool-segments";
+    segments_view(class, name.into(), "".into(), choices, value, set)
+}
+
+/// `segments` with a note below the name. `beside` puts the bar at the end of the line where there is
+/// room, for two short choices.
+pub(crate) fn segments_noted(
+    name: impl Into<String>,
+    note: impl Into<Words>,
+    beside: bool,
+    choices: &[&str],
+    value: Signal<usize>,
+    set: Callback<usize>,
+) -> AnyView {
+    let class = if beside {
+        "tool-row tool-segments tool-segments-beside"
+    } else {
+        "tool-row tool-segments"
+    };
+    segments_view(class, name.into(), note.into(), choices, value, set)
 }
 
 fn segments_view(
+    class: &'static str,
     name: String,
+    note: Words,
     choices: &[&str],
     value: Signal<usize>,
     set: Callback<usize>,
@@ -441,9 +477,11 @@ fn segments_view(
             }
         })
         .collect();
+    let id = own_id();
     view! {
-        <fieldset class="tool-row tool-segments">
-            <legend>{name}</legend>
+        // The note describes the choices and is no part of their name.
+        <fieldset class=class aria-label=name aria-describedby=id>
+            <legend>{name.clone()}<small id=id.clone()>{words(note)}</small></legend>
             <div>{choices}</div>
         </fieldset>
     }

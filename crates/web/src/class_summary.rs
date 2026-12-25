@@ -23,8 +23,8 @@ use crate::views::progression;
 use cast_iron_schema::{Block, Inline, Table, TypedFields, headings::plain_text};
 use std::collections::BTreeSet;
 
-/// How fast a class gains base attack bonus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How fast a class gains base attack bonus. Fractional bonuses saves the names of these, so they stay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Rate {
     Good,
     Medium,

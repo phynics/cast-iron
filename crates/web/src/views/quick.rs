@@ -7,7 +7,7 @@ use crate::route::Route;
 use crate::views::fresh::IntoFresh;
 use crate::views::tool::{Row, derive, on, rows};
 use crate::views::util::set_title;
-use crate::views::{attack_routine, quick_reference::is_here, spellcasting};
+use crate::views::{attack_routine, fractional_bonuses, quick_reference::is_here, spellcasting};
 use leptos::prelude::*;
 
 #[component]
@@ -16,10 +16,12 @@ pub fn Quick() -> impl IntoView {
     let library = use_library();
     let attack = expect_context::<attack_routine::Session>();
     let casting = expect_context::<spellcasting::Session>();
+    let fractional = expect_context::<fractional_bonuses::Session>();
     attack.refresh_on_mount();
     casting.refresh_on_mount();
+    fractional.refresh_on_mount();
     let link = |name: &'static str, route: Route| Row::link(name, route.href());
-    // Dice keeps nothing. Fractional bonuses gets its value when it saves its work (#1016).
+    // Dice keeps nothing.
     let tools = [
         link("Attack routine", Route::AttackRoutine).value(derive(move || attack.main_weapon())),
         link("Dice", Route::Dice),
@@ -31,7 +33,8 @@ pub fn Quick() -> impl IntoView {
             .click(on(|event| {
                 spellcasting::handle_table_link(&event, &Route::Spellcasting)
             })),
-        link("Fractional bonuses", Route::FractionalBonuses),
+        link("Fractional bonuses", Route::FractionalBonuses)
+            .value(derive(move || fractional.short())),
     ];
     // A group whose rules the library does not hold has no row.
     let groups: Vec<_> = GROUPS
