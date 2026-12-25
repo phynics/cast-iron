@@ -8247,13 +8247,13 @@ label.choice-row {
   text-decoration: none;
 }
 
-.tool-page {
+:is(.tool-page, .encounter-list) {
   /* What the navigation covers at the bottom. */
   --tab-bar: 0rem;
 }
 
 @media (max-width: 47.99rem) {
-  .tool-page {
+  :is(.tool-page, .encounter-list) {
     --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
 }
@@ -8268,7 +8268,7 @@ label.choice-row {
 }
 
 /* The ground of a control under the pointer and of a pressed one: a step from the ground it stands on. */
-.tool-page {
+:is(.tool-page, .encounter-list) {
   --wash: var(--surface-2);
 }
 
@@ -8281,7 +8281,7 @@ label.choice-row {
   .tool-nudge > button:hover,
   .tool-pick > button:hover,
   .tool-segments label:not(:has(:checked)):hover,
-  .tool-fold > summary:hover,
+  :is(.tool-fold, .encounter-sets) > summary:hover,
   .tool-step-to:not([aria-disabled="true"]):hover,
   .attack-bar > button:hover,
   .encounter-line:hover,
@@ -8304,7 +8304,7 @@ label.choice-row {
 .tool-nudge > button:active,
 .tool-pick > button:active,
 .tool-segments label:not(:has(:checked)):active,
-.tool-fold > summary:active,
+:is(.tool-fold, .encounter-sets) > summary:active,
 .tool-step-to:not([aria-disabled="true"]):active,
 .attack-bar > button:active,
 .encounter-line:active,
@@ -8505,15 +8505,17 @@ button.cast-cell:enabled:active,
 .tool-pick > label {
   flex: 1 1 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-inline-size: 0;
   min-block-size: 2.875rem;
   padding: 0.1875rem var(--space-3);
 }
 
+/* With large text the value goes below the name, which keeps the room of a word. */
 .tool-pick .tool-row-name {
-  min-inline-size: 0;
+  min-inline-size: 4em;
 }
 
 .tool-pick input {
@@ -9168,7 +9170,7 @@ button.cast-cell:enabled:active,
   line-height: 1.35;
 }
 
-.attack-copy {
+.tool-copy {
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -9536,6 +9538,24 @@ button.cast-cell:enabled:active,
   font-size: min(var(--step-3), 14cqi);
 }
 
+/* `New` stands at the end of the title. */
+.encounter-page .tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.encounter-page .tool-head > .crumbs {
+  flex-basis: 100%;
+}
+
+@container tool (min-width: 36rem) {
+  .encounter-page .tool-head > .crumbs {
+    flex-basis: auto;
+  }
+}
+
 /* The first line of the result stays in view on its own, so what holds it makes no box. */
 .encounter-side,
 .encounter-result {
@@ -9678,6 +9698,107 @@ button.cast-cell:enabled:active,
 .encounter-found[data-none] .tool-nudge > button:first-child,
 .encounter-found[data-none] .tool-number:not(:focus-within) {
   opacity: 0;
+}
+
+/* The creature list that adds to the encounter: its rows are those of a tool. */
+.list-page.encounter-list .entry-list li {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.encounter-found,
+.encounter-sets {
+  inline-size: 100%;
+}
+
+/* The line below a row is that of the list. */
+.encounter-list .entry-list .tool-row {
+  min-block-size: 2.875rem;
+  margin-block-start: 0;
+  padding-inline-start: 0;
+  border: 0;
+}
+
+/* The name gives way to the number, not the number to a second line. */
+.encounter-list .entry-list a.encounter-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 2.8125rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.encounter-sets > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.encounter-sets > summary::-webkit-details-marker {
+  display: none;
+}
+
+.encounter-sets[open] > summary > .tool-row-chevron {
+  rotate: 180deg;
+}
+
+.encounter-sets > :not(summary) {
+  padding-inline-start: var(--space-4);
+}
+
+.encounter-list .encounter-sets .tool-rows {
+  overflow: visible;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.encounter-list .encounter-sets > :not(summary) :is(.tool-row, a.tool-row) {
+  border-block-start: var(--border);
+}
+
+/* What the encounter comes to, and the way back, over the navigation. */
+.encounter-adds {
+  position: sticky;
+  inset-block-end: var(--tab-bar);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) calc(-1 * var(--space-3)) 0;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: 1px solid var(--control-edge);
+  background: var(--surface-2);
+}
+
+.encounter-adds > .encounter-foot {
+  min-inline-size: 0;
+  font-size: min(0.875rem, 5.5vw);
+}
+
+.encounter-adds > .encounter-foot > b {
+  font-size: min(1.1875rem, 6.5vw);
+}
+
+.encounter-adds > .btn {
+  padding-inline: min(var(--space-4), 4vw);
+}
+
+/* The focus does not go behind that line. */
+.encounter-list .entry-list :is(a, summary, input),
+.encounter-list .letter-head :is(a) {
+  scroll-margin-block-end: calc(5rem + var(--tab-bar));
+}
+
+/* It is not higher than the title, so nothing moves when it comes or goes. */
+.encounter-new {
+  margin-inline-start: auto;
+  margin-block: calc(-1 * var(--space-1));
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
 }
 
 .encounter-cr select {

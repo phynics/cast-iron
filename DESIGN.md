@@ -217,7 +217,7 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
 | Tools (`#/quick`) | Tools |
-| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`), Encounter (`#/quick/encounter`) | Tools |
+| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`), Encounter (`#/quick/encounter`) and its creature list (`#/quick/encounter/creatures`) | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
@@ -238,6 +238,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
 | Home, Search, Books, Tools, Settings, Diagnostics, Legal, Not found | none |
 | Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter | `Tools` |
+| The creature list that adds to the encounter | `Tools › Encounter` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -485,7 +486,11 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 - **The party** is two numbers on a first visit, `Characters` and `Level`. With the first creature it becomes one row, and it stays one until the reader leaves the page. `Mixed levels` and that row open the sheet with the number of characters for each level. A level that goes to 0 keeps its row until the sheet closes.
 - **A creature** has its underlined name, its CR and XP, and its number between minus and plus. The highest CR stands first. Minus on the last one removes the row and offers `Undo`. The name opens the sheet with the CR, the number, the stat set and the page of the creature. A CR of the reader's own has `Printed: 3` below its label.
 - **Without a CR** a row says `Not counted: choose a CR` in the accent, and the result says how many are not counted, in the place of the share.
-- **`Add a creature`** is a find field over the creatures of the books that are on. A press on a name or its plus adds one, and the sheet stays open. Minus and the number have their room from the start, so nothing moves. A creature that prints several stat sets with their own CR opens them in a sheet.
+- **`Add a creature`** opens the creature list with its name field, menus and order, as `Add creatures` ([decision](docs/decisions/2026-12-25-the-creature-list-adds-to-the-encounter.md)). With a goal it opens at the CRs that the goal still has room for, the highest first. Plus adds one, and minus and the number have their room from the start, so nothing moves. The name leads to the page of the creature. In name order each row says its CR and XP; in CR order the heading does, and with a goal it says how many fit (`CR 4 1,200 XP · fits 4×`) or how much one more is over it (`1,600 over`). A creature that prints several stat sets opens them in place. Printings of one creature do not fold, and one with a twin names its book.
+- **The last line of that list** stays in view with the result and `Done`. `Done` goes back to the encounter at the place that the reader left, however many choices they made in the list.
+- **A creature that is gone or off** stays and counts. A line below its CR says `Not in the library` or `Bestiary 2 is turned off`.
+- **`Saved encounters`** is a row below the creatures, with their number. Its sheet has the name of the encounter on screen, a radio row for each one with its CR, XP and difficulty, then `New encounter`, `Duplicate …` and `Remove …`. An encounter without a name is called by its strongest creatures (`Spectre, 2 × Shadow, 3 more`), and a name takes the place of the heading `Creatures`. `New` stands beside the title too. All three offer `Undo`. The rows are not there on a first visit.
+- **`Copy as text`** copies the name, the result, the party and one line for each creature. When the browser cannot copy, the text stands below to copy by hand.
 - **`Add by CR`** is a form for a trap, a hazard or a creature of the reader's own: name, CR, number. Back puts it away, and `Cancel` and Escape offer `Undo`.
 - **A sheet that changes the result** has it in its last line, beside `Done`.
 - From 44 rem of the tool's own width the result and the party stand at the left and stay in view, and the creatures at the right. The encounters are saved on the device.

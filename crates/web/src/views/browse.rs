@@ -20,6 +20,7 @@ use crate::views::book_series::{
 use crate::views::book_tier::{Tier, group_is_open, remember_group};
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
+use crate::views::encounter::Adds;
 use crate::views::filter_menu::{
     FilterMenuButton, FilterMenuPanel, MenuOption, MenuSpec, MenuState, current_option, one_open,
     take_focus_request, trigger_text,
@@ -1832,6 +1833,10 @@ pub(crate) fn AzList(
     notes: Option<Shared<Vec<Option<String>>>>,
     selected: Option<GroupKey>,
     focus: bool,
+    /// The rows and the headings of the list that adds to the encounter. Each entry has a row of
+    /// its own there, because a press adds that one.
+    #[prop(optional_no_strip)]
+    adds: Option<Adds>,
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
@@ -1849,7 +1854,13 @@ pub(crate) fn AzList(
     let rows_for = {
         let stubs = stubs.clone();
         let source_titles = source_titles.clone();
+        let adds = adds.clone();
         move |indices: &[usize]| {
+            if let Some(adds) = &adds {
+                let rows = indices.iter();
+                let rows = rows.map(|&i| view! { <li>{adds.row(i, &stubs[i])}</li> }.into_any());
+                return rows.collect();
+            }
             // Only the open letter needs comparison facts. Keep the row links available while
             // their summaries are read from the installed library.
             let summaries = companions.then(|| {
@@ -2028,13 +2039,17 @@ pub(crate) fn AzList(
             let count = kind_count_line(kind, n);
             let label = key.heading();
             let dom_id = key.dom_id();
+            let count = match adds.as_ref().and_then(|adds| adds.heading(*key)) {
+                Some(fit) => fit,
+                None => Signal::stored(count),
+            };
             if short || Some(*key) == selected {
                 let (rows_for, indices) = (rows_for.clone(), indices.clone());
                 let rows = move || rows_for(&indices);
                 view! {
                     <section class="letter-group" id=dom_id data-letter=label.clone()>
                         <h2 class="letter-head" id=format!("{dom_id}-heading") tabindex="-1">
-                            {label.clone()}<span class="letter-count">{format!(" {count}")}</span>
+                            {label.clone()}<span class="letter-count">" "{count}</span>
                         </h2>
                         <ul class="entry-list">{rows}</ul>
                     </section>
@@ -2042,13 +2057,16 @@ pub(crate) fn AzList(
                 .into_any()
             } else {
                 let href = base.with_group(Some(*key)).href();
-                let group_name = format!("{label}, {count}");
+                let group_name = {
+                    let label = label.clone();
+                    move || format!("{label}, {}", count.get())
+                };
                 view! {
                     <section class="letter-group" id=dom_id data-letter=label.clone()>
                         <h2 class="letter-head">
                             // The whole collapsed row is the one link to this letter.
                             <a class="letter-head-link" href=href aria-label=group_name>
-                                {label.clone()}<span class="letter-count">{format!(" {count}")}</span>
+                                {label.clone()}<span class="letter-count">" "{count}</span>
                                 {icons::chevron_right("letter-head-chevron")}
                             </a>
                         </h2>

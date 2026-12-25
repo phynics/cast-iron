@@ -219,6 +219,12 @@ impl Names {
     pub fn matching(&self, needle: &str) -> Vec<bool> {
         self.0.iter().map(|title| title.contains(needle)).collect()
     }
+
+    /// Which rows hold every word of `needle` in their title, in any order.
+    pub fn matching_words(&self, needle: &str) -> Vec<bool> {
+        let holds = |title: &String| needle.split(' ').all(|word| title.contains(word));
+        self.0.iter().map(holds).collect()
+    }
 }
 
 /// The typed name ready to compare: lower case, without accents or punctuation, as `Find a book`

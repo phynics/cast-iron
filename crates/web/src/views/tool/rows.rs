@@ -267,6 +267,41 @@ impl Row {
     }
 }
 
+/// A row that copies a text, and what stands below its box: the text itself, with this label, when
+/// the browser cannot copy. `Copied` stands until there is another text.
+pub(crate) fn copy_row(
+    name: &'static str,
+    by_hand: &'static str,
+    text: Signal<String>,
+) -> [AnyView; 2] {
+    // The text of the last press, and whether it was copied.
+    let last = RwSignal::new(None::<(String, bool)>);
+    let is_last = move |copied: bool| {
+        last.with(|last| {
+            (last.as_ref())
+                .is_some_and(|(last, was)| *was == copied && text.with(|text| text == last))
+        })
+    };
+    let copy = move |_| {
+        let text = text.get_untracked();
+        leptos::task::spawn_local(async move {
+            let copied = crate::js::copy_text(&text).await.is_ok();
+            last.try_set(Some((text, copied)));
+        });
+    };
+    let copied = super::derive(move || if is_last(true) { "Copied" } else { "" }.to_string());
+    let row = Row::act(name, super::on(copy)).value(copied);
+    let below = view! {
+        <span class="sr-only" role="status">{words(copied)}</span>
+        {live(move || {
+            let text = is_last(false).then(|| text.get());
+            text.map(|text| view! { <pre class="tool-copy" aria-label=by_hand tabindex="0">{text}</pre> })
+                .into_any()
+        })}
+    };
+    [row.view(), below.into_fresh()]
+}
+
 /// Rows in one box.
 pub(crate) fn rows(rows: Vec<AnyView>) -> AnyView {
     view! { <div class="tool-rows">{rows}</div> }.into_fresh()
