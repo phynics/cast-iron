@@ -260,3 +260,24 @@ test("A second tab waits while the first one downloads the library, and opens wh
   const fetched = contentPaths(await server.requests()).filter((p) => p !== silent);
   expect(new Set(fetched).size).toBe(fetched.length);
 });
+
+// A test browser takes 127.0.0.1 for a secure address, and only Chromium can map another host
+// name to it. So the page removes what a plain HTTP address does not get, before the app starts.
+// That runs in every browser.
+test("An insecure address gets a reason on the install screen instead of a download", async ({ page, server }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "isSecureContext", { value: false });
+    delete (window as { caches?: unknown }).caches;
+    delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker;
+    delete (Crypto.prototype as { subtle?: unknown }).subtle;
+  });
+  await page.goto("./");
+  await expect(page.getByRole("alert")).toContainText(
+    "This address is not secure, so your browser cannot save the library. Open Cast Iron over HTTPS, or on localhost.",
+  );
+  expect(await page.evaluate(() => ["caches" in window, "serviceWorker" in navigator, "subtle" in crypto])).toEqual([false, false, false]);
+  await expect(page.getByRole("heading", { name: "Install the rules library" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(page.getByTestId("download-size")).toHaveCount(0);
+  expect((await server.requests()).filter((path) => path.startsWith("content/"))).toEqual([]);
+});
