@@ -9,12 +9,13 @@
 use crate::fmt;
 use crate::graph::{Relations, demote_headings, is_alternate_racial_trait};
 use crate::library::Library;
+use crate::race_sections::Listed;
 use crate::route::Route;
 use crate::views::backlinks::{GROUP_PREVIEW, show_all};
 use crate::views::chains::chain_tree;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
-use crate::views::race_traits::{TraitTexts, replaces_view};
+use crate::views::race_traits::{TraitTexts, panel_traits, replaces_view};
 use crate::views::rich::{blocks, plain_text};
 use crate::views::sources::source_line;
 use crate::views::util::{local_resource, sort_key};
@@ -113,9 +114,9 @@ pub struct Indexes {
     /// True when the class page lists its archetypes in its Archetypes section (#170, part D), so
     /// the panel below the text does not list them again.
     pub archetypes_in_page: bool,
-    /// The racial traits that a race page lists in its text (#985), so the panel below the text
-    /// does not list them again.
-    pub listed_traits: Vec<EntryId>,
+    /// The standard racial traits that a core race lists in its text (#985), so the panel below the
+    /// text does not list them again.
+    pub listed: Option<Listed>,
     /// The texts of a race's racial traits, for the `Replaces` lines of the panel.
     pub trait_texts: Option<TraitTexts>,
     /// The other printings of the entry, newest first, for the `Other printings:` line (#650).
@@ -249,24 +250,25 @@ fn capped_list(class: &'static str, mut items: Vec<RelRow>, cap: usize) -> AnyVi
     .into_fresh()
 }
 
+/// The id of the panel's heading. The page's index leads to it.
+pub const RACE_PANEL: &str = "rel-traits";
+
 /// The racial traits of a race that its text does not list: the alternate ones by book, each with
 /// the printed `Replaces …` line, and before them any standard trait that the text leaves out.
 fn race_panel(
     library: &Library,
     id: &EntryId,
     relations: &Relations,
-    listed: &[EntryId],
+    listed: Option<&Listed>,
     texts: Option<TraitTexts>,
 ) -> Option<AnyView> {
-    let mut parts = relations.sources_of(id, RelationKind::Part);
-    parts.retain(|part| !listed.contains(part));
+    let parts = panel_traits(id, Some(relations), listed);
     if parts.is_empty() {
         return None;
     }
     let total = parts.len();
-    let (alternate, standard): (Vec<&EntryId>, Vec<&EntryId>) = parts
-        .into_iter()
-        .partition(|p| is_alternate_racial_trait(p));
+    let (alternate, standard): (Vec<&EntryId>, Vec<&EntryId>) =
+        parts.iter().partition(|p| is_alternate_racial_trait(p));
     // With alternate traits only, the heading says so once and each group names its book.
     let mixed = !standard.is_empty();
     let title = match mixed {
@@ -311,8 +313,8 @@ fn race_panel(
         .collect_view();
     Some(
         view! {
-            <section class="rel" aria-labelledby="rel-traits">
-                <h2 id="rel-traits">{title}<span class="rel-count">{fmt::count(total)}</span></h2>
+            <section class="rel" aria-labelledby=RACE_PANEL>
+                <h2 id=RACE_PANEL>{title}<span class="rel-count">{fmt::count(total)}</span></h2>
                 {groups}
             </section>
         }
@@ -1044,7 +1046,7 @@ pub fn Related(
                     &library,
                     &entry.id,
                     r,
-                    &indexes.listed_traits,
+                    indexes.listed.as_ref(),
                     indexes.trait_texts,
                 )
             }));

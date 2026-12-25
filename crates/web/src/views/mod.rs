@@ -44,6 +44,7 @@ pub mod quick;
 pub mod quick_reference;
 pub mod quick_rows;
 pub mod quick_search;
+pub mod race_card;
 pub mod race_traits;
 pub mod recent;
 pub mod recent_searches;
