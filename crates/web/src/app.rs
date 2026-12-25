@@ -90,6 +90,8 @@ pub struct AppCtx {
     /// answers. The report link reads it; Settings asks the same worker.
     pub app_version: RwSignal<Option<String>>,
     pub online: RwSignal<bool>,
+    /// The last restore of a backup, which Settings can take back until the page closes.
+    pub(crate) restored: RwSignal<Option<crate::backup::Undo>>,
 }
 
 /// A newer app shell that waits for a reload.
@@ -301,6 +303,7 @@ pub fn App() -> impl IntoView {
         library_updated: RwSignal::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
+        restored: RwSignal::new(None),
     };
     provide_context(app);
     provide_context(InstallCtx::start());

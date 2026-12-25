@@ -143,6 +143,30 @@ export async function readPiece(reader) {
 const INSTALL_LOCK = "cast-iron-install";
 
 /**
+ * Gives a text to the reader as a file. With `share` it opens the share sheet, where that takes a
+ * file: a download can do nothing in an iPhone app on the Home Screen. Resolves "shared", "stopped"
+ * when the reader closed the sheet, or "saved" for a download, of which the page hears no more.
+ */
+export async function saveFile(name, text, share) {
+  const file = new File([text], name, { type: "application/json" });
+  if (share && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (error) {
+      if (error?.name === "AbortError") return "stopped";
+    }
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  // The browser can still be reading it after the click.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return "saved";
+}
+
+/**
  * Takes the install lock for this tab. Resolves the function that gives it back, null when
  * another tab holds it, or undefined when the browser has no Web Locks or refuses them.
  */

@@ -50,14 +50,19 @@ pub fn can_offer_install(standalone: bool, capability: InstallCapability) -> boo
     !standalone && capability != InstallCapability::None
 }
 
-/// Safari on an iPhone or iPad, the browsers that install through Share, then Add to Home
-/// Screen. Other iOS browsers carry their own marker in the user agent. iPadOS 13 and later
-/// reports itself as a Mac, so a Mac with a touch screen counts as an iPad.
-pub fn is_ios_safari(user_agent: &str, platform: &str, max_touch_points: u32) -> bool {
-    let ios = ["iPhone", "iPad", "iPod"]
+/// An iPhone or iPad, in any browser and in the Home Screen app, whose user agent does not say
+/// `Safari`. iPadOS 13 and later reports itself as a Mac, so a Mac with a touch screen counts.
+pub fn is_ios(user_agent: &str, platform: &str, max_touch_points: u32) -> bool {
+    ["iPhone", "iPad", "iPod"]
         .iter()
         .any(|d| user_agent.contains(d))
-        || (platform == "MacIntel" && max_touch_points > 1);
+        || (platform == "MacIntel" && max_touch_points > 1)
+}
+
+/// Safari on an iPhone or iPad, the browsers that install through Share, then Add to Home
+/// Screen. Other iOS browsers carry their own marker in the user agent.
+pub fn is_ios_safari(user_agent: &str, platform: &str, max_touch_points: u32) -> bool {
+    let ios = is_ios(user_agent, platform, max_touch_points);
     let other_browser = ["CriOS", "FxiOS", "EdgiOS", "OPiOS", "OPT/", "GSA/"]
         .iter()
         .any(|m| user_agent.contains(m));
@@ -130,12 +135,17 @@ pub fn detect_standalone() -> bool {
     by_media || by_navigator
 }
 
-fn detect_ios_safari() -> bool {
+/// Whether the app runs on an iPhone or iPad.
+pub fn detect_ios() -> bool {
+    detect_by(is_ios)
+}
+
+fn detect_by(rule: fn(&str, &str, u32) -> bool) -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
     let navigator = window.navigator();
-    is_ios_safari(
+    rule(
         &navigator.user_agent().unwrap_or_default(),
         &navigator.platform().unwrap_or_default(),
         navigator.max_touch_points().max(0) as u32,
@@ -171,7 +181,7 @@ impl InstallCtx {
         on_cleanup(move || handle.remove());
         Self {
             standalone: detect_standalone(),
-            ios_safari: detect_ios_safari(),
+            ios_safari: detect_by(is_ios_safari),
             launches: record_launch_in_browser(),
             native,
             guide_open: RwSignal::new(false),
