@@ -8259,7 +8259,7 @@ label.choice-row {
   color: var(--error);
 }
 
-.tool-sheet-body > .tool-note + .tool-rows {
+.tool-sheet-body > .tool-note:not(.sr-only) + * {
   margin-block-start: var(--space-3);
 }
 
