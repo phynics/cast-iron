@@ -2,7 +2,7 @@
 title: "Class pages: phone-friendly progression"
 date: 2026-11-15
 status: partly-superseded
-superseded_by: [2026-12-25-the-spell-table-is-its-own-control]
+superseded_by: ["2026-12-25-the-spell-table-is-its-own-control"]
 issues: [170]
 prs: []
 area: ui

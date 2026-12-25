@@ -438,6 +438,10 @@ test("The familiar and the animal companion list their archetypes as a class doe
     for (const width of WIDTHS) {
       const label = `${name} at ${width}px`;
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      // Another page first: from a choice in a menu of this page, the address only changes the choice,
+      // and that does not move the page.
+      await page.goto("#/");
+      await expect(page.getByRole("heading", { level: 1, name, exact: true })).toHaveCount(0);
       await page.goto(`#/entry/${id}?s=archetypes`);
       await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
       await expect(page.locator('[data-class-section="archetypes"]'), label).toBeInViewport();
@@ -473,7 +477,7 @@ test("The familiar and the animal companion list their archetypes as a class doe
         await expect(list(page), label).not.toContainText("class feature");
       }
     }
-    await page.goto(`#/browse/kind/archetype?facet=${encodeURIComponent(`archetype_class:${value}`)}`);
+    await page.goto(`#/browse/kind/archetype?facet=archetype_class:${value}`);
     await expect(page.getByRole("button", { name: `Class: ${name}`, exact: true })).toBeVisible();
   }
 });
