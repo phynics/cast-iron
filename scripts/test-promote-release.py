@@ -22,12 +22,12 @@ app = ["A note."]
 library = []
 '''
 JOBS = {'Rust checks': 'success', 'Content compiler': 'success', 'Build the site': 'success',
-        'Chromium shard 1/2 (required)': 'success', 'Chromium shard 2/2 (required)': 'success',
+        'Size budget': 'success', 'Chromium shard 1/2 (required)': 'success', 'Chromium shard 2/2 (required)': 'success',
         # Informational: WebKit does not decide the result of a run.
         'WebKit shard 1/1 (informational)': 'failure'}
 # What GitHub lists for a run that a pull request started.
 PR_JOBS = {'Rust checks': 'success', 'Content compiler': 'skipped', 'Build the site': 'skipped',
-           'Chromium shard ${{ matrix.shard }}/4 (required)': 'skipped'}
+           'Size budget': 'skipped', 'Chromium shard ${{ matrix.shard }}/4 (required)': 'skipped'}
 
 
 RELEASED = '''
@@ -44,11 +44,13 @@ class PromotionTests(unittest.TestCase):
     def invoke(self, *, push=False, conclusion='success', failed_ancestor=None,
                remote='git@github.com:phynics/cast-iron.git', sha=SHA, ci_sha=SHA,
                version='1.2.0', changelog=CHANGELOG, tags=(), at_tag=None, live='1.1.0', day='2027-01-05',
-               jobs=JOBS, event='workflow_dispatch', branch='main', runs=None, options=()):
+               jobs=JOBS, event='workflow_dispatch', branch='main', runs=None, options=(),
+               workflow='  size:\n    name: Size budget\n'):
         files = {
             'Cargo.toml': f'[workspace.package]\nversion = "{version}"\n',
             'sources/changelog.toml': changelog,
             'sources/corpus.toml': 'tag = "v0.1.90"\n',
+            '.github/workflows/ci.yml': workflow,
         }
         self.message = io.StringIO()
         found = [jobs] if runs is None else runs
@@ -189,10 +191,24 @@ class PromotionTests(unittest.TestCase):
         # Such a run is a success on GitHub.
         self.refuse('job "Content compiler" is skipped', jobs=PR_JOBS)
         self.refuse('no job "Chromium shard"', jobs={'Rust checks': 'success'})
-        for name in ('Content compiler', 'Build the site', 'Chromium shard 2/2 (required)'):
+        for name in ('Content compiler', 'Build the site', 'Size budget', 'Chromium shard 2/2 (required)'):
             for result in ('failure', 'cancelled', 'skipped', ''):
                 with self.subTest(name=name, result=result):
                     self.refuse(f'job "{name}" is {result or "not finished"}', jobs={**JOBS, name: result})
+
+    def test_a_run_in_which_only_the_size_job_failed_stops_before_push(self):
+        # The browser jobs pass, but GitHub calls the run a failure.
+        jobs = {**JOBS, 'Size budget': 'failure'}
+        self.refuse('no green full CI run', jobs=jobs, conclusion='failure')
+        # The job result alone refuses it too.
+        self.refuse('job "Size budget" is failure', jobs=jobs)
+        self.refuse('no job "Size budget"', jobs={name: result for name, result in JOBS.items()
+                                                  if name != 'Size budget'})
+
+    def test_a_commit_without_the_size_job_needs_none(self):
+        # An urgent fix on a release from before the job: its site job checks the sizes.
+        jobs = {name: result for name, result in JOBS.items() if name != 'Size budget'}
+        self.invoke(push=True, jobs=jobs, workflow='  site:\n    name: Build the site\n')
 
     def test_a_pull_request_run_never_counts(self):
         # It tests the merge with main, whatever jobs it ran.
