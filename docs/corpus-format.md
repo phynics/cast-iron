@@ -231,7 +231,7 @@ order:
 |---|---|
 | `spell` | `school` (required), `subschools`, `descriptors`, `levels`, `casting_time`, `components`, `range`, `effects`, `duration`, `saving_throw`, `spell_resistance`, [`summary`](#spell-summary-line) |
 | `feat` | `feat_types`, `prerequisites`, `prerequisite_feats`, `benefit`, `normal`, `special` |
-| `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities` |
+| `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities`, [`family_page`](#family-pages) |
 | `item` | `category`, `price`, `weight`, `slot`, `aura`, `caster_level`, [`weapon_kind`](#weapon-kind), `attributes` |
 | `class` | `class_type`, `hit_die`, `skill_ranks`, `class_skills`, `features` (format 4; see [Feature facts](#feature-facts-format-4)) |
 | `trait` | `category` (required), `detail` |
@@ -239,6 +239,7 @@ order:
 | `race` | [the race facts](#race-facts); a race without facts has `none` |
 | `archetype` | `features` (format 4; see [Feature facts](#feature-facts-format-4)), then `trades` (format 2; see [Trades](#trades)). Format 1: `replaces`, `alters` (printed feature names, in print order), `replaces_features`, `alters_features` (heading anchors of the base class, in print order) |
 | `class_option` | `group` (required slug from `option-groups.toml`), then `ability_type` (see [Ability type](#ability-type-of-a-class-option)), `features` and the same trade keys as `archetype`, with the group's classes as the base classes |
+| `list_row` | `list` (required), `summary`; see [Rule lists and mythic lines](#rule-lists-and-mythic-lines) |
 | `none` | none |
 
 `levels`, `effects`, and `attributes` are arrays of inline tables. `cr` is the
@@ -1825,8 +1826,8 @@ The other values are read from the printed text, so nothing is typed twice:
 - A ritual prints `**School** <school> (…) […]; **Level** <1-9>` at the start of a paragraph. The
   row has the school without subschool and descriptors. `corpus-check` refuses a ritual without a
   readable school or level.
-- A monster rule prints `Ex`, `Su` or `Sp` in its first heading, as in `Grab (Ex)`, or else after
-  the bold names of its abilities. Four rules print none. `corpus-check` lists any other rule
+- A monster rule prints `Ex`, `Su` or `Sp` in its first heading, as in `Grab (Ex)`, or else inside
+  the bold names of its abilities, as in `**Walk (Su):**`. Four rules print none. `corpus-check` lists any other rule
   without one.
 - A `mythic_spell` row needs a `mythic` add-on relation to a spell that is on a class list, and a
   spell has one such row. `corpus-check` lists the mythic versions of spells that have no row.
