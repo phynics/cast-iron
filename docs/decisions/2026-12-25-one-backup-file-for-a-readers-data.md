@@ -52,7 +52,7 @@ is in neither (`every_stored_key_is_in_a_backup_or_left_out_on_purpose`).
 | `theme`, `spell_density`, `auto_update_check` | Choices of the reader in Settings |
 | `disabled_books` | The active books. A preset is only a name for a set of books, so it needs no record |
 | `known_third_party` | Not in the file. A restore adds the books that are on in the file and not in this library, so that a later library does not turn them off |
-| `attack_routine_weapons`, `spellcasting_worksheet`, `fractional_bonuses` | The saved work of the tools |
+| `attack_routine_weapons`, `spellcasting_worksheet`, `fractional_bonuses`, `tool:encounter_builder` | The saved work of the tools |
 | `tool:` and a name | Every later tool |
 
 | Key | Why it stays out |

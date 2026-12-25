@@ -34,8 +34,6 @@ pub mod density;
 pub mod diagnostics;
 mod dice;
 pub mod discovery;
-// The rules only: the page that uses them comes in the next pull request (#912).
-#[cfg_attr(not(test), expect(dead_code))]
 mod encounter;
 pub mod favored_options;
 pub mod fmt;

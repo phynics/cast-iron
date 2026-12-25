@@ -7,7 +7,9 @@ use crate::route::Route;
 use crate::views::fresh::IntoFresh;
 use crate::views::tool::{Row, derive, on, rows};
 use crate::views::util::set_title;
-use crate::views::{attack_routine, fractional_bonuses, quick_reference::is_here, spellcasting};
+use crate::views::{
+    attack_routine, encounter, fractional_bonuses, quick_reference::is_here, spellcasting,
+};
 use leptos::prelude::*;
 
 #[component]
@@ -17,9 +19,11 @@ pub fn Quick() -> impl IntoView {
     let attack = expect_context::<attack_routine::Session>();
     let casting = expect_context::<spellcasting::Session>();
     let fractional = expect_context::<fractional_bonuses::Session>();
+    let encounter = expect_context::<encounter::Session>();
     attack.refresh_on_mount();
     casting.refresh_on_mount();
     fractional.refresh_on_mount();
+    encounter.refresh_on_mount();
     let link = |name: &'static str, route: Route| Row::link(name, route.href());
     // Dice keeps nothing.
     let tools = [
@@ -32,6 +36,7 @@ pub fn Quick() -> impl IntoView {
             })),
         link("Fractional bonuses", Route::FractionalBonuses)
             .value(derive(move || fractional.short())),
+        link("Encounter", Route::Encounter).value(derive(move || encounter.short())),
     ];
     // A group whose rules the library does not hold has no row.
     let groups: Vec<_> = GROUPS

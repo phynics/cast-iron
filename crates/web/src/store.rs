@@ -63,6 +63,7 @@ pub const KEY_DIAGNOSTICS: &str = "diagnostics";
 pub const KEY_ATTACK_ROUTINE: &str = "attack_routine_weapons";
 pub const KEY_SPELLCASTING: &str = "spellcasting_worksheet";
 pub const KEY_FRACTIONAL_BONUSES: &str = "fractional_bonuses";
+pub const KEY_ENCOUNTER_BUILDER: &str = "tool:encounter_builder";
 /// The key of a later tool is this and the name that the tool has in a backup file, so that an app
 /// from before the tool can keep its record (`backup.rs`).
 pub const TOOL_PREFIX: &str = "tool:";
