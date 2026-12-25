@@ -19,7 +19,7 @@ mod text;
 mod tests;
 
 pub use build::IndexBuilder;
-pub use correct::{CORRECTION_MAX_HITS, Correction};
+pub use correct::{CORRECTION_MAX_HITS, Correction, CorrectionWarmer};
 pub use mask::EligibleMask;
 #[cfg(feature = "profile")]
 pub use query::SearchTiming;

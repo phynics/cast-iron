@@ -110,7 +110,7 @@ Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026
 | `scripts/check-changelog.py`, `scripts/test-check-changelog.py` | `python3 scripts/test-check-changelog.py` | No |
 | `scripts/merge-pr.py`, `scripts/test-merge-pr.py` | `python3 scripts/test-merge-pr.py`, and a preview (no `--merge`) on a real PR | No |
 | Rust outside `crates/web`: compiler, corpus, schema, search, xtask | `cargo xtask check`. Also `cargo xtask content` when the compiler, the schema, or the corpus pin changed | Only when the change bumps `SCHEMA_VERSION` or `INDEX_FORMAT_VERSION` |
-| UI: `crates/web`, `web/`, `tests/e2e` | `cargo xtask check`, then at most one spec (see Locally): `cargo xtask build-site` and `--project=chromium` (add `--project=mobile-chromium` when `playwright.config.ts` lists the spec there) | No |
+| UI: `crates/web`, `web/`, `tests/e2e` | `cargo xtask check`, then at most one spec (see Locally): `cargo xtask build-site`, `cargo xtask size-budget` and `--project=chromium` (add `--project=mobile-chromium` when `playwright.config.ts` lists the spec there) | No |
 | Service worker, installer, storage, offline (`web/sw.js`, `install.rs`, `content_cache.rs`, `store.rs`) | The UI checks, plus `--project=webkit` on that one spec | Yes |
 | Corpus pin (`sources/corpus.toml`) | `cargo xtask check`, `cargo xtask content` and `cargo xtask search-golden`. At most one spec, the one the feature map selects for the content that changed | No |
 
