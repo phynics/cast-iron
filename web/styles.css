@@ -54,6 +54,9 @@
 
   /* Shape and layout */
   --radius: 6px;
+  /* The box around the rows of a tool, and a sheet. */
+  --radius-panel: 0.5rem;
+  --radius-sheet: 1rem;
   --measure: 44rem;
   --book-column: 52rem;
   --touch: 2.75rem;
@@ -2008,7 +2011,9 @@ mark {
   color: var(--ink-muted);
 }
 
+/* The first `content` serves a browser that does not know the alternative text of the second. */
 .hit-tag + .hit-tag::before {
+  content: "·";
   content: "·" / "";
   margin-inline: var(--space-1);
 }
@@ -2090,6 +2095,13 @@ mark {
 .entry-head h1 {
   font-size: var(--step-3);
   margin-bottom: var(--space-1);
+}
+
+/* Large text on a phone: the title grows as long as a word of about eight letters fits one line. */
+@media (max-width: 30rem) {
+  .entry-head h1 {
+    font-size: min(var(--step-3), 13.5vw);
+  }
 }
 
 .entry-title-row {
@@ -3279,6 +3291,19 @@ mark {
   font-family: var(--font-display);
   font-size: 1.0625rem;
   font-weight: 700;
+  border-radius: var(--radius);
+}
+
+@media (hover: hover) {
+  .ref-fold > summary:hover,
+  .ref-more:hover {
+    background: var(--surface-2);
+  }
+}
+
+.ref-fold > summary:active,
+.ref-more:active {
+  background: var(--surface-2);
 }
 
 .ref-fold > summary::-webkit-details-marker {
@@ -3305,6 +3330,10 @@ mark {
   text-indent: -0.875rem;
   font-size: 0.9375rem;
   line-height: var(--ref-line);
+}
+
+.ref-line + .ref-line {
+  margin-top: var(--space-1);
 }
 
 .ref-line > ul {
@@ -3341,8 +3370,11 @@ mark {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--touch);
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
   border-top: var(--border);
   font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .ref-more > :first-child {
@@ -3398,13 +3430,24 @@ mark {
   margin-left: -0.65rem;
 }
 
-/* The links to the other traits stand close, so each line has room for a finger. */
+/* The links to the other traits stand close. For a finger the lines are 34 px apart, as in a
+   reference panel, and each link is as high as its line. */
+.race-specs {
+  --spec-line: 2.125rem;
+}
+
 .race-specs a {
-  padding-block: 0.35rem;
+  padding-block: calc((var(--spec-line) - 1.27em) / 2);
 }
 
 .race-specs dd {
-  line-height: 1.9;
+  line-height: var(--spec-line);
+}
+
+@media (pointer: fine) {
+  .race-specs {
+    --spec-line: 1.9em;
+  }
 }
 
 .stat-frame > .strip-class {
@@ -3491,7 +3534,8 @@ mark {
   font-weight: 400;
 }
 
-.spell-box a:hover {
+.spell-box a:hover,
+.spell-box a:active {
   background: var(--surface-2);
 }
 
@@ -3911,13 +3955,20 @@ main,
     max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
     overflow-y: auto;
     margin-top: 0;
-    padding: var(--space-3);
-    background: var(--surface);
-    border: var(--border);
-    border-radius: var(--radius);
+    /* The panel cuts what stands out of it. The end has room for the focus ring of a name. */
+    margin-inline-end: -5px;
+    padding: 0 5px 0 var(--space-4);
+    border-inline-start: var(--border);
     font-size: var(--step--1);
   }
 
+  .entry > .entry-refs :is(.ref-line, .ref-more) {
+    font-size: inherit;
+  }
+
+  .entry > .entry-refs :is(.ref-fold > summary, .ref-more):focus-visible {
+    outline-offset: -3px;
+  }
 }
 
 /* Tap targets: whole rows and short links reach 44px in both directions. */
@@ -4169,6 +4220,19 @@ main,
   border-bottom: var(--border);
 }
 
+/* The ground stands out at both sides, as in a book page, so no letter touches its edge. */
+@media (hover: hover) {
+  .spell-row:hover {
+    background: var(--surface-2);
+    box-shadow: calc(-1 * var(--space-2)) 0 var(--surface-2), var(--space-2) 0 var(--surface-2);
+  }
+}
+
+.spell-row:has(.spell-name:active) {
+  background: var(--surface-2);
+  box-shadow: calc(-1 * var(--space-2)) 0 var(--surface-2), var(--space-2) 0 var(--surface-2);
+}
+
 .spell-row:has(.spell-name:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
@@ -4265,6 +4329,7 @@ main,
 }
 
 .spell-cast:not(:last-child)::after {
+  content: "\a0·";
   content: "\a0·" / "";
   color: var(--ink-muted);
   font-weight: 400;
@@ -5057,6 +5122,10 @@ summary > .chain-needs {
   color: var(--accent);
 }
 
+.book-strip .jump:not([aria-current]):active {
+  background: var(--surface-2);
+}
+
 .book-strip .jump:focus-visible {
   outline-offset: -3px;
 }
@@ -5116,9 +5185,22 @@ summary > .chain-needs {
   max-width: var(--book-column);
 }
 
+/* The ground of a row stands out at both sides, so the text of a marked row keeps its place. */
 .book-rows a {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+  .book-rows a:hover {
+    background: var(--surface-2);
+  }
+}
+
+.book-rows a:active {
+  background: var(--surface-2);
 }
 
 .book-rows .row-source {
@@ -5126,7 +5208,6 @@ summary > .chain-needs {
 }
 
 .book-rows a[aria-current="location"] {
-  padding-inline-start: var(--space-2);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent);
 }
@@ -7806,7 +7887,7 @@ label.choice-row {
   overflow: hidden;
   margin-block-end: var(--space-3);
   border: var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface);
 }
 
@@ -7852,6 +7933,61 @@ label.choice-row {
 :is(button, a, label).tool-row,
 .tool-row :is(button, label) {
   cursor: pointer;
+}
+
+/* The ground of a control under the pointer and of a pressed one: a step from the ground it stands on. */
+.tool-page {
+  --wash: var(--surface-2);
+}
+
+:is(.attack-card, .attack-bar, .cast-bar, .tool-sheet-foot) {
+  --wash: color-mix(in srgb, var(--ink) 8%, var(--surface-2));
+}
+
+@media (hover: hover) {
+  :is(button, a, label).tool-row:not(.tool-row-off):hover,
+  .tool-nudge > button:hover,
+  .tool-pick > button:hover,
+  .tool-segments label:not(:has(:checked)):hover,
+  .tool-fold > summary:hover,
+  .tool-step-to:not([aria-disabled="true"]):hover,
+  .attack-bar > button:hover,
+  .encounter-line:hover,
+  .encounter-budgets > button:not([data-now]):hover,
+  button.cast-cell:enabled:hover,
+  .cast-act:not([aria-disabled="true"]):hover,
+  .cast-slot > button:hover,
+  .cast-pick > button:hover,
+  .quick-name:not([aria-expanded="true"]):hover {
+    background: var(--wash);
+  }
+
+  :is(.fractional-name, .encounter-name):hover > span {
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+  }
+}
+
+:is(button, a, label).tool-row:not(.tool-row-off):active,
+.tool-nudge > button:active,
+.tool-pick > button:active,
+.tool-segments label:not(:has(:checked)):active,
+.tool-fold > summary:active,
+.tool-step-to:not([aria-disabled="true"]):active,
+.attack-bar > button:active,
+.encounter-line:active,
+.encounter-budgets > button:not([data-now]):active,
+button.cast-cell:enabled:active,
+.cast-act:not([aria-disabled="true"]):active,
+.cast-slot > button:active,
+.cast-pick > button:active,
+.quick-name:not([aria-expanded="true"]):active {
+  background: var(--wash);
+}
+
+:is(.fractional-name, .encounter-name):active > span {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
 }
 
 /* The list cuts what stands out of it, so the ring stands inside. */
@@ -8083,7 +8219,7 @@ label.choice-row {
   display: flex;
   flex-wrap: wrap;
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 
@@ -8244,7 +8380,7 @@ label.choice-row {
   overflow: hidden;
   border: 0;
   border-block-start: 1px solid var(--control-edge);
-  border-radius: 1rem 1rem 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   color: var(--ink);
   background: var(--surface-2);
 }
@@ -8360,7 +8496,7 @@ label.choice-row {
     margin-block: auto;
     block-size: fit-content;
     border: 1px solid var(--control-edge);
-    border-radius: 1rem;
+    border-radius: var(--radius-sheet);
   }
 
   .tool-sheet-head::before {
@@ -8385,7 +8521,7 @@ label.choice-row {
   margin: 0;
   padding-inline: var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
   font-size: 0.9375rem;
 }
@@ -8464,8 +8600,8 @@ label.choice-row {
 .attack-card {
   position: relative;
   z-index: 3;
-  margin-inline: calc(-1 * var(--space-4));
-  padding-inline: var(--space-4);
+  margin-inline: calc(-1 * var(--page-edge));
+  padding-inline: var(--page-edge);
   background: var(--bg);
 }
 
@@ -8624,18 +8760,19 @@ label.choice-row {
 .attack-sums {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
-  /* The totals, the lines below them, then the parts from one height. */
-  grid-template-rows: auto auto auto auto;
   gap: 0 1.25rem;
   margin: 0 0.125rem var(--space-3);
   font-size: 0.90625rem;
   line-height: 1.25;
 }
 
+/* The name, the total, the lines below it, then the parts. Both sums share these four rows, so their
+   parts start at one height. */
 .attack-sums > div {
   min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 4;
+  grid-template: subgrid / minmax(0, 1fr);
 }
 
 .attack-sums h3 {
@@ -8651,6 +8788,7 @@ label.choice-row {
 }
 
 .attack-sums small {
+  display: block;
   font-size: 0.8125rem;
   line-height: 1.35;
 }
@@ -8710,19 +8848,12 @@ label.choice-row {
   margin-block-start: var(--space-3);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
 }
 
 .attack-panel .tool-rows-head {
   justify-content: space-between;
-}
-
-@media (max-width: 47.99rem) {
-  .attack-card {
-    margin-inline: calc(-1 * var(--space-3));
-    padding-inline: var(--space-3);
-  }
 }
 
 /* The line covers the top while the reader is below the rolls. */
@@ -8943,6 +9074,15 @@ label.choice-row {
   font-weight: 400;
   text-align: end;
   white-space: nowrap;
+}
+
+/* The table is as wide as the totals and the lines around it. */
+.fractional-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.fractional-table :is(th, td):last-child {
+  padding-inline-end: 0;
 }
 
 .fractional-table tbody th {
@@ -9359,11 +9499,11 @@ label.choice-row {
 }
 
 .cast-page:has(.cast-bar [data-classes="2"]) {
-  --cast-bar: 5.75rem;
+  --cast-bar: 6.75rem;
 }
 
 .cast-page:has(.cast-bar [data-classes="3"]) {
-  --cast-bar: 8rem;
+  --cast-bar: 9.5rem;
 }
 
 .cast-page:has(.cast-bar [data-classes="4"]) {
@@ -9400,7 +9540,8 @@ label.choice-row {
 }
 
 .cast-count[aria-disabled="true"] {
-  opacity: 0.4;
+  color: var(--ink-muted);
+  opacity: 0.65;
   text-decoration: none;
   cursor: default;
 }
@@ -9585,7 +9726,7 @@ button.cast-cell:enabled {
 }
 
 .cast-bar .cast-numbers .cast-cell {
-  min-block-size: 2.25rem;
+  min-block-size: var(--touch);
   margin: 0;
 }
 
@@ -9610,7 +9751,6 @@ button.cast-cell:enabled {
   flex-direction: row;
   align-items: center;
   gap: 0.3125rem;
-  min-block-size: 2.75rem;
   border-block-start: 0;
 }
 
@@ -9620,7 +9760,7 @@ button.cast-cell:enabled {
 }
 
 .cast-bar .cast-numbers[data-classes="1"][data-many] .cast-cell > small {
-  font-size: 0.6875rem;
+  font-size: var(--step--2);
 }
 
 .cast-bar .cast-numbers[data-classes="4"] {
@@ -9880,7 +10020,7 @@ button.cast-cell:enabled {
   margin-block-start: var(--space-3);
   padding-inline: var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
 }
 
@@ -10087,17 +10227,9 @@ button.cast-cell:enabled {
 }
 
 .dice-view {
-  /* The room of the bottom tab bar, where the page has one. */
-  --tab-bar: 0rem;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-
-@media (max-width: 47.99rem) {
-  .dice-view {
-    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  }
 }
 
 /* On an upright phone the tool fills the view, so Roll stands at the thumb. The result takes the height
@@ -10581,7 +10713,7 @@ button.cast-cell:enabled {
   grid-auto-flow: dense;
   overflow: clip;
   border: var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--bg);
   scroll-margin-block-start: var(--quick-bar);
 }

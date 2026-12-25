@@ -14,10 +14,10 @@ All tokens are custom properties in `web/styles.css`. The color tokens have a li
 - **Control edges.** `--line` is for dividers, rules and cards; it is 1.44:1 (light) and 1.94:1 (dark) against the page and is not an edge to find a control by. When a border is the control's visible edge, it uses `--control-edge` (WCAG 1.4.11, at least 3:1): `#857a6d` in the light theme (3.67:1 on `--bg`, 3.32:1 on `--surface-2`), `#857a6e` in the dark one (4.48:1 on `--bg`, 3.24:1 on `--surface-2`). It applies to the filter menu button and the Filters toggle, unselected scope pills, spell-level tabs, filter chips, the book-section Jump links, the index bar and the spell list box of a class page, and the previous/next steps. The states keep their own borders: `--accent` for selected or narrowed, and `--ink-muted` for `.btn` and text fields. Cards, the disclosure row, lists and dividers stay `--line`.
 - **Type:** `--font-text`, `--font-display`, `--font-mono`, `--leading` (1.55), `--leading-tight` (1.2), `--step--2` to `--step-3` (see Type scale).
 - **Space:** `--space-1` to `--space-6` (0.25, 0.5, 0.75, 1, 1.5 and 2.5 rem).
-- **Shape:** `--radius` (6 px) for rectangles; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
-- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--nav-h` (3.5rem), `--letter-h` (3rem), and `--index-bar-h` (`calc(var(--touch) + 2 * var(--space-2))`; 0 from 64rem, where a page has no index bar), which `web/styles.css` declares in a second `:root` rule beside the page index, not in the first block.
+- **Shape:** `--radius` (6 px) for rectangles; `--radius-panel` (0.5rem) for the box around the rows of a tool; `--radius-sheet` (1rem) for a sheet; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
+- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--pinned-top` (what the masthead covers: `--header-h`, and 0 in every short view, `data-short`), `--nav-h` (3.5rem), `--tab-bar` (what the bottom bar covers on a tool page and on a page with an index; 0 from 48rem), `--letter-h` (3rem), and `--index-bar-h` (`calc(var(--touch) + 2 * var(--space-2))`; 0 from 64rem, where a page has no index bar), which `web/styles.css` declares in a second `:root` rule beside the page index, not in the first block.
 
-No block has an accent bar at its left. The stat block stands between two accent rules, which are part of
+A card or a section has no accent bar at its left. Such a bar marks the current or marked row of a list (the page index, a book page, Quick search), a block quote and the hint about inactive books. The stat block stands between two accent rules, which are part of
 the identity (see Stat block).
 
 Printed statistics (spells, creatures, items, afflictions, traps, skills) belong in a stat block. A creature's
@@ -48,13 +48,13 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 | `--step-0` | 1rem | Body text |
 | `--step-1` | 1.25rem | `h3`; Books group headings |
 | `--step-2` | 1.5625rem | `h2` |
-| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1`. The title of an entry (`.entry-head h1`) is `--step-3` at every width |
+| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1`. The title of an entry (`.entry-head h1`) is `--step-3`, and up to 30rem at most 13.5 % of the width of the screen, so that a word of about eight letters stays whole at 200 % text |
 
 Entry body text (`.rich`) is the one size outside the scale: `1.0625rem` with a `1.6` line height.
 
 ### Columns
 
-Every page is one column centred in `main`. The column is `--measure` (44rem) by default. A page that holds a wide layout (`.wide`, the search page, an entry) takes `--wide` (66rem). Rules text inside an entry stays at `--measure`. The Books directory, the book tiers, the presets, the share section and the undo line use a literal `52rem` column that has no token yet (`#590`).
+Every page is one column centred in `main`. The column is `--measure` (44rem) by default. A page that holds a wide layout (`.wide`, the search page, an entry) takes `--wide` (66rem). Rules text inside an entry stays at `--measure`. The Books directory, the book tiers, the presets, the share section and the undo line use `--book-column` (52rem).
 
 ### Breakpoints
 
@@ -68,6 +68,9 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 | 48rem | The bottom bar becomes the header's top nav; the filter menu's rows flow into columns |
 | 56rem | The search results page shows its filter panel as a sidebar and hides the `Filters` button |
 | 64rem | Home takes three columns; a wide entry becomes the grid with its `sources`, `expanded` and `aon` rows; the strip of a book page becomes a column beside its list |
+| 40rem (container) | Tools puts its two lists side by side; the spell list box of a class takes a wider grid |
+| 44rem (container) | Attack routine, Fractional bonuses, Encounter and Spellcasting take two columns; an Expanded spell row puts its save, school and book in columns |
+| 48rem × 40rem | A tool sheet stands in the middle; the sum of a roll, the form of a class and the rules of a spell stand in the page and not in a sheet |
 | 340 px (container) | The `In this chapter` rectangles of a chapter page become plain rows |
 | 30rem (max height) | A dialog in the Quick search form fills the screen |
 
@@ -75,7 +78,7 @@ The table lists the changes that the rules in this file depend on, not every que
 
 ### Glyphs
 
-Text is never an icon. A chevron, arrow, cross, check or star is an inline SVG (`currentColor`, `aria-hidden="true"`), and the control keeps the accessible name. Every `<summary>` that opens a disclosure draws the same chevron and hides the platform's own marker. The exceptions are the two Collections pickers, which keep the platform marker, and the `+N more` link in a metadata line, which is text. All icons share the 24 px grid and a 1.8 px round stroke. Two separators stay text because they separate rather than act: the muted `·` in a metadata or count line, and the `›` between breadcrumbs.
+Text is never an icon. A chevron, arrow, cross, check or star is an inline SVG (`currentColor`, `aria-hidden="true"`), and the control keeps the accessible name. Every `<summary>` that opens a disclosure draws the same chevron and hides the platform's own marker. The one exception is the `+N more` link in a metadata line, which is text. All icons share the 24 px grid and a 1.8 px round stroke. Two separators stay text because they separate rather than act: the muted `·` in a metadata or count line, and the `›` between breadcrumbs.
 
 ## Components
 
@@ -94,9 +97,10 @@ A small control can mean five different things. Each role has one form, so a rea
 
 Rules that apply to every role:
 
-- Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding. The one exception is a name in a running line of links (`.ref-line`): it is an inline link, as in a sentence, and its lines are 34 px apart on a touch screen (see Reference panels).
+- Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding. The one exception is a name in a running line of links (`.ref-line`, and `.race-specs` in the card of a race): it is an inline link, as in a sentence, and its lines are 34 px apart on a touch screen (see Reference panels).
 - Keyboard focus uses the global `:focus-visible` ring (3 px `--focus`). Do not remove it. Below 48 rem the fixed bottom tab bar must not cover a focused control: `html` sets `scroll-padding-bottom` to `--nav-h` plus the safe-area inset plus `--space-3`, so the browser scrolls a focus target clear of the bar. A sideways scroller that sits beside a control (the scope row beside `Filters`) scrolls a focused item fully into view (`on:focusin`, `scrollIntoView` with `inline: nearest`).
 - A press never drops the focus to the page body (#983). A button that is only busy keeps its place and the focus: it is `aria-disabled` and ignores presses. A press that takes its own button away first moves the focus to what it changed, or to the nearest heading (`focus_guard.rs` holds the helpers). When a failure takes the button away, the focus goes to the error text (#991). `disabled` is for a control that cannot be used and does not have the focus. On a letter page the rows keep a `scroll-margin-top` as high as the letter bar, so Shift+Tab never puts a row behind it.
+- A new hover style stands inside `@media (hover: hover)`, and the same control has a pressed state for a finger (`:active`).
 - Selected state never relies on color alone: filters add a check mark. Navigation may mark the current page with `aria-current`; it never shows filter state.
 - Use `aria-pressed` for a toggle that keeps its place (the star), and `aria-current` for a link to the current page.
 - A selected value appears once, in its control. Filter state is route state. Icons are inline SVG with `aria-hidden="true"`, never text glyphs.
@@ -124,7 +128,7 @@ A disclosure is a native `<details>` with a `<summary>` that draws the shared ch
 
 The one exception is a `button[aria-expanded][aria-controls]` inside a heading. Use it only when the group must stay a heading and builds its rows lazily, as the Books tiers and series do (see Books, Groups).
 
-A summary keeps the 44 px target. The Collections pickers are the exception to the chevron (see Glyphs).
+A summary keeps the 44 px target.
 
 ### Callouts and status lines
 
@@ -402,7 +406,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Rows and sheets of a tool
 
-The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine, Fractional bonuses and Encounter use them.
+The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine, Fractional bonuses, Spellcasting and Encounter use them.
 
 - **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens a sheet or a page. A row that acts at once has its name in `--accent` and no chevron.
 - **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar (two short ones stand beside their name, and with large text a choice goes below the others), a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
@@ -418,7 +422,7 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 `#/quick/attack-routine` opens from Tools: first the rolls, then `This turn`, then `Setup` ([decision](docs/decisions/2026-12-24-the-attack-routine-shows-its-rolls-first.md)).
 
 - **Rolls.** One row for each roll with its number, its weapon, its damage and its bonus in `--font-display`, then the single or opportunity attack below a stronger line. A changed roll has the tag `changed`. A roll without a weapon has a dash, and conditions stand in lines of their own below the rolls.
-- **The sum of a roll.** `To hit` and `Damage` side by side, each a total over its parts. All parts stand on lines of one height, 44 px for a finger. The name of a part links to its rule. Below them are the weapon of this roll, its use and its changes. On a phone it is a sheet with `Previous roll` and `Next roll`; in a view of 48 × 40 rem and more it stands under the rolls and the chosen roll has an accent edge.
+- **The sum of a roll.** `To hit` and `Damage` side by side, each a total over its parts. The parts of both start at one height, also when one total or the lines below it are longer. All parts stand on lines of one height, 44 px for a finger. The name of a part links to its rule. Below them are the weapon of this roll, its use and its changes. On a phone it is a sheet with `Previous roll` and `Next roll`; in a view of 48 × 40 rem and more it stands under the rolls and the chosen roll has an accent edge.
 - **Two columns** from 44 rem of the tool's own width: the rolls at the left, which stay in view, and the inputs at the right.
 - **The pinned line.** In one column `.attack-bar` repeats the bonuses and the first damage under the masthead when the rolls have scrolled away. It is only for the eye and the finger. One polite live region announces a changed result after it has stood still for 0.9 s.
 - **This turn** has the options that the character has, with their effect on these rolls. `Clear turn` clears them, the named attacks and every change to a single roll (its weapon, its use and what was added to it). One `Undo` brings all of it back.
@@ -477,7 +481,7 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 
 `#/quick/spellcasting` opens from Tools: the slots left, then the levels, then `Setup` ([decision](docs/decisions/2026-12-25-spellcasting-shows-the-slots-left.md)).
 
-- **The slots left** are one number for each spell level in `--font-display` between the two accent rules, `4 of 5`. With several classes each has a line of its own under one row of level names. An open slot does not count as left. A press goes to the level. More than four levels stand in two lines on a phone. While the page scrolls, a short copy of the numbers stays on top; with four classes or 200% text on a small phone it does not.
+- **The slots left** are one number for each spell level in `--font-display` between the two accent rules, `4 of 5`. With several classes each has a line of its own under one row of level names. An open slot does not count as left. A press goes to the level. More than four levels stand in two lines on a phone. While the page scrolls, a short copy of the numbers stays on top, with cells of 44 px; with four classes or 200% text on a small phone it does not.
 - **A level** has one row for each prepared slot, known spell and spell that takes the place of another. Several classes share a level, each under its name. The name opens the rules, and the muted line has the kind of the slot, the range and the saving throw: `Domain · Close · Will save`.
 - **The button of a row** is `Cast`, `Restore` or `Prepare`, at the same place and in the same element, so that a press moves nothing and keeps the focus. `Restore all` keeps its room while nothing is spent. A spell of a class with shared slots names the higher slot that it would take, `2nd slot`, or `No slot left`; that button is `aria-disabled` and keeps the focus. `Use one`, `Restore one` and `Change` stand beside the name of the level. `Use one` spends a shared slot without a spell, for a reader who did not enter the spells of the class; Where the words have no room, they are `−` and `+`. A press that can do nothing is `aria-disabled` and keeps the focus.
 - **A cure, a summons or a preferred spell** asks what it takes. On a phone the choice is a sheet; in a view of 48 × 40 rem and more it opens below the row.
@@ -627,11 +631,11 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
-- **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 apart. A name stays in one piece and breaks only when it is wider than the column.
-- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place. Its accessible name keeps the visible words first and adds the direction: `Items 2,625, search the entries that mention this one`, or `… that this one refers to`.
+- **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 em apart. A small gap parts one kind from the next. In the side panel the names are `--step--1`. A name stays in one piece and breaks only when it is wider than the column.
+- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind in weight 600, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place. Its accessible name keeps the visible words first and adds the direction: `Items 2,625, search the entries that mention this one`, or `… that this one refers to`.
 - **A title that several entries of the kind have** counts once, as on the results page, and shows how many it stands for: `Overview (2)`. It opens the results page with the title as the text, a text search inside the limit, so other references that hold the same words can follow.
 - **Sections of this page** is the last line, when another entry links to a heading of this one. It lists each such heading once, as a link to it.
 - **What counts.** Only entries of active books, with a revision and its base as one. The entry itself, and the parts and archetypes that its relation panels list, are left out.
@@ -1045,7 +1049,7 @@ One `Check now` button checks both releases. The automatic-check switch below it
 
 ### Legal
 
-`#/legal` belongs to Settings. It opens with the `h1` `Legal and attribution` and the contact sentence, then an `On this page` jump list: a `nav` named `On this page` with an `h2.sub-head` and a `.jump-list` of `.jump` links, one for each `h2` of the page in page order (`Community Use notice`, `Sources using the Community Use Policy` and `Section 15 notice pending` when they show, `Product Identity declaration`, `Open Game License`, `Section 15: copyright notices`, `Dataset`, `Coverage`). A link scrolls to its heading and moves focus to it (the headings take `tabindex="-1"`); headings keep their ids. The sections follow in that order, one `--measure` column. No notice is folded away: the Community Use notice and the Product Identity declaration are always open.
+`#/legal` belongs to Settings. It opens with the `h1` `Legal and attribution` and the contact sentence, then an `On this page` jump list: a `nav` named `On this page` with an `h2.sub-head` and a `.jump-list` of `.jump` links, one for each `h2` of the page in page order (`Community Use notice`, `Sources using the Community Use Policy` and `Section 15 notice pending` when they show, `Product Identity declaration`, `Open Game License`, `Section 15: copyright notices`, `Dataset`, `App libraries`, `Coverage`). A link scrolls to its heading and moves focus to it (the headings take `tabindex="-1"`); headings keep their ids. The sections follow in that order, one `--measure` column. No notice is folded away: the Community Use notice and the Product Identity declaration are always open.
 
 Each licence text is a native `details.legal-license` that starts closed, with the shared chevron, a 44 px summary and the licence name as the label; the text stays in the page. The Section 15 lines and the dataset lines are open lists. A dataset line gives the dataset name and its repository; the commit hashes sit in the maintainer details.
 
@@ -1059,11 +1063,9 @@ The installer screen shows when no library is installed yet. It has the masthead
 
 ### Not yet designed
 
-These views exist and have no design section yet. Each entry names the ticket that writes it.
+Some parts of the app do not have the new design yet. `#1181` lists them, with a ticket for each.
 
-- Not found and the other recovery states: `#582`
-
-The installer screen is described above under Installer screen, and the iOS guide and the panic notice under Sheets. No ticket follows for those three.
+The installer screen is described above under Installer screen, and the iOS guide and the panic notice under Sheets.
 
 ## States
 

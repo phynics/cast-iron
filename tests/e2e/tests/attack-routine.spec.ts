@@ -658,6 +658,65 @@ test("The line of rolls stays in view on a phone, covers no control, and a resul
   expect((await announced()).length).toBe(earlier + 1);
 });
 
+test("The parts of both sums of a roll start at one height, whatever stands above them", async ({ page }) => {
+  await character(page, { bab: "4", str: "4" });
+  await add(page, "Longsword", { damage: "1d8", crit: "19–20/×2" });
+  const usual = page.viewportSize()!;
+  const sums = page.locator(".attack-sums");
+  const measure = async (lines: string[]) => {
+    for (const width of [320, 390, 1280]) {
+      for (const text of ["", "200%"]) {
+        const at = `${width} px ${text}, ${lines.length} lines`;
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
+        if (!(await sums.isVisible())) await rolls(page).first().getByRole("button").or(rolls(page).first().and(page.getByRole("button"))).click();
+        await expect(sums.locator("small"), at).toHaveText(lines);
+        const { tops, parts, out } = await sums.evaluate((all) => {
+          const top = (el: Element) => el.getBoundingClientRect().top;
+          const end = Math.min(innerWidth, all.getBoundingClientRect().right);
+          return {
+            tops: [...all.children].map(top),
+            parts: [...all.querySelectorAll("dl")].map(top),
+            out: [...all.querySelectorAll("*")].filter((el) => el.getBoundingClientRect().right > end + 1).map((el) => el.textContent),
+          };
+        });
+        expect(out, `inside the view at ${at}`).toEqual([]);
+        await noOverflow(page, at);
+        // The sums stand one below the other only where the text is too large for two columns.
+        const beside = Math.abs(tops[0] - tops[1]) < 1;
+        if (!text) expect(beside, `side by side at ${at}`).toBe(true);
+        if (beside) expect(Math.abs(parts[0] - parts[1]), `parts at one height at ${at}`).toBeLessThan(1);
+        await closeRoll(page);
+      }
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize(usual);
+  };
+  await measure(["Critical 19–20/×2"]);
+
+  // A longer total and a second line, on the side of the damage only.
+  await editWeapon(page, "Longsword");
+  await row(sheet(page), "Extra damage").click();
+  const extra = sheet(page).getByLabel("Damage", { exact: true });
+  await extra.fill("1d6 fire");
+  await button(sheet(page), "Add another").click();
+  await extra.nth(1).fill("2d6 holy");
+  await choose(sheet(page), "^Conditional$").nth(1).check();
+  await button(sheet(page), "Back").click();
+  await saveEdit(page);
+  await measure(["Critical 19–20/×2", "+ 2d6 holy (conditional)"]);
+
+  await editWeapon(page, "Longsword");
+  await row(sheet(page), "Critical").click();
+  await sheet(page).getByRole("textbox").fill("");
+  await button(sheet(page), "Back").click();
+  await row(sheet(page), "Extra damage").click();
+  await choose(sheet(page), "^Every hit$").nth(1).check();
+  await button(sheet(page), "Back").click();
+  await saveEdit(page);
+  await measure([]);
+});
+
 test("Touch targets are 44 px and the controls have their names", async ({ page }, info) => {
   await character(page, { bab: "6", str: "4" }, ["Power Attack"]);
   await add(page, "Longsword", { damage: "1d8" });

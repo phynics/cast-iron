@@ -18,6 +18,15 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.5.0"
+corpus = "v0.1.90"
+app = [
+  "Reference lists are lighter, and short titles stay whole with very large text.",
+  "In Attack routine the parts of both sums of a roll start at the same height.",
+]
+library = []
+
+[[release]]
 version = "1.4.0"
 date = "2026-12-25"
 corpus = "v0.1.90"

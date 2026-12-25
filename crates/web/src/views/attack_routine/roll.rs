@@ -249,7 +249,7 @@ fn sum(
         <div>
             <h3>{title}</h3>
             <strong>{total}</strong>
-            {lines}
+            <div>{lines}</div>
             <dl>{parts}</dl>
         </div>
     }
