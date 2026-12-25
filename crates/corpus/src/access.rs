@@ -235,6 +235,7 @@ mod tests {
             ),
             (name("ref/feat/b"), "is an id"),
             (name("[Varisia](ref/a)"), "holds markup"),
+            (name("Elves &amp; dwarves"), "HTML entity"),
         ] {
             let problems = check(vec![access]);
             assert!(

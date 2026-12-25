@@ -524,6 +524,9 @@ pub(crate) fn not_plain(text: &str) -> Option<&'static str> {
     if text.trim() != text {
         return Some("starts or ends with a space");
     }
+    if !crate::check::entity_references(text).is_empty() {
+        return Some("holds an HTML entity; write the character");
+    }
     None
 }
 

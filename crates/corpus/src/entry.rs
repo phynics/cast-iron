@@ -83,6 +83,8 @@ fn collect_inline_links(inlines: &[Inline], links: &mut BTreeSet<EntryReference>
     }
 }
 
+/// It leaves out `access`: a command that rewrites a file of the corpus calls
+/// [`write_entry_with_access`].
 pub fn write_entry(entry: &RuleEntry, config: &Config) -> String {
     write_entry_with_access(entry, &[], config)
 }

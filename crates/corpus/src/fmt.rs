@@ -209,6 +209,22 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn fmt_keeps_the_access_marks() {
+        let dir = temp_dir("access");
+        let source = corpus(vec![rule("ref/rule/a", vec![])]);
+        let marks = [cast_iron_schema::access::Access {
+            who: None,
+            name: Some("Varisia".into()),
+            strength: cast_iron_schema::access::AccessStrength::Typical,
+        }];
+        let marked =
+            write_entry_with_access(&source.entries["ref/rule/a"].entry, &marks, &source.config);
+        write_tree(&dir, &source, &[("entries/rule/a.md", &marked)]);
+        assert!(format_corpus(&dir, true).unwrap().changes.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     use cast_iron_schema::Inline;
 
     fn temp_dir(name: &str) -> PathBuf {
