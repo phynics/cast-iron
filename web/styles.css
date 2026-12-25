@@ -3406,7 +3406,7 @@ mark {
 
 /* The strip names the table and its columns, so the table keeps them for a screen reader only. */
 @media screen {
-  .spell-control:not(.is-beside) :is(.spell-panel h3, .head-again) {
+  .spell-control:not(.is-beside) :is(.spell-panel h3, .spell-panel .head-again) {
     display: none;
   }
 
@@ -3475,7 +3475,8 @@ mark {
 }
 
 /* Large text: the columns keep their width, and the strip and the table scroll as one. The strip
-   would cover the table, so it does not stick. */
+   would cover the table, so it does not stick. Where it does not stick, the table names its columns
+   again, as the class table does. */
 @container spell-table (max-width: 17rem) {
   .spell-control .table-wrap,
   .spell-control.is-long .table-wrap {
@@ -3503,6 +3504,24 @@ mark {
 
 :root[data-short] .spell-strip {
   position: static;
+}
+
+@media screen {
+  @container spell-table (max-width: 17rem) {
+    .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+      display: table-row;
+    }
+  }
+
+  :root[data-short] .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+    display: table-row;
+  }
+}
+
+@media screen and (max-height: 36rem) {
+  .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+    display: table-row;
+  }
 }
 
 @media print {
