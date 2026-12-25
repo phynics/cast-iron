@@ -18,6 +18,16 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.4.0"
+corpus = "v0.1.90"
+app = [
+  "Race pages open with a card of ability scores, size, speed, vision and languages.",
+  "An index on a race page leads to every trait and to the alternate traits.",
+  "Race pages no longer scroll sideways at very large text.",
+]
+library = []
+
+[[release]]
 version = "1.3.0"
 date = "2026-12-25"
 corpus = "v0.1.90"
