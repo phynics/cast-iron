@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 /// newest first.
 pub const APP_NOTES_FILE: &str = "changelog.json";
 
+/// The license notices of the Rust code in the app: a shell file that `xtask build-site`
+/// writes and the Legal page shows.
+pub const CRATE_LICENSES_FILE: &str = "crate-licenses.txt";
+
 /// One release and its notes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseNotes {

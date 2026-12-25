@@ -9,6 +9,7 @@
 use crate::check::is_item_slot;
 use crate::check_features::says_skills_of;
 use crate::load::Stored;
+use cast_iron_schema::class_statistics::is_statistic;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{
     Block, ChallengeRating, Inline, RuleEntry, StatRow, TradeOp, TypedFields,
@@ -1146,6 +1147,9 @@ fn inherited_trade(trade: &cast_iron_schema::Trade, parent: &RuleEntry) -> bool 
 ///   that prints no trade sentence at all is not drift. Print then only describes the changed
 ///   ability ("A druid archetype's Wild Shape ..."), and `by` names the feature that prints it.
 ///   Coverage is unchanged: every trade sentence that is printed must still be covered by trades.
+///   A trade whose `feature` is a class statistic (#1070) may also rest on a listed feature that
+///   prints a sentence of its op for something else ("This alters the warpriest's spellcasting.").
+///   A sentence of the other op that names it stays drift.
 /// - A trade without `by` is a trade that the book prints outside any feature: in the opening
 ///   text before the first feature, or (owner ruling 13 of 2026-11-24, #540) under a scaffold
 ///   heading such as "Bonus Feats" wherever it sits, unless a listed feature contains it. Its name
@@ -1283,7 +1287,22 @@ fn feature_trade_pairs(entry: &RuleEntry, text: &str, parent: Option<&RuleEntry>
                     })
             })
         };
-        if !trade_stated(trade, &all) && !prints_none && !in_aside && !in_prose {
+        // #1070: a class statistic has no words of its own in the print of most features that
+        // change it ("cannot be evil" under a feature that alters spellcasting), so a listed
+        // feature in `by` carries it, unless a sentence says the opposite of the trade.
+        let on_statistic = !named.is_empty()
+            && trade
+                .feature
+                .as_ref()
+                .is_some_and(|feature| is_statistic(&feature.anchor))
+            && !{
+                let name = crate::trade_sentences::name_words(&trade.printed);
+                all.iter().any(|sentence| {
+                    sentence.op != trade.op
+                        && crate::trade_sentences::name_in_phrase(&name, &sentence.phrase)
+                })
+            };
+        if !trade_stated(trade, &all) && !prints_none && !in_aside && !in_prose && !on_statistic {
             pairs.push(Pair {
                 field: "trades",
                 field_value: trade_list(&[trade]),
@@ -3464,6 +3483,75 @@ mod tests {
             }),
             body,
         )))
+    }
+
+    /// #1070: the trade on a class statistic rests on the feature in `by`, which prints a sentence
+    /// of the same op for something else.
+    #[test]
+    fn a_trade_on_a_class_statistic_may_rest_on_a_feature_that_prints_another_sentence() {
+        let trade = |op, printed: &str, anchor: &str| {
+            let mut trade = on(op, printed, anchor);
+            trade.by = vec!["oath".into()];
+            trade
+        };
+        let drift = |sentence: &str, trades| {
+            described(
+                "A warpriest.",
+                &[("oath", "Righteous Oath (Ex)", sentence)],
+                &["oath"],
+                trades,
+            )
+        };
+        let spellcasting = "This alters the warpriest's spellcasting.";
+        for (statistic, printed) in [
+            ("alignment", "Alignment"),
+            ("class-skills", "Class skills"),
+            ("skill-ranks", "Skill ranks"),
+            ("saving-throws", "Saving throws"),
+            ("base-attack-bonus", "Base attack bonus"),
+        ] {
+            let trades = vec![
+                trade(TradeOp::Alters, "Spellcasting", "spells"),
+                trade(TradeOp::Alters, printed, statistic),
+            ];
+            assert_eq!(
+                drift(spellcasting, trades),
+                Vec::<Disagreement>::new(),
+                "{statistic}"
+            );
+        }
+        // Another feature of the base class still needs a sentence that states it.
+        let other = vec![
+            trade(TradeOp::Alters, "Spellcasting", "spells"),
+            trade(TradeOp::Alters, "Blessings", "blessings"),
+        ];
+        assert_eq!(drift(spellcasting, other).len(), 1);
+        // A sentence that says the opposite of the trade is a contradiction.
+        let contradicted = vec![
+            trade(TradeOp::Replaces, "Spellcasting", "spells"),
+            trade(TradeOp::Alters, "Alignment", "alignment"),
+        ];
+        let found = drift(
+            "This replaces the warpriest's spellcasting and alignment.",
+            contradicted,
+        );
+        assert!(!found.is_empty(), "{found:?}");
+        assert!(
+            found.iter().any(|d| d.field_value.contains("Alignment")),
+            "{found:?}"
+        );
+        // The same, when another trade covers the sentence.
+        let both = vec![
+            trade(TradeOp::Replaces, "Alignment", "alignment"),
+            trade(TradeOp::Alters, "Alignment", "alignment"),
+            trade(TradeOp::Alters, "Fervor", "fervor"),
+        ];
+        let found = drift("This replaces alignment. This ability alters fervor.", both);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].field_value, "alters: Alignment");
+        // A printed sentence still needs its trade.
+        let uncovered = vec![trade(TradeOp::Alters, "Alignment", "alignment")];
+        assert_eq!(drift("This ability alters fervor.", uncovered).len(), 1);
     }
 
     /// A trade without `by` on a feature, which may be a class statistic.

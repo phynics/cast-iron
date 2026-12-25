@@ -35,6 +35,7 @@ app = [
   "Long spell lists show their first rows sooner.",
   "Haunts can be filtered and ordered by CR.",
   "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
+  "The Legal page shows the licenses of the libraries that the app uses.",
 ]
 library = []
 

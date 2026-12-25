@@ -1254,6 +1254,11 @@ The writer starts with `_` for the outermost emphasis and alternates `_` and `*`
 for deeper emphasis, so `_outer *inner* text_` is unambiguous. Strong always
 uses `**`.
 
+`corpus-check` warns once per run about lines that show markup or an internal name as text: italics that
+open and close around a comma or a conjunction (`_a_,_ b_`), a link that prints its address, and a name
+with an escaped underscore (`unchained\_summoner`). The warning names the count and three examples with
+file and line.
+
 ### Escaping
 
 A backslash makes the next character literal. The writer escapes these
@@ -1717,7 +1722,11 @@ block), and compares them with the trades that name the feature in `by`:
   print then only describes the changed ability (a druid archetype's Wild Shape, a paladin
   archetype's Divine Bond), and `by` names the feature that prints it. A feature that prints a
   `replaces` sentence may so carry an `alters` trade (the Preacher), and the other way round; a
-  feature that prints a sentence of the trade's own op does not state a trade it does not name. A
+  feature that prints a sentence of the trade's own op does not state a trade it does not name,
+  except a trade on a [class statistic](#class-statistics) (#1070): when its `feature` is a reserved
+  anchor, a listed feature in its `by` carries it, whatever else that feature prints ("cannot be
+  evil" under a feature that prints "This alters the warpriest's spellcasting."). A trade sentence of
+  the other op that names it stays drift. A
   trade with no `by` and no sentence in the opening text stays drift. Two more statements count
   (owner rulings 28 and 29 of 2026-11-25): the name appears, by the same name comparison, in a
   sentence of the text of a feature in `by` that is itself no trade sentence ("The hunter tactics

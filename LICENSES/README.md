@@ -10,6 +10,7 @@ the license listed below.
 | Open Game Content in the generated rules library (compiled from the corpus below) | OGL 1.0a | [OGL-1.0a.txt](OGL-1.0a.txt), plus the app's Legal page |
 | Section 15 copyright notices | OGL 1.0a Section 15 | `legal.toml` in the corpus, shown in the app |
 | Outlined Rozha One letterforms in the wordmark (`web/icons/wordmark.svg`) | SIL OFL 1.1 | [OFL-1.1-Rozha-One.txt](OFL-1.1-Rozha-One.txt) |
+| Rust libraries and the Rust standard library in the app's WASM | Each its own, such as MIT, Apache-2.0, Zlib or Unicode-3.0 | `crate-licenses.txt` of the built site, shown on the Legal page |
 | Paizo material used under Paizo's policy | Paizo Community Use Policy | Notice in the app and in the README; not a file in this repo |
 
 ## MIT (code)
@@ -18,6 +19,16 @@ The Rust crates, the web shell (`web/`), the build tooling (`crates/xtask`),
 and the tests are under the MIT license. The root `LICENSE` is canonical and
 carries a scope note stating it covers code only; [MIT.txt](MIT.txt) is the
 bare license text without that note.
+
+## Rust libraries in the app
+
+The WASM holds compiled code of the Rust crates that the web app depends on, and
+of the Rust standard library. `cargo xtask build-site` writes their notices to
+`crate-licenses.txt` of the site, from `Cargo.lock` and the license files of the
+crate sources, so the file is also in the archive of a release. A crate without a
+license file has a checked-in answer in `sources/license-answers.json`.
+`cargo xtask check` fails for a license that is not on the list in
+`crates/xtask/src/notices.rs`.
 
 ## SIL OFL 1.1 (wordmark letterforms)
 

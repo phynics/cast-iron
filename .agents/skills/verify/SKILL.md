@@ -147,6 +147,7 @@ Find the row for the change. Run the e2e tests in that area with `--grep`, and r
 | PWA install metadata | `installable` (`pwa.spec.ts`) | `web/manifest.webmanifest`, `web/index.html` |
 | Mobile layout, class tables and rules tables | whole file (`mobile.spec.ts`; the `mobile-chromium` project only) | `web/styles.css`, `crates/web/src/views/browse.rs`, `crates/web/src/views/rich.rs`, `crates/web/src/views/progression.rs` |
 | Legal and attribution | `Licensing` (`legal.spec.ts`) | `crates/web/src/views/legal.rs` |
+| Legal: the license notices of the Rust libraries, offline (#1096) | `license notices` (`legal.spec.ts`) | `crates/web/src/views/legal.rs`, `crates/web/src/content_cache.rs`, `crates/xtask/src/notices.rs`, `sources/license-answers.json` |
 | Report a problem | whole file (`report-problem.spec.ts`; also `mobile-chromium`) | `crates/web/src/report.rs`, `crates/web/src/app.rs`, `.github/ISSUE_TEMPLATE/app-problem.yml` |
 | Publication scope | none: `python3 scripts/check-publication.py` after building the default | `scripts/check-publication.py`, `docs/research/licensing-audit.md` |
 | Content compiler and default library | none: `cargo test -p cast-iron-content-compiler`, CI determinism job (two corpus builds, same bytes) | `crates/content-compiler`, `crates/corpus`, `crates/xtask`, `sources/corpus.toml` |

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { installedTest as test, expect, GENERATED, loadCorpus } from "./fixtures";
+import { installedTest as test, expect, GENERATED, goOffline, goOnline, loadCorpus } from "./fixtures";
 import { corpusEntry, installLibrary } from "./helpers";
 
 const { version, catalog } = loadCorpus();
@@ -250,4 +250,19 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   }
   await page.locator(".entry-foot a[href='#/legal']").click();
   await expect(page.getByRole("heading", { level: 1, name: "Legal and attribution" })).toBeVisible();
+});
+
+test("The license notices of the Rust libraries open offline", async ({ page, context, server }) => {
+  await installLibrary(page);
+  await goOffline(context, server);
+  await page.goto("#/legal");
+  await page.reload();
+  const notices = page.locator('details[data-detail="crate-licenses"]');
+  await expect(notices.locator("pre")).toHaveCount(0);
+  await notices.locator(":scope > summary").click();
+  const text = notices.locator("pre");
+  await expect(text).toContainText("license notices of the Rust code in the app");
+  await expect(text).toContainText("Copyright (c) 2022 Greg Johnston");
+  await expect(text).toContainText("Permission is hereby granted");
+  await goOnline(context, server);
 });

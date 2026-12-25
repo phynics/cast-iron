@@ -63,7 +63,9 @@ pub use equipment::{
 };
 #[cfg(feature = "printed-fields")]
 pub use hazards::{AfflictionFields, TrapFields};
-pub use release_notes::{APP_NOTES_FILE, NotesSince, ReleaseNotes, notes_since, version_numbers};
+pub use release_notes::{
+    APP_NOTES_FILE, CRATE_LICENSES_FILE, NotesSince, ReleaseNotes, notes_since, version_numbers,
+};
 pub use stat_sets::StatSet;
 mod tagged;
 pub mod topics;
