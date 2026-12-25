@@ -301,7 +301,7 @@ test("a cure takes a prepared slot, and Preferred Spell an open one that stays s
 
   // A cure can take Bless alone. An open slot has no spell to give up.
   const cure = rowOf(first, "Cure Light Wounds").locator(".cast-act");
-  const wide = info.project.name === "chromium";
+  const wide = info.project.name !== "mobile-chromium";
   const give = wide ? page.locator(".cast-give") : sheet;
   const choices = give.locator(".tool-rows button.tool-row");
   await cure.click();

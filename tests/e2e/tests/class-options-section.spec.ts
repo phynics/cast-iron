@@ -42,9 +42,9 @@ async function openClass(page: Page, id: string, query = "", width = 1280) {
 test("Rogue has an Options row in the index with a chip for each group of talents and the options as rows", async ({ page }) => {
   await openClass(page, ROGUE);
   await expect(parts(page).locator("> span:first-child"))
-    .toHaveText(["Rogue", "Class table", "Class features", "Options", "Archetypes", "Favored class options"]);
-  await expect(parts(page).nth(3)).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
-  await expect(parts(page).nth(3).locator(".jump-count")).toHaveText(`${talents.entries.length} + ${advanced.entries.length}`);
+    .toHaveText(["Rogue", "Class table", "Class features", "Alternate Capstones", "Options", "Archetypes", "Favored class options"]);
+  await expect(parts(page).nth(4)).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
+  await expect(parts(page).nth(4).locator(".jump-count")).toHaveText(`${talents.entries.length} + ${advanced.entries.length}`);
   await expect(page.locator('h2[data-class-section="options"]')).toHaveText("Options");
 
   // A chip for each group, with its label and its count. The talents of every level come first and
@@ -112,7 +112,7 @@ test("The feature that grants rogue talents has a row that opens the section at 
 
   await link.click();
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${ROGUE}?s=options&group=rogue-talent`);
-  await expect(stop(page, "Options")).toHaveAttribute("aria-current", "true");
+  await expect(parts(page).nth(4)).toHaveAttribute("aria-current", "true");
   await expect(chips(page).getByRole("link", { name: labelled(talents.label) })).toHaveAttribute("aria-current", "true");
   await expect(page.locator('h2[data-class-section="options"]')).toBeInViewport();
 });
@@ -244,7 +244,7 @@ test("A class with no option group has no Options row in the index and drops an 
   expect(groups.some((group) => group.classes.includes(FIGHTER))).toBe(false);
   await openClass(page, FIGHTER, "?s=options");
   await expect(parts(page).locator("> span:first-child"))
-    .toHaveText(["Fighter", "Class table", "Class features", "Archetypes", "Favored class options"]);
+    .toHaveText(["Fighter", "Class table", "Class features", "Alternate Capstones", "Archetypes", "Favored class options"]);
   await expect(page.locator('[data-class-section="options"]')).toHaveCount(0);
   await expect(page.locator(".opt-section")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${FIGHTER}`);
