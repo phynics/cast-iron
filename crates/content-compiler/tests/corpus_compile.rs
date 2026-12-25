@@ -1980,7 +1980,18 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
         "ref/rule/combat",
         EntryKind::Rule,
         "Grab",
-        vec![heading("Grab (Ex or Su)"), text("It grabs. More.")],
+        vec![
+            heading("Grab (Ex or Su)"),
+            text("It grabs. More."),
+            Block::Paragraph {
+                style: ParagraphStyle::Normal,
+                content: vec![Inline::Link {
+                    target: id("ref/rule/armor-class"),
+                    anchor: None,
+                    c: vec![Inline::text("AC")],
+                }],
+            },
+        ],
         row(RuleList::UniversalMonsterRule, Some("A free grapple.")),
         vec![],
     );
@@ -2022,7 +2033,15 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
         })),
         vec![],
     );
-    for entry in [ritual, grab, spell, mythic, family] {
+    let term = typed_entry(
+        "ref/rule/armor-class",
+        EntryKind::Rule,
+        "Armor Class",
+        vec![text("Your AC.")],
+        row(RuleList::StatTerm, Some("Touch AC. Flat-footed AC.")),
+        vec![],
+    );
+    for entry in [ritual, grab, spell, mythic, family, term] {
         let path = corpus.join(entry_path(&entry.id));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, write_entry(&entry, &Config::default())).unwrap();
@@ -2064,6 +2083,9 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
     let grab = &lists.universal_monster_rules[0];
     assert_eq!(grab.ability_types, ["Ex", "Su"]);
     assert_eq!(grab.summary, "A free grapple");
+    let term = &lists.stat_terms[0];
+    assert_eq!(term.id, id("ref/rule/armor-class"));
+    assert_eq!(term.summary, "Touch AC. Flat-footed AC");
 
     let spells: serde_json::Value =
         serde_json::from_slice(&fs::read(version.join("lists.json")).unwrap()).unwrap();

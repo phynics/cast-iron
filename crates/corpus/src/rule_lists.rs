@@ -194,6 +194,15 @@ pub(crate) fn check_rule_lists(corpus: &Corpus, report: &mut Report) {
                     untagged.push(entry.id.as_str());
                 }
             }
+            // No printed sentence is a short text, so the corpus has to give one.
+            RuleList::StatTerm => {
+                if fields.summary.is_none() {
+                    problems.push(format!(
+                        "{}: a `stat_term` row needs a `summary`",
+                        at("list =")
+                    ));
+                }
+            }
             RuleList::MythicSpell => {
                 let base = mythic_base(entry).filter(|base| {
                     corpus
@@ -401,6 +410,17 @@ mod tests {
                 assert_eq!(write_entry(&read, &config), text);
             }
         }
+    }
+
+    #[test]
+    fn a_stat_term_needs_a_summary() {
+        let term = |summary| row("ref/rule/armor-class", RuleList::StatTerm, summary, vec![]);
+        assert!(check(vec![term(written("Touch AC."))]).problems.is_empty());
+        let problems = check(vec![term(None)]).problems;
+        assert!(
+            problems.len() == 1 && problems[0].contains("needs a `summary`"),
+            "{problems:?}"
+        );
     }
 
     #[test]

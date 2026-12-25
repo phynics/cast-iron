@@ -1793,7 +1793,7 @@ no second field: the compiler takes the id of X from the link in that sentence a
 ## Rule lists and mythic lines
 
 Some pages belong to a list that no typed kind gives: the occult rituals and the universal monster
-rules. The mythic version of a spell is a page of its own, and the spell lists mark its spell. An
+rules. Terms of a stat block get a short text the same way. The mythic version of a spell is a page of its own, and the spell lists mark its spell. An
 entry says which list it is in with `[fields] kind = "list_row"` (phynics/cast-iron#1168). The page
 itself does not change.
 
@@ -1818,8 +1818,16 @@ list = "mythic_spell"
 summary = { text = "The bonus grows with your tier.", written = true }
 ```
 
-`list` is one of `ritual`, `universal_monster_rule` and `mythic_spell`. Only an entry of
-`kind = "rule"` may use it. `summary` is optional and has the same shape and checks as a
+```toml
+[fields]
+kind = "list_row"
+list = "stat_term"
+summary = { text = "CMB is added to maneuver rolls. CMD is the DC against them.", written = true }
+```
+
+`list` is one of `ritual`, `universal_monster_rule`, `mythic_spell` and `stat_term`. Only an entry of
+`kind = "rule"` may use it. A `stat_term` row is on the rule that prints the term, and it needs a
+`summary`. For the other lists `summary` is optional. It has the same shape and checks as a
 [spell summary line](#spell-summary-line).
 
 The other values are read from the printed text, so nothing is typed twice:
@@ -1838,7 +1846,8 @@ The library entry keeps `kind = "none"`. The compiler writes the rows to the opt
 
 ```json
 {"rituals":[{"id":"ref/spell/…","level":4,"school":"divination","summary":"…"}],
- "universal_monster_rules":[{"id":"ref/umr/grab","ability_types":["Ex"],"summary":"…"}]}
+ "universal_monster_rules":[{"id":"ref/umr/grab","ability_types":["Ex"],"summary":"…"}],
+ "stat_terms":[{"id":"ref/rule/combat-maneuvers","summary":"…"}]}
 ```
 
 A row without a `summary` in the corpus shows the first sentence; for a ritual, the first sentence

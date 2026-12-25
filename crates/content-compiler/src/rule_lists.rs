@@ -4,14 +4,14 @@
 
 use crate::lists::{gist, line};
 use cast_iron_corpus::{ability_types, mythic_base, ritual_group};
-use cast_iron_schema::rule_lists::{MonsterRuleRow, RitualRow, RuleList, RuleLists};
+use cast_iron_schema::rule_lists::{MonsterRuleRow, RitualRow, RuleList, RuleLists, StatTermRow};
 use cast_iron_schema::{Block, EntryId, RuleEntry, SpellListSpell, TypedFields};
 use std::collections::BTreeMap;
 
 /// The lists of a compile.
 #[derive(Debug, Default)]
 pub struct Taken {
-    /// `None` when no entry is a ritual, a monster rule or a family page: no file is written.
+    /// `None` when no entry is a ritual, a monster rule, a stat term or a family page: no file is written.
     pub lists: Option<RuleLists>,
     /// The mythic versions of spells for `lists.json`, by the position of the spell.
     pub mythic: Vec<(u32, EntryId, String)>,
@@ -67,6 +67,10 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
                     summary: written.unwrap_or_else(|| gist(&entry.body)),
                 });
             }
+            RuleList::StatTerm => lists.stat_terms.push(StatTermRow {
+                id: entry.id.clone(),
+                summary: written.ok_or_else(|| format!("{}: no summary", entry.id))?,
+            }),
             RuleList::MythicSpell => {
                 let position = mythic_base(entry)
                     .and_then(|base| positions.get(base))
@@ -76,7 +80,7 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
         }
     }
     cast_iron_sort::sort_by_cached_key(&mut mythic, |row| (row.0, row.1.clone()));
-    let rows = lists.rituals.len() + lists.universal_monster_rules.len();
+    let rows = lists.rituals.len() + lists.universal_monster_rules.len() + lists.stat_terms.len();
     let note = (rows + mythic.len() + lists.family_pages.len() > 0).then(|| {
         let mut note = format!(
             "rule lists: {} rituals, {} universal monster rules, {} mythic versions of spells ({} with a line), {} family pages",
@@ -86,6 +90,9 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
             mythic.iter().filter(|row| !row.2.is_empty()).count(),
             lists.family_pages.len()
         );
+        if !lists.stat_terms.is_empty() {
+            note.push_str(&format!(", {} stat terms", lists.stat_terms.len()));
+        }
         if !untagged.is_empty() {
             note.push_str(&format!("; no Ex, Su or Sp: {}", untagged.join(", ")));
         }
