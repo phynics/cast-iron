@@ -40,6 +40,7 @@ pub(crate) mod number_fields;
 pub mod option_list;
 pub mod progression;
 pub mod quick;
+pub mod quick_reference;
 pub mod quick_rows;
 pub mod quick_search;
 pub mod race_traits;

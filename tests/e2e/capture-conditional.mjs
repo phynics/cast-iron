@@ -3,7 +3,7 @@
 //
 //   node tests/e2e/capture-conditional.mjs <out-dir> [--only=<group>[,<group>...]]
 //
-// Build the site first (`cargo xtask build-site --public-url /cast-iron/`). The script starts its
+// Build the site first (`cargo xtask build-site`). The script starts its
 // own test server (port E2E_CAPTURE_PORT, default 4398), installs the library once per browser
 // engine, and gives every capture a fresh copy of that profile. Phone (390x844) and desktop
 // (1280x900), light and dark, one PNG each, plus `manifest.json` with the provenance of every

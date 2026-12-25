@@ -442,6 +442,39 @@ impl Phase {
     }
 }
 
+/// What the browser offers of what an install needs. `js::browser_features` reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrowserFeatures {
+    /// HTTPS or `localhost`. A browser gives the next three only to such an address.
+    pub secure_context: bool,
+    pub cache: bool,
+    pub service_worker: bool,
+    pub crypto_subtle: bool,
+    pub indexed_db: bool,
+}
+
+pub const INSECURE_ADDRESS: &str = "This address is not secure, so your browser cannot save the library. Open Cast Iron over HTTPS, or on localhost.";
+pub const MISSING_FEATURE: &str = "This browser cannot save the library for offline use. Open Cast Iron in a current browser, outside a private window.";
+
+/// Why the library cannot be installed here, in the words the install screen shows. `None` when
+/// it can. The address comes first: an insecure one takes features away from a current browser.
+pub fn install_blocker(features: BrowserFeatures) -> Option<&'static str> {
+    let BrowserFeatures {
+        secure_context,
+        cache,
+        service_worker,
+        crypto_subtle,
+        indexed_db,
+    } = features;
+    if !secure_context {
+        Some(INSECURE_ADDRESS)
+    } else if !(cache && service_worker && crypto_subtle && indexed_db) {
+        Some(MISSING_FEATURE)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,5 +861,50 @@ mod tests {
         assert!(Phase::Downloading.is_busy());
         assert!(!Phase::Offer.is_busy());
         assert!(!Phase::Failed(Failure::plain(FailureKind::Network, "x")).is_busy());
+    }
+
+    #[test]
+    fn an_install_needs_a_secure_address_and_every_feature() {
+        let all = BrowserFeatures {
+            secure_context: true,
+            cache: true,
+            service_worker: true,
+            crypto_subtle: true,
+            indexed_db: true,
+        };
+        assert_eq!(install_blocker(all), None);
+        for missing in [
+            BrowserFeatures {
+                cache: false,
+                ..all
+            },
+            BrowserFeatures {
+                service_worker: false,
+                ..all
+            },
+            BrowserFeatures {
+                crypto_subtle: false,
+                ..all
+            },
+            BrowserFeatures {
+                indexed_db: false,
+                ..all
+            },
+        ] {
+            assert_eq!(
+                install_blocker(missing),
+                Some(MISSING_FEATURE),
+                "{missing:?}"
+            );
+        }
+        // Plain HTTP takes these three away; the address is the reason to give.
+        let plain_http = BrowserFeatures {
+            secure_context: false,
+            cache: false,
+            service_worker: false,
+            crypto_subtle: false,
+            indexed_db: true,
+        };
+        assert_eq!(install_blocker(plain_http), Some(INSECURE_ADDRESS));
     }
 }

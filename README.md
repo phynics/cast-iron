@@ -43,13 +43,13 @@ Run these commands from the repository root:
 |---|---|
 | Download the pinned corpus | `cargo xtask fetch-sources` |
 | Compile the library into `generated/content/` | `cargo xtask content` |
-| Build the site into `dist/` | `cargo xtask build-site` (`--public-url /` to serve from a root path) |
+| Build the site into `dist/` | `cargo xtask build-site` |
 | Run all checks | `cargo xtask check` |
 | Install the browser test dependencies | `npm --prefix tests/e2e ci` |
 | Install the locally verified browsers | `npx --prefix tests/e2e playwright install chromium webkit` |
 | Run the browser projects (CI runs the whole suite; for a change, run one spec: "Test scope" in `AGENTS.md`) | `npm --prefix tests/e2e test -- --project=chromium --project=webkit --project=mobile-chromium` |
 
-`cargo xtask build-site` fetches the corpus and compiles the library when `generated/content/manifest.json` is missing. The default public URL is `/cast-iron/`, the GitHub Pages project path.
+`cargo xtask build-site` fetches the corpus and compiles the library when `generated/content/manifest.json` is missing. The built site uses relative addresses only, so it runs in any folder of a web server.
 
 After a compiler, schema, or corpus pin change, run `cargo xtask content` explicitly before rebuilding. An existing manifest makes the site build reuse the generated library. Browser tests read expectations from `generated/` and run against `dist/`, so both must describe the same version. The [verification guide](.agents/skills/verify/SKILL.md) covers offline checks, screenshots, and library upgrades. The default browser test command includes Firefox, which has a known local startup failure recorded in [status](docs/status.md).
 

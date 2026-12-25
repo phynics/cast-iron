@@ -6,17 +6,27 @@ use cast_iron_schema::{Block, EntryId, RuleEntry, headings::plain_text};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod draft;
+mod play;
+mod replace;
+pub use draft::ClassDraft;
+pub use replace::{Ability, PREFERRED, Replacement};
+
 pub const MAX_COUNT: u8 = 99;
 pub const MAX_CLASSES: usize = 8;
 pub const MAX_REFERENCES: usize = 512;
 // The limit accommodates a worksheet filled to the row and text limits, including
 // JSON escaping and multi-byte labels.
 pub const MAX_TRANSFER_BYTES: usize = 4 * 1024 * 1024;
-pub const VERSION: u8 = 2;
+/// Version 3 (2026-12): a class has its own cantrips and spontaneous casting, a replacement names its
+/// class and whether it takes an open slot, and an open slot can be spent. A worksheet of version 1
+/// or 2 opens as one of version 3, and the record on the device changes with the next change to it.
+pub const VERSION: u8 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
+    #[default]
     Individual,
     Known,
     Hybrid,
@@ -61,15 +71,6 @@ impl SlotKind {
         Self::SPECIALTIES.contains(&self)
     }
 
-    /// The key of this kind in a menu, which `from_key` reads.
-    pub fn key(self) -> String {
-        self.label().to_lowercase()
-    }
-
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.key() == key)
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Standard => "Standard",
@@ -94,6 +95,18 @@ pub struct SlotNotes {
     pub nonconvertible: bool,
 }
 
+impl SlotNotes {
+    /// A domain slot cannot be given up, so a slot that becomes one is locked, and one that is a
+    /// domain slot no more is free again. The reader can change the lock.
+    pub fn set_kind(&mut self, kind: SlotKind) {
+        let is_domain = kind == SlotKind::Domain;
+        if is_domain != (self.kind == SlotKind::Domain) {
+            self.nonconvertible = is_domain;
+        }
+        self.kind = kind;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CasterClass {
@@ -108,6 +121,11 @@ pub struct CasterClass {
     pub ability_score: Option<u8>,
     #[serde(default)]
     pub specialty: Option<SlotKind>,
+    /// The spells that the class casts in the place of a prepared one.
+    #[serde(default)]
+    pub spontaneous: Option<Ability>,
+    #[serde(default)]
+    pub cantrips: bool,
 }
 
 impl CasterClass {
@@ -132,20 +150,6 @@ pub struct Pool {
 impl Pool {
     pub fn available(&self) -> u8 {
         self.capacity.saturating_sub(self.used)
-    }
-
-    pub fn balance(&self) -> String {
-        if self.bonus > 0 {
-            format!(
-                "{} of {} slots available ({} includes {} bonus)",
-                self.available(),
-                self.capacity,
-                self.capacity,
-                self.bonus
-            )
-        } else {
-            format!("{} of {} slots available", self.available(), self.capacity)
-        }
     }
 }
 
@@ -221,56 +225,6 @@ impl Level {
             });
         }
     }
-
-    /// The slots of one class at this level. `short` leaves out what is zero, for a line that
-    /// names several classes.
-    fn class_balance(&self, class: &CasterClass, short: bool) -> Option<String> {
-        if class.style != Style::Individual {
-            let pool = self.pool(class.id)?;
-            return Some(if short {
-                format!("{} of {} pooled", pool.available(), pool.capacity)
-            } else {
-                pool.balance()
-            });
-        }
-        let rows = || self.rows.iter().filter(|row| row.class_id == class.id);
-        let total = rows().count();
-        if total == 0 {
-            return None;
-        }
-        let open = rows().filter(|row| row.spell.is_none()).count();
-        let spent = rows().filter(|row| row.spent).count();
-        let ready = total.saturating_sub(open + spent);
-        let mut parts = Vec::new();
-        for (count, state) in [(ready, "ready"), (open, "open"), (spent, "spent")] {
-            if count > 0 || !short {
-                parts.push(format!("{count} {state}"));
-            }
-        }
-        Some(parts.join(", "))
-    }
-
-    /// `3 ready, 1 open, 0 spent`, or a part for each class when several have slots here.
-    pub fn balance(&self, worksheet: &Worksheet) -> String {
-        if self.number == 0 {
-            return "Reusable".into();
-        }
-        let mut parts = Vec::new();
-        for class in &worksheet.classes {
-            if let Some(balance) = self.class_balance(class, true) {
-                parts.push((class, balance));
-            }
-        }
-        match parts.as_slice() {
-            [] => "0 slots".into(),
-            [(class, _)] => self.class_balance(class, false).unwrap_or_default(),
-            _ => parts
-                .iter()
-                .map(|(class, balance)| format!("{}: {balance}", class.name))
-                .collect::<Vec<_>>()
-                .join(" · "),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -281,6 +235,12 @@ pub struct Conversion {
     pub minimum: u8,
     pub source: String,
     pub conditions: String,
+    /// The class that has it. One of an old worksheet can stand for every class.
+    #[serde(default)]
+    pub class_id: Option<u32>,
+    /// Whether it takes an open slot too, as Preferred Spell does.
+    #[serde(default)]
+    pub open: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -608,11 +568,22 @@ impl Transfer {
                     .map_err(|_| "Invalid worksheet data.")?;
                 Self::from_v1(v1.worksheet)?
             }
-            2 => serde_json::from_slice(text.as_bytes()).map_err(|_| "Invalid worksheet data.")?,
+            2 | VERSION => serde_json::from_slice::<Self>(text.as_bytes())
+                .map_err(|_| "Invalid worksheet data.")?
+                .upgraded(),
             _ => return Err("Unsupported worksheet version."),
         };
         transfer.validate()?;
         Ok(transfer)
+    }
+
+    /// A worksheet of version 2 has the form of today, so only what it means changes.
+    fn upgraded(mut self) -> Self {
+        if self.version == 2 {
+            self.version = VERSION;
+            self.worksheet.upgrade();
+        }
+        self
     }
 
     fn from_v1(v1: WorksheetV1) -> Result<Self, &'static str> {
@@ -635,6 +606,8 @@ impl Transfer {
             class_level: None,
             ability_score: None,
             specialty: None,
+            spontaneous: None,
+            cantrips: false,
         };
         let mut levels = Vec::with_capacity(v1.levels.len());
         for level in v1.levels {
@@ -674,16 +647,15 @@ impl Transfer {
                 rows,
             });
         }
-        Ok(Self {
-            version: VERSION,
-            worksheet: Worksheet {
-                classes: vec![class],
-                levels,
-                book: v1.book,
-                conversions: v1.conversions,
-                next_key,
-            },
-        })
+        let mut worksheet = Worksheet {
+            classes: vec![class],
+            levels,
+            book: v1.book,
+            conversions: v1.conversions,
+            next_key,
+        };
+        worksheet.upgrade();
+        Ok(Self::new(worksheet))
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -720,6 +692,7 @@ impl Transfer {
                 item.minimum,
                 item.source.clone(),
                 item.conditions.clone(),
+                item.class_id,
             ))
         });
         self.validate()
@@ -738,6 +711,27 @@ pub struct Saved {
 #[serde(deny_unknown_fields)]
 pub struct ImportBackup {
     pub worksheet: Option<Transfer>,
+}
+
+impl Saved {
+    /// Puts another worksheet, or none, in the place of the one on the page, and keeps that one. The
+    /// device keeps one copy, so an older one goes. An empty page leaves the older copy where it is.
+    pub fn replace(&mut self, next: Option<Transfer>) {
+        let before = std::mem::replace(&mut self.current, next);
+        if before.is_some() || self.kept().is_none() {
+            self.before_import = Some(ImportBackup { worksheet: before });
+        }
+    }
+
+    /// The worksheet that is kept beside the one on the page.
+    fn kept(&self) -> Option<&Transfer> {
+        self.before_import.as_ref()?.worksheet.as_ref()
+    }
+
+    /// The kept worksheet that `replace` would lose.
+    pub fn loses(&self) -> Option<&Transfer> {
+        self.kept().filter(|_| self.current.is_some())
+    }
 }
 
 #[derive(Deserialize)]
@@ -769,7 +763,11 @@ impl Saved {
         let Some(raw) = raw else {
             return Ok(Self::default());
         };
-        if let Ok(saved) = serde_json::from_slice::<Self>(raw.as_bytes()) {
+        if let Ok(mut saved) = serde_json::from_slice::<Self>(raw.as_bytes()) {
+            saved.current = saved.current.map(Transfer::upgraded);
+            if let Some(backup) = &mut saved.before_import {
+                backup.worksheet = backup.worksheet.take().map(Transfer::upgraded);
+            }
             saved
                 .validate()
                 .map_err(|error| format!("The saved worksheet is invalid. {error}"))?;
@@ -817,7 +815,7 @@ impl Saved {
             .into_iter()
             .flatten()
             {
-                if v != 1 && v != VERSION {
+                if !(1..=VERSION).contains(&v) {
                     return Err(
                         "The saved worksheet is invalid. Unsupported worksheet version.".to_owned(),
                     );
@@ -872,14 +870,11 @@ pub enum Change {
         cantrips: bool,
     },
     RemoveClass(u32),
-    AddLevel {
+    /// The spells that a class casts in the place of a prepared one.
+    Spontaneous {
         class_id: u32,
-        number: u8,
-        capacity: u8,
-        bonus: u8,
-        specialty: Option<SlotKind>,
+        ability: Option<Ability>,
     },
-    RemoveLevel(u8),
     AddRow {
         class_id: u32,
         number: u8,
@@ -896,13 +891,9 @@ pub enum Change {
         class_id: Option<u32>,
     },
     Remove(u8, u32),
-    Capacity {
-        class_id: u32,
-        number: u8,
-        total: u8,
-        bonus: u8,
-    },
     Expend(u8, u32),
+    /// Spends a prepared or an open slot for a spell that takes its place.
+    GiveUp(u8, u32),
     ExpendPool {
         class_id: u32,
         number: u8,
@@ -916,7 +907,6 @@ pub enum Change {
     Record(EntryId),
     Forget(EntryId),
     Conversion(Conversion),
-    AddConversions(Vec<Conversion>),
     RemoveConversion(u32),
 }
 
@@ -966,41 +956,6 @@ impl Worksheet {
         Ok(worksheet)
     }
 
-    pub fn new_simple(
-        style: Style,
-        list: String,
-        show_book: bool,
-        level: u8,
-        capacity: u8,
-        cantrips: bool,
-    ) -> Result<Self, &'static str> {
-        let name = if list.trim().is_empty() {
-            "Spellcaster".into()
-        } else {
-            list.trim().to_owned()
-        };
-        Self::new(
-            name,
-            style,
-            list,
-            show_book,
-            None,
-            None,
-            None,
-            vec![LevelTemplate {
-                level,
-                base: capacity,
-                bonus: 0,
-                specialty: None,
-            }],
-            cantrips,
-        )
-    }
-
-    pub fn primary_class(&self) -> &CasterClass {
-        &self.classes[0]
-    }
-
     pub fn class(&self, id: u32) -> Option<&CasterClass> {
         self.classes.iter().find(|class| class.id == id)
     }
@@ -1025,6 +980,14 @@ impl Worksheet {
             && self
                 .class(class_id)
                 .is_some_and(|class| class.style == Style::Individual)
+    }
+
+    /// The classes in few words, for the Tools page: `Cleric 3 / Wizard 4`, or `3 classes`.
+    pub fn short_roster(&self) -> String {
+        match self.classes.len() {
+            0..=2 => self.roster_summary().replace(" · ", " / "),
+            many => format!("{many} classes"),
+        }
     }
 
     pub fn roster_summary(&self) -> String {
@@ -1102,7 +1065,7 @@ impl Worksheet {
                         && row.key < self.next_key
                         && keys.insert(row.key)
                         && row.notes.label.chars().count() <= 100
-                        && (!row.spent || individual && row.spell.is_some())
+                        && (!row.spent || individual)
                         && (individual || row.spell.is_some() && !row.notes.nonconvertible)
                         && row.spell.as_ref().is_none_or(|id| {
                             valid_id(id) && (individual || spells.insert((row.class_id, id)))
@@ -1120,7 +1083,8 @@ impl Worksheet {
                     && (1..=9).contains(&reference.minimum)
                     && !reference.source.trim().is_empty()
                     && reference.source.chars().count() <= 100
-                    && reference.conditions.chars().count() <= 500,
+                    && reference.conditions.chars().count() <= 500
+                    && reference.class_id.is_none_or(|id| self.class(id).is_some()),
                 "Invalid conversion reference.",
             )?;
         }
@@ -1213,6 +1177,8 @@ impl Worksheet {
             class_level,
             ability_score,
             specialty: specialty.filter(|_| style == Style::Individual),
+            spontaneous: None,
+            cantrips: false,
         });
         Ok(id)
     }
@@ -1226,11 +1192,10 @@ impl Worksheet {
     ) -> Result<(), &'static str> {
         let individual = self.class_is_individual(class_id, number);
         let key = self.key()?;
-        let notes = SlotNotes {
-            kind: if individual { kind } else { SlotKind::Standard },
-            label: String::new(),
-            nonconvertible: individual && kind == SlotKind::Domain,
-        };
+        let mut notes = SlotNotes::default();
+        if individual {
+            notes.set_kind(kind);
+        }
         self.level_mut(number)?.rows.push(Row {
             key,
             class_id,
@@ -1336,7 +1301,22 @@ impl Worksheet {
         }
         self.clear_levels_without_template(class_id, templates)?;
         if cantrips {
+            self.set_cantrips(class_id, true)?;
+        }
+        Ok(())
+    }
+
+    fn set_cantrips(&mut self, class_id: u32, on: bool) -> Result<(), &'static str> {
+        self.class_mut(class_id)?.cantrips = on;
+        if on {
             self.ensure_level(0)?;
+        } else {
+            for level in self.levels.iter_mut().filter(|level| level.number == 0) {
+                level.rows.retain(|row| row.class_id != class_id);
+            }
+            if !self.classes.iter().any(|class| class.cantrips) {
+                self.levels.retain(|level| level.number > 0);
+            }
         }
         Ok(())
     }
@@ -1491,7 +1471,6 @@ impl Worksheet {
             Change::UpdateClass { .. }
                 | Change::AddClass { .. }
                 | Change::FillClass { .. }
-                | Change::AddLevel { .. }
                 | Change::AddRow { .. }
                 | Change::Notes { .. }
         );
@@ -1556,74 +1535,14 @@ impl Worksheet {
                     level.pools.retain(|p| p.class_id != class_id);
                     level.rows.retain(|r| r.class_id != class_id);
                 }
-                next.levels
-                    .retain(|lvl| lvl.number == 0 || !lvl.pools.is_empty() || !lvl.rows.is_empty());
+                next.conversions.retain(|c| c.class_id != Some(class_id));
+                let cantrips = next.classes.iter().any(|class| class.cantrips);
+                next.levels.retain(|lvl| {
+                    lvl.number == 0 && cantrips || !lvl.pools.is_empty() || !lvl.rows.is_empty()
+                });
             }
-            Change::AddLevel {
-                class_id,
-                number,
-                capacity,
-                bonus,
-                specialty,
-            } => {
-                check(number <= 9 && capacity <= MAX_COUNT, "Invalid spell level.")?;
-                if number == 0 {
-                    check(
-                        next.level(0).is_none(),
-                        "Cantrips are already on the worksheet.",
-                    )?;
-                    next.ensure_level(0)?;
-                } else {
-                    let style = next.class(class_id).ok_or("Class is missing.")?.style;
-                    next.ensure_level(number)?;
-                    if style == Style::Individual {
-                        for _ in 0..capacity {
-                            next.add_row(class_id, number, None, SlotKind::Standard)?;
-                        }
-                        for _ in 0..bonus {
-                            next.add_row(class_id, number, None, SlotKind::Bonus)?;
-                        }
-                        if let Some(spec) = specialty {
-                            next.add_row(class_id, number, None, spec)?;
-                        }
-                    } else {
-                        let lvl = next.level_mut(number)?;
-                        check(
-                            lvl.pool(class_id).is_none(),
-                            "This class already has a pool at this level.",
-                        )?;
-                        let total = capacity
-                            .saturating_add(bonus)
-                            .saturating_add(u8::from(specialty.is_some()))
-                            .min(MAX_COUNT);
-                        lvl.pools.push(Pool {
-                            class_id,
-                            capacity: total,
-                            used: 0,
-                            bonus: bonus.min(total),
-                        });
-                    }
-                }
-            }
-            Change::RemoveLevel(number) => {
-                let index = next
-                    .levels
-                    .iter()
-                    .position(|level| level.number == number)
-                    .ok_or("Level is missing.")?;
-                check(
-                    next.levels[index].spent() == 0,
-                    "Restore all slots in this level before removing it.",
-                )?;
-                check(
-                    number == 0
-                        || next
-                            .levels
-                            .iter()
-                            .any(|level| level.number > 0 && level.number != number),
-                    "Keep at least one leveled spell slot.",
-                )?;
-                next.levels.remove(index);
+            Change::Spontaneous { class_id, ability } => {
+                next.class_mut(class_id)?.spontaneous = ability;
             }
             Change::AddRow {
                 class_id,
@@ -1680,25 +1599,6 @@ impl Worksheet {
                 )?;
                 next.level_mut(number)?.rows.retain(|row| row.key != key);
             }
-            Change::Capacity {
-                class_id,
-                number,
-                total,
-                bonus,
-            } => {
-                check(
-                    number > 0 && !next.class_is_individual(class_id, number),
-                    "Choose a shared slot pool.",
-                )?;
-                let pool = next
-                    .level_mut(number)?
-                    .pools
-                    .iter_mut()
-                    .find(|p| p.class_id == class_id)
-                    .ok_or("Pool is missing.")?;
-                pool.capacity = total;
-                pool.bonus = bonus.min(total);
-            }
             Change::Expend(number, key) => {
                 check(number > 0, "Reusable cantrips do not spend slots.")?;
                 let class_id = next.row_mut(number, key)?.class_id;
@@ -1713,6 +1613,13 @@ impl Worksheet {
                 } else {
                     next.expend_shared(class_id, number)?;
                 }
+            }
+            Change::GiveUp(number, key) => {
+                let class_id = next.row_mut(number, key)?.class_id;
+                let individual = next.class_is_individual(class_id, number);
+                let row = next.row_mut(number, key)?;
+                check(individual && !row.spent, "This slot cannot be expended.")?;
+                row.spent = true;
             }
             Change::ExpendPool { class_id, number } => {
                 check(number > 0, "Reusable cantrips do not spend slots.")?;
@@ -1750,7 +1657,13 @@ impl Worksheet {
                     }
                 }
             }
-            Change::Record(id) => next.book.push(id),
+            Change::Record(id) => {
+                check(
+                    next.book.len() < MAX_REFERENCES,
+                    "A spellbook holds 512 spells at most.",
+                )?;
+                next.book.push(id);
+            }
             Change::Forget(id) => next.book.retain(|spell| *spell != id),
             Change::Conversion(reference) if reference.key != 0 => {
                 let existing = next
@@ -1761,11 +1674,6 @@ impl Worksheet {
                 *existing = reference;
             }
             Change::Conversion(reference) => next.add_conversion(reference)?,
-            Change::AddConversions(references) => {
-                for reference in references {
-                    next.add_conversion(reference)?;
-                }
-            }
             Change::RemoveConversion(key) => next.conversions.retain(|item| item.key != key),
         }
         if adds_slots {
@@ -1793,6 +1701,7 @@ impl Worksheet {
                 && current.minimum == reference.minimum
                 && current.source == reference.source
                 && current.conditions == reference.conditions
+                && current.class_id == reference.class_id
         }) {
             reference.key = self.key()?;
             self.conversions.push(reference);
@@ -1811,7 +1720,18 @@ mod tests {
     }
 
     fn new(style: Style) -> Worksheet {
-        Worksheet::new_simple(style, "Cleric".into(), true, 1, 2, true).unwrap()
+        Worksheet::new(
+            "Cleric".into(),
+            style,
+            "Cleric".into(),
+            true,
+            None,
+            None,
+            None,
+            vec![template(1, 2)],
+            true,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -2005,11 +1925,9 @@ mod tests {
             assert_eq!(progression.default_specialty, kind, "{title}");
         }
         for kind in SlotKind::ALL {
-            assert_eq!(SlotKind::from_key(&kind.key()), Some(kind));
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(serde_json::from_str::<SlotKind>(&json).unwrap(), kind);
         }
-        assert_eq!(SlotKind::from_key("none"), None);
     }
 
     /// A two-level class table with one spell column, and a cantrip column when asked.
@@ -2225,15 +2143,8 @@ mod tests {
             [cleric, cleric, cleric, wizard]
         );
         assert_eq!(level.rows[0].key, first);
-        assert_eq!(
-            level.balance(&sheet),
-            "Cleric: 1 ready, 2 open · Wizard: 1 open"
-        );
         let single = sheet.apply(Change::RemoveClass(wizard)).unwrap();
-        assert_eq!(
-            single.level(1).unwrap().balance(&single),
-            "1 ready, 2 open, 0 spent"
-        );
+        assert_eq!(single.level(1).unwrap().rows, level.rows[..3]);
     }
 
     #[test]
@@ -2353,20 +2264,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pool_says_that_its_size_includes_the_bonus() {
-        let pool = Pool {
-            class_id: 1,
-            capacity: 4,
-            used: 4,
-            bonus: 1,
-        };
-        assert_eq!(
-            pool.balance(),
-            "0 of 4 slots available (4 includes 1 bonus)"
-        );
-    }
-
-    #[test]
     fn multiclass_combines_individual_and_shared_pools_and_preserves_preparations_on_level_up() {
         let cleric = Worksheet::new(
             "Cleric".into(),
@@ -2472,7 +2369,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_transfer_migrates_cleanly_to_v2() {
+    fn v1_transfer_migrates_cleanly() {
         let v1_json = r#"{"version":1,"worksheet":{"style":"individual","list":"Cleric","show_book":true,"levels":[{"number":1,"capacity":0,"used":0,"rows":[{"key":1,"spell":"ref/spell/bless","spent":false,"notes":{"label":"Domain","nonconvertible":true}}]}],"book":[],"conversions":[],"next_key":2}}"#;
         let parsed = Transfer::parse(v1_json).unwrap();
         assert_eq!(parsed.version, VERSION);
@@ -2498,7 +2395,7 @@ mod tests {
     #[test]
     fn transfer_alias_collisions_keep_prepared_rows_and_shared_pools() {
         let mut sheet = new(Style::Individual);
-        let prepared = sheet.primary_class().id;
+        let prepared = sheet.classes[0].id;
         let first = sheet.level(1).unwrap().rows[0].key;
         let second = sheet.level(1).unwrap().rows[1].key;
         let canonical = spell("bless");
@@ -2567,6 +2464,8 @@ mod tests {
                     minimum: 1,
                     source: "Rule".into(),
                     conditions: conditions.into(),
+                    class_id: None,
+                    open: false,
                 }))
                 .unwrap();
         }
@@ -2680,16 +2579,8 @@ mod tests {
                 .apply(Change::Expend(1, key))
                 .unwrap();
             assert!(worksheet.apply(Change::Expend(1, key)).is_err());
-            assert!(
-                worksheet
-                    .apply(Change::Capacity {
-                        class_id: cid,
-                        number: 1,
-                        total: 1,
-                        bonus: 0,
-                    })
-                    .is_err()
-            );
+            let fewer = worksheet.apply(fill(cid, vec![template(1, 1)])).unwrap();
+            assert_eq!(fewer.level(1).unwrap().pools[0].capacity, 2);
             let changed = worksheet
                 .apply(Change::Assign(1, key, spell("sanctuary")))
                 .unwrap()
@@ -2725,9 +2616,8 @@ mod tests {
         let document = Transfer::new(new(Style::Individual));
         let text = serde_json::to_string(&document).unwrap();
         assert_eq!(Transfer::parse(&text), Ok(document.clone()));
-        assert!(Transfer::parse(&text.replace("\"version\":2", "\"version\":3")).is_err());
+        assert!(Transfer::parse(&text.replace("\"version\":3", "\"version\":4")).is_err());
         assert!(Transfer::parse(&text.replace("\"key\":3", "\"key\":2")).is_err());
-        assert!(Transfer::parse(&text.replacen("\"spent\":false", "\"spent\":true", 1)).is_err());
         assert!(
             Transfer::parse(&text.replace("\"spell\":null", "\"spell\":\"ref/feat/unknown\""))
                 .is_err()
@@ -2749,7 +2639,7 @@ mod tests {
         };
         let raw = serde_json::to_string(&saved).unwrap();
         assert_eq!(Saved::parse(Some(&raw)), Ok(saved));
-        let future = raw.replace("\"version\":2", "\"version\":9");
+        let future = raw.replace("\"version\":3", "\"version\":9");
         assert!(
             Saved::parse(Some(&future))
                 .unwrap_err()

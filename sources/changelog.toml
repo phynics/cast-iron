@@ -18,6 +18,24 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.3.0"
+corpus = "v0.1.88"
+app = [
+  "Quick reference has its own page and shows the rule below its name.",
+  "Tools shows your saved work beside each tool.",
+  "Fractional bonuses saves your classes on this device.",
+  "Fractional bonuses shows the totals first, with one row for each class.",
+  "Sum of each class shows how the fractions of Fractional bonuses add up.",
+  "Spellcasting shows the slots left first, then a row for each spell.",
+  "Casting or restoring a spell no longer moves the page.",
+  "Clerics and druids can cast spontaneously, and Preferred Spell can take an open slot.",
+  "Spell slots are prepared one after the other in one list.",
+  "An insecure address or an old browser now says why nothing can be downloaded.",
+  "Haunts can be filtered and ordered by CR.",
+]
+library = []
+
+[[release]]
 version = "1.2.0"
 date = "2026-12-25"
 corpus = "v0.1.88"

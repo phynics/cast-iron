@@ -491,31 +491,12 @@ fn more_sheet(page: Page) -> AnyView {
 
 impl Page {
     pub(super) fn ask_reset(self, opener: Opener) {
-        let sheet = Sheet::new(move || reset_sheet(self)).asks();
-        self.sheets.open(sheet, opener);
-    }
-}
-
-fn reset_sheet(page: Page) -> AnyView {
-    let sheets = page.sheets;
-    let foot = vec![
-        button("btn", "Cancel", on(move |_| sheets.close(Close::Done))),
-        button(
-            "btn btn-primary tool-sheet-end",
+        self.sheets.ask(
+            "Reset everything",
+            "Delete every character and weapon on this device? You cannot undo this.",
             "Delete",
-            on(move |_| {
-                page.session.reset();
-                sheets.close_all(Close::Done);
-            }),
-        ),
-    ];
-    let question = view! {
-        <p>"Delete every character and weapon on this device? You cannot undo this."</p>
-    };
-    sheets.frame(
-        words("Reset everything"),
-        ().into_any(),
-        vec![question.into_fresh()],
-        foot,
-    )
+            move || self.session.reset(),
+            opener,
+        );
+    }
 }

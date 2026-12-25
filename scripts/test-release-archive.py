@@ -81,6 +81,14 @@ class ArchiveTests(unittest.TestCase):
             self.assertIn(b"unofficial", readme)
             self.assertIn(b"A book", tar.extractfile("cast-iron-1.2.3/NOTICE.txt").read())
 
+    def test_relative_site_keeps_the_folder_and_says_any_folder(self):
+        path, _ = self.build(self.tar(site() | {"index.html": b'<base href="./"/>'}))
+        with tarfile.open(path) as tar:
+            self.assertIn("cast-iron-1.2.3/cast-iron/index.html", tar.getnames())
+            readme = tar.extractfile("cast-iron-1.2.3/README.txt").read()
+        self.assertIn(b"works in any folder", readme)
+        self.assertIn(b"http://localhost:8000/cast-iron/", readme)
+
     def assert_refused(self, source, words):
         with self.assertRaisesRegex(release_archive.ArchiveError, words):
             self.build(source)

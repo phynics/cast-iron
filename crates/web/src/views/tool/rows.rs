@@ -77,6 +77,11 @@ enum Control {
         opens: bool,
         id: Option<String>,
     },
+    /// The row leads to another page.
+    Link {
+        href: String,
+        click: Option<Callback<web_sys::MouseEvent>>,
+    },
     Switch(Signal<bool>, Callback<bool>),
     Pick {
         /// The same for every choice of one list, and for no other list: see [`own_id`].
@@ -119,6 +124,19 @@ impl Row {
         let id = None;
         let opens = false;
         Self::new(name.into(), Control::Press { press, opens, id })
+    }
+
+    /// A row that goes to another page.
+    pub(crate) fn link(name: impl Into<Words>, href: String) -> Self {
+        Self::new(name.into(), Control::Link { href, click: None })
+    }
+
+    /// What a press on a link does besides going there.
+    pub(crate) fn click(mut self, run: Callback<web_sys::MouseEvent>) -> Self {
+        if let Control::Link { click, .. } = &mut self.control {
+            *click = Some(run);
+        }
+        self
     }
 
     /// A row that is on or off.
@@ -194,6 +212,18 @@ impl Row {
                     <span class="tool-row-value">{words(value)}</span>
                     {opens.then(|| icons::chevron_right("tool-row-chevron"))}
                 </button>
+            }
+            .into_fresh(),
+            Control::Link { href, click } => view! {
+                <a class="tool-row" href=href on:click=move |event| {
+                    if let Some(click) = click {
+                        click.run(event);
+                    }
+                }>
+                    <span class="tool-row-name">{words(name)}<small>{words(note)}</small></span>
+                    <span class="tool-row-value">{words(value)}</span>
+                    {icons::chevron_right("tool-row-chevron")}
+                </a>
             }
             .into_fresh(),
             Control::Switch(on, set) => {
@@ -289,24 +319,30 @@ fn line(class: &'static str, name: Words, note: Words, value: Words) -> AnyView 
 
 /// A number between a minus and a plus. The number can also be typed.
 pub(crate) struct Step {
-    pub(crate) name: String,
+    pub(crate) name: Words,
+    /// What stands in the place of the name, such as a button.
+    pub(crate) head: Option<AnyView>,
     pub(crate) value: Signal<i32>,
     pub(crate) set: Callback<i32>,
     pub(crate) min: i32,
     pub(crate) max: i32,
     /// A count or a level has no sign.
     pub(crate) has_sign: bool,
+    /// 0 stands for no number, and the buttons go from it to this one.
+    pub(crate) first: Option<i32>,
 }
 
 /// A bonus or a penalty.
-pub(crate) fn step(name: impl Into<String>, value: Signal<i32>, set: Callback<i32>) -> Step {
+pub(crate) fn step(name: impl Into<Words>, value: Signal<i32>, set: Callback<i32>) -> Step {
     Step {
         name: name.into(),
+        head: None,
         value,
         set,
         min: -99,
         max: 99,
         has_sign: true,
+        first: None,
     }
 }
 
@@ -314,6 +350,12 @@ impl Step {
     /// A bonus that is never a penalty.
     pub(crate) fn from(self, min: i32) -> Self {
         Self { min, ..self }
+    }
+
+    /// Shows this in the place of the name, which then only labels the number.
+    pub(crate) fn head(self, head: AnyView) -> Self {
+        let head = Some(head);
+        Self { head, ..self }
     }
 
     pub(crate) fn count(self, min: i32, max: i32) -> Self {
@@ -325,34 +367,63 @@ impl Step {
         }
     }
 
+    /// Shows 0 as an empty field: the reader has not said the number. A press on a button starts at
+    /// `first`.
+    pub(crate) fn blank(self, first: i32) -> Self {
+        let first = Some(first);
+        Self { first, ..self }
+    }
+
     pub(crate) fn view(self) -> AnyView {
         let Self {
             name,
+            head,
             value,
             set,
             min,
             max,
             has_sign,
+            first,
         } = self;
+        let is_blank = move || first.is_some() && value.get() == 0;
+        let text = move || {
+            if is_blank() {
+                String::new()
+            } else {
+                value.get().to_string()
+            }
+        };
+        let head = head.unwrap_or_else(|| {
+            let name = words(name.clone());
+            view! { <span class="tool-row-name" aria-hidden="true">{name}</span> }.into_any()
+        });
         // The number takes the arrow keys, so Tab goes past the two buttons.
-        let nudge = |by: i32, words: &str, sign: &'static str| {
+        let nudge = |by: i32, words: &'static str, sign: &'static str| {
+            let name = name.clone();
             view! {
-                <button type="button" tabindex="-1" aria-label=format!("{name}: {words}")
-                    on:click=move |_| set.run((value.get_untracked() + by).clamp(min, max))>{sign}</button>
+                <button type="button" tabindex="-1" aria-label=move || format!("{}: {words}", name.get())
+                    on:click=move |_| {
+                        let next = match (value.get_untracked(), first) {
+                            (0, Some(first)) => first,
+                            (value, _) => value + by,
+                        };
+                        set.run(next.clamp(min, max));
+                    }>{sign}</button>
             }
         };
         let (less, more) = (nudge(-1, "one less", "−"), nudge(1, "one more", "+"));
         view! {
             <div class="tool-row tool-step">
-                <span class="tool-row-name" aria-hidden="true">{name.clone()}</span>
+                {head}
                 <span class="tool-nudge">
                 {less}
                 // A finger that lands beside the digits reaches the field too.
                 <label class="tool-number">
                     <span aria-hidden="true">{move || (has_sign && value.get() >= 0).then_some("+")}</span>
-                    <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=name
+                    <input type="number" min=min max=max step="1" inputmode=(min >= 0).then_some("numeric") aria-label=move || name.get()
+                        placeholder=first.map(|_| "—")
                         style:inline-size=move || format!("{}ch", value.get().to_string().len())
-                        prop:value=move || value.get()
+                        prop:value=text
                         on:input=move |event| {
                             if let Ok(number) = event_target_value(&event).parse::<i32>() {
                                 set.run(number.clamp(min, max));
@@ -370,7 +441,8 @@ impl Step {
                             }
                             .clamp(min, max);
                             set.run(number);
-                            target.set_value(&number.to_string());
+                            let is_blank = first.is_some() && number == 0;
+                            target.set_value(&if is_blank { String::new() } else { number.to_string() });
                         } />
                 </label>
                 {more}
@@ -388,11 +460,32 @@ pub(crate) fn segments(
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
-    segments_view(name.into(), choices, value, set)
+    let class = "tool-row tool-segments";
+    segments_view(class, name.into(), "".into(), choices, value, set)
+}
+
+/// `segments` with a note below the name. `beside` puts the bar at the end of the line where there is
+/// room, for two short choices.
+pub(crate) fn segments_noted(
+    name: impl Into<String>,
+    note: impl Into<Words>,
+    beside: bool,
+    choices: &[&str],
+    value: Signal<usize>,
+    set: Callback<usize>,
+) -> AnyView {
+    let class = if beside {
+        "tool-row tool-segments tool-segments-beside"
+    } else {
+        "tool-row tool-segments"
+    };
+    segments_view(class, name.into(), note.into(), choices, value, set)
 }
 
 fn segments_view(
+    class: &'static str,
     name: String,
+    note: Words,
     choices: &[&str],
     value: Signal<usize>,
     set: Callback<usize>,
@@ -411,9 +504,11 @@ fn segments_view(
             }
         })
         .collect();
+    let id = own_id();
     view! {
-        <fieldset class="tool-row tool-segments">
-            <legend>{name}</legend>
+        // The note describes the choices and is no part of their name.
+        <fieldset class=class aria-label=name aria-describedby=id>
+            <legend>{name.clone()}<small id=id.clone()>{words(note)}</small></legend>
             <div>{choices}</div>
         </fieldset>
     }
@@ -574,9 +669,28 @@ pub(crate) fn toast(notice: Signal<Option<Notice>>) -> AnyView {
 
 /// A line for each notice that there is.
 pub(crate) fn toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
+    toast_lines(notices, false)
+}
+
+/// The lines of a sheet. A notice from before the sheet opened stays on the page: in the sheet it
+/// takes the room of the rows, and has nothing to do with them.
+pub(super) fn new_toasts(notices: Vec<Signal<Option<Notice>>>) -> AnyView {
+    toast_lines(notices, true)
+}
+
+fn toast_lines(notices: Vec<Signal<Option<Notice>>>, only_new: bool) -> AnyView {
     let lines = notices.into_iter().map(|notice| {
+        let read = move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone()));
+        let old = StoredValue::new(only_new.then(|| untrack(read)).flatten());
         // A line stands until its text changes, so that it is said once.
-        let text = memo(move || notice.with(|notice| notice.as_ref().map(|n| n.text.clone())));
+        let text = memo(move || {
+            let text = read();
+            if old.with_value(|old| old.is_some() && *old == text) {
+                return None;
+            }
+            old.set_value(None);
+            text
+        });
         live(move || {
             let Some(text) = text.get() else {
                 return ().into_any();

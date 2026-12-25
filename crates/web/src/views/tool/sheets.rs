@@ -6,7 +6,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Notice, Opener, button, keyed, toasts};
+use super::rows::{Notice, Opener, button, keyed, new_toasts};
 use super::state::on;
 use crate::route;
 use crate::views::dialog_entries::DialogEntries;
@@ -129,6 +129,23 @@ impl Sheets {
         });
     }
 
+    /// Closes the sheet that this is called in, with those over it, when what it shows is gone, such
+    /// as after a change in another tab.
+    pub(crate) fn needs(self, there: Signal<bool>) {
+        let Level(own) = expect_context();
+        crate::views::util::effect(move || {
+            if there.get() {
+                return;
+            }
+            // The press that took it away can have closed the sheet already.
+            let at = (self.stack)
+                .with_untracked(|stack| stack.iter().position(|(open, _)| *open == own));
+            if let Some(at) = at {
+                self.close_to(at as u32, Close::Done);
+            }
+        });
+    }
+
     /// Moves the focus to the title of the sheet on top, or of the page: for a button that goes
     /// away with its own press. The page keeps its place.
     pub(crate) fn focus_title(self) {
@@ -137,6 +154,17 @@ impl Sheets {
         if let Some(top) = self.stack.try_with_untracked(top) {
             focus_id(top.as_deref().unwrap_or(self.home));
         }
+    }
+
+    /// For a control that can go away with its own press: the focus then goes to the nearest one of a
+    /// row. Call it before the change.
+    pub(crate) fn keep_focus(self, control: Opener) {
+        let place = Place::of(control);
+        request_animation_frame(move || {
+            if !place.focus() {
+                self.focus_title();
+            }
+        });
     }
 
     /// Whether the page opens on a history entry that a sheet has left, such as with Back from a
@@ -154,7 +182,7 @@ impl Sheets {
     }
 
     /// The dialog of a page that has notices. While a sheet is open the page is out of reach, so the
-    /// sheet shows them too, over its last line.
+    /// sheet shows the new ones too, over its last line.
     pub(crate) fn dialog_with(
         self,
         notices: Vec<Signal<Option<Notice>>>,
@@ -242,7 +270,7 @@ impl Sheets {
     ) -> AnyView {
         let id = title_id(expect_context::<Level>().0);
         let notices = use_context::<Notices>().filter(|notices| !notices.0.is_empty());
-        let notices = notices.map(|notices| toasts(notices.0));
+        let notices = notices.map(|notices| new_toasts(notices.0));
         view! {
             <div class="tool-sheet-head">
                 <h2 id=id tabindex="-1">{title}</h2>
@@ -251,6 +279,7 @@ impl Sheets {
             <div class="tool-sheet-body">{body}</div>
             {notices}
             <div class="tool-sheet-foot">{foot}</div>
+            {super::announcer::spoken_here()}
         }
         .into_any()
     }
@@ -276,6 +305,34 @@ impl Sheets {
             }>{frame}</form>
         }
         .into_fresh()
+    }
+
+    /// Asks before something that has no way back. `action` names the button that does it.
+    pub(crate) fn ask(
+        self,
+        title: &'static str,
+        question: impl Into<String>,
+        action: &'static str,
+        run: impl Fn() + Send + Sync + 'static,
+        opener: Opener,
+    ) {
+        let question = question.into();
+        // Not a `Callback`, for the reason that `Sheet::closed` gives.
+        let run: Arc<dyn Fn() + Send + Sync> = Arc::new(run);
+        let view = move || {
+            let run = run.clone();
+            let act = move |_| {
+                run();
+                self.close_all(Close::Done);
+            };
+            let foot = vec![
+                button("btn", "Cancel", on(move |_| self.close(Close::Done))),
+                button("btn btn-primary tool-sheet-end", action, on(act)),
+            ];
+            let question = view! { <p>{question.clone()}</p> }.into_any();
+            self.frame(title.into_any(), ().into_any(), vec![question], foot)
+        };
+        self.open(Sheet::new(view).asks(), opener);
     }
 
     /// The last line of a sheet whose rows act at once.
@@ -329,7 +386,8 @@ impl Place {
     /// Returns false when nothing took it.
     pub(crate) fn focus(&self) -> bool {
         // What is behind the dialog does not take the focus.
-        if self.control.as_ref().is_some_and(focus_still) {
+        if (self.control.as_ref()).is_some_and(|control| has_size(control) && focus_still(control))
+        {
             return true;
         }
         let Some(number) = self.number else {
@@ -362,9 +420,14 @@ fn row_controls() -> Vec<web_sys::HtmlElement> {
     };
     (0..found.length())
         .filter_map(|index| found.get(index)?.dyn_into::<web_sys::HtmlElement>().ok())
-        // What is hidden has no size.
-        .filter(|control| control.offset_height() > 0)
+        .filter(has_size)
         .collect()
+}
+
+/// Whether a control is on screen. What is hidden has no size, but it keeps the focus until the
+/// browser draws the page again.
+fn has_size(control: &web_sys::HtmlElement) -> bool {
+    control.offset_height() > 0
 }
 
 /// Focuses without a scroll. Returns whether the element took the focus.

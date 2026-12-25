@@ -5,10 +5,12 @@
 //! binary holds one copy of each kind of row, however many a tool has
 //! (docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md).
 
+mod announcer;
 mod rows;
 mod sheets;
 mod state;
 
+pub(crate) use announcer::*;
 pub(crate) use rows::*;
 pub(crate) use sheets::*;
 pub(crate) use state::*;
