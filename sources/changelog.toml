@@ -18,6 +18,17 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.3.1"
+corpus = "v0.1.90"
+app = [
+  "Search finds names without their plural or possessive ending, such as cat grace or mage disjunction.",
+  "Abbreviations work inside a longer search, such as improved twf, and clw finds Cure Light Wounds.",
+  "Typing the name of a class, race or skill shows its page before rules of the same name.",
+  "The app no longer pauses for a moment shortly after it starts on older phones.",
+]
+library = []
+
+[[release]]
 version = "1.3.0"
 date = "2026-12-25"
 corpus = "v0.1.90"
