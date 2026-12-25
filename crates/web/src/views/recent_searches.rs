@@ -10,6 +10,7 @@ use crate::route::Route;
 use crate::store;
 use crate::views::scope::Scope;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub const KEY: &str = store::KEY_RECENT_SEARCHES;
 pub const MAX_RECENT_SEARCHES: usize = 10;
@@ -22,12 +23,19 @@ pub struct RecentSearch {
     pub scope: Option<Scope>,
 }
 
-/// What the store may hold: the current object, or the plain string of an older version.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-enum Stored {
-    Search(RecentSearch),
-    Plain(String),
+/// A stored row: the current object, or the plain string of an older version. A row from a newer
+/// version may be neither. It is not shown, and it is written back as it is.
+type Row = Value;
+
+fn read(row: &Row) -> Option<RecentSearch> {
+    let (text, scope) = match row {
+        Value::String(text) => (text.clone(), None),
+        row => {
+            let search = RecentSearch::deserialize(row).ok()?;
+            (search.text, search.scope)
+        }
+    };
+    Some(RecentSearch::new(&text, scope))
 }
 
 impl RecentSearch {
@@ -108,15 +116,11 @@ pub fn remove_search(list: &mut Vec<RecentSearch>, search: &RecentSearch) {
     list.retain(|item| !same(item, search));
 }
 
-/// Reads what the store holds. A list written by an older version has plain strings; a list
-/// from a future version could be longer or hold empty rows.
-fn from_stored(stored: Vec<Stored>) -> Vec<RecentSearch> {
+/// The searches that this version can show. A list written by an older version has plain strings;
+/// a list from a future version could be longer, hold empty rows, or hold rows of a new shape.
+fn from_stored(rows: &[Row]) -> Vec<RecentSearch> {
     let mut list: Vec<RecentSearch> = Vec::new();
-    for item in stored {
-        let search = match item {
-            Stored::Plain(text) => RecentSearch::new(&text, None),
-            Stored::Search(search) => RecentSearch::new(&search.text, search.scope),
-        };
+    for search in rows.iter().filter_map(read) {
         if !search.text.is_empty() && !list.iter().any(|earlier| same(earlier, &search)) {
             list.push(search);
         }
@@ -125,39 +129,52 @@ fn from_stored(stored: Vec<Stored>) -> Vec<RecentSearch> {
     list
 }
 
+/// The stored value after a change to the searches in it. The rows that cannot be read stay, after
+/// the others. A value that is no list is left alone.
+fn edited(
+    stored: Option<Value>,
+    edit: impl FnOnce(&mut Vec<RecentSearch>),
+) -> (Value, Vec<RecentSearch>) {
+    let rows = match stored {
+        None => Vec::new(),
+        Some(Value::Array(rows)) => rows,
+        Some(other) => return (other, Vec::new()),
+    };
+    let mut list = from_stored(&rows);
+    edit(&mut list);
+    let next = list
+        .iter()
+        .filter_map(|search| serde_json::to_value(search).ok())
+        .chain(rows.into_iter().filter(|row| read(row).is_none()))
+        .collect();
+    (Value::Array(next), list)
+}
+
 pub async fn load() -> Vec<RecentSearch> {
-    from_stored(
-        store::get_meta::<Vec<Stored>>(KEY)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default(),
-    )
+    let rows = store::get_meta::<Vec<Row>>(KEY).await.ok().flatten();
+    from_stored(&rows.unwrap_or_default())
 }
 
-async fn save(list: &[RecentSearch]) {
-    let stored: Vec<Stored> = list.iter().cloned().map(Stored::Search).collect();
-    let _ = store::set_meta(KEY, &stored).await;
+/// Changes the stored list in one transaction, and returns the new one. A read or a write that
+/// fails changes nothing, and gives `None`.
+async fn change(edit: impl FnOnce(&mut Vec<RecentSearch>)) -> Option<Vec<RecentSearch>> {
+    store::update_meta(KEY, |stored| edited(stored, edit))
+        .await
+        .ok()
 }
 
-/// Adds a submitted query with the scope it ran in and returns the new list.
-pub async fn record(query: &str, scope: Option<Scope>) -> Vec<RecentSearch> {
-    let mut list = load().await;
-    push_search(&mut list, query, scope);
-    save(&list).await;
-    list
+/// Adds a submitted query with the scope it ran in.
+pub async fn record(query: &str, scope: Option<Scope>) {
+    change(|list| push_search(list, query, scope)).await;
 }
 
-/// Removes one search and returns the new list.
-pub async fn remove(search: &RecentSearch) -> Vec<RecentSearch> {
-    let mut list = load().await;
-    remove_search(&mut list, search);
-    save(&list).await;
-    list
+/// Removes one search and returns the new list, or `None` when it could not be saved.
+pub async fn remove(search: &RecentSearch) -> Option<Vec<RecentSearch>> {
+    change(|list| remove_search(list, search)).await
 }
 
 pub async fn clear() {
-    save(&[]).await;
+    let _ = store::set_meta(KEY, &Vec::<Row>::new()).await;
 }
 
 #[cfg(test)]
@@ -314,9 +331,9 @@ mod tests {
 
     #[test]
     fn a_list_from_before_scopes_reads_as_unscoped_searches() {
-        let stored: Vec<Stored> =
+        let stored: Vec<Row> =
             serde_json::from_str(r#"["fireball", "  Cure   Light ", "", "fireball"]"#).unwrap();
-        let list = from_stored(stored);
+        let list = from_stored(&stored);
         assert_eq!(texts(&list), ["fireball", "Cure Light"]);
         assert!(list.iter().all(|item| item.scope.is_none()));
         assert_eq!(list[0].route(), Route::search("fireball"));
@@ -324,22 +341,22 @@ mod tests {
 
     #[test]
     fn a_mixed_list_keeps_each_scope_and_a_search_round_trips_through_the_store_format() {
-        let stored: Vec<Stored> = serde_json::from_str(
+        let stored: Vec<Row> = serde_json::from_str(
             r#"["fireball",
                 {"text": "grapple", "scope": {"kind": "feat", "facets": [["feat_type", "Combat"]]}},
                 {"text": "dragon"},
                 {"text": "  ", "scope": {"kind": "feat", "facets": []}}]"#,
         )
         .unwrap();
-        let list = from_stored(stored);
+        let list = from_stored(&stored);
         assert_eq!(texts(&list), ["fireball", "grapple", "dragon"]);
         assert_eq!(list[1].scope, combat_feats());
         assert_eq!(list[2].scope, None);
         // What is saved reads back the same, and an unscoped search writes no scope key.
-        let saved: Vec<Stored> = list.iter().cloned().map(Stored::Search).collect();
+        let (saved, _) = edited(Some(Value::Array(stored)), |_| {});
         let json = serde_json::to_string(&saved).unwrap();
         assert!(!json.contains("null"), "{json}");
-        let back = from_stored(serde_json::from_str(&json).unwrap());
+        let back = from_stored(&serde_json::from_str::<Vec<Row>>(&json).unwrap());
         assert_eq!(back, list);
     }
 
@@ -358,9 +375,33 @@ mod tests {
 
     #[test]
     fn a_list_longer_than_the_cap_is_cut() {
-        let stored: Vec<Stored> = (0..30).map(|n| Stored::Plain(format!("q{n}"))).collect();
-        let list = from_stored(stored);
+        let stored: Vec<Row> = (0..30).map(|n| Value::from(format!("q{n}"))).collect();
+        let list = from_stored(&stored);
         assert_eq!(list.len(), MAX_RECENT_SEARCHES);
         assert_eq!(list[0].text, "q0");
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_read_hides_no_other_and_is_written_back() {
+        let unknown = serde_json::json!({"text": "dragon", "scope": {"kind": "from_the_future"}});
+        let stored = Value::from(vec![unknown.clone(), Value::from("fireball")]);
+        let rows = stored.as_array().unwrap();
+        assert_eq!(texts(&from_stored(rows)), ["fireball"]);
+        let (next, list) = edited(Some(stored), |list| push_search(list, "grapple", None));
+        assert_eq!(texts(&list), ["grapple", "fireball"]);
+        assert_eq!(
+            next,
+            serde_json::json!([{"text": "grapple"}, {"text": "fireball"}, unknown])
+        );
+    }
+
+    #[test]
+    fn a_stored_value_that_is_no_list_stays() {
+        let other = serde_json::json!({"version": 9});
+        let (next, list) = edited(Some(other.clone()), |list| {
+            push_search(list, "grapple", None)
+        });
+        assert_eq!(next, other);
+        assert!(list.is_empty());
     }
 }

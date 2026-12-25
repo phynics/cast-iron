@@ -843,8 +843,9 @@ pub fn QuickSearchLayer() -> impl IntoView {
     };
     let remove_recent = move |search: RecentSearch| {
         spawn_local(async move {
-            let list = recent_searches::remove(&search).await;
-            quick.recents.try_set(list);
+            if let Some(list) = recent_searches::remove(&search).await {
+                quick.recents.try_set(list);
+            }
         });
         quick.focus_field();
     };
