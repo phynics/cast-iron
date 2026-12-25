@@ -52,7 +52,7 @@ pub(super) fn sheet(page: Page, id: u32) -> AnyView {
             let entry = entry.clone();
             let open = move |opener| {
                 let entry = entry.clone();
-                let sheet = Sheet::new(move || sets_sheet(page, entry.clone(), Some(id)));
+                let sheet = Sheet::new(move || sets_sheet(page, entry.clone(), id));
                 page.sheets.open(sheet, opener);
             };
             let value = session.of_creature(id, Creature::shown_name);
@@ -163,15 +163,27 @@ pub(super) fn cr_step(note: Words, value: Signal<Option<Cr>>, set: Callback<Cr>)
     .into_fresh()
 }
 
-/// The stat sets of a creature that prints several. They add creatures, or one of them becomes that
-/// of a row.
-pub(super) fn sets_sheet(page: Page, entry: EntryId, of: Option<u32>) -> AnyView {
-    if let Some(id) = of {
-        page.sheets.needs(page.session.of_creature(id, |_| true));
-    }
+/// The stat sets of the creature of a row, of which one can take its place.
+fn sets_sheet(page: Page, entry: EntryId, id: u32) -> AnyView {
+    page.sheets.needs(page.session.of_creature(id, |_| true));
     let title = (page.library).with_value(|library| library.stub(&entry).map(|s| s.title.clone()));
+    let title = title.unwrap_or_default();
+    let group = own_id();
+    let list = with_sets(page.library.get_value(), entry, move |found| {
+        set_choice(page, id, group.clone(), found)
+    });
+    (page.sheets).frame(words(title), ().into_any(), vec![list], page.foot())
+}
+
+/// A row for each stat set of an entry, when it is read.
+pub(super) fn with_sets(
+    library: Library,
+    entry: EntryId,
+    row: impl Fn(Found) -> AnyView + Send + 'static,
+) -> AnyView {
     let sets = RwSignal::new(None::<Result<Vec<Found>, &'static str>>);
-    let library = page.library.get_value();
+    // On a return to the page it keeps its place until the rows are there.
+    let part = crate::route::late_part();
     leptos::task::spawn_local(async move {
         let read = match library.entry(&entry).await {
             Ok(read) => {
@@ -190,38 +202,18 @@ pub(super) fn sets_sheet(page: Page, entry: EntryId, of: Option<u32>) -> AnyView
             Err(error) => Err(error.reader_message()),
         };
         sets.try_set(Some(read));
+        drop(part);
     });
-    let group = own_id();
-    let list = live(move || {
-        let Some(read) = sets.get() else {
-            return view! { <p class="tool-note" role="status">"Loading stat sets…"</p> }
-                .into_any();
-        };
-        let found = match read {
-            Ok(found) => found,
-            Err(why) => {
-                return view! { <p class="tool-note" role="status">{why}</p> }.into_any();
-            }
-        };
-        let lines = found.into_iter().map(|found| {
-            let note = rating_text(found.cr);
-            match of {
-                None => picker::found_row(page, found, note),
-                Some(id) => set_choice(page, id, group.clone(), found, note),
-            }
-        });
-        rows(lines.collect())
-    });
-    (page.sheets).frame(
-        words(title.unwrap_or_default()),
-        ().into_any(),
-        vec![list],
-        page.foot(),
-    )
+    live(move || match sets.get() {
+        None => view! { <p class="tool-note" role="status">"Loading stat sets…"</p> }.into_any(),
+        Some(Err(why)) => view! { <p class="tool-note" role="status">{why}</p> }.into_any(),
+        Some(Ok(found)) => rows(found.into_iter().map(&row).collect()),
+    })
 }
 
-fn set_choice(page: Page, id: u32, group: String, found: Found, note: String) -> AnyView {
+fn set_choice(page: Page, id: u32, group: String, found: Found) -> AnyView {
     let session = page.session;
+    let note = rating_text(found.cr);
     let set = found.set.clone();
     let checked = derive(move || {
         let is = |saved: &Encounters| (saved.open().creature(id)).is_some_and(|row| row.set == set);

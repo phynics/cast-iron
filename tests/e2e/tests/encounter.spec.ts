@@ -9,7 +9,7 @@ const button = (area: Page | Locator, name: string | RegExp) =>
 const sheet = (page: Page) => page.locator(".tool-sheet:not([hidden])");
 const result = (page: Page) => page.locator(".encounter-line");
 const names = (page: Page) => page.locator(".encounter-creatures .encounter-name > span");
-const notes = (page: Page) => page.locator(".encounter-creatures .encounter-name > small");
+const notes = (page: Page) => page.locator(".encounter-creatures .encounter-name > small:nth-child(2)");
 const number = (area: Page | Locator, name: string) => area.getByRole("spinbutton", { name, exact: true });
 const toast = (page: Page) => page.locator(".encounter-view > .tool-toast");
 const goal = (page: Page, name: string) =>
@@ -20,15 +20,34 @@ async function expectResult(page: Page, ...parts: string[]) {
   await expect(result(page).locator("b, span")).toHaveText(parts);
 }
 
-/** Opens the sheet that adds creatures and finds one. */
-async function find(page: Page, name: string) {
-  const field = sheet(page).getByRole("searchbox", { name: "Find a creature" });
-  if (!(await field.isVisible())) await button(page, "Add a creature").click();
-  await field.fill(name);
-  await expect(sheet(page).getByRole("status").first()).toHaveText(/^\d.* creatures?$/);
+/** The creature list that adds to the encounter. */
+const list = (page: Page) => page.locator(".encounter-list");
+const listCount = (page: Page) => list(page).locator(".list-count");
+const found = (page: Page, name: string) => list(page).locator(".encounter-found").filter({ has: number(page, name) });
+
+async function openList(page: Page) {
+  await button(page, "Add a creature").click();
+  await expect(page.getByRole("heading", { name: "Add creatures", level: 1 })).toBeVisible();
+  await expect(listCount(page)).toHaveText(/creatures/);
 }
 
-const add = (page: Page, name: string) => button(sheet(page), `${name}: one more`).click();
+/** Finds a creature in the list that adds, and opens the list first. */
+async function find(page: Page, name: string) {
+  if (!(await list(page).isVisible())) await openList(page);
+  await list(page).getByRole("searchbox", { name: "Filter this list by name" }).fill(name);
+  await expect(page).toHaveURL(new RegExp(`name=${encodeURIComponent(name.split(" ")[0]).replace(/'/g, "(%27|')")}`));
+  await expect(listCount(page)).toHaveText(/^\d.* of .* creatures/);
+}
+
+const add = (page: Page, name: string) => button(page, `${name}: one more`).click();
+
+/** Goes back from the list to the encounter. */
+async function added(page: Page) {
+  await button(page, "Done").click();
+  await expect(page).toHaveURL(/#\/quick\/encounter$/);
+  await expect(result(page)).toBeVisible();
+}
+
 const done = (page: Page) => button(sheet(page), "Done").click();
 
 test.beforeEach(async ({ page, context }) => {
@@ -55,24 +74,37 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
   await expect(goal(page, "Challenging")).toHaveAttribute("aria-pressed", "true");
   await expectResult(page, "—", "CR —", "0 XP", "9,600 to Challenging");
 
+  // The goal opens the list at the creatures that it has room for, the strongest first.
+  await openList(page);
+  await expect(list(page).getByRole("button", { name: "CR: 1/8 to 10" })).toBeVisible();
+  await expect(list(page).locator(".letter-head").first()).toHaveText(/^CR 10 9,600 XP · fits 1×$/);
+  await expect(list(page).getByRole("combobox", { name: "Sort" })).toHaveValue("cr-desc");
   await find(page, "Stone Giant");
-  const plus = button(sheet(page), "Stone Giant: one more");
-  const before = [await top(plus), await top(sheet(page).getByRole("searchbox"))];
+  const plus = button(page, "Stone Giant: one more");
+  const before = await top(plus);
   await plus.click();
-  await expect(number(sheet(page), "Stone Giant")).toHaveValue("1");
-  expect([await top(plus), await top(sheet(page).getByRole("searchbox"))]).toEqual(before);
+  await expect(number(page, "Stone Giant")).toHaveValue("1");
+  expect(await top(plus)).toBe(before);
+  await expect(list(page).locator(".letter-head", { hasText: /^CR 8 / })).toHaveText("CR 8 4,800 XP · fits 1×");
   await find(page, "Gargoyle");
-  // The name adds one too.
-  await sheet(page).locator(".encounter-add").filter({ hasText: /^GargoyleCR 4 / }).click();
-  for (let more = 0; more < 3; more += 1) await add(page, "Gargoyle");
-  await expect(sheet(page).locator(".encounter-foot")).toHaveText("Challenging · CR 109,600 XP · Exactly Challenging");
-  await done(page);
+  for (let more = 0; more < 4; more += 1) await add(page, "Gargoyle");
+  await expect(list(page).locator(".encounter-foot")).toHaveText("Challenging · CR 109,600 XP · Exactly Challenging");
+  await expect(page.locator("#encounter-announcement"))
+    .toHaveText("Challenging, CR 10. 9,600 XP, 1,600 each. Exactly Challenging.");
+  await expect(list(page).locator(".letter-head", { hasText: /^CR 4 / })).toHaveText("CR 4 1,200 XP · 1,200 over");
+  // The name leads to the page, and Back to the list as it was.
+  await list(page).getByRole("link", { name: /^Gargoyle$/ }).click();
+  await expect(page.getByRole("heading", { name: "Gargoyle", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(number(page, "Gargoyle")).toHaveValue("4");
+  // `Done` leaves every choice of the list behind it.
+  await list(page).getByRole("combobox", { name: "Sort" }).selectOption("");
+  await expect(found(page, "Gargoyle").locator("small")).toHaveText("CR 4 · 1,200 XP");
+  await added(page);
 
   await expect(names(page)).toHaveText(["Stone Giant", "Gargoyle"]);
   await expect(notes(page)).toHaveText(["CR 8 · 4,800 XP", "CR 4 · 4 × 1,200 XP"]);
   await expectResult(page, "Challenging", "CR 10", "9,600 XP · 1,600 each", "Exactly Challenging");
-  await expect(page.locator("#encounter-announcement"))
-    .toHaveText("Challenging, CR 10. 9,600 XP, 1,600 each. Exactly Challenging.");
   // A second press takes the goal back.
   await goal(page, "Challenging").click();
   await expectResult(page, "Challenging", "CR 10", "9,600 XP · 1,600 each", "3,200 to Hard");
@@ -103,10 +135,10 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
 
 test("A creature without a CR asks for one, and a stat set brings its own", async ({ page }) => {
   await find(page, "Commander's Warhorse");
-  await expect(sheet(page).locator(".encounter-add small")).toHaveText("No CR");
+  await expect(found(page, "Commander's Warhorse").locator("small")).toHaveText("No CR");
   await add(page, "Commander's Warhorse");
-  await expect(sheet(page).locator(".encounter-foot")).toHaveText("—0 XP");
-  await done(page);
+  await expect(list(page).locator(".encounter-foot")).toHaveText("—0 XP");
+  await added(page);
   await expect(notes(page)).toHaveText(["Not counted: choose a CR"]);
   await expectResult(page, "—", "CR —", "0 XP · 1 not counted", "");
   await names(page).first().click();
@@ -121,13 +153,19 @@ test("A creature without a CR asks for one, and a stat set brings its own", asyn
 
   // The words of a name count in any order.
   await find(page, "air elemental");
-  await expect(button(sheet(page), "Elemental, Air, Large: one more")).toBeVisible();
+  await expect(button(page, "Elemental, Air, Large: one more")).toBeVisible();
   await find(page, "Aether Elemental");
-  await sheet(page).getByRole("button", { name: /^Aether ElementalCR 1 to 11|^Aether Elemental CR 1 to 11/ }).click();
-  await expect(sheet(page).locator(".encounter-add")).toHaveCount(6);
+  const sets = list(page).locator("details").filter({ hasText: "Aether Elemental" });
+  await expect(sets.locator("summary small")).toHaveText("CR 1 to 11 · 6 stat sets");
+  await sets.locator("summary").click();
+  await expect(sets.locator(".encounter-found")).toHaveCount(6);
   await add(page, "Large Aether Elemental");
-  await done(page);
-  await done(page);
+  await expect(sets.locator("summary .tool-row-value")).toHaveText("1");
+  await sets.getByRole("link", { name: "Open the page" }).click();
+  await expect(page.getByRole("heading", { name: "Aether Elemental", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(number(page, "Large Aether Elemental")).toHaveValue("1");
+  await added(page);
   await expect(names(page)).toHaveText(["Large Aether Elemental", "Commander's Warhorse"]);
   await names(page).first().click();
   await sheet(page).getByRole("button", { name: /^Stat set/ }).click();
@@ -213,12 +251,12 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   await expect(page.getByRole("button", { name: /^Party/ })).toHaveText("Party4 at level 6APL 6");
 
   await find(page, "Festering Ulunat");
-  await sheet(page).locator(".encounter-add").first().click();
-  for (const name of ["Ogre", "Gargoyle", "Stone Giant", "Spectre", "Ghoul", "Troll"]) {
+  await list(page).getByRole("button", { name: /: one more$/ }).first().click();
+  for (const name of ["Ogre", "Gargoyle", "Stone Giant", "Spectre", "Ghoul"]) {
     await find(page, name);
     await add(page, name);
   }
-  await done(page);
+  await added(page);
   await page.setViewportSize({ width: 390, height: 600 });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(50);
@@ -228,6 +266,23 @@ test("A party with mixed levels, small and large text, and a record that cannot 
     return !el.contains(document.elementFromPoint(box.x + 9, box.y + box.height / 2));
   });
   expect(covered).toBe(false);
+  // The list returns the reader to the place that they left, also after a choice in it.
+  await button(page, "Add a creature").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const place = await page.evaluate(() => scrollY);
+  expect(place).toBeGreaterThan(50);
+  await openList(page);
+  await list(page).getByRole("button", { name: /^Type: / }).click();
+  await list(page).getByRole("checkbox", { name: /^Type Undead,/ }).check();
+  await expect(listCount(page)).toHaveText(/^\d+ of /);
+  await list(page).getByRole("combobox", { name: "Sort" }).selectOption("cr");
+  await expect(page).toHaveURL(/sort=cr/);
+  await added(page);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(place);
+  await expect(button(page, "Add a creature")).toBeFocused();
+  await find(page, "Troll");
+  await add(page, "Troll");
+  await added(page);
+  await expect(names(page).filter({ hasText: /^Troll$/ })).toHaveCount(1);
   // The longest budgets there are: seven characters of level 20.
   await page.getByRole("button", { name: /^Party/ }).click();
   await button(sheet(page), "Another level").click();
@@ -238,6 +293,9 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   await expect(goal(page, "Epic")).toHaveText("Epic 1,228,800");
   await goal(page, "Epic").click();
   await expect(result(page).locator("span").last()).toHaveText(/ over Epic$/);
+  await button(page, /^Saved encounters/).click();
+  await sheet(page).getByRole("textbox", { name: "Name" }).fill("The door of the crypt below the old cathedral");
+  await done(page);
   const sizes = [[320, 700, ""], [320, 700, "200%"], [390, 844, ""], [844, 390, ""], [1280, 800, ""]] as const;
   for (const [width, height, size] of sizes) {
     await page.setViewportSize({ width, height });
@@ -257,7 +315,20 @@ test("A party with mixed levels, small and large text, and a record that cannot 
       expect(await top(xp), `numbers at ${width} px`).toBe(await top(toward));
     }
   }
+  // The list with its last line, small and with large text.
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await find(page, "ulunat");
+  for (const [width, height, size] of sizes) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, size);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(button(page, "Done")).toBeInViewport({ ratio: 1 });
+    const small = await list(page).locator(".encounter-found :is(a, button), .encounter-adds button").evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect()).filter((box) => box.height < 44 || box.width < 44).length);
+    expect(small, `controls at ${width} px ${size}`).toBe(0);
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await added(page);
 
   await writeMeta(page, "tool:encounter_builder", '{"version":2}');
   await page.reload();
@@ -268,4 +339,91 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   await button(sheet(page), "Delete").click();
   await expectResult(page, "—", "CR —", "0 XP", "");
   await expect.poll(async () => JSON.parse(await storedMeta(page, "tool:encounter_builder")).version).toBe(1);
+});
+
+test("Several encounters have names, copies and a text, and a removed one comes back", async ({ page }) => {
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: { writeText: async (text: string) => { document.body.dataset.copy = text; } },
+  }));
+  // A first visit has nothing to leave.
+  await expect(button(page, "New")).toHaveCount(0);
+  await expect(button(page, /^Saved encounters/)).toBeHidden();
+  await number(page, "Characters").fill("5");
+  await number(page, "Level").fill("7");
+  await find(page, "Spectre");
+  await add(page, "Spectre");
+  await find(page, "Ghoul");
+  await number(page, "Ghoul").fill("4");
+  await added(page);
+
+  await button(page, "Copy as text").click();
+  await expect(button(page, /^Copy as text/)).toContainText("Copied");
+  expect(await page.evaluate(() => document.body.dataset.copy)).toBe([
+    "Challenging, CR 8, 4,800 XP (960 each)", "5 at level 7, APL 7", "1 × Spectre, CR 7, 3,200 XP", "4 × Ghoul, CR 1, 1,600 XP",
+  ].join("\n"));
+  await button(page, "Ghoul: one more").click();
+  await expect(button(page, /^Copy as text/)).not.toContainText("Copied");
+  await button(page, "Ghoul: one less").click();
+
+  const saved = button(page, /^Saved encounters/);
+  const rows = sheet(page).locator(".tool-pick .tool-row-name");
+  await saved.click();
+  await expect(rows).toHaveText(["Spectre, 4 × GhoulCR 8 · 4,800 XP"]);
+  await sheet(page).getByRole("textbox", { name: "Name" }).fill("Crypt door");
+  await expect(rows).toHaveText(["Crypt doorCR 8 · 4,800 XP"]);
+  await button(sheet(page), "Duplicate Crypt door").click();
+  await expect(rows).toHaveText(["Crypt doorCR 8 · 4,800 XP", "Crypt door copyCR 8 · 4,800 XP"]);
+  await expect(sheet(page).getByRole("radio", { name: /^Crypt door copy/ })).toBeChecked();
+  await done(page);
+  await expect(page.getByRole("heading", { name: "Crypt door copy", level: 2 })).toBeVisible();
+  await button(page, "Spectre: one less").click();
+  await expect(names(page)).toHaveText(["Ghoul"]);
+
+  // A new one starts with the party, whose two numbers stand on the page again.
+  await button(page, "New").click();
+  await expect(names(page)).toHaveCount(0);
+  await expect(number(page, "Characters")).toHaveValue("5");
+  await expect(number(page, "Level")).toHaveValue("7");
+  await expect(toast(page)).toContainText("New encounter");
+  await button(page, "Add by CR").click();
+  await sheet(page).getByRole("combobox", { name: "CR" }).selectOption({ label: "9" });
+  await button(sheet(page), "Add").click();
+  await expect(saved).toHaveText("Saved encounters3");
+
+  // The first one is as it was.
+  await saved.click();
+  await sheet(page).getByRole("radio", { name: /^Crypt door CR 8|^Crypt doorCR 8/ }).check();
+  await done(page);
+  await expect(names(page)).toHaveText(["Spectre", "Ghoul"]);
+  await saved.click();
+  await button(sheet(page), "Remove Crypt door").click();
+  await expect(rows).toHaveText(["Crypt door copyCR 5 · 1,600 XP", "CR 9CR 9 · 6,400 XP"]);
+  const undo = sheet(page).locator(".tool-toast");
+  await expect(undo).toContainText("Removed Crypt door");
+  await button(undo, "Undo").click();
+  await expect(rows).toHaveCount(3);
+  await done(page);
+  await expect(names(page)).toHaveText(["Spectre", "Ghoul"]);
+
+  const stored = async () => JSON.parse((await storedMeta(page, "tool:encounter_builder")) ?? "{}").encounters
+    ?.map((one: { name: string; creatures: unknown[] }) => [one.name, one.creatures.length]);
+  await expect.poll(stored).toEqual([["Crypt door", 2], ["Crypt door copy", 1], ["", 1]]);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Crypt door", level: 2 })).toBeVisible();
+  await expect(saved).toHaveText("Saved encounters3");
+
+  // With large text the names keep the room of a word.
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await saved.click();
+  await expect(rows).toHaveCount(3);
+  const narrow = await rows.evaluateAll((all) => Math.min(...all.map((name) => name.getBoundingClientRect().width)));
+  expect(narrow).toBeGreaterThan(100);
+  await done(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+
+  // Without a clipboard the text stands there to copy by hand.
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
+  await button(page, "Copy as text").click();
+  await expect(page.getByLabel("Encounter to copy")).toContainText("Crypt door");
 });

@@ -28,6 +28,7 @@ app = [
   "Reference lists are lighter, and short titles stay whole with very large text.",
   "In Attack routine the parts of both sums of a roll start at the same height.",
   "Encounter keeps several named encounters and copies one as text.",
+  "Encounter adds creatures from the creature list, with its type and CR filters.",
 ]
 library = []
 

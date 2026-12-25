@@ -5,8 +5,8 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::encounter::saved::{
-    Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, matches,
-    range_text, rating_text, ratings,
+    Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
+    rating_text, ratings,
 };
 use crate::encounter::{Budget, Cr, Difficulty, Level};
 use crate::fmt::count;
@@ -25,6 +25,7 @@ mod party;
 mod picker;
 mod session;
 
+pub(crate) use picker::{Adding, Adds};
 use session::Open;
 pub(crate) use session::Session;
 
@@ -47,7 +48,6 @@ struct Page {
     /// The party stands in one row. It stays one until the reader leaves the page, so that no
     /// creature moves when the last one goes.
     settled: RwSignal<bool>,
-    shelf: RwSignal<picker::Shelf>,
     /// The input of the form that adds by CR.
     draft: RwSignal<by_cr::Draft>,
     library: StoredValue<Library, LocalStorage>,
@@ -68,17 +68,21 @@ impl Page {
 
     /// The last line of a sheet that changes the result, with the result.
     fn foot(self) -> Vec<AnyView> {
-        let result = self.result;
-        let said = view! {
-            <p class="encounter-foot">
-                <b>{words(derive(move || result.with(Outcome::headline)))}</b>
-                <span>{words(derive(move || result.with(Outcome::short_text)))}</span>
-            </p>
-        };
-        let mut foot = vec![said.into_fresh()];
+        let mut foot = vec![result_line(self.result)];
         foot.extend(self.sheets.done());
         foot
     }
+}
+
+/// `Challenging · CR 8` over `4,800 XP · 1,600 to Hard`
+fn result_line(result: Memo<Outcome>) -> AnyView {
+    view! {
+        <p class="encounter-foot">
+            <b>{words(derive(move || result.with(Outcome::headline)))}</b>
+            <span>{words(derive(move || result.with(Outcome::short_text)))}</span>
+        </p>
+    }
+    .into_fresh()
 }
 
 #[component]
@@ -99,7 +103,6 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
             }),
         ),
         settled: RwSignal::new(false),
-        shelf: RwSignal::new(picker::Shelf::Closed),
         draft: RwSignal::new(by_cr::Draft::default()),
         library: StoredValue::new_local(use_library()),
     };
@@ -204,12 +207,9 @@ fn main_parts(page: Page) -> AnyView {
         true => encounter.shown_name(),
         false => "Creatures".into(),
     });
-    let add = Row::act(
-        "Add a creature",
-        on(move |opener| {
-            (page.sheets).open(Sheet::new(move || picker::sheet(page)), opener);
-        }),
-    );
+    // `Done` in the list puts the focus back on the row with this id.
+    let add = Row::act("Add a creature", on(move |_| picker::open(session)));
+    let add = add.id("encounter-add".into());
     let by_cr = Row::act("Add by CR", on(move |opener| page.add_by_cr(opener)));
     view! {
         <div class="encounter-side">{vec![result(page), party::party(page)]}</div>

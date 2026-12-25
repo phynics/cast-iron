@@ -484,6 +484,28 @@ impl Outcome {
         }
     }
 
+    /// The highest rating of which the goal has room for one more. `None` without a goal, and when
+    /// it has no room.
+    pub(crate) fn room(&self) -> Option<Cr> {
+        match to_goal(self.total, self.apl?.budget(self.goal?)) {
+            ToGoal::Left(left) => Cr::of_xp(left),
+            ToGoal::Over(_) => None,
+        }
+    }
+
+    /// The XP of a rating, and what the goal has room for: `400 XP · fits 4×`, or by how much one
+    /// more is over it: `4,800 XP · 1,600 over`.
+    pub(crate) fn fit(&self, cr: Cr) -> String {
+        let one = xp(cr.xp());
+        let (Some(apl), Some(goal)) = (self.apl, self.goal) else {
+            return one;
+        };
+        match to_goal(self.total.saturating_add(cr.xp()), apl.budget(goal)) {
+            ToGoal::Left(left) => format!("{one} · fits {}×", count(left / cr.xp() + 1)),
+            ToGoal::Over(over) => format!("{one} · {} over", count(over)),
+        }
+    }
+
     /// `CR 8 · 4,800 XP`. Nothing without a creature that counts.
     pub(crate) fn list_text(&self) -> String {
         match self.cr() {
@@ -748,24 +770,6 @@ impl Encounters {
     }
 }
 
-/// The places of the creatures with this text in their name: those that start with it first, then
-/// those with a word that does, and last those with all its words, so that `air elemental` finds
-/// `Elemental, Air, Large`.
-pub(crate) fn matches<'a>(names: impl Iterator<Item = &'a str>, needle: &str) -> Vec<u32> {
-    let mut found: [Vec<u32>; 4] = Default::default();
-    for (place, name) in names.enumerate() {
-        let rank = match name.find(needle) {
-            Some(0) => 0,
-            Some(_) if name.contains(&format!(" {needle}")) => 1,
-            Some(_) => 2,
-            None if needle.split(' ').all(|word| name.contains(word)) => 3,
-            None => continue,
-        };
-        found[rank].push(place as u32);
-    }
-    found.concat()
-}
-
 /// `CR 1 to 11` for a creature that prints several ratings, from the lowest to the highest.
 pub(crate) fn range_text(ratings: &[Cr]) -> String {
     match (ratings.iter().min(), ratings.iter().max()) {
@@ -1024,15 +1028,10 @@ mod tests {
     }
 
     #[test]
-    fn names_that_start_with_the_text_come_first() {
-        let names = ["dire bat", "bat", "acrobat", "bat swarm"];
-        let find = |needle| matches(names.into_iter(), needle);
-        assert_eq!(find("bat"), [1, 3, 0, 2]);
-        assert_eq!(find(""), [0, 1, 2, 3]);
-        assert!(find("ghoul").is_empty());
-        assert_eq!(find("swarm bat"), [3]);
+    fn a_creature_with_several_ratings_says_their_range() {
         let ratings = ["11", "1", "3"].map(|cr| Cr::parse(cr).unwrap());
         assert_eq!(range_text(&ratings), "CR 1 to 11");
+        assert_eq!(range_text(&[]), "");
     }
 
     #[test]
@@ -1129,5 +1128,28 @@ mod tests {
             saved.open().copy_text(),
             "0 XP, 1 not counted\n4 at level 1, APL 1\n1 × bat, not counted"
         );
+    }
+
+    #[test]
+    fn a_goal_says_how_many_of_a_rating_fit() {
+        let mut saved = Encounters::default();
+        let cr = |text| Cr::parse(text).unwrap();
+        saved.open_mut().set_level(7);
+        assert_eq!(saved.open().result().room(), None);
+        assert_eq!(saved.open().result().fit(cr("7")), "3,200 XP");
+        saved.open_mut().goal = Some(Budget::Hard);
+        assert_eq!(saved.open().result().room(), Some(cr("9")));
+        assert_eq!(saved.open().result().fit(cr("9")), "6,400 XP · fits 1×");
+        saved.set_number_of(&found("spectre", Some("7")), 1);
+        saved.set_number_of(&found("ghoul", Some("1")), 4);
+        let result = saved.open().result();
+        assert_eq!(result.room(), Some(cr("5")));
+        assert_eq!(result.fit(cr("1")), "400 XP · fits 4×");
+        assert_eq!(result.fit(cr("5")), "1,600 XP · fits 1×");
+        assert_eq!(result.fit(cr("7")), "3,200 XP · 1,600 over");
+        saved.set_number_of(&found("spectre", Some("7")), 3);
+        let result = saved.open().result();
+        assert_eq!(result.room(), None);
+        assert_eq!(result.fit(cr("1")), "400 XP · 5,200 over");
     }
 }

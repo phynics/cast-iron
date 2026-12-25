@@ -1,202 +1,229 @@
-//! The sheet that adds creatures of the library. It stays open, so that several can be added.
+//! The creature list that adds to the encounter: what its rows, its headings and its last line are.
+//! The list itself, with its filters, is `views/live_list.rs`.
 
-use std::sync::Arc;
-
-use cast_iron_schema::EntryKind;
-use cast_iron_search::normalize;
+use cast_iron_schema::EntryStub;
 
 use super::*;
-use crate::library::{Library, LibraryError};
-use crate::list_filter::RowFacets;
+use crate::rating::SCALE;
+use crate::route::{self, GroupKey, ListSort};
+use crate::views::util::Shared;
 
-/// The creatures that the list shows at first, and that `Show more creatures` adds.
-const PAGE_SIZE: usize = 40;
+/// The history field of the entries that the reader made from the encounter on: 1 for the list as it
+/// opened, one more for each choice in it. `Done` goes back over them, so the encounter is where the
+/// reader left it.
+const STEP: &str = "encounterStep";
+
+/// The list for an encounter: with a goal, the creatures that it has room for, the strongest first.
+fn list_for(result: &Outcome) -> Route {
+    let Some(top) = result.room() else {
+        return Route::encounter_creatures(Vec::new());
+    };
+    let ratings = SCALE[..=top.place()].iter();
+    let ratings = ratings.map(|cr| ("cr".to_string(), cr.to_string()));
+    Route::encounter_creatures(ratings.collect()).with_sort(ListSort::RatingDown)
+}
+
+/// Goes from the encounter to the list.
+pub(super) fn open(session: Session) {
+    route::push(&list_for(&untrack(|| session.result())));
+    route::set_entry_mark(STEP, 1);
+}
+
+/// The list while it adds.
+#[derive(Clone, Copy)]
+pub(crate) struct Adding {
+    session: Session,
+    pub(crate) ready: Memo<bool>,
+    /// The number in [`STEP`] of the entry on screen. 0 when the reader did not come from the
+    /// encounter, such as with a link.
+    step: StoredValue<u32>,
+}
+
+impl Adding {
+    pub(crate) fn start() -> Self {
+        let session: Session = expect_context();
+        let keeper = session.keeper;
+        let step = StoredValue::new(0);
+        let current = route::use_route();
+        crate::views::util::effect(move || {
+            let here = current.with(|route| matches!(route, Route::BrowseKind { adds: true, .. }));
+            if !here {
+                return;
+            }
+            let last = step.get_value();
+            let mark = route::current_entry_mark(STEP);
+            // A new choice, or the first one after a link, which has no way back.
+            let mark = mark.or_else(|| (last > 0).then(|| route::set_entry_mark(STEP, last + 1)));
+            step.set_value(mark.unwrap_or(0));
+        });
+        session.refresh_on_mount();
+        let ready = memo(move || keeper.is_ready());
+        // The page of the encounter says what is wrong with its record.
+        crate::views::util::effect(move || {
+            if keeper.has_failed() && !ready.get() {
+                route::replace_as_new_page(&Route::Encounter);
+            }
+        });
+        Self {
+            session,
+            ready,
+            step,
+        }
+    }
+
+    /// What stands beside a rating in its heading.
+    pub(crate) fn heading(self, key: GroupKey) -> Option<Signal<String>> {
+        let GroupKey::Rating(Some(rating)) = key else {
+            return None;
+        };
+        let cr = Cr::parse(&rating.display())?;
+        Some(derive(move || self.session.result().fit(cr)))
+    }
+
+    /// The result, and the way back. It stays in view.
+    pub(crate) fn foot(self) -> AnyView {
+        let session = self.session;
+        let result = memo(move || session.result());
+        let done = move |_| match self.step.get_value() {
+            0 => route::push(&Route::Encounter),
+            steps => route::go_back_by(steps),
+        };
+        view! {
+            <div class="encounter-adds">
+                {result_line(result)}
+                {button("btn btn-primary", "Done", on(done))}
+            </div>
+            {announcer(
+                "encounter-announcement",
+                self.ready.into(),
+                memo(move || result.with(Outcome::spoken)),
+            )}
+        }
+        .into_fresh()
+    }
+}
+
+/// What the list knows of its rows, in their order.
+#[derive(Clone)]
+pub struct Adds {
+    adding: Adding,
+    rows: Shared<Vec<Listed>>,
+    /// The headings say the rating, so the rows do not.
+    by_rating: bool,
+}
 
 /// A creature of the library.
-pub(super) struct Listed {
-    entry: EntryId,
-    title: String,
-    search: String,
-    /// The book, when another creature has the same name.
-    book: Option<String>,
+struct Listed {
     /// The printed ratings. Several stat sets have several.
     ratings: Vec<Cr>,
+    /// The book, when another creature of the list has the same name.
+    book: Option<String>,
 }
 
-/// The creatures of the books that are on. They are read when the sheet first opens.
-#[derive(Clone)]
-pub(super) enum Shelf {
-    Closed,
-    Loading,
-    Open(Arc<Vec<Listed>>),
-    /// Why the library cannot be read.
-    Failed(&'static str),
-}
-
-impl Shelf {
-    fn all(&self) -> &[Listed] {
-        match self {
-            Self::Open(all) => all,
-            _ => &[],
-        }
-    }
-}
-
-/// The names come from the catalog and the ratings from the search index, so no entry is read.
-async fn list(library: &Library) -> Result<Vec<Listed>, LibraryError> {
-    let index = library.search_index().await?;
-    let stubs = library.entries_of_kind(EntryKind::Creature);
-    let stubs: Vec<_> = stubs.filter(|stub| library.is_stub_active(stub)).collect();
-    let ids: Vec<&str> = stubs.iter().map(|stub| stub.id.as_str()).collect();
-    let facets = RowFacets::read(&index, &["cr"], &ids);
-    let listed = stubs.iter().map(|stub| Listed {
-        entry: stub.id.clone(),
-        title: stub.title.clone(),
-        search: normalize(&stub.title),
-        book: (library.row_book(stub))
-            .and_then(|id| library.source(id))
-            .map(|book| book.title.clone()),
-        ratings: Vec::new(),
-    });
-    let mut listed: Vec<_> = listed.collect();
-    for value in facets.values("cr") {
-        if let Some(cr) = Cr::parse(&value.value) {
-            for &row in &value.rows {
-                listed[row].ratings.push(cr);
+impl Adds {
+    /// `ratings` and `books` are those of `stubs`.
+    pub(crate) fn new(
+        adding: Adding,
+        stubs: &[EntryStub],
+        ratings: Vec<Vec<Cr>>,
+        books: &[Option<String>],
+        by_rating: bool,
+    ) -> Self {
+        let title = |at: usize| stubs.get(at).map(|stub| stub.title.as_str());
+        let rows = ratings.into_iter().enumerate().map(|(at, ratings)| {
+            let is_same = |other: Option<usize>| other.and_then(title) == title(at);
+            let has_twin = is_same(Some(at + 1)) || is_same(at.checked_sub(1));
+            Listed {
+                ratings,
+                book: books[at].clone().filter(|_| has_twin),
             }
+        });
+        Self {
+            adding,
+            rows: Shared::new(rows.collect()),
+            by_rating,
         }
     }
-    cast_iron_sort::sort_by(&mut listed, |a, b| {
-        a.search.cmp(&b.search).then_with(|| a.entry.cmp(&b.entry))
-    });
-    let names: Vec<_> = listed.iter().map(|one| one.search.clone()).collect();
-    for (at, one) in listed.iter_mut().enumerate() {
-        let same = |other: Option<&String>| other == Some(&names[at]);
-        if !same(names.get(at + 1)) && !same(at.checked_sub(1).and_then(|at| names.get(at))) {
-            one.book = None;
-        }
-    }
-    Ok(listed)
-}
 
-fn load(page: Page) {
-    page.shelf.set(Shelf::Loading);
-    let library = page.library.get_value();
-    leptos::task::spawn_local(async move {
-        let read = match list(&library).await {
-            Ok(all) => Shelf::Open(Arc::new(all)),
-            Err(error) => Shelf::Failed(error.reader_message()),
+    pub(crate) fn heading(&self, key: GroupKey) -> Option<Signal<String>> {
+        self.adding.heading(key)
+    }
+
+    pub(crate) fn row(&self, at: usize, stub: &EntryStub) -> AnyView {
+        let Listed { ratings, book } = &self.rows[at];
+        let session = self.adding.session;
+        let note = |rating: String| {
+            let parts = [Some(rating), book.clone()].into_iter().flatten();
+            let parts: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
+            parts.join(" · ")
         };
-        page.shelf.try_set(read);
-    });
-}
-
-pub(super) fn sheet(page: Page) -> AnyView {
-    let shelf = page.shelf;
-    if shelf.with_untracked(|shelf| matches!(shelf, Shelf::Closed | Shelf::Failed(_))) {
-        load(page);
-    }
-    let query = RwSignal::new(String::new());
-    let limit = RwSignal::new(PAGE_SIZE);
-    let found = memo(move || {
-        let needle = query.with(|query| normalize(query));
-        shelf.with(|shelf| {
-            let names = shelf.all().iter().map(|one| one.search.as_str());
-            matches(names, &needle)
-        })
-    });
-    let shown = derive(move || {
-        let limit = limit.get();
-        found.with(|found| found.iter().take(limit).copied().collect::<Vec<_>>())
-    });
-    let row = move |place: u32| {
-        shelf.with_untracked(|shelf| match shelf.all().get(place as usize) {
-            Some(listed) => creature_row(page, listed),
-            None => ().into_any(),
-        })
-    };
-    let status = derive(move || {
-        shelf.with(|shelf| match shelf {
-            Shelf::Closed | Shelf::Loading => "Loading creatures…".to_string(),
-            Shelf::Failed(why) => why.to_string(),
-            Shelf::Open(_) => match found.with(Vec::len) {
-                0 => "No matching creatures.".into(),
-                count => crate::fmt::pluralize(count, "creature", "creatures"),
-            },
-        })
-    });
-    let has_some = derive(move || found.with(|found| !found.is_empty()));
-    let failed = derive(move || shelf.with(|shelf| matches!(shelf, Shelf::Failed(_))));
-    let find = move |event| {
-        query.set(event_target_value(&event));
-        limit.set(PAGE_SIZE);
-    };
-    let retry = move |_| {
-        // The button goes away with its press.
-        page.sheets.focus_title();
-        load(page);
-    };
-    let more = move |_| limit.update(|limit| *limit += PAGE_SIZE);
-    let body = vec![
-        view! {
-            <input type="search" class="tool-find" aria-label="Find a creature" placeholder="Find a creature" autofocus
-                autocomplete="off" autocapitalize="off" spellcheck="false" on:input=find />
+        if ratings.len() > 1 {
+            let count = format!("{} · {} stat sets", range_text(ratings), ratings.len());
+            return sets_row(session, stub, note(count));
         }
-        .into_fresh(),
-        view! { <p class="tool-note" class:sr-only=move || has_some.get() role="status">{words(status)}</p> }
-            .into_fresh(),
-        when(failed, vec![button("btn", "Retry", on(retry))]),
-        when(has_some, vec![rows(vec![keyed(shown, row)])]),
-        when(
-            derive(move || found.with(Vec::len) > limit.get()),
-            vec![button("btn", "Show more creatures", on(more))],
-        ),
-    ];
-    (page.sheets).frame(words("Add a creature"), ().into_any(), body, page.foot())
-}
-
-fn creature_row(page: Page, listed: &Listed) -> AnyView {
-    let entry = listed.entry.clone();
-    let with_book = |rating: String| match &listed.book {
-        Some(book) => format!("{rating} · {book}"),
-        None => rating,
-    };
-    if listed.ratings.len() < 2 {
-        let cr = listed.ratings.first().copied();
+        let cr = ratings.first().copied();
+        let rating = match cr {
+            Some(_) if self.by_rating => String::new(),
+            _ => rating_text(cr),
+        };
         let found = Found {
-            entry,
-            name: listed.title.clone(),
+            entry: stub.id.clone(),
+            name: stub.title.clone(),
             set: None,
             cr,
         };
-        return found_row(page, found, with_book(rating_text(cr)));
+        let href = Route::entry(stub.id.clone()).href();
+        found_row(session, found, note(rating), Some(href))
     }
-    let count = {
-        let entry = entry.clone();
-        derive(move || {
-            let number = (page.session.saved).with(|saved| saved.open().number_of_entry(&entry));
-            if number == 0 {
-                String::new()
-            } else {
-                number.to_string()
-            }
-        })
-    };
-    let open = move |opener| {
-        let entry = entry.clone();
-        let sheet = Sheet::new(move || creature::sets_sheet(page, entry.clone(), None));
-        page.sheets.open(sheet, opener);
-    };
-    Row::open(listed.title.clone(), on(open))
-        .note(with_book(range_text(&listed.ratings)))
-        .value(count)
-        .view()
 }
 
-/// A creature that a press adds, with its number. The room for the number is there from the start,
-/// so that nothing moves with the first press.
-pub(super) fn found_row(page: Page, found: Found, note: String) -> AnyView {
-    let saved = page.session.saved;
+/// A creature that prints several stat sets. They are read when the row opens.
+fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
+    let id = StoredValue::new(stub.id.clone());
+    let library = StoredValue::new_local(use_library());
+    let count = derive(move || {
+        let number = id.with_value(|id| session.saved.with(|s| s.open().number_of_entry(id)));
+        match number {
+            0 => String::new(),
+            number => number.to_string(),
+        }
+    });
+    let opened = RwSignal::new(false);
+    let list = live(move || {
+        if !opened.get() {
+            return ().into_any();
+        }
+        let entry = id.get_value();
+        let page = Route::entry(entry.clone()).href();
+        let sets = creature::with_sets(library.get_value(), entry, move |found| {
+            let note = rating_text(found.cr);
+            found_row(session, found, note, None)
+        });
+        view! { {sets}{Row::link("Open the page", page).view()} }.into_any()
+    });
+    let toggle = move |event: web_sys::Event| {
+        let fold: web_sys::HtmlDetailsElement = event_target(&event);
+        if fold.open() {
+            opened.set(true);
+        }
+    };
+    view! {
+        <details class="encounter-sets" data-keep=stub.id.to_string() on:toggle=toggle>
+            <summary class="tool-row">
+                <span class="tool-row-name">{stub.title.clone()}<small>{note}</small></span>
+                <span class="tool-row-value">{words(count)}</span>
+                {icons::chevron_down("tool-row-chevron")}
+            </summary>
+            {list}
+        </details>
+    }
+    .into_fresh()
+}
+
+/// A creature with its number. The room for minus and the number is there from the start, so that
+/// nothing moves with the first press on plus. With `href` its name leads to its page.
+fn found_row(session: Session, found: Found, note: String, href: Option<String>) -> AnyView {
+    let saved = session.saved;
     let name = found.name.clone();
     let found = StoredValue::new(found);
     let number =
@@ -204,17 +231,39 @@ pub(super) fn found_row(page: Page, found: Found, note: String) -> AnyView {
     let set = on(move |number| {
         found.with_value(|found| saved.update(|saved| saved.set_number_of(found, number)));
     });
-    let add = move |_| set.run((number.get_untracked() + 1).min(MAX_NUMBER.into()));
-    let head = view! {
-        <button type="button" class="tool-row-name encounter-name encounter-add" on:click=add>
-            {name.clone()}<small>{note}</small>
-        </button>
+    let text = view! { <span>{name.clone()}</span><small>{note}</small> };
+    let head = match href {
+        Some(href) => {
+            view! { <a class="tool-row-name encounter-name" href=href>{text}</a> }.into_any()
+        }
+        None => view! { <span class="tool-row-name">{text}</span> }.into_any(),
     };
     let step = step(name, number, set)
         .count(0, MAX_NUMBER.into())
-        .head(head.into_fresh());
+        .head(head);
     view! {
         <div class="encounter-found" data-none=move || (number.get() == 0).then_some("")>{step.view()}</div>
     }
     .into_fresh()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_goal_opens_the_list_at_what_it_has_room_for() {
+        let mut saved = Encounters::default();
+        let list = |saved: &Encounters| list_for(&saved.open().result()).href();
+        assert_eq!(list(&saved), "#/quick/encounter/creatures");
+        saved.open_mut().goal = Some(Budget::Easy);
+        // Easy for level 1 is CR 1/2.
+        let rest = "facet=cr:1%2F8&facet=cr:1%2F6&facet=cr:1%2F4&facet=cr:1%2F3&facet=cr:1%2F2";
+        assert_eq!(
+            list(&saved),
+            format!("#/quick/encounter/creatures?{rest}&sort=cr-desc")
+        );
+        saved.add_by_cr("", Cr::ONE, 1);
+        assert_eq!(list(&saved), "#/quick/encounter/creatures");
+    }
 }
