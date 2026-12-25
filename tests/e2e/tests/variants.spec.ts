@@ -5,6 +5,7 @@ import {
   openQuickSearch,
   quickField,
   quickOptions,
+  quickSearch,
   waitControlled,
   waitHomeIdle,
   waitReady,
@@ -125,7 +126,9 @@ test("a variant names only its direct base, and its own text still links it", as
   await page.goto("#/");
   await openQuickSearch(page);
   await quickField(page).fill("mass cure moderate wounds");
-  const suggestion = quickOptions(page).filter({
+  // The last row repeats the typed words, and a viewed row stands here until the results come.
+  await expect(quickSearch(page).locator(".quick-search-all")).toBeVisible();
+  const suggestion = quickOptions(page).and(page.locator(":not(.quick-search-all)")).filter({
     has: page.locator(".quick-search-name", { hasText: "Mass Cure Moderate Wounds" }),
   });
   await expect(suggestion).toHaveCount(1);
