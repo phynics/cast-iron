@@ -151,6 +151,10 @@ pub struct UpdateCheckRecord {
     /// offline.
     #[serde(default)]
     pub known_notes: Vec<ReleaseNotes>,
+    /// The app build, its shell hash, that made the last check that got an answer. A record
+    /// without it counts as another build's.
+    #[serde(default)]
+    pub build: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1805,6 +1809,7 @@ mod tests {
                 date: Some("2027-01-04".into()),
                 notes: vec!["Rules.".into()],
             }],
+            build: Some("abc".into()),
         };
         let json = serde_json::to_string(&record).unwrap();
         assert_eq!(
@@ -1817,6 +1822,7 @@ mod tests {
         assert_eq!(read.last_checked, 1.5);
         assert_eq!(read.known_version, None);
         assert_eq!(read.known_bytes, 0);
+        assert_eq!(read.build, None);
         // v1.0.0 stored the offer without notes.
         let offer =
             r#"{"last_checked":1.5,"known_version":"vabc","known_bytes":42,"known_label":"v1"}"#;

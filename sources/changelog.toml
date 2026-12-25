@@ -32,6 +32,7 @@ app = [
   "The app icon is redrawn: sharp in a browser tab, and without blocks at the edge of the round Android icon.",
   "Recent searches and the update switch survive a storage failure.",
   "Recently viewed pages are no longer lost when the device cannot read them.",
+  "After an app update, the app checks for new rules at once.",
 ]
 library = []
 

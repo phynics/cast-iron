@@ -2,8 +2,8 @@
 //! one network request the app makes on its own.
 //!
 //! The owner narrowed the offline rule for this (#206): the automatic check is on by default,
-//! can be switched off, runs at most once a day, only while online, and fetches only the app's
-//! own `content/manifest.json`. It never downloads the library; downloading still needs a tap.
+//! can be switched off, runs at most once a day, and once for each new app build, only while
+//! online, and fetches only the app's own `content/manifest.json`. It never downloads the library; downloading still needs a tap.
 //! It never blocks a read and failures stay in Settings.
 
 use crate::app::{AppCtx, Boot, use_app};
@@ -29,9 +29,24 @@ const AUTO_UNREAD: &str =
 const AUTO_UNSAVED: &str = "Could not save this setting.";
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
-/// asked; a clock that went backwards waits instead of asking again.
-pub fn should_check(now: f64, last_checked: Option<f64>, online: bool, enabled: bool) -> bool {
-    enabled && online && last_checked.is_none_or(|last| now - last >= CHECK_INTERVAL_MS)
+/// asked; a clock that went backwards waits instead of asking again. A new build asks at once,
+/// because a release often brings a new app and a new library together.
+pub fn should_check(
+    now: f64,
+    last_checked: Option<f64>,
+    new_build: bool,
+    online: bool,
+    enabled: bool,
+) -> bool {
+    enabled
+        && online
+        && (new_build || last_checked.is_none_or(|last| now - last >= CHECK_INTERVAL_MS))
+}
+
+/// Whether the running build is one that has had no answer yet. An unknown running build is not
+/// new: without a service worker there is nothing to compare.
+pub fn is_new_build(running: Option<&str>, checked: Option<&str>) -> bool {
+    running.is_some() && running != checked
 }
 
 /// Whether a half-downloaded version that an earlier session left behind (`pending_install`) is
@@ -159,6 +174,10 @@ pub struct UpdateCtx {
     /// This Reader opened on an update that just finished. The header says so until the reader
     /// has been to Settings.
     pub updated: RwSignal<bool>,
+    /// The shell hash of the running app, when its service worker answered.
+    running_build: StoredValue<Option<String>>,
+    /// The build of the last check that got an answer.
+    checked_build: StoredValue<Option<String>>,
     /// The active library's version, which a check compares against the manifest.
     active_version: RwSignal<String>,
     app: AppCtx,
@@ -183,17 +202,22 @@ impl UpdateCtx {
             progress: RwSignal::new(Progress::default()),
             result: RwSignal::new(""),
             updated: RwSignal::new(false),
+            running_build: StoredValue::new(None),
+            checked_build: StoredValue::new(None),
             active_version: RwSignal::new(active.content_version),
             app,
         };
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
             let auto = store::auto_update_check_enabled().await.ok();
+            let running = js::shell_info(false).await.map(|info| info.version);
             if ctx.is_gone() {
                 return;
             }
             ctx.show_auto(auto);
+            ctx.running_build.set_value(running);
             if let Some(record) = &record {
+                ctx.checked_build.set_value(record.build.clone());
                 ctx.last_checked.set(Some(record.last_checked));
                 ctx.show_known(record);
             }
@@ -227,6 +251,10 @@ impl UpdateCtx {
         if should_check(
             js::now_ms(),
             self.last_checked.get_untracked(),
+            is_new_build(
+                self.running_build.get_value().as_deref(),
+                self.checked_build.get_value().as_deref(),
+            ),
             self.app.online.get_untracked(),
             self.auto.get_untracked() == Some(true),
         ) {
@@ -302,7 +330,12 @@ impl UpdateCtx {
         {
             install::discard_pending(&previous.version).await;
         }
+        // A check that failed leaves the new build due.
+        if result.is_ok() {
+            self.checked_build.set_value(self.running_build.get_value());
+        }
         let record = UpdateCheckRecord {
+            build: self.checked_build.get_value(),
             last_checked: checked_at,
             known_version: found
                 .as_ref()
@@ -507,16 +540,31 @@ mod tests {
     #[test]
     fn checks_once_a_day_only_when_online_and_enabled() {
         let day = CHECK_INTERVAL_MS;
-        assert!(should_check(0.0, None, true, true));
-        assert!(!should_check(0.0, None, false, true));
-        assert!(!should_check(0.0, None, true, false));
-        assert!(!should_check(day - 1.0, Some(0.0), true, true));
-        assert!(should_check(day, Some(0.0), true, true));
-        assert!(should_check(day + 5.0, Some(0.0), true, true));
+        assert!(should_check(0.0, None, false, true, true));
+        assert!(!should_check(0.0, None, false, false, true));
+        assert!(!should_check(0.0, None, false, true, false));
+        assert!(!should_check(day - 1.0, Some(0.0), false, true, true));
+        assert!(should_check(day, Some(0.0), false, true, true));
+        assert!(should_check(day + 5.0, Some(0.0), false, true, true));
         // A clock that moved backwards waits instead of asking again.
-        assert!(!should_check(0.0, Some(day), true, true));
+        assert!(!should_check(0.0, Some(day), false, true, true));
         // Neither the online state nor the switch can be papered over by an old timestamp.
-        assert!(!should_check(day, Some(0.0), false, true));
-        assert!(!should_check(day, Some(0.0), true, false));
+        assert!(!should_check(day, Some(0.0), false, false, true));
+        assert!(!should_check(day, Some(0.0), false, true, false));
+    }
+
+    #[test]
+    fn a_new_build_asks_at_once_but_only_online_and_enabled() {
+        let asked_now = Some(0.0);
+        assert!(should_check(1.0, asked_now, true, true, true));
+        assert!(!should_check(1.0, asked_now, true, false, true));
+        assert!(!should_check(1.0, asked_now, true, true, false));
+        assert!(!should_check(1.0, asked_now, false, true, true));
+        // A record from before the field is another build's; an unknown running build is not new.
+        assert!(is_new_build(Some("b"), None));
+        assert!(is_new_build(Some("b"), Some("a")));
+        assert!(!is_new_build(Some("b"), Some("b")));
+        assert!(!is_new_build(None, Some("a")));
+        assert!(!is_new_build(None, None));
     }
 }
