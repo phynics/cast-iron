@@ -270,7 +270,7 @@ test("Offline, the automatic check asks for nothing and Settings still works", a
 });
 
 /** The `h2` texts of Settings, in page order (#584). */
-const SECTIONS = ["Version & updates", "Appearance", "Books", "Library", "Install", "Storage", "Help"];
+const SECTIONS = ["Version & updates", "Appearance", "Books", "Library", "Install", "Backup", "Storage", "Help"];
 
 async function expectSettingsPage(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { level: 1, name: "Settings", exact: true })).toBeVisible();

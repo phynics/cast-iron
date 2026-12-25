@@ -7,12 +7,12 @@
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::attack_routine::{Roster, Source, Undo, Worksheet, saved::SavedCharacters};
+use crate::store;
 use crate::views::saved_record::{self, Failure};
 
 use super::editor::Draft;
 
-/// The name is from version 1.0, which saved only weapons.
-const KEY: &str = "attack_routine_weapons";
+const KEY: &str = store::KEY_ATTACK_ROUTINE;
 const WHAT: &str = "characters";
 
 #[derive(Clone, Copy)]
@@ -46,7 +46,7 @@ impl Session {
         let session = Self::new();
         provide_context(session);
         crate::views::util::effect(move || {
-            let text = session.roster(text);
+            let text = session.roster(Roster::record);
             if session.record.with(Option::is_some)
                 && session.known.with_value(|known| *known != text)
             {
@@ -63,7 +63,7 @@ impl Session {
             draft: RwSignal::new(Draft::default()),
             others: RwSignal::new(Vec::new()),
             undo: RwSignal::new(None),
-            known: StoredValue::new(text(&Roster::default())),
+            known: StoredValue::new(Roster::default().record()),
             record: RwSignal::new(None),
             loading: RwSignal::new(false),
             saving: RwSignal::new(false),
@@ -217,7 +217,7 @@ impl Session {
                 self.failure.set(None);
                 let roster = untrack(|| self.roster(Roster::clone)).restore(saved);
                 // An older record stays as it is until the reader changes something.
-                self.known.set_value(text(&roster));
+                self.known.set_value(roster.record());
                 self.set_roster(roster);
                 self.record.set(Some(raw));
             }
@@ -291,11 +291,6 @@ impl Session {
     }
 }
 
-fn text(roster: &Roster) -> String {
-    let saved = SavedCharacters::of(&roster.current, &roster.others);
-    serde_json::to_string(&saved).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,10 +303,11 @@ mod tests {
             base: "1d6".into(),
             ..Weapon::default()
         });
-        text(&Roster {
+        Roster {
             current: sheet,
             others: Vec::new(),
-        })
+        }
+        .record()
     }
 
     #[test]

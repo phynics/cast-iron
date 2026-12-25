@@ -4,6 +4,7 @@ pub mod active_books;
 pub mod archetype_list;
 pub(crate) mod attack_routine;
 pub mod backlinks;
+mod backup;
 pub mod book;
 pub mod book_find;
 pub mod book_list;

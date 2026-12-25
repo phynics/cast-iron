@@ -2,7 +2,8 @@
 //!
 //! Database `cast-iron`, version 1:
 //! - `meta`: out-of-line string keys. `active_library`, `pending_install`, `theme`,
-//!   `spell_density`, `update_check`, `auto_update_check`, `recent`, `continue_points`.
+//!   `spell_density`, `update_check`, `auto_update_check`, `recent`, `continue_points` and the
+//!   other `KEY_…` constants. `backup.rs` says for each one whether a backup file holds it.
 //! - `bookmarks`: key path `entry_id`.
 //! - `collections`: key path `id`. Still created, never read or written: the collections
 //!   feature was dropped (2026-11-16). Records in an old profile stay in place, unread.
@@ -10,6 +11,7 @@
 //! To change the shape, raise [`DB_VERSION`] and add an `if old_version < N` step in
 //! [`stores_to_create`] and [`upgrade`]. Never edit an earlier step.
 
+use crate::backup::{self, Device, Plan, Undo};
 use crate::js;
 use crate::reading_place::Place;
 use cast_iron_schema::{AliasIndex, EntryId, EntryKind, ReleaseNotes};
@@ -56,6 +58,14 @@ pub const KEY_UPDATE_CHECK: &str = "update_check";
 pub const KEY_AUTO_UPDATE_CHECK: &str = "auto_update_check";
 /// The launches and the last install that Settings, Diagnostics shows (#423). Local only.
 pub const KEY_DIAGNOSTICS: &str = "diagnostics";
+/// The saved work of the tools, one text record each. The first name is from version 1.0, which
+/// saved only weapons.
+pub const KEY_ATTACK_ROUTINE: &str = "attack_routine_weapons";
+pub const KEY_SPELLCASTING: &str = "spellcasting_worksheet";
+pub const KEY_FRACTIONAL_BONUSES: &str = "fractional_bonuses";
+/// The key of a later tool is this and the name that the tool has in a backup file, so that an app
+/// from before the tool can keep its record (`backup.rs`).
+pub const TOOL_PREFIX: &str = "tool:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -388,6 +398,11 @@ impl Tx {
 
     fn store(&self, name: &str) -> Result<IdbObjectStore> {
         Ok(self.tx.object_store(name)?)
+    }
+
+    /// Takes back what the transaction wrote.
+    fn abort(&self) {
+        let _ = self.tx.abort();
     }
 
     /// Waits for the commit. Dropping the transaction without this loses the failure signal.
@@ -1210,6 +1225,106 @@ pub async fn migrate_entry_ids(
     .await?;
     tx.finish().await?;
     Ok(plan.changed())
+}
+
+// ---- backup ----------------------------------------------------------------------------------
+
+/// The records that a backup file can hold, in one transaction.
+async fn read_device(tx: &Tx) -> Result<Device> {
+    let text = |value: &JsValue| js_sys::JSON::stringify(value).ok()?.as_string();
+    let stars = request(tx.store(BOOKMARKS)?.get_all().map_err(Into::into)).await?;
+    let meta = tx.store(META)?;
+    // Both answers are in the order of the keys.
+    let keys = request(meta.get_all_keys().map_err(Into::into)).await?;
+    let values = request(meta.get_all().map_err(Into::into)).await?;
+    let mut device = Device::default();
+    for star in js_sys::Array::from(&stars) {
+        device.stars.extend(text(&star));
+    }
+    let values = js_sys::Array::from(&values);
+    for (key, value) in js_sys::Array::from(&keys).iter().zip(values.iter()) {
+        if let Some(key) = key.as_string().filter(|key| backup::is_in(key))
+            && let Some(value) = text(&value)
+        {
+            device.meta.insert(key, value);
+        }
+    }
+    Ok(device)
+}
+
+/// Runs the requests of one transaction. An error takes back all of them.
+async fn all_or_nothing<T>(tx: Tx, work: impl AsyncFnOnce(&Tx) -> Result<T>) -> Result<T> {
+    match work(&tx).await {
+        Ok(done) => tx.finish().await.map(|()| done),
+        Err(error) => {
+            tx.abort();
+            Err(error)
+        }
+    }
+}
+
+pub async fn backup_device() -> Result<Device> {
+    let tx = Tx::begin(&[BOOKMARKS, META], false).await?;
+    all_or_nothing(tx, read_device).await
+}
+
+async fn put_json(store: &IdbObjectStore, json: &str, key: Option<&str>) -> Result<()> {
+    let value = js_sys::JSON::parse(json)?;
+    let put = match key {
+        Some(key) => store.put_with_key(&value, &JsValue::from_str(key)),
+        None => store.put(&value),
+    };
+    request(put.map_err(Into::into)).await.map(|_| ())
+}
+
+/// Writes a backup in one transaction. `plan` works out the change from the records as they are in it:
+/// another tab may have changed them since the reader saw the list. A plan with other lines than
+/// `shown` writes nothing and comes back, for the reader to look at.
+pub async fn restore(
+    plan: &dyn Fn(&Device) -> Plan,
+    shown: &Plan,
+) -> Result<std::result::Result<Undo, Plan>> {
+    let tx = Tx::begin(&[BOOKMARKS, META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let device = read_device(tx).await?;
+        let plan = plan(&device);
+        if plan.lines != shown.lines {
+            return Ok(Err(plan));
+        }
+        let (stars, meta) = (tx.store(BOOKMARKS)?, tx.store(META)?);
+        for (_, star) in &plan.stars {
+            put_json(&stars, star, None).await?;
+        }
+        for (key, value) in plan.writes.iter().flat_map(|write| &write.values) {
+            put_json(&meta, value, Some(key)).await?;
+        }
+        Ok(Ok(Undo::of(&plan, &device)))
+    })
+    .await
+}
+
+/// Takes a restore back, but not a record that has changed since. Gives the names of those.
+pub async fn undo_restore(undo: &Undo) -> Result<Vec<String>> {
+    let tx = Tx::begin(&[BOOKMARKS, META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let device = read_device(tx).await?;
+        let (back, stay) = undo.split(&device);
+        let (stars, meta) = (tx.store(BOOKMARKS)?, tx.store(META)?);
+        for id in undo.stars_to_remove(&device) {
+            request(stars.delete(&JsValue::from_str(id)).map_err(Into::into)).await?;
+        }
+        for value in back {
+            match &value.before {
+                Some(before) => put_json(&meta, before, Some(&value.key)).await?,
+                None => {
+                    let key = JsValue::from_str(&value.key);
+                    request(meta.delete(&key).map_err(Into::into)).await?;
+                }
+            }
+        }
+        Ok(stay)
+    })
+    .await
 }
 
 #[cfg(test)]

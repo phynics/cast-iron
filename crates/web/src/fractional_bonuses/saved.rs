@@ -222,6 +222,11 @@ impl Classes {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// `2 classes`, for the list of a restore. Nothing without a class.
+    pub(crate) fn summary(&self) -> Option<String> {
+        (!self.rows.is_empty()).then(|| crate::fmt::pluralize(self.rows.len(), "class", "classes"))
+    }
+
     /// Adds a class with one level and returns its id: one of the library, or one of the reader's own.
     pub(crate) fn add(&mut self, class: Option<(EntryId, String)>) -> u32 {
         self.last_id += 1;
