@@ -19,10 +19,11 @@
 
 [[release]]
 version = "1.4.0"
+date = "2026-12-25"
 corpus = "v0.1.90"
 app = [
   "Settings can save your stars, books, tools and settings to a file and restore them.",
-  "Encounter shows the CR, XP and difficulty of the creatures for your party.",
+  "The new Encounter tool shows the CR, XP and difficulty of creatures for your party.",
   "Race pages open with a card of ability scores, size, speed, vision and languages.",
   "An index on a race page leads to every trait and to the alternate traits.",
   "Race pages no longer scroll sideways at very large text.",
@@ -37,7 +38,7 @@ app = [
   "After an app update, the app checks for new rules at once.",
   "Dark in Settings has the same background as a dark system.",
   "Class pages link to the bonus spells for a high ability below the spells per day.",
-  "Tools and book pages read less when you return to them.",
+  "Tools and book pages keep what they have read when you return to them.",
   "The attack routine no longer loses changes after a failed read of the characters.",
 ]
 library = []
