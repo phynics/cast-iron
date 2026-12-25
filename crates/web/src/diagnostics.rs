@@ -39,7 +39,8 @@ pub struct InstallRecord {
     pub resumed_files: u32,
     /// The size of the whole library.
     pub bytes: u64,
-    /// The bytes that the download had to fetch: the library minus the files already there.
+    /// The bytes that the download had to fetch: the library minus the files already there and
+    /// those copied from the installed library.
     pub downloaded_bytes: u64,
     /// What `navigator.storage.persist()` answered when the install asked.
     pub persist_granted: bool,

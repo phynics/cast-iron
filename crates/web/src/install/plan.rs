@@ -172,6 +172,38 @@ pub fn damage_detail(damaged: &[DamagedFile]) -> String {
     text
 }
 
+/// For each file of `next`, the row of the `installed` library that holds the same bytes by its
+/// SHA-256 and size. An update copies that file instead of downloading it. The paths differ,
+/// because each starts with the version of its library.
+pub fn installed_sources(
+    next: &ContentManifest,
+    installed: &ContentManifest,
+) -> Vec<Option<usize>> {
+    next.files
+        .iter()
+        .map(|file| {
+            installed
+                .files
+                .iter()
+                .position(|old| old.sha256 == file.sha256 && old.bytes == file.bytes)
+        })
+        .collect()
+}
+
+/// The bytes that an install of `next` downloads: the whole library, without the files that the
+/// installed one already holds. A file that is damaged there is downloaded on top of this.
+pub fn download_bytes(next: &ContentManifest, installed: Option<&ContentManifest>) -> u64 {
+    let Some(installed) = installed else {
+        return next.total_bytes;
+    };
+    next.files
+        .iter()
+        .zip(installed_sources(next, installed))
+        .filter(|(_, source)| source.is_none())
+        .map(|(file, _)| file.bytes)
+        .sum()
+}
+
 /// Work scheduling over a validated manifest. Index `i` identifies `manifest.files[i]`.
 #[derive(Debug, Clone)]
 pub struct InstallPlan {
@@ -181,6 +213,9 @@ pub struct InstallPlan {
     /// Bytes that the current attempt for each file has received. They move the progress bar and
     /// prove nothing: only `verified` counts a file as done.
     received: Vec<u64>,
+    /// The row of the installed library that each file is copied from. Such a file is not part of
+    /// the download, so the progress leaves it out.
+    installed: Vec<Option<usize>>,
 }
 
 impl InstallPlan {
@@ -192,6 +227,7 @@ impl InstallPlan {
             verified: vec![false; n],
             claimed: vec![false; n],
             received: vec![0; n],
+            installed: vec![None; n],
         })
     }
 
@@ -205,6 +241,21 @@ impl InstallPlan {
 
     pub fn file_count(&self) -> usize {
         self.manifest.files.len()
+    }
+
+    /// Takes the files that the installed library holds out of the download.
+    pub fn reuse(&mut self, installed: &ContentManifest) {
+        self.installed = installed_sources(&self.manifest, installed);
+    }
+
+    /// The row of the installed library to copy a file from, when the file is not verified yet.
+    pub fn copy_source(&self, index: usize) -> Option<usize> {
+        self.installed[index].filter(|_| !self.verified[index])
+    }
+
+    /// The installed copy of a file is gone or damaged, so the file is downloaded.
+    pub fn must_download(&mut self, index: usize) {
+        self.installed[index] = None;
     }
 
     /// Records a file that is in the cache and verified, including one found there on resume.
@@ -238,20 +289,25 @@ impl InstallPlan {
             .sum()
     }
 
-    /// The files that are verified, and the bytes that are verified or have arrived. The bytes go
-    /// up while one large file downloads.
+    /// Of the files to download: those that are verified, and the bytes that are verified or have
+    /// arrived. The bytes go up while one large file downloads. A file that is copied from the
+    /// installed library is not counted.
     pub fn progress(&self) -> Progress {
-        let done = self.verified.iter().filter(|&&d| d).count();
-        let arriving: u64 = (0..self.file_count())
-            .filter(|&index| !self.verified[index])
-            .map(|index| self.received[index].min(self.file(index).bytes))
-            .sum();
-        Progress {
-            files_done: done,
-            files_total: self.file_count(),
-            bytes_done: self.manifest.total_bytes - self.remaining_bytes() + arriving,
-            bytes_total: self.manifest.total_bytes,
+        let mut progress = Progress::default();
+        for (index, file) in self.manifest.files.iter().enumerate() {
+            if self.installed[index].is_some() {
+                continue;
+            }
+            progress.files_total += 1;
+            progress.bytes_total += file.bytes;
+            if self.verified[index] {
+                progress.files_done += 1;
+                progress.bytes_done += file.bytes;
+            } else {
+                progress.bytes_done += self.received[index].min(file.bytes);
+            }
         }
+        progress
     }
 }
 
@@ -702,6 +758,63 @@ mod tests {
         assert_eq!(
             (p.files_done, p.files_total, p.bytes_done, p.percent()),
             (5, 5, 1000, 100)
+        );
+    }
+
+    /// The next version of `manifest()`: the same files under other paths, with the last one
+    /// changed. The first two rows swap their hashes, so a match is by hash and not by place.
+    fn next_and_installed() -> (ContentManifest, ContentManifest) {
+        let mut installed = manifest();
+        for (index, file) in installed.files.iter_mut().enumerate() {
+            file.sha256 = format!("{index:02}").repeat(32);
+        }
+        let mut next = installed.clone();
+        next.content_version = "vfedcba9876543210".into();
+        for file in &mut next.files {
+            file.path = file
+                .path
+                .replacen(&installed.content_version, &next.content_version, 1);
+        }
+        let first = next.files[0].sha256.clone();
+        next.files[0].sha256 = next.files[1].sha256.clone();
+        next.files[1].sha256 = first;
+        next.files[4].sha256 = "ff".repeat(32);
+        (next, installed)
+    }
+
+    #[test]
+    fn an_update_copies_the_files_with_the_same_hash_and_size() {
+        let (mut next, installed) = next_and_installed();
+        assert_eq!(
+            installed_sources(&next, &installed),
+            vec![Some(1), Some(0), Some(2), Some(3), None]
+        );
+        assert_eq!(download_bytes(&next, Some(&installed)), 600);
+        assert_eq!(download_bytes(&next, None), 1000);
+        // The same hash with another size is another file.
+        next.files[2].bytes = 99;
+        assert_eq!(installed_sources(&next, &installed)[2], None);
+    }
+
+    #[test]
+    fn the_progress_counts_only_what_is_downloaded() {
+        let (next, installed) = next_and_installed();
+        let mut plan = InstallPlan::new(next).unwrap();
+        plan.reuse(&installed);
+        let p = plan.progress();
+        assert_eq!((p.files_total, p.bytes_total), (1, 600));
+        // The space check still needs room for every file that the new cache does not hold.
+        assert_eq!(plan.remaining_bytes(), 1000);
+        assert_eq!(plan.copy_source(0), Some(1));
+        plan.mark_verified(0);
+        assert_eq!(plan.copy_source(0), None);
+        assert_eq!(plan.progress().files_done, 0);
+        // A damaged installed file joins the download.
+        plan.must_download(1);
+        let p = plan.progress();
+        assert_eq!(
+            (p.files_done, p.files_total, p.bytes_done, p.bytes_total),
+            (0, 2, 0, 700)
         );
     }
 
