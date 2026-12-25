@@ -828,7 +828,7 @@ impl Route {
     /// group chip, a filter or a typed name). The reader is looking at the list, so the frame
     /// leaves scroll and focus alone, also for the first choice from an address that names no
     /// stop (the reader scrolled to the chips by hand). A link that opens the section scrolls to
-    /// it itself, and a stop of the switcher keeps the choices, so it is a section jump. Back from
+    /// it itself, and a row of the index keeps the choices, so it is a section jump. Back from
     /// the section is no such choice and returns to where the reader was (#739).
     pub fn only_options_differ(&self, other: &Route) -> bool {
         match (self, other) {
@@ -865,7 +865,7 @@ impl Route {
     /// the same entry and book, `other` names no heading anchor, and the address differs, which
     /// is another section or an `?a=` that the jump clears. The page stays, so the move scrolls it
     /// and does not rebuild it, and focus stays where the reader put it or moves to the section's
-    /// heading. A move to an `?a=` address is an ordinary navigation.
+    /// heading. For a move to an `?a=` address see [`Self::anchor_jump`].
     pub fn is_section_jump(&self, other: &Route) -> bool {
         match (self, other) {
             (
@@ -878,6 +878,24 @@ impl Route {
                 },
             ) => id == other_id && book == other_book && self != other,
             _ => false,
+        }
+    }
+
+    /// The heading that `other` names on the entry page that `self` shows: the same entry and book,
+    /// and another address. When the page stays, the move is a jump inside it, as
+    /// [`Self::is_section_jump`] is. The caller knows whether the heading is on the page.
+    pub fn anchor_jump<'a>(&self, other: &'a Route) -> Option<&'a str> {
+        match (self, other) {
+            (
+                Route::Entry { id, book, .. },
+                Route::Entry {
+                    id: other_id,
+                    anchor: Some(anchor),
+                    book: other_book,
+                    ..
+                },
+            ) if id == other_id && book == other_book && self != other => Some(anchor),
+            _ => None,
         }
     }
 
@@ -1711,7 +1729,9 @@ fn row_in_view() -> Option<Control> {
     let top = crate::views::option_list::covered_to();
     let bottom = window().inner_height().ok()?.as_f64()?;
     let links = document()
-        .query_selector_all("main a[href]:not(.book-strip a, .letter-nav a, .entry-refs a)")
+        .query_selector_all(
+            "main a[href]:not(.book-strip a, .letter-nav a, .entry-refs a, .page-index a)",
+        )
         .ok()?;
     (0..links.length())
         .filter_map(|at| links.item(at)?.dyn_into::<web_sys::Element>().ok())
@@ -1814,7 +1834,7 @@ fn return_to(y: f64, control: Option<&Control>) {
     mark_section();
 }
 
-/// Marks the stop of a class page when the page has returned to where a jump to the section in its
+/// Marks the section of a class page when the page has returned to where a jump to the section in its
 /// address ends (#956).
 fn mark_section() {
     if landing().is_some() {
@@ -1833,7 +1853,7 @@ fn mark_section() {
         if (start - y).abs() <= crate::scroll_mark::NUDGE
             && let Some(target) = section_start(section)
         {
-            mark_landing(section, &target);
+            mark_landing(Stop::Section(section), &target);
         }
     }
 }
@@ -1901,6 +1921,9 @@ fn settle() {
     }
 }
 
+/// The index of a long page (`views::page_index`), as a selector.
+const PAGE_INDEX: &str = ".page-index";
+
 /// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
 /// comes back to the page.
 fn pressed_control(click: &web_sys::Event) -> Option<Control> {
@@ -1933,7 +1956,8 @@ fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
             .is_some_and(|node| node.is_same_node(Some(pressed)))
     })?;
     let mut above = pressed.parent_element();
-    let mut in_scrolled_box = false;
+    // The index of a page scrolls by itself to the row that it marks.
+    let mut in_scrolled_box = matches!(pressed.closest(PAGE_INDEX), Ok(Some(_)));
     // The last one is the page itself.
     while let Some(parent) = above.filter(|parent| parent.tag_name() != "HTML") {
         in_scrolled_box |= parent.scroll_top() > 0;
@@ -2247,7 +2271,7 @@ pub fn stay_at_entry() -> Option<f64> {
 
 thread_local! {
     static SCROLL_GENERATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    static LANDED: std::cell::Cell<Option<Landing>> = const { std::cell::Cell::new(None) };
+    static LANDED: RefCell<Option<Landing>> = const { RefCell::new(None) };
 }
 
 /// Counts explicit route scrolls, including those after an asynchronous render.
@@ -2258,36 +2282,53 @@ pub fn scroll_generation() -> u32 {
 
 fn mark_scroll() {
     SCROLL_GENERATION.with(|generation| generation.set(generation.get().wrapping_add(1)));
-    LANDED.with(|landed| landed.set(None));
+    LANDED.set(None);
 }
 
-/// Where a jump to a class page's section left the page. It can stop short of the section at the
-/// end of the page.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// A place on an entry page that the address can name: a section of a class page (`?s=`), or a
+/// heading of the text (`?a=`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    Section(Section),
+    Anchor(String),
+}
+
+impl Stop {
+    /// The element that the place starts with, when it is on the page.
+    pub fn element(&self) -> Option<web_sys::Element> {
+        match self {
+            Stop::Section(section) => section_start(*section),
+            Stop::Anchor(anchor) => anchor_start(anchor),
+        }
+    }
+}
+
+/// Where a jump to a place left the page. It can stop short of the place at the end of the page.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Landing {
-    /// The section that the jump went to.
-    pub section: Section,
+    /// The place that the jump went to.
+    pub stop: Stop,
     /// The scroll offset.
     pub y: f64,
-    /// How far the page is scrolled past the start of the section. It is read together with the
-    /// jump, because rows that arrive later can move the section before anything else looks.
+    /// How far the page is scrolled past the start of the place. It is read together with the
+    /// jump, because rows that arrive later can move the place before anything else looks.
     pub past: f64,
 }
 
-/// The landing of the last explicit route scroll, when that was a jump to a section.
+/// The landing of the last explicit route scroll, when that was a jump to a place.
 pub fn landing() -> Option<Landing> {
-    LANDED.with(std::cell::Cell::get)
+    LANDED.with_borrow(Clone::clone)
 }
 
-fn mark_landing(section: Section, target: &web_sys::Element) {
+fn mark_landing(stop: Stop, target: &web_sys::Element) {
     let landing = Landing {
-        section,
+        stop,
         y: web_sys::window()
             .and_then(|window| window.scroll_y().ok())
             .unwrap_or(0.0),
         past: -target.get_bounding_client_rect().top(),
     };
-    LANDED.with(|landed| landed.set(Some(landing)));
+    LANDED.set(Some(landing));
 }
 
 pub fn scroll_to_offset(y: f64) {
@@ -2307,19 +2348,29 @@ pub fn go_back() {
 /// the fallback for app elements such as `entry-related` and the browse letter groups.
 /// Returns false when neither element is in the document yet.
 pub fn scroll_to_anchor(anchor: &str) -> bool {
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return false;
-    };
-    let element = document
-        .get_element_by_id(&format!("h-{anchor}"))
-        .or_else(|| document.get_element_by_id(anchor));
-    let Some(element) = element else {
+    scroll_to_anchor_with(anchor, false)
+}
+
+/// [`scroll_to_anchor`], with the focus moved to the heading for a jump inside the page on screen.
+pub fn scroll_to_anchor_with(anchor: &str, focus: bool) -> bool {
+    let Some(element) = anchor_start(anchor) else {
         return false;
     };
     open_enclosing_disclosure(&element);
     mark_scroll();
     element.scroll_into_view();
+    mark_landing(Stop::Anchor(anchor.to_string()), &element);
+    if focus {
+        focus_start(&element);
+    }
     true
+}
+
+fn anchor_start(anchor: &str) -> Option<web_sys::Element> {
+    let document = web_sys::window()?.document()?;
+    document
+        .get_element_by_id(&format!("h-{anchor}"))
+        .or_else(|| document.get_element_by_id(anchor))
 }
 
 /// Opens the closed `<details>` that holds an element, so that scrolling to it lands on
@@ -2364,23 +2415,26 @@ pub fn scroll_to_section_with(section: Section, focus: bool) -> bool {
     };
     mark_scroll();
     target.scroll_into_view();
-    mark_landing(section, &target);
+    mark_landing(Stop::Section(section), &target);
     if focus {
-        focus_section(section);
+        focus_start(&target);
     }
     true
 }
 
-/// Puts the focus on the heading of a section, without a scroll.
-fn focus_section(section: Section) {
+/// Puts the focus on the heading that a place starts with, without a scroll. A heading of the text
+/// takes the focus only for this.
+fn focus_start(target: &web_sys::Element) {
     use wasm_bindgen::JsCast;
-    if let Some(target) =
-        section_start(section).and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let options = web_sys::FocusOptions::new();
-        options.set_prevent_scroll(true);
-        let _ = target.focus_with_options(&options);
+    let Some(target) = target.dyn_ref::<web_sys::HtmlElement>() else {
+        return;
+    };
+    if !target.has_attribute("tabindex") {
+        let _ = target.set_attribute("tabindex", "-1");
     }
+    let options = web_sys::FocusOptions::new();
+    options.set_prevent_scroll(true);
+    let _ = target.focus_with_options(&options);
 }
 
 /// Opens the page at the section that its address names, on a new visit. Back and Forward return to
@@ -3861,7 +3915,7 @@ mod tests {
         // feature scrolls to the section itself.
         assert!(at(None, None, "").only_options_differ(&at(options, Some("a"), "")));
         assert!(at(None, None, "").only_options_differ(&at(options, None, "bl")));
-        // A stop of the switcher keeps the choices: it is a jump. Back from the section returns to
+        // A row of the index keeps the choices: it is a jump. Back from the section returns to
         // where the reader was.
         assert!(!at(None, None, "").only_options_differ(&at(options, None, "")));
         assert!(!at(options, Some("a"), "").only_options_differ(&at(None, None, "")));

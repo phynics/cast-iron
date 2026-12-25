@@ -1,18 +1,19 @@
-//! The class summary card: the facts a reader checks first, as the lines of a stat block
-//! (`.stat-block`), between its two rules.
+//! The class summary card and the spell list box under it (#1083, #1082).
 //!
-//! The values come from `class_summary`. A row without a reliable value is not drawn.
+//! The card holds the facts a reader checks first, in the parts of a stat block (`.stat-block`),
+//! between its two rules: one strip of the short values, then lines. The values come from
+//! `class_summary`. A value that is not reliable is not drawn.
+//!
+//! The box opens the spell list of the class, or one level of it.
 
-use crate::class_summary::ClassSummary;
-use crate::views::icons;
+use crate::class_sections::Section;
+use crate::class_summary::{ClassSummary, Rate};
+use crate::fmt;
+use crate::graph::{level_counts, list_total};
+use crate::route::Route;
+use crate::views::spells::spells_noun;
+use cast_iron_schema::SpellListClass;
 use leptos::prelude::*;
-
-/// The class's spell list: its name for the link text and the list page's address.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpellListLink {
-    pub name: String,
-    pub href: String,
-}
 
 fn row(label: &'static str, value: impl IntoView + 'static) -> impl IntoView {
     view! {
@@ -24,57 +25,94 @@ fn row(label: &'static str, value: impl IntoView + 'static) -> impl IntoView {
     }
 }
 
-/// A row whose value is one 44 px control, so the label centres on it.
-fn action_row(label: &'static str, value: impl IntoView + 'static) -> impl IntoView {
+/// A value of the strip. `spoken` replaces a value that a screen reader would not say well.
+fn cell(label: &'static str, value: String, spoken: Option<&'static str>) -> impl IntoView {
+    let value = match spoken {
+        Some(spoken) => view! {
+            <span aria-hidden="true">{value}</span><span class="sr-only">{spoken}</span>
+        }
+        .into_any(),
+        None => value.into_any(),
+    };
     view! {
-        <div class="stat-row stat-row-action">
+        <div class="stat-cell">
             <dt>{label}</dt>
-            " "
             <dd>{value}</dd>
         </div>
     }
 }
 
-/// `None` when the card would have no row.
-pub fn class_card(summary: &ClassSummary, list: Option<SpellListLink>) -> Option<AnyView> {
-    if summary.is_empty() && list.is_none() {
+/// The attack bonus of one level, as the class tables count it.
+fn attack_step(rate: Rate) -> &'static str {
+    match rate {
+        Rate::Good => "+1",
+        Rate::Medium => "+¾",
+        Rate::Poor => "+½",
+    }
+}
+
+fn short_save(save: &str) -> &str {
+    match save {
+        "Fortitude" => "Fort",
+        "Reflex" => "Ref",
+        other => other,
+    }
+}
+
+/// `2 + Int`, from `2 + Int modifier`.
+fn short_ranks(ranks: &str) -> String {
+    ranks.trim_end_matches("modifier").trim_end().to_string()
+}
+
+/// `None` when the card would have no value.
+pub fn class_card(summary: &ClassSummary) -> Option<AnyView> {
+    if summary.is_empty() {
         return None;
     }
-    let hit_die = summary.hit_die.clone().map(|die| row("Hit Die", die));
-    let attack = summary.attack.map(|rate| {
-        row(
-            "Base attack",
-            view! { {rate.label()}" "<span class="muted">{format!("· {}", rate.per_level())}</span> },
-        )
-    });
+    let hit_die = summary
+        .hit_die
+        .clone()
+        .map(|die| cell("Hit Die", die, None).into_any());
+    let attack = summary
+        .attack
+        .map(|rate| cell("Attack", attack_step(rate).into(), Some(rate.per_level())).into_any());
     let saves = summary.good_saves.as_ref().map(|saves| {
-        let text = if saves.is_empty() {
-            "None".to_string()
-        } else {
-            saves.join(", ")
+        let text = match saves.is_empty() {
+            true => "None".to_string(),
+            false => saves
+                .iter()
+                .map(|save| short_save(save))
+                .collect::<Vec<_>>()
+                .join(", "),
         };
-        row("Good saves", text)
+        cell("Good saves", text, None).into_any()
     });
-    let ranks = summary.skill_ranks.clone().map(|ranks| {
-        row(
-            "Skill ranks",
-            view! { {ranks}" "<span class="muted">"per level"</span> },
-        )
+    let ranks = summary
+        .skill_ranks
+        .as_deref()
+        .map(|ranks| cell("Skill ranks", short_ranks(ranks), None).into_any());
+    let cells: Vec<AnyView> = [hit_die, attack, saves, ranks]
+        .into_iter()
+        .flatten()
+        .collect();
+    let strip = (!cells.is_empty()).then(|| {
+        view! { <dl class="stat-strip strip-class">{cells}</dl> }
     });
+    // One run of text: the abilities in the muted ink divide it.
     let skills = (!summary.skills.is_empty()).then(|| {
+        let last = summary.skills.len() - 1;
         let groups = summary
             .skills
             .iter()
-            .map(|group| {
+            .enumerate()
+            .map(|(at, group)| {
                 let ability = (!group.ability.is_empty())
                     .then(|| view! { <span class="muted">{group.ability.clone()}" "</span> });
-                view! { <li>{ability}{group.skills.join(", ")}</li> }
+                let end = if at < last { "; " } else { "" };
+                view! { {ability}{group.skills.join(", ")}{end} }
             })
             .collect_view();
-        row(
-            "Class skills",
-            view! { <ul class="class-skill-list">{groups}</ul> },
-        )
+        row("Class skills", groups)
     });
     let alignment = summary
         .alignment
@@ -84,31 +122,108 @@ pub fn class_card(summary: &ClassSummary, list: Option<SpellListLink>) -> Option
         .wealth
         .clone()
         .map(|value| row("Starting wealth", value));
-    let casting = (!summary.casting.is_empty() || list.is_some()).then(|| {
-        let line =
-            (!summary.casting.is_empty()).then(|| view! { <span>{summary.casting.line()}</span> });
-        let link = list.map(|list| {
-            view! {
-                <a class="page-link" href=list.href>
-                    <span>{format!("{} spell list", list.name)}</span>
-                    {icons::chevron_right_large()}
-                </a>
-            }
-        });
-        // Without printed text the row is only the link, so the label centres on it.
-        match line.is_some() {
-            true => row("Spellcasting", view! { {line}{link} }).into_any(),
-            false => action_row("Spellcasting", link).into_any(),
-        }
+    let casting =
+        (!summary.casting.is_empty()).then(|| row("Spellcasting", summary.casting.line()));
+    let has_lines =
+        skills.is_some() || alignment.is_some() || wealth.is_some() || casting.is_some();
+    let lines = has_lines.then(|| {
+        view! { <dl class="stat-lines">{skills}{alignment}{wealth}{casting}</dl> }
     });
     Some(
         view! {
             <section class="stat-block class-card" aria-label="Class summary">
-                <div class="stat-frame">
-                    <dl class="stat-lines">{hit_die}{attack}{saves}{ranks}{skills}{alignment}{wealth}{casting}</dl>
-                </div>
+                <div class="stat-frame">{strip}{lines}</div>
             </section>
         }
         .into_any(),
     )
+}
+
+/// The columns of a narrow box, and how many of them its first cell takes. Up to four levels stand
+/// in one row with it; more take two rows.
+fn columns(levels: usize) -> (usize, usize) {
+    let rows = if levels > 4 { 2 } else { 1 };
+    let columns = (levels + 2).div_ceil(rows);
+    (columns, columns * rows - levels)
+}
+
+/// The spell list of a class and each of its levels, with the number of spells. The first cell
+/// names the class when the list is another class's.
+pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
+    let name = list.name.clone();
+    let levels = level_counts(list);
+    let (columns, first) = columns(levels.len());
+    let count = levels.len();
+    let title = match borrowed {
+        true => format!("{name} spell list"),
+        false => "Spell list".to_string(),
+    };
+    let items = levels
+        .into_iter()
+        .map(|(level, n)| {
+            let href = Route::spell_list(name.clone(), Some(level)).href();
+            let label = format!(
+                "{name} {}, {}",
+                fmt::spell_level(level).to_lowercase(),
+                spells_noun(n)
+            );
+            view! {
+                <li>
+                    <a class="lvl" href=href aria-label=label>
+                        <span class="lvl-n">{level.to_string()}</span>
+                        <span class="lvl-count">{fmt::count(n)}</span>
+                    </a>
+                </li>
+            }
+        })
+        .collect_view();
+    view! {
+        <nav class="spell-box" aria-label=format!("{} spells", list.name) tabindex="-1"
+            data-class-section=Section::Spells.slug()>
+            // Set as properties: the content policy of the page refuses a `style` attribute.
+            <ol
+                style=("--c", columns.to_string())
+                style=("--s", first.to_string())
+                style=("--n", count.to_string())
+            >
+                <li class="spell-box-all">
+                    <a href=Route::spell_list(list.name.clone(), None).href()>
+                        <span>{title}</span>
+                        " "
+                        <span class="lvl-count">{spells_noun(list_total(list))}</span>
+                    </a>
+                </li>
+                {items}
+            </ol>
+        </nav>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_strip_shortens_what_the_books_print() {
+        assert_eq!(short_ranks("2 + Int modifier"), "2 + Int");
+        assert_eq!(short_ranks("4 + Int"), "4 + Int");
+        assert_eq!(
+            ["Fortitude", "Reflex", "Will"].map(short_save),
+            ["Fort", "Ref", "Will"]
+        );
+    }
+
+    #[test]
+    fn the_cells_of_the_box_fill_its_rows() {
+        // A cleric has levels 0 to 9, a bard 0 to 6, a paladin 1 to 4.
+        assert_eq!(columns(10), (6, 2));
+        assert_eq!(columns(7), (5, 3));
+        assert_eq!(columns(4), (6, 2));
+        for levels in 1..=10 {
+            let (columns, first) = columns(levels);
+            assert_eq!((first + levels) % columns, 0);
+            assert!((2..=columns).contains(&first), "{levels}");
+        }
+    }
 }

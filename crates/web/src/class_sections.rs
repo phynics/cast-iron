@@ -1,53 +1,57 @@
-//! The sections of a class page, for its section switcher (#170, part A).
+//! The sections of a class page (#170, part A), and the rows of its index (#1083).
 //!
-//! A class page is one long document. The switcher is a sticky bar of links that jump to the
-//! start of a section; the whole page stays in the document (Find in page, screen readers). The
-//! stops are **Overview · Requirements · Table · Features · Options · Archetypes · Favored · Spells**, and a
-//! class shows only the stops it has:
+//! A class page is one long document. Its index names every part and every feature and jumps to
+//! them; the whole page stays in the document (Find in page, screen readers). Some parts have an
+//! address of their own, `?s=<slug>`; the other headings have the anchor of the text, `?a=<key>`.
+//! A class has only the sections it needs:
 //!
-//! | Stop | Where it starts |
+//! | Section | Where it starts |
 //! |---|---|
-//! | Overview | the top of the page: title, summary card, introduction |
+//! | Spells | the box with the spell list and its levels, when the class has a list (#1082) |
 //! | Requirements | the top-level heading `Requirements` (a prestige class; #443) |
 //! | Table | the top-level heading that the class's progression table follows (#918) |
 //! | Features | the first top-level heading after the table that begins `Class Features`, or the first paragraph after the table when its heading is the only one |
 //! | Options | the section that the page draws before Archetypes, when the class has an option group (#739) |
 //! | Archetypes | the top-level heading `Archetypes` |
 //! | Favored | the top-level heading `Favored Class Bonuses`; without it, the race list that the page draws when a race prints an option for the class (#942) |
-//! | Spells | the `Spell list` panel, which exists when the class has a spell list |
 //!
 //! The mapping reads the headings that the corpus already types, so no entry id, anchor or
-//! stored file changes (rule 3). A stop has no entry when its heading is missing.
+//! stored file changes (rule 3). A section has no entry when its heading is missing.
 
-use crate::views::progression;
-use cast_iron_schema::{Block, headings::keyed_headings, headings::plain_text};
+use crate::page_index::{Note, Row};
+use crate::route::Stop;
+use crate::views::{footnotes, progression};
+use cast_iron_schema::headings::{feature_of, keyed_headings, plain_text, split_heading_tag};
+use cast_iron_schema::{Block, FeatureFact};
 
-/// A stop after Overview. Overview is the page itself, so it has no value of its own: the route
-/// of the Overview link has no `s=`.
+/// A part of a class page with an address of its own. The top of the page has none: its route has
+/// no `s=`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// The spell list box under the summary card. It is no row of the index, whose last line links
+    /// to the list itself.
+    Spells,
     Requirements,
     /// The class table: base attack bonus, saves and Special by level (#918).
     Table,
     Features,
     /// The selectable abilities of the class's option groups (#739). It has no body heading: the
-    /// page draws the section, so the stop exists when the class has a group.
+    /// page draws the section, so it exists when the class has a group.
     Options,
     Archetypes,
     FavoredClassBonuses,
-    Spells,
 }
 
 impl Section {
-    /// The stops in the order the switcher shows them, after Overview.
+    /// The sections in the order of the page.
     pub const ALL: [Section; 7] = [
+        Section::Spells,
         Section::Requirements,
         Section::Table,
         Section::Features,
         Section::Options,
         Section::Archetypes,
         Section::FavoredClassBonuses,
-        Section::Spells,
     ];
 
     /// The `s=` value of the address, and the `data-class-section` of the target element.
@@ -60,18 +64,6 @@ impl Section {
             Section::Archetypes => "archetypes",
             Section::FavoredClassBonuses => "favored-class-bonuses",
             Section::Spells => "spells",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Section::Requirements => "Requirements",
-            Section::Table => "Table",
-            Section::Features => "Features",
-            Section::Options => "Options",
-            Section::Archetypes => "Archetypes",
-            Section::FavoredClassBonuses => "Favored",
-            Section::Spells => "Spells",
         }
     }
 
@@ -99,7 +91,7 @@ pub struct Sections {
     archetypes: Option<String>,
     /// The heading key where Favored Class Bonuses starts.
     favored_class_bonuses: Option<String>,
-    /// Whether the page has a `Spell list` panel to jump to.
+    /// Whether the page has the spell list box to jump to.
     spells: bool,
     /// Whether the class has an option group, and so the page draws the Options section.
     options: bool,
@@ -107,16 +99,10 @@ pub struct Sections {
     race_list: bool,
 }
 
-/// How many stops, Overview included, a switcher needs. A page with only Overview and Features
-/// is short, and two segments would add a jump it hardly needs; it keeps whatever contents
-/// disclosure it has. Every class of the corpus has a table, so every class page gets the bar. A prestige class has Requirements as well, so it gets the bar: its
-/// introduction can run to 2,000 px at 390 px before the Requirements (#443).
-const MIN_STOPS: usize = 3;
-
 impl Sections {
-    /// Reads the stops from the body that the page renders. `body` must be the slice that the
+    /// Reads the sections from the body that the page renders. `body` must be the slice that the
     /// renderer gets, because the heading keys are numbered across it. `has_spell_list` is true
-    /// when the page draws a `Spell list` panel.
+    /// when the page draws the spell list box.
     pub fn read(body: &[Block], has_spell_list: bool) -> Self {
         let headings: Vec<(u8, String, String)> = keyed_headings(body)
             .into_iter()
@@ -125,7 +111,7 @@ impl Sections {
                 _ => None,
             })
             .collect();
-        // The stops are headings of the shallowest level: an archetype printed under
+        // A section starts at a heading of the shallowest level: an archetype printed under
         // `Archetypes` has its own `Class Features` heading further down.
         let top = headings.iter().map(|(level, ..)| *level).min();
         let top_level = |wanted: &dyn Fn(&str) -> bool| {
@@ -148,13 +134,13 @@ impl Sections {
         }
     }
 
-    /// The same stops, plus Options when the class has at least one option group.
+    /// The same sections, plus Options when the class has at least one option group.
     pub fn with_options(mut self, has_option_group: bool) -> Self {
         self.options = has_option_group;
         self
     }
 
-    /// The same stops, plus Favored when the page lists races for the class.
+    /// The same sections, plus Favored when the page lists races for the class.
     pub fn with_race_list(mut self, has_race_list: bool) -> Self {
         self.race_list = has_race_list;
         self
@@ -165,7 +151,7 @@ impl Sections {
         self.favored_class_bonuses.as_deref()
     }
 
-    /// The heading key of the Archetypes section, whether or not the page has a switcher.
+    /// The heading key of the Archetypes section.
     pub fn archetypes_key(&self) -> Option<&str> {
         self.archetypes.as_deref()
     }
@@ -187,7 +173,7 @@ impl Sections {
         }
     }
 
-    /// The stops after Overview that this class has, in switcher order.
+    /// The sections that this class has, in the order of the page.
     pub fn present(&self) -> Vec<Section> {
         Section::ALL
             .into_iter()
@@ -195,13 +181,8 @@ impl Sections {
             .collect()
     }
 
-    /// Whether the page gets a switcher. When it does not, the page keeps its contents disclosure.
-    pub fn worth_a_switcher(&self) -> bool {
-        self.present().len() + 1 >= MIN_STOPS
-    }
-
-    /// `(heading key, section)` of each body heading that a stop starts at, for the renderer.
-    /// Spells has no body heading: its target is the panel. Features can start at a paragraph: see
+    /// `(heading key, section)` of each body heading that a section starts at, for the
+    /// renderer. Spells has no body heading: its target is the box. Features can start at a paragraph: see
     /// [`Self::features_lead`].
     pub fn body_marks(&self) -> Vec<(String, Section)> {
         [
@@ -220,12 +201,118 @@ impl Sections {
     }
 }
 
+/// What the page draws in the text of a class. A position is the index of the block that follows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Drawn {
+    /// Where the Options section goes, its name and its number of options.
+    pub options: Option<(usize, String, String)>,
+    /// How many archetypes the list under the Archetypes heading has.
+    pub archetypes: Option<usize>,
+    /// Where the race list goes, and how many races it has.
+    pub races: Option<(usize, usize)>,
+}
+
+/// The rows of the page's index, in the order of the text: the class itself, each top-level heading,
+/// each heading under Class Features with its level, and the sections that the page draws.
+pub fn index_rows(
+    title: &str,
+    body: &[Block],
+    sections: &Sections,
+    features: &[FeatureFact],
+    drawn: &Drawn,
+) -> Vec<Row> {
+    let count = |n: usize| Note::Count(crate::fmt::count(n));
+    let marks = sections.body_marks();
+    let keyed = keyed_headings(body);
+    let top = keyed
+        .iter()
+        .filter_map(|(block, _)| match block {
+            Block::Heading { level, .. } => Some(*level),
+            _ => None,
+        })
+        .min();
+    let races = drawn.races.map(|(_, races)| count(races));
+    let named = |section: Section| {
+        let (name, note) = match section {
+            Section::Requirements => ("Requirements", None),
+            Section::Table => ("Class table", None),
+            Section::Features => ("Class features", None),
+            Section::Archetypes => ("Archetypes", drawn.archetypes.map(count)),
+            Section::FavoredClassBonuses => ("Favored class options", races.clone()),
+            Section::Spells => ("Spell list", None),
+            Section::Options => ("Options", None),
+        };
+        Row::part(Some(Stop::Section(section)), name, note)
+    };
+    let mut rows = vec![Row::part(None, title, None)];
+    let mut in_features = false;
+    for at in 0..=body.len() {
+        if let Some((_, label, number)) = drawn.options.as_ref().filter(|(place, ..)| *place == at)
+        {
+            in_features = false;
+            let mut row = named(Section::Options);
+            row.name.clone_from(label);
+            row.note = Some(Note::Count(number.clone()));
+            rows.push(row);
+        }
+        if sections.favored_key().is_none() && drawn.races.is_some_and(|(place, _)| place == at) {
+            in_features = false;
+            rows.push(named(Section::FavoredClassBonuses));
+        }
+        let Some(block) = body.get(at) else { break };
+        if sections.features_lead() == Some(at) {
+            in_features = true;
+            rows.push(named(Section::Features));
+        }
+        let Block::Heading {
+            level,
+            anchor,
+            content,
+        } = block
+        else {
+            continue;
+        };
+        let key = keyed
+            .iter()
+            .find(|(found, _)| std::ptr::eq(*found, block))
+            .and_then(|(_, key)| key.clone());
+        let Some(key) = key.filter(|_| !footnotes::is_note_heading(block)) else {
+            continue;
+        };
+        if Some(*level) == top {
+            let section = marks.iter().find(|(mark, _)| *mark == key);
+            in_features = section.is_some_and(|(_, section)| *section == Section::Features);
+            rows.push(match section {
+                Some((_, section)) => named(*section),
+                None => Row::part(
+                    Some(Stop::Anchor(key)),
+                    plain_text(content).trim().to_string(),
+                    None,
+                ),
+            });
+        } else if in_features && Some(*level) == top.map(|top| top + 1) {
+            let (name, tag) = split_heading_tag(content);
+            rows.push(Row {
+                stop: Some(Stop::Anchor(key)),
+                name: plain_text(&name).trim().to_string(),
+                tag,
+                note: feature_of(anchor.as_deref(), features)
+                    .and_then(|fact| fact.level)
+                    .filter(|level| *level > 0)
+                    .map(Note::Level),
+                nested: true,
+            });
+        }
+    }
+    rows
+}
+
 /// Where the class table and Features start: `(table key, features key, features paragraph)`.
 ///
 /// The corpus prints the table right under a top-level heading: its own (`Class Table`, `Class
 /// Features and Spells Per Day`), with `Class Features` further down, or the page's only `Class
-/// Features`. In the second case the heading and the table are the Table stop, and Features starts
-/// at the paragraph after the table, so each stop has its own part of the page.
+/// Features`. In the second case the heading and the table are the Table section, and Features starts
+/// at the paragraph after the table, so each section has its own part of the page.
 fn table_and_features(
     body: &[Block],
     top: Option<u8>,
@@ -267,7 +354,7 @@ fn table_and_features(
         (Some(only), Some(Block::Paragraph { .. })) if only == table => {
             (Some(table), None, Some(at + 1))
         }
-        // Nothing after the table to jump to: the one heading is the Features stop, and it
+        // Nothing after the table to jump to: the one heading is the Features section, and it
         // reaches the table as well.
         (Some(only), _) if only == table => (None, Some(only), None),
         (features, _) => (Some(table), features, None),
@@ -334,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_with_its_own_heading_is_a_stop_before_features() {
+    fn a_table_with_its_own_heading_is_a_section_before_features() {
         for title in ["Class Table", "Class Features and Spells Per Day"] {
             let body = vec![
                 p("Role: ..."),
@@ -346,7 +433,6 @@ mod tests {
             ];
             let sections = Sections::read(&body, false);
             assert_eq!(sections.present(), [Section::Table, Section::Features]);
-            assert!(sections.worth_a_switcher());
             assert_eq!(sections.features_lead(), None);
             assert_eq!(
                 sections.body_marks(),
@@ -360,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_shared_with_the_table_is_the_table_stop_and_features_starts_after_it() {
+    fn a_heading_shared_with_the_table_is_the_table_section_and_features_starts_after_it() {
         let mut body = vec![
             h(3, "Class Features", Some("class-features")),
             class_table(),
@@ -377,7 +463,7 @@ mod tests {
             sections.body_marks()[0],
             ("class-features".to_string(), Section::Table)
         );
-        // With no text after the table, the heading stays the Features stop.
+        // With no text after the table, the heading stays the Features section.
         body.remove(2);
         let sections = Sections::read(&body, false);
         assert_eq!(sections.present(), [Section::Features, Section::Archetypes]);
@@ -385,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn a_class_without_a_class_table_has_no_table_stop() {
+    fn a_class_without_a_class_table_has_no_table_section() {
         assert!(!Sections::read(&wizard(), true).has(Section::Table));
         // A table under a deeper heading is not the page's class table.
         let body = vec![
@@ -399,22 +485,21 @@ mod tests {
     }
 
     #[test]
-    fn a_caster_has_every_stop() {
+    fn a_caster_has_the_spells_section_first() {
         let sections = Sections::read(&wizard(), true);
         assert_eq!(
             sections.present(),
             [
+                Section::Spells,
                 Section::Features,
                 Section::Archetypes,
                 Section::FavoredClassBonuses,
-                Section::Spells
             ]
         );
-        assert!(sections.worth_a_switcher());
     }
 
     #[test]
-    fn a_non_caster_has_no_spells_stop() {
+    fn a_non_caster_has_no_spells_section() {
         let sections = Sections::read(&wizard(), false);
         assert_eq!(
             sections.present(),
@@ -425,13 +510,12 @@ mod tests {
             ]
         );
         assert!(!sections.has(Section::Spells));
-        assert!(sections.worth_a_switcher());
     }
 
     #[test]
-    fn the_stops_start_at_the_top_level_headings_not_an_archetypes_own() {
-        // The deeper `Class Features` under `Archetypes` is not the Features stop, and
-        // `Archetypes by Feature` is not the Archetypes stop.
+    fn the_sections_start_at_the_top_level_headings_not_an_archetypes_own() {
+        // The deeper `Class Features` under `Archetypes` is not the Features section, and
+        // `Archetypes by Feature` is not the Archetypes section.
         let marks = Sections::read(&wizard(), true).body_marks();
         assert_eq!(
             marks,
@@ -460,8 +544,6 @@ mod tests {
 
     #[test]
     fn a_prestige_class_has_requirements_and_features() {
-        // Requirements, Class Skills, Class Features: Overview, Requirements and Features are
-        // three stops, so the page gets a switcher (#443).
         let prestige = vec![
             p("A long introduction."),
             h(3, "Requirements", Some("requirements")),
@@ -473,7 +555,6 @@ mod tests {
             sections.present(),
             [Section::Requirements, Section::Features]
         );
-        assert!(sections.worth_a_switcher());
         assert_eq!(
             sections.body_marks(),
             [
@@ -484,9 +565,9 @@ mod tests {
     }
 
     #[test]
-    fn requirements_is_a_stop_only_at_the_top_level_and_with_its_exact_title() {
+    fn requirements_is_a_section_only_at_the_top_level_and_with_its_exact_title() {
         // A deeper `Requirements` (an archetype's, under a top-level heading) and a heading that
-        // only mentions the word are not stops.
+        // only mentions the word are not sections.
         let body = vec![
             h(2, "Class Features", None),
             h(3, "Requirements", None),
@@ -498,25 +579,19 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_without_its_heading_is_left_out() {
-        // A prestige class without a Requirements heading has Overview and Features: too few for
-        // a switcher.
+    fn a_section_without_its_heading_is_left_out() {
         let prestige = vec![h(2, "Class Skills", None), h(2, "Class Features", None)];
         let sections = Sections::read(&prestige, false);
         assert_eq!(sections.present(), [Section::Features]);
-        assert!(!sections.worth_a_switcher());
-        // A body with no headings has no stops.
+        // A body with no headings has no sections.
         let none = Sections::read(&[p("Only text")], false);
         assert!(none.present().is_empty());
-        assert!(!none.worth_a_switcher());
-        // A spell list without a Features heading is Overview and Spells: too few again.
         let list_only = Sections::read(&[p("text")], true);
         assert_eq!(list_only.present(), [Section::Spells]);
-        assert!(!list_only.worth_a_switcher());
     }
 
     #[test]
-    fn a_heading_that_only_mentions_the_words_is_not_a_stop() {
+    fn a_heading_that_only_mentions_the_words_is_not_a_section() {
         let body = vec![
             h(2, "Favored Class Bonuses by Level", None),
             h(2, "Archetypes by Feature", None),
@@ -539,16 +614,16 @@ mod tests {
     }
 
     #[test]
-    fn options_is_a_stop_between_features_and_archetypes_when_the_class_has_a_group() {
+    fn options_is_a_section_when_the_class_has_a_group() {
         let sections = Sections::read(&wizard(), true).with_options(true);
         assert_eq!(
             sections.present(),
             [
+                Section::Spells,
                 Section::Features,
                 Section::Options,
                 Section::Archetypes,
                 Section::FavoredClassBonuses,
-                Section::Spells
             ]
         );
         // It has no body heading to mark: the page draws the section.
@@ -558,42 +633,29 @@ mod tests {
         assert_eq!(
             without.present(),
             [
+                Section::Spells,
                 Section::Features,
                 Section::Archetypes,
                 Section::FavoredClassBonuses,
-                Section::Spells
             ]
         );
     }
 
     #[test]
-    fn a_race_list_makes_the_favored_stop_without_the_printed_heading() {
+    fn a_race_list_makes_the_favored_section_without_the_printed_heading() {
         let body = vec![h(2, "Class Features", Some("class-features"))];
         let sections = Sections::read(&body, true).with_race_list(true);
         assert_eq!(
             sections.present(),
             [
+                Section::Spells,
                 Section::Features,
                 Section::FavoredClassBonuses,
-                Section::Spells
             ]
         );
         assert_eq!(sections.favored_key(), None);
         // The page draws the heading, so the body has none to mark.
         assert_eq!(sections.body_marks().len(), 1);
-    }
-
-    #[test]
-    fn options_counts_towards_the_three_stops_a_switcher_needs() {
-        // Overview, Features and Options are three stops: the page gets a bar. Without the group
-        // the same page has two and keeps its contents disclosure.
-        let body = vec![h(2, "Class Features", Some("class-features"))];
-        assert!(!Sections::read(&body, false).worth_a_switcher());
-        assert!(
-            Sections::read(&body, false)
-                .with_options(true)
-                .worth_a_switcher()
-        );
     }
 
     #[test]
@@ -606,5 +668,100 @@ mod tests {
         assert_eq!(Section::from_slug("overview"), None);
         assert_eq!(Section::from_slug(""), None);
         assert_eq!(Section::from_slug("nope"), None);
+    }
+
+    /// A row as text: its name, its note, and an indent for a feature.
+    fn told(rows: &[Row]) -> Vec<String> {
+        rows.iter()
+            .map(|row| {
+                let note = match &row.note {
+                    Some(Note::Level(level)) => format!(" @{level}"),
+                    Some(Note::Count(count)) => format!(" ({count})"),
+                    None => String::new(),
+                };
+                let indent = if row.nested { "  " } else { "" };
+                format!("{indent}{}{note}", row.printed())
+            })
+            .collect()
+    }
+
+    fn fact(anchor: &str, level: Option<u8>) -> FeatureFact {
+        FeatureFact {
+            anchor: anchor.into(),
+            level,
+        }
+    }
+
+    #[test]
+    fn the_index_names_every_part_and_feature_in_the_order_of_the_text() {
+        let body = vec![
+            p("Role: ..."),
+            h(3, "Class Table", None),
+            class_table(),
+            h(3, "Class Features", Some("class-features")),
+            h(4, "Weapon and Armor Proficiency", None),
+            h(4, "Channel Energy (Su)", Some("channel-energy")),
+            h(5, "A detail", None),
+            h(3, "Ex-Clerics", None),
+            h(4, "Not a feature", None),
+            h(3, "Archetypes", None),
+            h(3, "Favored Class Bonuses", None),
+        ];
+        let sections = Sections::read(&body, true).with_options(true);
+        let drawn = Drawn {
+            options: Some((9, "Options".into(), "95 + 43".into())),
+            archetypes: Some(16),
+            races: Some((11, 24)),
+        };
+        let features = [fact("channel-energy", Some(1))];
+        let rows = index_rows("Cleric", &body, &sections, &features, &drawn);
+        assert_eq!(
+            told(&rows),
+            [
+                "Cleric",
+                "Class table",
+                "Class features",
+                "  Weapon and Armor Proficiency",
+                "  Channel Energy (Su) @1",
+                "Ex-Clerics",
+                "Options (95 + 43)",
+                "Archetypes (16)",
+                "Favored class options (24)",
+            ]
+        );
+        assert_eq!(rows[0].stop, None);
+        assert_eq!(rows[2].stop, Some(Stop::Section(Section::Features)));
+        assert_eq!(rows[4].stop, Some(Stop::Anchor("channel-energy".into())));
+        assert_eq!(rows[5].stop, Some(Stop::Anchor("sec-ex-clerics".into())));
+    }
+
+    #[test]
+    fn the_sections_that_the_page_draws_have_rows_without_a_heading() {
+        // One `Class Features` heading for the table and the text, as a prestige class prints it.
+        let body = vec![
+            h(3, "Requirements", None),
+            h(3, "Class Features", Some("class-features")),
+            class_table(),
+            p("All of the following are class features."),
+        ];
+        let sections = Sections::read(&body, false)
+            .with_options(true)
+            .with_race_list(true);
+        let drawn = Drawn {
+            options: Some((4, "Rogue talents".into(), "52".into())),
+            archetypes: None,
+            races: Some((4, 3)),
+        };
+        assert_eq!(
+            told(&index_rows("Shadow", &body, &sections, &[], &drawn)),
+            [
+                "Shadow",
+                "Requirements",
+                "Class table",
+                "Class features",
+                "Rogue talents (52)",
+                "Favored class options (3)",
+            ]
+        );
     }
 }

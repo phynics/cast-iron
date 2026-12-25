@@ -4,6 +4,7 @@
 //! these types, parsed once. Every function that walks a graph has a cycle guard and a size cap,
 //! because the data is untrusted input.
 
+use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, EntryId, Inline, RelationIndex, RelationKind,
     RelationLabel, SpellListClass, SpellListDetail, SpellLists,
@@ -564,6 +565,29 @@ pub fn list_of_class_entry<'a>(
         .classes
         .iter()
         .find(|c| c.class.as_ref() == Some(class))
+}
+
+/// The words that a class prints for the list it casts from: `sorcerer/wizard` in "casts arcane
+/// spells drawn from the sorcerer/wizard spell list". `None` when no paragraph says so.
+pub fn printed_list(body: &[Block]) -> Option<String> {
+    body.iter().find_map(|block| {
+        let Block::Paragraph { content, .. } = block else {
+            return None;
+        };
+        let text = plain_text(content);
+        let (_, rest) = text.split_once("spells drawn from the ")?;
+        let (name, _) = rest.split_once(" spell list")?;
+        (!name.contains('.')).then(|| name.to_string())
+    })
+}
+
+/// The list that the words of [`printed_list`] name. Sorcerers and wizards print one list, and the
+/// first of the two names finds it.
+pub fn list_of_words<'a>(lists: &'a SpellLists, words: &str) -> Option<&'a SpellListClass> {
+    words
+        .split(['/', ','])
+        .flat_map(|part| part.split(" and "))
+        .find_map(|name| find_list(lists, name))
 }
 
 /// `(level, spell count)` of a list, ascending.
