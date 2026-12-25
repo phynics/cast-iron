@@ -1788,6 +1788,62 @@ A spell whose first sentence is "This spell functions like X" (or "as X", "As X"
 no second field: the compiler takes the id of X from the link in that sentence and writes
 `functions_like` in `lists.json`, as `[position in spells, id]`. An older app ignores the key.
 
+## Rule lists and mythic lines
+
+Some pages belong to a list that no typed kind gives: the occult rituals and the universal monster
+rules. The mythic version of a spell is a page of its own, and the spell lists mark its spell. An
+entry says which list it is in with `[fields] kind = "list_row"` (phynics/cast-iron#1168). The page
+itself does not change.
+
+```toml
+[fields]
+kind = "list_row"
+list = "ritual"
+summary = { text = "Initiates a new member into a secret society.", written = true }
+```
+
+```toml
+[fields]
+kind = "list_row"
+list = "universal_monster_rule"
+summary = { text = "A hit gives a free grapple attempt.", written = true }
+```
+
+```toml
+[fields]
+kind = "list_row"
+list = "mythic_spell"
+summary = { text = "The bonus grows with your tier.", written = true }
+```
+
+`list` is one of `ritual`, `universal_monster_rule` and `mythic_spell`. Only an entry of
+`kind = "rule"` may use it. `summary` is optional and has the same shape and checks as a
+[spell summary line](#spell-summary-line).
+
+The other values are read from the printed text, so nothing is typed twice:
+
+- A ritual prints `**School** <school> (…) […]; **Level** <1-9>` at the start of a paragraph. The
+  row has the school without subschool and descriptors. `corpus-check` refuses a ritual without a
+  readable school or level.
+- A monster rule prints `Ex`, `Su` or `Sp` in its first heading, as in `Grab (Ex)`, or else after
+  the bold names of its abilities. Four rules print none. `corpus-check` lists any other rule
+  without one.
+- A `mythic_spell` row needs a `mythic` add-on relation to a spell that is on a class list, and a
+  spell has one such row. `corpus-check` lists the mythic versions of spells that have no row.
+
+The library entry keeps `kind = "none"`. The compiler writes the rows to the optional file
+`rule-lists.json`, sorted by id:
+
+```json
+{"rituals":[{"id":"ref/spell/…","level":4,"school":"divination","summary":"…"}],
+ "universal_monster_rules":[{"id":"ref/umr/grab","ability_types":["Ex"],"summary":"…"}]}
+```
+
+A row without a `summary` in the corpus shows the first sentence; for a ritual, the first sentence
+after the first heading. A final period is left out. The mythic versions go to `lists.json`, under
+the optional key `mythic`: `[position in spells, id of the mythic page, line]`, with an empty
+line when there is none. An empty list or file is not written.
+
 ## Item price
 
 The corpus states a price as printed text: the `price` field of an item, and the `Price` or `Cost`

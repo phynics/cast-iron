@@ -1919,3 +1919,143 @@ fn race_facts_and_summary_lines_leave_the_entries_and_reach_their_files() {
         "{notes}"
     );
 }
+
+/// Rows of the rule lists and mythic lines (phynics/cast-iron#1168): the library entry keeps
+/// `none`, `rule-lists.json` and `lists.json` carry the rows, an installed app accepts the
+/// manifest, and two compiles give the same bytes.
+#[test]
+fn rule_list_rows_leave_the_entries_and_reach_their_files() {
+    use cast_iron_schema::rule_lists::{ListRowFields, RuleList, RuleLists};
+    use cast_iron_schema::{
+        Relation, RelationKind, RelationLabel, SpellFields, SpellLevel, SpellSummary,
+    };
+    let corpus = temp("rule-lists-corpus");
+    write_corpus(&corpus);
+    let id = |value: &str| EntryId::parse(value).unwrap();
+    let text = |value: &str| Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content: vec![Inline::text(value)],
+    };
+    let bold = |value: &str| Inline::Strong {
+        c: vec![Inline::text(value)],
+    };
+    let heading = |value: &str| Block::Heading {
+        level: 2,
+        anchor: None,
+        content: vec![Inline::text(value)],
+    };
+    let row = |list, summary: Option<&str>| {
+        TypedFields::ListRow(ListRowFields {
+            list,
+            summary: summary.map(|line| SpellSummary {
+                text: line.into(),
+                written: true,
+                ..Default::default()
+            }),
+        })
+    };
+    // The two rows replace the two rules of the synthetic corpus, which its book places.
+    let mut ritual = typed_entry(
+        "ref/rule/grapple",
+        EntryKind::Rule,
+        "A Ritual",
+        vec![
+            Block::Paragraph {
+                style: ParagraphStyle::Normal,
+                content: vec![
+                    bold("School"),
+                    Inline::text(" divination; "),
+                    bold("Level"),
+                    Inline::text(" 4"),
+                ],
+            },
+            heading("Effect"),
+            text("The ritual opens a door. More."),
+        ],
+        row(RuleList::Ritual, None),
+        vec![],
+    );
+    ritual.parent = Some(id("ref/rule/combat"));
+    let grab = typed_entry(
+        "ref/rule/combat",
+        EntryKind::Rule,
+        "Grab",
+        vec![heading("Grab (Ex or Su)"), text("It grabs. More.")],
+        row(RuleList::UniversalMonsterRule, Some("A free grapple.")),
+        vec![],
+    );
+    let spell = typed_entry(
+        "ref/spell/a-bless",
+        EntryKind::Spell,
+        "A Bless",
+        vec![text("Allies gain courage.")],
+        TypedFields::Spell(SpellFields {
+            school: "evocation".into(),
+            levels: vec![SpellLevel {
+                class: "Wizard".into(),
+                level: 1,
+            }],
+            ..Default::default()
+        }),
+        vec![],
+    );
+    let mythic = typed_entry(
+        "ref/spell/a-bless/mythic",
+        EntryKind::Rule,
+        "A Bless, Mythic",
+        vec![text("The bonus is +2.")],
+        row(RuleList::MythicSpell, Some("The bonus grows.")),
+        vec![Relation {
+            kind: RelationKind::Addon,
+            target: id("ref/spell/a-bless"),
+            label: Some(RelationLabel::Mythic),
+        }],
+    );
+    for entry in [ritual, grab, spell, mythic] {
+        let path = corpus.join(entry_path(&entry.id));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, write_entry(&entry, &Config::default())).unwrap();
+    }
+    let compile = |name: &str| {
+        let out = temp(&format!("rule-lists-out-{name}"));
+        let reports = temp(&format!("rule-lists-reports-{name}"));
+        let outcome = compile_corpus(&corpus, &out, &reports, None, None)
+            .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
+        (out, outcome.content_version)
+    };
+    let (out, version) = compile("first");
+    let (again, _) = compile("second");
+    assert_eq!(tree(&out), tree(&again));
+    let manifest: cast_iron_schema::ContentManifest =
+        serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+    cast_iron_schema::manifest_check::validate_manifest(&manifest).unwrap();
+    assert!(
+        manifest
+            .files
+            .iter()
+            .any(|file| file.path.ends_with("rule-lists.json.gz"))
+    );
+    let version = out.join(version);
+
+    for (path, bytes) in tree(&version) {
+        if path.starts_with("entries") && path.ends_with(".json") {
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(!text.contains("list_row"), "{path}: {text}");
+        }
+    }
+    let lists: RuleLists =
+        serde_json::from_slice(&fs::read(version.join("rule-lists.json")).unwrap()).unwrap();
+    let ritual = &lists.rituals[0];
+    assert_eq!((ritual.level, ritual.school.as_str()), (4, "divination"));
+    assert_eq!(ritual.summary, "The ritual opens a door");
+    let grab = &lists.universal_monster_rules[0];
+    assert_eq!(grab.ability_types, ["Ex", "Su"]);
+    assert_eq!(grab.summary, "A free grapple");
+
+    let spells: serde_json::Value =
+        serde_json::from_slice(&fs::read(version.join("lists.json")).unwrap()).unwrap();
+    assert_eq!(
+        spells["mythic"],
+        serde_json::json!([[0, "ref/spell/a-bless/mythic", "The bonus grows"]])
+    );
+}

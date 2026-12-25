@@ -52,6 +52,7 @@ pub mod power;
 pub mod price;
 pub mod race;
 mod release_notes;
+pub mod rule_lists;
 pub mod stat_layout;
 pub mod stat_sets;
 #[cfg(feature = "printed-fields")]
@@ -812,6 +813,10 @@ pub enum TypedFields {
     /// writes them to `race-facts.json` and leaves `none` in the library entry.
     #[cfg(feature = "printed-fields")]
     Race(Box<race::RaceFields>),
+    /// A row of a list of rules, or the mythic line of a spell (phynics/cast-iron#1168). Only the
+    /// corpus holds it: the compiler leaves `none` in the library entry.
+    #[cfg(feature = "printed-fields")]
+    ListRow(rule_lists::ListRowFields),
     /// Rule, race, skill, affliction, and trap entries for now.
     None,
 }

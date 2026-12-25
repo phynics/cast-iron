@@ -375,6 +375,10 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             out.push_str("kind = \"race\"\n");
             crate::race_fields::write_race(out, fields);
         }
+        TypedFields::ListRow(fields) => {
+            out.push_str("kind = \"list_row\"\n");
+            crate::rule_lists::write_list_row(out, fields);
+        }
         TypedFields::None => out.push_str("kind = \"none\"\n"),
     }
 }
@@ -670,6 +674,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
         "race" => crate::race_fields::RACE_KEYS,
         "archetype" => &["kind"],
         "class_option" => &["kind", "group", "ability_type"],
+        "list_row" => &["kind", "list", "summary"],
         "none" => &["kind"],
         other => {
             return Err(Error::new(
@@ -837,6 +842,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
                 legacy_features,
             })
         }
+        "list_row" => TypedFields::ListRow(crate::rule_lists::read_list_row(path, table, &line)?),
         "none" => TypedFields::None,
         _ => unreachable!("kind was checked above"),
     })

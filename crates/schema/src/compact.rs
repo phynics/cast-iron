@@ -171,6 +171,12 @@ pub struct PackedLists {
     #[cfg(feature = "printed-fields")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub functions_like: Vec<(u32, EntryId)>,
+    /// `[position in spells, id of the mythic version, its line]` (phynics/cast-iron#1168), by
+    /// position. The line is empty when the corpus has none. Optional and additive, as
+    /// `functions_like` is.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mythic: Vec<(u32, EntryId, String)>,
 }
 
 impl PackedLists {
@@ -205,6 +211,8 @@ impl PackedLists {
             details,
             #[cfg(feature = "printed-fields")]
             functions_like: Vec::new(),
+            #[cfg(feature = "printed-fields")]
+            mythic: Vec::new(),
         }
     }
 
@@ -233,6 +241,16 @@ impl PackedLists {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An installed app has no field for a key that a later compiler adds to `lists.json`, such
+    /// as `mythic`: it reads the file as before.
+    #[test]
+    fn packed_lists_ignore_a_key_they_do_not_know() {
+        let json = r#"{"spells":[],"classes":[],"facts":[],"details":[],
+            "a_later_key":[[0,"ref/spell/a/mythic","A line"]]}"#;
+        let packed: PackedLists = serde_json::from_str(json).unwrap();
+        packed.unpack().unwrap();
+    }
 
     #[test]
     fn catalog_retains_multi_book_order_and_rejects_bad_tables() {

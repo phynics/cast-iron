@@ -22,6 +22,7 @@ use crate::price_rows;
 use crate::published;
 use crate::race_facts;
 use crate::relations;
+use crate::rule_lists;
 use crate::{lists, text};
 use cast_iron_corpus::Corpus;
 use cast_iron_corpus::equipment_rows;
@@ -165,6 +166,7 @@ pub fn build_with_slots(
         }
     }
     let race_facts = race_facts::take(&mut entries);
+    let rule_lists = rule_lists::take(&mut entries, &spell_lists.lists.spells).map_err(failure)?;
     let relations = relations::index_over(&entries, RelationCoverage::default());
     let option_groups = crate::attached::option_groups(&corpus, &entries);
     let trades = crate::attached::trades(&corpus, &mut entries).map_err(|lines| Failure {
@@ -221,6 +223,7 @@ pub fn build_with_slots(
         spell_lists.functions_like.len()
     ));
     notes.extend(race_facts.notes);
+    notes.extend(rule_lists.note);
     let mut books = corpus.book_index();
     cast_iron_schema::books::mark_listed_children(&mut books, &entries);
     let legacy_sections_file = match legacy_sections {
@@ -253,6 +256,8 @@ pub fn build_with_slots(
         functions_like: spell_lists.functions_like,
         race_facts: race_facts.index,
         race_report: race_facts.report,
+        rule_lists: rule_lists.lists,
+        mythic_lines: rule_lists.mythic,
         books,
         option_groups,
         trades,
