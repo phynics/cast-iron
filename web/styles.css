@@ -3800,7 +3800,7 @@ mark {
 /* A place starts below the masthead and the bar. The page already pads its scroll by the masthead,
    so this adds the bar's own height. */
 .entry [data-class-section],
-.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6),
+.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6, p[id]),
 .entry:has(> .page-index) #rel-traits {
   scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }

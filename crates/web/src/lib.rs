@@ -21,6 +21,7 @@ pub mod app;
 pub mod archetypes;
 mod attack_routine;
 mod backup;
+mod bold_features;
 pub mod book_code;
 pub mod book_list;
 pub mod book_presets;

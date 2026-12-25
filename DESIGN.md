@@ -689,6 +689,10 @@ with a chevron: `Spell list 650`.
 - **The page stays one document,** so Find in page and a screen reader's heading list reach every part.
 - A page with fewer than three rows has no index and keeps `On this page`.
 
+A prestige class prints each feature as a paragraph that starts with a bold name. That paragraph is the place
+of the feature's row, and the text keeps its look (#1122, decision
+`docs/decisions/2026-12-25-prestige-class-features-are-bold-names.md`).
+
 On a class page `Class table` starts at the heading above the class progression table, and `Class features` at
 the `Class Features` heading after it, or at the first paragraph after the table when the page has one
 heading for both (#918). The section of the favored class options links the Advanced Race

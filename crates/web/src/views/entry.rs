@@ -4,6 +4,7 @@ use crate::also_available;
 use crate::animal_companion;
 use crate::archetypes;
 use crate::attack_routine::Found;
+use crate::bold_features;
 use crate::class_options;
 use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
@@ -1004,6 +1005,7 @@ fn EntryView(
     // A class page opens with its summary card. The printed paragraphs that the card replaces
     // leave the body, so no fact shows twice; every other paragraph stays.
     let is_class = matches!(kind, EntryKind::Class | EntryKind::PrestigeClass);
+    let mut named = Vec::new();
     let (class_head, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
         && !hide_body
     {
@@ -1093,11 +1095,15 @@ fn EntryView(
                 .archetypes_key()
                 .and_then(|key| favored_options::heading_at(&body, key))
                 .unwrap_or(body.len());
+            if kind == EntryKind::PrestigeClass {
+                named = bold_features::read(&body);
+            }
             let index = index_rows(
                 &entry.title,
                 &body,
                 &sections,
                 entry.fields.features(),
+                &named,
                 &Drawn {
                     options: options_row(&option_groups)
                         .map(|(name, count)| (options_at, name, count)),
@@ -1399,7 +1405,7 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead named entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}

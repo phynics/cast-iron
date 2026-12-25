@@ -1019,13 +1019,21 @@ test("A prestige class has its Requirements before the long introduction", async
   // Its table stands under the one `Class Features` heading, and it has a part of its own at the end.
   const prophet = entryOf("ref/pclass/prophet-of-kalistrade");
   const requirements = { text: "Requirements", slug: "requirements" };
+  // Its features are bold names at the start of a paragraph (#1122).
+  const features = {
+    [archer.id]: ["Weapon and Armor Proficiency", "Spells per Day", "Enhance Arrows (Su)", "Imbue Arrow (Su)",
+      "Seeker Arrow (Su)", "Phase Arrow (Su)", "Hail of Arrows (Su)", "Arrow of Death (Su)"],
+    [prophet.id]: ["Weapon and Armor Proficiency", "Spells", "Auspicious Display (Ex)", "Purchase Spells (Su)",
+      "Business Acumen (Ex)", "Mystical Contacts (Ex)", "Prophet's Chest (Sp)", "Planar Contacts (Su)"],
+  };
   for (const width of WIDTHS) {
     for (const [entry, others] of [[archer, ["Class Skills"]], [prophet, ["Class Skills", "Ex-Prophets of Kalistrade"]]] as const) {
       const id = entry.id;
       const label = `${id} at ${width}px`;
       await openClass(page, id, width);
       await openIndex(page);
-      const names = [entry.title, "Requirements", others[0], TABLE.text, FEATURES.text, ...others.slice(1)];
+      const names = [entry.title, "Requirements", others[0], TABLE.text, FEATURES.text, ...features[id],
+        ...others.slice(1)];
       const out = id === prophet.id ? ["Sorcerer spell list"] : [];
       await expect(rowNames(page), label).toHaveText([...names, ...out]);
       await expect(page.locator(".article-contents"), label).toHaveCount(0);
@@ -1063,6 +1071,36 @@ test("A prestige class has its Requirements before the long introduction", async
   await coldLoad(page, `#/entry/${archer.id}?a=${featuresId.slice(2)}`);
   await expect(page.getByRole("heading", { level: 1, name: archer.title })).toBeVisible();
   await expect(page.locator(`#${featuresId}`)).toBeInViewport();
+});
+
+test("A feature of a prestige class has a row that leads to its paragraph (#1122)", async ({ page }) => {
+  await installLibrary(page);
+  const id = "ref/pclass/arcane-archer";
+  const feature = { name: "Hail of Arrows (Su)", anchor: "hail-of-arrows", level: "8" };
+  const paragraph = page.locator(`#h-${feature.anchor}`);
+  const inPlace = async (label: string) => {
+    await expectCurrent(page, feature.name, label);
+    await expect(paragraph, label).toBeInViewport();
+    await expect.poll(async () => (await top(paragraph)) >= (await covered(page)) - 1, label).toBe(true);
+  };
+  for (const width of WIDTHS) {
+    const label = `${width}px`;
+    await openClass(page, id, width);
+    await openIndex(page);
+    await expect(row(page, feature.name), label).toHaveText(new RegExp(`${feature.level}(st|nd|rd|th)?$`));
+    await choose(page, feature.name);
+    await expect.poll(() => hash(page), label).toBe(`#/entry/${id}?a=${feature.anchor}`);
+    await expect(paragraph, label).toBeFocused();
+    await expect(paragraph, label).toHaveText(/^Hail of Arrows \(Su\): In lieu of his regular attacks/);
+    await inPlace(label);
+    if (width === 390) await expect(button(page), label).toContainText(FEATURES.text);
+    // The address alone opens the page there.
+    await page.goto("#/");
+    await coldLoad(page, `#/entry/${id}?a=${feature.anchor}`);
+    await expect(paragraph, label).toBeVisible();
+    await inPlace(`${label}, cold`);
+    expect(await overflow(page), label).toBeLessThanOrEqual(0);
+  }
 });
 
 test("An NPC class has the parts it has, and a casting one links its spell list", async ({ page }) => {

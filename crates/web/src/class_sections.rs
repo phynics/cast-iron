@@ -18,6 +18,7 @@
 //! The mapping reads the headings that the corpus already types, so no entry id, anchor or
 //! stored file changes (rule 3). A section has no entry when its heading is missing.
 
+use crate::bold_features::Named;
 use crate::page_index::{Note, Row};
 use crate::route::Stop;
 use crate::views::{footnotes, progression};
@@ -213,12 +214,14 @@ pub struct Drawn {
 }
 
 /// The rows of the page's index, in the order of the text: the class itself, each top-level heading,
-/// each heading under Class Features with its level, and the sections that the page draws.
+/// each heading or bold name (`named`) under Class Features with its level, and the sections that the
+/// page draws.
 pub fn index_rows(
     title: &str,
     body: &[Block],
     sections: &Sections,
     features: &[FeatureFact],
+    named_features: &[Named],
     drawn: &Drawn,
 ) -> Vec<Row> {
     let count = |n: usize| Note::Count(crate::fmt::count(n));
@@ -264,6 +267,12 @@ pub fn index_rows(
             in_features = true;
             rows.push(named(Section::Features));
         }
+        rows.extend(
+            named_features
+                .iter()
+                .filter(|named| named.at == at)
+                .map(Named::row),
+        );
         let Block::Heading {
             level,
             anchor,
@@ -714,7 +723,7 @@ mod tests {
             races: Some((11, 24)),
         };
         let features = [fact("channel-energy", Some(1))];
-        let rows = index_rows("Cleric", &body, &sections, &features, &drawn);
+        let rows = index_rows("Cleric", &body, &sections, &features, &[], &drawn);
         assert_eq!(
             told(&rows),
             [
@@ -753,7 +762,7 @@ mod tests {
             races: Some((4, 3)),
         };
         assert_eq!(
-            told(&index_rows("Shadow", &body, &sections, &[], &drawn)),
+            told(&index_rows("Shadow", &body, &sections, &[], &[], &drawn)),
             [
                 "Shadow",
                 "Requirements",
