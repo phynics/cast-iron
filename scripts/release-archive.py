@@ -101,9 +101,12 @@ def verify_library(files):
 
 
 def base_path(files):
-    """The path that the build needs, from `<base href>` of index.html: "/" or "/name/"."""
+    """The path that the build needs, from `<base href>` of index.html: "/" or "/name/", or None
+    when the addresses are relative and the site works in any folder (from 1.3.0)."""
     if "index.html" not in files:
         raise ArchiveError("The site has no index.html")
+    if b'<base href="./"' in files["index.html"]:
+        return None
     found = re.search(rb'<base href="(/(?:[A-Za-z0-9_-]+/)*)"', files["index.html"])
     if not found:
         raise ArchiveError("index.html has no usable <base href>")
@@ -126,8 +129,21 @@ def notices(files, manifest):
 
 
 def readme(version, manifest, base):
-    site = base.strip("/") or "site"
+    # A relative build keeps the folder of the earlier archives, so the same command gives the
+    # same address, and with it the library that a browser already holds there.
+    site = "cast-iron" if base is None else base.strip("/") or "site"
     start = "" if base != "/" else " --directory site"
+    if base is None:
+        where = f"""The site works in any folder of a web server, and only on http://localhost or over HTTPS,
+because a browser gives offline storage to no other address. Any static file server will do. It
+must send the .gz files as they are, without a Content-Encoding header, and must send an address
+of the folder without its last "/" on to the address with it. Do not put two copies on one
+host name and port: they would share one library in the browser."""
+    else:
+        where = f"""The site works only at the path {base} and only on http://localhost or over HTTPS, because a
+browser gives offline storage to no other address. Any static file server will do. It must send
+the .gz files as they are, without a Content-Encoding header."""
+    address = base or "/cast-iron/"
     return f"""Cast Iron {version}: the site as it was published
 
 Cast Iron is an offline reference for the Pathfinder First Edition rules. It is an unofficial
@@ -142,15 +158,13 @@ This archive holds the app and its rules library (corpus {manifest.get('corpus_t
 
 Serve it
 
-The site works only at the path {base} and only on http://localhost or over HTTPS, because a
-browser gives offline storage to no other address. Any static file server will do. It must send
-the .gz files as they are, without a Content-Encoding header.
+{where}
 
 For example, in this folder:
 
   python3 -m http.server 8000 --bind 127.0.0.1{start}
 
-Then open http://localhost:8000{base} and install the library. After that the server is not needed.
+Then open http://localhost:8000{address} and install the library. After that the server is not needed.
 Keep the same address: a browser keeps the library for one address and port.
 """.encode()
 
@@ -200,7 +214,7 @@ def build(source, version, output, licenses):
             raise ArchiveError(f"The site is version {built}, not {version}")
     base = base_path(files)
     top = f"cast-iron-{version}"
-    site = base.strip("/") or "site"
+    site = "cast-iron" if base is None else base.strip("/") or "site"
     members = {f"{top}/{site}/{name}": data for name, data in files.items()}
     extra = {"README.txt": readme(version, manifest, base), "NOTICE.txt": notices(files, manifest), **licenses}
     for name, data in extra.items():

@@ -1,6 +1,6 @@
 // Static server for the acceptance tests. Dev and test only; it is not part of the product.
 //
-// It serves an existing `dist/` at /cast-iron/ and adds test hooks under /__test/:
+// It serves an existing `dist/` at /cast-iron/ (or another `prefix`) and adds test hooks under /__test/:
 //   GET  /__test/state                   request log and counts since the last reset
 //   POST /__test/clear-log               forget the request log, keep hooks
 //   POST /__test/reset                   clear counts, hooks, overlay and the refuse flag
@@ -130,7 +130,12 @@ export function startServer({ dist, port, prefix = "/cast-iron/", host = "127.0.
     }
     state.log.push(pathname);
 
-    if (pathname === "/") {
+    // Like GitHub Pages: the folder without its slash goes to the folder.
+    if (prefix !== "/" && `${pathname}/` === prefix) {
+      res.writeHead(301, { Location: prefix });
+      return res.end();
+    }
+    if (pathname === "/" && prefix !== "/") {
       res.writeHead(302, { Location: prefix });
       return res.end();
     }
@@ -218,7 +223,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.E2E_PORT ?? 4318);
   if (!fs.existsSync(path.join(dist, "index.html")) || !fs.existsSync(path.join(dist, "content/manifest.json"))) {
     console.error(
-      `\nNo built site at ${dist}.\nBuild it first from the repository root:\n  cargo xtask build-site --public-url /cast-iron/\n`,
+      `\nNo built site at ${dist}.\nBuild it first from the repository root:\n  cargo xtask build-site\n`,
     );
     process.exit(1);
   }

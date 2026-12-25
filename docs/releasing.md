@@ -124,6 +124,21 @@ python3 scripts/check-changelog.py            # without a pull request
 python3 scripts/check-changelog.py --pr 1034  # with the description of this one
 ```
 
+## Where the built site runs
+
+The files in `dist/` name each other by relative addresses, so one build runs at `/`, at `/cast-iron/`
+(the public site) or in a deeper folder, and the release archive can be unpacked anywhere. A host needs:
+
+- `https`, or `http://localhost`;
+- `.gz` files sent as they are, without a `Content-Encoding` header;
+- a redirect from the folder without its last `/` to the folder with it, as GitHub Pages does;
+- one copy on each origin (scheme, host name and port). Copies in two folders of one origin share the
+  stored library, stars and active books, and an update of one can delete what the other needs
+  ([decision](decisions/2026-12-25-one-build-runs-in-any-folder.md)).
+
+`web/manifest.webmanifest` keeps `"id": "./"`, which a browser resolves against the origin alone. Do not
+change it: an installed app of the public site would become a second app.
+
 ## Promote a tested commit
 
 Before the push, all of these must hold:
@@ -339,15 +354,15 @@ profile in each, at phone size ([verification guide](../.agents/skills/verify/SK
    git worktree add --detach ../cast-iron-release origin/release
    cd ../cast-iron-release
    cargo xtask fetch-sources && cargo xtask content
-   cargo xtask build-site --public-url /cast-iron/
+   cargo xtask build-site                 # up to 1.2.0: add --public-url /cast-iron/
    cp -R dist/content ../previous-content
    node tests/e2e/server.mjs
    ```
 
    Open `http://127.0.0.1:4318/cast-iron/`. Install the library, star entries that the change touches,
    change the active books, and leave a Continue reading point.
-2. Stop that server. Build the new version in its own checkout with the same two `cargo xtask` lines, and
-   serve it on the same address, because the browser keeps the profile by address. The old app must keep
+2. Stop that server. Build the new version in its own checkout with `cargo xtask content` and
+   `cargo xtask build-site`, and serve it on the same address, because the browser keeps the profile by address. The old app must keep
    its library. When the schema rises, it must refuse the new library with the message that asks for an app
    update.
 3. Reload into the new app. It must open the old library, also offline.
