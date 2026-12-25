@@ -4013,9 +4013,12 @@ mod tests {
             content: vec![link("ref/rule/note", None, "Divine Gift")],
         };
         assert!(footnote_problems(vec![linked]).is_empty());
-        // The rule is about headings: a paragraph may print the syntax.
+        // The rule is about headings: in a paragraph the syntax is a warning (`stray_markup`), not a
+        // problem.
         let prose = paragraph(vec![Inline::text("Write [words](ref/rule/note).")]);
-        assert!(footnote_problems(vec![prose]).is_empty());
+        let report = check(&corpus(vec![rule("ref/rule/note", vec![prose])]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     }
 
     #[test]
