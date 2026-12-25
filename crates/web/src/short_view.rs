@@ -108,7 +108,13 @@ pub fn probe() -> impl IntoView {
         let element: web_sys::HtmlElement = element.into();
         measure(&element);
         let watched = element.clone();
-        let changed = Closure::<dyn FnMut()>::new(move || measure(&watched));
+        // In the next frame: the attribute can change the height of the page (the spell table names its
+        // columns again), and a browser reports an error when a callback does that to a box that
+        // another observer has already answered for.
+        let changed = Closure::<dyn FnMut()>::new(move || {
+            let watched = watched.clone();
+            request_animation_frame(move || measure(&watched));
+        });
         let observer = web_sys::ResizeObserver::new(changed.as_ref().unchecked_ref()).ok();
         if let Some(observer) = &observer {
             observer.observe(&element);

@@ -1197,7 +1197,30 @@ test("The spell table is its own control: a row sets the level, a name shows its
 
   // A low view has no room for the strip.
   await page.setViewportSize({ width: 390, height: 560 });
+  const headsAgain = panels.nth(0).locator(".head-again");
   await expect(strip).toHaveCSS("position", "static");
+  await expect(headsAgain).toHaveCount(3);
+  for (const row of await headsAgain.all()) await expect(row).toBeVisible();
+  // With large text it scrolls sideways with the table, also with the one that a name shows.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(headsAgain.first()).toBeHidden();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(strip).toHaveCSS("position", "static");
+  await expect(headsAgain.first()).toBeVisible();
+  const left = (box: Locator) => box.locator(".table-wrap").evaluate((el) => el.scrollLeft);
+  await perDay.click();
+  await strip.locator(".table-wrap").evaluate((el) => { el.scrollLeft = 150; });
+  await expect.poll(() => left(panels.nth(0))).toBe(150);
+  await knownName.click();
+  await expect(panels.nth(1)).toBeVisible();
+  await expect.poll(() => left(panels.nth(1))).toBe(150);
+  expect(await left(strip)).toBe(150);
+  // The other way round, and the table that was hidden follows.
+  await panels.nth(1).locator(".table-wrap").evaluate((el) => { el.scrollLeft = 90; });
+  await expect.poll(() => left(strip)).toBe(90);
+  await perDay.click();
+  await expect.poll(() => left(panels.nth(0))).toBe(90);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
   // The next visit starts at the 1st level. The old address opens the part at its second table.
   await openClass(page, SORCERER, 390);
   await coldLoad(page, `#/entry/${SORCERER}?a=sec-spells-known`);
