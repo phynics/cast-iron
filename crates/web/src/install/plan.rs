@@ -175,7 +175,10 @@ pub fn damage_detail(damaged: &[DamagedFile]) -> String {
 /// For each file of `next`, the row of the `installed` library that holds the same bytes by its
 /// SHA-256 and size. An update copies that file instead of downloading it. The paths differ,
 /// because each starts with the version of its library.
-pub fn installed_sources(next: &ContentManifest, installed: &ContentManifest) -> Vec<Option<usize>> {
+pub fn installed_sources(
+    next: &ContentManifest,
+    installed: &ContentManifest,
+) -> Vec<Option<usize>> {
     next.files
         .iter()
         .map(|file| {

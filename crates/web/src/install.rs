@@ -237,11 +237,18 @@ pub async fn install(
 /// install, for a repeat of the active version and when its list of files cannot be read: the
 /// install then downloads everything.
 async fn installed_library(next: &str) -> Option<(Cache, ContentManifest)> {
-    let version = store::active_library().await.ok().flatten()?.content_version;
+    let version = store::active_library()
+        .await
+        .ok()
+        .flatten()?
+        .content_version;
     if version == next {
         return None;
     }
-    let cache = content_cache::open_existing(&version).await.ok().flatten()?;
+    let cache = content_cache::open_existing(&version)
+        .await
+        .ok()
+        .flatten()?;
     let manifest = stored_manifest(&cache, &version).await.ok()?;
     Some((cache, manifest))
 }
