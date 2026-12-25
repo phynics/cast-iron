@@ -326,10 +326,16 @@ test("A name stays under the finger, opens one text at a time and closes again",
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${reference}/conditions/blinded`);
   await expect(text(page, "Blinded").locator(".rich")).toBeVisible();
-  // The text of Blinded closes above it.
+  // The text of Blinded closes above it. The page can only make up for that when it is scrolled by the
+  // height of that text at least, which depends on the fonts.
   const dazed = name(page, "Dazed");
-  await dazed.scrollIntoViewIfNeeded();
-  await page.evaluate(() => scrollBy(0, 150));
+  const { height } = (await text(page, "Blinded").boundingBox())!;
+  await page.evaluate(async (y) => {
+    // The page brings a new text into view two frames after it is there.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    scrollBy(0, y);
+  }, height + 20);
+  await expect(dazed).toBeInViewport({ ratio: 0.99 });
   const before = await top(dazed);
   await dazed.click();
   await expect(text(page, "Dazed").locator(".rich")).toBeInViewport({ ratio: 0.99 });
