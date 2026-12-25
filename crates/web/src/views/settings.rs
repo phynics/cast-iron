@@ -1,6 +1,8 @@
 //! Settings (#584, #747): eight sections in a fixed order. "Version & updates" comes first and
 //! never moves.
 
+#[cfg(not(feature = "single-file"))]
+use self::VersionSection as Version;
 use crate::app::{AppCheck, use_app};
 use crate::book_presets;
 use crate::content_cache;
@@ -15,6 +17,8 @@ use crate::library::use_library;
 use crate::pwa::use_install;
 use crate::report;
 use crate::route::{self, Route};
+#[cfg(feature = "single-file")]
+use crate::single_file::VersionSection as Version;
 use crate::theme::{self, Theme};
 use crate::updates::use_updates;
 use crate::views::backup::Backup;
@@ -159,7 +163,7 @@ pub fn Settings() -> impl IntoView {
     view! {
         <h1>"Settings"</h1>
 
-        <VersionSection />
+        <Version />
 
         <section class="settings-section" aria-labelledby="set-appearance">
             <h2 id="set-appearance">"Appearance"</h2>
@@ -521,6 +525,7 @@ fn repaired_line(files: usize) -> String {
 /// waits (one row each, with the control that applies it), the automatic-check switch, and the
 /// explicit check.
 #[component]
+#[cfg_attr(feature = "single-file", allow(dead_code))]
 fn VersionSection() -> impl IntoView {
     let app = use_app();
     let updates = use_updates();

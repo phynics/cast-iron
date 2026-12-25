@@ -12,6 +12,7 @@ use crate::install::{
     plan::{Failure, FailureKind, Phase, Progress, update_check_message},
 };
 use crate::js;
+use crate::single_file::SINGLE_FILE;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
 use cast_iron_schema::{ContentManifest, ReleaseNotes};
 use leptos::prelude::*;
@@ -249,6 +250,9 @@ impl UpdateCtx {
     /// document becomes visible again. The flag is set before the task starts, so two events in
     /// one turn cannot both spawn a fetch.
     pub fn maybe_check(self) {
+        if SINGLE_FILE {
+            return;
+        }
         if should_check(
             js::now_ms(),
             self.last_checked.get_untracked(),

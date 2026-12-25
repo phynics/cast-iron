@@ -68,6 +68,7 @@ pub mod route;
 pub mod row_parents;
 pub mod scroll_mark;
 mod short_view;
+pub mod single_file;
 mod spell_row;
 mod spellcasting;
 pub mod store;

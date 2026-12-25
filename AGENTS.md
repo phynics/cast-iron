@@ -21,6 +21,7 @@ On Nix hosts, run each command inside the dev shell: `devenv shell -- <command>`
 | Get the pinned corpus | `cargo xtask fetch-sources` (downloads `phynics/cast-iron-data`; verifies the tree hash in `sources/corpus.toml`) |
 | Compile the library | `cargo xtask content` (reads the pinned corpus; writes `generated/content/`) |
 | Build the site into `dist/` | `cargo xtask build-site` |
+| Build the app and its library as one HTML file that opens from disk (a prototype, #1052; it does not ship) | `cargo xtask single-file` (after `cargo xtask content`; writes `target/single-file/cast-iron-<version>.html`, never `dist/`; `docs/decisions/2026-12-25-prototype-of-one-html-file.md`) |
 | Check the library and WASM sizes against the budget | `cargo xtask size-budget` (after `build-site`; limits in `sources/size-budget.toml`; see `docs/releasing.md`) |
 | Regenerate the canonical top-50 ranking golden (every corpus-pin PR, after `cargo xtask content`) | `cargo xtask search-golden` (rewrites `crates/search/tests/golden/canonical-top50.txt`; read its diff for ranking regressions. `cargo test -p cast-iron-search` fails when the golden names another corpus commit than `sources/corpus.toml`; the ranking comparison runs in CI's `Content compiler` job with `CAST_IRON_REQUIRE_CANONICAL=1`, so a missing index fails there) |
 | Print a tree hash (to bump the corpus pin) | `cargo xtask corpus-tree-hash <dir>` |
