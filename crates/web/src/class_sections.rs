@@ -135,6 +135,14 @@ impl Sections {
         }
     }
 
+    /// The one section of a page that is no class and lists archetypes (#1064).
+    pub fn with_archetypes_only(key: String) -> Self {
+        Self {
+            archetypes: Some(key),
+            ..Self::default()
+        }
+    }
+
     /// The same sections, plus Options when the class has at least one option group.
     pub fn with_options(mut self, has_option_group: bool) -> Self {
         self.options = has_option_group;

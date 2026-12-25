@@ -1,7 +1,8 @@
 //! The archetype list of a class page and its compatibility filter (issue #170, part D; decision
 //! `2026-11-22-archetype-list-and-compatibility`).
 //!
-//! A class page lists its archetypes as rows (name, book, what it replaces) instead of printing
+//! A class page, and the page of the familiar and of the animal companion (#1064), lists its
+//! archetypes as rows (name, book, what it replaces) instead of printing
 //! each one's blurb and a matrix of X marks. The same typed data answers two questions:
 //!
 //! - *Which archetypes keep this feature?* An archetype **touches** a feature when one of its

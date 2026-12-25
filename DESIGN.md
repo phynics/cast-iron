@@ -727,6 +727,10 @@ before the section's introduction (#170, part D; decision
 (name, `Class:`, `Modifies or Replaces:`, `Description:` for each archetype) and the `Archetypes by
 Feature` matrix, and the `Archetypes` panel that used to close the page. The introduction stays.
 
+The page of the familiar and the page of the animal companion have the same list (#1064), with the same
+address (`?s=archetypes`). They are rules and not classes: they have no card and no index, and the texts of
+the list say `feature` where a class page says `class feature`.
+
 - **Row.** `li.arch-row` of the browse list: the archetype's name as a link to its own page, the book
   as a muted `.row-source` at the right, and under them one muted line, `Replaces Arcane bond,
   Cantrips`, with `Alters …` after a `·` when the archetype alters features. The line carries the
