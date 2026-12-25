@@ -330,6 +330,8 @@ pub(crate) struct Step {
     pub(crate) has_sign: bool,
     /// 0 stands for no number, and the buttons go from it to this one.
     pub(crate) first: Option<i32>,
+    /// What minus does at the lowest number, such as taking the row away.
+    pub(crate) below: Option<Callback<()>>,
 }
 
 /// A bonus or a penalty.
@@ -343,6 +345,7 @@ pub(crate) fn step(name: impl Into<Words>, value: Signal<i32>, set: Callback<i32
         max: 99,
         has_sign: true,
         first: None,
+        below: None,
     }
 }
 
@@ -367,6 +370,12 @@ impl Step {
         }
     }
 
+    /// Runs this for one less than the lowest number.
+    pub(crate) fn below(self, run: Callback<()>) -> Self {
+        let below = Some(run);
+        Self { below, ..self }
+    }
+
     /// Shows 0 as an empty field: the reader has not said the number. A press on a button starts at
     /// `first`.
     pub(crate) fn blank(self, first: i32) -> Self {
@@ -384,6 +393,7 @@ impl Step {
             max,
             has_sign,
             first,
+            below,
         } = self;
         let is_blank = move || first.is_some() && value.get() == 0;
         let text = move || {
@@ -407,6 +417,10 @@ impl Step {
                             (0, Some(first)) => first,
                             (value, _) => value + by,
                         };
+                        if let Some(below) = below.filter(|_| next < min) {
+                            below.run(());
+                            return;
+                        }
                         set.run(next.clamp(min, max));
                     }>{sign}</button>
             }

@@ -53,6 +53,7 @@ mod migrate_trades;
 pub mod printed_rows;
 mod race_fields;
 mod race_text;
+mod rule_lists;
 #[cfg(test)]
 mod testkit;
 mod tomlutil;
@@ -93,3 +94,4 @@ pub use migrate::{MIGRATIONS, Migration, migrate, migrate_features, migrate_with
 pub use migrate_families::migrate_family_kinds;
 pub use migrate_trades::{TradesReport, migrate_trades};
 pub use race_text::{Labelled, label_key, labelled};
+pub use rule_lists::{ability_types, mythic_base, ritual_group};

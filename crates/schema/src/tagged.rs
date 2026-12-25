@@ -304,6 +304,8 @@ enum FieldsTag {
     ClassOption,
     #[cfg(feature = "printed-fields")]
     Race,
+    #[cfg(feature = "printed-fields")]
+    ListRow,
     None,
 }
 
@@ -325,6 +327,10 @@ impl<'de> TagFirst<'de> for TypedFields {
             FieldsTag::ClassOption => TypedFields::ClassOption(rest::<ClassOptionFields, A>(body)?),
             #[cfg(feature = "printed-fields")]
             FieldsTag::Race => TypedFields::Race(rest::<Box<crate::race::RaceFields>, A>(body)?),
+            #[cfg(feature = "printed-fields")]
+            FieldsTag::ListRow => {
+                TypedFields::ListRow(rest::<crate::rule_lists::ListRowFields, A>(body)?)
+            }
             FieldsTag::None => {
                 no_fields(body)?;
                 TypedFields::None
@@ -498,6 +504,11 @@ mod tests {
         ];
         #[cfg(feature = "printed-fields")]
         all.push(TypedFields::Race(Box::default()));
+        #[cfg(feature = "printed-fields")]
+        all.push(TypedFields::ListRow(crate::rule_lists::ListRowFields {
+            list: crate::rule_lists::RuleList::Ritual,
+            summary: None,
+        }));
         for fields in &all {
             match fields {
                 TypedFields::Spell(_)
@@ -512,6 +523,8 @@ mod tests {
                 | TypedFields::None => {}
                 #[cfg(feature = "printed-fields")]
                 TypedFields::Race(_) => {}
+                #[cfg(feature = "printed-fields")]
+                TypedFields::ListRow(_) => {}
             }
         }
         all

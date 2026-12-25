@@ -84,6 +84,7 @@ impl PausedProgress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryUpdate {
     pub version: String,
+    /// What the update downloads: less than the library when files did not change.
     pub bytes: u64,
     pub label: String,
     /// The version tag of its rules. `None` when the manifest or an older saved check has none.
@@ -98,10 +99,10 @@ pub struct LibraryUpdate {
 }
 
 impl LibraryUpdate {
-    fn found(manifest: &ContentManifest) -> Self {
+    fn found(manifest: &ContentManifest, bytes: u64) -> Self {
         Self {
             version: manifest.content_version.clone(),
-            bytes: manifest.total_bytes,
+            bytes,
             label: crate::fmt::library_release(manifest),
             tag: manifest.corpus_tag.clone(),
             notes: manifest.releases.clone(),
@@ -292,6 +293,10 @@ impl UpdateCtx {
         let active_version = self.active_version.get_untracked();
         let checked_at = js::now_ms();
         let result = install::check_for_update(&active_version).await;
+        let size = match &result {
+            Ok(UpdateCheck::Available(manifest)) => install::download_size(manifest).await,
+            _ => 0,
+        };
         if self.is_gone() {
             return None;
         }
@@ -306,7 +311,7 @@ impl UpdateCtx {
         let mut restart = None;
         let found = match &result {
             Ok(UpdateCheck::Available(manifest)) => {
-                let mut found = LibraryUpdate::found(manifest);
+                let mut found = LibraryUpdate::found(manifest, size);
                 if let Some(previous) = &previous
                     && previous.version == found.version
                 {

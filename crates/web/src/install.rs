@@ -1,9 +1,9 @@
 //! Installer IO. The decisions live in [`plan`]; this file moves bytes.
 //!
 //! Order of an install: fetch the manifest, scan what the cache already holds (resume),
-//! check space, download with verification before every `cache.put`, store the manifest,
-//! re-read and re-hash everything, write `active_library` in one transaction, and only
-//! then delete the other content caches.
+//! check space, copy the unchanged files of the installed library, download the rest, with
+//! verification before every `cache.put`, store the manifest, re-read and re-hash everything,
+//! write `active_library` in one transaction, and only then delete the other content caches.
 
 pub mod plan;
 
@@ -107,6 +107,12 @@ pub async fn install(
         .await
         .map_err(storage_message)?;
 
+    // Read only: the installed library stays as it is until the new one is active.
+    let installed = installed_library(&version).await;
+    if let Some((_, library)) = &installed {
+        plan.borrow_mut().reuse(library);
+    }
+
     say(Phase::Scanning);
     let scan_started = diagnostics::now();
     let file_count = plan.borrow().file_count();
@@ -119,12 +125,33 @@ pub async fn install(
             say(Phase::Scanning);
         }
     }
-    let download_started = diagnostics::now();
 
-    let needed = plan.borrow().remaining_bytes();
+    // A copied file needs room as a downloaded one does: both libraries exist until activation.
+    let to_store = plan.borrow().remaining_bytes();
     let estimate = js::storage_estimate().await;
-    plan::check_space(needed, estimate.usage, estimate.quota)
+    plan::check_space(to_store, estimate.usage, estimate.quota)
         .map_err(|e| Failure::new(FailureKind::Quota, e.to_string(), ""))?;
+
+    if let Some((from, library)) = &installed {
+        for index in 0..file_count {
+            let Some(source) = plan.borrow().copy_source(index) else {
+                continue;
+            };
+            let file = plan.borrow().file(index).clone();
+            // A file that is gone, unreadable or damaged there is downloaded. A failed write
+            // stops the install, as it does for a downloaded file.
+            match good_bytes(from, &library.files[source].path, &file).await {
+                Some(bytes) => {
+                    store_file(&cache, &file, &bytes).await?;
+                    plan.borrow_mut().mark_verified(index);
+                }
+                None => plan.borrow_mut().must_download(index),
+            }
+            say(Phase::Scanning);
+        }
+    }
+    let download_started = diagnostics::now();
+    let to_download = plan.borrow().remaining_bytes();
 
     say(Phase::Downloading);
     let first_failure: RefCell<Option<Failure>> = RefCell::new(None);
@@ -194,8 +221,8 @@ pub async fn install(
         files: u32::try_from(manifest.files.len()).unwrap_or(u32::MAX),
         resumed_files,
         bytes: manifest.total_bytes,
-        // What the scan left to fetch.
-        downloaded_bytes: needed,
+        // What the scan and the copies left to fetch.
+        downloaded_bytes: to_download,
         persist_granted,
         standalone: crate::pwa::detect_standalone(),
     });
@@ -204,6 +231,41 @@ pub async fn install(
     remove_other_caches(&version).await;
     report(Phase::Done, plan.borrow().progress());
     Ok(active)
+}
+
+/// The active library, when it can give files to an install of `next`. `None` for a first
+/// install, for a repeat of the active version and when its list of files cannot be read: the
+/// install then downloads everything.
+async fn installed_library(next: &str) -> Option<(Cache, ContentManifest)> {
+    let version = store::active_library()
+        .await
+        .ok()
+        .flatten()?
+        .content_version;
+    if version == next {
+        return None;
+    }
+    let cache = content_cache::open_existing(&version)
+        .await
+        .ok()
+        .flatten()?;
+    let manifest = stored_manifest(&cache, &version).await.ok()?;
+    Some((cache, manifest))
+}
+
+/// The bytes that an update to `next` downloads, for Settings.
+pub async fn download_size(next: &ContentManifest) -> u64 {
+    let installed = installed_library(&next.content_version).await;
+    plan::download_bytes(next, installed.as_ref().map(|(_, library)| library))
+}
+
+/// The manifest that was stored with a version.
+async fn stored_manifest(cache: &Cache, version: &str) -> Result<ContentManifest, String> {
+    let bytes = content_cache::read(cache, &stored_manifest_path(version))
+        .await?
+        .ok_or_else(|| "the stored library manifest is missing".to_string())?;
+    serde_json::from_slice(&bytes.to_vec())
+        .map_err(|e| format!("the stored manifest is damaged: {e}"))
 }
 
 /// Runs `work` to its end and calls `tick` every [`PROGRESS_TICK_MS`] on the way.
@@ -412,11 +474,7 @@ pub async fn check_installed_with_cache(
     let cache = content_cache::open_existing(version)
         .await?
         .ok_or_else(|| format!("the cache for library {version} is gone"))?;
-    let bytes = content_cache::read(&cache, &stored_manifest_path(version))
-        .await?
-        .ok_or_else(|| "the stored library manifest is missing".to_string())?;
-    let manifest: ContentManifest = serde_json::from_slice(&bytes.to_vec())
-        .map_err(|e| format!("the stored manifest is damaged: {e}"))?;
+    let manifest = stored_manifest(&cache, version).await?;
     validate_manifest(&manifest).map_err(|e| e.to_string())?;
     if manifest.content_version != *version || manifest.schema_version != active.schema_version {
         return Err("the stored manifest does not match the active library".into());
@@ -458,13 +516,21 @@ pub async fn check_installed(active: &ActiveLibrary) -> Result<ContentManifest, 
 /// True when the cache already holds this file and its bytes verify. Never fails: any problem
 /// means "download it again".
 async fn cached_file_is_good(cache: &Cache, file: &ManifestFile) -> bool {
-    let Ok(Some(bytes)) = content_cache::read(cache, &file.path).await else {
-        return false;
-    };
-    match js::sha256_hex(&bytes).await {
-        Ok(sha) => verify_file(file, u64::from(bytes.length()), &sha).is_ok(),
-        Err(_) => false,
-    }
+    good_bytes(cache, &file.path, file).await.is_some()
+}
+
+/// The bytes stored at `path`, when they are the ones that `file` describes.
+async fn good_bytes(cache: &Cache, path: &str, file: &ManifestFile) -> Option<Uint8Array> {
+    let bytes = content_cache::read(cache, path).await.ok().flatten()?;
+    let sha = js::sha256_hex(&bytes).await.ok()?;
+    verify_file(file, u64::from(bytes.length()), &sha).ok()?;
+    Some(bytes)
+}
+
+async fn store_file(cache: &Cache, file: &ManifestFile, bytes: &Uint8Array) -> Result<(), Failure> {
+    content_cache::put(cache, &file.path, bytes)
+        .await
+        .map_err(|e| storage_message(format!("{}: {e}", file.path)))
 }
 
 /// Fetches one file with retries, verifies it, and only then puts it in the cache.
@@ -476,11 +542,7 @@ async fn download_file(
     let mut last = Failure::plain(FailureKind::Network, "no attempt was made");
     for attempt in 1..=MAX_ATTEMPTS {
         match fetch_verified(file, Rc::clone(&received)).await {
-            Ok(bytes) => {
-                return content_cache::put(cache, &file.path, &bytes)
-                    .await
-                    .map_err(|e| storage_message(format!("{}: {e}", file.path)));
-            }
+            Ok(bytes) => return store_file(cache, file, &bytes).await,
             Err(failure) => last = failure,
         }
         if attempt < MAX_ATTEMPTS {

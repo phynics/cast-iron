@@ -10,7 +10,7 @@ use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::race::{
     ABILITY_SCORES_KEY, EXTRA_SUBTYPES, RaceFields, RaceGives, RaceTrait, RaceValues,
 };
-use cast_iron_schema::{Block, EntryKind, RelationKind, RuleEntry, TypedFields};
+use cast_iron_schema::{Block, EntryKind, RelationKind, RuleEntry, SpellSummary, TypedFields};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Longest line written for this library, in characters: a main part that a Compact row shows, and
@@ -527,12 +527,62 @@ fn not_plain(text: &str) -> Option<&'static str> {
     None
 }
 
-pub(crate) fn check_spell_summaries(corpus: &Corpus, report: &mut Report) {
-    let publications: BTreeSet<&str> = corpus
+pub(crate) fn publication_ids(corpus: &Corpus) -> BTreeSet<&str> {
+    corpus
         .publications
         .iter()
         .map(|publication| publication.id.as_str())
-        .collect();
+        .collect()
+}
+
+/// The checks of one summary line. `location` is `<file>:<line>`.
+pub(crate) fn check_summary(
+    problems: &mut Vec<String>,
+    publications: &BTreeSet<&str>,
+    location: &str,
+    summary: &SpellSummary,
+) {
+    let at = format!("{location}: `summary`");
+    if let Some(why) = not_plain(&summary.text) {
+        problems.push(format!("{at}: `text` {why}"));
+    }
+    let cites = summary.publication.is_some() || summary.page.is_some();
+    if summary.written && cites {
+        problems.push(format!(
+            "{at} has both `written = true` and a book; a written line names no book"
+        ));
+    } else if !summary.written && !cites {
+        problems.push(format!(
+            "{at} has neither `written = true` nor a book; give the `publication` and `page` of a printed line"
+        ));
+    } else if !summary.written {
+        match &summary.publication {
+            None => problems.push(format!("{at}: a printed line needs a `publication`")),
+            Some(publication) if !publications.contains(publication.as_str()) => {
+                problems.push(format!(
+                    "{at}: `publication` `{publication}` has no row in publications.toml"
+                ));
+            }
+            Some(_) => {}
+        }
+        if summary
+            .page
+            .as_deref()
+            .is_none_or(|page| page.trim().is_empty())
+        {
+            problems.push(format!("{at}: a printed line needs a `page`"));
+        }
+    }
+    let length = summary.text.chars().count();
+    if summary.written && length > WRITTEN_SUMMARY_CHARS {
+        problems.push(format!(
+            "{at}: a written line has at most {WRITTEN_SUMMARY_CHARS} characters; this one has {length}"
+        ));
+    }
+}
+
+pub(crate) fn check_spell_summaries(corpus: &Corpus, report: &mut Report) {
+    let publications = publication_ids(corpus);
     for stored in corpus.entries.values() {
         let TypedFields::Spell(fields) = &stored.entry.fields else {
             continue;
@@ -540,48 +590,12 @@ pub(crate) fn check_spell_summaries(corpus: &Corpus, report: &mut Report) {
         let Some(summary) = &fields.summary else {
             continue;
         };
-        let at = format!(
-            "{}:{}: `summary`",
+        let location = format!(
+            "{}:{}",
             stored.path.display(),
             line_of(&stored.text, "summary =")
         );
-        let problems = &mut report.problems;
-        if let Some(why) = not_plain(&summary.text) {
-            problems.push(format!("{at}: `text` {why}"));
-        }
-        let cites = summary.publication.is_some() || summary.page.is_some();
-        if summary.written && cites {
-            problems.push(format!(
-                "{at} has both `written = true` and a book; a written line names no book"
-            ));
-        } else if !summary.written && !cites {
-            problems.push(format!(
-                "{at} has neither `written = true` nor a book; give the `publication` and `page` of a printed line"
-            ));
-        } else if !summary.written {
-            match &summary.publication {
-                None => problems.push(format!("{at}: a printed line needs a `publication`")),
-                Some(publication) if !publications.contains(publication.as_str()) => {
-                    problems.push(format!(
-                        "{at}: `publication` `{publication}` has no row in publications.toml"
-                    ));
-                }
-                Some(_) => {}
-            }
-            if summary
-                .page
-                .as_deref()
-                .is_none_or(|page| page.trim().is_empty())
-            {
-                problems.push(format!("{at}: a printed line needs a `page`"));
-            }
-        }
-        let length = summary.text.chars().count();
-        if summary.written && length > WRITTEN_SUMMARY_CHARS {
-            problems.push(format!(
-                "{at}: a written line has at most {WRITTEN_SUMMARY_CHARS} characters; this one has {length}"
-            ));
-        }
+        check_summary(&mut report.problems, &publications, &location, summary);
     }
 }
 
@@ -592,9 +606,7 @@ mod tests {
     use crate::entry::{entry_path, read_entry, write_entry};
     use crate::testkit::{corpus, paragraph, rule};
     use cast_iron_schema::race::{AbilityScores, AlternateFor, Sense, Speeds, TextAlternate};
-    use cast_iron_schema::{
-        EntryId, Inline, RacialTraitFields, Relation, SpellFields, SpellSummary,
-    };
+    use cast_iron_schema::{EntryId, Inline, RacialTraitFields, Relation, SpellFields};
 
     fn id(value: &str) -> EntryId {
         EntryId::parse(value).unwrap()

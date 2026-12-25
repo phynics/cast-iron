@@ -484,6 +484,7 @@ fn Reader(library: Library) -> impl IntoView {
     views::spellcasting::Session::provide();
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
+    views::encounter::Session::provide();
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new
@@ -726,7 +727,8 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::Spellcasting
         | Route::AttackRoutine
         | Route::Dice
-        | Route::FractionalBonuses => "Tools",
+        | Route::FractionalBonuses
+        | Route::Encounter => "Tools",
         Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
@@ -933,6 +935,7 @@ fn RouteView() -> impl IntoView {
         Route::FractionalBonuses => {
             view! { <views::fractional_bonuses::FractionalBonuses /> }.into_fresh()
         }
+        Route::Encounter => view! { <views::encounter::EncounterBuilder /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
@@ -1083,6 +1086,7 @@ mod tests {
         assert_eq!(tab(&Route::Dice), Some("Tools"));
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
         assert_eq!(tab(&Route::FractionalBonuses), Some("Tools"));
+        assert_eq!(tab(&Route::Encounter), Some("Tools"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

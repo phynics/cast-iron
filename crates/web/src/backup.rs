@@ -10,7 +10,7 @@ use crate::book_source::merged_book_source;
 use crate::density::Density;
 use crate::store::{self, TOOL_PREFIX};
 use crate::theme::Theme;
-use crate::{attack_routine, fractional_bonuses, spellcasting};
+use crate::{attack_routine, encounter, fractional_bonuses, spellcasting};
 use cast_iron_schema::{EntryId, EntryKind};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -105,7 +105,7 @@ struct Held {
 
 /// The names of the first three differ from their keys. A later tool has [`TOOL_PREFIX`] and its name
 /// as its key, so that an app from before it keeps the record where the tool finds it.
-const TOOLS: [Tool; 3] = [
+const TOOLS: [Tool; 4] = [
     Tool {
         name: "attack_routine",
         key: store::KEY_ATTACK_ROUTINE,
@@ -142,6 +142,18 @@ const TOOLS: [Tool; 3] = [
             })
         },
     },
+    Tool {
+        name: "encounter_builder",
+        key: store::KEY_ENCOUNTER_BUILDER,
+        label: "Encounter",
+        read: |raw| {
+            let saved = encounter::saved::Encounters::parse(raw).ok()?;
+            Some(Held {
+                summary: saved.summary(),
+                work: saved.text(),
+            })
+        },
+    },
 ];
 
 /// A tool without work, for a tool that had no record before the restore that is taken back. A tool
@@ -151,6 +163,7 @@ fn empty_record(key: &str) -> Option<String> {
         store::KEY_ATTACK_ROUTINE => attack_routine::Roster::default().record(),
         store::KEY_SPELLCASTING => to_json(&spellcasting::Saved::default()),
         store::KEY_FRACTIONAL_BONUSES => fractional_bonuses::saved::Classes::default().text(),
+        store::KEY_ENCOUNTER_BUILDER => encounter::saved::Encounters::default().text(),
         _ => return None,
     };
     Some(to_json(&record))
