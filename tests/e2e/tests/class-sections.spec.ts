@@ -578,7 +578,7 @@ test("A class page lists the races with a favored class option, and each name op
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   // A class with no option of its own keeps the printed line's directions.
-  for (const id of ["ref/class/unchained-rogue", "ref/class/samurai"]) {
+  for (const id of ["ref/class/unchained-rogue", "ref/class/unchained-monk", "ref/class/samurai"]) {
     await openClass(page, id, 390, `?s=${FAVORED.slug}`);
     await expect(page.locator(`[data-class-section="${FAVORED.slug}"] + p`))
       .toContainText("Look for your class under Favored Class Options.");
