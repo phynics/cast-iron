@@ -151,7 +151,7 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
 fn remove_viewed(recents: RwSignal<Vec<Recent>>, library: &Library, id: EntryId) {
     let library = library.clone();
     spawn_local(async move {
-        recent::remove(recents, |stored| library.resolves_to(stored, &id)).await;
+        recent::remove(recents, move |stored| library.resolves_to(stored, &id)).await;
     });
 }
 
