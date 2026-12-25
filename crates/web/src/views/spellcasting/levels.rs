@@ -111,7 +111,10 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     .calls(true);
     // A signed button where the words have no room. It stays while it can do nothing, so that a press
     // moves nothing and keeps the focus.
-    let count = |name: &'static str, sign: &'static str, idle: Signal<bool>, press: Callback<()>| {
+    let count = |name: &'static str,
+                 sign: &'static str,
+                 idle: Signal<bool>,
+                 press: Callback<()>| {
         view! {
             <button type="button" class="text-btn cast-count" hidden=move || pool.get().is_none()
                 aria-disabled=move || idle.get().then_some("true")
