@@ -13,8 +13,9 @@ use cast_iron_schema::race::{
 use cast_iron_schema::{Block, EntryKind, RelationKind, RuleEntry, TypedFields};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Longest line written for this library, in characters.
-const WRITTEN_SUMMARY_CHARS: usize = 75;
+/// Longest line written for this library, in characters: a main part that a Compact row shows, and
+/// a detail that an Expanded row has room for.
+const WRITTEN_SUMMARY_CHARS: usize = 96;
 
 /// The races that a racial trait belongs to: the targets of its `part` relations and its parent,
 /// as far as they are races.
@@ -1047,7 +1048,7 @@ mod tests {
         for good in [
             printed("Allies gain +1 on attack rolls."),
             printed("long ".repeat(30).trim()),
-            written(&"a".repeat(75)),
+            written(&"a".repeat(96)),
         ] {
             let entry = spell(good);
             let config = Config::default();
@@ -1102,8 +1103,8 @@ mod tests {
             (written("A *bold* line."), "`text` holds markup"),
             (written("One.\nTwo."), "`text` holds more than one line"),
             (
-                written(&"a".repeat(76)),
-                "at most 75 characters; this one has 76",
+                written(&"a".repeat(97)),
+                "at most 96 characters; this one has 97",
             ),
         ];
         for (summary, message) in cases {
