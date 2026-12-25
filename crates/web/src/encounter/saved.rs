@@ -507,6 +507,19 @@ impl Encounters {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    /// `2 encounters`, for the list of a restore. Nothing without an input of the reader's.
+    pub(crate) fn summary(&self) -> Option<String> {
+        let untouched = &Self::default().encounters[0];
+        let has_work = |one: &&Encounter| {
+            Encounter {
+                id: 1,
+                ..(*one).clone()
+            } != *untouched
+        };
+        let count = self.encounters.iter().filter(has_work).count();
+        (count > 0).then(|| pluralize(count, "encounter", "encounters"))
+    }
+
     /// The encounter on screen. There always is one: [`Self::parse`] refuses a record without it.
     pub(crate) fn open(&self) -> &Encounter {
         let open = (self.encounters.iter()).find(|encounter| encounter.id == self.open);
@@ -573,19 +586,17 @@ impl Encounters {
 }
 
 /// The places of the creatures with this text in their name: those that start with it first, then
-/// those with a word that does.
+/// those with a word that does, and last those with all its words, so that `air elemental` finds
+/// `Elemental, Air, Large`.
 pub(crate) fn matches<'a>(names: impl Iterator<Item = &'a str>, needle: &str) -> Vec<u32> {
-    let mut found: [Vec<u32>; 3] = Default::default();
+    let mut found: [Vec<u32>; 4] = Default::default();
     for (place, name) in names.enumerate() {
-        let Some(at) = name.find(needle) else {
-            continue;
-        };
-        let rank = if at == 0 {
-            0
-        } else if name.contains(&format!(" {needle}")) {
-            1
-        } else {
-            2
+        let rank = match name.find(needle) {
+            Some(0) => 0,
+            Some(_) if name.contains(&format!(" {needle}")) => 1,
+            Some(_) => 2,
+            None if needle.split(' ').all(|word| name.contains(word)) => 3,
+            None => continue,
         };
         found[rank].push(place as u32);
     }
@@ -673,6 +684,8 @@ mod tests {
             ]
         );
         assert_eq!(saved.short(), "CR 10");
+        assert_eq!(saved.summary().unwrap(), "1 encounter");
+        assert_eq!(Encounters::default().summary(), None);
     }
 
     #[test]
@@ -854,6 +867,7 @@ mod tests {
         assert_eq!(find("bat"), [1, 3, 0, 2]);
         assert_eq!(find(""), [0, 1, 2, 3]);
         assert!(find("ghoul").is_empty());
+        assert_eq!(find("swarm bat"), [3]);
         let ratings = ["11", "1", "3"].map(|cr| Cr::parse(cr).unwrap());
         assert_eq!(range_text(&ratings), "CR 1 to 11");
     }

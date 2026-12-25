@@ -4,10 +4,12 @@ use leptos::prelude::*;
 
 use super::by_cr::PutAway;
 use crate::encounter::saved::{Creature, Encounter, Encounters, Outcome};
+use crate::store;
 use crate::views::saved_record::Keeper;
 use crate::views::tool::{derive, on, read};
 
-const KEY: &str = "tool:encounter_builder";
+/// The saved things, as the messages name them.
+const WHAT: &str = "encounters";
 
 /// A sheet with a link, which is there again when the reader comes back.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,7 +51,12 @@ impl Session {
         Self {
             saved,
             undo: RwSignal::new(None),
-            keeper: Keeper::new(KEY, KEY, read(saved, Encounters::text), Callback::new(take)),
+            keeper: Keeper::new(
+                store::KEY_ENCOUNTER_BUILDER,
+                WHAT,
+                read(saved, Encounters::text),
+                Callback::new(take),
+            ),
             sheet: RwSignal::new(None),
             put_away: RwSignal::new(None),
         }

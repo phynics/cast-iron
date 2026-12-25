@@ -119,23 +119,26 @@ test("A creature without a CR asks for one, and a stat set brings its own", asyn
   await expect(notes(page)).toHaveText(["CR 1/2 · 200 XP"]);
   await expectResult(page, "Easy", "CR 1/2", "200 XP · 50 each", "200 to Average");
 
-  await find(page, "Air Elemental");
-  await sheet(page).getByRole("button", { name: /^Air ElementalCR 1 to 11|^Air Elemental CR 1 to 11/ }).click();
+  // The words of a name count in any order.
+  await find(page, "air elemental");
+  await expect(button(sheet(page), "Elemental, Air, Large: one more")).toBeVisible();
+  await find(page, "Aether Elemental");
+  await sheet(page).getByRole("button", { name: /^Aether ElementalCR 1 to 11|^Aether Elemental CR 1 to 11/ }).click();
   await expect(sheet(page).locator(".encounter-add")).toHaveCount(6);
-  await add(page, "Large Air Elemental");
+  await add(page, "Large Aether Elemental");
   await done(page);
   await done(page);
-  await expect(names(page)).toHaveText(["Large Air Elemental", "Commander's Warhorse"]);
+  await expect(names(page)).toHaveText(["Large Aether Elemental", "Commander's Warhorse"]);
   await names(page).first().click();
   await sheet(page).getByRole("button", { name: /^Stat set/ }).click();
-  await expect(sheet(page).getByRole("radio", { name: /^Large Air Elemental/ })).toBeChecked();
-  await sheet(page).getByRole("radio", { name: /^Huge Air Elemental/ }).check();
+  await expect(sheet(page).getByRole("radio", { name: /^Large Aether Elemental/ })).toBeChecked();
+  await sheet(page).getByRole("radio", { name: /^Huge Aether Elemental/ }).check();
   await done(page);
   await expect(cr.locator("option:checked")).toHaveText("7");
   await button(sheet(page), "CR: one more").click();
   await expect(cr).toHaveAccessibleDescription("Printed: 7");
   await sheet(page).getByRole("link", { name: "Open the page" }).click();
-  await expect(page.getByRole("heading", { name: "Air Elemental", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aether Elemental", level: 1 })).toBeVisible();
   await page.goBack();
   await expect(cr.locator("option:checked")).toHaveText("8");
   await done(page);
