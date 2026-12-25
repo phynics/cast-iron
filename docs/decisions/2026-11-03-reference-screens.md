@@ -2,7 +2,7 @@
 title: "Reference screens"
 date: 2026-11-03
 status: partly-superseded
-superseded_by: ["2026-11-03-planned-simplification-after-the-reference-walkthrough", "2026-11-05-heading-dom-ids-and-url-anchor-keys"]
+superseded_by: ["2026-11-03-planned-simplification-after-the-reference-walkthrough", "2026-11-05-heading-dom-ids-and-url-anchor-keys", "2026-12-24-search-starts-with-the-key"]
 issues: [406]
 prs: []
 area: ui

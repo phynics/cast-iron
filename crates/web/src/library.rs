@@ -884,16 +884,25 @@ impl Library {
     }
 
     async fn shard(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
-        if let Some(hit) = self.0.shards.borrow_mut().get(&path.to_string()) {
-            return Ok(hit);
-        }
-        let parsed: Vec<RuleEntry> = read_json(&self.0.cache, &self.0.manifest, path).await?;
-        let parsed = Rc::new(parsed);
+        let shard = self.shard_once(path).await?;
         self.0
             .shards
             .borrow_mut()
-            .insert(path.to_string(), parsed.clone());
-        Ok(parsed)
+            .insert(path.to_string(), shard.clone());
+        Ok(shard)
+    }
+
+    /// The entries of a shard for one look at them. The shard is not kept, so a list that looks
+    /// into many shards does not fill the memory with them.
+    pub async fn shard_once(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
+        let kept = self.0.shards.borrow_mut().get(&path.to_string());
+        match kept {
+            Some(shard) => Ok(shard),
+            None => {
+                let parsed = read_json(&self.0.cache, &self.0.manifest, path).await?;
+                Ok(Rc::new(parsed))
+            }
+        }
     }
 
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
@@ -972,6 +981,9 @@ impl Library {
                     .map(|book| (stub.id.as_str(), book.as_str()))
             }),
         );
+        crate::js::sleep(0).await;
+        // The first key press of a search should cost what the next ones cost.
+        self.discovery().warm(&index);
         let index = Rc::new(index);
         *self.0.index.borrow_mut() = Some(index.clone());
         // "Did you mean" needs the title-word table, which takes tens of milliseconds to build.

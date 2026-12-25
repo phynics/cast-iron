@@ -92,7 +92,7 @@ installedTest("A search and a page that were opened show up in the numbers, with
   await openDiagnostics(page);
 
   const { text } = await shown(page);
-  expect(text).toMatch(/\d+ searche?s?\. A run starts 80 ms after the last key\. Times end when the results are painted\./);
+  expect(text).toMatch(/\d+ searche?s?\. A run starts at most 250 ms after the last key\. Times end when the results are painted\./);
   // The time runs to the paint, so it cannot be shorter than the work that came before it.
   const first = /first: 7 characters, ([\d,]+) results: painted after ([\d.]+) (ms|s) \(work ([\d.]+) (ms|s), engine ([\d.]+) (ms|s)\) \(waited [\d.]+ (ms|s) for the index\)/.exec(text);
   expect(first, text).not.toBeNull();
@@ -129,7 +129,7 @@ installedTest("Quick search suggestions are measured too", async ({ page }) => {
   await page.keyboard.press("Escape");
   await openDiagnostics(page);
   const { text } = await shown(page);
-  expect(text).toMatch(/\d+ searche?s?\. A run starts 100 ms after the last key\. Times end when the suggestions are painted\./);
+  expect(text).toMatch(/\d+ searche?s?\. A run starts at most 100 ms after the last key\. Times end when the suggestions are painted\./);
   expect(text).toMatch(/first: 8 characters, \d+ suggestions: painted after [\d.]+ (ms|s)/);
   expect(text).not.toContain("fireball");
 });

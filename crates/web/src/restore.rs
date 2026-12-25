@@ -43,7 +43,7 @@ struct Saved {
 /// The link or control that the reader left a page by.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Control {
-    /// A CSS selector: the address of a link, or the id of another control.
+    /// A CSS selector: the id of the control, or the address of a link without one.
     pub selector: String,
     /// Which one of the elements with that selector it is.
     pub nth: u32,

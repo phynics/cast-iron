@@ -7,6 +7,13 @@ export const count = (n: number) => n.toLocaleString("en-US");
 /** The number in text that the app wrote with grouped digits. */
 export const num = (text: string | null | undefined) => Number((text ?? "").replace(/,/g, ""));
 
+/** A spell list draws its rows over several frames. Waits until all rows that its count names are there. */
+export async function allSpellRows(page: Page) {
+  const missing = async () =>
+    num((await page.locator("main .list-count").innerText()).split(" ")[0]) - (await page.locator("main .spell-row").count());
+  await expect.poll(missing).toBe(0);
+}
+
 /** The browse A to Z group of a title: an ASCII letter, else `#` for digits and symbols. */
 export function groupLetter(title: string): string {
   const first = [...title].find((char) => /[\p{L}\p{N}]/u.test(char))?.toUpperCase();

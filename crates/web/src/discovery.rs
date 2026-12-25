@@ -241,6 +241,11 @@ impl Discovery {
         Ok((index, masks))
     }
 
+    /// Builds what the first search of this selection would otherwise wait for.
+    pub(crate) fn warm(&self, index: &SearchIndex) {
+        self.masks(index);
+    }
+
     fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
         let whole = self.library.selection_masks(self.revision, || {
             SelectionMasks::build(index, &self.eligible_ids, |source| {
