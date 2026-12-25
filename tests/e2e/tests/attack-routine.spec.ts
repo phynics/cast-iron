@@ -747,7 +747,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await page.reload();
   await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
 
-  // Another tab adds a weapon. This tab's next change is refused, and Retry loads the other tab's.
+  // Another tab adds a weapon. This tab's next change is refused, and the page takes the other tab's.
   const other = await context.newPage();
   await other.goto("#/quick/attack-routine");
   await add(other, "Club", { use: false });
@@ -755,7 +755,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await add(page, "Dagger", { use: false });
   await expect(page.getByRole("alert").filter({ hasText: "changed in another tab" })).toBeVisible();
   expect((await saved())!).not.toContain("Dagger");
-  await button(page, "Retry").click();
+  await expect(button(page, "Retry")).toBeHidden();
   await row(setup(page), "Weapon").click();
   await expect(choose(sheet(page), "^Club")).toBeVisible();
   await expect(choose(sheet(page), "^Dagger")).toHaveCount(0);
@@ -787,6 +787,29 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await expect.poll(async () => JSON.parse((await saved())!).characters[0].weapons).toEqual([]);
   await page.reload();
   await expect(button(page, "Add weapon")).toBeVisible();
+});
+
+test("After a failed read nothing can be typed in vain, and Retry reads the characters again", async ({ page }) => {
+  await character(page, { bab: "6", str: "4", dex: "3" });
+  await add(page, "Axe", { kind: "One-handed melee" });
+  await expectRoll(rolls(page).first(), "+10", "1d6+4, ×2");
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "attack_routine_weapons") {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  const alert = page.getByRole("alert").filter({ hasText: "Could not read the saved characters" });
+  await expect(alert).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await button(page, "Retry").click();
+  await expect(alert).toBeHidden();
+  await expectRoll(rolls(page).first(), "+10", "1d6+4, ×2");
 });
 
 test("Saved weapons of version 1.0 open, and data that cannot be read is kept until the reader deletes it", async ({ page }) => {
