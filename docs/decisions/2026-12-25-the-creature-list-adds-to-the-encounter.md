@@ -27,3 +27,5 @@ now, and this list takes its place.
   place on the page, and Back from it does not open the list again.
 - **The record keeps version 1.** It held a list of encounters from the start, so version 1.4.0 reads it too, and
   one record is all that a backup needs.
+- **A mark needs the former ids.** An entry can have moved to another id, which is not a missing creature. The app
+  reads the list of former ids only when the catalog does not have a creature, and shows no mark before that.

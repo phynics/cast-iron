@@ -133,4 +133,7 @@ largest_file_bytes = 30970000
 # Four class page tickets: the spell table that is its own control (#1159), the features of a prestige class
 # in the index (#1122), the archetype list on the familiar and animal companion pages (#1064) and the place
 # after a quick reload (#1121). Added 46,978 bytes to the 4,653,515 of main; measured 4,700,493 bytes.
-wasm_bytes = 4705000
+# The rest of the Encounter tool (#912): several named encounters with their sheet, the copy as text, the
+# creature list that adds to the encounter in place of the find field, and the mark on a creature that is gone
+# or off. Added 22,516 bytes to the 4,702,184 that #1195 measured; measured 4,724,700 bytes.
+wasm_bytes = 4730000

@@ -770,6 +770,25 @@ impl Encounters {
     }
 }
 
+/// Why a creature of the encounter is not in the lists of the reader, for its row. It stays, and it
+/// counts with the rating that was saved.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Away {
+    /// No entry of the library has its id, nor an id that this one went to.
+    Gone,
+    /// The book, or the first one of several, is off.
+    Off(String),
+}
+
+impl Away {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Gone => "Not in the library".into(),
+            Self::Off(book) => format!("{book} is turned off"),
+        }
+    }
+}
+
 /// `CR 1 to 11` for a creature that prints several ratings, from the lowest to the highest.
 pub(crate) fn range_text(ratings: &[Cr]) -> String {
     match (ratings.iter().min(), ratings.iter().max()) {

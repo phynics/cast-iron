@@ -1,11 +1,11 @@
 //! Encounter: the result on top with the five budgets, then the party and the creatures by their
 //! rating. The encounters are saved.
 
-use cast_iron_schema::EntryId;
+use cast_iron_schema::{EntryId, EntryStub};
 use leptos::prelude::*;
 
 use crate::encounter::saved::{
-    Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
+    Away, Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
     rating_text, ratings,
 };
 use crate::encounter::{Budget, Cr, Difficulty, Level};
@@ -48,12 +48,64 @@ struct Page {
     /// The party stands in one row. It stays one until the reader leaves the page, so that no
     /// creature moves when the last one goes.
     settled: RwSignal<bool>,
+    /// The former ids of the library are read. They are read only for a creature that
+    /// the catalog does not have.
+    knows_ids: RwSignal<bool>,
     /// The input of the form that adds by CR.
     draft: RwSignal<by_cr::Draft>,
     library: StoredValue<Library, LocalStorage>,
 }
 
 impl Page {
+    /// The entry of a creature in the library, also after it has moved to another id.
+    fn stub(self, entry: &EntryId) -> Option<EntryStub> {
+        self.knows_ids.track();
+        self.library.with_value(|library| {
+            let entry = library.canonical_target(entry);
+            library.stub(&entry).cloned()
+        })
+    }
+
+    /// Why the lists of the reader do not have a creature. A missing one says nothing until the
+    /// former ids are read.
+    fn away(self, id: u32) -> Option<Away> {
+        let entry = |saved: &Encounters| saved.open().creature(id)?.entry.clone();
+        let Some(stub) = self.stub(&self.session.saved.with(entry)?) else {
+            return self.knows_ids.get().then_some(Away::Gone);
+        };
+        self.library.with_value(|library| {
+            let book = || Some(library.source(library.row_book(&stub)?)?.title.clone());
+            (!library.is_stub_active(&stub)).then(|| Away::Off(book().unwrap_or_default()))
+        })
+    }
+
+    fn away_text(self, id: u32) -> Signal<String> {
+        derive(move || self.away(id).as_ref().map(Away::text).unwrap_or_default())
+    }
+
+    /// Reads the former ids when a creature is not in the catalog.
+    fn look_for_missing(self) {
+        let missing = memo(move || {
+            self.session.saved.with(|saved| {
+                let entries = saved.open().creatures().iter();
+                let mut entries = entries.filter_map(|creature| creature.entry.as_ref());
+                (self.library).with_value(|library| entries.any(|id| library.stub(id).is_none()))
+            })
+        });
+        crate::views::util::effect(move || {
+            if !missing.get() || self.knows_ids.get_untracked() {
+                return;
+            }
+            let library = self.library.get_value();
+            leptos::task::spawn_local(async move {
+                // Without them an old id would read as gone.
+                if library.ensure_aliases().await.is_ok() {
+                    self.knows_ids.try_set(true);
+                }
+            });
+        });
+    }
+
     /// Opens a sheet that has a link.
     fn open(self, open: Open, opener: Opener) {
         let shown = self.session.sheet;
@@ -103,6 +155,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
             }),
         ),
         settled: RwSignal::new(false),
+        knows_ids: RwSignal::new(false),
         draft: RwSignal::new(by_cr::Draft::default()),
         library: StoredValue::new_local(use_library()),
     };
@@ -113,6 +166,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
             page.open(open, None);
         }
     }
+    page.look_for_missing();
     let settles = session.of(|open| open.even().is_none() || !open.creatures().is_empty());
     let open = memo(move || saved.with(|saved| saved.open().id()));
     let shown = StoredValue::new(open.get_untracked());

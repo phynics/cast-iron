@@ -427,3 +427,34 @@ test("Several encounters have names, copies and a text, and a removed one comes 
   await button(page, "Copy as text").click();
   await expect(page.getByLabel("Encounter to copy")).toContainText("Crypt door");
 });
+
+test("A creature that is gone or whose book is off says so and still counts", async ({ page }) => {
+  const creature = (id: number, entry: string, name: string, cr: string) =>
+    ({ id, entry, name, set: null, printed: cr, cr, number: 1 });
+  // Written by 1.4.0, which had one encounter.
+  await writeMeta(page, "tool:encounter_builder", JSON.stringify({
+    version: 1, last_id: 4, open: 1,
+    encounters: [{
+      id: 1, name: "", party: [{ level: 7, characters: 5 }], goal: null,
+      creatures: [
+        creature(2, "ref/monster/bodak", "Bodak", "8"),
+        creature(3, "ref/monster/no-such-bone-priest", "Bone Priest", "4"),
+        creature(4, "ref/monster/ghoul", "Ghoul", "1"),
+      ],
+    }],
+  }));
+  await writeMeta(page, "disabled_books", ["bestiary-2", "undead-revisited"]);
+  await page.reload();
+  const marks = page.locator(".encounter-creatures .encounter-name > small:last-child");
+  await expect(marks).toHaveText(["Bestiary 2 is turned off", "Not in the library", ""]);
+  await expect(notes(page).first()).toHaveText("CR 8 · 4,800 XP");
+  await expectResult(page, "Hard", "CR 9", "6,400 XP · 1,280 each", "3,200 to Epic");
+  await names(page).nth(1).click();
+  await expect(sheet(page).getByRole("link", { name: /Open the page/ })).toHaveCount(0);
+  await expect(sheet(page).locator(".tool-row-off")).toHaveText("Open the pageNot in the library");
+  await done(page);
+  await names(page).first().click();
+  await expect(sheet(page).getByRole("link", { name: /Open the page/ })).toContainText("Bestiary 2 is turned off");
+  await sheet(page).getByRole("link", { name: /Open the page/ }).click();
+  await expect(page.getByRole("heading", { name: "Bodak", level: 1 })).toBeVisible();
+});

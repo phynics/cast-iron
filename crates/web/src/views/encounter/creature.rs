@@ -11,11 +11,13 @@ pub(super) fn creature_row(page: Page, id: u32) -> AnyView {
     let session = page.session;
     let name = session.of_creature(id, Creature::shown_name);
     let uncounted = session.of_creature(id, |creature| creature.cr.is_none());
+    let away = page.away_text(id);
     let press = move |event: web_sys::MouseEvent| page.open(Open::Creature(id), pressed(&event));
     let head = view! {
         <button type="button" class="tool-row-name encounter-name" id=name_id(id) on:click=press>
             <span>{words(name)}</span>
             <small data-calls=move || uncounted.get().then_some("")>{words(session.of_creature(id, Creature::note))}</small>
+            <small>{words(away)}</small>
         </button>
     };
     // One less than one takes the row away.
@@ -64,14 +66,16 @@ pub(super) fn sheet(page: Page, id: u32) -> AnyView {
         let place = |creature: &Creature| Some((creature.entry.clone()?, creature.set.clone()));
         let (entry, anchor) =
             (session.saved).with(|saved| saved.open().creature(id).and_then(place))?;
-        (page.library)
-            .with_value(|library| library.stub(&entry).is_some())
-            .then(|| Route::entry_at(entry, anchor).href())
+        Some(Route::entry_at(page.stub(&entry)?.id, anchor).href())
     });
+    let away = page.away_text(id);
     let link = live(move || {
-        let href = href.get();
-        href.map(|href| Row::link("Open the page", href).view())
-            .into_any()
+        let away = away.get();
+        match href.get() {
+            Some(href) => Row::link("Open the page", href).note(away).view(),
+            None if away.is_empty() => ().into_any(),
+            None => unusable("Open the page", away),
+        }
     });
     let remove = move |_| {
         page.sheets.close(Close::Done);
@@ -166,8 +170,9 @@ pub(super) fn cr_step(note: Words, value: Signal<Option<Cr>>, set: Callback<Cr>)
 /// The stat sets of the creature of a row, of which one can take its place.
 fn sets_sheet(page: Page, entry: EntryId, id: u32) -> AnyView {
     page.sheets.needs(page.session.of_creature(id, |_| true));
-    let title = (page.library).with_value(|library| library.stub(&entry).map(|s| s.title.clone()));
-    let title = title.unwrap_or_default();
+    let stub = page.stub(&entry);
+    let entry = stub.as_ref().map_or(entry, |stub| stub.id.clone());
+    let title = stub.map(|stub| stub.title).unwrap_or_default();
     let group = own_id();
     let list = with_sets(page.library.get_value(), entry, move |found| {
         set_choice(page, id, group.clone(), found)
