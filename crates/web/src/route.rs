@@ -49,6 +49,7 @@ use crate::linked::{Linked, Way};
 use crate::quick_reference::Place as QuickPlace;
 use crate::reading_place::{self, Place};
 use crate::restore::{Control, Restore, Target, is_page_key};
+use crate::views::option_list::settle_holds;
 use std::cell::{Cell, RefCell};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
@@ -1756,7 +1757,10 @@ fn load_places(shown: ReadSignal<Route>) {
         RESTORE.set(Restore::load(&text, &address));
     }
     for name in ["visibilitychange", "pagehide"] {
-        let handle = window_event_listener_untyped(name, |_| save_places(row_in_view()));
+        let handle = window_event_listener_untyped(name, |_| {
+            settle_holds();
+            save_places(row_in_view());
+        });
         on_cleanup(move || handle.remove());
     }
 }
@@ -1830,6 +1834,7 @@ fn hold_page(held: bool) {
 /// Keeps the reader's place while the page on screen is built again, such as after a choice of books
 /// in another tab. Call it just before the change.
 pub fn hold_place() {
+    settle_holds();
     let (y, row) = (scrolled_to(), row_in_view());
     if restore(|restore| restore.hold(y, row, js::now_ms())) {
         hold_page(true);

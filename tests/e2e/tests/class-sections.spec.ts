@@ -714,7 +714,7 @@ async function expectOpensAtSection(page: Page, width: number, id: string, slug:
   await useWidth(page, width);
   const label = `${id} ${slug} at ${width}px`;
   // A real load of the address, not a hash change inside a page that is already open.
-  // The late rows come first: a reload in the frame that draws them can store the place before them.
+  // The late rows come first. A reload in the frame that draws them has a test of its own (#1121).
   await page.goto(`#/entry/${id}?s=${slug}`);
   if (optionsIn(id)) await expect(page.locator(".opt-rows > li").first(), label).toBeVisible();
   await settled(page);
@@ -767,6 +767,47 @@ test.describe("A section address opens at that section, and an unknown one opens
   test("At 1280 px the overview section opens at the top", ({ page }) => expectOpensAtTop(page, 1280, "?s=overview"));
   test("At 1280 px an empty section opens at the top", ({ page }) => expectOpensAtTop(page, 1280, "?s="));
   test("At 1280 px a heading anchor wins over a section", ({ page }) => expectAnchorWins(page, 1280));
+});
+
+/**
+ * Saves the place as a page that closes does, at the bad moment: the rows of the Options are in the
+ * page, and the frame that moves the page after them has yet to come. A mutation callback always runs
+ * there, so this needs no luck. Nothing is saved after it, and the reload finds that record.
+ */
+async function saveWhenRowsArrive(page: Page) {
+  await page.evaluate(() => {
+    const state = window as any;
+    new MutationObserver((_, observer) => {
+      const list = document.querySelector(".opt-rows > li");
+      const start = document.querySelector('[data-class-section="archetypes"]');
+      if (!list || !start) return;
+      observer.disconnect();
+      state.pushedTo = start.getBoundingClientRect().top;
+      dispatchEvent(new Event("pagehide"));
+      Storage.prototype.setItem = () => {};
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+}
+
+test("A reload in the moment that late rows arrive returns to the section (#1121)", async ({ page }) => {
+  await installLibrary(page);
+  for (const width of WIDTHS) {
+    await useWidth(page, width);
+    const label = `at ${width}px`;
+    await page.goto("#/books");
+    await expect(page.locator("#book-find")).toBeVisible();
+    await saveWhenRowsArrive(page);
+    await page.goto(`#/entry/${ROGUE}?s=archetypes`);
+    await expect(page.locator(".opt-rows > li").first(), label).toBeVisible();
+    await settled(page);
+    // The rows had pushed the section out of the view when the place was saved.
+    expect(await page.evaluate(() => (window as any).pushedTo), label).toBeGreaterThan(2000);
+    await page.reload();
+    await expect(page.locator(".opt-rows > li").first(), label).toBeVisible();
+    await settled(page);
+    await expectAtTop(page, "archetypes");
+    await expectCurrent(page, ARCHETYPES.text, label);
+  }
 });
 
 test("An old entry id keeps the section of its address", async ({ page }) => {
