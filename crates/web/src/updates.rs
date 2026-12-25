@@ -192,10 +192,7 @@ impl UpdateCtx {
             if ctx.is_gone() {
                 return;
             }
-            ctx.auto.set(auto);
-            if auto.is_none() {
-                ctx.auto_note.set(AUTO_UNREAD);
-            }
+            ctx.show_auto(auto);
             if let Some(record) = &record {
                 ctx.last_checked.set(Some(record.last_checked));
                 ctx.show_known(record);
@@ -336,6 +333,13 @@ impl UpdateCtx {
             }
         }
         Some(result)
+    }
+
+    /// Shows the switch as it was just read from the store. `None` is a read that failed.
+    pub fn show_auto(self, stored: Option<bool>) {
+        self.auto.set(stored);
+        let note = if stored.is_none() { AUTO_UNREAD } else { "" };
+        self.auto_note.set(note);
     }
 
     /// Stores the switch and follows it at once. A failed write puts the switch back, as the

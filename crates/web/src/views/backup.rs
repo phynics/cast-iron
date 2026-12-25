@@ -201,7 +201,7 @@ impl Panel {
         let density = density::load().await;
         self.app.density.set(density);
         density::set(density).await;
-        (self.updates.auto).set(store::auto_update_check_enabled().await);
+        (self.updates).show_auto(store::auto_update_check_enabled().await.ok());
         self.library.refresh_selection(route::hold_place).await;
     }
 }
