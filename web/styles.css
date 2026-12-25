@@ -3599,6 +3599,7 @@ mark {
   .app-footer,
   .bookmark-control,
   .entry-title-row .bookmark-control,
+  .entry-use,
   .link-preview,
   .letter-nav,
   .view-probe {
@@ -7306,6 +7307,11 @@ label.choice-row {
 
 .opt-link .page-link {
   margin-left: 0;
+}
+
+/* What a tool can do with the entry: the last line of its head. */
+.entry-use {
+  margin: 0;
 }
 
 /* The counts of a current row sit before its check mark. */

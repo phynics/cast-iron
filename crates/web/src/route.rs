@@ -31,6 +31,8 @@
 //!                                    `find=<name text>`, `source=<book id>`, `level=<n>`
 //! #/bookmarks                        #/collection/<id>   old addresses: they open Home
 //! #/quick                            Tools: worksheets and rules for use during play
+//! #/quick/attack-routine?weapon=<entry id>   the tool with the form of that weapon open; the
+//!                                    form takes the request out of the address when it closes
 //! #/settings[?section=updates]       #/settings/diagnostics       #/legal
 //! ```
 
@@ -1343,6 +1345,21 @@ pub fn wants_updates_section(hash: &str) -> bool {
             .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "section=updates"))
 }
 
+/// Attack routine, with the weapon form filled in from an entry. The weapon is a request and no
+/// part of the route, so a version that does not know it opens the tool.
+pub fn attack_weapon_href(weapon: &EntryId) -> String {
+    with_text(&Route::AttackRoutine.href(), "weapon", weapon.as_str())
+}
+
+/// The weapon that an address of Attack routine asks for.
+pub fn attack_weapon(hash: &str) -> Option<EntryId> {
+    if Route::parse(hash) != Route::AttackRoutine {
+        return None;
+    }
+    let (_, query) = hash.split_once('?')?;
+    EntryId::parse(parse_text(Some(query), "weapon")).ok()
+}
+
 /// Pushes a history entry for a hash that [`Route`] does not fully describe, such as
 /// [`settings_updates_href`].
 pub fn navigate_hash(hash: &str) {
@@ -1557,6 +1574,28 @@ pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
         None => state,
     };
     history.push_state_with_url(&state, "", None).is_ok()
+}
+
+/// Makes the entry of the page the first level of its layer, so that Back from the layer leaves the
+/// page. An entry that has a level already, such as after a reload, keeps it.
+pub fn take_entry_for_layer(field: &str) {
+    if layer_level(field) == 0 {
+        set_layer(field, &wasm_bindgen::JsValue::TRUE, &current_hash());
+    }
+}
+
+/// Gives the entry back to the page. The address keeps no request that opened the layer.
+pub fn leave_entry_to_page(field: &str) {
+    let hash = current_hash();
+    let page = hash.split('?').next().unwrap_or_default();
+    set_layer(field, &wasm_bindgen::JsValue::UNDEFINED, page);
+}
+
+fn set_layer(field: &str, value: &wasm_bindgen::JsValue, url: &str) {
+    if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
+        let state = state_with(&current_state(), field, value);
+        let _ = history.replace_state_with_url(&state, "", Some(url));
+    }
 }
 
 /// Goes back over `steps` history entries.
@@ -3584,6 +3623,26 @@ mod tests {
     #[test]
     fn percent_encoded_ids_decode_before_validation() {
         assert_eq!(Route::parse("#/entry/a%2Fb"), Route::entry(id("a/b")));
+    }
+
+    #[test]
+    fn a_weapon_in_the_address_leaves_the_route_as_it_is() {
+        let weapon = id("ref/eq-weapon/longsword");
+        let href = attack_weapon_href(&weapon);
+        assert_eq!(
+            href,
+            "#/quick/attack-routine?weapon=ref%2Feq-weapon%2Flongsword"
+        );
+        assert_eq!(attack_weapon(&href), Some(weapon));
+        // What a version without the request makes of it.
+        assert_eq!(Route::parse(&href), Route::AttackRoutine);
+        for hash in [
+            "#/quick/attack-routine",
+            "#/quick/attack-routine?weapon=",
+            "#/quick/dice?weapon=a",
+        ] {
+            assert_eq!(attack_weapon(hash), None, "{hash}");
+        }
     }
 
     #[test]

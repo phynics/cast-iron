@@ -24,6 +24,10 @@ pub(super) struct Draft {
     asks_kind: bool,
     /// The name is still that of the library, so the enhancement goes into it.
     names: bool,
+    /// The entry of the library whose page asked for this form.
+    from: Option<EntryId>,
+    /// Its values are still to come.
+    waits: bool,
     next_extra_id: u32,
     /// The form as it opened, to tell whether there is input to lose.
     start: (Weapon, bool),
@@ -58,6 +62,40 @@ impl Draft {
         Self::new(None, weapon, hand)
     }
 
+    /// The form of a weapon whose page asks for it, before the weapon is read.
+    fn arriving(from: EntryId) -> Self {
+        Self {
+            from: Some(from),
+            waits: true,
+            ..Self::blank(Some(Hand::Primary))
+        }
+    }
+
+    /// The form as a pick fills it in.
+    fn picked(found: Found, is_small: bool, hand: Option<Hand>) -> Self {
+        Self {
+            weapon: found.weapon(is_small),
+            asks_kind: !found.states_kind,
+            names: true,
+            second: true,
+            is_small,
+            picked: Some(found),
+            ..Self::blank(hand)
+        }
+    }
+
+    /// Takes what the library states. Without values the form starts as every other new one.
+    fn fill(&mut self, found: Option<Found>, is_small: bool) {
+        let mut filled = match found {
+            Some(found) => Self::picked(found, is_small, self.hand),
+            None => Self::blank(self.hand),
+        };
+        // The reader has put in nothing yet.
+        filled.start = (filled.weapon.clone(), filled.asks_kind);
+        filled.from = self.from.take();
+        *self = filled;
+    }
+
     fn is_natural(&self) -> bool {
         self.weapon.natural.is_some()
     }
@@ -68,12 +106,17 @@ impl Draft {
     }
 
     fn shows_library(&self) -> bool {
-        self.has_sources() && !self.own
+        self.has_sources() && !self.own && !self.waits
+    }
+
+    /// Whether something else stands in place of the rows of the values.
+    fn has_no_rows(&self) -> bool {
+        self.waits || self.shows_library()
     }
 
     /// Whether a roll of the weapon can be shown: it has dice, and is of a known kind.
     fn is_ready(&self) -> bool {
-        !self.weapon.base.trim().is_empty() && !self.asks_kind && !self.shows_library()
+        !self.weapon.base.trim().is_empty() && !self.asks_kind && !self.has_no_rows()
     }
 
     /// The other end of the weapon that the reader picked.
@@ -150,6 +193,7 @@ impl Form for Draft {
 
     fn is_like(&self, other: &Self) -> bool {
         (self.id, self.hand) == (other.id, other.hand)
+            && (other.from.is_none() || self.from == other.from)
     }
 }
 
@@ -180,17 +224,44 @@ impl Page {
         };
         self.drop_input(typed);
         self.draft.update(|d| {
-            *d = Draft {
-                weapon: found.weapon(is_small),
-                asks_kind: !found.states_kind,
-                names: true,
-                second: true,
-                is_small,
-                picked: Some(found),
-                ..Draft::blank(d.hand)
-            };
+            *d = Draft::picked(found, is_small, d.hand);
         });
         self.sheets.to_top();
+    }
+
+    /// Opens the form for the weapon of the page that the reader comes from, or the one with input
+    /// that was put away. It opens before the weapon is read, so that it has its history entry from
+    /// the start.
+    pub(super) fn arrive(self, weapon: EntryId) {
+        let (session, draft) = (self.session, self.draft);
+        self.sheets.take_page();
+        self.open_form(Draft::arriving(weapon.clone()), None);
+        let waits = move || draft.with_untracked(|d| d.open && d.waits);
+        if !waits() {
+            return;
+        }
+        let found = RwSignal::new(None);
+        let library = crate::library::use_library();
+        leptos::task::spawn_local(async move {
+            let entry = library.weapon(&weapon).await.ok().flatten();
+            found.try_set(Some(entry.and_then(Found::new)));
+        });
+        // The size of the character decides the dice, so the form waits for both reads.
+        crate::views::util::effect(move || {
+            if !session.can_edit() {
+                // The page says what is wrong with the characters.
+                if session.error().is_some() && waits() {
+                    self.sheets.close(Close::Done);
+                }
+                return;
+            }
+            let Some(found) = found.get() else { return };
+            if waits() {
+                let is_small = session.sheet.with_untracked(|s| takes_small(s.who.size));
+                draft.update(|d| d.fill(found, is_small));
+                self.sheets.to_top();
+            }
+        });
     }
 
     /// Goes on with a weapon that the library does not have. The text of the search is its name.
@@ -263,22 +334,32 @@ fn weapon_form(page: Page) -> AnyView {
         write(draft, |d, index| d.own = index == 1),
     );
     let source = view! { <div class="tool-source">{source}</div> }.into_fresh();
-    let shows_library = memo(move || draft.with(Draft::shows_library));
+    let stage = memo(move || draft.with(|d| (d.waits, d.shows_library())));
+    let who = page.session;
+    let character = fact(
+        "Character",
+        derive(move || who.shown_name().unwrap_or_default()),
+    );
     let body = vec![
         page.form_note(),
-        when(read(draft, Draft::has_sources), vec![source]),
-        live(move || {
-            if shows_library.get() {
-                picker::picker(page)
-            } else {
-                fields(page, preview, submitted)
+        when(
+            derive(move || who.shown_name().is_some()),
+            vec![rows(vec![character])],
+        ),
+        when(read(draft, |d| d.has_sources() && !d.waits), vec![source]),
+        live(move || match stage.get() {
+            (true, _) => {
+                view! { <p class="tool-note quick-wait" role="status">"Loading weapon…"</p> }
+                    .into_any()
             }
+            (_, true) => picker::picker(page),
+            _ => fields(page, preview, submitted),
         }),
     ];
     let result = view! { <output aria-label="Weapon preview">{words(result)}</output> };
     let save = move |()| {
         // The Enter key of a phone hides its keyboard, and the list stays.
-        if draft.with_untracked(Draft::shows_library) {
+        if draft.with_untracked(Draft::has_no_rows) {
             page.sheets.focus_title();
         } else if page.save_weapon() {
             page.close_saved::<Draft>();
@@ -894,6 +975,27 @@ mod tests {
             let draft = Draft::new(Some(*id), weapon.clone(), None);
             assert!(!draft.is_changed() && !draft.asks_kind && !draft.has_sources());
         }
+    }
+
+    #[test]
+    fn a_form_from_the_page_of_a_weapon_has_input_after_a_change() {
+        let id = |id: &str| EntryId::parse(id).unwrap();
+        let json = r#"{"id":"ref/eq-weapon/club","title":"Club","weapon":{"class":"one-handed","damage":[{"size":"medium","ends":["1d6"]}],"critical":[{"from":20,"multiplier":2}]}}"#;
+        let club = Found::new(serde_json::from_str(json).unwrap());
+        let mut draft = Draft::arriving(id("ref/eq-weapon/club"));
+        assert!(!draft.shows_library() && !draft.is_ready() && !draft.is_changed());
+        draft.fill(club, false);
+        assert!(draft.is_ready() && !draft.is_changed() && draft.weapon.name == "Club");
+        draft.weapon.enhance(1, true);
+        assert!(draft.is_changed());
+        // The page of another weapon asks for another form. A new weapon in the tool does not.
+        assert!(draft.is_like(&Draft::arriving(id("ref/eq-weapon/club"))));
+        assert!(!draft.is_like(&Draft::arriving(id("ref/eq-weapon/dagger"))));
+        assert!(draft.is_like(&Draft::blank(Some(Hand::Primary))));
+        // An entry that states no weapon leaves the choice to the reader.
+        let mut draft = Draft::arriving(id("ref/feat/dodge"));
+        draft.fill(None, false);
+        assert!(draft.shows_library() && !draft.is_changed());
     }
 
     #[test]

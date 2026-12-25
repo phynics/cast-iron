@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, installLibrary, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, installLibrary, openBookGroups, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 /** A row that opens a sheet or acts. Its name goes on with its note and its value. */
@@ -1014,7 +1014,7 @@ test("A weapon comes from the library or is the reader's own, and the form asks 
   await row(setup(page), "Off hand").click();
   await button(sheet(page), "Add weapon").click();
   await find.fill("bite");
-  await expect(form.getByText("Not in the library")).toBeVisible();
+  await expect(form.getByText("Not in your books")).toBeVisible();
   await row(form, "Add “bite” as my own weapon").click();
   await expect(name).toHaveValue("bite");
   await expect(damage).toBeFocused();
@@ -1054,6 +1054,143 @@ test("The weapon form says why the library cannot be read, and Retry reads it", 
   await sheet(page).getByRole("searchbox").fill("longsword");
   await expect(row(sheet(page), "Longsword").first()).toBeVisible();
   await expect(button(sheet(page), "Retry")).toBeHidden();
+});
+
+const useWeapon = (page: Page) => page.getByRole("link", { name: "Use in Attack routine", exact: true });
+
+test("The page of a weapon opens the filled form, and Back returns to its place (#1018)", async ({ page }) => {
+  const tool = /#\/quick\/attack-routine$/;
+  const form = sheet(page);
+  const name = form.getByLabel("Name", { exact: true });
+  const title = page.getByTestId("entry-title");
+  const atPlace = () => expect.poll(() => page.evaluate(() => scrollY)).toBe(40);
+  await character(page, { bab: "6", str: "4" });
+
+  // Only a weapon with a damage and a critical has the action. It stands in the first view.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/entry/ref/feat/dodge");
+  await expect(title).toBeVisible();
+  await expect(useWeapon(page)).toHaveCount(0);
+  await page.goto("#/entry/ref/eq-weapon/longsword");
+  await expect(title).toHaveText("Longsword");
+  await expect(useWeapon(page)).toBeInViewport({ ratio: 1 });
+  expect((await useWeapon(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.evaluate(() => scrollTo(0, 40));
+  await atPlace();
+
+  // The form is filled in as after a pick, and one Back leaves an untouched one behind.
+  const before = await page.evaluate(() => history.length);
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Longsword");
+  await expect(row(form, "Critical")).toContainText("19–20/×2");
+  await expect(row(form, "Kind")).toContainText("One-handed melee");
+  await expect(form.getByLabel("Weapon preview")).toHaveText("+10 · 1d8+4");
+  await expect(form.getByText("Character", { exact: true })).toBeHidden();
+  await expect(rolls(page)).toHaveCount(0);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+  await page.goBack();
+  await expect(title).toHaveText("Longsword");
+  await atPlace();
+
+  // A reload, also from a sheet over the form, leaves one form and the way back.
+  await useWeapon(page).click();
+  await row(form, "Kind").click();
+  await expect(form.getByRole("heading", { name: "Kind", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(name).toHaveValue("Longsword");
+  await expect(page.locator(".tool-sheet")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBe(true);
+  await page.goBack();
+  await expect(title).toHaveText("Longsword");
+
+  // Cancel and Save stay in the tool, without the request in its address.
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Longsword");
+  await button(form, "Cancel").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await page.goBack();
+  await expect(title).toHaveText("Longsword");
+  await useWeapon(page).click();
+  await button(form, "Enhancement: one more").click();
+  await button(form, "Save").click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page).toHaveURL(tool);
+  await expectRoll(rolls(page).first(), "+11", "1d8+5, 19–20/×2");
+  await page.reload();
+  await expect(rolls(page).first()).toContainText("Longsword +1");
+  await expect(dialog(page)).toBeHidden();
+  await page.goBack();
+  await expect(title).toHaveText("Longsword");
+});
+
+test("The page of a weapon keeps a form with input, names the character and serves a book that is off (#1018)", async ({ page }) => {
+  const form = sheet(page);
+  const name = form.getByLabel("Name", { exact: true });
+  const waits = form.getByText("Save or cancel this before you open another.");
+  // Input that Back left is there again, before the weapon of another page.
+  await page.goto("#/entry/ref/eq-weapon/longsword");
+  await useWeapon(page).click();
+  await button(form, "Enhancement: one more").click();
+  await expect(name).toHaveValue("Longsword +1");
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText("Longsword");
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Longsword +1");
+  await expect(waits).toBeHidden();
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText("Longsword");
+  await page.goto("#/entry/ref/eq-weapon/dagger");
+  await expect(page.getByTestId("entry-title")).toHaveText("Dagger");
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Longsword +1");
+  await expect(waits).toBeVisible();
+  await button(form, "Cancel").click();
+  await expect(page.getByText("Longsword +1 discarded.")).toBeVisible();
+  await page.goBack();
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Dagger");
+  await button(form, "Save").click();
+  await expect(rolls(page)).toHaveCount(1);
+
+  // The reader looks at the weapon, so its book can be off. The picker has only the books that are on.
+  await page.goto("#/entry/ref/eq-weapon/halfling-stitched-sling");
+  const book = (await page.locator(".entry-meta .meta-link").nth(1).innerText()).trim();
+  await page.goto("#/books/manage");
+  await openBookGroups(page);
+  const active = page.getByRole("checkbox", { name: `Active ${book}`, exact: true });
+  await active.uncheck();
+  await expect(active).not.toBeChecked();
+  await expect(active).toBeEnabled();
+  // With a second character the form says whose weapon it is.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("cast-iron");
+    open.onsuccess = () => {
+      const tx = open.result.transaction("meta", "readwrite");
+      const store = tx.objectStore("meta");
+      const get = store.get("attack_routine_weapons");
+      get.onsuccess = () => {
+        const saved = JSON.parse(get.result);
+        const [first] = saved.characters;
+        first.values.name = "Fighter";
+        saved.characters.push({ ...first, id: first.id + 1, weapons: [], values: { ...first.values, name: "Wolf", primary: null } });
+        store.put(JSON.stringify(saved), "attack_routine_weapons");
+      };
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }));
+  await page.goto("#/entry/ref/eq-weapon/halfling-stitched-sling");
+  await expect(page.locator(".disabled-book-notice")).toBeVisible();
+  await useWeapon(page).click();
+  await expect(name).toHaveValue("Halfling stitched sling");
+  await expect(row(form, "Kind")).toContainText("Choose");
+  await expect(form.locator(".tool-row").filter({ hasText: "Character" })).toContainText("Fighter");
+  await button(form, "Cancel").click();
+  await row(setup(page), "Weapon").click();
+  await button(sheet(page), "Add weapon").click();
+  await form.getByRole("searchbox").fill("stitched");
+  await expect(form.getByText("Not in your books")).toBeVisible();
 });
 
 test("A return to the app keeps the page, and Back from a rule keeps the open sum", async ({ page }) => {

@@ -120,6 +120,9 @@ impl Sheets {
         let gone = self
             .stack
             .try_update(|stack| stack.split_off(depth.min(stack.len())));
+        if depth == 0 && how == Close::Done {
+            self.entries.keep_page();
+        }
         self.entries.set(self.depth());
         for (_, sheet) in gone.into_iter().flatten() {
             if let Some(closed) = sheet.closed {
@@ -187,6 +190,12 @@ impl Sheets {
     /// entry; else the dialog goes back over it.
     pub(crate) fn come_back(self) -> bool {
         route::layer_level(route::DIALOG_FIELD) > 0
+    }
+
+    /// Another page opened this one for the sheet that opens next: Back returns there, and `Done`,
+    /// `Cancel` and `Save` stay on this page.
+    pub(crate) fn take_page(self) {
+        self.entries.take_page();
     }
 
     /// The dialog. `forward` can open a sheet again on the history entry that it left, and returns

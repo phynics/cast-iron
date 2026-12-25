@@ -24,6 +24,18 @@ pub struct DialogEntries {
     levels: StoredValue<u32>,
     /// When the layer asked for a step back that the browser has yet to report.
     stepping: StoredValue<Option<f64>>,
+    first: StoredValue<First>,
+}
+
+/// What the first level stands on.
+#[derive(Clone, Copy, PartialEq)]
+enum First {
+    /// An entry of its own, over that of the page.
+    Own,
+    /// The entry of the page: another page opened this one for the layer, and Back returns there.
+    Page,
+    /// The same, and the layer closes by a button: the entry goes to the page, which stays.
+    Left,
 }
 
 /// What brings the history to the level that the layer shows.
@@ -51,6 +63,7 @@ impl DialogEntries {
             of_page: false,
             levels: StoredValue::new(0),
             stepping: StoredValue::new(None),
+            first: StoredValue::new(First::Own),
         }
     }
 
@@ -72,6 +85,20 @@ impl DialogEntries {
     /// Opens the layer with an entry of its own, also over an entry that a closed layer left.
     pub fn open_new(self) {
         self.set(route::layer_level(self.field) + 1);
+    }
+
+    /// Makes the entry of the page the first level. Call it before the layer opens.
+    pub fn take_page(self) {
+        route::take_entry_for_layer(self.field);
+        self.first.set_value(First::Page);
+    }
+
+    /// The layer is about to close by a button, and the page stays also when its entry was the first
+    /// level.
+    pub fn keep_page(self) {
+        if self.first.get_value() == First::Page {
+            self.first.set_value(First::Left);
+        }
     }
 
     /// Whether Back from the current history entry closes a level of the open layer.
@@ -101,6 +128,13 @@ impl DialogEntries {
         }
         let shown = self.levels.get_value();
         let mut entry = route::layer_level(self.field);
+        if shown == 0 && self.first.get_value() == First::Left && entry > 0 {
+            entry -= 1;
+            if entry == 0 {
+                self.first.set_value(First::Own);
+                route::leave_entry_to_page(self.field);
+            }
+        }
         while step(shown, entry) == Step::Push {
             if entry == 0 && self.of_page {
                 // The page must not jump back from what a save scrolled to.

@@ -906,6 +906,25 @@ impl Library {
         Ok(weapons)
     }
 
+    /// What an entry states as a weapon. An older id finds its entry, and a book that is off is no
+    /// matter: the reader asked for this one.
+    pub async fn weapon(&self, id: &EntryId) -> Result<Option<WeaponEntry>, LibraryError> {
+        if self.stub(id).is_none() {
+            let _ = self.ensure_aliases().await;
+        }
+        let id = match self.resolve(id) {
+            Resolution::Aliased { canonical, .. } => canonical,
+            _ => id.clone(),
+        };
+        let stub = self.stub(&id).filter(|stub| can_state_weapon(&stub.id));
+        let Some(stub) = stub else {
+            return Ok(None);
+        };
+        let entries: Vec<WeaponEntry> =
+            read_json(&self.0.cache, &self.0.manifest, &stub.shard).await?;
+        Ok(entries.into_iter().find(|entry| entry.id == id))
+    }
+
     async fn shard(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
         let shard = self.shard_once(path).await?;
         self.0
