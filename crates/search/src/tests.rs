@@ -2506,6 +2506,22 @@ fn loading_facet_lists_is_lazy_and_does_not_change_index_equality() {
     assert_eq!(cold, index);
 }
 
+#[test]
+fn configuring_an_index_leaves_the_filter_lists_for_later_with_every_book() {
+    let mut index = build(corpus());
+    let (id, own) = {
+        let doc = index.doc(0).unwrap();
+        (doc.id.to_owned(), doc.source.to_owned())
+    };
+    let _ = index.facet_values("school");
+    index.configure([], [], [(id.as_str(), "another-book")]);
+    assert!(index.doc_lists.0.get().is_none(), "lists of the old books");
+    index.warm_filter_lists();
+    let lists = index.doc_lists.0.get().expect("built by the warm-up");
+    assert_eq!(lists.sources["another-book"], [0]);
+    assert!(lists.sources[&own].contains(&0));
+}
+
 /// Entries that a query with more than the name, or another form of it, must still find (#975).
 fn named_corpus() -> Vec<DocInput> {
     let guard = "Feats Weapon Focus (longsword), Improved Critical (longsword); +1 flaming burst \
