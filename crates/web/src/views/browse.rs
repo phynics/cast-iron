@@ -5,6 +5,7 @@ use crate::animal_companion;
 use crate::book_presets;
 use crate::class_options;
 use crate::fmt;
+use crate::focus_guard::FocusTicket;
 use crate::library::{Library, LibraryError, use_library};
 use crate::revisions::EffectiveRevisions;
 use crate::route::{self, GroupKey, Route, navigate, replace, use_route};
@@ -1982,10 +1983,14 @@ pub(crate) fn AzList(
         // more frame before moving focus to the group heading. Query the DOM by id: a pending
         // frame against a disposed NodeRef would panic when the route changes again.
         let heading_id = format!("{}-heading", key.dom_id());
+        // Taken before the list is drawn: the reader can focus a control before the effect runs.
+        let mut ticket = Some(FocusTicket::take());
         crate::views::util::effect(move || {
             let heading_id = heading_id.clone();
+            let Some(ticket) = ticket.take() else {
+                return;
+            };
             request_animation_frame(move || {
-                let heading_id = heading_id.clone();
                 request_animation_frame(move || {
                     let Some(heading) = web_sys::window()
                         .and_then(|window| window.document())
@@ -1994,8 +1999,9 @@ pub(crate) fn AzList(
                     else {
                         return;
                     };
-                    // Back returns the focus to the row that the reader left by.
-                    if !route::restores_offset() {
+                    // Back returns the focus to the row that the reader left by, and a control that
+                    // the reader has focused by now keeps it.
+                    if !route::restores_offset() && !ticket.reader_moved_focus() {
                         let _ = heading.focus();
                     }
                 });
