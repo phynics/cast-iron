@@ -12,6 +12,7 @@ use crate::text::{blocks_text, inline_text};
 use cast_iron_corpus::Changelog;
 use cast_iron_schema::access::{ACCESS_FILE, AccessIndex};
 use cast_iron_schema::headings::feature_heads;
+use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
@@ -182,7 +183,7 @@ pub fn package(
     let Library {
         entries,
         relations,
-        spell_lists,
+        mut spell_lists,
         functions_like,
         race_facts,
         race_report,
@@ -332,9 +333,9 @@ pub fn package(
         cast_iron_schema::compact::CATALOG_FILE.into(),
         catalog_bytes,
     );
+    spell_lists.mythic = mythic_lines;
     let mut packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
     packed.functions_like = functions_like;
-    packed.mythic = mythic_lines;
     let list_bytes = json_bytes(&packed)?;
     if packed.unpack()? != spell_lists {
         return Err("spell list round trip changed a detail".to_string().into());
@@ -542,12 +543,8 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 if let Some(value) = &fields.category {
                     push(&mut facets, "item_category", value);
                 }
-                if let Some(value) = fields
-                    .slot
-                    .as_deref()
-                    .filter(|slot| *slot != cast_iron_corpus::ITEM_SLOT_NONE)
-                {
-                    push(&mut facets, "slot", value);
+                for slot in fields.slot.iter().flat_map(|text| item_slots(text)) {
+                    push(&mut facets, "slot", slot);
                 }
             }
             TypedFields::Class(fields) => {
@@ -661,6 +658,30 @@ fn alternatives(text: &str) -> impl Iterator<Item = &str> {
         .flat_map(|part| part.split(" or "))
         .map(|part| part.trim().trim_start_matches("or ").trim())
         .filter(|part| !part.is_empty())
+}
+
+/// The slots an item is found under (#1170): `belt or chest` is both, and `none` is no slot. A
+/// quality takes the slot of the item that it is on, and the weapon in a hand has none of these, so
+/// both stay with the item category. A slot outside the list, such as `face`, is under `other`.
+fn item_slots(text: &str) -> Vec<&'static str> {
+    if text.ends_with("quality") || text == "weapon" {
+        return Vec::new();
+    }
+    let mut none = false;
+    let mut slots = Vec::new();
+    for word in alternatives(text).flat_map(|part| part.split(" and ")) {
+        let word = match word {
+            "helm" => "head",
+            "wrist" => "wrists",
+            word => word,
+        };
+        none |= word == cast_iron_corpus::ITEM_SLOT_NONE;
+        slots.extend(ITEM_SLOTS.iter().find(|slot| **slot == word));
+    }
+    if slots.is_empty() && !none {
+        slots.push(OTHER_SLOT);
+    }
+    slots
 }
 
 const ALIGNMENTS: [&str; 9] = [
@@ -1214,56 +1235,38 @@ mod tests {
     }
 
     #[test]
-    fn the_slot_facet_carries_each_closed_slot_except_none() {
-        // The compiler emits the corpus `slot` as written, so the closed list of the corpus check
-        // is the list of facet values (phynics/cast-iron-data#171). `none` has no facet value.
-        let slots: Vec<String> = cast_iron_corpus::ITEM_BODY_SLOTS
-            .iter()
-            .chain(cast_iron_corpus::ITEM_TECH_SLOTS.iter())
-            .chain(cast_iron_corpus::ITEM_QUALITY_SLOTS.iter())
-            .chain(cast_iron_corpus::PRINTED_SLOT_VALUES.iter())
-            .map(|slot| slot.to_string())
-            .chain(["neck or shoulders".to_string(), "none or neck".to_string()])
-            .collect();
-        let items: Vec<RuleEntry> = slots
-            .iter()
-            .enumerate()
-            .map(|(index, slot)| {
-                let mut item = entry(&format!("ref/item/i{index}"), EntryKind::Item, 0);
-                item.fields = TypedFields::Item(cast_iron_schema::ItemFields {
-                    slot: Some(slot.clone()),
-                    ..Default::default()
-                });
-                item
-            })
-            .collect();
-        let facets = canonical_facets(&items);
-        let mut emitted = Vec::new();
-        for item in &items {
-            let values: Vec<&String> = facets
-                .get(&item.id)
-                .into_iter()
-                .flatten()
-                .filter(|(name, _)| name == "slot")
-                .map(|(_, value)| value)
-                .collect();
-            let TypedFields::Item(fields) = &item.fields else {
-                unreachable!()
-            };
-            let slot = fields.slot.as_deref().unwrap();
-            if slot == cast_iron_corpus::ITEM_SLOT_NONE {
-                assert!(values.is_empty());
-            } else {
-                assert_eq!(values, vec![slot]);
-                emitted.push(slot.to_string());
-            }
+    fn an_item_is_found_under_each_common_slot_that_it_prints() {
+        for (text, slots) in [
+            ("belt", vec!["belt"]),
+            ("belt or shoulders", vec!["belt", "shoulders"]),
+            ("head and headband", vec!["head", "headband"]),
+            ("body and helm", vec!["body", "head"]),
+            ("neck, ring, or none", vec!["neck", "ring"]),
+            ("none or neck", vec!["neck"]),
+            ("arm or wrist", vec!["wrists"]),
+            ("arms (cybernetic)", vec!["other"]),
+            ("veemod goggles", vec!["other"]),
+            ("face", vec!["other"]),
+            ("none", vec![]),
+            ("weapon", vec![]),
+            ("armor/shield quality", vec![]),
+        ] {
+            assert_eq!(item_slots(text), slots, "{text}");
         }
-        assert!(
-            emitted
-                .iter()
-                .all(|slot| cast_iron_corpus::is_item_slot(slot))
-        );
-        assert_eq!(emitted.len(), slots.len() - 1);
+        // Each slot of the closed list of the corpus is a choice, or stands for no slot.
+        for slot in cast_iron_corpus::ITEM_BODY_SLOTS {
+            let own = item_slots(slot);
+            assert!(
+                own == [slot] || own.is_empty() || own == [OTHER_SLOT],
+                "{slot}"
+            );
+        }
+        for slot in cast_iron_corpus::ITEM_TECH_SLOTS {
+            assert_eq!(item_slots(slot), [OTHER_SLOT], "{slot}");
+        }
+        for slot in cast_iron_corpus::ITEM_QUALITY_SLOTS {
+            assert!(item_slots(slot).is_empty(), "{slot}");
+        }
     }
 
     #[test]

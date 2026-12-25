@@ -1,7 +1,8 @@
 //! The archetype list of a class page and its compatibility filter (issue #170, part D; decision
 //! `2026-11-22-archetype-list-and-compatibility`).
 //!
-//! A class page lists its archetypes as rows (name, book, what it replaces) instead of printing
+//! A class page, and the page of the familiar and of the animal companion (#1064), lists its
+//! archetypes as rows (name, book, what it replaces) instead of printing
 //! each one's blurb and a matrix of X marks. The same typed data answers two questions:
 //!
 //! - *Which archetypes keep this feature?* An archetype **touches** a feature when one of its
@@ -933,6 +934,32 @@ mod tests {
         assert!(r.touches("bonus-feats"));
         let plain = row("Plain", vec![replaces("Cantrips", "cantrips")]);
         assert_eq!(plain.alters, None);
+    }
+
+    #[test]
+    fn a_printed_trade_of_two_features_is_said_once_and_touches_both() {
+        // As the Sage familiar has it (#1064).
+        let printed = "The familiar's Intelligence score and natural armor adjustment";
+        let alters = |anchor| Trade {
+            by: vec!["dazzling-intellect".into()],
+            ..trade(TradeOp::Alters, printed, Some(feature(anchor)))
+        };
+        let trades = vec![
+            alters("int"),
+            trade(TradeOp::Alters, "Skills", Some(feature("skills"))),
+            alters("natural-armor-adj"),
+        ];
+        let sage = row("Sage", trades.clone());
+        assert_eq!(sage.alters, Some(format!("Alters {printed}, Skills")));
+        assert!(sage.touches("int") && sage.touches("natural-armor-adj"));
+        // The page of the archetype says it once too.
+        let own = TradeRow {
+            id: id("ref/arc-familiar/sage"),
+            trades,
+        };
+        let names = crate::class_options::trade_names_of(&own, TradeOp::Alters, &[]);
+        let names: Vec<_> = names.iter().map(|name| name.printed.as_str()).collect();
+        assert_eq!(names, [printed, "Skills"]);
     }
 
     #[test]

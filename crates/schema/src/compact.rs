@@ -174,7 +174,6 @@ pub struct PackedLists {
     /// `[position in spells, id of the mythic version, its line]` (phynics/cast-iron#1168), by
     /// position. The line is empty when the corpus has none. Optional and additive, as
     /// `functions_like` is.
-    #[cfg(feature = "printed-fields")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mythic: Vec<(u32, EntryId, String)>,
 }
@@ -211,8 +210,7 @@ impl PackedLists {
             details,
             #[cfg(feature = "printed-fields")]
             functions_like: Vec::new(),
-            #[cfg(feature = "printed-fields")]
-            mythic: Vec::new(),
+            mythic: lists.mythic.clone(),
         }
     }
 
@@ -234,6 +232,7 @@ impl PackedLists {
             spells: self.spells,
             classes: self.classes,
             details,
+            mythic: self.mythic,
         })
     }
 }

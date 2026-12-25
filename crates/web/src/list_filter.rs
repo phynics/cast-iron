@@ -61,9 +61,10 @@ impl RowFacets {
         Self { fields, absent }
     }
 
-    /// Treats `field` as one the library does not index for this list: a choice of it narrows
-    /// nothing.
+    /// Treats `field` as one the library does not index for this list: it has no value, and a
+    /// choice of it narrows nothing.
     pub fn ignore(&mut self, field: &'static str) {
+        self.fields.retain(|(name, _)| *name != field);
         self.absent.push(field);
     }
 
@@ -115,7 +116,8 @@ impl RowFacets {
     /// The rows that are left out only because the library has no value for them: under the name,
     /// each chosen field either keeps the row or has nothing to judge it by. The second list names
     /// the fields without a value, in the order chosen. `proof` gives the field that shows whether
-    /// a row has the data at all, for a field that a complete row may leave empty.
+    /// a row has the data at all, for a field that a complete row may leave empty. An empty proof
+    /// says that every row has it.
     pub fn unknown(
         &self,
         chosen: &[(String, String)],
@@ -133,8 +135,9 @@ impl RowFacets {
             let own: Vec<(String, String)> =
                 chosen.iter().filter(|(f, _)| f == field).cloned().collect();
             let kept = self.passing(named.len(), &own, None);
-            let mut empty = vec![true; named.len()];
-            for value in self.values(proof(field)) {
+            let proof = proof(field);
+            let mut empty = vec![!proof.is_empty(); named.len()];
+            for value in self.values(proof) {
                 for &row in &value.rows {
                     empty[row] = false;
                 }
@@ -215,6 +218,12 @@ impl Names {
     /// Which rows hold `needle` (see [`needle`]) in their title. An empty needle matches every row.
     pub fn matching(&self, needle: &str) -> Vec<bool> {
         self.0.iter().map(|title| title.contains(needle)).collect()
+    }
+
+    /// Which rows hold every word of `needle` in their title, in any order.
+    pub fn matching_words(&self, needle: &str) -> Vec<bool> {
+        let holds = |title: &String| needle.split(' ').all(|word| title.contains(word));
+        self.0.iter().map(holds).collect()
     }
 }
 
@@ -324,6 +333,9 @@ mod tests {
         // A complete row may have no `sub`: only the rows without a kind are unknown.
         assert_eq!(f.unknown(&pick(&[("sub", "evil")]), &ALL, proof).0, [3, 4]);
         assert!(f.unknown(&[], &ALL, proof).0.is_empty());
+        // Every row is known to have or not to have a field without a proof.
+        let sizes = pick(&[("size", "large")]);
+        assert!(f.unknown(&sizes, &ALL, |_| "").0.is_empty());
     }
 
     #[test]

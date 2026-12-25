@@ -42,7 +42,7 @@ test("Representative rules dataset installs completely", async ({ page }) => {
   // The version is the corpus tag with a short id, never the bare content hash (#584).
   await expect(page.getByText("Library version", { exact: true })).toBeVisible();
   await expect(page.getByTestId("install-version")).toHaveText(corpusLabel(manifest));
-  if (manifest.corpus_tag) await expect(page.getByTestId("install-version")).toHaveText(/^v0\./);
+  if (manifest.corpus_tag) await expect(page.getByTestId("install-version")).toHaveText(/^v\d+\./);
   await expect(page.locator(".facts")).not.toContainText(version);
   await expect(page.getByText("On iPhone?")).toBeVisible();
   await page.getByRole("button", { name: "Download" }).click();

@@ -17,7 +17,7 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::util::{Shared, drawn_in_frames, local_resource, set_title};
-use cast_iron_schema::{EntryKind, SpellListClass, SpellListDetail, SpellLists};
+use cast_iron_schema::{EntryId, EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -325,6 +325,33 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
     }
 }
 
+/// The row of a mythic version, below its spell (#1168): its name, its book and its line. The drawing
+/// rules of a spell row hold for it; `web/styles.css` sets it in. A Compact row is the name alone.
+fn mythic_row(library: &Library, id: &EntryId, line: &str) -> Option<impl IntoView + use<>> {
+    let stub = library.stub(id)?;
+    let book = library
+        .row_book(stub)
+        .and_then(|id| library.source(id))
+        .map(|source| source.title.clone())
+        .unwrap_or_default();
+    Some(view! {
+        <li class="spell-row mythic-row">
+            <div class="spell-row-head">
+                <a class="spell-name" href=Route::entry(id.clone()).href()>{stub.title.clone()}</a>
+                " "
+                <span class="spell-tags">{part("spell-book", book)}</span>
+            </div>
+            {(!line.is_empty()).then(|| view! {
+                <p class="spell-row-meta">
+                    <span class="spell-flow">
+                        <span class="spell-lead">{part("spell-gist", line.to_string())}</span>
+                    </span>
+                </p>
+            })}
+        </li>
+    })
+}
+
 /// The Compact / Expanded choice, as one quiet text button: a `.text-btn` named for the layout that a
 /// press switches to. The state lives in the app context, so Settings and every spell list show
 /// the same choice. The button is a plain button with a changing name, not a pressed toggle,
@@ -524,7 +551,14 @@ fn ListPage(
                     .map(|(spells, at)| {
                         let rows = spells
                             .iter()
-                            .map(|&spell| spell_row(&library_for_body, spell))
+                            .map(|&spell| {
+                                let mythic = spell
+                                    .mythic
+                                    .iter()
+                                    .map(|(_, id, line)| mythic_row(&library_for_body, id, line))
+                                    .collect_view();
+                                (spell_row(&library_for_body, spell), mythic)
+                            })
                             .collect_view();
                         once_drawn(drawn, at, rows.into_any())
                     })
@@ -722,7 +756,6 @@ fn ListPage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_schema::EntryId;
 
     fn list(name: &str, class: Option<&str>) -> SpellListClass {
         SpellListClass {

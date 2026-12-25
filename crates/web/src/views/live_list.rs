@@ -7,6 +7,7 @@
 //! the route itself. `categories::filters_in_place` lists the kinds; the other kinds use
 //! `browse::BrowseKind`, whose single-choice menus open a new page.
 
+use crate::encounter::Cr;
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{Names, RowFacets, needle};
@@ -23,6 +24,7 @@ use crate::views::browse::{
 };
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
+use crate::views::encounter::{Adding, Adds};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, menu_button, multi_trigger_text,
     one_open,
@@ -30,19 +32,31 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
-use crate::views::search::{facet_label, sort_facet_pairs};
+use crate::views::search::{facet_label, sort_facet_pairs, template_cr_text};
 use crate::views::util::{Shared, local_resource, set_title};
+use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, FeatPrerequisites};
+use cast_iron_search::PRINTED_CR_FACET;
 use leptos::prelude::*;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-type Facets = Vec<(String, String)>;
+/// The title of the creature list that adds to the encounter.
+const ADD_CREATURES: &str = "Add creatures";
+
+pub(super) type Facets = Vec<(String, String)>;
+
+/// The address of a list with other choices, another name or another order.
+pub(super) type RouteWith = Shared<Box<dyn Fn(Facets, String, ListSort) -> Route>>;
+
+/// The values that a list filters by: `None` while they load.
+pub(super) type LoadedFacets =
+    ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage>;
 
 /// The part of a list's route that names the page. The letter, the choices and the name are the
 /// page's own state, so a change of them must not rebuild it.
-pub fn page_key(kind: EntryKind, source: Option<String>) -> Route {
-    Route::browse_kind(kind).with_source(source)
+pub fn page_key(kind: EntryKind, source: Option<String>, adds: bool) -> Route {
+    Route::browse_kind(kind).with_source(source).with_adds(adds)
 }
 
 /// True when `next` is the list that `previous` shows, with other choices, another name or another
@@ -56,6 +70,7 @@ pub fn same_list(previous: &Route, next: &Route) -> bool {
                 source,
                 name,
                 sort,
+                adds,
                 ..
             },
             Route::BrowseKind {
@@ -64,12 +79,14 @@ pub fn same_list(previous: &Route, next: &Route) -> bool {
                 source: next_source,
                 name: next_name,
                 sort: next_sort,
+                adds: next_adds,
                 ..
             },
         ) => {
             categories::filters_in_place(*kind)
                 && kind == next_kind
                 && source == next_source
+                && adds == next_adds
                 && (facets != next_facets || name != next_name || sort != next_sort)
         }
         _ => false,
@@ -143,8 +160,15 @@ type FeatFacts = (
 /// a removed or merged feat leaves the list and the count, and for the prerequisite lines, so that
 /// no row grows after it is drawn.
 #[component]
-pub fn LiveList(kind: EntryKind, source: Option<String>) -> impl IntoView {
-    set_title(kind.label());
+pub fn LiveList(
+    kind: EntryKind,
+    source: Option<String>,
+    /// The list adds its creatures to the encounter.
+    adds: bool,
+) -> impl IntoView {
+    let adding = adds.then(Adding::start);
+    let title = if adds { ADD_CREATURES } else { kind.label() };
+    set_title(title);
     let library = use_library();
     let facts = {
         let library = library.clone();
@@ -162,7 +186,7 @@ pub fn LiveList(kind: EntryKind, source: Option<String>) -> impl IntoView {
         facts.with(|loaded| match loaded {
             None => view! {
                 <div class="wide list-page">
-                    <h1 tabindex="-1">{kind.label()}</h1>
+                    <h1 tabindex="-1">{title}</h1>
                     <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
                 </div>
             }
@@ -173,6 +197,7 @@ pub fn LiveList(kind: EntryKind, source: Option<String>) -> impl IntoView {
                 source.clone(),
                 revisions.clone(),
                 lines.clone(),
+                adding,
             ),
         })
     }
@@ -184,7 +209,9 @@ fn page(
     source: Option<String>,
     revisions: Option<Shared<EffectiveRevisions>>,
     lines: Option<Shared<FeatPrerequisites>>,
+    adding: Option<Adding>,
 ) -> AnyView {
+    let adds = adding.is_some();
     let focus_first = take_filter_focus();
     if focus_first {
         request_animation_frame(|| focus_first_filter(120));
@@ -225,7 +252,8 @@ fn page(
                     source,
                     name,
                     sort,
-                } if routed == kind && (unknown || source == raw_source) => {
+                    adds: routed_adds,
+                } if routed == kind && routed_adds == adds && (unknown || source == raw_source) => {
                     let facets = applied_facets(kind, &facets);
                     let offered = categories::list_order_of(kind)
                         .is_some_and(|(_, orders)| orders.contains(&sort));
@@ -261,21 +289,31 @@ fn page(
     {
         fields.push(field);
     }
-    let facets: ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage> = {
-        let (library, all) = (library.clone(), all.clone());
-        local_resource(async move {
-            let index = library.search_index().await?;
-            let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
-            let mut facets = RowFacets::read(&index, &fields, &ids);
-            // An older library indexes `cr` for creatures, and at most for traps.
-            if matches!(kind, EntryKind::Trap | EntryKind::Haunt)
-                && !index.kind_has_facet(kind.slug(), "cr")
-            {
-                facets.ignore("cr");
-            }
-            Ok(Shared::new(facets))
-        })
-    };
+    if kind == EntryKind::Template {
+        fields.push(PRINTED_CR_FACET);
+    }
+    let facets: LoadedFacets =
+        {
+            let (library, all) = (library.clone(), all.clone());
+            local_resource(async move {
+                let index = library.search_index().await?;
+                let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
+                let mut facets = RowFacets::read(&index, &fields, &ids);
+                // An older library indexes `cr` for creatures, and at most for traps.
+                if matches!(kind, EntryKind::Trap | EntryKind::Haunt)
+                    && !index.kind_has_facet(kind.slug(), "cr")
+                {
+                    facets.ignore("cr");
+                }
+                // An older library indexes the printed slots, which are too many and overlap.
+                if facets.values("slot").iter().any(|slot| {
+                    slot.value != OTHER_SLOT && !ITEM_SLOTS.contains(&slot.value.as_str())
+                }) {
+                    facets.ignore("slot");
+                }
+                Ok(Shared::new(facets))
+            })
+        };
 
     // Which rows the name leaves, then which the choices leave. The titles are made ready to
     // compare once, when the reader first types.
@@ -286,9 +324,14 @@ fn page(
                 if needle.is_empty() {
                     return vec![true; all.len()];
                 }
-                names
-                    .get_or_init(|| Names::new(all.iter().map(|stub| stub.title.as_str())))
-                    .matching(needle)
+                let names =
+                    names.get_or_init(|| Names::new(all.iter().map(|stub| stub.title.as_str())));
+                // `air elemental` adds `Elemental, Air, Large` too.
+                if adds {
+                    names.matching_words(needle)
+                } else {
+                    names.matching(needle)
+                }
             })
         })
     };
@@ -309,12 +352,13 @@ fn page(
 
     let route_with = {
         let source = source.clone();
-        move |facets: Facets, name: String, sort: ListSort| {
+        RouteWith::new(Box::new(move |facets, name, sort| {
             Route::browse_kind_facets(kind, facets)
                 .with_source(source.clone())
                 .with_name(name)
                 .with_sort(sort)
-        }
+                .with_adds(adds)
+        }))
     };
 
     // ---- the filter row ----
@@ -337,7 +381,7 @@ fn page(
     for spec in specs {
         let state = MenuState::new();
         let (button, panel) = menu(
-            kind,
+            categories::count_noun(kind),
             spec,
             state,
             facets,
@@ -370,7 +414,7 @@ fn page(
             let route_with = route_with.clone();
             held.get().then(|| {
                 sort_select(sort, &orders, move |order| {
-                    push(&route_with(
+                    push(&(*route_with)(
                         applied.get_untracked(),
                         name.get_untracked(),
                         order,
@@ -491,7 +535,10 @@ fn page(
         // The book pill asked for focus on the first filter, so the letter does not take it.
         let skip_focus = StoredValue::new(focus_first);
         move || {
-            if applied.with(|a| !a.is_empty())
+            if adding.is_some_and(|adding| !adding.ready.get()) {
+                return ().into_any();
+            }
+            if (adds || applied.with(|a| !a.is_empty()))
                 && let Some(text) = facets.with(|loaded| match loaded {
                     Some(Err(error)) => Some(error.to_string()),
                     _ => None,
@@ -558,12 +605,36 @@ fn page(
                 .unwrap_or_default()
                 .to_owned()
             };
+            // The rows that add say their ratings, so they wait for the index.
+            let ratings = match adding {
+                None => None,
+                Some(_) => {
+                    let read = facets.with(|loaded| match loaded {
+                        Some(Ok(facets)) => Some(ratings(facets, all.len())),
+                        _ => None,
+                    });
+                    if read.is_none() {
+                        return ().into_any();
+                    }
+                    read
+                }
+            };
             let books: Vec<String> = stubs.iter().map(row_source).collect();
             let show_source = books.iter().any(|book| *book != books[0]);
             let source_titles: Vec<Option<String>> = books
                 .iter()
                 .map(|id| library.source(id).map(|source| source.title.clone()))
                 .collect();
+            let adds = adding.zip(ratings).map(|(adding, mut ratings)| {
+                let mut position: HashMap<EntryId, usize> = HashMap::with_capacity(rows.len());
+                position.extend(rows.iter().map(|&i| (all[i].id.clone(), i)));
+                let ratings = stubs
+                    .iter()
+                    .map(|stub| std::mem::take(&mut ratings[position[&stub.id]]))
+                    .collect();
+                let by_rating = ordered_by.is_some();
+                Adds::new(adding, &stubs, ratings, &source_titles, by_rating)
+            });
             let by_price = matches!(sort, ListSort::PriceUp | ListSort::PriceDown);
             let values: Option<Vec<Option<u64>>> = ordered_by.map(|values| {
                 let mut position: HashMap<EntryId, usize> = HashMap::with_capacity(rows.len());
@@ -573,15 +644,19 @@ fn page(
                     .map(|stub| values[position[&stub.id]])
                     .collect()
             });
-            // In price order each row says its price.
-            let notes = values.as_ref().filter(|_| by_price).map(|values| {
-                Shared::new(
+            // In price order each row says its price, and a template always says its CR.
+            let notes = match &values {
+                Some(values) if by_price => Some(
                     values
                         .iter()
                         .map(|copper| copper.map(fmt::coins))
                         .collect::<Vec<_>>(),
-                )
-            });
+                ),
+                _ if kind == EntryKind::Template => facets
+                    .with(|loaded| Some(cr_notes(loaded.as_ref()?.as_ref().ok()?, &all, &stubs))),
+                _ => None,
+            }
+            .map(Shared::new);
             let heading = match values {
                 None => "All, A to Z",
                 Some(_) if by_price => "All, by price",
@@ -597,7 +672,7 @@ fn page(
             };
             let requested = group.filter(|key| groups.iter().any(|(held, _)| held == key));
             let selected = requested.or_else(|| groups.first().map(|(key, _)| *key));
-            let base = route_with(applied, name, sort);
+            let base = (*route_with)(applied, name, sort);
             // A group the list does not have still opens the first one; the address follows.
             if group.is_some() && requested.is_none() {
                 let route = base.clone();
@@ -614,7 +689,7 @@ fn page(
                 <h2 class="sr-only">{heading}</h2>
                 <AzList kind base
                     feats=feats.clone() groups stubs source_titles show_source
-                    parents=parents.clone() notes selected focus />
+                    parents=parents.clone() notes selected focus adds />
             }
             .into_any()
         }
@@ -649,19 +724,26 @@ fn page(
             }
         });
     // A list filtered by a book the library holds sits under that book (#571).
-    let crumbs = source
-        .as_deref()
-        .zip(book.as_deref())
-        .map(|(id, title)| vec![Crumb::new(title, book_route(library, id))])
-        .unwrap_or_default();
+    let crumbs = if adds {
+        vec![
+            Crumb::new("Tools", Route::Quick),
+            Crumb::new("Encounter", Route::Encounter),
+        ]
+    } else {
+        source
+            .as_deref()
+            .zip(book.as_deref())
+            .map(|(id, title)| vec![Crumb::new(title, book_route(library, id))])
+            .unwrap_or_default()
+    };
     let no_legend = move || {
         kind != EntryKind::Feat
             || shown.with(|rows| rows.as_ref().is_none_or(|rows| rows.is_empty()))
     };
     view! {
-        <div class="wide list-page">
+        <div class="wide list-page" class:encounter-list=adds>
             <Crumbs items=crumbs />
-            <h1 tabindex="-1">{kind.label()}</h1>
+            <h1 tabindex="-1">{if adds { ADD_CREATURES } else { kind.label() }}</h1>
             {notice}
             {pill}
             <p class="muted list-count" role="status" aria-live="polite">{count_line}</p>
@@ -678,6 +760,7 @@ fn page(
             </p>
             {body}
             {revision_note}
+            {adding.map(Adding::foot)}
         </div>
     }
     .into_any()
@@ -839,16 +922,16 @@ fn rating_range(chosen: Signal<Vec<String>>, on_change: Callback<Vec<String>>) -
 /// One menu of the filter row: its button, and the panel that goes under the row. The counts
 /// follow the name and the other menus, so each one is what a tick adds.
 #[allow(clippy::too_many_arguments)]
-fn menu(
-    kind: EntryKind,
+pub(super) fn menu(
+    noun: (&'static str, &'static str),
     spec: MenuSpec,
     state: MenuState,
-    facets: ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage>,
+    facets: LoadedFacets,
     applied: Memo<Facets>,
     name: Memo<String>,
     sort: Memo<ListSort>,
     named: Memo<Vec<bool>>,
-    route_with: impl Fn(Facets, String, ListSort) -> Route + Clone + Send + Sync + 'static,
+    route_with: RouteWith,
 ) -> (AnyView, AnyView) {
     let chosen = Signal::derive(move || {
         applied.with(|applied| {
@@ -909,7 +992,7 @@ fn menu(
         let route_with = route_with.clone();
         Callback::new(move |next: Vec<String>| {
             let facets = applied.with_untracked(|a| with_choices(a, spec.field, &next));
-            push(&route_with(
+            push(&(*route_with)(
                 facets,
                 name.get_untracked(),
                 sort.get_untracked(),
@@ -917,7 +1000,7 @@ fn menu(
         })
     };
     let all_href = Signal::derive(move || {
-        route_with(
+        (*route_with)(
             applied.with(|a| with_choices(a, spec.field, &[])),
             name.get(),
             sort.get(),
@@ -959,7 +1042,7 @@ fn menu(
             .collect();
         Some(view! {
             <MultiFilterMenuPanel spec state options chosen all_href
-                count_noun=categories::count_noun(kind) on_change count_of
+                count_noun=noun on_change count_of
                 hint=categories::OR_HINT
                 lead=is_rating.then(|| rating_range(chosen, on_change)) />
         })
@@ -974,6 +1057,34 @@ fn menu(
         (!empty).then(|| menu_button(spec, state, text, narrowed))
     };
     (button.into_any(), panel.into_any())
+}
+
+/// The CR of each template of `stubs` as printed: `CR +1 or +2`. `all` is what the facets count.
+fn cr_notes(facets: &RowFacets, all: &[EntryStub], stubs: &[EntryStub]) -> Vec<Option<String>> {
+    let mut printed: HashMap<&EntryId, &str> = HashMap::new();
+    for value in facets.values(PRINTED_CR_FACET) {
+        printed.extend(
+            value
+                .rows
+                .iter()
+                .map(|&i| (&all[i].id, value.value.as_str())),
+        );
+    }
+    let note = |stub: &EntryStub| printed.get(&stub.id).map(|text| template_cr_text(text));
+    stubs.iter().map(note).collect()
+}
+
+/// The challenge ratings of each of `n` rows.
+fn ratings(facets: &RowFacets, n: usize) -> Vec<Vec<Cr>> {
+    let mut ratings = vec![Vec::new(); n];
+    for value in facets.values("cr") {
+        if let Some(cr) = Cr::parse(&value.value) {
+            for &row in &value.rows {
+                ratings[row].push(cr);
+            }
+        }
+    }
+    ratings
 }
 
 /// The state of a list with no row, with the ways out. A book that holds none of the kind says so.
@@ -1051,6 +1162,11 @@ mod tests {
             &combat.with_source(Some("core-rulebook".into()))
         ));
         assert!(!same_list(&feats, &Route::Home));
+        // The list that adds to the encounter is another page than the list to browse.
+        let creatures = Route::browse_kind(EntryKind::Creature);
+        let adds = Route::encounter_creatures(Vec::new());
+        assert!(same_list(&adds, &adds.clone().with_name("bat".into())));
+        assert!(!same_list(&creatures.with_name("bat".into()), &adds));
         // A single-choice list opens a new page for each choice.
         let spells = Route::browse_kind(EntryKind::Spell);
         let school =

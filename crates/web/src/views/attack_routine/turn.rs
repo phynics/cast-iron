@@ -442,19 +442,8 @@ fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
 
 fn more_sheet(page: Page) -> AnyView {
     let sheet = page.session.sheet;
-    // The text that could not be copied, to copy by hand.
-    let text = RwSignal::new(None::<String>);
-    let copied = RwSignal::new(String::new());
-    let copy = move |_| {
-        let summary = page.sequence.with_untracked(Sequence::copy_text);
-        leptos::task::spawn_local(async move {
-            if crate::js::copy_text(&summary).await.is_ok() {
-                copied.try_set("Copied".into());
-            } else {
-                text.try_set(Some(summary));
-            }
-        });
-    };
+    let text = derive(move || page.sequence.with(Sequence::copy_text));
+    let [copy, by_hand] = copy_row("Copy routine", "Routine to copy", text);
     let undo = move |_| {
         (page.session).act("Roll changes undone.", |all| all.current.undo_rolls());
         page.sheets.close_all(Close::Done);
@@ -465,26 +454,14 @@ fn more_sheet(page: Page) -> AnyView {
             on(move |opener| page.open_named(None, opener)),
         )
         .view(),
-        Row::act("Copy routine", on(copy))
-            .value(read(copied, String::clone))
-            .view(),
+        copy,
         when(
             read(sheet, Worksheet::has_changed_rolls),
             vec![Row::act("Undo all roll changes", on(undo)).view()],
         ),
         Row::act("Reset everything", on(move |opener| page.ask_reset(opener))).view(),
     ]);
-    let copied = view! {
-        <span class="sr-only" role="status">{words(read(copied, String::clone))}</span>
-    };
-    let by_hand = live(move || {
-        let text = text.get();
-        text.map(|text| {
-            view! { <pre class="attack-copy" aria-label="Routine to copy" tabindex="0">{text}</pre> }
-        })
-        .into_any()
-    });
-    let body = vec![list, copied.into_fresh(), by_hand];
+    let body = vec![list, by_hand];
     let title = words("Named attack, copy, reset");
     (page.sheets).frame(title, ().into_any(), body, page.sheets.done())
 }

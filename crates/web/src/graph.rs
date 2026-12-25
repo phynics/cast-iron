@@ -536,6 +536,7 @@ pub fn filtered_spell_lists(lists: &SpellLists, eligible: impl Fn(&EntryId) -> b
         list.levels.retain(|level| !level.spells.is_empty());
     }
     result.classes.retain(|list| !list.levels.is_empty());
+    result.mythic.retain(|(_, id, _)| eligible(id));
     result
 }
 
@@ -604,21 +605,25 @@ pub fn list_total(list: &SpellListClass) -> usize {
 }
 
 /// One spell of a list with what its row shows. `detail` is `None` in a library built before
-/// rows carried details.
+/// rows carried details. `mythic` holds its mythic versions, which stand below it as rows of their
+/// own: a filter keeps them with their spell, and no count includes them.
 #[derive(Debug, Clone, Copy)]
 pub struct ListedSpell<'a> {
     pub id: &'a EntryId,
     pub title: &'a str,
     pub detail: Option<&'a SpellListDetail>,
+    pub mythic: &'a [(u32, EntryId, String)],
 }
 
 impl<'a> ListedSpell<'a> {
     fn at(lists: &'a SpellLists, position: u32) -> Option<Self> {
         let spell = lists.spells.get(position as usize)?;
+        let mythic = &lists.mythic[lists.mythic.partition_point(|row| row.0 < position)..];
         Some(Self {
             id: &spell.0,
             title: &spell.1,
             detail: lists.details.get(position as usize),
+            mythic: &mythic[..mythic.partition_point(|row| row.0 == position)],
         })
     }
 
@@ -1034,6 +1039,7 @@ mod tests {
                 SpellListSpell(id("c/spell-b"), "B".into()),
             ],
             details: vec![],
+            mythic: vec![],
             classes: vec![SpellListClass {
                 name: "Wizard".into(),
                 class: Some(id("c/wizard")),
@@ -1325,7 +1331,43 @@ mod tests {
                     ..Default::default()
                 })
                 .collect(),
+            mythic: vec![
+                (1, id("c/b/mythic"), "More fire".into()),
+                (3, id("c/m/mythic"), String::new()),
+            ],
         }
+    }
+
+    #[test]
+    fn a_mythic_version_goes_with_its_spell_and_is_not_counted() {
+        let lists = lists();
+        let wizard = find_list(&lists, "wizard").unwrap();
+        let mythic = |lists: &SpellLists, text: &str| -> Vec<(String, usize)> {
+            let wizard = find_list(lists, "wizard").unwrap();
+            filter_list(lists, wizard, Some(1), text, &[])
+                .into_iter()
+                .flat_map(|(_, spells)| spells)
+                .map(|spell| (spell.title.to_string(), spell.mythic.len()))
+                .collect()
+        };
+        let all = [
+            ("Burning Hands".to_string(), 1),
+            ("Magic Missile".into(), 1),
+        ];
+        assert_eq!(mythic(&lists, ""), all);
+        assert_eq!(mythic(&lists, "missile"), all[1..]);
+        assert_eq!(list_total(wizard), 4);
+        // A spell without one, and one whose book is off.
+        let acid = &filter_list(&lists, wizard, Some(2), "", &[])[0].1[0];
+        assert!(acid.mythic.is_empty());
+        let fewer = filtered_spell_lists(&lists, |own| *own != id("c/b/mythic"));
+        assert_eq!(
+            mythic(&fewer, ""),
+            [
+                ("Burning Hands".to_string(), 0),
+                ("Magic Missile".into(), 1)
+            ]
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@ use crate::library::{Library, LibraryError};
 use crate::linked::{Limit, Linked};
 use crate::revisions::EffectiveRevisions;
 use cast_iron_schema::SpellLists;
+use cast_iron_schema::rule_lists::RuleLists;
 use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
     BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters, Hit,
@@ -448,6 +449,20 @@ impl Discovery {
             Rc::new(filtered_spell_lists(&lists, |id| {
                 self.is_eligible(id.as_str())
             }))
+        }))
+    }
+
+    /// The lists of rules with the rows of the active books. `None` for a library without them.
+    pub async fn rule_lists(&self) -> Result<Option<RuleLists>, LibraryError> {
+        Ok(self.library.rule_lists().await?.map(|lists| {
+            let mut lists = RuleLists::clone(&lists);
+            lists
+                .rituals
+                .retain(|row| self.is_eligible(row.id.as_str()));
+            lists
+                .universal_monster_rules
+                .retain(|row| self.is_eligible(row.id.as_str()));
+            lists
         }))
     }
 }

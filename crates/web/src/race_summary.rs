@@ -458,7 +458,7 @@ fn listed(text: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn printed(name: &str, text: &str) -> Printed {
@@ -631,7 +631,7 @@ mod tests {
     }
 
     /// The entries of the compiled library, when this checkout has one.
-    fn library(prefix: &str) -> Vec<cast_iron_schema::RuleEntry> {
+    pub(crate) fn library(prefix: &str) -> Vec<cast_iron_schema::RuleEntry> {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../generated/content");
         let versions = std::fs::read_dir(root).into_iter().flatten().flatten();
         let mut found = Vec::new();

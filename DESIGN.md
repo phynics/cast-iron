@@ -14,10 +14,10 @@ All tokens are custom properties in `web/styles.css`. The color tokens have a li
 - **Control edges.** `--line` is for dividers, rules and cards; it is 1.44:1 (light) and 1.94:1 (dark) against the page and is not an edge to find a control by. When a border is the control's visible edge, it uses `--control-edge` (WCAG 1.4.11, at least 3:1): `#857a6d` in the light theme (3.67:1 on `--bg`, 3.32:1 on `--surface-2`), `#857a6e` in the dark one (4.48:1 on `--bg`, 3.24:1 on `--surface-2`). It applies to the filter menu button and the Filters toggle, unselected scope pills, spell-level tabs, filter chips, the book-section Jump links, the index bar and the spell list box of a class page, and the previous/next steps. The states keep their own borders: `--accent` for selected or narrowed, and `--ink-muted` for `.btn` and text fields. Cards, the disclosure row, lists and dividers stay `--line`.
 - **Type:** `--font-text`, `--font-display`, `--font-mono`, `--leading` (1.55), `--leading-tight` (1.2), `--step--2` to `--step-3` (see Type scale).
 - **Space:** `--space-1` to `--space-6` (0.25, 0.5, 0.75, 1, 1.5 and 2.5 rem).
-- **Shape:** `--radius` (6 px) for rectangles; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
-- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--nav-h` (3.5rem), `--letter-h` (3rem), and `--index-bar-h` (`calc(var(--touch) + 2 * var(--space-2))`; 0 from 64rem, where a page has no index bar), which `web/styles.css` declares in a second `:root` rule beside the page index, not in the first block.
+- **Shape:** `--radius` (6 px) for rectangles; `--radius-panel` (0.5rem) for the box around the rows of a tool; `--radius-sheet` (1rem) for a sheet; 999 px only for filters. `--touch` (2.75rem, the 44 px target).
+- **Layout:** `--measure` (44rem), `--book-column` (52rem, the column of Books, Manage books and the share panel), `--wide` (66rem), `--header-h` (3.75rem), `--pinned-top` (what the masthead covers: `--header-h`, and 0 in every short view, `data-short`), `--nav-h` (3.5rem), `--tab-bar` (what the bottom bar covers on a tool page and on a page with an index; 0 from 48rem), `--letter-h` (3rem), and `--index-bar-h` (`calc(var(--touch) + 2 * var(--space-2))`; 0 from 64rem, where a page has no index bar), which `web/styles.css` declares in a second `:root` rule beside the page index, not in the first block.
 
-No block has an accent bar at its left. The stat block stands between two accent rules, which are part of
+A card or a section has no accent bar at its left. Such a bar marks the current or marked row of a list (the page index, a book page, Quick search), a block quote and the hint about inactive books. The stat block stands between two accent rules, which are part of
 the identity (see Stat block).
 
 Printed statistics (spells, creatures, items, afflictions, traps, skills) belong in a stat block. A creature's
@@ -48,13 +48,13 @@ Text can grow in two ways: the reader raises the browser's text size, or iOS Dyn
 | `--step-0` | 1rem | Body text |
 | `--step-1` | 1.25rem | `h3`; Books group headings |
 | `--step-2` | 1.5625rem | `h2` |
-| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1`. The title of an entry (`.entry-head h1`) is `--step-3` at every width |
+| `--step-3` | 1.95rem | `h1`. Up to 30rem the width of the screen sets it between `--step-2` and `--step-3` (about 31 px at 390 px), so it stays larger than an `h2`; large text brings it back to `--step-2`. On Home below 48rem `h1` is `--step-2` and `h2` is `--step-1`. The title of an entry (`.entry-head h1`) is `--step-3`, and up to 30rem at most 13.5 % of the width of the screen, so that a word of about eight letters stays whole at 200 % text |
 
 Entry body text (`.rich`) is the one size outside the scale: `1.0625rem` with a `1.6` line height.
 
 ### Columns
 
-Every page is one column centred in `main`. The column is `--measure` (44rem) by default. A page that holds a wide layout (`.wide`, the search page, an entry) takes `--wide` (66rem). Rules text inside an entry stays at `--measure`. The Books directory, the book tiers, the presets, the share section and the undo line use a literal `52rem` column that has no token yet (`#590`).
+Every page is one column centred in `main`. The column is `--measure` (44rem) by default. A page that holds a wide layout (`.wide`, the search page, an entry) takes `--wide` (66rem). Rules text inside an entry stays at `--measure`. The Books directory, the book tiers, the presets, the share section and the undo line use `--book-column` (52rem).
 
 ### Breakpoints
 
@@ -68,6 +68,9 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 | 48rem | The bottom bar becomes the header's top nav; the filter menu's rows flow into columns |
 | 56rem | The search results page shows its filter panel as a sidebar and hides the `Filters` button |
 | 64rem | Home takes three columns; a wide entry becomes the grid with its `sources`, `expanded` and `aon` rows; the strip of a book page becomes a column beside its list |
+| 40rem (container) | Tools puts its two lists side by side; the spell list box of a class takes a wider grid |
+| 44rem (container) | Attack routine, Fractional bonuses, Encounter and Spellcasting take two columns; an Expanded spell row puts its save, school and book in columns |
+| 48rem × 40rem | A tool sheet stands in the middle; the sum of a roll, the form of a class and the rules of a spell stand in the page and not in a sheet |
 | 340 px (container) | The `In this chapter` rectangles of a chapter page become plain rows |
 | 30rem (max height) | A dialog in the Quick search form fills the screen |
 
@@ -75,7 +78,7 @@ The table lists the changes that the rules in this file depend on, not every que
 
 ### Glyphs
 
-Text is never an icon. A chevron, arrow, cross, check or star is an inline SVG (`currentColor`, `aria-hidden="true"`), and the control keeps the accessible name. Every `<summary>` that opens a disclosure draws the same chevron and hides the platform's own marker. The exceptions are the two Collections pickers, which keep the platform marker, and the `+N more` link in a metadata line, which is text. All icons share the 24 px grid and a 1.8 px round stroke. Two separators stay text because they separate rather than act: the muted `·` in a metadata or count line, and the `›` between breadcrumbs.
+Text is never an icon. A chevron, arrow, cross, check or star is an inline SVG (`currentColor`, `aria-hidden="true"`), and the control keeps the accessible name. Every `<summary>` that opens a disclosure draws the same chevron and hides the platform's own marker. The one exception is the `+N more` link in a metadata line, which is text. All icons share the 24 px grid and a 1.8 px round stroke. Two separators stay text because they separate rather than act: the muted `·` in a metadata or count line, and the `›` between breadcrumbs.
 
 ## Components
 
@@ -94,9 +97,10 @@ A small control can mean five different things. Each role has one form, so a rea
 
 Rules that apply to every role:
 
-- Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding. The one exception is a name in a running line of links (`.ref-line`): it is an inline link, as in a sentence, and its lines are 34 px apart on a touch screen (see Reference panels).
+- Interactive parts keep a 44 px target (`--touch`). A text line that stays compact reaches 44 px through a larger hit area (`.meta-link::after`), not through padding. The one exception is a name in a running line of links (`.ref-line`, and `.race-specs` in the card of a race): it is an inline link, as in a sentence, and its lines are 34 px apart on a touch screen (see Reference panels).
 - Keyboard focus uses the global `:focus-visible` ring (3 px `--focus`). Do not remove it. Below 48 rem the fixed bottom tab bar must not cover a focused control: `html` sets `scroll-padding-bottom` to `--nav-h` plus the safe-area inset plus `--space-3`, so the browser scrolls a focus target clear of the bar. A sideways scroller that sits beside a control (the scope row beside `Filters`) scrolls a focused item fully into view (`on:focusin`, `scrollIntoView` with `inline: nearest`).
 - A press never drops the focus to the page body (#983). A button that is only busy keeps its place and the focus: it is `aria-disabled` and ignores presses. A press that takes its own button away first moves the focus to what it changed, or to the nearest heading (`focus_guard.rs` holds the helpers). When a failure takes the button away, the focus goes to the error text (#991). `disabled` is for a control that cannot be used and does not have the focus. On a letter page the rows keep a `scroll-margin-top` as high as the letter bar, so Shift+Tab never puts a row behind it.
+- A new hover style stands inside `@media (hover: hover)`, and the same control has a pressed state for a finger (`:active`).
 - Selected state never relies on color alone: filters add a check mark. Navigation may mark the current page with `aria-current`; it never shows filter state.
 - Use `aria-pressed` for a toggle that keeps its place (the star), and `aria-current` for a link to the current page.
 - A selected value appears once, in its control. Filter state is route state. Icons are inline SVG with `aria-hidden="true"`, never text glyphs.
@@ -124,7 +128,7 @@ A disclosure is a native `<details>` with a `<summary>` that draws the shared ch
 
 The one exception is a `button[aria-expanded][aria-controls]` inside a heading. Use it only when the group must stay a heading and builds its rows lazily, as the Books tiers and series do (see Books, Groups).
 
-A summary keeps the 44 px target. The Collections pickers are the exception to the chevron (see Glyphs).
+A summary keeps the 44 px target.
 
 ### Callouts and status lines
 
@@ -156,7 +160,7 @@ A group with more options than fit one row at 320 px is one filter menu (`views/
 
 **Multi-select.** A group whose values combine (the schools of a spell list) uses the same button and panel with checkbox rows. The button reads `School: All schools`, `School: Evocation` for one, `School: 2 chosen` for more (challenge ratings without a gap read as a range, `CR: 5 to 8`), and is narrowed (an `--accent` border) from the first. A row is a `<label>` of 44 px with a native checkbox, the label and a tabular count; `All schools` stays first as a link with the same box drawn before it, ticked while nothing is chosen (the box is decoration; `aria-current` carries the state). Activating it while it is current only closes the panel, as the current row of a single-choice menu does; with schools chosen it clears them. A row's accessible name carries its group and its noun (`School Evocation, 22 spells`; on a value that is a bare number, `CR 10, 4 creatures`; in the archetype Keep menu, `Keep Arcane Bond, 3 archetypes`: the rule has no exception), so a screen reader says which menu a value belongs to. A page whose counts follow its results gives the panel live counts; the rows keep their elements, so the focus stays on a ticked row, and a row whose count is 0 is dimmed. A ticked value keeps the case of its facet value in the route. The route is still the state: `#/spells/Wizard/3?school=evocation&school=conjuration`, the choices in the order made, a spell of any of them stays. A tick is one history entry, so Back and Forward walk the choices, and the page is not rebuilt for it: the panel stays open and the focus stays on the row. Above ten options a find field narrows the rows by label, as in a single-choice menu, and opening focuses it; with ten or fewer, opening focuses the first ticked row, or `All schools`. A level link keeps the chosen schools. The count line reads `45 of 199 spells · Show all`, and `Show all` clears the schools and the name filter. Use it only for a group where a reader can sensibly want several values at once; a single-choice group stays a link list.
 
-**Several values on a kind's list.** The menus of the feat, creature, affliction, trap and haunt lists are multi-selects (`views/live_list.rs`; `categories::filters_in_place` names the kinds): `#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork` lists the feats of either type, and a feat of both counts once. Values of one menu add up; two menus and the name narrow each other. The panel says so in one hint above the rows, `Choose more than one to list entries of any of them.`, which also describes the list to a screen reader. Each count is the number of rows the type has under the name and the other menus, so it does not fall when another type is ticked. A value that the active books do not have stays in the menu with the count 0 while it is chosen, and the button names it, so the reader can take it back. A link with one type, from before several could be chosen, opens the same list as before.
+**Several values on a kind's list.** The menus of the feat, creature, item, affliction, trap, haunt and template lists are multi-selects (`views/live_list.rs`; `categories::filters_in_place` names the kinds): `#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork` lists the feats of either type, and a feat of both counts once. Values of one menu add up; two menus and the name narrow each other. The panel says so in one hint above the rows, `Choose more than one to list entries of any of them.`, which also describes the list to a screen reader. Each count is the number of rows the type has under the name and the other menus, so it does not fall when another type is ticked. A value that the active books do not have stays in the menu with the count 0 while it is chosen, and the button names it, so the reader can take it back. A link with one type, from before several could be chosen, opens the same list as before.
 
 **A range.** The `CR` menu of the creature list starts with two labelled native selects, `From` and `To`, in place of a find field. Setting an end ticks every rating between the two, so the rows show what the range means and the route holds plain `facet=cr:` pairs. An open end reads `Any`: from 10 with no upper end is `From 10`, `To Any`. `Any` is always a choice in both selects, and `Any` at both ends clears the filter. Ends that cross change places (from 10, then to 5, is 5 to 10). Both read `Mixed` while the ticks have a gap. Opening the menu focuses `From`. From 48 rem this panel takes up to `70dvh`, which holds the whole scale.
 
@@ -164,7 +168,7 @@ A group with more options than fit one row at 320 px is one filter menu (`views/
 
 **Many menus.** A filter row holds at most three menus on a phone, in two rows (Deities). A list with more keeps two in view. The others are behind `More filters`, a button of the same shape that shows them in the row (`aria-expanded`) and counts those in use: `More: 1 on`, with the narrowed border. A filter in use is therefore never out of sight. From 48 rem all menus are in the row and the button is gone. `categories::leading_menus` says how many stay in view.
 
-**Missing data.** A filter also leaves out the rows for which the library has no value. The list says so in one muted live line above the rows: `487 NPCs and 24 monsters are not listed: the library has no type for them.` It counts only rows that every other choice and the name would keep.
+**Missing data.** A filter also leaves out the rows for which the library has no value. An item without a slot is no such row: it has none in print. The list says so in one muted live line above the rows: `487 NPCs and 24 monsters are not listed: the library has no type for them.` It counts only rows that every other choice and the name would keep.
 
 **Order.** The creature, trap and haunt lists have `Sort`, a labelled native select in the filter row: `Name`, `Lowest CR`, `Highest CR`. It is route state (`sort=cr`, `sort=cr-desc`), one history entry per change, and no filter: `Show all` keeps it. The item list has the same select with `Name`, `Lowest price` and `Highest price` (`sort=price`, `sort=price-desc`). By price the group headings are the price ranges (`Over 1, up to 10 gp`) and, last in both directions, `No single price`; the sticky bar says `Jump to price`; inside a range the rows go by exact price and then by title, and each row shows its price. Printings of one item share a row only when their price is the same. By CR the group headings are `CR 5` and, last in both directions, `No CR`; the sticky bar holds the ratings (`Jump to challenge rating`). At most 200 rows have no bar and every group is open, with its heading. A creature with several stat blocks stands once, under the lowest of its ratings that the `CR` menu keeps.
 
@@ -213,7 +217,7 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
 | Tools (`#/quick`) | Tools |
-| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`), Encounter (`#/quick/encounter`) | Tools |
+| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`), Encounter (`#/quick/encounter`) and its creature list (`#/quick/encounter/creatures`) | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
@@ -234,6 +238,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
 | Home, Search, Books, Tools, Settings, Diagnostics, Legal, Not found | none |
 | Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter | `Tools` |
+| The creature list that adds to the encounter | `Tools › Encounter` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -290,7 +295,7 @@ Home is `Your rules reference` as an `h1` (it takes `tabindex="-1"`), then, from
 
 1. A `.notice` when no book is active (`Open Manage books`), and the one-time third-party notice with a `Dismiss` `.btn-quiet`.
 2. `Starred` (an `h2`), only once the reader has a star.
-3. The category directory: `Categories` (the primary kinds as `.cats` cards: name, count and blurb), `More categories` (the other kinds as quiet cards) and `Shortcuts` (`.jump` links to `Spell lists by class and level` and `Feat chains`, only when the library has spell lists). Counts are totals for the active books, and the line above the cards says so.
+3. The category directory: `Categories` (the primary kinds as `.cats` cards: name, count and blurb), `More categories` (the other kinds as quiet cards) and `Shortcuts` (`.jump` links to `Spell lists by class and level` and `Feat chains`, only when the library has spell lists). `Occult rituals` and `Monster rules` close `More categories` (see Lists of rules). Counts are totals for the active books, and the line above the cards says so.
 
 Home no longer shows Recently viewed. It holds Starred and the category directory, and the teaching line remains until the first star. After a star is removed the `.undo-line` below the list stays at the bottom of the view, above the tab bar, until the reader reaches its place in the page. Starred shows six entries, then `See all (N)`. Its rows are cells of the same grid as the category cards (`.cats`): one column below 36rem, two from 36rem, three from 64rem, with the same column gap, so each cell has the edges of the card column below it. Each cell keeps its own hairline row: title, muted kind, star. The rows read left to right and then down (the DOM order).
 
@@ -304,8 +309,8 @@ From the top, at 390 px:
 2. A breadcrumb, only when a real parent page exists (see Breadcrumbs).
 3. The `h1` (the kind's plural label) and, under it, the count line: `3,583 feats`. They stack and never share a row. The count line names the kind, not "entries". It is a live region.
 4. Notices.
-5. The filter row (not sticky): filter menus on the left, a `.page-link` on the right, and an open menu's panel under the row. Feats, spells, traits, items, archetypes, class options, racial traits, afflictions, traps and haunts have it. Classes and races have no filter: they sit under group headings (see Grouped lists). Creatures have `Type`, `CR`, `Show` (monsters or NPCs), `Size`, `Alignment` and `Subtype`, and the `Sort` select (see Filter menu). Racial traits have `Race: All races`, with a find field (`Find a race`) because there are more than 10 races; its labels are the race titles from the catalog and the empty state reads `No Dwarf racial traits in your active books.`. Afflictions have `Type: All types` with the six types (`Poison`, `Disease`, `Curse`, `Addiction`, `Insanity`, `Infestation`), so no find field, and `Save: All saves` with the saving throws that the afflictions name (`Fortitude`, `Reflex`, `Will`); the empty state reads `No Infestation afflictions in your active books.`. Traps have `Type` (`Magic`, `Mechanical`, `Technological`; a trap of two types is under both), `CR` with the range and the `Sort` select of the creature list. Haunts have `CR` and the `Sort` select; the one haunt that prints no CR is in no rating. Items have `Category`, `Price` (ten ranges from `Up to 1 gp` to `Over 100,000 gp`; a limit belongs to the range that ends on it) and the `Sort` select; an item without a single price is in no range, and the line under the count says how many. A library compiled before a facet hides its menu.
-   On these lists (feats, creatures, afflictions, traps, haunts and items) the name field stands under the filter row and an open panel, and on the feat list the chain marker's legend under the field. The rows, the letter bar, the count line and the menu's counts all follow the name and the menus together; a name that leaves no row reads `No Combat feats match "xyz".`, with `Show all feats`, which clears both.
+5. The filter row (not sticky): filter menus on the left, a `.page-link` on the right, and an open menu's panel under the row. Feats, spells, traits, items, archetypes, class options, racial traits, afflictions, traps, haunts, deities and templates have it. Classes and races have no filter: they sit under group headings (see Grouped lists). Creatures have `Type`, `CR`, `Show` (monsters or NPCs), `Size`, `Alignment` and `Subtype`, and the `Sort` select (see Filter menu). Racial traits have `Race: All races`, with a find field (`Find a race`) because there are more than 10 races; its labels are the race titles from the catalog and the empty state reads `No Dwarf racial traits in your active books.`. Afflictions have `Type: All types` with the six types (`Poison`, `Disease`, `Curse`, `Addiction`, `Insanity`, `Infestation`), so no find field, and `Save: All saves` with the saving throws that the afflictions name (`Fortitude`, `Reflex`, `Will`); the empty state reads `No Infestation afflictions in your active books.`. Traps have `Type` (`Magic`, `Mechanical`, `Technological`; a trap of two types is under both), `CR` with the range and the `Sort` select of the creature list. Haunts have `CR` and the `Sort` select; the one haunt that prints no CR is in no rating. Items have `Category`, `Price` (ten ranges from `Up to 1 gp` to `Over 100,000 gp`; a limit belongs to the range that ends on it) and the `Sort` select; an item without a single price is in no range, and the line under the count says how many. Their `Slot` menu has the 14 common slots from A to Z, then `Other slots`; an item that prints two slots is under both, and a quality of a weapon, armor or shield is under none. On a phone `Sort` stands beside `Slot` and is a little wider than the menus, so that `Lowest price` is whole. Templates have `Type` and `CR` with `All changes` (`-2` to `+3`, then `Varies`); a template is under each change that it prints. Its row shows the printed text before the book (`CR +1 or +2 · Monster Codex`). A library compiled before a facet hides its menu.
+   On these lists (feats, creatures, afflictions, traps, haunts, items and templates) the name field stands under the filter row and an open panel, and on the feat list the chain marker's legend under the field. The rows, the letter bar, the count line and the menu's counts all follow the name and the menus together; a name that leaves no row reads `No Combat feats match "xyz".`, with `Show all feats`, which clears both.
 6. The letter bar (sticky, 48 px, `--letter-h`), only above 200 entries. It is the only sticky element below the masthead. In a short view both scroll away (see Large text and Dynamic Type).
 7. The letter heading with its count, then the rows. The heading of a closed letter is one link to it, with a chevron at the right end. A row is a title, plus a muted line: the parent, when the kind has one, and the book when a title is printed in several, or the revision's book when the row shows a revision (see Repeated titles). A feat with prerequisites shows them on a muted line of its own between the title and the book: one line at every width and text size, cut with an ellipsis, in the words the entry prints, or in the revision's words when a revision is in force. A visually hidden `Prerequisites:` comes before the text; the line is not part of the link's name, so a screen reader reads it once. A fold shows the line in its summary when every printing has the same prerequisites, else under each printing's link. The whole row opens the entry: the title link's hit area covers the row, at least 44 px high at every width, while its focus ring and its accessible name stay those of the title. The archetype and option rows of a class page do the same.
 
@@ -325,6 +330,15 @@ A list folds entries into one `{title} · N publication entries` disclosure only
 - **Accessibility.** The row link's accessible name is the title. The muted line follows as text, so a screen reader reads `Attributes, Dwarf · Advanced Race Guide`. No `aria-label` override.
 - **Phone and wide.** The muted line wraps under the title when it is long, as class-option rows do.
 
+### Lists of rules
+
+`Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to them, and their addresses do not depend on that.
+
+- **Head.** It is the head of a kind's list: `h1`, count line, menus, name field. Rituals have `Level` and `School`. Monster rules have `Type`: `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. The menus are multi-selects.
+- **Order.** Rituals stand under a heading for each level (`Level 4`, `16 rituals`). Monster rules run from A to Z.
+- **Row.** The title, then the school or the tags (`Ex, Su`) in muted text, then what the rule does in `--ink`. That line never wraps; it ends in an ellipsis.
+- **Older library.** It has no card, and the address says that the library does not have the list.
+
 ### Grouped lists
 
 A short kind whose few groups are better seen than chosen is one list under headings, not a filter. Classes are listed under Core, Base, Hybrid, Occult, Unchained, Alternate and NPC, in the order of the books (`views/categories.rs`). A heading is an `h2.letter-head` with the count of its classes; there is no filter row and no letter bar. A group no active book holds shows no heading, and a class without a group is listed last under `Other`, so none is lost. Races are listed under Core races, Featured races, Uncommon races and Other races, the order of the Advanced Race Guide's race chapters. Use a filter menu instead when the groups run to dozens.
@@ -332,6 +346,10 @@ A short kind whose few groups are better seen than chosen is one list under head
 ### Chain marker
 
 A feat row carries a quiet marker when its feat leads to more than 5 other feats down its chain (the transitive "leads to" relation, each feat counted once). The marker is a small muted inline SVG (a root joined to two feats, `aria-hidden`, with a hover title) after the title, inside the row's link. A visually hidden suffix gives the row its accessible name: `Power Attack, leads to 92 feats`. The threshold is `CHAIN_MARK_MIN` in `views/browse.rs`; with it, 70 of 3,583 feats (2.0 %) are marked. The numbers come from the relations graph, read once when the page opens (`Relations::long_chains`); the rows do not wait for them. Add-ons are not chain followers and never count toward the marker or its number. No other row tag exists.
+
+### Mythic versions in a spell list
+
+A mythic version (`Protection from Evil, Mythic`) is a row of its own under its spell on a class list (#1168, owner). It is set in by `--space-4`, and no hairline parts it from its spell. The row shows the name, the book and the line, and it opens the page of the mythic version. A Compact row is the name alone. A filter keeps it with its spell, and no count includes it. The Spells page and the spells of a book have no such rows, because they list entries of the kind Spell.
 
 ### Feat chains
 
@@ -402,7 +420,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Rows and sheets of a tool
 
-The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine, Fractional bonuses and Encounter use them.
+The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine, Fractional bonuses, Spellcasting and Encounter use them.
 
 - **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens a sheet or a page. A row that acts at once has its name in `--accent` and no chevron.
 - **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar (two short ones stand beside their name, and with large text a choice goes below the others), a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
@@ -418,7 +436,7 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 `#/quick/attack-routine` opens from Tools: first the rolls, then `This turn`, then `Setup` ([decision](docs/decisions/2026-12-24-the-attack-routine-shows-its-rolls-first.md)).
 
 - **Rolls.** One row for each roll with its number, its weapon, its damage and its bonus in `--font-display`, then the single or opportunity attack below a stronger line. A changed roll has the tag `changed`. A roll without a weapon has a dash, and conditions stand in lines of their own below the rolls.
-- **The sum of a roll.** `To hit` and `Damage` side by side, each a total over its parts. All parts stand on lines of one height, 44 px for a finger. The name of a part links to its rule. Below them are the weapon of this roll, its use and its changes. On a phone it is a sheet with `Previous roll` and `Next roll`; in a view of 48 × 40 rem and more it stands under the rolls and the chosen roll has an accent edge.
+- **The sum of a roll.** `To hit` and `Damage` side by side, each a total over its parts. The parts of both start at one height, also when one total or the lines below it are longer. All parts stand on lines of one height, 44 px for a finger. The name of a part links to its rule. Below them are the weapon of this roll, its use and its changes. On a phone it is a sheet with `Previous roll` and `Next roll`; in a view of 48 × 40 rem and more it stands under the rolls and the chosen roll has an accent edge.
 - **Two columns** from 44 rem of the tool's own width: the rolls at the left, which stay in view, and the inputs at the right.
 - **The pinned line.** In one column `.attack-bar` repeats the bonuses and the first damage under the masthead when the rolls have scrolled away. It is only for the eye and the finger. One polite live region announces a changed result after it has stood still for 0.9 s.
 - **This turn** has the options that the character has, with their effect on these rolls. `Clear turn` clears them, the named attacks and every change to a single roll (its weapon, its use and what was added to it). One `Undo` brings all of it back.
@@ -468,7 +486,11 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 - **The party** is two numbers on a first visit, `Characters` and `Level`. With the first creature it becomes one row, and it stays one until the reader leaves the page. `Mixed levels` and that row open the sheet with the number of characters for each level. A level that goes to 0 keeps its row until the sheet closes.
 - **A creature** has its underlined name, its CR and XP, and its number between minus and plus. The highest CR stands first. Minus on the last one removes the row and offers `Undo`. The name opens the sheet with the CR, the number, the stat set and the page of the creature. A CR of the reader's own has `Printed: 3` below its label.
 - **Without a CR** a row says `Not counted: choose a CR` in the accent, and the result says how many are not counted, in the place of the share.
-- **`Add a creature`** is a find field over the creatures of the books that are on. A press on a name or its plus adds one, and the sheet stays open. Minus and the number have their room from the start, so nothing moves. A creature that prints several stat sets with their own CR opens them in a sheet.
+- **`Add a creature`** opens the creature list with its name field, menus and order, as `Add creatures` ([decision](docs/decisions/2026-12-25-the-creature-list-adds-to-the-encounter.md)). With a goal it opens at the CRs that the goal still has room for, the highest first. Plus adds one, and minus and the number have their room from the start, so nothing moves. The name leads to the page of the creature. In name order each row says its CR and XP; in CR order the heading does, and with a goal it says how many fit (`CR 4 1,200 XP · fits 4×`) or how much one more is over it (`1,600 over`). A creature that prints several stat sets opens them in place. Printings of one creature do not fold, and one with a twin names its book.
+- **The last line of that list** stays in view with the result and `Done`. `Done` goes back to the encounter at the place that the reader left, however many choices they made in the list.
+- **A creature that is gone or off** stays and counts. A line below its CR says `Not in the library` or `Bestiary 2 is turned off`.
+- **`Saved encounters`** is a row below the creatures, with their number. Its sheet has the name of the encounter on screen, a radio row for each one with its CR, XP and difficulty, then `New encounter`, `Duplicate …` and `Remove …`. An encounter without a name is called by its strongest creatures (`Spectre, 2 × Shadow, 3 more`), and a name takes the place of the heading `Creatures`. `New` stands beside the title too. All three offer `Undo`. The rows are not there on a first visit.
+- **`Copy as text`** copies the name, the result, the party and one line for each creature. When the browser cannot copy, the text stands below to copy by hand.
 - **`Add by CR`** is a form for a trap, a hazard or a creature of the reader's own: name, CR, number. Back puts it away, and `Cancel` and Escape offer `Undo`.
 - **A sheet that changes the result** has it in its last line, beside `Done`.
 - From 44 rem of the tool's own width the result and the party stand at the left and stay in view, and the creatures at the right. The encounters are saved on the device.
@@ -477,7 +499,7 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 
 `#/quick/spellcasting` opens from Tools: the slots left, then the levels, then `Setup` ([decision](docs/decisions/2026-12-25-spellcasting-shows-the-slots-left.md)).
 
-- **The slots left** are one number for each spell level in `--font-display` between the two accent rules, `4 of 5`. With several classes each has a line of its own under one row of level names. An open slot does not count as left. A press goes to the level. More than four levels stand in two lines on a phone. While the page scrolls, a short copy of the numbers stays on top; with four classes or 200% text on a small phone it does not.
+- **The slots left** are one number for each spell level in `--font-display` between the two accent rules, `4 of 5`. With several classes each has a line of its own under one row of level names. An open slot does not count as left. A press goes to the level. More than four levels stand in two lines on a phone. While the page scrolls, a short copy of the numbers stays on top, with cells of 44 px; with four classes or 200% text on a small phone it does not.
 - **A level** has one row for each prepared slot, known spell and spell that takes the place of another. Several classes share a level, each under its name. The name opens the rules, and the muted line has the kind of the slot, the range and the saving throw: `Domain · Close · Will save`.
 - **The button of a row** is `Cast`, `Restore` or `Prepare`, at the same place and in the same element, so that a press moves nothing and keeps the focus. `Restore all` keeps its room while nothing is spent. A spell of a class with shared slots names the higher slot that it would take, `2nd slot`, or `No slot left`; that button is `aria-disabled` and keeps the focus. `Use one`, `Restore one` and `Change` stand beside the name of the level. `Use one` spends a shared slot without a spell, for a reader who did not enter the spells of the class; Where the words have no room, they are `−` and `+`. A press that can do nothing is `aria-disabled` and keeps the focus.
 - **A cure, a summons or a preferred spell** asks what it takes. On a phone the choice is a sheet; in a view of 48 × 40 rem and more it opens below the row.
@@ -599,9 +621,9 @@ spell columns: Level is pinned (`position: sticky`, opaque in both themes, a 1 p
 shadow on its right), and it never wraps. An iterative attack bonus (`+11/+6/+1`) breaks after
 each slash. At 390 px Level, Base Attack Bonus, the saves and Special fit with no sideways scroll;
 Special wraps. A class with extra printed columns (Monk) scrolls sideways; the right edge shows a
-strong shadow that the scroll position removes at the end, built with CSS only. Spells per day is
-a native `details.progression-spells` below the core table: a 44 px summary `Spells per day`, a
-chevron, closed by default. A non-caster has no disclosure. Do not hide a stat column in a
+strong shadow that the scroll position removes at the end, built with CSS only. The spell columns of a
+class page are in the Spell Table. A rule that reprints a class keeps them in a native
+`details.progression-spells` below the core table, closed by default. Do not hide a stat column in a
 disclosure on any other table.
 
 Both parts repeat the column names above every fifth level (`tr.head-again`, muted `--surface-2`),
@@ -609,6 +631,33 @@ because a table of 20 levels is taller than a phone and its header row cannot st
 (`docs/decisions/2026-12-23-tables-keep-their-names-in-view.md`). The repeats are for the eye: the row
 is `aria-hidden` and its words are generated, so Find in page, a copy and a screen reader meet each name
 once. They are not printed.
+
+#### Spell Table
+
+Every class with spell columns has the part `Spell Table` right after its class table (#1159, decision
+`docs/decisions/2026-12-25-the-spell-table-is-its-own-control.md`; `views/spell_table.rs`). It holds the
+spells per day and the spells known or prepared. The index names it `Spell table`, and its address is
+`?s=spell-table`. It has no fold and no help text.
+
+- **The strip is the head of the table.** It shows the chosen level (`Level 7`, in the accent), the spell
+  levels, and a 44 px line of numbers for each table: `Per day`, and `Known` or `Prepared`. It sticks under
+  the index bar while the table scrolls. A view under 36rem high, and large text, leave no room for it, and
+  then it scrolls away with the page. The table then repeats the column names above every fifth level.
+- **A name in the strip shows its table** and is filled with the accent while it does. A class with one table
+  has the name as plain text.
+- **A row sets the level.** A row is 2rem high, less than the 44 px of other controls: a wrong tap costs one
+  more tap. The level name in the accent is the button. The chosen row has an accent tint and a 3 px accent
+  bar. One level takes Tab, and the arrow keys, Home and End move the choice. A screen reader hears the
+  numbers of the new level.
+- **Nothing moves on a tap.** Both tables have the same columns and rows. A column that one of them lacks is
+  empty there.
+- **The page starts at the 1st level on each visit.** The level is not stored, and it does not come from the
+  Spellcasting tool.
+- **From 64rem two tables stand side by side** under `Spells per day` and `Spells known`, without the strip.
+  The marked row runs across both.
+- **A prestige class** has its printed columns there (`+1 level of existing class`) and no control.
+- **The line to Table 1–3** (`Bonus spells for a high Charisma: Table 1–3`, #1160) stands below the table.
+- Find in page searches the table that is not shown, and shows it for a match. Print has both tables.
 
 #### Rules tables
 
@@ -627,11 +676,11 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
-- **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 apart. A name stays in one piece and breaks only when it is wider than the column.
-- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place. Its accessible name keeps the visible words first and adds the direction: `Items 2,625, search the entries that mention this one`, or `… that this one refers to`.
+- **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 em apart. A small gap parts one kind from the next. In the side panel the names are `--step--1`. A name stays in one piece and breaks only when it is wider than the column.
+- **A long kind** (more than 12 names, `linked::LISTED`) is one row after the lines, the longest first: the kind in weight 600, its count and a chevron, 44 px high (`.ref-more`). It is a link to the results page with that limit (see The references of an entry, under Scoped search). It does not unfold in place. Its accessible name keeps the visible words first and adds the direction: `Items 2,625, search the entries that mention this one`, or `… that this one refers to`.
 - **A title that several entries of the kind have** counts once, as on the results page, and shows how many it stands for: `Overview (2)`. It opens the results page with the title as the text, a text search inside the limit, so other references that hold the same words can follow.
 - **Sections of this page** is the last line, when another entry links to a heading of this one. It lists each such heading once, as a link to it.
 - **What counts.** Only entries of active books, with a revision and its base as one. The entry itself, and the parts and archetypes that its relation panels list, are left out.
@@ -697,13 +746,18 @@ with a chevron: `Spell list 650`.
   history entry or focus and announces nothing. A chosen row is marked at once and stays marked until the
   reader scrolls away from it. The list does not scroll by itself while a pointer is on it.
 - **A row is a link.** It moves the page to its place and the focus to the heading there. A part with a fixed
-  name has the address `?s=requirements`, `?s=table`, `?s=features`, `?s=options`, `?s=archetypes` or
+  name has the address `?s=requirements`, `?s=table`, `?s=spell-table`, `?s=features`, `?s=options`, `?s=archetypes` or
   `?s=favored-class-bonuses`; any other heading has `?a=<anchor>`. Each jump is a history entry. The page is
   not built again, and the filters of its lists stay.
 - **The page stays one document,** so Find in page and a screen reader's heading list reach every part.
 - A page with fewer than three rows has no index and keeps `On this page`.
 
-On a class page `Class table` starts at the heading above the class progression table, and `Class features` at
+A prestige class prints each feature as a paragraph that starts with a bold name. That paragraph is the place
+of the feature's row, and the text keeps its look (#1122, decision
+`docs/decisions/2026-12-25-prestige-class-features-are-bold-names.md`).
+
+On a class page `Class table` starts at the heading above the class progression table, `Spell table` right
+after that table, and `Class features` at
 the `Class Features` heading after it, or at the first paragraph after the table when the page has one
 heading for both (#918). The section of the favored class options links the Advanced Race
 Guide for the general rules and lists the races that print an option for the class (#942; decision
@@ -736,6 +790,10 @@ before the section's introduction (#170, part D; decision
 `docs/decisions/2026-11-22-archetype-list-and-compatibility.md`). It replaces the printed blurbs
 (name, `Class:`, `Modifies or Replaces:`, `Description:` for each archetype) and the `Archetypes by
 Feature` matrix, and the `Archetypes` panel that used to close the page. The introduction stays.
+
+The page of the familiar and the page of the animal companion have the same list (#1064), with the same
+address (`?s=archetypes`). They are rules and not classes: they have no card and no index, and the texts of
+the list say `feature` where a class page says `class feature`.
 
 - **Row.** `li.arch-row` of the browse list: the archetype's name as a link to its own page, the book
   as a muted `.row-source` at the right, and under them one muted line, `Replaces Arcane bond,
@@ -1045,7 +1103,7 @@ One `Check now` button checks both releases. The automatic-check switch below it
 
 ### Legal
 
-`#/legal` belongs to Settings. It opens with the `h1` `Legal and attribution` and the contact sentence, then an `On this page` jump list: a `nav` named `On this page` with an `h2.sub-head` and a `.jump-list` of `.jump` links, one for each `h2` of the page in page order (`Community Use notice`, `Sources using the Community Use Policy` and `Section 15 notice pending` when they show, `Product Identity declaration`, `Open Game License`, `Section 15: copyright notices`, `Dataset`, `Coverage`). A link scrolls to its heading and moves focus to it (the headings take `tabindex="-1"`); headings keep their ids. The sections follow in that order, one `--measure` column. No notice is folded away: the Community Use notice and the Product Identity declaration are always open.
+`#/legal` belongs to Settings. It opens with the `h1` `Legal and attribution` and the contact sentence, then an `On this page` jump list: a `nav` named `On this page` with an `h2.sub-head` and a `.jump-list` of `.jump` links, one for each `h2` of the page in page order (`Community Use notice`, `Sources using the Community Use Policy` and `Section 15 notice pending` when they show, `Product Identity declaration`, `Open Game License`, `Section 15: copyright notices`, `Dataset`, `App libraries`, `Coverage`). A link scrolls to its heading and moves focus to it (the headings take `tabindex="-1"`); headings keep their ids. The sections follow in that order, one `--measure` column. No notice is folded away: the Community Use notice and the Product Identity declaration are always open.
 
 Each licence text is a native `details.legal-license` that starts closed, with the shared chevron, a 44 px summary and the licence name as the label; the text stays in the page. The Section 15 lines and the dataset lines are open lists. A dataset line gives the dataset name and its repository; the commit hashes sit in the maintainer details.
 
@@ -1059,11 +1117,9 @@ The installer screen shows when no library is installed yet. It has the masthead
 
 ### Not yet designed
 
-These views exist and have no design section yet. Each entry names the ticket that writes it.
+Some parts of the app do not have the new design yet. `#1181` lists them, with a ticket for each.
 
-- Not found and the other recovery states: `#582`
-
-The installer screen is described above under Installer screen, and the iOS guide and the panic notice under Sheets. No ticket follows for those three.
+The installer screen is described above under Installer screen, and the iOS guide and the panic notice under Sheets.
 
 ## States
 

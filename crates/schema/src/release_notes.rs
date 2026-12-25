@@ -102,6 +102,17 @@ mod tests {
         assert_eq!(since(&all, None).len(), 4);
     }
 
+    /// The corpus went from the `v0.1.N` tags to `v1.0.0`.
+    #[test]
+    fn the_first_version_one_library_is_newer_than_every_earlier_one() {
+        assert!(version_numbers("v1.0.0") > version_numbers("v0.1.90"));
+        assert_eq!(
+            since(&["v1.0.0", "v0.1.90", "v0.1.86"], Some("v0.1.90")),
+            ["v1.0.0"]
+        );
+        assert!(since(&["v1.0.0", "v0.1.90"], Some("v1.0.0")).is_empty());
+    }
+
     #[test]
     fn a_list_that_stops_before_the_installed_version_is_not_complete() {
         let all = releases(&["v0.1.90", "v0.1.88"]);

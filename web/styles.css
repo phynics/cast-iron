@@ -54,6 +54,9 @@
 
   /* Shape and layout */
   --radius: 6px;
+  /* The box around the rows of a tool, and a sheet. */
+  --radius-panel: 0.5rem;
+  --radius-sheet: 1rem;
   --measure: 44rem;
   --book-column: 52rem;
   --touch: 2.75rem;
@@ -2008,7 +2011,9 @@ mark {
   color: var(--ink-muted);
 }
 
+/* The first `content` serves a browser that does not know the alternative text of the second. */
 .hit-tag + .hit-tag::before {
+  content: "·";
   content: "·" / "";
   margin-inline: var(--space-1);
 }
@@ -2090,6 +2095,13 @@ mark {
 .entry-head h1 {
   font-size: var(--step-3);
   margin-bottom: var(--space-1);
+}
+
+/* Large text on a phone: the title grows as long as a word of about eight letters fits one line. */
+@media (max-width: 30rem) {
+  .entry-head h1 {
+    font-size: min(var(--step-3), 13.5vw);
+  }
 }
 
 .entry-title-row {
@@ -3247,6 +3259,305 @@ mark {
   }
 }
 
+/* The spell table of a class (#1159). The strip is the head of the table: it names the columns, so the
+   table under it hides its own header row from the eye. Both have the same fixed columns. */
+.spell-table .table-wrap {
+  --pin-w: 4.15rem;
+}
+
+.is-long .table-wrap {
+  --pin-w: 4.7rem;
+}
+
+.spell-control .rules-table :is(th, td) {
+  height: 2rem;
+  padding-block: 0;
+  vertical-align: middle;
+}
+
+.spell-control .rules-table :is(th, td):not(:first-child) {
+  min-width: 1.4rem;
+  padding-inline: 0;
+  text-align: center;
+}
+
+.spell-control .rules-table {
+  table-layout: fixed;
+}
+
+.spell-control .dash {
+  color: var(--ink-dim);
+}
+
+.spell-strip {
+  position: sticky;
+  top: calc(var(--pinned-top) + var(--index-bar-h));
+  /* Below the index bar: at the end of the table the strip goes up behind it. */
+  z-index: 3;
+  margin-top: calc(-1 * var(--space-2));
+  padding-top: var(--space-2);
+  background: var(--bg);
+}
+
+.spell-strip .table-wrap {
+  margin: 0;
+  border-color: var(--control-edge);
+  border-bottom: 2px solid var(--accent);
+  border-radius: var(--radius) var(--radius) 0 0;
+  scrollbar-width: none;
+}
+
+.spell-strip .rules-table tbody :is(th, td) {
+  height: var(--touch);
+}
+
+.spell-table .spell-control .spell-strip .rules-table tbody th {
+  background: var(--surface);
+}
+
+.spell-control .spell-strip .rules-table tbody td {
+  background: none;
+  font: 600 1.125rem / 1.2 var(--font-display);
+}
+
+.spell-control .sum {
+  font-size: 0.75rem;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.spell-strip .rules-table tbody .sum {
+  font-size: 0.8125rem;
+}
+
+.spell-strip .rules-table thead th:first-child {
+  color: var(--accent);
+}
+
+.is-two .spell-strip .rules-table tbody th {
+  padding: 0;
+}
+
+.spell-strip button {
+  display: block;
+  width: 100%;
+  height: var(--touch);
+  padding: 0 0.3rem 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spell-strip button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (hover: hover) {
+  .spell-strip button[aria-pressed="false"]:hover {
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  }
+}
+
+.spell-strip button[aria-pressed="false"]:active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
+.spell-strip tr:has(button[aria-pressed="false"]) td {
+  color: var(--ink-muted);
+}
+
+.spell-control button:focus-visible {
+  outline-offset: -3px;
+}
+
+.spell-panel .table-wrap {
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.spell-panel tr:not(.head-again) {
+  cursor: pointer;
+}
+
+.spell-control .spell-panel .rules-table tbody tr:not(.head-again, .is-even) > * {
+  background: var(--surface);
+}
+
+.spell-control .spell-panel .rules-table tbody tr.is-even > * {
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+@media (hover: hover) {
+  .spell-control .spell-panel .rules-table tbody tr:not(.head-again):hover > * {
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  }
+}
+
+.spell-control .spell-panel .rules-table tbody tr:not(.head-again):active > *,
+.spell-control .spell-panel .rules-table tbody tr.is-chosen > * {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
+.spell-control .spell-panel .rules-table tbody tr.is-chosen > th {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.spell-panel button {
+  display: block;
+  width: 100%;
+  /* With the line between the rows, a row is 2rem high. */
+  height: calc(2rem - 1px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (max-width: 30rem) {
+  .spell-control .rules-table {
+    font-size: 0.8125rem;
+  }
+}
+
+/* The strip names the table and its columns, so the table keeps them for a screen reader only. */
+@media screen {
+  .spell-control:not(.is-beside) :is(.spell-panel h3, .spell-panel .head-again) {
+    display: none;
+  }
+
+  .spell-control:not(.is-beside) .spell-panel .rules-table thead th {
+    height: 0;
+    border-block: 0;
+    background: none;
+    font-size: 0;
+    line-height: 0;
+  }
+}
+
+/* From 64rem two tables stand side by side under their own names. */
+.is-beside .spell-strip {
+  display: none;
+}
+
+.is-beside .spell-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.is-beside .spell-panel {
+  min-width: 0;
+}
+
+.is-beside h3 {
+  margin-top: 0;
+}
+
+.spell-control.is-beside .table-wrap {
+  --pin-w: 2.8rem;
+  border-top: var(--border);
+  border-radius: var(--radius);
+}
+
+.is-beside .rules-table {
+  font-size: 0.8125rem;
+}
+
+/* A narrow phone: smaller names keep ten columns in view. */
+.spell-table {
+  container: spell-table / inline-size;
+}
+
+@container spell-table (max-width: 21rem) {
+  .spell-control .table-wrap {
+    --pin-w: 3.6rem;
+  }
+
+  .spell-control.is-long .table-wrap {
+    --pin-w: 4.05rem;
+  }
+
+  .spell-strip .rules-table thead th {
+    font-size: 0.75rem;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  .spell-strip button {
+    padding-inline: 0.3rem 0;
+    font-size: 0.75rem;
+  }
+}
+
+/* Large text: the columns keep their width, and the strip and the table scroll as one. The strip
+   would cover the table, so it does not stick. Where it does not stick, the table names its columns
+   again, as the class table does. */
+@container spell-table (max-width: 17rem) {
+  .spell-control .table-wrap,
+  .spell-control.is-long .table-wrap {
+    --pin-w: 4.9rem;
+  }
+
+  .spell-control .rules-table {
+    width: calc(var(--pin-w) + var(--n) * 1.7rem);
+  }
+
+  .spell-strip {
+    position: static;
+  }
+
+  .spell-strip button {
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-height: 36rem) {
+  .spell-strip {
+    position: static;
+  }
+}
+
+:root[data-short] .spell-strip {
+  position: static;
+}
+
+@media screen {
+  @container spell-table (max-width: 17rem) {
+    .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+      display: table-row;
+    }
+  }
+
+  :root[data-short] .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+    display: table-row;
+  }
+}
+
+@media screen and (max-height: 36rem) {
+  .spell-control:not(.is-beside) .spell-panel .rules-table .head-again {
+    display: table-row;
+  }
+}
+
+@media print {
+  .spell-strip {
+    display: none;
+  }
+
+  .spell-panel[hidden] {
+    display: block;
+    content-visibility: visible;
+  }
+}
+
 .entry-refs {
   margin-top: var(--space-6);
 }
@@ -3279,6 +3590,19 @@ mark {
   font-family: var(--font-display);
   font-size: 1.0625rem;
   font-weight: 700;
+  border-radius: var(--radius);
+}
+
+@media (hover: hover) {
+  .ref-fold > summary:hover,
+  .ref-more:hover {
+    background: var(--surface-2);
+  }
+}
+
+.ref-fold > summary:active,
+.ref-more:active {
+  background: var(--surface-2);
 }
 
 .ref-fold > summary::-webkit-details-marker {
@@ -3305,6 +3629,10 @@ mark {
   text-indent: -0.875rem;
   font-size: 0.9375rem;
   line-height: var(--ref-line);
+}
+
+.ref-line + .ref-line {
+  margin-top: var(--space-1);
 }
 
 .ref-line > ul {
@@ -3341,8 +3669,11 @@ mark {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--touch);
+  margin-top: var(--space-2);
+  padding-inline: var(--space-1);
   border-top: var(--border);
   font-size: 0.9375rem;
+  font-weight: 600;
 }
 
 .ref-more > :first-child {
@@ -3398,13 +3729,24 @@ mark {
   margin-left: -0.65rem;
 }
 
-/* The links to the other traits stand close, so each line has room for a finger. */
+/* The links to the other traits stand close. For a finger the lines are 34 px apart, as in a
+   reference panel, and each link is as high as its line. */
+.race-specs {
+  --spec-line: 2.125rem;
+}
+
 .race-specs a {
-  padding-block: 0.35rem;
+  padding-block: calc((var(--spec-line) - 1.27em) / 2);
 }
 
 .race-specs dd {
-  line-height: 1.9;
+  line-height: var(--spec-line);
+}
+
+@media (pointer: fine) {
+  .race-specs {
+    --spec-line: 1.9em;
+  }
 }
 
 .stat-frame > .strip-class {
@@ -3491,7 +3833,8 @@ mark {
   font-weight: 400;
 }
 
-.spell-box a:hover {
+.spell-box a:hover,
+.spell-box a:active {
   background: var(--surface-2);
 }
 
@@ -3806,7 +4149,7 @@ mark {
 /* A place starts below the masthead and the bar. The page already pads its scroll by the masthead,
    so this adds the bar's own height. */
 .entry [data-class-section],
-.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6),
+.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6, p[id]),
 .entry:has(> .page-index) #rel-traits {
   scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }
@@ -3911,13 +4254,20 @@ main,
     max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
     overflow-y: auto;
     margin-top: 0;
-    padding: var(--space-3);
-    background: var(--surface);
-    border: var(--border);
-    border-radius: var(--radius);
+    /* The panel cuts what stands out of it. The end has room for the focus ring of a name. */
+    margin-inline-end: -5px;
+    padding: 0 5px 0 var(--space-4);
+    border-inline-start: var(--border);
     font-size: var(--step--1);
   }
 
+  .entry > .entry-refs :is(.ref-line, .ref-more) {
+    font-size: inherit;
+  }
+
+  .entry > .entry-refs :is(.ref-fold > summary, .ref-more):focus-visible {
+    outline-offset: -3px;
+  }
 }
 
 /* Tap targets: whole rows and short links reach 44px in both directions. */
@@ -4169,6 +4519,19 @@ main,
   border-bottom: var(--border);
 }
 
+/* The ground stands out at both sides, as in a book page, so no letter touches its edge. */
+@media (hover: hover) {
+  .spell-row:hover {
+    background: var(--surface-2);
+    box-shadow: calc(-1 * var(--space-2)) 0 var(--surface-2), var(--space-2) 0 var(--surface-2);
+  }
+}
+
+.spell-row:has(.spell-name:active) {
+  background: var(--surface-2);
+  box-shadow: calc(-1 * var(--space-2)) 0 var(--surface-2), var(--space-2) 0 var(--surface-2);
+}
+
 .spell-row:has(.spell-name:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
@@ -4265,6 +4628,7 @@ main,
 }
 
 .spell-cast:not(:last-child)::after {
+  content: "\a0·";
   content: "\a0·" / "";
   color: var(--ink-muted);
   font-weight: 400;
@@ -4478,6 +4842,32 @@ main,
 
   .spell-list[data-density="compact"] .spell-tags {
     order: 2;
+  }
+}
+
+/* A mythic version is a row of its own, set in under its spell, and the line below the spell goes
+   (#1168). Its name is longer, and it has no save and no school, so it takes their columns. */
+.spell-row:has(+ .mythic-row) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mythic-row {
+  margin-inline-start: var(--space-4);
+}
+
+.spell-list[data-density="compact"] .mythic-row .spell-row-meta {
+  display: none;
+}
+
+/* No save has to stand on a second line. */
+.spell-list[data-density="wide"] .mythic-row .spell-row-meta:has(.spell-gist) {
+  min-height: 0;
+}
+
+@container spell-rows (min-width: 44rem) {
+  .spell-list[data-density="wide"] .mythic-row .spell-name {
+    grid-area: 1 / 1 / auto / 4;
   }
 }
 
@@ -5057,6 +5447,10 @@ summary > .chain-needs {
   color: var(--accent);
 }
 
+.book-strip .jump:not([aria-current]):active {
+  background: var(--surface-2);
+}
+
 .book-strip .jump:focus-visible {
   outline-offset: -3px;
 }
@@ -5116,9 +5510,22 @@ summary > .chain-needs {
   max-width: var(--book-column);
 }
 
+/* The ground of a row stands out at both sides, so the text of a marked row keeps its place. */
 .book-rows a {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+  .book-rows a:hover {
+    background: var(--surface-2);
+  }
+}
+
+.book-rows a:active {
+  background: var(--surface-2);
 }
 
 .book-rows .row-source {
@@ -5126,7 +5533,6 @@ summary > .chain-needs {
 }
 
 .book-rows a[aria-current="location"] {
-  padding-inline-start: var(--space-2);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent);
 }
@@ -7139,6 +7545,13 @@ html:has(.quick-search[open]) {
   flex: 1 1 10rem;
 }
 
+/* `Lowest price` is whole beside a menu on a phone. */
+@media (max-width: 47.99rem) {
+  .list-sort:has([value="price"]) {
+    flex-basis: 11.75rem;
+  }
+}
+
 .filter-range {
   display: flex;
   flex-wrap: wrap;
@@ -7806,7 +8219,7 @@ label.choice-row {
   overflow: hidden;
   margin-block-end: var(--space-3);
   border: var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface);
 }
 
@@ -7834,13 +8247,13 @@ label.choice-row {
   text-decoration: none;
 }
 
-.tool-page {
+:is(.tool-page, .encounter-list) {
   /* What the navigation covers at the bottom. */
   --tab-bar: 0rem;
 }
 
 @media (max-width: 47.99rem) {
-  .tool-page {
+  :is(.tool-page, .encounter-list) {
     --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
 }
@@ -7852,6 +8265,61 @@ label.choice-row {
 :is(button, a, label).tool-row,
 .tool-row :is(button, label) {
   cursor: pointer;
+}
+
+/* The ground of a control under the pointer and of a pressed one: a step from the ground it stands on. */
+:is(.tool-page, .encounter-list) {
+  --wash: var(--surface-2);
+}
+
+:is(.attack-card, .attack-bar, .cast-bar, .tool-sheet-foot) {
+  --wash: color-mix(in srgb, var(--ink) 8%, var(--surface-2));
+}
+
+@media (hover: hover) {
+  :is(button, a, label).tool-row:not(.tool-row-off):hover,
+  .tool-nudge > button:hover,
+  .tool-pick > button:hover,
+  .tool-segments label:not(:has(:checked)):hover,
+  :is(.tool-fold, .encounter-sets) > summary:hover,
+  .tool-step-to:not([aria-disabled="true"]):hover,
+  .attack-bar > button:hover,
+  .encounter-line:hover,
+  .encounter-budgets > button:not([data-now]):hover,
+  button.cast-cell:enabled:hover,
+  .cast-act:not([aria-disabled="true"]):hover,
+  .cast-slot > button:hover,
+  .cast-pick > button:hover,
+  .quick-name:not([aria-expanded="true"]):hover {
+    background: var(--wash);
+  }
+
+  :is(.fractional-name, .encounter-name):hover > span {
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+  }
+}
+
+:is(button, a, label).tool-row:not(.tool-row-off):active,
+.tool-nudge > button:active,
+.tool-pick > button:active,
+.tool-segments label:not(:has(:checked)):active,
+:is(.tool-fold, .encounter-sets) > summary:active,
+.tool-step-to:not([aria-disabled="true"]):active,
+.attack-bar > button:active,
+.encounter-line:active,
+.encounter-budgets > button:not([data-now]):active,
+button.cast-cell:enabled:active,
+.cast-act:not([aria-disabled="true"]):active,
+.cast-slot > button:active,
+.cast-pick > button:active,
+.quick-name:not([aria-expanded="true"]):active {
+  background: var(--wash);
+}
+
+:is(.fractional-name, .encounter-name):active > span {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
 }
 
 /* The list cuts what stands out of it, so the ring stands inside. */
@@ -8037,15 +8505,17 @@ label.choice-row {
 .tool-pick > label {
   flex: 1 1 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   min-inline-size: 0;
   min-block-size: 2.875rem;
   padding: 0.1875rem var(--space-3);
 }
 
+/* With large text the value goes below the name, which keeps the room of a word. */
 .tool-pick .tool-row-name {
-  min-inline-size: 0;
+  min-inline-size: 4em;
 }
 
 .tool-pick input {
@@ -8083,7 +8553,7 @@ label.choice-row {
   display: flex;
   flex-wrap: wrap;
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   overflow: hidden;
 }
 
@@ -8244,7 +8714,7 @@ label.choice-row {
   overflow: hidden;
   border: 0;
   border-block-start: 1px solid var(--control-edge);
-  border-radius: 1rem 1rem 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   color: var(--ink);
   background: var(--surface-2);
 }
@@ -8360,7 +8830,7 @@ label.choice-row {
     margin-block: auto;
     block-size: fit-content;
     border: 1px solid var(--control-edge);
-    border-radius: 1rem;
+    border-radius: var(--radius-sheet);
   }
 
   .tool-sheet-head::before {
@@ -8385,7 +8855,7 @@ label.choice-row {
   margin: 0;
   padding-inline: var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
   font-size: 0.9375rem;
 }
@@ -8464,8 +8934,8 @@ label.choice-row {
 .attack-card {
   position: relative;
   z-index: 3;
-  margin-inline: calc(-1 * var(--space-4));
-  padding-inline: var(--space-4);
+  margin-inline: calc(-1 * var(--page-edge));
+  padding-inline: var(--page-edge);
   background: var(--bg);
 }
 
@@ -8624,18 +9094,19 @@ label.choice-row {
 .attack-sums {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
-  /* The totals, the lines below them, then the parts from one height. */
-  grid-template-rows: auto auto auto auto;
   gap: 0 1.25rem;
   margin: 0 0.125rem var(--space-3);
   font-size: 0.90625rem;
   line-height: 1.25;
 }
 
+/* The name, the total, the lines below it, then the parts. Both sums share these four rows, so their
+   parts start at one height. */
 .attack-sums > div {
   min-inline-size: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 4;
+  grid-template: subgrid / minmax(0, 1fr);
 }
 
 .attack-sums h3 {
@@ -8651,6 +9122,7 @@ label.choice-row {
 }
 
 .attack-sums small {
+  display: block;
   font-size: 0.8125rem;
   line-height: 1.35;
 }
@@ -8698,7 +9170,7 @@ label.choice-row {
   line-height: 1.35;
 }
 
-.attack-copy {
+.tool-copy {
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -8710,19 +9182,12 @@ label.choice-row {
   margin-block-start: var(--space-3);
   padding: 0 var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
 }
 
 .attack-panel .tool-rows-head {
   justify-content: space-between;
-}
-
-@media (max-width: 47.99rem) {
-  .attack-card {
-    margin-inline: calc(-1 * var(--space-3));
-    padding-inline: var(--space-3);
-  }
 }
 
 /* The line covers the top while the reader is below the rolls. */
@@ -8945,6 +9410,15 @@ label.choice-row {
   white-space: nowrap;
 }
 
+/* The table is as wide as the totals and the lines around it. */
+.fractional-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.fractional-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
 .fractional-table tbody th {
   text-align: start;
   white-space: normal;
@@ -9062,6 +9536,24 @@ label.choice-row {
 
 .encounter-page .tool-head > h1 {
   font-size: min(var(--step-3), 14cqi);
+}
+
+/* `New` stands at the end of the title. */
+.encounter-page .tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.encounter-page .tool-head > .crumbs {
+  flex-basis: 100%;
+}
+
+@container tool (min-width: 36rem) {
+  .encounter-page .tool-head > .crumbs {
+    flex-basis: auto;
+  }
 }
 
 /* The first line of the result stays in view on its own, so what holds it makes no box. */
@@ -9206,6 +9698,107 @@ label.choice-row {
 .encounter-found[data-none] .tool-nudge > button:first-child,
 .encounter-found[data-none] .tool-number:not(:focus-within) {
   opacity: 0;
+}
+
+/* The creature list that adds to the encounter: its rows are those of a tool. */
+.list-page.encounter-list .entry-list li {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.encounter-found,
+.encounter-sets {
+  inline-size: 100%;
+}
+
+/* The line below a row is that of the list. */
+.encounter-list .entry-list .tool-row {
+  min-block-size: 2.875rem;
+  margin-block-start: 0;
+  padding-inline-start: 0;
+  border: 0;
+}
+
+/* The name gives way to the number, not the number to a second line. */
+.encounter-list .entry-list a.encounter-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 2.8125rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.encounter-sets > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.encounter-sets > summary::-webkit-details-marker {
+  display: none;
+}
+
+.encounter-sets[open] > summary > .tool-row-chevron {
+  rotate: 180deg;
+}
+
+.encounter-sets > :not(summary) {
+  padding-inline-start: var(--space-4);
+}
+
+.encounter-list .encounter-sets .tool-rows {
+  overflow: visible;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.encounter-list .encounter-sets > :not(summary) :is(.tool-row, a.tool-row) {
+  border-block-start: var(--border);
+}
+
+/* What the encounter comes to, and the way back, over the navigation. */
+.encounter-adds {
+  position: sticky;
+  inset-block-end: var(--tab-bar);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) calc(-1 * var(--space-3)) 0;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: 1px solid var(--control-edge);
+  background: var(--surface-2);
+}
+
+.encounter-adds > .encounter-foot {
+  min-inline-size: 0;
+  font-size: min(0.875rem, 5.5vw);
+}
+
+.encounter-adds > .encounter-foot > b {
+  font-size: min(1.1875rem, 6.5vw);
+}
+
+.encounter-adds > .btn {
+  padding-inline: min(var(--space-4), 4vw);
+}
+
+/* The focus does not go behind that line. */
+.encounter-list .entry-list :is(a, summary, input),
+.encounter-list .letter-head :is(a) {
+  scroll-margin-block-end: calc(5rem + var(--tab-bar));
+}
+
+/* It is not higher than the title, so nothing moves when it comes or goes. */
+.encounter-new {
+  margin-inline-start: auto;
+  margin-block: calc(-1 * var(--space-1));
+  min-block-size: var(--touch);
+  min-inline-size: var(--touch);
 }
 
 .encounter-cr select {
@@ -9359,11 +9952,11 @@ label.choice-row {
 }
 
 .cast-page:has(.cast-bar [data-classes="2"]) {
-  --cast-bar: 5.75rem;
+  --cast-bar: 6.75rem;
 }
 
 .cast-page:has(.cast-bar [data-classes="3"]) {
-  --cast-bar: 8rem;
+  --cast-bar: 9.5rem;
 }
 
 .cast-page:has(.cast-bar [data-classes="4"]) {
@@ -9400,7 +9993,8 @@ label.choice-row {
 }
 
 .cast-count[aria-disabled="true"] {
-  opacity: 0.4;
+  color: var(--ink-muted);
+  opacity: 0.65;
   text-decoration: none;
   cursor: default;
 }
@@ -9585,7 +10179,7 @@ button.cast-cell:enabled {
 }
 
 .cast-bar .cast-numbers .cast-cell {
-  min-block-size: 2.25rem;
+  min-block-size: var(--touch);
   margin: 0;
 }
 
@@ -9610,7 +10204,6 @@ button.cast-cell:enabled {
   flex-direction: row;
   align-items: center;
   gap: 0.3125rem;
-  min-block-size: 2.75rem;
   border-block-start: 0;
 }
 
@@ -9620,7 +10213,7 @@ button.cast-cell:enabled {
 }
 
 .cast-bar .cast-numbers[data-classes="1"][data-many] .cast-cell > small {
-  font-size: 0.6875rem;
+  font-size: var(--step--2);
 }
 
 .cast-bar .cast-numbers[data-classes="4"] {
@@ -9880,7 +10473,7 @@ button.cast-cell:enabled {
   margin-block-start: var(--space-3);
   padding-inline: var(--space-3);
   border: 1px solid var(--control-edge);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--surface-2);
 }
 
@@ -10087,17 +10680,9 @@ button.cast-cell:enabled {
 }
 
 .dice-view {
-  /* The room of the bottom tab bar, where the page has one. */
-  --tab-bar: 0rem;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-
-@media (max-width: 47.99rem) {
-  .dice-view {
-    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
-  }
 }
 
 /* On an upright phone the tool fills the view, so Roll stands at the thumb. The result takes the height
@@ -10581,7 +11166,7 @@ button.cast-cell:enabled {
   grid-auto-flow: dense;
   overflow: clip;
   border: var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-panel);
   background: var(--bg);
   scroll-margin-block-start: var(--quick-bar);
 }
@@ -10970,6 +11555,17 @@ button.cast-cell:enabled {
   width: 100%;
   overflow: hidden;
   color: var(--ink-muted);
+  font-size: var(--step--1);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a ritual or a monster rule does, on one line. */
+.entry-list .row-line {
+  flex: none;
+  width: 100%;
+  overflow: hidden;
   font-size: var(--step--1);
   line-height: 1.3;
   text-overflow: ellipsis;

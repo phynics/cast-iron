@@ -48,6 +48,7 @@ pub mod compact;
 pub mod equipment;
 pub mod hazards;
 pub mod headings;
+pub mod item_slots;
 pub mod manifest_check;
 pub mod power;
 pub mod price;
@@ -1493,6 +1494,10 @@ pub struct SpellLists {
     /// arrived under schema 3 without a [`SCHEMA_VERSION`] bump.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<SpellListDetail>,
+    /// `[position in spells, id of the mythic version, its line]`, by position (#1168). Empty in a
+    /// library built before the lists carried it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mythic: Vec<(u32, EntryId, String)>,
 }
 
 /// The facts a spell-list row shows under its title. A missing fact is empty and is left

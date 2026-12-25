@@ -49,6 +49,7 @@ use crate::linked::{Linked, Way};
 use crate::quick_reference::Place as QuickPlace;
 use crate::reading_place::{self, Place};
 use crate::restore::{Control, Restore, Target, is_page_key};
+use crate::views::option_list::settle_holds;
 use std::cell::{Cell, RefCell};
 
 /// The choices of a class page's lists. The archetype list's (`?keep=arcane-bond&with=ref/arc-wizard/x`)
@@ -95,9 +96,34 @@ impl OptionChoice {
     }
 }
 
+/// The lists of rules that are categories of their own without being a kind (#1168). The address
+/// names the list, not the page that links to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleListPage {
+    Rituals,
+    MonsterRules,
+}
+
+impl RuleListPage {
+    pub const ALL: [Self; 2] = [Self::Rituals, Self::MonsterRules];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Rituals => "occult-rituals",
+            Self::MonsterRules => "monster-rules",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Home,
+    /// A list of rules, with the choices of its menus and the text of its name field.
+    RuleList {
+        list: RuleListPage,
+        facets: Vec<(String, String)>,
+        name: String,
+    },
     Search {
         q: String,
         kinds: Vec<EntryKind>,
@@ -126,6 +152,8 @@ pub enum Route {
         /// The order of the list (`?sort=`). Only a kind with ratings or prices offers another
         /// than the name (`categories::list_order_of`).
         sort: ListSort,
+        /// The creature list that adds to the encounter, at `#/quick/encounter/creatures`.
+        adds: bool,
     },
     /// Kept for old links. A library that has `books.json` shows the book view here.
     BrowseSource(String),
@@ -319,6 +347,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            adds: false,
         }
     }
 
@@ -331,6 +360,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            adds: false,
         }
     }
 
@@ -343,6 +373,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            adds: false,
         }
     }
 
@@ -389,6 +420,42 @@ impl Route {
         self
     }
 
+    /// A list of rules with nothing chosen.
+    pub fn rule_list(list: RuleListPage) -> Self {
+        Self::RuleList {
+            list,
+            facets: Vec::new(),
+            name: String::new(),
+        }
+    }
+
+    /// The creature list that adds to the encounter.
+    pub fn encounter_creatures(facets: Vec<(String, String)>) -> Self {
+        Route::browse_kind_facets(EntryKind::Creature, facets).with_adds(true)
+    }
+
+    /// The same list as one to browse, or as the one that adds to the encounter.
+    pub fn with_adds(mut self, on: bool) -> Self {
+        if let Route::BrowseKind { adds, .. } = &mut self {
+            *adds = on;
+        }
+        self
+    }
+
+    /// The list of a kind with the choices that a query says.
+    fn parse_kind(kind: EntryKind, query: Option<&str>) -> Self {
+        let sort = ListSort::parse(&parse_text(query, "sort"));
+        Route::BrowseKind {
+            kind,
+            group: GroupKey::parse(sort, &parse_text(query, "l")),
+            facets: parse_facets(query),
+            source: parse_source(query),
+            name: parse_text(query, "name"),
+            sort,
+            adds: false,
+        }
+    }
+
     /// Parses `location.hash`, with or without the leading `#`.
     pub fn parse(hash: &str) -> Route {
         let raw = hash.strip_prefix('#').unwrap_or(hash);
@@ -415,15 +482,7 @@ impl Route {
                     if kind == EntryKind::Rule {
                         Route::books()
                     } else {
-                        let sort = ListSort::parse(&parse_text(query, "sort"));
-                        Route::BrowseKind {
-                            kind,
-                            group: GroupKey::parse(sort, &parse_text(query, "l")),
-                            facets: parse_facets(query),
-                            source: parse_source(query),
-                            name: parse_text(query, "name"),
-                            sort,
-                        }
+                        Route::parse_kind(kind, query)
                     }
                 }),
             ["browse", "source", id] => match percent_decode(id) {
@@ -510,6 +569,14 @@ impl Route {
                     _ => not_found(),
                 }
             }
+            ["lists", slug] => RuleListPage::ALL
+                .into_iter()
+                .find(|list| list.slug() == *slug)
+                .map_or_else(not_found, |list| Route::RuleList {
+                    list,
+                    facets: parse_facets(query),
+                    name: parse_text(query, "name"),
+                }),
             ["feats", "chains"] => Route::FeatChains {
                 open: Some(parse_text(query, "open"))
                     .filter(|id| !id.is_empty())
@@ -579,6 +646,9 @@ impl Route {
             ["quick", "dice"] => Route::Dice,
             ["quick", "fractional-bonuses"] => Route::FractionalBonuses,
             ["quick", "encounter"] => Route::Encounter,
+            ["quick", "encounter", "creatures"] => Route::parse_kind(EntryKind::Creature, query)
+                .with_source(None)
+                .with_adds(true),
             ["settings"] => Route::Settings,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
@@ -630,6 +700,7 @@ impl Route {
                 source,
                 name,
                 sort,
+                adds,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
                 if let Some(source) = source {
@@ -645,10 +716,15 @@ impl Route {
                 if let Some(group) = group {
                     pairs.push(format!("l={}", percent_encode(&group.slug())));
                 }
-                if pairs.is_empty() {
-                    format!("#/browse/kind/{}", kind.slug())
+                let page = if *adds {
+                    "#/quick/encounter/creatures".to_string()
                 } else {
-                    format!("#/browse/kind/{}?{}", kind.slug(), pairs.join("&"))
+                    format!("#/browse/kind/{}", kind.slug())
+                };
+                if pairs.is_empty() {
+                    page
+                } else {
+                    format!("{page}?{}", pairs.join("&"))
                 }
             }
             Route::BrowseSource(id) => format!("#/browse/source/{}", percent_encode(id)),
@@ -731,6 +807,18 @@ impl Route {
                 if !name.trim().is_empty() {
                     href.push(if schools.is_empty() { '?' } else { '&' });
                     href.push_str(&format!("name={}", percent_encode(name)));
+                }
+                href
+            }
+            Route::RuleList { list, facets, name } => {
+                let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
+                if !name.trim().is_empty() {
+                    pairs.push(format!("name={}", percent_encode(name)));
+                }
+                let mut href = format!("#/lists/{}", list.slug());
+                if !pairs.is_empty() {
+                    href.push('?');
+                    href.push_str(&pairs.join("&"));
                 }
                 href
             }
@@ -1557,10 +1645,12 @@ pub fn current_entry_mark(field: &str) -> Option<u32> {
 /// link lands on an entry whose address is the one the link was rewritten to. It lives in the
 /// entry's history state, so Back, Forward and a reload keep it, and it is never zero.
 pub fn mark_current_entry(field: &str) -> u32 {
-    if let Some(mark) = current_entry_mark(field) {
-        return mark;
-    }
-    let mark = (js_sys::Math::random() * f64::from(u32::MAX - 1)) as u32 + 1;
+    let mark = || (js_sys::Math::random() * f64::from(u32::MAX - 1)) as u32 + 1;
+    current_entry_mark(field).unwrap_or_else(|| set_entry_mark(field, mark()))
+}
+
+/// Gives the current history entry this mark in `field`, and returns it.
+pub fn set_entry_mark(field: &str, mark: u32) -> u32 {
     if let Some(history) = web_sys::window().and_then(|w| w.history().ok()) {
         let state = state_with(&current_state(), field, &f64::from(mark).into());
         let _ = history.replace_state(&state, "");
@@ -1770,7 +1860,10 @@ fn load_places(shown: ReadSignal<Route>) {
         RESTORE.set(Restore::load(&text, &address));
     }
     for name in ["visibilitychange", "pagehide"] {
-        let handle = window_event_listener_untyped(name, |_| save_places(row_in_view()));
+        let handle = window_event_listener_untyped(name, |_| {
+            settle_holds();
+            save_places(row_in_view());
+        });
         on_cleanup(move || handle.remove());
     }
 }
@@ -1844,6 +1937,7 @@ fn hold_page(held: bool) {
 /// Keeps the reader's place while the page on screen is built again, such as after a choice of books
 /// in another tab. Call it just before the change.
 pub fn hold_place() {
+    settle_holds();
     let (y, row) = (scrolled_to(), row_in_view());
     if restore(|restore| restore.hold(y, row, js::now_ms())) {
         hold_page(true);
@@ -2548,6 +2642,32 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_list_has_an_address_of_its_own_with_its_choices_and_name() {
+        let rituals = Route::RuleList {
+            list: RuleListPage::Rituals,
+            facets: vec![
+                ("ritual_level".into(), "4".into()),
+                ("school".into(), "abjuration".into()),
+            ],
+            name: "camp & ward".into(),
+        };
+        assert_eq!(
+            rituals.href(),
+            "#/lists/occult-rituals?facet=ritual_level:4&facet=school:abjuration&name=camp%20%26%20ward"
+        );
+        round_trip(rituals);
+        round_trip(Route::rule_list(RuleListPage::MonsterRules));
+        assert_eq!(
+            Route::parse("#/lists/monster-rules"),
+            Route::rule_list(RuleListPage::MonsterRules)
+        );
+        assert!(matches!(
+            Route::parse("#/lists/nonesuch"),
+            Route::NotFound(_)
+        ));
+    }
+
+    #[test]
     fn kind_routes_carry_the_selected_letter() {
         let plain = Route::browse_kind(EntryKind::Spell);
         assert_eq!(plain.href(), "#/browse/kind/spell");
@@ -2585,6 +2705,7 @@ mod tests {
                         source: source.clone(),
                         name: String::new(),
                         sort: ListSort::Name,
+                        adds: false,
                     };
                     round_trip(route);
                 }
@@ -2635,7 +2756,27 @@ mod tests {
                 source: Some("no-such-book".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                adds: false,
             }
+        );
+    }
+
+    #[test]
+    fn the_list_that_adds_to_the_encounter_has_the_choices_of_the_creature_list() {
+        let list = Route::encounter_creatures(vec![("cr".into(), "1/2".into())])
+            .with_sort(ListSort::RatingDown)
+            .with_name("bat".into());
+        assert_eq!(
+            list.href(),
+            "#/quick/encounter/creatures?facet=cr:1%2F2&name=bat&sort=cr-desc"
+        );
+        round_trip(list.clone());
+        round_trip(Route::encounter_creatures(Vec::new()));
+        assert_ne!(list, list.clone().with_adds(false));
+        // It has the creatures of every book that is on.
+        assert_eq!(
+            Route::parse("#/quick/encounter/creatures?source=bestiary"),
+            Route::encounter_creatures(Vec::new())
         );
     }
 
@@ -2742,6 +2883,7 @@ mod tests {
                 source: None,
                 name: String::new(),
                 sort: ListSort::Name,
+                adds: false,
             }
         );
         // Two fields narrow one list together, in the order they were chosen.
@@ -3072,6 +3214,7 @@ mod tests {
                 source: Some("game-mastery-guide".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                adds: false,
             }
         );
         assert_eq!(
@@ -3083,6 +3226,7 @@ mod tests {
                 source: Some("bestiary".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                adds: false,
             }
         );
         let Route::Search { sources, .. } = Route::parse("#/search?q=x&source=prpg-core-rulebook")

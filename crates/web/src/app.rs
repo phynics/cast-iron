@@ -523,6 +523,11 @@ fn Reader(library: Library) -> impl IntoView {
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
             // So does a choice or a name on a kind list that filters in place (#919).
             || previous.as_ref().is_some_and(|p| live_list::same_list(p, &route))
+            // And on a list of rules (#1168).
+            || matches!(
+                (&previous, &route),
+                (Some(Route::RuleList { list: a, .. }), Route::RuleList { list: b, .. }) if a == b
+            )
             // A disclosure edits this history entry. A new visit to the same
             // page still needs its own scroll and focus arrival.
             || (matches!(
@@ -734,12 +739,14 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::BrowseKind {
             source: Some(book), ..
         } if (held.holds)(book) => "Books",
+        Route::BrowseKind { adds: true, .. } => "Tools",
         Route::Home
         | Route::BrowseKind { .. }
         | Route::BrowseSource(_)
         | Route::Spells
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
+        | Route::RuleList { .. }
         | Route::Entry { .. } => "Home",
         Route::Quick
         | Route::QuickReference(_)
@@ -846,9 +853,10 @@ fn RouteView() -> impl IntoView {
             // and must not be rebuilt for a choice, which would close its open menu.
             Route::SpellList { class, level, .. } => Route::spell_list(class, level),
             // So are the letter, the choices and the name of a kind list that filters in place.
-            Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
-                live_list::page_key(kind, source)
-            }
+            Route::BrowseKind {
+                kind, source, adds, ..
+            } if filters_in_place(kind) => live_list::page_key(kind, source, adds),
+            Route::RuleList { list, .. } => Route::rule_list(list),
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
             Route::FeatChains { .. } => Route::feat_chains(),
@@ -915,9 +923,9 @@ fn RouteView() -> impl IntoView {
     move || match page.get().0 {
         Route::Home => view! { <Home /> }.into_fresh(),
         Route::Search { .. } => view! { <Search /> }.into_any(),
-        Route::BrowseKind { kind, source, .. } if filters_in_place(kind) => {
-            view! { <LiveList kind source /> }.into_fresh()
-        }
+        Route::BrowseKind {
+            kind, source, adds, ..
+        } if filters_in_place(kind) => view! { <LiveList kind source adds /> }.into_fresh(),
         Route::BrowseKind {
             kind,
             group,
@@ -941,6 +949,9 @@ fn RouteView() -> impl IntoView {
             view! { <SpellListView class level /> }.into_fresh()
         }
         Route::FeatChains { .. } => view! { <FeatChains /> }.into_fresh(),
+        Route::RuleList { list, .. } => {
+            view! { <views::rule_lists::RuleListView list /> }.into_fresh()
+        }
         Route::Entry {
             id, anchor, book, ..
         } => view! { <Entry id anchor book /> }.into_fresh(),
@@ -1039,6 +1050,7 @@ mod tests {
                 name: String::new(),
             },
             Route::feat_chains(),
+            Route::rule_list(crate::route::RuleListPage::Rituals),
         ] {
             assert_eq!(tab(&inside), Some("Home"), "{inside:?}");
         }
@@ -1106,6 +1118,9 @@ mod tests {
         assert_eq!(tab(&Route::Spellcasting), Some("Tools"));
         assert_eq!(tab(&Route::FractionalBonuses), Some("Tools"));
         assert_eq!(tab(&Route::Encounter), Some("Tools"));
+        let adds = Route::encounter_creatures(Vec::new());
+        assert_eq!(tab(&adds), Some("Tools"));
+        assert_eq!(tab(&adds.with_adds(false)), Some("Home"));
         assert_eq!(tab(&Route::search("fire")), None);
         assert_eq!(tab(&Route::NotFound("#/nowhere".into())), None);
     }

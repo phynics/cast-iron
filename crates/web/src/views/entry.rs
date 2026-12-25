@@ -4,6 +4,7 @@ use crate::also_available;
 use crate::animal_companion;
 use crate::archetypes;
 use crate::attack_routine::Found;
+use crate::bold_features;
 use crate::class_options;
 use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
@@ -22,6 +23,7 @@ use crate::race_sections;
 use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
+use crate::spell_table;
 use crate::store::{self, Bookmark};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
@@ -45,6 +47,7 @@ use crate::views::rich::{
 };
 use crate::views::search::facet_label;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
+use crate::views::spell_table::SpellTable;
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
     addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
@@ -453,7 +456,14 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                 Err(error) => leptos::logging::warn!("class-option groups are off: {error}"),
             }
         }
-        if wanted.trades {
+        // The pages of the familiar and the animal companion list their archetypes too (#1064).
+        let lists_archetypes = entry.kind == EntryKind::Rule
+            && indexes.relations.as_deref().is_some_and(|relations| {
+                !relations
+                    .sources_of(&entry.id, RelationKind::Archetype)
+                    .is_empty()
+            });
+        if wanted.trades || lists_archetypes {
             match fetch_library.trades().await {
                 Ok(found) => indexes.trades = found,
                 Err(error) => leptos::logging::warn!("replacement lines are off: {error}"),
@@ -1004,6 +1014,7 @@ fn EntryView(
     // A class page opens with its summary card. The printed paragraphs that the card replaces
     // leave the body, so no fact shows twice; every other paragraph stays.
     let is_class = matches!(kind, EntryKind::Class | EntryKind::PrestigeClass);
+    let mut named = Vec::new();
     let (class_head, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
         && !hide_body
     {
@@ -1043,39 +1054,26 @@ fn EntryView(
             if race_list.is_some() {
                 body.retain(|block| !is_favored_placeholder(block));
             }
+            let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
+            // The spell columns and the table of spells known get a part of their own (#1159).
+            let (body, spell_part) =
+                match spell_table::take(&body, kind == EntryKind::PrestigeClass) {
+                    Some((body, part)) => (body, Some(part)),
+                    None => (body, None),
+                };
             // The sections and the index come from the body that is rendered, so the heading keys
             // they name are the ones on the page.
             // A class lists its archetypes as rows in the Archetypes section, in place of the
             // printed blurbs and the matrix of X marks (#170, part D). A page that cannot be read
             // keeps its text and its panel.
             let rows = match kind == EntryKind::Class {
-                true => indexes
-                    .relations
-                    .as_deref()
-                    .map(|relations| {
-                        archetype_list::rows_of(
-                            &library,
-                            &entry.id,
-                            relations,
-                            indexes.trades.as_deref(),
-                        )
-                    })
-                    .unwrap_or_default(),
+                true => archetype_rows(&library, &entry.id, &indexes),
                 false => Vec::new(),
             };
             // The list opens at the Archetypes heading, so the body must have one: a page whose
             // heading the section reader does not find keeps its blurbs, its matrix and its panel.
             let has_list = list.is_some();
-            let folded = (!rows.is_empty())
-                .then(|| archetypes::fold_body(&body))
-                .flatten()
-                .and_then(|folded| {
-                    let key = Sections::read(&folded, has_list)
-                        .archetypes_key()
-                        .map(str::to_owned)?;
-                    Some((folded, key))
-                });
-            let (body, folded_key) = match folded {
+            let (body, folded_key) = match fold_archetypes(&rows, &body) {
                 Some((folded, key)) => (folded, Some(key)),
                 None => (body, None),
             };
@@ -1085,6 +1083,7 @@ fn EntryView(
                 _ => Vec::new(),
             };
             let sections = Sections::read(&body, has_list)
+                .with_spell_table(spell_part.is_some())
                 .with_options(!option_groups.is_empty())
                 .with_race_list(race_list.is_some());
             let favored_at = favored_options::list_position(&body, sections.favored_key());
@@ -1093,12 +1092,17 @@ fn EntryView(
                 .archetypes_key()
                 .and_then(|key| favored_options::heading_at(&body, key))
                 .unwrap_or(body.len());
+            if kind == EntryKind::PrestigeClass {
+                named = bold_features::read(&body);
+            }
             let index = index_rows(
                 &entry.title,
                 &body,
                 &sections,
                 entry.fields.features(),
+                &named,
                 &Drawn {
+                    spell_table: spell_part.as_ref().map(|part| part.at),
                     options: options_row(&option_groups)
                         .map(|(name, count)| (options_at, name, count)),
                     archetypes: folded_key.is_some().then_some(rows.len()),
@@ -1122,11 +1126,23 @@ fn EntryView(
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
                 true => Vec::new(),
             };
+            if let Some(part) = spell_part {
+                let asked = route::use_route().get_untracked();
+                let known = asked
+                    .anchor()
+                    .is_some_and(|anchor| part.old_key.as_deref() == Some(&*anchor));
+                inserts.push((
+                    part.at,
+                    Callback::new(move |()| {
+                        view! { <SpellTable part=part.clone() known /> }.into_any()
+                    }),
+                ));
+            }
             // Table 1–3 is where a reader looks up the bonus spells of a high ability (#1160).
-            if let Some(table) = class_summary::spells_per_day_table(&body) {
+            if let Some(at) = bonus_at {
                 let ability = class_summary::bonus_spells_ability(&body, &read.summary.casting);
                 let line = class_summary::bonus_spells_line(ability);
-                inserts.push((table + 1, bonus_spells_link(line)));
+                inserts.push((at, bonus_spells_link(line)));
             }
             if let Some(listed) = race_list {
                 inserts.push((
@@ -1137,25 +1153,10 @@ fn EntryView(
                 ));
             }
             let slot = folded_key.map(|key| {
-                let (class, book) = (entry.id.clone(), book.clone());
-                let section = sections
-                    .has(Section::Archetypes)
-                    .then_some(Section::Archetypes);
-                let features =
-                    archetypes::feature_options(&rows, &archetypes::feature_headings(&body));
-                let list = Callback::new(move |()| {
-                    view! {
-                        <ArchetypeList
-                            class=class.clone()
-                            book=book.clone()
-                            section
-                            rows=rows.clone()
-                            features=features.clone()
-                        />
-                    }
-                    .into_any()
-                });
-                (key, list)
+                (
+                    key,
+                    archetype_list(&entry, &book, rows, &body, "class feature"),
+                )
             });
             let has_index = index.is_some();
             let head = view! {
@@ -1166,7 +1167,23 @@ fn EntryView(
             indexes.archetypes_in_page = slot.is_some();
             (Some((head, has_index)), body, Some(sections), slot, inserts)
         }
-        false => (None, rendered_body, None, None, Vec::new()),
+        // The familiar and the animal companion have archetypes and are rules (#1064). Their pages
+        // have no card and no index: only the list takes the place of the blurbs.
+        false => {
+            let rows = match kind == EntryKind::Rule {
+                true => archetype_rows(&library, &entry.id, &indexes),
+                false => Vec::new(),
+            };
+            match fold_archetypes(&rows, &rendered_body) {
+                Some((body, key)) => {
+                    indexes.archetypes_in_page = true;
+                    let list = archetype_list(&entry, &book, rows, &body, "feature");
+                    let sections = Sections::with_archetypes_only(key.clone());
+                    (None, body, Some(sections), Some((key, list)), Vec::new())
+                }
+                None => (None, rendered_body, None, None, Vec::new()),
+            }
+        }
     };
     // A race page opens with its card, and each standard trait has a heading of its own (#1084).
     let (page_head, rendered_body, race_features) = match kind == EntryKind::Race && !hide_body {
@@ -1405,7 +1422,7 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead named entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
@@ -1431,6 +1448,51 @@ fn EntryView(
             })}
         </footer>
     }
+}
+
+/// The rows of the archetype list of the page `id`: none when nothing is an archetype of it.
+fn archetype_rows(library: &Library, id: &EntryId, indexes: &Indexes) -> Vec<archetypes::Row> {
+    indexes
+        .relations
+        .as_deref()
+        .map(|relations| archetype_list::rows_of(library, id, relations, indexes.trades.as_deref()))
+        .unwrap_or_default()
+}
+
+/// The body without its archetype blurbs, and the heading that the list goes under. `None` when the
+/// page has no rows or no such heading: its text stays as it is.
+fn fold_archetypes(rows: &[archetypes::Row], body: &[Block]) -> Option<(Vec<Block>, String)> {
+    if rows.is_empty() {
+        return None;
+    }
+    let folded = archetypes::fold_body(body)?;
+    let key = Sections::read(&folded, false).archetypes_key()?.to_owned();
+    Some((folded, key))
+}
+
+/// The archetype list that `RichBody` draws under the heading. `body` gives the names of the features,
+/// and `feature` is the word for one.
+fn archetype_list(
+    entry: &RuleEntry,
+    book: &Option<String>,
+    rows: Vec<archetypes::Row>,
+    body: &[Block],
+    feature: &'static str,
+) -> Callback<(), AnyView> {
+    let (of, book) = (entry.id.clone(), book.clone());
+    let features = archetypes::feature_options(&rows, &archetypes::feature_headings(body));
+    Callback::new(move |()| {
+        view! {
+            <ArchetypeList
+                of=of.clone()
+                book=book.clone()
+                feature
+                rows=rows.clone()
+                features=features.clone()
+            />
+        }
+        .into_any()
+    })
 }
 
 /// The notice on an entry when every book of it is turned off, with the way to them. The first book
