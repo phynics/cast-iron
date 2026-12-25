@@ -224,9 +224,9 @@ mod tests {
         Owner::new().with(|| {
             let session = Session::new();
             session.put("Created".into(), Some(sheet("Cleric")), None);
-            let keys = session
+            let keys: Vec<u32> = session
                 .with(|sheet| sheet.level(1).unwrap().rows.iter().map(|r| r.key).collect())
-                .unwrap_or_else(Vec::new);
+                .unwrap_or_default();
             assert!(session.act("Removed", Change::Remove(1, keys[0]), None));
             assert_eq!(session.undo_message().unwrap(), "Removed");
             session.undo();

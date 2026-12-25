@@ -116,6 +116,7 @@ test.beforeEach(async ({ page, context }) => {
   await installLibrary(page);
   await waitControlled(page);
   await context.setOffline(true);
+  page.setDefaultTimeout(15_000);
 });
 
 test("a cleric takes the slots of the class table, prepares them one after the other and casts", async ({ page }) => {
@@ -133,6 +134,9 @@ test("a cleric takes the slots of the class table, prepares them one after the o
   await first.locator(".cast-row").first().getByRole("button", { name: "Prepare Open slot" }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("Slot 1 of 4");
+  // The notice from before stays on the page and takes no room from the list.
+  await expect(page.locator(".cast-view > .tool-toast")).toContainText("Worksheet created");
+  await expect(sheet.locator(".tool-toast")).toHaveText("");
   await take(page, "Bless");
   await expect(sheet).toContainText("Slot 2 of 4");
   await expect(find(page)).toHaveValue("");
@@ -255,7 +259,8 @@ test("a cure takes a prepared slot, and Preferred Spell an open one that stays s
 
   const favor = rowOf(first, "Divine Favor").locator(".cast-act");
   await favor.click();
-  await expect(choices).toHaveCount(7);
+  // Five slots of two levels. The domain slots stay with their domain.
+  await expect(choices).toHaveCount(5);
   await choices.nth(1).click();
   await expect(favor).toBeFocused();
   await expect(page.locator(".cast-view > .tool-toast")).toContainText("Divine Favor cast from an open slot");
@@ -461,6 +466,8 @@ test("the slots of a level change, and a slot has its kind, note and rule", asyn
   await expect(sheet).toContainText("before the fight · Cannot be given up");
   await press(sheet, /^Slot 3/);
   await take(page, "Bless");
+  await press(sheet, "Done");
+  await expect(sheet.getByRole("button", { name: /^Slot 3/ })).toContainText("Bless");
   await press(sheet, "Done");
   await expect(rowOf(first, "Bless")).toContainText("before the fight");
   // The place of a slot with a spell takes another, and the list closes after it.

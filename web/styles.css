@@ -8685,7 +8685,7 @@ label.choice-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-2);
   margin-block-end: var(--space-2);
 }
 
@@ -8693,8 +8693,31 @@ label.choice-row {
   margin: 0;
 }
 
-.cast-page .tool-head > div {
+/* The name of the page leaves room for `Restore all` in the same line. */
+.cast-page .tool-head > h1 {
+  font-size: clamp(1.1875rem, calc((100cqi - 10rem) / 7.1), var(--step-3));
+}
+
+.cast-page .tool-head > .cast-restore {
   margin-inline-start: auto;
+}
+
+.cast-restore > .text-btn {
+  padding-inline: 0;
+}
+
+.cast-restore[data-idle] {
+  visibility: hidden;
+}
+
+/* Its room stays, so that a page at its end does not move when the notice goes. */
+.cast-view > .tool-toast {
+  min-block-size: 3rem;
+  pointer-events: none;
+}
+
+.cast-view > .tool-toast > p {
+  pointer-events: auto;
 }
 
 .cast-numbers {
@@ -9109,6 +9132,11 @@ button.cast-cell:enabled {
 .cast-text {
   box-sizing: border-box;
   inline-size: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--bg);
   font: 0.875rem/1.4 var(--font-mono, monospace);
 }
 
@@ -9141,8 +9169,7 @@ button.cast-cell:enabled {
   justify-content: space-between;
   gap: 0 var(--space-3);
   margin-block-end: var(--space-2);
-  padding-block: var(--space-3) var(--space-2);
-  border-block-end: 2px solid var(--accent);
+  padding-block-start: var(--space-3);
 }
 
 .cast-spell-head > h2 {
@@ -9219,8 +9246,13 @@ button.cast-cell:enabled {
     gap: 0 var(--space-5);
   }
 
-  .cast-view > :is(.tool-head, .tool-notices, .tool-toast) {
+  .cast-view > :is(.tool-head, .tool-notices) {
     grid-column: 1 / -1;
+  }
+
+  /* Not over the button of the rules, which stand in the first column. */
+  .cast-view > .tool-toast {
+    grid-column: 2;
   }
 
   .cast-bar {
@@ -9263,7 +9295,8 @@ button.cast-cell:enabled {
 
     .cast-numbers:not([data-classes="1"]) :is(.cast-heads, .cast-line) {
       display: grid;
-      grid-auto-rows: 2.25rem;
+      grid-auto-rows: 2.75rem;
+      grid-template-rows: 2.25rem;
       grid-template-columns: minmax(0, 1fr);
     }
 
@@ -9300,7 +9333,7 @@ button.cast-cell:enabled {
     .cast-numbers[data-classes="1"] .cast-cell {
       flex-direction: row;
       justify-content: space-between;
-      min-block-size: 2.5rem;
+      min-block-size: 2.75rem;
       margin: 0;
       padding-inline: 0.125rem;
       border-block-start: var(--border);

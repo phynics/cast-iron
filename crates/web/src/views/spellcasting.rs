@@ -296,7 +296,11 @@ pub fn Spellcasting() -> impl IntoView {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
             <h1 id=TITLE tabindex="-1">"Spellcasting"</h1>
-            {when(derive(move || spent.get() > 0), vec![button("text-btn", "Restore all", on(restore_all))])}
+            // The button keeps its room while nothing is spent, so that the first cast moves nothing.
+            <div class="cast-restore" hidden=move || stage.get() != Some(true)
+                data-idle=move || (spent.get() == 0).then_some("")>
+                {button("text-btn", "Restore all", on(restore_all))}
+            </div>
         </div>
     };
     let parts = vec![

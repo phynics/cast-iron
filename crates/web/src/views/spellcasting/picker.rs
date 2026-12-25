@@ -522,11 +522,10 @@ impl Picker {
         let page = self.page;
         let close = on(move |_| page.sheets.close(Close::Done));
         let Purpose::Slot(slot) = self.purpose.get_value() else {
-            let label = match self.purpose.get_value() {
-                Purpose::One { .. } => "Cancel",
-                _ => "Done",
+            return match self.purpose.get_value() {
+                Purpose::One { .. } => vec![button("btn", "Cancel", close)],
+                _ => page.sheets.done(),
             };
-            return vec![button("btn", label, close)];
         };
         // For a spell that the reader prepares later in the day.
         let leave = move |_| {

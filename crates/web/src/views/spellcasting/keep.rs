@@ -311,7 +311,7 @@ fn import_form(page: Page) -> AnyView {
         </label>
         <p class="tool-note" role="status">{move || holds.get()}</p>
         <p class="error" role="alert" hidden=move || form.with(|form| form.error.is_empty())>{move || form.with(|form| form.error)}</p>
-        <p class="tool-note" hidden=move || page.session.with(|_| ()).is_none()>"The worksheet of now is kept as the previous one."</p>
+        <p class="tool-note" hidden=move || page.session.with(|_| ()).is_none()>"Your current worksheet is kept as the previous one."</p>
     };
     (page.sheets).form(
         words("Import a worksheet"),
