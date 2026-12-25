@@ -113,6 +113,11 @@ impl Hold {
     /// The element after the section and its place in the view, when the section is above it. On a
     /// page that Back holds at its offset there is nothing to keep in place.
     pub fn take(section: NodeRef<leptos::html::Section>) -> Option<Hold> {
+        // Rows of another section that are drawn and have yet to move the page would count twice.
+        // While they are not drawn, both holds measure the same page, and `settle_holds` knows that.
+        if HOLDS.with_borrow(|holds| holds.iter().any(|hold| hold.moved().abs() > 1.5)) {
+            settle_holds();
+        }
         if crate::route::holds_offset() {
             return None;
         }
@@ -142,17 +147,25 @@ impl Hold {
         request_animation_frame(settle_holds);
     }
 
-    /// Scrolls the page by what the held element has moved in the view since [`Self::take`]. The
-    /// read forces layout, so the browser's own anchoring has been applied and only what it left is
-    /// counted.
-    fn settle(self) {
-        // An arrival can scroll between the measurement and this frame (#825). Its
-        // heading or restored offset supersedes the position we measured.
-        if self.scroll_generation != crate::route::scroll_generation() || !self.below.is_connected()
-        {
-            return;
+    /// Whether the hold still counts. An arrival can scroll between the measurement and this frame
+    /// (#825). Its heading or restored offset supersedes the position we measured.
+    fn is_due(&self) -> bool {
+        self.scroll_generation == crate::route::scroll_generation() && self.below.is_connected()
+    }
+
+    /// What the held element has moved in the view since [`Self::take`], or 0 when the hold is not
+    /// due. The read forces layout, so the browser's own anchoring has been applied and only what it
+    /// left is counted.
+    fn moved(&self) -> f64 {
+        match self.is_due() {
+            true => document_top(&self.below) - scrolled() - self.in_view,
+            false => 0.0,
         }
-        let moved = document_top(&self.below) - scrolled() - self.in_view;
+    }
+
+    /// Scrolls the page by what the held element has moved.
+    fn settle(self) {
+        let moved = self.moved();
         if moved.abs() > 1.5
             && let Some(window) = web_sys::window()
         {
@@ -170,8 +183,16 @@ thread_local! {
 
 /// Settles every hold that is due. Until then the page shows what came above the reader's place, so
 /// whoever reads that place calls this first (#1121).
+///
+/// Holds that wait together measured the same page, see [`Hold::take`]. The lowest one has moved by the
+/// rows of all of them, so it alone moves the page.
 pub fn settle_holds() {
-    for hold in HOLDS.take() {
+    let lowest = HOLDS
+        .take()
+        .into_iter()
+        .filter(Hold::is_due)
+        .max_by(|a, b| document_top(&a.below).total_cmp(&document_top(&b.below)));
+    if let Some(hold) = lowest {
         hold.settle();
     }
 }
