@@ -148,7 +148,7 @@ Before the push, all of these must hold:
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
 | The block of every released version is the one at its tag | `promote-release.py` |
 | The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
-| A successful full CI run of this exact commit, on any branch, with green content, site and Chromium jobs | `promote-release.py` |
+| A successful full CI run of this exact commit, on any branch, with green content, site, Chromium and, where the commit's workflow has it, size budget jobs | `promote-release.py` |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
 | The whole range is read, including changes from other issues | you |
 
@@ -410,9 +410,10 @@ library limits have about 5% of room; the WASM limit has almost none, on purpose
   the memory peak of a read.
 - `wasm_bytes`: the WASM binary in `dist/`.
 
-The CI **Build the site** job runs
-`cargo xtask size-budget` after the site build, and the job fails when any measure is over its
-limit. The message names each overrun.
+The CI **Size budget** job runs
+`cargo xtask size-budget` on the output of **Build the site**, and fails when any measure is over its
+limit. The browser jobs do not need it, so a run over the limit still shows their results. It is red,
+and `promote-release.py` refuses it. The message names each overrun.
 
 To raise a limit, change that one line in the pull request that makes the build larger, and say
 in the description why it grew. A reviewer approves the line. Do not raise a limit to make a build

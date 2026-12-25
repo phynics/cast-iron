@@ -313,9 +313,9 @@ test("Article contents lists sections, not its source books", async ({ page }) =
   const headingTitles = (entry: Entry) =>
     bodyHeadings(entry).map((heading) => heading.text.trim()).filter(Boolean);
   const article = firstEntry("an article with a publication-name heading and four sections", (entry) =>
-    // A class and a prestige class are left out: a class page may have an index
-    // instead of this disclosure (class-sections.spec.ts).
-    entry.kind !== "class" && entry.kind !== "prestige_class" &&
+    // A class, a prestige class and a race are left out: their pages may have an index
+    // instead of this disclosure (class-sections.spec.ts, race-page.spec.ts).
+    entry.kind !== "class" && entry.kind !== "prestige_class" && entry.kind !== "race" &&
     headingTitles(entry).length >= 4 &&
     // A longer list leaves out its deepest levels (the next test).
     headingTitles(entry).length <= 80 &&

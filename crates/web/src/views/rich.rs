@@ -295,7 +295,9 @@ fn favored_rules(items: &[Inline]) -> Option<&EntryId> {
         .strip_prefix("The favored class options for ")?
         .strip_suffix(" are listed on the ")?;
     (!class.is_empty()
-        && class.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        && class
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'_' || b == b' ')
         && target.as_str() == FAVORED_RULES
         && anchor == "favored-class-options"
         && matches!(c.as_slice(), [Inline::Text { v }] if v == "separate class options page")
@@ -1553,10 +1555,12 @@ mod tests {
     #[test]
     fn only_the_complete_favored_class_placeholder_gets_directions() {
         let id = "ref/carried/advanced-race-guide/rules/core-races/alternate-racial-rules";
-        let paragraph = |label: Inline| {
+        let of_class = |class: &str, label: Inline| {
             vec![Inline::Em {
                 c: vec![
-                    text("The favored class options for unchained_rogue are listed on the "),
+                    text(&format!(
+                        "The favored class options for {class} are listed on the "
+                    )),
                     Inline::Link {
                         target: EntryId::parse(id).unwrap(),
                         anchor: Some("favored-class-options".into()),
@@ -1566,7 +1570,14 @@ mod tests {
                 ],
             }]
         };
+        let paragraph = |label: Inline| of_class("samurai", label);
         let label = text("separate class options page");
+        for class in ["unchained_rogue", "the unchained rogue"] {
+            assert!(
+                favored_rules(&of_class(class, label.clone())).is_some(),
+                "{class}"
+            );
+        }
         let mut complete = paragraph(label.clone());
         assert!(favored_rules(&complete).is_some());
         complete.push(text(" More."));

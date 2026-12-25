@@ -1753,3 +1753,169 @@ fn the_reviewed_weapon_kind_is_written_on_the_weapon_and_older_readers_still_rea
     let before: Before = serde_json::from_value(sling["weapon"].clone()).unwrap();
     assert_eq!(before.class, Some(WeaponClass::Ranged));
 }
+
+/// Race facts and spell summary lines: the library entry holds neither (an installed app refuses
+/// an unknown `kind`), `race-facts.json` and `lists.json` carry them, and without them the file
+/// is not written.
+#[test]
+fn race_facts_and_summary_lines_leave_the_entries_and_reach_their_files() {
+    use cast_iron_schema::race::{AlternateFor, RaceFactsIndex, RaceFields, RaceTrait, RaceValues};
+    use cast_iron_schema::{
+        RacialTraitFields, Relation, RelationKind, SpellFields, SpellLevel, SpellSummary,
+    };
+    let corpus = temp("race-facts-corpus");
+    write_corpus(&corpus);
+    let id = |value: &str| EntryId::parse(value).unwrap();
+    let paragraph = |label: &str, text: &str| Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content: vec![
+            Inline::Strong {
+                c: vec![Inline::text(label)],
+            },
+            Inline::text(text),
+        ],
+    };
+    let part = vec![Relation {
+        kind: RelationKind::Part,
+        target: id("ref/race/elf"),
+        label: None,
+    }];
+    let race = typed_entry(
+        "ref/race/elf",
+        EntryKind::Race,
+        "Elf",
+        vec![paragraph("Low-Light Vision:", " Elves see in dim light.")],
+        TypedFields::Race(Box::new(RaceFields {
+            values: RaceValues {
+                size: Some("medium".into()),
+                ..Default::default()
+            },
+            traits: vec![RaceTrait {
+                key: "low-light-vision".into(),
+                title: Some("Low-Light Vision".into()),
+                entry: None,
+            }],
+            ..Default::default()
+        })),
+        vec![],
+    );
+    let alternate = typed_entry(
+        "ref/racial-trait/elf/dusk",
+        EntryKind::RacialTrait,
+        "Dusk",
+        vec![paragraph("Dusk:", " Darkvision.")],
+        TypedFields::RacialTrait(RacialTraitFields {
+            alternate: true,
+            alternate_for: vec![AlternateFor {
+                race: id("ref/race/elf"),
+                replaces: vec!["low-light-vision".into()],
+                changes: vec![],
+                note: None,
+                gives: None,
+            }],
+            ..Default::default()
+        }),
+        part,
+    );
+    let spell = |path: &str, body: &str, like: Option<&str>, summary: Option<SpellSummary>| {
+        let mut content = vec![Inline::text(body)];
+        if let Some(target) = like {
+            content.push(Inline::Link {
+                target: id(target),
+                anchor: None,
+                c: vec![Inline::text("that spell")],
+            });
+        }
+        let fields = TypedFields::Spell(SpellFields {
+            school: "evocation".into(),
+            levels: vec![SpellLevel {
+                class: "Wizard".into(),
+                level: 1,
+            }],
+            summary,
+            ..Default::default()
+        });
+        let mut entry = typed_entry(
+            path,
+            EntryKind::Spell,
+            path.rsplit('/').next().unwrap(),
+            vec![Block::Paragraph {
+                style: ParagraphStyle::Normal,
+                content,
+            }],
+            fields,
+            vec![],
+        );
+        entry.links = cast_iron_corpus::derived_links(&entry.body);
+        entry
+    };
+    let entries = [
+        race,
+        alternate,
+        spell(
+            "ref/spell/a-bless",
+            "Bless fills your allies with courage.",
+            None,
+            Some(SpellSummary {
+                text: "Allies gain +1 on attack rolls.".into(),
+                publication: Some("core-rulebook".into()),
+                page: Some("10".into()),
+                written: false,
+            }),
+        ),
+        spell(
+            "ref/spell/b-mass",
+            "This spell functions like ",
+            Some("ref/spell/a-bless"),
+            None,
+        ),
+    ];
+    for entry in entries {
+        let path = corpus.join(entry_path(&entry.id));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, write_entry(&entry, &Config::default())).unwrap();
+    }
+    let out = temp("race-facts-out");
+    let reports = temp("race-facts-reports");
+    let outcome = compile_corpus(&corpus, &out, &reports, None, None)
+        .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
+    let version = out.join(&outcome.content_version);
+
+    for (path, bytes) in tree(&version) {
+        if path.starts_with("entries") && path.ends_with(".json") {
+            let text = String::from_utf8(bytes).unwrap();
+            for word in ["\"kind\":\"race\",\"values", "alternate_for", "summary"] {
+                assert!(!text.contains(word), "{path} holds {word}: {text}");
+            }
+        }
+    }
+    let facts: RaceFactsIndex =
+        serde_json::from_slice(&fs::read(version.join("race-facts.json")).unwrap()).unwrap();
+    let elf = facts.of(&id("ref/race/elf")).unwrap();
+    assert_eq!(elf.values.size.as_deref(), Some("medium"));
+    assert_eq!(elf.traits[0].anchor.as_ref().unwrap().block, 0);
+    assert_eq!(elf.alternates[0].replaces, ["low-light-vision"]);
+
+    let lists: serde_json::Value =
+        serde_json::from_slice(&fs::read(version.join("lists.json")).unwrap()).unwrap();
+    assert_eq!(lists["details"][0][3], "Allies gain +1 on attack rolls");
+    assert_eq!(
+        lists["functions_like"],
+        serde_json::json!([[1, "ref/spell/a-bless"]])
+    );
+    // An app without the key reads the file as before.
+    let packed: cast_iron_schema::compact::PackedLists = serde_json::from_value(lists).unwrap();
+    packed.unpack().unwrap();
+
+    let report = fs::read_to_string(reports.join("race-facts.tsv")).unwrap();
+    assert!(report.contains("ref/race/elf\tfalse"), "{report}");
+    let notes: String = tree(&reports)
+        .iter()
+        .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+        .collect();
+    assert!(notes.contains("1 printed, 0 written"), "{notes}");
+    assert!(
+        notes.contains("relations checked for 0, not checked for 1"),
+        "{notes}"
+    );
+}

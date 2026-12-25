@@ -90,6 +90,8 @@ pub struct AppCtx {
     /// answers. The report link reads it; Settings asks the same worker.
     pub app_version: RwSignal<Option<String>>,
     pub online: RwSignal<bool>,
+    /// The last restore of a backup, which Settings can take back until the page closes.
+    pub(crate) restored: RwSignal<Option<crate::backup::Undo>>,
 }
 
 /// A newer app shell that waits for a reload.
@@ -301,6 +303,7 @@ pub fn App() -> impl IntoView {
         library_updated: RwSignal::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
+        restored: RwSignal::new(None),
     };
     provide_context(app);
     provide_context(InstallCtx::start());
@@ -880,6 +883,7 @@ fn RouteView() -> impl IntoView {
         // Other screens rebuild their discovery snapshot after a saved selection change.
         // Manage books and a book page write the selection themselves, so they stay mounted too:
         // a rebuild after each toggle would drop focus and the scroll position.
+        // Settings restores a backup, and its answer and `Undo` stand on the page.
         let selection = if matches!(
             route,
             Route::Books { .. }
@@ -888,6 +892,7 @@ fn RouteView() -> impl IntoView {
                 | Route::BooksManage { .. }
                 | Route::Book { .. }
                 | Route::BookChapter { .. }
+                | Route::Settings
         ) {
             0
         } else {

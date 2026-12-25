@@ -6,7 +6,7 @@
 //! so the same index and query always give the same answer.
 
 use crate::lookups::title_lookups;
-use crate::text::{scan, tokenize};
+use crate::text::{for_each_word, scan, tokenize};
 use crate::{DocView, Filters, SearchIndex, normalize};
 use std::sync::OnceLock;
 
@@ -27,6 +27,8 @@ const CANDIDATES_PER_WORD: usize = 3;
 const MIN_HALF_LEN: usize = 3;
 /// Corrected queries that are searched, in order of total edit distance.
 const MAX_COMBINATIONS: usize = 6;
+/// Documents whose names one step of [`SearchIndex::warm_corrections_step`] reads.
+const WARM_DOCS: usize = 2000;
 
 /// A suggested replacement for a query.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,36 +46,54 @@ pub(crate) struct NameTerms {
     docs: Vec<Vec<u32>>,
 }
 
-impl NameTerms {
-    fn build(docs: &[crate::store::DocMeta]) -> Self {
-        // Collect (term, document) pairs and sort once: far fewer allocations than a map of
-        // lists, which matters because the first correction builds this on the main thread.
-        let mut pairs: Vec<(String, u32)> = Vec::new();
-        for (ord, doc) in docs.iter().enumerate() {
+/// [`NameTerms`] while it is read, one group of documents at a time.
+#[derive(Debug, Default)]
+pub struct CorrectionWarmer {
+    next: usize,
+    /// The documents that a term of the index names, by the position of the term.
+    docs: Vec<Vec<u32>>,
+}
+
+impl CorrectionWarmer {
+    /// Reads the names of the next `count` documents. False when none are left.
+    fn read(&mut self, index: &SearchIndex, count: usize) -> bool {
+        let all = &index.postings.terms;
+        self.docs.resize_with(all.len(), Vec::new);
+        let end = index.meta.docs.len().min(self.next + count);
+        for ord in self.next..end {
+            let doc = &index.meta.docs[ord];
             let ord = ord as u32;
             let names =
                 std::iter::once(doc.title.as_str()).chain(doc.aliases.iter().map(String::as_str));
             for name in names {
-                for token in scan(name) {
-                    pairs.push((token.norm, ord));
-                }
+                for_each_word(name, |word, _, _| {
+                    // The index holds every word of a name, so a position stands for the word.
+                    let Ok(term) = all.binary_search_by(|t| t.as_str().cmp(word)) else {
+                        return;
+                    };
+                    if self.docs[term].last() != Some(&ord) {
+                        self.docs[term].push(ord);
+                    }
+                });
             }
         }
-        cast_iron_sort::sort(&mut pairs);
-        pairs.dedup();
-        let mut terms: Vec<String> = Vec::new();
-        let mut lists: Vec<Vec<u32>> = Vec::new();
-        for (term, ord) in pairs {
-            if terms.last() == Some(&term) {
-                lists.last_mut().expect("a list per term").push(ord);
-            } else {
-                terms.push(term);
-                lists.push(vec![ord]);
-            }
-        }
-        Self { terms, docs: lists }
+        self.next = end;
+        end < index.meta.docs.len()
     }
 
+    fn finish(self, index: &SearchIndex) -> NameTerms {
+        let mut names = NameTerms::default();
+        for (term, docs) in self.docs.into_iter().enumerate() {
+            if !docs.is_empty() {
+                names.terms.push(index.postings.terms[term].clone());
+                names.docs.push(docs);
+            }
+        }
+        names
+    }
+}
+
+impl NameTerms {
     /// Number of distinct name terms.
     pub(crate) fn len(&self) -> usize {
         self.terms.len()
@@ -101,15 +121,33 @@ struct Candidate {
 
 impl SearchIndex {
     fn name_terms(&self) -> &NameTerms {
-        self.names
-            .0
-            .get_or_init(|| NameTerms::build(&self.meta.docs))
+        self.names.0.get_or_init(|| {
+            let mut warmer = CorrectionWarmer::default();
+            warmer.read(self, usize::MAX);
+            warmer.finish(self)
+        })
     }
 
     /// Builds the table of name terms now instead of at the first correction, and says how many
-    /// distinct terms it holds. For benchmarks and for warming before the first keystroke.
+    /// distinct terms it holds. For benchmarks.
     pub fn warm_corrections(&self) -> usize {
         self.name_terms().len()
+    }
+
+    /// Does one part of the work of [`SearchIndex::warm_corrections`], and says whether more is
+    /// left. The caller pauses between the parts, so that a slow phone can answer a tap (#1151). A
+    /// correction that is asked for in between builds the table itself, and the rest is left out.
+    pub fn warm_corrections_step(&self, warmer: &mut CorrectionWarmer) -> bool {
+        if self.names.0.get().is_some() {
+            return false;
+        }
+        if warmer.read(self, WARM_DOCS) {
+            return true;
+        }
+        let names = std::mem::take(warmer).finish(self);
+        // Nothing else can have built it since the check above: the client has one thread.
+        let _ = self.names.0.set(names);
+        false
     }
 
     /// Offers a corrected spelling for a query that finds little.
@@ -612,4 +650,60 @@ pub(crate) fn edit_distance_for_tests(a: &str, b: &str, max: usize) -> Option<us
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut scratch = Vec::new();
     edit_distance_with_scratch(&a, &b, max, &mut scratch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DocInput, IndexBuilder};
+
+    /// More documents than one step reads, with words that repeat in a name and between names.
+    fn index() -> SearchIndex {
+        let mut builder = IndexBuilder::new();
+        for n in 0..WARM_DOCS * 2 + 7 {
+            builder.add(DocInput {
+                id: format!("spell:{n:05}"),
+                title: format!("Mage's Hand, Hand {}", n % 50),
+                aliases: vec![format!("Alias {}", n % 7)],
+                text: "Words that name nothing.".into(),
+                ..Default::default()
+            });
+        }
+        builder.build()
+    }
+
+    #[test]
+    fn the_table_of_names_is_the_same_in_steps_and_at_once() {
+        let (stepped, whole) = (index(), index());
+        let mut warmer = CorrectionWarmer::default();
+        let mut steps = 1;
+        while stepped.warm_corrections_step(&mut warmer) {
+            steps += 1;
+        }
+        assert_eq!(steps, 3);
+        let mut expected = std::collections::BTreeMap::<String, Vec<u32>>::new();
+        for (ord, doc) in whole.meta.docs.iter().enumerate() {
+            let mut words = tokenize(&doc.title);
+            words.extend(doc.aliases.iter().flat_map(|alias| tokenize(alias)));
+            words.sort();
+            words.dedup();
+            for word in words {
+                expected.entry(word).or_default().push(ord as u32);
+            }
+        }
+        for names in [stepped.names.0.get().unwrap(), whole.name_terms()] {
+            assert!(names.terms.iter().eq(expected.keys()));
+            assert!(names.docs.iter().eq(expected.values()));
+        }
+    }
+
+    #[test]
+    fn a_correction_in_the_middle_of_the_steps_ends_them() {
+        let index = index();
+        let mut warmer = CorrectionWarmer::default();
+        assert!(index.warm_corrections_step(&mut warmer));
+        let fixed = index.suggest_correction("hamd", &Filters::default(), |_| true);
+        assert_eq!(fixed.unwrap().text, "hand");
+        assert!(!index.warm_corrections_step(&mut warmer));
+    }
 }

@@ -1,5 +1,5 @@
 import { test, installedTest, expect, loadCorpus, loadBacklinks, type Page } from "./fixtures";
-import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, count, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 const corpus = loadCorpus();
 const backlinks = loadBacklinks();
@@ -86,7 +86,7 @@ installedTest("Mentioned in names a short kind in a line and opens a long kind a
   expect((await long.locator(".rel-count").allTextContents()).map(number)).toEqual(counts);
 
   // Away from its panel, the name of the link still says what it opens.
-  await expect(long.first()).toHaveAccessibleName("Items 2,625, search the entries that mention this one");
+  await expect(long.first()).toHaveAccessibleName(`Items ${count(kinds.get("item")!.size)}, search the entries that mention this one`);
 
   await long.filter({ hasText: /^Items/ }).click();
   await expect(page).toHaveURL(/#\/search\?kind=item&mentions=ref\/feat\/craft-wondrous-item$/);

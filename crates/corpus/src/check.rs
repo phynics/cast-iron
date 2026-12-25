@@ -885,6 +885,7 @@ fn field_display_texts(fields: &TypedFields) -> Vec<(&'static str, &str)> {
             optional(&mut out, "duration", &fields.duration);
             optional(&mut out, "saving_throw", &fields.saving_throw);
             optional(&mut out, "spell_resistance", &fields.spell_resistance);
+            out.extend(fields.summary.iter().map(|s| ("summary", s.text.as_str())));
         }
         TypedFields::Feat(fields) => {
             list(&mut out, "feat_types", &fields.feat_types);
@@ -938,7 +939,32 @@ fn field_display_texts(fields: &TypedFields) -> Vec<(&'static str, &str)> {
                     .map(|trade| (trade.op.slug(), trade.printed.as_str())),
             );
         }
-        TypedFields::RacialTrait(_) | TypedFields::None => {}
+        TypedFields::RacialTrait(fields) => {
+            out.extend(
+                fields
+                    .alternate_for
+                    .iter()
+                    .filter_map(|row| row.note.as_deref())
+                    .map(|note| ("alternate_for", note)),
+            );
+        }
+        TypedFields::Race(fields) => {
+            optional(&mut out, "ability_note", &fields.values.ability_note);
+            list(&mut out, "languages", &fields.values.languages);
+            list(&mut out, "bonus_languages", &fields.values.bonus_languages);
+            out.extend(
+                fields
+                    .traits
+                    .iter()
+                    .filter_map(|row| row.title.as_deref())
+                    .map(|title| ("traits", title)),
+            );
+            for row in &fields.alternates {
+                out.push(("alternates", row.title.as_str()));
+                out.extend(row.note.as_deref().map(|note| ("alternates", note)));
+            }
+        }
+        TypedFields::None => {}
     }
     out
 }
@@ -990,6 +1016,7 @@ pub fn fields_kind(fields: &TypedFields) -> &'static str {
         TypedFields::Class(_) => "class",
         TypedFields::Trait(_) => "trait",
         TypedFields::RacialTrait(_) => "racial_trait",
+        TypedFields::Race(_) => "race",
         TypedFields::Archetype(_) => "archetype",
         TypedFields::ClassOption(_) => "class_option",
         TypedFields::None => "none",
@@ -1005,6 +1032,7 @@ pub fn fields_match(kind: EntryKind, fields: &TypedFields) -> bool {
         TypedFields::Class(_) => matches!(kind, EntryKind::Class | EntryKind::PrestigeClass),
         TypedFields::Trait(_) => kind == EntryKind::Trait,
         TypedFields::RacialTrait(_) => kind == EntryKind::RacialTrait,
+        TypedFields::Race(_) => kind == EntryKind::Race,
         TypedFields::Archetype(_) => kind == EntryKind::Archetype,
         TypedFields::ClassOption(_) => kind == EntryKind::ClassOption,
         TypedFields::None => matches!(
@@ -1741,6 +1769,8 @@ pub fn check(corpus: &Corpus) -> Report {
     note_unmarked_heading_cuts(corpus, &mut report);
     check_closed_vocabularies(corpus, &mut report);
     check_weapon_kinds(corpus, &mut report);
+    crate::check_race::check_race_facts(corpus, &mut report);
+    crate::check_race::check_spell_summaries(corpus, &mut report);
     check_variant_values(corpus, &mut report);
     check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
@@ -2543,6 +2573,7 @@ fn fields_are_empty(fields: &TypedFields) -> bool {
         }
         TypedFields::Trait(fields) => fields.category.is_empty() && fields.detail.is_none(),
         TypedFields::RacialTrait(fields) => !fields.alternate,
+        TypedFields::Race(fields) => **fields == Default::default(),
         TypedFields::Archetype(fields) => fields.trades.is_empty(),
         TypedFields::ClassOption(fields) => fields.group.is_empty() && fields.trades.is_empty(),
         TypedFields::None => true,

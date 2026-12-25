@@ -134,6 +134,27 @@ impl SavedCharacters {
     }
 }
 
+impl SavedCharacters {
+    /// `3 weapons`, for the list of a restore. Nothing when the reader has entered nothing.
+    pub(crate) fn summary(&self) -> Option<String> {
+        let weapons: usize = self.characters.iter().map(|one| one.weapons.len()).sum();
+        let of_weapons = crate::fmt::pluralize(weapons, "weapon", "weapons");
+        let characters = crate::fmt::pluralize(self.characters.len(), "character", "characters");
+        match (&self.characters[..], weapons) {
+            ([one], 0) if one.values == Character::default() => None,
+            (_, 0) => Some(characters),
+            ([_], _) => Some(of_weapons),
+            _ => Some(format!("{characters} and {of_weapons}")),
+        }
+    }
+
+    /// The record without the character that was on screen last, which is no work of the reader.
+    pub(crate) fn work(mut self) -> String {
+        self.current = 0;
+        serde_json::to_string(&self).unwrap_or_default()
+    }
+}
+
 impl Roster {
     /// Takes the saved characters in place of those in memory. A character that is in both keeps
     /// its turn, and stays on screen.
@@ -179,6 +200,12 @@ impl Roster {
         }
     }
 
+    /// The text of the saved record.
+    pub(crate) fn record(&self) -> String {
+        let saved = SavedCharacters::of(&self.current, &self.others);
+        serde_json::to_string(&saved).unwrap_or_default()
+    }
+
     /// Clears everything. The new character has an identity of its own, so a turn that another tab
     /// still holds does not meet it.
     pub(crate) fn reset(&mut self) {
@@ -196,7 +223,7 @@ mod tests {
     };
 
     fn text(roster: &Roster) -> String {
-        serde_json::to_string(&SavedCharacters::of(&roster.current, &roster.others)).unwrap()
+        roster.record()
     }
 
     fn roster() -> Roster {

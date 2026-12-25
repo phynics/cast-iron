@@ -15,6 +15,7 @@ pub mod legacy_sections;
 pub mod lists;
 pub mod pipeline;
 mod price_rows;
+mod race_facts;
 use cast_iron_corpus::printed_rows;
 pub mod publish;
 pub mod published;

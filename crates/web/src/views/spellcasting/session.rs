@@ -8,7 +8,7 @@ use crate::spellcasting::{Change, ImportBackup, Saved, Transfer, Worksheet};
 use crate::views::saved_record::Keeper;
 use crate::views::tool::read;
 
-const KEY: &str = "spellcasting_worksheet";
+const KEY: &str = crate::store::KEY_SPELLCASTING;
 const WHAT: &str = "worksheet";
 
 /// One step back from an action, and what it can put back on screen.
