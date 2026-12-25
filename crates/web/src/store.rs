@@ -16,7 +16,7 @@ use crate::js;
 use crate::reading_place::Place;
 use cast_iron_schema::{AliasIndex, EntryId, EntryKind, ReleaseNotes};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use wasm_bindgen::prelude::*;
@@ -71,6 +71,8 @@ pub const TOOL_PREFIX: &str = "tool:";
 pub enum StoreError {
     NotFound(String),
     Backend(String),
+    /// The browser dropped the connection, and it could not be opened again. Only a reload helps.
+    Lost,
 }
 
 impl fmt::Display for StoreError {
@@ -78,6 +80,9 @@ impl fmt::Display for StoreError {
         match self {
             StoreError::NotFound(what) => write!(f, "{what} was not found"),
             StoreError::Backend(message) => write!(f, "local storage error: {message}"),
+            StoreError::Lost => {
+                f.write_str("The browser closed the storage connection. Reload the page.")
+            }
         }
     }
 }
@@ -344,6 +349,14 @@ fn upgrade(db: &IdbDatabase, old_version: u32, _transaction: &IdbTransaction) ->
 
 thread_local! {
     static DB: RefCell<Option<IdbDatabase>> = const { RefCell::new(None) };
+    static OPENED: Cell<bool> = const { Cell::new(false) };
+    static LOST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the latest transaction could not be started on a connection that had worked before. A
+/// tool then offers a reload, because a retry has nothing else to try.
+pub fn connection_lost() -> bool {
+    LOST.get()
 }
 
 async fn database() -> Result<IdbDatabase> {
@@ -361,14 +374,17 @@ async fn database() -> Result<IdbDatabase> {
     let db: IdbDatabase = js::idb_open(DB_NAME, DB_VERSION, on_upgrade.unchecked_ref())
         .await?
         .dyn_into()?;
-    // Another tab may need to upgrade later: step aside.
+    // Another tab may need to upgrade later: step aside. The browser can also close the
+    // connection by itself. The next transaction opens another one.
     let close = db.clone();
-    let on_version_change = Closure::<dyn FnMut()>::new(move || {
+    let on_close = Closure::<dyn FnMut()>::new(move || {
         close.close();
         DB.with(|db| *db.borrow_mut() = None);
     });
-    db.set_onversionchange(Some(on_version_change.as_ref().unchecked_ref()));
-    on_version_change.forget();
+    db.set_onversionchange(Some(on_close.as_ref().unchecked_ref()));
+    db.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+    on_close.forget();
+    OPENED.set(true);
     DB.with(|slot| *slot.borrow_mut() = Some(db.clone()));
     Ok(db)
 }
@@ -380,7 +396,22 @@ struct Tx {
 }
 
 impl Tx {
+    /// Starts a transaction. When that fails, the connection is opened again, once: no request
+    /// has been made yet, so nothing can happen twice.
     async fn begin(stores: &[&str], write: bool) -> Result<Tx> {
+        let mut tx = Tx::start(stores, write).await;
+        if tx.is_err() {
+            if let Some(db) = DB.with(|db| db.borrow_mut().take()) {
+                db.close();
+            }
+            tx = Tx::start(stores, write).await;
+        }
+        let lost = tx.is_err() && OPENED.get();
+        LOST.set(lost);
+        if lost { Err(StoreError::Lost) } else { tx }
+    }
+
+    async fn start(stores: &[&str], write: bool) -> Result<Tx> {
         let db = database().await?;
         let names = js_sys::Array::new();
         for name in stores {
@@ -771,13 +802,12 @@ pub async fn set_update_check(record: &UpdateCheckRecord) -> Result<()> {
 }
 
 /// Whether the automatic update check is on. An absent value is on: that is the owner's
-/// default, and a device that never touched the switch keeps it.
-pub async fn auto_update_check_enabled() -> bool {
-    get_meta::<bool>(KEY_AUTO_UPDATE_CHECK)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(true)
+/// default, and a device that never touched the switch keeps it. A read that fails says nothing
+/// about the choice, and the caller must not check.
+pub async fn auto_update_check_enabled() -> Result<bool> {
+    Ok(get_meta::<bool>(KEY_AUTO_UPDATE_CHECK)
+        .await?
+        .unwrap_or(true))
 }
 
 pub async fn set_auto_update_check(enabled: bool) -> Result<()> {

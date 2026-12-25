@@ -24,6 +24,9 @@ pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 pub const UP_TO_DATE: &str = "The library is up to date.";
 const UPDATED: &str = "Library updated.";
 const OTHER_TAB: &str = "Another tab is downloading the library update.";
+const AUTO_UNREAD: &str =
+    "Cast Iron couldn’t read this setting, so it does not check by itself for now.";
+const AUTO_UNSAVED: &str = "Could not save this setting.";
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
 /// asked; a clock that went backwards waits instead of asking again.
@@ -141,8 +144,11 @@ pub struct UpdateCtx {
     pub library_update: RwSignal<Option<LibraryUpdate>>,
     /// When the last check ran, in milliseconds since the Unix epoch.
     pub last_checked: RwSignal<Option<f64>>,
-    /// The Settings switch, "Check for updates automatically". On by default.
-    pub auto: RwSignal<bool>,
+    /// The Settings switch, "Check for updates automatically". On by default. `None` when the
+    /// stored choice could not be read: the app then does not check by itself.
+    pub auto: RwSignal<Option<bool>>,
+    /// Why the switch does not show a stored choice.
+    pub auto_note: RwSignal<&'static str>,
     /// A check is running. Guards against a start event and a visibility event, or a manual
     /// check, from asking the network twice at once.
     pub checking: RwSignal<bool>,
@@ -170,7 +176,8 @@ impl UpdateCtx {
         let ctx = Self {
             library_update: RwSignal::new(None),
             last_checked: RwSignal::new(None),
-            auto: RwSignal::new(true),
+            auto: RwSignal::new(Some(true)),
+            auto_note: RwSignal::new(""),
             checking: RwSignal::new(true),
             phase: RwSignal::new(Phase::Offer),
             progress: RwSignal::new(Progress::default()),
@@ -181,11 +188,11 @@ impl UpdateCtx {
         };
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
-            let auto = store::auto_update_check_enabled().await;
+            let auto = store::auto_update_check_enabled().await.ok();
             if ctx.is_gone() {
                 return;
             }
-            ctx.auto.set(auto);
+            ctx.show_auto(auto);
             if let Some(record) = &record {
                 ctx.last_checked.set(Some(record.last_checked));
                 ctx.show_known(record);
@@ -221,7 +228,7 @@ impl UpdateCtx {
             js::now_ms(),
             self.last_checked.get_untracked(),
             self.app.online.get_untracked(),
-            self.auto.get_untracked(),
+            self.auto.get_untracked() == Some(true),
         ) {
             self.check_now(false);
         }
@@ -328,11 +335,26 @@ impl UpdateCtx {
         Some(result)
     }
 
-    /// Stores the switch and follows it at once. A failed write leaves the default for next time.
+    /// Shows the switch as it was just read from the store. `None` is a read that failed.
+    pub fn show_auto(self, stored: Option<bool>) {
+        self.auto.set(stored);
+        let note = if stored.is_none() { AUTO_UNREAD } else { "" };
+        self.auto_note.set(note);
+    }
+
+    /// Stores the switch and follows it at once. A failed write puts the switch back, as the
+    /// stored choice is still the old one.
     pub fn set_auto(self, enabled: bool) {
-        self.auto.set(enabled);
+        let before = self.auto.get_untracked();
+        self.auto.set(Some(enabled));
+        self.auto_note.set("");
         spawn_local(async move {
-            let _ = store::set_auto_update_check(enabled).await;
+            if store::set_auto_update_check(enabled).await.is_err()
+                && self.auto.try_get_untracked() == Some(Some(enabled))
+            {
+                self.auto.try_set(before);
+                self.auto_note.try_set(AUTO_UNSAVED);
+            }
         });
     }
 

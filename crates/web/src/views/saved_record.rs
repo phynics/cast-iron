@@ -342,11 +342,23 @@ impl Keeper {
             });
             parts.into_any()
         });
+        let reload = button(
+            "btn",
+            "Reload",
+            on(|_| {
+                if let Some(window) = web_sys::window() {
+                    let _ = window.location().reload();
+                }
+            }),
+        );
         let error = tool::derive(move || self.error());
+        // Both follow `failure`, which changes after each new try at the connection.
+        let lost = move || self.can_retry() && store::connection_lost();
         view! {
             <div class="tool-notices">
                 <p class="error" role="alert" hidden=move || error.with(String::is_empty)>{words(error)}</p>
-                {when(tool::derive(move || self.can_retry()), vec![retry])}
+                {when(tool::derive(move || self.can_retry() && !lost()), vec![retry])}
+                {when(tool::derive(lost), vec![reload])}
                 {unreadable}
             </div>
         }

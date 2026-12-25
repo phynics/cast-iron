@@ -753,7 +753,8 @@ fn VersionSection() -> impl IntoView {
             <label class="toggle-row">
                 <input
                     type="checkbox"
-                    prop:checked=move || updates.auto.get()
+                    prop:checked=move || updates.auto.get() == Some(true)
+                    prop:indeterminate=move || updates.auto.get().is_none()
                     on:change=move |event| {
                         let enabled = event
                             .target()
@@ -764,6 +765,9 @@ fn VersionSection() -> impl IntoView {
                 />
                 <span>"Check for updates automatically"</span>
             </label>
+            <p class="error" role="alert" hidden=move || updates.auto_note.get().is_empty()>
+                {move || updates.auto_note.get()}
+            </p>
             <p class="muted">
                 "When this is on, Cast Iron checks only the rules library, once a day while you are online. Downloads always wait for\u{00a0}you."
             </p>

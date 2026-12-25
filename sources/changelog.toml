@@ -30,6 +30,7 @@ app = [
   "Typing the name of a class, race or skill shows its page before rules of the same name.",
   "The app no longer pauses for a moment shortly after it starts on older phones.",
   "The app icon is redrawn: sharp in a browser tab, and without blocks at the edge of the round Android icon.",
+  "Recent searches and the update switch survive a storage failure.",
 ]
 library = []
 
