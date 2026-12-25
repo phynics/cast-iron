@@ -23,8 +23,9 @@ const WITCH = "ref/class/witch";
 const talents = groups.find((group) => group.slug === "rogue-talent")!;
 const advanced = groups.find((group) => group.slug === "advanced-rogue-talent")!;
 
-const switcher = (page: Page) => page.getByRole("navigation", { name: "Sections" });
-const stop = (page: Page, name: string) => switcher(page).getByRole("link", { name, exact: true });
+const index = (page: Page) => page.locator("#page-index-panel");
+/** The parts of the page in its index, without the features under Class features. */
+const parts = (page: Page) => index(page).locator(":scope > ol > li > a");
 const chips = (page: Page) => page.getByRole("navigation", { name: "Option groups" });
 /** The chip or the link row of a group: its label from the start, so `Rogue talents` is not `Advanced rogue talents`. */
 const labelled = (label: string) => new RegExp(`^\\s*${label}`);
@@ -38,10 +39,12 @@ async function openClass(page: Page, id: string, query = "", width = 1280) {
   await expect(page.getByRole("heading", { level: 1, name: corpus.entries.get(id)!.title })).toBeVisible();
 }
 
-test("Rogue has an Options stop with a chip for each group of talents and the options as rows", async ({ page }) => {
+test("Rogue has an Options row in the index with a chip for each group of talents and the options as rows", async ({ page }) => {
   await openClass(page, ROGUE);
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Table", "Features", "Options", "Archetypes", "Favored"]);
-  await expect(stop(page, "Options")).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
+  await expect(parts(page).locator("> span:first-child"))
+    .toHaveText(["Rogue", "Class table", "Class features", "Options", "Archetypes", "Favored class options"]);
+  await expect(parts(page).nth(3)).toHaveAttribute("href", `#/entry/${ROGUE}?s=options`);
+  await expect(parts(page).nth(3).locator(".jump-count")).toHaveText(`${talents.entries.length} + ${advanced.entries.length}`);
   await expect(page.locator('h2[data-class-section="options"]')).toHaveText("Options");
 
   // A chip for each group, with its label and its count. The talents of every level come first and
@@ -237,10 +240,11 @@ test("The options of a higher tier have their own group, which says from which l
   expect(talents.entries).not.toContain(opportunist);
 });
 
-test("A class with no option group has no Options stop and drops an address that names it", async ({ page }) => {
+test("A class with no option group has no Options row in the index and drops an address that names it", async ({ page }) => {
   expect(groups.some((group) => group.classes.includes(FIGHTER))).toBe(false);
   await openClass(page, FIGHTER, "?s=options");
-  await expect(switcher(page).getByRole("link")).toHaveText(["Overview", "Table", "Features", "Archetypes", "Favored"]);
+  await expect(parts(page).locator("> span:first-child"))
+    .toHaveText(["Fighter", "Class table", "Class features", "Archetypes", "Favored class options"]);
   await expect(page.locator('[data-class-section="options"]')).toHaveCount(0);
   await expect(page.locator(".opt-section")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${FIGHTER}`);
@@ -253,8 +257,8 @@ test("At 390 px the chips and the list fit the screen", async ({ page }) => {
     () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  // Five links share one row, so the sticky bar keeps the height every section's scroll margin assumes.
-  expect((await switcher(page).boundingBox())!.height).toBeLessThan(64);
+  // The bar is one line, so it keeps the height every section's scroll margin assumes.
+  expect((await page.locator(".page-index-bar").boundingBox())!.height).toBeLessThan(64);
   // The chips are one row that scrolls sideways, not a page that does.
   const chip = (await chips(page).getByRole("link").first().boundingBox())!;
   expect(chip.height).toBeGreaterThanOrEqual(44);
@@ -381,10 +385,10 @@ const releaseShards = (page: Page) =>
 const nextFrames = (page: Page) =>
   page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
-/** The top of an element in the view, and the bottom of the sticky bar. */
+/** The top of an element in the view, and the bottom of the masthead: a wide page has no bar. */
 const viewTop = (page: Page, selector: string) =>
   page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().top));
-const barBottom = (page: Page) => switcher(page).evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+const barBottom = (page: Page) => page.locator("header.app-header").evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
 
 /** Waits until two reads a frame apart agree, and returns that read. */
 async function settled(page: Page, read: () => Promise<number>): Promise<number> {
@@ -416,9 +420,9 @@ async function expectStays(page: Page, read: () => Promise<number>, before: numb
 
 const wizardRows = () => groups.find((group) => group.classes.includes(WIZARD))!.entries.length;
 
-test("A jump to a later stop stays put when the section's rows arrive", async ({ page }) => {
+test("A jump to a later part stays put when the section's rows arrive", async ({ page }) => {
   await holdShards(page);
-  for (const target of ["archetypes", "spells"]) {
+  for (const target of ["archetypes", "favored-class-bonuses"]) {
     await openClass(page, WIZARD, `?s=${target}`);
     // The section is still its `Loading` line when the page has jumped.
     await expect(countLine(page)).toContainText("Loading");
@@ -452,7 +456,7 @@ test("A heading anchor below the section stays put when the section's rows arriv
 test("A quick jump to Archetypes before the rows arrive stays put when they do", async ({ page }) => {
   await holdShards(page);
   await openClass(page, WIZARD);
-  await stop(page, "Archetypes").click();
+  await parts(page).filter({ hasText: "Archetypes" }).click();
   await expect(countLine(page)).toContainText("Loading");
   const read = () => viewTop(page, '[data-class-section="archetypes"]');
   const before = await settled(page, read);

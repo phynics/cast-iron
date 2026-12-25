@@ -14,6 +14,13 @@ const rowOf = (page: Page, label: string) =>
   card(page).locator(".stat-row").filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) });
 const rowTexts = (page: Page) =>
   card(page).locator(".stat-row dt").allTextContents();
+/** The four numbers of the strip. The value is drawn beside the words that a screen reader has. */
+const cellOf = (page: Page, label: string) =>
+  card(page).locator(".strip-class .stat-cell").filter({ has: page.locator("dt", { hasText: new RegExp(`^${label}$`) }) });
+const cellTexts = (page: Page) =>
+  card(page).locator(".strip-class .stat-cell dt").allTextContents();
+const CELLS = ["Hit Die", "Attack", "Good saves", "Skill ranks"];
+const spellBox = (page: Page, name: string) => page.getByRole("navigation", { name: `${name} spells`, exact: true });
 const overflow = (page: Page) =>
   page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
 
@@ -42,26 +49,26 @@ test("Wizard's summary card holds the class basics at 390 px", async ({ page }) 
   const wizard = entryOf("ref/class/wizard");
   await openClass(page, "ref/class/wizard", width);
 
+  expect(await cellTexts(page)).toEqual(CELLS);
   expect(await rowTexts(page)).toEqual([
-    "Hit Die",
-    "Base attack",
-    "Good saves",
-    "Skill ranks",
     "Class skills",
     "Alignment",
     "Starting wealth",
     "Spellcasting",
   ]);
-  await expect(rowOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
-  await expect(rowOf(page, "Base attack").locator("dd")).toContainText("Poor");
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Will");
-  await expect(rowOf(page, "Skill ranks").locator("dd")).toContainText(wizard.fields.skill_ranks);
+  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+½+1/2 per level");
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
+  await expect(cellOf(page, "Skill ranks").locator("dd")).toHaveText("2 + Int");
+  // One strip: the four stand in one line.
+  const tops = await card(page).locator(".strip-class .stat-cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
   await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("2d6");
   await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
-  const list = rowOf(page, "Spellcasting").getByRole("link", { name: "Wizard spell list" });
-  await expect(list).toHaveAttribute("href", "#/spells/Wizard");
-  expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The spell list has its box under the card, and the row is text (#1082).
+  await expect(rowOf(page, "Spellcasting").getByRole("link")).toHaveCount(0);
+  await expect(spellBox(page, "Wizard").getByRole("link").first()).toHaveAttribute("href", "#/spells/Wizard");
 
   // The card is a stat block: its lines stand between two rules, with no bar at the left.
   expect(await card(page).locator(".stat-frame").evaluate((el) => {
@@ -70,9 +77,9 @@ test("Wizard's summary card holds the class basics at 390 px", async ({ page }) 
   })).toEqual(["2px", "2px", "0px"]);
 
   // Class skills are shown directly in the card without a disclosure (#788).
-  const skills = rowOf(page, "Class skills").locator(".class-skill-list");
-  await expect(skills.getByText("Spellcraft")).toBeVisible();
-  await expect(skills.locator("li").first()).toContainText("Fly");
+  const skills = rowOf(page, "Class skills").locator("dd");
+  await expect(skills).toContainText("Spellcraft");
+  await expect(skills).toHaveText(/^Dex Fly; Int Appraise, /);
   await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
 
   // The card replaces the printed basics: none of them shows again in the body.
@@ -94,18 +101,15 @@ test("Fighter's summary card has no spellcasting row at 390 px", async ({ page }
   const fighter = entryOf("ref/class/fighter");
   await openClass(page, "ref/class/fighter", width);
 
+  expect(await cellTexts(page)).toEqual(CELLS);
   expect(await rowTexts(page)).toEqual([
-    "Hit Die",
-    "Base attack",
-    "Good saves",
-    "Skill ranks",
     "Class skills",
     "Alignment",
     "Starting wealth",
   ]);
-  await expect(rowOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(rowOf(page, "Base attack").locator("dd")).toContainText("Good");
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Fortitude");
+  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1 per level");
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
@@ -116,26 +120,26 @@ test("Wizard's summary card holds the class basics at 1280 px", async ({ page })
   const wizard = entryOf("ref/class/wizard");
   await openClass(page, "ref/class/wizard", width);
 
+  expect(await cellTexts(page)).toEqual(CELLS);
   expect(await rowTexts(page)).toEqual([
-    "Hit Die",
-    "Base attack",
-    "Good saves",
-    "Skill ranks",
     "Class skills",
     "Alignment",
     "Starting wealth",
     "Spellcasting",
   ]);
-  await expect(rowOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
-  await expect(rowOf(page, "Base attack").locator("dd")).toContainText("Poor");
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Will");
-  await expect(rowOf(page, "Skill ranks").locator("dd")).toContainText(wizard.fields.skill_ranks);
+  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+½+1/2 per level");
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
+  await expect(cellOf(page, "Skill ranks").locator("dd")).toHaveText("2 + Int");
+  // One strip: the four stand in one line.
+  const tops = await card(page).locator(".strip-class .stat-cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
   await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("2d6");
   await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
-  const list = rowOf(page, "Spellcasting").getByRole("link", { name: "Wizard spell list" });
-  await expect(list).toHaveAttribute("href", "#/spells/Wizard");
-  expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The spell list has its box under the card, and the row is text (#1082).
+  await expect(rowOf(page, "Spellcasting").getByRole("link")).toHaveCount(0);
+  await expect(spellBox(page, "Wizard").getByRole("link").first()).toHaveAttribute("href", "#/spells/Wizard");
 
   // The card is a stat block: its lines stand between two rules, with no bar at the left.
   expect(await card(page).locator(".stat-frame").evaluate((el) => {
@@ -144,9 +148,9 @@ test("Wizard's summary card holds the class basics at 1280 px", async ({ page })
   })).toEqual(["2px", "2px", "0px"]);
 
   // Class skills are shown directly in the card without a disclosure (#788).
-  const skills = rowOf(page, "Class skills").locator(".class-skill-list");
-  await expect(skills.getByText("Spellcraft")).toBeVisible();
-  await expect(skills.locator("li").first()).toContainText("Fly");
+  const skills = rowOf(page, "Class skills").locator("dd");
+  await expect(skills).toContainText("Spellcraft");
+  await expect(skills).toHaveText(/^Dex Fly; Int Appraise, /);
   await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
 
   // The card replaces the printed basics: none of them shows again in the body.
@@ -168,18 +172,15 @@ test("Fighter's summary card has no spellcasting row at 1280 px", async ({ page 
   const fighter = entryOf("ref/class/fighter");
   await openClass(page, "ref/class/fighter", width);
 
+  expect(await cellTexts(page)).toEqual(CELLS);
   expect(await rowTexts(page)).toEqual([
-    "Hit Die",
-    "Base attack",
-    "Good saves",
-    "Skill ranks",
     "Class skills",
     "Alignment",
     "Starting wealth",
   ]);
-  await expect(rowOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(rowOf(page, "Base attack").locator("dd")).toContainText("Good");
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Fortitude");
+  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
+  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1 per level");
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
   await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
@@ -189,18 +190,19 @@ test("A hybrid, a prestige class and an NPC class show only the rows they have a
   await installLibrary(page);
 
   // Arcanist: no printed `Spell list:` block, so the tradition, style and key ability come from
-  // its Spells feature, and the list link ends the row.
+  // its Spells feature.
   await openClass(page, "ref/class/arcanist", 390);
   await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
-  await expect(rowOf(page, "Spellcasting").getByRole("link", { name: "Arcanist spell list" })).toBeVisible();
-  await expect(rowOf(page, "Base attack").locator("dd")).toContainText("Poor");
+  await expect(spellBox(page, "Arcanist")).toBeVisible();
+  await expect(cellOf(page, "Attack").locator("dd")).toContainText("+½");
 
   // Eldritch Knight: Hit Die, attack, saves and skill ranks. Its alignment is a paragraph of
   // prose, so it stays in the body and the card has no Alignment row.
   await openClass(page, "ref/pclass/eldritch-knight", 390);
-  expect(await rowTexts(page)).toEqual(["Hit Die", "Base attack", "Good saves", "Skill ranks"]);
-  await expect(rowOf(page, "Hit Die").locator("dd")).toHaveText("d10");
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Fortitude");
+  expect(await cellTexts(page)).toEqual(CELLS);
+  expect(await rowTexts(page)).toEqual([]);
+  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText("d10");
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
   expect(await introLabels(page)).toContain("Alignment:");
   expect(await introLabels(page)).not.toContain("Hit Die:");
   // The body's headings were stored as h3; the shallowest of a body renders as h2 (#12, L3).
@@ -208,22 +210,23 @@ test("A hybrid, a prestige class and an NPC class show only the rows they have a
 
   // Adept (NPC): printed in sections, so the card keeps what the table and the typed fields say.
   await openClass(page, "ref/npcclass/adept", 390);
-  expect(await rowTexts(page)).toEqual(["Hit Die", "Base attack", "Good saves", "Skill ranks", "Spellcasting"]);
-  await expect(rowOf(page, "Good saves").locator("dd")).toHaveText("Will");
+  expect(await cellTexts(page)).toEqual(CELLS);
+  expect(await rowTexts(page)).toEqual(["Spellcasting"]);
+  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
   await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Divine, prepared · Wisdom");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
 // The casters without a printed `Spell list:` block read their row from the Spells feature. A part
-// the text does not state plainly stays out: the Investigator has no spellcasting section. The
+// the text does not state plainly stays out: the Investigator has no spellcasting section, so its
+// card has no row and the box alone names the list. The
 // Bloodrager's save DC names Charisma from corpus v0.1.25 (#435).
 async function spellcastingRow(page: Page, id: string, name: string, line: string | null) {
   await installLibrary(page);
   await openClass(page, id, 390);
-  const dd = rowOf(page, "Spellcasting").locator("dd");
-  await expect(dd.getByRole("link", { name: `${name} spell list` })).toBeVisible();
-  if (line) await expect(dd).toContainText(line);
-  else await expect(dd).toHaveText(`${name} spell list`);
+  await expect(spellBox(page, name)).toBeVisible();
+  if (line) await expect(rowOf(page, "Spellcasting").locator("dd")).toHaveText(line);
+  else await expect(rowOf(page, "Spellcasting")).toHaveCount(0);
 }
 
 test("Paladin's summary card Spellcasting row reads Divine, prepared · Charisma", async ({ page }) => {
@@ -254,16 +257,17 @@ test("Spontaneous classes do not read as prepared casters", async ({ page }) => 
   ]) {
     await spellcastingRow(page, id, name, line);
   }
-  // The library links no list page to this class, so its row is the style alone.
+  // A prestige class with a list of its own has the box too.
   await openClass(page, "ref/pclass/red-mantis-assassin", 390);
   await expect(rowOf(page, "Spellcasting").locator("dd")).toHaveText("Arcane, spontaneous · Charisma");
+  await expect(spellBox(page, "Red Mantis Assassin")).toBeVisible();
 });
 
 test("Alchemist's summary card Spellcasting row reads Prepared · Intelligence", async ({ page }) => {
   await spellcastingRow(page, "ref/class/alchemist", "Alchemist", "Prepared · Intelligence");
 });
 
-test("Investigator's summary card Spellcasting row reads the list link only", async ({ page }) => {
+test("Investigator's summary card has no Spellcasting row, and its spell list box stands under it", async ({ page }) => {
   await spellcastingRow(page, "ref/class/investigator", "Investigator", null);
 });
 
