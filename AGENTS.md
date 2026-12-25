@@ -20,7 +20,7 @@ On Nix hosts, run each command inside the dev shell: `devenv shell -- <command>`
 | Install Trunk (once) | `cargo install trunk --locked` |
 | Get the pinned corpus | `cargo xtask fetch-sources` (downloads `phynics/cast-iron-data`; verifies the tree hash in `sources/corpus.toml`) |
 | Compile the library | `cargo xtask content` (reads the pinned corpus; writes `generated/content/`) |
-| Build the site into `dist/` | `cargo xtask build-site` (`--public-url /` for a root path) |
+| Build the site into `dist/` | `cargo xtask build-site` |
 | Check the library and WASM sizes against the budget | `cargo xtask size-budget` (after `build-site`; limits in `sources/size-budget.toml`; see `docs/releasing.md`) |
 | Regenerate the canonical top-50 ranking golden (every corpus-pin PR, after `cargo xtask content`) | `cargo xtask search-golden` (rewrites `crates/search/tests/golden/canonical-top50.txt`; read its diff for ranking regressions. `cargo test -p cast-iron-search` fails when the golden names another corpus commit than `sources/corpus.toml`; the ranking comparison runs in CI's `Content compiler` job with `CAST_IRON_REQUIRE_CANONICAL=1`, so a missing index fails there) |
 | Print a tree hash (to bump the corpus pin) | `cargo xtask corpus-tree-hash <dir>` |
@@ -71,7 +71,7 @@ The retired upstream import and the PSRD library build are preserved at the git 
 6. Excluded or rejected material must appear in the coverage report. Record it in `exclusions.toml` in the corpus; never drop it silently.
 7. A partly installed library must never show as ready. Verify hashes before activation. The active library stays usable until a replacement is verified.
 8. JavaScript stays limited to `web/sw.js` and the small bridge in `crates/web/js/`. Put logic that can be tested natively in Rust.
-9. All asset URLs are relative to the document base, because the app runs under a project path (`/cast-iron/`).
+9. One build runs in any folder of a host: `/`, `/cast-iron/` or deeper. Every address in the built files is relative (`<base href="./">`), and the service worker takes its paths from its own scope. Never write a path that starts with `/`. Two copies on one origin share one library, so give each copy its own host name or port (`docs/decisions/2026-12-25-one-build-runs-in-any-folder.md`).
 10. Do not ship artwork. Paizo Product Identity (names, deities, characters, setting prose) ships only under Paizo's Community Use Policy: every entry carries the `legal#community-use` notice path, and the legal page keeps the Community Use notice. Never imply official status (rule 11). Read `docs/research/licensing-audit.md` before adding a source, plus `docs/research/pf-data-licensing.md` for anything from the Pf Data corpus. Keep `legal.toml` in the corpus complete (Section 15 notices, dataset pins) and `LICENSES/README.md` accurate.
 11. The app must not use the Pathfinder logo, and must not claim official status or compatibility.
 12. Entries enter the library only by editing the corpus repository (`phynics/cast-iron-data`) and bumping the pin in `sources/corpus.toml`. Each new publication needs a row in the corpus `publications.toml` with attribution. OGL sources need their exact Section 15 notice or a `notice_pending` decision. Paizo Blog text covered by the Community Use Policy may use an explicit CUP-only basis in `legal.toml`; mixed sources name both bases. `corpus-check` validates the declared basis. Never copy upstream renderer code or artwork; ORC-licensed PF2 material stays out of scope.
@@ -110,7 +110,7 @@ Owner rules (decisions `docs/decisions/2026-11-17-test-scope-owner-rules-of-2026
 | `scripts/check-changelog.py`, `scripts/test-check-changelog.py` | `python3 scripts/test-check-changelog.py` | No |
 | `scripts/merge-pr.py`, `scripts/test-merge-pr.py` | `python3 scripts/test-merge-pr.py`, and a preview (no `--merge`) on a real PR | No |
 | Rust outside `crates/web`: compiler, corpus, schema, search, xtask | `cargo xtask check`. Also `cargo xtask content` when the compiler, the schema, or the corpus pin changed | Only when the change bumps `SCHEMA_VERSION` or `INDEX_FORMAT_VERSION` |
-| UI: `crates/web`, `web/`, `tests/e2e` | `cargo xtask check`, then at most one spec (see Locally): `cargo xtask build-site --public-url /cast-iron/` and `--project=chromium` (add `--project=mobile-chromium` when `playwright.config.ts` lists the spec there) | No |
+| UI: `crates/web`, `web/`, `tests/e2e` | `cargo xtask check`, then at most one spec (see Locally): `cargo xtask build-site` and `--project=chromium` (add `--project=mobile-chromium` when `playwright.config.ts` lists the spec there) | No |
 | Service worker, installer, storage, offline (`web/sw.js`, `install.rs`, `content_cache.rs`, `store.rs`) | The UI checks, plus `--project=webkit` on that one spec | Yes |
 | Corpus pin (`sources/corpus.toml`) | `cargo xtask check`, `cargo xtask content` and `cargo xtask search-golden`. At most one spec, the one the feature map selects for the content that changed | No |
 
