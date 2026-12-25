@@ -5888,7 +5888,8 @@ input::placeholder {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  /* It does not grow with large text, which needs the width at 320 px. */
+  gap: 12px;
   min-height: 0;
   max-width: var(--book-column);
   margin: 0;

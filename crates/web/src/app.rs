@@ -883,6 +883,7 @@ fn RouteView() -> impl IntoView {
         // Other screens rebuild their discovery snapshot after a saved selection change.
         // Manage books and a book page write the selection themselves, so they stay mounted too:
         // a rebuild after each toggle would drop focus and the scroll position.
+        // Settings restores a backup, and its answer and `Undo` stand on the page.
         let selection = if matches!(
             route,
             Route::Books { .. }
@@ -891,6 +892,7 @@ fn RouteView() -> impl IntoView {
                 | Route::BooksManage { .. }
                 | Route::Book { .. }
                 | Route::BookChapter { .. }
+                | Route::Settings
         ) {
             0
         } else {
