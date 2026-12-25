@@ -8254,6 +8254,15 @@ label.choice-row {
   margin-block-end: var(--space-3);
 }
 
+/* The one note of this row says that the choice is missing. */
+#attack-kind small {
+  color: var(--error);
+}
+
+.tool-sheet-body > .tool-note + .tool-rows {
+  margin-block-start: var(--space-3);
+}
+
 /* Where a new weapon comes from: a bar over the rows, without a visible name. */
 .tool-source > .tool-segments {
   min-block-size: 0;
