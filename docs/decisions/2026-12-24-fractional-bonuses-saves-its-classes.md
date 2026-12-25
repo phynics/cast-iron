@@ -21,6 +21,10 @@ each class, how a class advances behind its name, and saved entries.
   other tab has changed the record, and a record that cannot be read stays until the reader deletes it.
   `Keeper` in `views/saved_record.rs` holds these rules for any tool. It knows only texts, so the binary has
   one copy. The attack routine and the Spellcasting worksheet still have their own.
+- **Another tab wins at once.** When a write finds the record of another tab, the page takes that record and
+  says that the last change is not saved. It does not wait for `Retry`, as the attack routine does: until then
+  each further change would be on screen and nowhere else. A later read that fails keeps the classes and the
+  next write, which compares the stored text anyway.
 - **What the class table said is saved with the class.** The totals so need no read of the library, and a
   class of a book that the reader has turned off still counts. A later correction in the library does not
   change a saved class. To take it, the reader removes the class and adds it again.
