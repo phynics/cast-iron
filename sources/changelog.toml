@@ -36,6 +36,7 @@ app = [
   "Dark in Settings has the same background as a dark system.",
   "Class pages link to the bonus spells for a high ability below the spells per day.",
   "Tools and book pages read less when you return to them.",
+  "The attack routine no longer loses changes after a failed read of the characters.",
 ]
 library = []
 

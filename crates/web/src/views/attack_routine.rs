@@ -4,7 +4,6 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::attack_routine::*;
-use crate::focus_guard::focus_by_id;
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
@@ -186,7 +185,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     // Another tab may have changed the characters while this one was out of view.
     crate::views::util::on_return(move || session.refresh_on_mount());
     // It stays while the record is read again, so that the page keeps its rows and what is open.
-    let ready = memo(move || session.can_edit() || session.error().is_some());
+    let ready = memo(move || session.keeper.is_ready());
     crate::views::util::effect(move || {
         if ready.get() {
             page.values_open
@@ -198,9 +197,8 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         sheet.track();
         page.dropped.set(None);
     });
-    let corrupt = memo(move || session.corrupt());
     let tool = live(move || {
-        if ready.get() && corrupt.with(Option::is_none) {
+        if ready.get() {
             main_parts(page)
         } else {
             ().into_any()
@@ -221,10 +219,12 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     };
     let parts = vec![
         head.into_fresh(),
-        problems(page, corrupt),
+        session
+            .keeper
+            .problems(TITLE, on(move |opener| page.ask_reset(opener))),
         announcer(
             "attack-announcement",
-            derive(move || session.can_edit()),
+            derive(move || session.keeper.is_ready()),
             memo(move || sequence.with(Sequence::spoken)),
         ),
         tool,
@@ -234,42 +234,6 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         <div class="wide tool-page attack-page">
             <div class="attack-view">{parts}</div>
             {page.sheets.dialog_with(notices, move || page.resume_any())}
-        </div>
-    }
-    .into_fresh()
-}
-
-/// What went wrong with the saved characters, and the way out.
-fn problems(page: Page, corrupt: Memo<Option<(String, String)>>) -> AnyView {
-    let session = page.session;
-    let retry = button(
-        "btn",
-        "Retry",
-        on(move |_| {
-            // The button goes away when the retry works.
-            focus_by_id(TITLE);
-            session.retry();
-        }),
-    );
-    let recovery = live(move || {
-        let recovery = corrupt.get().map(|(message, raw)| {
-            let delete = button("btn", "Delete saved characters", on(move |opener| page.ask_reset(opener)));
-            crate::views::saved_record::recovery(
-                "Your saved characters can't be read",
-                "Copy the saved data below if you want to keep a copy, then delete the saved characters to start fresh.",
-                view! { <div class="actions">{delete}</div> }.into_any(),
-                &message,
-                &raw,
-            )
-        });
-        recovery.into_any()
-    });
-    let error = derive(move || session.error().unwrap_or_default());
-    view! {
-        <div class="attack-notices">
-            <p class="error" role="alert" hidden=move || error.with(String::is_empty)>{words(error)}</p>
-            {when(derive(move || session.can_retry()), vec![retry])}
-            {recovery}
         </div>
     }
     .into_fresh()

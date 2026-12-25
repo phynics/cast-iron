@@ -2,7 +2,6 @@
 //! other tab has changed it, and never overwrite one that cannot be read.
 
 use leptos::{prelude::*, task::spawn_local};
-use serde::Serialize;
 
 use super::fresh::IntoFresh;
 use super::tool::{self, Opener, button, live, memo, on, when, words};
@@ -22,20 +21,6 @@ pub async fn read(key: &str, what: &str) -> Result<Option<String>, Failure> {
     store::get_meta::<String>(key)
         .await
         .map_err(|error| Failure::Read(format!("Could not read the saved {what}. {error}")))
-}
-
-/// Writes the record if the stored text is still `expected`, and gives the text it wrote. `None`
-/// says that another tab has changed the record, and that nothing was written.
-pub async fn commit<T: Serialize>(
-    key: &str,
-    what: &str,
-    expected: Option<&str>,
-    record: &T,
-) -> Result<Option<String>, Failure> {
-    let raw = serde_json::to_string(record)
-        .map_err(|error| Failure::Validation(format!("Could not encode the {what}. {error}")))?;
-    let other = commit_text(key, what, expected, &raw).await?;
-    Ok(other.is_none().then_some(raw))
 }
 
 /// Writes the text if the stored one is still `expected`. Else it writes nothing and gives the
@@ -64,8 +49,7 @@ pub fn recovery(title: &str, help: &str, actions: AnyView, message: &str, raw: &
     .into_any()
 }
 
-/// Keeps the record of a tool as the attack routine keeps its own: it reads the record on a visit,
-/// and writes it after each change. When another tab has changed the record, it puts that one on
+/// Keeps the record of a tool: it reads the record on a visit, and writes it after each change. When another tab has changed the record, it puts that one on
 /// screen and says so. What is on screen is thus always saved, being saved, or under a failure that
 /// `Retry` writes. It knows only texts, so one copy serves every kind of record.
 #[derive(Clone, Copy)]
@@ -139,6 +123,10 @@ impl Keeper {
             matches!(failure, Some(Failure::Read(_) | Failure::Corrupt { .. }))
         };
         self.was_read.get() && !self.failure.with(unread)
+    }
+
+    pub(crate) fn has_failed(self) -> bool {
+        self.failure.with(Option::is_some)
     }
 
     pub(crate) fn corrupt(self) -> Option<(String, String)> {

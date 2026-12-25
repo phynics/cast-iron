@@ -8735,7 +8735,7 @@ label.choice-row {
     gap: 0 var(--space-5);
   }
 
-  .attack-view > :is(.tool-head, .attack-notices, .tool-toast) {
+  .attack-view > :is(.tool-head, .tool-notices, .tool-toast) {
     grid-column: 1 / -1;
   }
 
