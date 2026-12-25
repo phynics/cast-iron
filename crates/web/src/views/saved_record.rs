@@ -34,19 +34,21 @@ pub async fn commit<T: Serialize>(
 ) -> Result<Option<String>, Failure> {
     let raw = serde_json::to_string(record)
         .map_err(|error| Failure::Validation(format!("Could not encode the {what}. {error}")))?;
-    commit_text(key, what, expected, raw).await
+    let other = commit_text(key, what, expected, &raw).await?;
+    Ok(other.is_none().then_some(raw))
 }
 
+/// Writes the text if the stored one is still `expected`. Else it writes nothing and gives the
+/// stored one, `Some(None)` for no record.
 async fn commit_text(
     key: &str,
     what: &str,
     expected: Option<&str>,
-    raw: String,
-) -> Result<Option<String>, Failure> {
-    let matches = store::compare_meta(key, expected, &raw)
+    raw: &str,
+) -> Result<Option<Option<String>>, Failure> {
+    store::compare_meta(key, expected, raw)
         .await
-        .map_err(|error| Failure::Retryable(format!("Could not save the {what}. {error}")))?;
-    Ok(matches.then_some(raw))
+        .map_err(|error| Failure::Retryable(format!("Could not save the {what}. {error}")))
 }
 
 /// The page for a record that cannot be read: what happened, the way out, and the stored text.
@@ -63,8 +65,9 @@ pub fn recovery(title: &str, help: &str, actions: AnyView, message: &str, raw: &
 }
 
 /// Keeps the record of a tool as the attack routine keeps its own: it reads the record on a visit,
-/// writes it after each change, and stops writing when another tab has changed it. It knows only
-/// texts, so one copy serves every kind of record.
+/// and writes it after each change. When another tab has changed the record, it puts that one on
+/// screen and says so. What is on screen is thus always saved, being saved, or under a failure that
+/// `Retry` writes. It knows only texts, so one copy serves every kind of record.
 #[derive(Clone, Copy)]
 pub(crate) struct Keeper {
     key: &'static str,
@@ -73,8 +76,8 @@ pub(crate) struct Keeper {
     text: Signal<String>,
     /// Puts the text of a record on screen, or says why it cannot be read.
     take: Callback<String, Result<(), String>>,
-    /// The stored text that this tab last read or wrote. `None` until it is read, and after
-    /// another tab has changed it.
+    /// The stored text that this tab last read or wrote. `None` until it is read. A later read that
+    /// fails leaves it: a write compares it with what is stored.
     record: RwSignal<Option<Option<String>>>,
     /// Whether the page has the saved work on screen. Before that, a change would be lost to the
     /// record that `Retry` finds.
@@ -86,6 +89,8 @@ pub(crate) struct Keeper {
     /// There was a change while a write was under way.
     again: RwSignal<bool>,
     failure: RwSignal<Option<Failure>>,
+    /// The last change found the record of another tab, which is on screen now.
+    replaced: RwSignal<bool>,
 }
 
 impl Keeper {
@@ -107,6 +112,7 @@ impl Keeper {
             saving: RwSignal::new(false),
             again: RwSignal::new(false),
             failure: RwSignal::new(None),
+            replaced: RwSignal::new(false),
         }
     }
 
@@ -114,16 +120,16 @@ impl Keeper {
     pub(crate) fn follow(self) {
         super::util::effect(move || {
             let text = self.text.get();
-            if self.can_edit() && self.known.with_value(|known| *known != text) {
+            if self.record.with(Option::is_some) && self.known.with_value(|known| *known != text) {
                 self.persist();
             }
         });
     }
 
-    /// Whether the record is read and no other tab has changed it. It stays so while a later visit
-    /// reads the record again.
-    fn can_edit(self) -> bool {
-        self.record.with(Option::is_some)
+    /// Whether the screen has a change that is not saved.
+    fn is_unsaved(self) -> bool {
+        let text = self.text.get_untracked();
+        self.record.with_untracked(Option::is_some) && self.known.with_value(|known| *known != text)
     }
 
     /// Whether the page can show the saved work. It stays so when a later read or a write fails.
@@ -145,6 +151,10 @@ impl Keeper {
 
     fn error(self) -> String {
         self.failure.with(|failure| match failure {
+            None if self.replaced.get() => format!(
+                "The {0} changed in another tab, so your last change was not saved. This page now shows the saved {0}.",
+                self.what
+            ),
             None => String::new(),
             Some(
                 Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
@@ -159,13 +169,13 @@ impl Keeper {
     /// Reads the record on a visit, as another tab may have changed it. A write that failed waits
     /// for `Retry`: a read would drop what it holds.
     pub(crate) fn refresh(self) {
-        if !self.saving.get_untracked() && !untrack(|| self.can_retry()) {
+        if !self.saving.get_untracked() && !self.is_unsaved() {
             self.load();
         }
     }
 
     fn retry(self) {
-        if self.record.with_untracked(Option::is_some) {
+        if self.is_unsaved() {
             self.persist();
         } else {
             self.load();
@@ -178,12 +188,12 @@ impl Keeper {
         }
         self.loading.set(true);
         // After a reload the page keeps its place until the rows of the first read are there.
-        let part = untrack(|| !self.can_edit()).then(crate::route::late_part);
+        let first = self.record.with_untracked(Option::is_none);
+        let part = first.then(crate::route::late_part);
         spawn_local(async move {
             match read(self.key, self.what).await {
                 Ok(raw) => self.accept(raw),
                 Err(failure) => {
-                    self.record.try_set(None);
                     self.failure.try_set(Some(failure));
                 }
             }
@@ -198,23 +208,52 @@ impl Keeper {
         let changed = self
             .record
             .try_with_untracked(|known| known.as_ref() != Some(&raw));
-        if changed != Some(true) {
-            return;
-        }
-        // Without a record, what the reader has done already is a change.
-        if let Some(stored) = &raw {
-            if let Err(message) = self.take.run(stored.clone()) {
-                let raw = stored.clone();
-                self.record.set(None);
-                self.failure.set(Some(Failure::Corrupt { message, raw }));
+        match changed {
+            None => return,
+            Some(false) => {
+                // The read that failed before did not hide a change, and nothing waits for `Retry`.
+                let of_read = self
+                    .failure
+                    .with_untracked(|failure| matches!(failure, Some(Failure::Read(_))));
+                if of_read || !self.is_unsaved() {
+                    self.failure.set(None);
+                }
                 return;
             }
-            // An older record stays as it is until the reader changes something.
-            self.known.set_value(self.text.get_untracked());
+            Some(true) => {}
+        }
+        // Without a record, what the reader has done already is a change.
+        if let Some(stored) = &raw
+            && !self.show(stored)
+        {
+            return;
         }
         self.failure.set(None);
+        self.replaced.set(false);
         self.was_read.set(true);
         self.record.set(Some(raw));
+    }
+
+    /// Puts a stored text on screen. Returns whether it can be read.
+    fn show(self, stored: &str) -> bool {
+        if let Err(message) = self.take.run(stored.into()) {
+            let raw = stored.into();
+            self.record.set(None);
+            self.failure.set(Some(Failure::Corrupt { message, raw }));
+            return false;
+        }
+        // An older record stays as it is until the reader changes something.
+        self.known.set_value(self.text.get_untracked());
+        true
+    }
+
+    /// Takes the record of another tab that a write found. The change on screen gives way to it, and
+    /// the page says so: nothing that the reader does next is lost.
+    fn give_way(self, stored: String) {
+        if self.show(&stored) {
+            self.record.set(Some(Some(stored)));
+            self.replaced.set(true);
+        }
     }
 
     /// Writes what is on screen. A change during a write is written after it.
@@ -228,36 +267,39 @@ impl Keeper {
         };
         self.saving.set(true);
         self.failure.set(None);
+        self.replaced.set(false);
         spawn_local(async move {
             loop {
                 self.again.try_set(false);
                 let Some(text) = self.text.try_get_untracked() else {
                     return;
                 };
-                match commit_text(self.key, self.what, expected.as_deref(), text).await {
-                    Ok(Some(raw)) => {
-                        self.known.try_set_value(raw.clone());
-                        expected = Some(raw);
-                        self.record.try_set(Some(expected.clone()));
-                        if self.again.try_get_untracked() != Some(true) {
+                let wrote = commit_text(self.key, self.what, expected.as_deref(), &text).await;
+                if self.record.try_with_untracked(|_| ()).is_none() {
+                    return;
+                }
+                match wrote {
+                    Ok(None) => {
+                        self.known.set_value(text.clone());
+                        expected = Some(text);
+                        self.record.set(Some(expected.clone()));
+                        if !self.again.get_untracked() {
                             break;
                         }
                     }
-                    Ok(None) => {
-                        let what = self.what;
-                        self.record.try_set(None);
-                        self.failure.try_set(Some(Failure::Retryable(format!(
-                            "The {what} changed in another tab, so your last change was not saved. Retry to load the saved {what}."
-                        ))));
+                    // The record is gone, so there is nothing to give way to.
+                    Ok(Some(None)) => expected = None,
+                    Ok(Some(Some(stored))) => {
+                        self.give_way(stored);
                         break;
                     }
                     Err(failure) => {
-                        self.failure.try_set(Some(failure));
+                        self.failure.set(Some(failure));
                         break;
                     }
                 }
             }
-            self.saving.try_set(false);
+            self.saving.set(false);
         });
     }
 
@@ -338,7 +380,7 @@ mod tests {
             // Nothing is saved yet: what the reader did before the read ended is a change.
             word.set("early".into());
             keeper.accept(None);
-            assert!(keeper.can_edit());
+            assert!(keeper.is_unsaved());
             assert_ne!(keeper.known.get_value(), "early");
 
             keeper.accept(Some("axe".into()));
@@ -350,7 +392,7 @@ mod tests {
             assert_eq!(word.get(), "edited");
 
             keeper.accept(Some("!".into()));
-            assert!(!keeper.can_edit() && !keeper.is_ready() && !keeper.can_retry());
+            assert!(!keeper.is_unsaved() && !keeper.is_ready() && !keeper.can_retry());
             assert_eq!(keeper.corrupt().unwrap().1, "!");
             assert!(keeper.error().contains("saved words"));
             assert_eq!(word.get(), "edited");
@@ -364,11 +406,43 @@ mod tests {
             (keeper.failure).set(Some(Failure::Read("Could not read.".into())));
             assert!(!keeper.is_ready() && keeper.can_retry());
             keeper.accept(Some("axe".into()));
-            assert!(keeper.is_ready());
-            // The saved work is on screen already, so it stays there.
-            keeper.record.set(None);
-            (keeper.failure).set(Some(Failure::Retryable("Changed.".into())));
-            assert!(keeper.is_ready());
+            assert!(keeper.is_ready() && !keeper.can_retry());
+        });
+    }
+
+    #[test]
+    fn a_later_read_that_fails_leaves_the_record_so_that_a_change_is_written() {
+        Owner::new().with(|| {
+            let (keeper, word) = keeper();
+            keeper.accept(Some("axe".into()));
+            (keeper.failure).set(Some(Failure::Read("Could not read.".into())));
+            assert!(keeper.is_ready() && keeper.can_retry());
+            word.set("bow".into());
+            assert!(keeper.is_unsaved());
+            // A read that finds the same record ends the failure and keeps the change.
+            keeper.accept(Some("axe".into()));
+            assert!(!keeper.can_retry() && keeper.is_unsaved());
+            assert_eq!(word.get(), "bow");
+        });
+    }
+
+    #[test]
+    fn a_change_gives_way_to_the_record_of_another_tab() {
+        Owner::new().with(|| {
+            let (keeper, word) = keeper();
+            keeper.accept(Some("axe".into()));
+            word.set("bow".into());
+            keeper.give_way("club".into());
+            assert_eq!(word.get(), "club");
+            assert!(keeper.is_ready() && !keeper.is_unsaved() && !keeper.can_retry());
+            assert!(keeper.error().contains("changed in another tab"));
+            // The next change has the record of the other tab to compare with.
+            assert_eq!(keeper.record.get(), Some(Some("club".into())));
+
+            word.set("bow".into());
+            keeper.give_way("!".into());
+            assert!(!keeper.is_ready() && !keeper.is_unsaved());
+            assert_eq!(keeper.corrupt().unwrap().1, "!");
         });
     }
 

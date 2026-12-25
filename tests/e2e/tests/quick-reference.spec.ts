@@ -1047,9 +1047,30 @@ test("Fractional bonuses never overwrites another tab, and keeps data that it ca
   await expect.poll(async () => JSON.parse((await classRecord(page))!).classes[1]?.table?.attack).toBe("Medium");
   await level(page, "Wizard").fill("7");
   await expect(page.getByRole("alert").filter({ hasText: "The classes changed in another tab" })).toBeVisible();
-  await pressButton(page, "Retry");
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeHidden();
   await expect(classButton(page, "Rogue")).toBeVisible();
   await expect(level(page, "Wizard")).toHaveValue("5");
+  // The page shows what is saved, so the next change is saved without `Retry`.
+  await level(page, "Wizard").fill("6");
+  await expect(page.getByRole("alert").filter({ hasText: "changed in another tab" })).toBeHidden();
+  const levels = async () => JSON.parse((await classRecord(page))!).classes.map((row: { levels: number }) => row.levels);
+  await expect.poll(levels).toEqual([6, 3]);
+  // A later visit whose read fails keeps the classes, and a change is still saved.
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "fractional_bonuses") {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved classes" })).toBeVisible();
+  await level(page, "Wizard").fill("5");
+  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved classes" })).toBeHidden();
+  await expect.poll(levels).toEqual([5, 3]);
   // The class whose form is open goes in the other tab.
   await openClass(page, "Wizard");
   await other.reload();
