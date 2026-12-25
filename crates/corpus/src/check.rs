@@ -1742,6 +1742,7 @@ pub fn check(corpus: &Corpus) -> Report {
     check_closed_vocabularies(corpus, &mut report);
     check_weapon_kinds(corpus, &mut report);
     check_variant_values(corpus, &mut report);
+    check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
     check_reserved_anchors(corpus, &mut report);
     check_replaces_features(corpus, &trade_keys, &mut report);
@@ -2021,6 +2022,60 @@ fn lists_variant(value: &str, variant: &str) -> bool {
         .map(|(name, _)| name.split('[').next().unwrap_or(name).trim())
         .collect();
     names.len() > 1 && names.iter().any(|name| name.eq_ignore_ascii_case(variant))
+}
+
+/// Warns, once per run, about markup that shows as text: emphasis that opens and closes around a
+/// comma or a conjunction, a link whose brackets stand in the wrong order, and an internal name with an underscore
+/// (phynics/cast-iron-data#654).
+fn check_stray_markup(corpus: &Corpus, report: &mut Report) {
+    let mut found: Vec<String> = Vec::new();
+    for stored in corpus.entries.values() {
+        let (start, body) = body_text(&stored.text);
+        for (index, line) in body.lines().enumerate() {
+            if let Some(what) = stray_markup(line) {
+                found.push(format!(
+                    "{}:{}: {what}",
+                    stored.path.display(),
+                    start + index
+                ));
+            }
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    report.warnings.push(format!(
+        "{} lines show markup or an internal name as text (for example {}); repair the italics or the link, or write the printed name (phynics/cast-iron-data#654)",
+        found.len(),
+        found[..found.len().min(3)].join(", ")
+    ));
+}
+
+/// The first fault of `check_stray_markup` in one body line.
+fn stray_markup(line: &str) -> Option<&'static str> {
+    if ["_,_", "_, and_", "_, or_", "_;_", ")_ or_ [", ")_ and_ ["]
+        .iter()
+        .any(|run| line.contains(run))
+    {
+        return Some("italics around a comma or a conjunction");
+    }
+    let link_path = |rest: &str| {
+        let name = rest.trim_start_matches(|c: char| c.is_ascii_lowercase());
+        name.len() < rest.len() && name.starts_with('/')
+    };
+    if ["**(", "\\]("]
+        .iter()
+        .any(|run| line.split(run).skip(1).any(link_path))
+    {
+        return Some("a link with its address as text");
+    }
+    let letter = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    line.match_indices("\\_")
+        .any(|(at, run)| {
+            let next = line[at + run.len()..].chars().next();
+            letter(line[..at].chars().next_back()) && (letter(next) || next == Some(']'))
+        })
+        .then_some("an internal name")
 }
 
 /// Warns, once per run, about creatures with two or more `##` sections that print a
@@ -3546,6 +3601,41 @@ mod tests {
     }
 
     #[test]
+    fn markup_that_shows_as_text_is_found() {
+        for (line, what) in [
+            (
+                "_[bleed](ref/spell/bleed)_,_ [light](ref/spell/light)_",
+                Some("italics around a comma or a conjunction"),
+            ),
+            (
+                "**\\[Troll**(family/troll) Blood:\\] Used in items.",
+                Some("a link with its address as text"),
+            ),
+            (
+                "\\[tooth fairies\\](ref/monster/tooth-fairy)",
+                Some("a link with its address as text"),
+            ),
+            (
+                "_[a](ref/spell/a)_ or_ [b](ref/spell/b)_",
+                Some("italics around a comma or a conjunction"),
+            ),
+            (
+                "one [bang\\_](ref/tech-weapon/bang-grenade)",
+                Some("an internal name"),
+            ),
+            ("**Class:** unchained\\_summoner", Some("an internal name")),
+            (
+                "_[bleed](ref/spell/bleed)_, _[light](ref/spell/light)_",
+                None,
+            ),
+            ("**Troll**(see text) and \\[acid\\](creation)", None),
+            ("Name \\_\\_\\_\\_", None),
+        ] {
+            assert_eq!(stray_markup(line), what, "{line}");
+        }
+    }
+
+    #[test]
     fn the_item_slot_lists_hold_one_spelling_each() {
         let all: Vec<&str> = ITEM_BODY_SLOTS
             .iter()
@@ -3932,9 +4022,12 @@ mod tests {
             content: vec![link("ref/rule/note", None, "Divine Gift")],
         };
         assert!(footnote_problems(vec![linked]).is_empty());
-        // The rule is about headings: a paragraph may print the syntax.
+        // The rule is about headings: in a paragraph the syntax is a warning (`stray_markup`), not a
+        // problem.
         let prose = paragraph(vec![Inline::text("Write [words](ref/rule/note).")]);
-        assert!(footnote_problems(vec![prose]).is_empty());
+        let report = check(&corpus(vec![rule("ref/rule/note", vec![prose])]));
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     }
 
     #[test]

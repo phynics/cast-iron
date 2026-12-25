@@ -1254,6 +1254,11 @@ The writer starts with `_` for the outermost emphasis and alternates `_` and `*`
 for deeper emphasis, so `_outer *inner* text_` is unambiguous. Strong always
 uses `**`.
 
+`corpus-check` warns once per run about lines that show markup or an internal name as text: italics that
+open and close around a comma or a conjunction (`_a_,_ b_`), a link that prints its address, and a name
+with an escaped underscore (`unchained\_summoner`). The warning names the count and three examples with
+file and line.
+
 ### Escaping
 
 A backslash makes the next character literal. The writer escapes these
