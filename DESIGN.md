@@ -620,7 +620,7 @@ spells per day and the spells known or prepared. The index names it `Spell table
 - **The strip is the head of the table.** It shows the chosen level (`Level 7`, in the accent), the spell
   levels, and a 44 px line of numbers for each table: `Per day`, and `Known` or `Prepared`. It sticks under
   the index bar while the table scrolls. A view under 36rem high, and large text, leave no room for it, and
-  then it scrolls away with the page.
+  then it scrolls away with the page. The table then repeats the column names above every fifth level.
 - **A name in the strip shows its table** and is filled with the accent while it does. A class with one table
   has the name as plain text.
 - **A row sets the level.** A row is 2rem high, less than the 44 px of other controls: a wrong tap costs one

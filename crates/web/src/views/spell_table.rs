@@ -9,7 +9,7 @@ use crate::class_sections::Section;
 use crate::spell_table::{Content, Numbers, Part, SpellSet, is_dash};
 use crate::views::progression::names_again_before;
 use crate::views::rich::spell_columns;
-use crate::views::util::{Shared, at_least_64rem};
+use crate::views::util::{Shared, at_least_64rem, effect};
 use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
@@ -80,16 +80,28 @@ fn Control(numbers: Numbers, known: bool) -> impl IntoView {
     let together = {
         let boxes = boxes.clone();
         Callback::new(move |from: usize| {
-            let Some(left) = boxes[from].get_untracked().map(|own| own.scroll_left()) else {
+            // The page can be gone when the frame below comes.
+            let own = boxes[from].try_get_untracked().flatten();
+            let Some(left) = own.map(|own| own.scroll_left()) else {
                 return;
             };
-            for other in boxes.iter().filter_map(|other| other.get_untracked()) {
+            for other in boxes
+                .iter()
+                .filter_map(|other| other.try_get_untracked().flatten())
+            {
                 if other.scroll_left() != left {
                     other.set_scroll_left(left);
                 }
             }
         })
     };
+    // A table that is not shown can have no box, and then it keeps no scroll. It takes the one of the
+    // strip in the frame that shows it, before the paint.
+    effect(move || {
+        shown.track();
+        beside();
+        request_animation_frame(move || together.run(0));
+    });
 
     let lines: Vec<AnyView> = numbers
         .sets
