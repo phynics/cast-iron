@@ -280,11 +280,14 @@ export function shellInfo(waiting) {
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const timer = setTimeout(() => resolve(null), 1500);
-    channel.port1.onmessage = (event) => {
+    // The port stays open until it is closed, so both paths close it.
+    const done = (data) => {
       clearTimeout(timer);
-      resolve(event.data ?? null);
+      channel.port1.close();
+      resolve(data);
     };
+    const timer = setTimeout(() => done(null), 1500);
+    channel.port1.onmessage = (event) => done(event.data ?? null);
     worker.postMessage({ type: "GET_VERSION" }, [channel.port2]);
   });
 }
