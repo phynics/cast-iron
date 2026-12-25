@@ -124,4 +124,7 @@ largest_file_bytes = 30970000
 # connection. Attack routine on `Keeper` (#1131): its own reader and writer of the record went. Measured
 # 4,519,742 bytes, 98,206 over main in CI at 55c2070f, which had none of the three; each was not measured
 # alone.
-wasm_bytes = 4525000
+# Seven small tickets (#1172, #1174, #1160, #1137 and others): the queue of Recently viewed changes, the
+# build of the last update check, the line under spells per day and the return helper. Measured 4,534,059
+# bytes, 9,059 over the limit of #1173.
+wasm_bytes = 4540000
