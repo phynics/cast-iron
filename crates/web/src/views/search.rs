@@ -105,6 +105,7 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
         EntryKind::RacialTrait => &[("racial_trait_race", "Race")],
         EntryKind::Affliction => &[("affliction_type", "Type"), ("affliction_save", "Save")],
         EntryKind::Trap => &[("trap_type", "Trap type"), ("cr", "CR")],
+        EntryKind::Haunt => &[("cr", "CR")],
         EntryKind::Deity => &[
             ("deity_alignment", "Alignment"),
             ("domain", "Domain"),
@@ -145,12 +146,20 @@ pub const NEWER_FACET_FIELDS: [&str; 12] = [
 ];
 
 /// The index field that shows whether a library knows the facet `field` of `kinds`, for a facet that
-/// an older one lacks. Such a library has `cr`, but not for traps.
+/// an older one lacks. Such a library has `cr`, but not for traps or haunts ([`rated`]).
 pub fn newer_facet<'a>(field: &'a str, kinds: &[EntryKind]) -> Option<&'a str> {
-    if field == "cr" && kinds == [EntryKind::Trap] {
-        return Some("trap_type");
+    if field == "cr" && matches!(kinds, [EntryKind::Trap] | [EntryKind::Haunt]) {
+        return Some(field);
     }
     NEWER_FACET_FIELDS.contains(&field).then_some(field)
+}
+
+/// Whether `index` holds a rating for one of `kinds`. Libraries from before #931 index `cr` for
+/// creatures alone, and those from before #1077 for creatures and traps.
+pub fn rated(kinds: &[EntryKind], index: &SearchIndex) -> bool {
+    kinds
+        .iter()
+        .any(|kind| index.kind_has_facet(kind.slug(), "cr"))
 }
 
 /// Drops the facets that `index` has no field for ([`newer_facet`]), as a link made with a newer
@@ -168,8 +177,10 @@ pub fn drop_unindexed(
     }
     let held = index.facet_fields();
     let before = facets.len();
-    facets.retain(|(field, _)| {
-        newer_facet(field, kinds).is_none_or(|needed| held.iter().any(|held| held == needed))
+    facets.retain(|(field, _)| match newer_facet(field, kinds) {
+        None => true,
+        Some("cr") => rated(kinds, index),
+        Some(needed) => held.iter().any(|held| held == needed),
     });
     facets.len() != before
 }
@@ -1380,6 +1391,7 @@ fn row_facet_tags(
         "creature" => &["cr", "creature_type"],
         "feat" => &["feat_type"],
         "trap" => &["cr", "trap_type"],
+        "haunt" => &["cr"],
         "affliction" => &["affliction_type", "affliction_save"],
         _ => &[],
     };
@@ -1873,6 +1885,11 @@ pub fn Search() -> impl IntoView {
                     if !alive() {
                         return;
                     }
+                    // The values are of every kind, so an older library would offer the
+                    // creature ratings for traps or haunts that it has none for.
+                    if field == "cr" && !rated(&current.kinds, &idx) {
+                        continue;
+                    }
                     let facet_key = (revision, include);
                     let cached = facet_values_cache.with_value(|slot| match slot {
                         Some((cached, values)) if *cached == facet_key => {
@@ -2101,11 +2118,6 @@ pub fn Search() -> impl IntoView {
                 .filter(|g| !g.values.is_empty())
                 .collect()
         });
-        let mut groups = groups;
-        // A library from before traps had facets indexes `cr` for creatures alone (#931).
-        if !kinds.contains(&EntryKind::Creature) && !groups.iter().any(|g| g.field == "trap_type") {
-            groups.retain(|g| g.field != "cr");
-        }
         groups
     });
 
@@ -2577,11 +2589,16 @@ pub fn Search() -> impl IntoView {
                 if !as_pills(group.values.len())
                     && let Some((spec, mut noun)) = facet_menu_spec(group.field)
                 {
-                    // Traps have ratings too, so a rating does not count creatures alone.
+                    // Traps and haunts have ratings too, so a rating does not count creatures
+                    // alone.
                     let kinds = state.with_untracked(|s| s.kinds.clone());
-                    if group.field == "cr" && kinds.contains(&EntryKind::Trap) {
+                    if group.field == "cr"
+                        && kinds
+                            .iter()
+                            .any(|kind| matches!(kind, EntryKind::Trap | EntryKind::Haunt))
+                    {
                         noun = match kinds[..] {
-                            [_] => ("trap", "traps"),
+                            [kind] => menus::count_noun(kind),
                             _ => ("entry", "entries"),
                         };
                     }
@@ -3947,9 +3964,8 @@ mod tests {
         groups.sort_unstable();
         let total = groups.len();
         groups.dedup();
-        // `class_type` and `cr` are each offered by two kinds and are one field, so each appears
-        // twice above.
-        assert_eq!(groups.len(), total - 2, "{groups:?}");
+        // `class_type` is offered by two kinds and `cr` by three, and each is one field.
+        assert_eq!(groups.len(), total - 3, "{groups:?}");
         assert_eq!(
             facet_menu_spec("creature_type").map(|(spec, _)| spec.group),
             Some("Creature type")
@@ -4112,14 +4128,16 @@ mod tests {
             ("cr", "5"),
         ];
         assert_eq!(tags("trap", &trap), ["CR 5", "Mechanical"]);
+        assert_eq!(tags("haunt", &[("cr", "3")]), ["CR 3"]);
         let poison = [("affliction_save", "Will"), ("affliction_type", "poison")];
         assert_eq!(tags("affliction", &poison), ["Poison", "Will save"]);
     }
 
     #[test]
     fn an_older_library_knows_no_trap_rating() {
-        use EntryKind::{Creature, Trap};
-        assert_eq!(newer_facet("cr", &[Trap]), Some("trap_type"));
+        use EntryKind::{Creature, Haunt, Trap};
+        assert_eq!(newer_facet("cr", &[Trap]), Some("cr"));
+        assert_eq!(newer_facet("cr", &[Haunt]), Some("cr"));
         assert_eq!(newer_facet("cr", &[Creature]), None);
         assert_eq!(newer_facet("trap_type", &[]), Some("trap_type"));
         assert_eq!(newer_facet("school", &[]), None);

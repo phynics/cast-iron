@@ -551,6 +551,12 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                 push(&mut facets, "cr", &cr.display());
             }
         }
+        // A haunt has no typed field: its rating is read from the same row as a trap's (#1077).
+        if entry.kind == EntryKind::Haunt
+            && let Some(cr) = crate::hazard_rows::haunt_cr(entry)
+        {
+            push(&mut facets, "cr", &cr.display());
+        }
         let save = entry.affliction.as_ref().and_then(|a| a.save.as_deref());
         if let Some(save) = save.and_then(save_name) {
             push(&mut facets, "affliction_save", save);
@@ -1450,6 +1456,16 @@ mod tests {
             }));
             affliction
         };
+        let haunt = |id: &str, row: &str| {
+            let text = format!(
+                "+++\nid = \"{id}\"\nkind = \"haunt\"\ntitle = \"A\"\n\
+                 source_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"none\"\n+++\n\n\
+                 ::: statblock\n{row}\n:::\n"
+            );
+            let name = id.rsplit('/').next().unwrap();
+            let path = std::path::PathBuf::from(format!("entries/haunt/{name}.md"));
+            cast_iron_corpus::read_entry(&path, &text, &Default::default()).unwrap()
+        };
         let facets = canonical_facets(&[
             trap("ref/trap/pit", "mechanical", Some("1/3")),
             trap("ref/trap/ray", "mechanical and technological", None),
@@ -1458,6 +1474,8 @@ mod tests {
             affliction("ref/affliction/will", Some("Will DC 14")),
             affliction("ref/affliction/unnamed", Some("DC 22")),
             affliction("ref/affliction/unprinted", None),
+            haunt("ref/haunt/spot", "CR: 3"),
+            haunt("ref/haunt/dash", "CR: -"),
         ]);
         let of = |id: &str| {
             facets
@@ -1481,6 +1499,8 @@ mod tests {
         // A save is never guessed: a bare DC and a missing row have none.
         assert!(of("ref/affliction/unnamed").is_empty());
         assert!(of("ref/affliction/unprinted").is_empty());
+        assert_eq!(of("ref/haunt/spot"), ["cr:3"]);
+        assert!(of("ref/haunt/dash").is_empty());
     }
 
     #[test]

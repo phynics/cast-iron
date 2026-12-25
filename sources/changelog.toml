@@ -31,6 +31,7 @@ app = [
   "Clerics and druids can cast spontaneously, and Preferred Spell can take an open slot.",
   "Spell slots are prepared one after the other in one list.",
   "An insecure address or an old browser now says why nothing can be downloaded.",
+  "Haunts can be filtered and ordered by CR.",
 ]
 library = []
 
