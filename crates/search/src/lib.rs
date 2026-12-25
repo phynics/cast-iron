@@ -408,7 +408,8 @@ impl SearchIndex {
     }
 
     /// Configures source ranks, printing recency, and extra member books in a single pass,
-    /// building the document-id map and `DocLists` once instead of three times (#790).
+    /// building the document-id map once instead of three times (#790). The filter lists are built
+    /// when they are first needed, or by [`Self::warm_filter_lists`].
     pub fn configure<'a>(
         &mut self,
         ranks: impl IntoIterator<Item = (&'a str, u8)>,
@@ -452,9 +453,15 @@ impl SearchIndex {
                 extra.entry(ord).or_default().push(book.to_owned());
             }
         }
-        self.doc_lists.0 = DocLists::build(&self.meta.docs, &extra).into();
+        self.doc_lists = Default::default();
         self.extra_sources = extra;
         self.recompute_doc_ranks();
+    }
+
+    /// Builds the lists that filters and their counts read. A search without a filter does without
+    /// them, so a caller on the main thread can put them in a task of their own.
+    pub fn warm_filter_lists(&self) {
+        self.doc_lists();
     }
 
     /// True when the document belongs to `source`: its own source, or an extra book. Case is

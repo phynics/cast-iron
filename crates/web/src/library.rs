@@ -1012,6 +1012,10 @@ impl Library {
         // itself; the table is built once either way.
         let warm = index.clone();
         leptos::task::spawn_local(async move {
+            // The filter chips of the results page need these lists and the first suggestions do not,
+            // so they do not hold up the index.
+            crate::js::sleep(0).await;
+            warm.warm_filter_lists();
             crate::js::sleep(CORRECTION_WARM_DELAY_MS).await;
             warm.warm_corrections();
         });
