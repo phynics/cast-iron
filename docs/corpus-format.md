@@ -1525,7 +1525,8 @@ such as `save` is refused like any unknown key.
 
 The lists filter by three of these values, which the compiler also puts in the search index
 (#931): a trap's CR, its type (`mechanical and technological` is indexed under both), and the
-saving throw that an affliction's save names. A save that prints only a DC names none.
+saving throw that an affliction's save names. A haunt's CR is filtered the same way (#1077): the
+compiler reads its `CR` row with the trap grammar and gives the haunt no library field. A save that prints only a DC names none.
 
 A row is a stat block row, or a bold label of a paragraph that starts with one, in either form
 `**Save:** Fortitude DC 14` or `**Type** greater madness; **Save DC** 22`. Labels ignore case. The

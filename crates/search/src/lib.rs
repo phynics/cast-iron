@@ -530,6 +530,22 @@ impl SearchIndex {
             .unwrap_or_default()
     }
 
+    /// Whether a document of `kind` carries a value of `field`. An older library can index a
+    /// field for some kinds and not for others, such as the CR of creatures and not of haunts.
+    pub fn kind_has_facet(&self, kind: &str, field: &str) -> bool {
+        self.doc_lists()
+            .facets
+            .get(&field.to_lowercase())
+            .is_some_and(|values| {
+                values.values().flatten().any(|&ord| {
+                    self.meta
+                        .docs
+                        .get(ord as usize)
+                        .is_some_and(|doc| &*doc.kind == kind)
+                })
+            })
+    }
+
     pub fn facet_values_eligible(
         &self,
         field: &str,

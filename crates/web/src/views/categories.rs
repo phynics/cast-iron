@@ -243,7 +243,7 @@ pub const CREATURE_TYPE_MENU: MenuSpec = MenuSpec {
     plural: "types",
 };
 
-/// The challenge rating menu of creatures and traps. About 35 values, shown in numeric order by
+/// The challenge rating menu of creatures, traps and haunts. About 35 values, shown in numeric order by
 /// `sort_facet_pairs`, with a range in place of a find field.
 pub const CR_MENU: MenuSpec = MenuSpec {
     field: "cr",
@@ -433,9 +433,8 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         ],
         EntryKind::Template => vec![Lens::Menu(TEMPLATE_TYPE_MENU)],
         EntryKind::Trap => vec![Lens::Menu(TRAP_TYPE_MENU), Lens::Menu(CR_MENU)],
-        EntryKind::Rule | EntryKind::PrestigeClass | EntryKind::Skill | EntryKind::Haunt => {
-            Vec::new()
-        }
+        EntryKind::Haunt => vec![Lens::Menu(CR_MENU)],
+        EntryKind::Rule | EntryKind::PrestigeClass | EntryKind::Skill => Vec::new(),
     }
 }
 
@@ -457,6 +456,7 @@ pub fn filters_in_place(kind: EntryKind) -> bool {
             | EntryKind::Item
             | EntryKind::Affliction
             | EntryKind::Trap
+            | EntryKind::Haunt
     )
 }
 
@@ -472,7 +472,7 @@ pub fn leading_menus(kind: EntryKind) -> usize {
 /// The orders a kind's list offers besides the name, and the index field they order by.
 pub fn list_order_of(kind: EntryKind) -> Option<(&'static str, [ListSort; 2])> {
     match kind {
-        EntryKind::Creature | EntryKind::Trap => {
+        EntryKind::Creature | EntryKind::Trap | EntryKind::Haunt => {
             Some(("cr", [ListSort::RatingUp, ListSort::RatingDown]))
         }
         EntryKind::Item => Some((
@@ -503,6 +503,7 @@ pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
         EntryKind::Deity => ("deity", "deities"),
         EntryKind::Affliction => ("affliction", "afflictions"),
         EntryKind::Trap => ("trap", "traps"),
+        EntryKind::Haunt => ("haunt", "haunts"),
         EntryKind::Item => ("item", "items"),
         EntryKind::Template => ("template", "templates"),
         _ => ("entry", "entries"),
@@ -666,6 +667,9 @@ mod tests {
             lenses(EntryKind::Trap),
             [TRAP_TYPE_MENU, CR_MENU].map(Lens::Menu)
         );
+        assert_eq!(lenses(EntryKind::Haunt), [Lens::Menu(CR_MENU)]);
+        assert!(filters_in_place(EntryKind::Haunt));
+        assert!(list_order_of(EntryKind::Haunt).is_some());
         assert_eq!(AFFLICTION_TYPE_MENU.field, "affliction_type");
         assert_eq!(ITEM_CATEGORY_MENU.field, "item_category");
         assert_eq!(TRAIT_CATEGORY_MENU.field, "trait_category");
