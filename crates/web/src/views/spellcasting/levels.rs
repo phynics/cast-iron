@@ -55,20 +55,15 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         let pool = sheet.level(number).and_then(|level| level.pool(class_id));
         pool.map(|pool| (pool.used, pool.available()))
     });
-    let used = derive(move || pool.get().unwrap_or_default().0);
+    let is_whole = derive(move || pool.get().unwrap_or_default().0 == 0);
     let is_full = derive(move || pool.get().unwrap_or_default().1 == 0);
-    let change = own_id();
-    let change_id = change.clone();
-    let restore = move |_| {
-        if used.get_untracked() == 1 {
-            focus_id(&change_id);
-        }
+    let restore = move |()| {
         let restore = Change::Restore {
             class_id: Some(class_id),
             number,
             key: 0,
         };
-        if session.change(restore) {
+        if !is_whole.get_untracked() && session.change(restore) {
             session.say(page.left(
                 format!("{} slot restored", ordinal(number)),
                 class_id,
@@ -77,7 +72,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         }
     };
     // For a spell that has no row, and for a class whose spells the reader did not enter.
-    let use_one = move |_| {
+    let use_one = move |()| {
         if !is_full.get_untracked() && session.change(Change::ExpendPool { class_id, number }) {
             session.say(page.left(format!("{} slot used", ordinal(number)), class_id, number));
         }
@@ -114,18 +109,25 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         on(move |opener| picker::open(page, Purpose::Known { class_id, number }, opener)),
     )
     .calls(true);
+    // A signed button where the words have no room. It stays while it can do nothing, so that a press
+    // moves nothing and keeps the focus.
+    let count = |name: &'static str, sign: &'static str, idle: Signal<bool>, press: Callback<()>| {
+        view! {
+            <button type="button" class="text-btn cast-count" hidden=move || pool.get().is_none()
+                aria-disabled=move || idle.get().then_some("true")
+                aria-label=move || format!("{name}, {}", one_name()) on:click=move |_| press.run(())>
+                <span>{name}</span><span aria-hidden="true">{sign}</span>
+            </button>
+        }
+        .into_fresh()
+    };
     view! {
         <div class="cast-group">
             <div class="cast-group-head">
                 <h3 hidden=move || name.with(String::is_empty)>{words(name)}</h3>
-                <button type="button" class="text-btn cast-use-one" hidden=move || pool.get().is_none()
-                    aria-disabled=move || is_full.get().then_some("true")
-                    aria-label=move || format!("Use one, {}", one_name()) on:click=use_one>"Use one"</button>
-                // It keeps its room, so that the first cast moves nothing.
-                <button type="button" class="text-btn cast-restore-one" hidden=move || pool.get().is_none()
-                    data-idle=move || (used.get() == 0).then_some("")
-                    aria-label=move || format!("Restore one, {}", one_name()) on:click=restore>"Restore one"</button>
-                <button type="button" class="text-btn" id=change
+                {count("Use one", "−", is_full, on(use_one))}
+                {count("Restore one", "+", is_whole, on(restore))}
+                <button type="button" class="text-btn"
                     aria-label=move || format!("Change {}", one_name()) on:click=open>"Change"</button>
             </div>
             <div class="tool-rows">

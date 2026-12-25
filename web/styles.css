@@ -8706,16 +8706,18 @@ label.choice-row {
   padding-inline: 0;
 }
 
-.cast-restore[data-idle],
-.cast-restore-one[data-idle] {
+.cast-restore[data-idle] {
   visibility: hidden;
 }
 
-.cast-use-one[aria-disabled="true"] {
-  color: var(--ink-muted);
-  font-weight: 400;
+.cast-count[aria-disabled="true"] {
+  opacity: 0.4;
   text-decoration: none;
   cursor: default;
+}
+
+.cast-count > [aria-hidden] {
+  display: none;
 }
 
 /* Its room stays, so that a page at its end does not move when the notice goes. */
@@ -8948,6 +8950,28 @@ button.cast-cell:enabled {
   font-size: 1.0625rem;
   line-height: 1.25;
   white-space: nowrap;
+}
+
+.cast-level {
+  container: cast-level / inline-size;
+}
+
+/* Use one and Restore one are a minus and a plus where the words have no room. */
+@container cast-level (max-width: 27rem) {
+  .cast-count {
+    justify-content: center;
+    min-inline-size: 44px;
+    padding: 0;
+    font-size: 1.375rem;
+  }
+
+  .cast-count > :first-child {
+    display: none;
+  }
+
+  .cast-count > [aria-hidden] {
+    display: inline;
+  }
 }
 
 .cast-level:not([data-several]) {

@@ -257,6 +257,27 @@ test("a class with shared slots uses one without a spell", async ({ page }) => {
   await expect(use).not.toHaveAttribute("aria-disabled", "true");
   await page.waitForTimeout(200);
   await expectStill(use);
+
+  // The three buttons stand on the line of the level and leave its name free.
+  const size = page.viewportSize()!;
+  for (const [width, text] of [[390, ""], [320, ""], [768, ""], [1280, ""], [390, "130%"], [320, "200%"]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((text) => { document.documentElement.style.fontSize = text; }, text);
+    const places = await first.evaluate((section) => {
+      const name = document.createRange();
+      name.selectNodeContents(section.querySelector("h2")!);
+      const buttons = [...section.querySelectorAll(".cast-group-head button")].map((button) => button.getBoundingClientRect());
+      const title = name.getBoundingClientRect();
+      return {
+        count: buttons.length,
+        lines: new Set(buttons.map((box) => Math.round(box.top))).size,
+        free: title.right <= buttons[0]!.left || title.bottom <= buttons[0]!.top,
+        reach: buttons.every((box) => box.width >= 43.5 && box.height >= 43.5),
+      };
+    });
+    expect.soft(places, `${width} ${text}`).toEqual({ count: 3, lines: 1, free: true, reach: true });
+  }
+  await page.setViewportSize(size);
   await expect.poll(async () => JSON.parse(await saved(page)).current.worksheet.levels.find((level: any) => level.number === 1).pools[0].used).toBe(4);
 });
 
