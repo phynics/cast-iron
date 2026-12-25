@@ -106,6 +106,23 @@ pub async fn shell_notes(shell: &str) -> Vec<ReleaseNotes> {
         .unwrap_or_default()
 }
 
+/// The text of a file of the app shell, by its relative address. The service worker answers
+/// from its cache.
+pub async fn shell_text(path: &str) -> Result<String, String> {
+    let window = web_sys::window().ok_or("no window")?;
+    let response: Response = settled(window.fetch_with_str(path))
+        .await?
+        .dyn_into()
+        .map_err(|_| "not a response".to_string())?;
+    if !response.ok() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    settled(response.text().map_err(|e| describe(&e))?)
+        .await?
+        .as_string()
+        .ok_or_else(|| "not text".to_string())
+}
+
 async fn settled(promise: Promise) -> Result<JsValue, String> {
     JsFuture::from(promise).await.map_err(|e| describe(&e))
 }
