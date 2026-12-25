@@ -3241,6 +3241,275 @@ mark {
   }
 }
 
+/* The spell table of a class (#1159). The strip is the head of the table: it names the columns, so the
+   table under it hides its own header row from the eye. Both have the same fixed columns. */
+.spell-table .table-wrap {
+  --pin-w: 4.15rem;
+}
+
+.is-long .table-wrap {
+  --pin-w: 4.7rem;
+}
+
+.spell-control .rules-table :is(th, td) {
+  height: 2rem;
+  padding-block: 0;
+  vertical-align: middle;
+}
+
+.spell-control .rules-table :is(th, td):not(:first-child) {
+  min-width: 1.4rem;
+  padding-inline: 0;
+  text-align: center;
+}
+
+.spell-control .rules-table {
+  table-layout: fixed;
+}
+
+.spell-control .dash {
+  color: var(--ink-dim);
+}
+
+.spell-strip {
+  position: sticky;
+  top: calc(var(--pinned-top) + var(--index-bar-h));
+  /* Below the index bar: at the end of the table the strip goes up behind it. */
+  z-index: 3;
+  margin-top: calc(-1 * var(--space-2));
+  padding-top: var(--space-2);
+  background: var(--bg);
+}
+
+.spell-strip .table-wrap {
+  margin: 0;
+  border-color: var(--control-edge);
+  border-bottom: 2px solid var(--accent);
+  border-radius: var(--radius) var(--radius) 0 0;
+  scrollbar-width: none;
+}
+
+.spell-strip .rules-table tbody :is(th, td) {
+  height: var(--touch);
+}
+
+.spell-table .spell-control .spell-strip .rules-table tbody th {
+  background: var(--surface);
+}
+
+.spell-control .spell-strip .rules-table tbody td {
+  background: none;
+  font: 600 1.125rem / 1.2 var(--font-display);
+}
+
+.spell-control .sum {
+  font-size: 0.75rem;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.spell-strip .rules-table tbody .sum {
+  font-size: 0.8125rem;
+}
+
+.spell-strip .rules-table thead th:first-child {
+  color: var(--accent);
+}
+
+.is-two .spell-strip .rules-table tbody th {
+  padding: 0;
+}
+
+.spell-strip button {
+  display: block;
+  width: 100%;
+  height: var(--touch);
+  padding: 0 0.3rem 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spell-strip button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.spell-strip tr:has(button[aria-pressed="false"]) td {
+  color: var(--ink-muted);
+}
+
+.spell-control button:focus-visible {
+  outline-offset: -3px;
+}
+
+.spell-panel .table-wrap {
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.spell-panel tr:not(.head-again) {
+  cursor: pointer;
+}
+
+.spell-control .spell-panel .rules-table tbody tr:not(.head-again, .is-even) > * {
+  background: var(--surface);
+}
+
+.spell-control .spell-panel .rules-table tbody tr.is-even > * {
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+@media (hover: hover) {
+  .spell-control .spell-panel .rules-table tbody tr:not(.head-again):hover > * {
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  }
+}
+
+.spell-control .spell-panel .rules-table tbody tr.is-chosen > * {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
+.spell-control .spell-panel .rules-table tbody tr.is-chosen > th {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.spell-panel button {
+  display: block;
+  width: 100%;
+  /* With the line between the rows, a row is 2rem high. */
+  height: calc(2rem - 1px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (max-width: 30rem) {
+  .spell-control .rules-table {
+    font-size: 0.8125rem;
+  }
+}
+
+/* The strip names the table and its columns, so the table keeps them for a screen reader only. */
+@media screen {
+  .spell-control:not(.is-beside) :is(.spell-panel h3, .head-again) {
+    display: none;
+  }
+
+  .spell-control:not(.is-beside) .spell-panel .rules-table thead th {
+    height: 0;
+    border-block: 0;
+    background: none;
+    font-size: 0;
+    line-height: 0;
+  }
+}
+
+/* From 64rem two tables stand side by side under their own names. */
+.is-beside .spell-strip {
+  display: none;
+}
+
+.is-beside .spell-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.is-beside .spell-panel {
+  min-width: 0;
+}
+
+.is-beside h3 {
+  margin-top: 0;
+}
+
+.spell-control.is-beside .table-wrap {
+  --pin-w: 2.8rem;
+  border-top: var(--border);
+  border-radius: var(--radius);
+}
+
+.is-beside .rules-table {
+  font-size: 0.8125rem;
+}
+
+/* A narrow phone: smaller names keep ten columns in view. */
+.spell-table {
+  container: spell-table / inline-size;
+}
+
+@container spell-table (max-width: 21rem) {
+  .spell-control .table-wrap {
+    --pin-w: 3.6rem;
+  }
+
+  .spell-control.is-long .table-wrap {
+    --pin-w: 4.05rem;
+  }
+
+  .spell-strip .rules-table thead th {
+    font-size: 0.75rem;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  .spell-strip button {
+    padding-inline: 0.3rem 0;
+    font-size: 0.75rem;
+  }
+}
+
+/* Large text: the columns keep their width, and the strip and the table scroll as one. The strip
+   would cover the table, so it does not stick. */
+@container spell-table (max-width: 17rem) {
+  .spell-control .table-wrap,
+  .spell-control.is-long .table-wrap {
+    --pin-w: 4.9rem;
+  }
+
+  .spell-control .rules-table {
+    width: calc(var(--pin-w) + var(--n) * 1.7rem);
+  }
+
+  .spell-strip {
+    position: static;
+  }
+
+  .spell-strip button {
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-height: 36rem) {
+  .spell-strip {
+    position: static;
+  }
+}
+
+:root[data-short] .spell-strip {
+  position: static;
+}
+
+@media print {
+  .spell-strip {
+    display: none;
+  }
+
+  .spell-panel[hidden] {
+    display: block;
+    content-visibility: visible;
+  }
+}
+
 .entry-refs {
   margin-top: var(--space-6);
 }

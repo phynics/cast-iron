@@ -311,6 +311,12 @@ pub fn blocks(items: &[Block]) -> Vec<AnyView> {
     Renderer::new(items).blocks(items)
 }
 
+/// The spell columns of a class table, as printed.
+pub fn spell_columns(table: &Table) -> AnyView {
+    let (_, region) = progression::spells_labels(table);
+    Renderer::new(&[]).rules_table(table, Some("progression-table"), Some(region))
+}
+
 /// Renders a body. Each heading finds its key by identity in the table that [`keyed_headings`]
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {

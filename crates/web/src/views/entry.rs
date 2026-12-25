@@ -23,6 +23,7 @@ use crate::race_sections;
 use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
+use crate::spell_table;
 use crate::store::{self, Bookmark};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
@@ -46,6 +47,7 @@ use crate::views::rich::{
 };
 use crate::views::search::facet_label;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
+use crate::views::spell_table::SpellTable;
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
     addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
@@ -1052,6 +1054,12 @@ fn EntryView(
             if race_list.is_some() {
                 body.retain(|block| !is_favored_placeholder(block));
             }
+            // The spell columns and the table of spells known get a part of their own (#1159).
+            let (body, spell_part) =
+                match spell_table::take(&body, kind == EntryKind::PrestigeClass) {
+                    Some((body, part)) => (body, Some(part)),
+                    None => (body, None),
+                };
             // The sections and the index come from the body that is rendered, so the heading keys
             // they name are the ones on the page.
             // A class lists its archetypes as rows in the Archetypes section, in place of the
@@ -1074,6 +1082,7 @@ fn EntryView(
                 _ => Vec::new(),
             };
             let sections = Sections::read(&body, has_list)
+                .with_spell_table(spell_part.is_some())
                 .with_options(!option_groups.is_empty())
                 .with_race_list(race_list.is_some());
             let favored_at = favored_options::list_position(&body, sections.favored_key());
@@ -1092,6 +1101,7 @@ fn EntryView(
                 entry.fields.features(),
                 &named,
                 &Drawn {
+                    spell_table: spell_part.as_ref().map(|part| part.at),
                     options: options_row(&option_groups)
                         .map(|(name, count)| (options_at, name, count)),
                     archetypes: folded_key.is_some().then_some(rows.len()),
@@ -1115,6 +1125,18 @@ fn EntryView(
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
                 true => Vec::new(),
             };
+            if let Some(part) = spell_part {
+                let asked = route::use_route().get_untracked();
+                let known = asked
+                    .anchor()
+                    .is_some_and(|anchor| part.old_key.as_deref() == Some(&*anchor));
+                inserts.push((
+                    part.at,
+                    Callback::new(move |()| {
+                        view! { <SpellTable part=part.clone() known /> }.into_any()
+                    }),
+                ));
+            }
             if let Some(listed) = race_list {
                 inserts.push((
                     favored_at,

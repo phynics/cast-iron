@@ -22,6 +22,7 @@ const ROGUE = "ref/class/rogue";
 type Part = { text: string; slug: string; anchor?: string };
 const FAVORED: Part = { text: "Favored class options", slug: "favored-class-bonuses" };
 const TABLE: Part = { text: "Class table", slug: "table" };
+const SPELL_TABLE: Part = { text: "Spell table", slug: "spell-table" };
 const FEATURES: Part = { text: "Class features", slug: "features" };
 const ARCHETYPES: Part = { text: "Archetypes", slug: "archetypes" };
 const SPELLS = { text: "Spell list", slug: "spells" };
@@ -37,9 +38,9 @@ function optionsOf(id: string): Part {
   return { text: groups.length === 1 ? groups[0].label : "Options", slug: "options" };
 }
 const CLASSES = [
-  { id: WIZARD, parts: [topOf(WIZARD), TABLE, FEATURES, optionsOf(WIZARD), ARCHETYPES, FAVORED], casts: true },
+  { id: WIZARD, parts: [topOf(WIZARD), TABLE, SPELL_TABLE, FEATURES, optionsOf(WIZARD), ARCHETYPES, FAVORED], casts: true },
   { id: FIGHTER, parts: [topOf(FIGHTER), TABLE, FEATURES, ARCHETYPES, FAVORED], casts: false },
-  { id: ARCANIST, parts: [topOf(ARCANIST), TABLE, FEATURES, optionsOf(ARCANIST), ARCHETYPES, FAVORED], casts: true },
+  { id: ARCANIST, parts: [topOf(ARCANIST), TABLE, SPELL_TABLE, FEATURES, optionsOf(ARCANIST), ARCHETYPES, FAVORED], casts: true },
 ];
 const WIDTHS = [390, 1280];
 
@@ -980,7 +981,7 @@ test("The index works by keyboard, and a jump puts the focus on the heading", as
       await row(page, "Wizard").focus();
     }
     await expect(row(page, "Wizard")).toBeFocused();
-    for (const { text } of [TABLE, FEATURES]) {
+    for (const { text } of [TABLE, SPELL_TABLE, FEATURES]) {
       await page.keyboard.press("Tab");
       await expect(row(page, text)).toBeFocused();
       await expect(row(page, text)).toBeInViewport({ ratio: 0.99 });
@@ -1032,7 +1033,7 @@ test("A prestige class has its Requirements before the long introduction", async
       const label = `${id} at ${width}px`;
       await openClass(page, id, width);
       await openIndex(page);
-      const names = [entry.title, "Requirements", others[0], TABLE.text, FEATURES.text, ...features[id],
+      const names = [entry.title, "Requirements", others[0], TABLE.text, SPELL_TABLE.text, FEATURES.text, ...features[id],
         ...others.slice(1)];
       const out = id === prophet.id ? ["Sorcerer spell list"] : [];
       await expect(rowNames(page), label).toHaveText([...names, ...out]);
@@ -1100,6 +1101,136 @@ test("A feature of a prestige class has a row that leads to its paragraph (#1122
     await expect(paragraph, label).toBeVisible();
     await inPlace(`${label}, cold`);
     expect(await overflow(page), label).toBeLessThanOrEqual(0);
+  }
+});
+
+/** A printed table as the text of its cells, without the header row. */
+const cellsOf = (table: any): string[][] =>
+  table.body.map((line: any) => line.cells.map((cell: any) => inlineText(cell.content).trim()));
+
+test("The spell table is its own control: a row sets the level, a name shows its table (#1159)", async ({ page }) => {
+  await installLibrary(page);
+  const SORCERER = "ref/class/sorcerer";
+  const tables = entryOf(SORCERER).body.filter((block: any) => block.t === "table");
+  const daily = cellsOf(tables[0]).map((cells) => cells.slice(-9));
+  const known = cellsOf(tables[1]).map((cells) => cells.slice(1));
+  const part = page.locator(".spell-table");
+  const strip = part.locator(".spell-strip");
+  const panels = part.locator(".spell-panel");
+  const line = (name: string) => strip.locator("tbody tr").filter({ hasText: name }).locator("td");
+  const level = (panel: Locator, name: string) => panel.getByRole("button", { name: `${name} level`, exact: true });
+  const perDay = strip.getByRole("button", { name: "Per day" });
+  const knownName = strip.getByRole("button", { name: "Known" });
+  const expectLevel = async (at: number) => {
+    await expect(strip.locator("thead th").first()).toHaveText(`Level ${at}`);
+    // The Core Rulebook gives no cantrips per day, so that column is empty in the first line.
+    await expect(line("Per day")).toHaveText(["", ...daily[at - 1]]);
+    await expect(line("Known")).toHaveText(known[at - 1]);
+  };
+  /** What a tap must not move. */
+  const place = (cell: Locator) => cell.evaluate((el) => ({
+    top: el.getBoundingClientRect().top, y: scrollY, height: document.documentElement.scrollHeight,
+  }));
+
+  await openClass(page, SORCERER, 390);
+  await expect(page.locator(".opt-rows > li").first()).toBeVisible();
+  await choose(page, SPELL_TABLE.text);
+  await expect.poll(() => hash(page)).toBe(`#/entry/${SORCERER}?s=spell-table`);
+  await expect(section(page, "spell-table")).toBeFocused();
+  await expect(section(page, "spell-table")).toHaveText("Spell Table");
+  await expect(page.locator(".progression-spells")).toHaveCount(0);
+  await expectLevel(1);
+  await expect(perDay).toHaveAttribute("aria-pressed", "true");
+  await expect(panels.nth(0)).toBeVisible();
+  await expect(level(panels.nth(1), "1st")).toBeHidden();
+  // Ten spell levels fit, and a row is 32 px high.
+  expect(await part.locator(".table-wrap").evaluateAll((boxes) =>
+    boxes.map((box) => box.scrollWidth - box.clientWidth))).toEqual([0, 0, 0]);
+  const seventh = panels.nth(0).locator("tbody tr:not(.head-again)").nth(6);
+  expect((await seventh.boundingBox())!.height).toBe(32);
+
+  // A tap anywhere on a row.
+  let before = await place(seventh);
+  await seventh.locator("td").nth(4).click();
+  await expectLevel(7);
+  await expect(level(panels.nth(0), "7th")).toHaveAttribute("aria-pressed", "true");
+  await expect(part.getByRole("status")).toHaveText("Level 7. Per day: 1st 6, 2nd 6, 3rd 4. Known: 0 7, 1st 5, 2nd 3, 3rd 2.");
+  expect(await place(seventh)).toEqual(before);
+
+  // The strip stays under the bar while the table scrolls, and its names change the table in place.
+  await level(panels.nth(0), "15th").evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 420));
+  const under = await covered(page);
+  const at = (await strip.locator(".table-wrap").boundingBox())!.y;
+  expect(at).toBeGreaterThanOrEqual(under - 1);
+  expect(at).toBeLessThan(under + 16);
+  before = await place(strip);
+  const rowTop = await top(level(panels.nth(0), "15th"));
+  await knownName.click();
+  await expect(knownName).toHaveAttribute("aria-pressed", "true");
+  await expect(perDay).toHaveAttribute("aria-pressed", "false");
+  await expect(level(panels.nth(0), "15th")).toBeHidden();
+  expect(await place(strip)).toEqual(before);
+  expect(await top(level(panels.nth(1), "15th"))).toBe(rowTop);
+  await expect(panels.nth(1).locator("tbody tr:not(.head-again)").nth(14).locator("td")).toHaveText(known[14]);
+
+  // The keyboard: Tab to the names, then to the chosen level, and the arrow keys move the choice.
+  await perDay.focus();
+  await page.keyboard.press("Enter");
+  await expect(perDay).toHaveAttribute("aria-pressed", "true");
+  await level(panels.nth(0), "7th").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(level(panels.nth(0), "8th")).toBeFocused();
+  await expectLevel(8);
+  await page.keyboard.press("End");
+  await expect(level(panels.nth(0), "20th")).toBeFocused();
+  await expectLevel(20);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(knownName).toBeFocused();
+  expect(await hash(page)).toBe(`#/entry/${SORCERER}?s=spell-table`);
+
+  // Paper has both tables and no control.
+  await page.emulateMedia({ media: "print" });
+  for (const panel of await panels.all()) await expect(panel.locator("tbody tr").last()).toBeVisible();
+  await expect(strip).toBeHidden();
+  await page.emulateMedia({ media: null });
+
+  // A low view has no room for the strip.
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expect(strip).toHaveCSS("position", "static");
+  // The next visit starts at the 1st level. The old address opens the part at its second table.
+  await openClass(page, SORCERER, 390);
+  await coldLoad(page, `#/entry/${SORCERER}?a=sec-spells-known`);
+  await expect(section(page, "spell-table")).toBeInViewport();
+  await expectLevel(1);
+  await expect(knownName).toHaveAttribute("aria-pressed", "true");
+  await expect(panels.nth(1)).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // Both tables from 64rem, with one line across them.
+  await openClass(page, SORCERER, 1280);
+  await expect(strip).toBeHidden();
+  await expect(part.getByRole("heading", { level: 3 })).toHaveText(["Spells per day", "Spells known"]);
+  await level(panels.nth(1), "12th").click();
+  for (const panel of await panels.all()) {
+    await expect(level(panel, "12th")).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.locator("tr.is-chosen th")).toHaveText("12th");
+  }
+  expect(await top(level(panels.nth(0), "12th"))).toBe(await top(level(panels.nth(1), "12th")));
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // One table needs no switch. A prestige class has its printed words, and a fighter has no part.
+  for (const width of WIDTHS) {
+    await openClass(page, WIZARD, width);
+    await expect(strip).toBeVisible();
+    await expect(strip.getByRole("button")).toHaveCount(0);
+    await expect(panels).toHaveCount(1);
+    await openClass(page, "ref/pclass/arcane-archer", width);
+    await expect(section(page, "spell-table")).toHaveText("Spell Table");
+    await expect(part.locator("tbody tr").nth(1)).toHaveText("2nd+1 level of existing class");
+    await expect(part.getByRole("button")).toHaveCount(0);
+    await openClass(page, FIGHTER, width);
+    await expect(part).toHaveCount(0);
   }
 });
 

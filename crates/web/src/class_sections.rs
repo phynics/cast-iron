@@ -10,6 +10,7 @@
 //! | Spells | the box with the spell list and its levels, when the class has a list (#1082) |
 //! | Requirements | the top-level heading `Requirements` (a prestige class; #443) |
 //! | Table | the top-level heading that the class's progression table follows (#918) |
+//! | Spell table | right after the class table, when it has spell columns (#1159); the page draws it |
 //! | Features | the first top-level heading after the table that begins `Class Features`, or the first paragraph after the table when its heading is the only one |
 //! | Options | the section that the page draws before Archetypes, when the class has an option group (#739) |
 //! | Archetypes | the top-level heading `Archetypes` |
@@ -35,6 +36,8 @@ pub enum Section {
     Requirements,
     /// The class table: base attack bonus, saves and Special by level (#918).
     Table,
+    /// The spells per day and the spells known or prepared (#1159). The page draws it.
+    SpellTable,
     Features,
     /// The selectable abilities of the class's option groups (#739). It has no body heading: the
     /// page draws the section, so it exists when the class has a group.
@@ -45,10 +48,11 @@ pub enum Section {
 
 impl Section {
     /// The sections in the order of the page.
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Spells,
         Section::Requirements,
         Section::Table,
+        Section::SpellTable,
         Section::Features,
         Section::Options,
         Section::Archetypes,
@@ -60,6 +64,7 @@ impl Section {
         match self {
             Section::Requirements => "requirements",
             Section::Table => "table",
+            Section::SpellTable => "spell-table",
             Section::Features => "features",
             Section::Options => "options",
             Section::Archetypes => "archetypes",
@@ -94,6 +99,8 @@ pub struct Sections {
     favored_class_bonuses: Option<String>,
     /// Whether the page has the spell list box to jump to.
     spells: bool,
+    /// Whether the page draws the spell table.
+    spell_table: bool,
     /// Whether the class has an option group, and so the page draws the Options section.
     options: bool,
     /// Whether the page lists the races that have an option for the class (#942).
@@ -130,6 +137,7 @@ impl Sections {
             archetypes: top_level(&|title| title.trim() == "archetypes"),
             favored_class_bonuses: top_level(&|title| title.trim() == "favored class bonuses"),
             spells: has_spell_list,
+            spell_table: false,
             options: false,
             race_list: false,
         }
@@ -141,6 +149,12 @@ impl Sections {
             archetypes: Some(key),
             ..Self::default()
         }
+    }
+
+    /// The same sections, plus the spell table when the class prints one.
+    pub fn with_spell_table(mut self, has_spell_table: bool) -> Self {
+        self.spell_table = has_spell_table;
+        self
     }
 
     /// The same sections, plus Options when the class has at least one option group.
@@ -174,6 +188,7 @@ impl Sections {
         match section {
             Section::Requirements => self.requirements.is_some(),
             Section::Table => self.table.is_some(),
+            Section::SpellTable => self.spell_table,
             Section::Features => self.features.is_some() || self.features_lead.is_some(),
             Section::Options => self.options,
             Section::Archetypes => self.archetypes.is_some(),
@@ -213,6 +228,8 @@ impl Sections {
 /// What the page draws in the text of a class. A position is the index of the block that follows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawn {
+    /// Where the spell table goes.
+    pub spell_table: Option<usize>,
     /// Where the Options section goes, its name and its number of options.
     pub options: Option<(usize, String, String)>,
     /// How many archetypes the list under the Archetypes heading has.
@@ -247,6 +264,7 @@ pub fn index_rows(
         let (name, note) = match section {
             Section::Requirements => ("Requirements", None),
             Section::Table => ("Class table", None),
+            Section::SpellTable => ("Spell table", None),
             Section::Features => ("Class features", None),
             Section::Archetypes => ("Archetypes", drawn.archetypes.map(count)),
             Section::FavoredClassBonuses => ("Favored class options", races.clone()),
@@ -258,6 +276,10 @@ pub fn index_rows(
     let mut rows = vec![Row::part(None, title, None)];
     let mut in_features = false;
     for at in 0..=body.len() {
+        if drawn.spell_table == Some(at) {
+            in_features = false;
+            rows.push(named(Section::SpellTable));
+        }
         if let Some((_, label, number)) = drawn.options.as_ref().filter(|(place, ..)| *place == at)
         {
             in_features = false;
@@ -726,6 +748,7 @@ mod tests {
         ];
         let sections = Sections::read(&body, true).with_options(true);
         let drawn = Drawn {
+            spell_table: Some(3),
             options: Some((9, "Options".into(), "95 + 43".into())),
             archetypes: Some(16),
             races: Some((11, 24)),
@@ -737,6 +760,7 @@ mod tests {
             [
                 "Cleric",
                 "Class table",
+                "Spell table",
                 "Class features",
                 "  Weapon and Armor Proficiency",
                 "  Channel Energy (Su) @1",
@@ -747,9 +771,9 @@ mod tests {
             ]
         );
         assert_eq!(rows[0].stop, None);
-        assert_eq!(rows[2].stop, Some(Stop::Section(Section::Features)));
-        assert_eq!(rows[4].stop, Some(Stop::Anchor("channel-energy".into())));
-        assert_eq!(rows[5].stop, Some(Stop::Anchor("sec-ex-clerics".into())));
+        assert_eq!(rows[3].stop, Some(Stop::Section(Section::Features)));
+        assert_eq!(rows[5].stop, Some(Stop::Anchor("channel-energy".into())));
+        assert_eq!(rows[6].stop, Some(Stop::Anchor("sec-ex-clerics".into())));
     }
 
     #[test]
@@ -765,6 +789,7 @@ mod tests {
             .with_options(true)
             .with_race_list(true);
         let drawn = Drawn {
+            spell_table: Some(3),
             options: Some((4, "Rogue talents".into(), "52".into())),
             archetypes: None,
             races: Some((4, 3)),
@@ -775,6 +800,7 @@ mod tests {
                 "Shadow",
                 "Requirements",
                 "Class table",
+                "Spell table",
                 "Class features",
                 "Rogue talents (52)",
                 "Favored class options (3)",
