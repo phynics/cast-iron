@@ -1122,6 +1122,12 @@ fn EntryView(
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
                 true => Vec::new(),
             };
+            // Table 1–3 is where a reader looks up the bonus spells of a high ability (#1160).
+            if let Some(table) = class_summary::spells_per_day_table(&body) {
+                let ability = class_summary::bonus_spells_ability(&body, &read.summary.casting);
+                let line = class_summary::bonus_spells_line(ability);
+                inserts.push((table + 1, bonus_spells_link(line)));
+            }
             if let Some(listed) = race_list {
                 inserts.push((
                     favored_at,
@@ -1518,6 +1524,28 @@ fn options_inserts(
         }),
     ));
     inserts
+}
+
+/// The line that opens the rule Determine Bonuses at its table.
+fn bonus_spells_link(line: String) -> Callback<(), AnyView> {
+    Callback::new(move |()| {
+        let href = EntryId::parse(class_summary::BONUS_SPELLS_RULE)
+            .ok()
+            .map(|id| {
+                Route::Entry {
+                    id,
+                    anchor: Some(class_summary::BONUS_SPELLS_ANCHOR.into()),
+                    book: None,
+                    section: None,
+                    arch: Default::default(),
+                }
+                .href()
+            });
+        view! {
+            <p class="bonus-spells"><a class="page-link" href=href>{line.clone()}</a></p>
+        }
+        .into_any()
+    })
 }
 
 /// The kind in the metadata line: the list it opens and what it says. A trait names its

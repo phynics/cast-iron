@@ -38,9 +38,33 @@ impl Theme {
     }
 }
 
+/// The page color of each theme, `--bg` in `styles.css`. `index.html` states them too.
+const LIGHT_PAGE: &str = "#f4efe6";
+const DARK_PAGE: &str = "#14110f";
+
+/// Gives the two `theme-color` tags of `index.html`, one for each system scheme, the color of the
+/// theme. The system theme gives each its own back.
+fn color_browser_bar(theme: Theme) {
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    for (scheme, system) in [("light", LIGHT_PAGE), ("dark", DARK_PAGE)] {
+        let selector = format!("meta[name=theme-color][media*={scheme}]");
+        let color = match theme {
+            Theme::System => system,
+            Theme::Light => LIGHT_PAGE,
+            Theme::Dark => DARK_PAGE,
+        };
+        if let Ok(Some(tag)) = document.query_selector(&selector) {
+            let _ = tag.set_attribute("content", color);
+        }
+    }
+}
+
 /// Sets `data-theme` on `<html>`. The system theme removes the attribute, and the CSS
-/// then follows `prefers-color-scheme`.
+/// then follows `prefers-color-scheme`. The browser bar takes the same color.
 pub fn apply(theme: Theme) {
+    color_browser_bar(theme);
     let Some(root) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())

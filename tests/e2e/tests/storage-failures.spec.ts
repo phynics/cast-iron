@@ -53,6 +53,58 @@ test("A recent search of an unknown kind, or a failed read, loses no saved searc
   await expect.poll(stored).toEqual([{ text: "grapple" }, unknown]);
 });
 
+test("Recently viewed keeps the stored history after a failed read", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  const kept = { id: "ref/rule/determine-bonuses", title: "Determine Bonuses" };
+  const unreadable = { id: 7 };
+  await writeMeta(page, "recent", [unreadable, kept]);
+  // Every read of the list fails until the page says otherwise, as at a bad start.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "recent" && !sessionStorage.getItem("readable")) {
+        const root = document.documentElement.dataset;
+        root.failedReads = String(Number(root.failedReads ?? 0) + 1);
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+  });
+  await page.reload();
+  await waitReady(page);
+  // A cursor reads the list without the fake `get`, so the app's own reads go on failing.
+  const titles = () =>
+    page.evaluate(
+      () =>
+        new Promise<string[]>((resolve, reject) => {
+          const open = indexedDB.open("cast-iron");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const cursor = db.transaction("meta").objectStore("meta").openCursor(IDBKeyRange.only("recent"));
+            cursor.onerror = () => reject(cursor.error);
+            cursor.onsuccess = () => {
+              db.close();
+              const rows = (cursor.result?.value ?? []) as { title?: string }[];
+              resolve(rows.map((row) => row.title ?? "?"));
+            };
+          };
+        }),
+    );
+  await expect(page.locator("html")).toHaveAttribute("data-failed-reads", "1");
+  await page.goto("#/entry/ref/class/wizard");
+  await expect(page.getByRole("heading", { level: 1, name: "Wizard" })).toBeVisible();
+  // The visit is recorded once the page is up, and its write meets the failing read.
+  await expect(page.locator("html")).toHaveAttribute("data-failed-reads", "2");
+  await expect.poll(titles).toEqual(["?", "Determine Bonuses"]);
+
+  // The next visit can read, and both visits join what was stored.
+  await page.evaluate(() => sessionStorage.setItem("readable", "yes"));
+  await page.goto("#/entry/ref/class/sorcerer");
+  await expect.poll(titles).toEqual(["Sorcerer", "Wizard", "Determine Bonuses", "?"]);
+});
+
 test("An update switch that cannot be read is off, and one that cannot be written goes back", async ({ page, server }) => {
   await installLibrary(page);
   await waitControlled(page);

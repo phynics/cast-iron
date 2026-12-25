@@ -28,6 +28,9 @@ impl Shelf {
 }
 
 fn load(page: Page, library: Library) {
+    page.session
+        .shelf_revision
+        .set_value(library.selection_revision().get_untracked());
     page.shelf.set(Shelf::Loading);
     leptos::task::spawn_local(async move {
         let read = match library.weapons().await {
@@ -41,7 +44,12 @@ fn load(page: Page, library: Library) {
 pub(super) fn picker(page: Page) -> AnyView {
     let library = use_library();
     let shelf = page.shelf;
-    if shelf.with_untracked(|shelf| matches!(shelf, Shelf::Closed | Shelf::Failed(_))) {
+    // The list holds the weapons of the active books, so another choice reads it again.
+    let revision = library.selection_revision().get_untracked();
+    let stored = page.session.shelf_revision;
+    if stored.get_value() != revision
+        || shelf.with_untracked(|shelf| matches!(shelf, Shelf::Closed | Shelf::Failed(_)))
+    {
         load(page, library.clone());
     }
     let is_small = (page.session.sheet).with_untracked(|s| takes_small(s.who.size));

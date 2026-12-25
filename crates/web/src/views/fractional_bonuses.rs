@@ -107,9 +107,7 @@ pub fn FractionalBonuses() -> impl IntoView {
     let keeper = session.keeper;
     session.refresh_on_mount();
     // Another tab may have changed the classes while this one was out of view.
-    let shown =
-        window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
-    on_cleanup(move || shown.remove());
+    crate::views::util::on_return(move || session.refresh_on_mount());
     session.read_tables(page.library);
 
     let ready = memo(move || keeper.is_ready());

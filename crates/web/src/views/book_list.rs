@@ -15,6 +15,7 @@ use crate::fmt;
 use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
+use crate::lru::Lru;
 use crate::route::{
     ListSort, Route, late_part, push, replace, returns_to_place, scroll_to_anchor, use_route,
 };
@@ -30,6 +31,7 @@ use cast_iron_schema::{EntryId, EntryKind, EntryStub};
 use leptos::prelude::*;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// The element that holds the strip and the open part. A change of part scrolls back to it.
 pub const PARTS_ID: &str = "book-parts";
@@ -505,10 +507,15 @@ struct Facts {
     done: bool,
 }
 
+/// The books whose facts are kept.
+const KEPT_BOOKS: usize = 4;
+
+type BookFacts = Rc<RefCell<HashMap<EntryId, Fact>>>;
+
 thread_local! {
-    /// The facts of the book that was open last, so Back finds its rows as they were left. The
-    /// text names the library version and the book.
-    static KEPT: RefCell<(String, HashMap<EntryId, Fact>)> = RefCell::default();
+    /// The facts of the last few books, so that a return to one reads no file again (#1137). The
+    /// key names the library version and the book.
+    static KEPT: RefCell<Lru<String, BookFacts>> = RefCell::new(Lru::new(KEPT_BOOKS));
 }
 
 /// Reads the page and the rating of each row from the entry files, in the order of the list, so
@@ -516,15 +523,17 @@ thread_local! {
 /// their title.
 fn read_facts(book: &Book, stubs: &Shared<Vec<EntryStub>>) -> RwSignal<Facts, LocalStorage> {
     let key = format!("{}/{}", book.library.version(), book.source);
-    let rows: Vec<Option<Fact>> = KEPT.with_borrow_mut(|kept| {
-        if kept.0 != key {
-            *kept = (key.clone(), HashMap::new());
-        }
-        stubs
-            .iter()
-            .map(|stub| kept.1.get(&stub.id).cloned())
-            .collect()
+    let kept = KEPT.with_borrow_mut(|books| {
+        books.get(&key).unwrap_or_else(|| {
+            let kept = BookFacts::default();
+            books.insert(key.clone(), kept.clone());
+            kept
+        })
     });
+    let rows: Vec<Option<Fact>> = stubs
+        .iter()
+        .map(|stub| kept.borrow().get(&stub.id).cloned())
+        .collect();
     let done = rows.iter().all(Option::is_some);
     let facts = RwSignal::new_local(Facts { rows, done });
     if done {
@@ -554,11 +563,7 @@ fn read_facts(book: &Book, stubs: &Shared<Vec<EntryStub>>) -> RwSignal<Facts, Lo
                     continue;
                 };
                 let fact = Fact::read(entry, &source);
-                KEPT.with_borrow_mut(|kept| {
-                    if kept.0 == key {
-                        kept.1.insert(entry.id.clone(), fact.clone());
-                    }
-                });
+                kept.borrow_mut().insert(entry.id.clone(), fact.clone());
                 read.push((row, fact));
             }
             if at < due && at < last {

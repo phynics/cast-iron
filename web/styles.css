@@ -7263,6 +7263,15 @@ html:has(.quick-search[open]) {
 }
 
 /* Navigation role, related page: accent text, no border. */
+/* The line under the spells per day of a class (#1160). */
+.bonus-spells {
+  margin-block: 0 var(--space-3);
+}
+
+.bonus-spells .page-link {
+  margin-left: 0;
+}
+
 .page-link {
   display: inline-flex;
   align-items: center;

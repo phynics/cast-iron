@@ -197,6 +197,38 @@ test("With the automatic check off, no manifest request happens at start", async
   expect((await server.requests()).filter((p) => p === "content/manifest.json")).toEqual([]);
 });
 
+test("The first start of another app build checks for a library update at once", async ({ page, server }) => {
+  const next = buildNewerManifest();
+  try {
+    await installLibrary(page);
+    await waitControlled(page);
+    // The old app has just asked and found nothing, so the daily rule alone would wait.
+    await expect.poll(() => storedMeta(page, "update_check")).not.toBeNull();
+    await server.overlay(next.dir);
+    await server.shellVersion("another-build");
+    await page.goto("#/settings");
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+    const reload = page.getByRole("button", { name: "Reload app", exact: true });
+    await expect(reload).toBeEnabled();
+    await server.clearLog();
+    await reload.click();
+    await waitReady(page);
+
+    const offer = page.locator("header.app-header").getByRole("button", { name: "Library update ready. Open Settings" });
+    await expect(offer).toBeVisible();
+    const asked = async () => (await server.requests()).filter((p) => p === "content/manifest.json").length;
+    expect(await asked()).toBe(1);
+    // Once for each build: the next start waits again.
+    await page.reload();
+    await waitReady(page);
+    await expect(offer).toBeVisible();
+    await expect(page.getByTestId("shell-build")).toContainText("another-");
+    expect(await asked()).toBe(1);
+  } finally {
+    next.cleanup();
+  }
+});
+
 test("A stored newer library mounts no installer until the reader asks", async ({ page, server }) => {
   await installLibrary(page);
   await waitControlled(page);

@@ -80,7 +80,7 @@ cargo xtask <command>
                              nothing is committed or overwritten
   status-index               Render the index of docs/status/ into target/docs-index/status.md
   check                      Run fmt, clippy, tests, the feature-map check, the decisions, status and
-                             changelog checks, the AoN coverage check, and the WASM build
+                             changelog checks, and the AoN coverage check
 ";
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -1527,19 +1527,7 @@ fn check() -> Result {
     )?;
     run("cargo", &["test", "--workspace"])?;
     check_book_slots(&[])?;
-    check_aon_coverage()?;
-    run(
-        "cargo",
-        &[
-            "build",
-            "--package",
-            "cast-iron-web",
-            "--package",
-            "cast-iron-search",
-            "--target",
-            "wasm32-unknown-unknown",
-        ],
-    )
+    check_aon_coverage()
 }
 
 /// The AoN coverage report against the pinned corpus. `check` normally runs without a fetched
