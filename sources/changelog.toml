@@ -34,6 +34,7 @@ app = [
   "Recently viewed pages are no longer lost when the device cannot read them.",
   "After an app update, the app checks for new rules at once.",
   "Dark in Settings has the same background as a dark system.",
+  "Class pages link to the bonus spells for a high ability below the spells per day.",
 ]
 library = []
 
