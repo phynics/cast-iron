@@ -2,7 +2,7 @@
 title: "Paizo Product Identity kept under the Community Use Policy"
 date: 2026-11-05
 status: partly-superseded
-superseded_by: ["2026-12-25-descriptive-setting-text-stays-out-of-the-corpus"]
+superseded_by: ["2026-12-25-deity-plane-faction-and-monster-codex-background-stays-out"]
 issues: []
 prs: []
 area: licensing
