@@ -2,7 +2,8 @@
 //!
 //! Database `cast-iron`, version 1:
 //! - `meta`: out-of-line string keys. `active_library`, `pending_install`, `theme`,
-//!   `spell_density`, `update_check`, `auto_update_check`, `recent`, `continue_points`.
+//!   `spell_density`, `update_check`, `auto_update_check`, `recent`, `continue_points` and the
+//!   other `KEY_…` constants. `backup.rs` says for each one whether a backup file holds it.
 //! - `bookmarks`: key path `entry_id`.
 //! - `collections`: key path `id`. Still created, never read or written: the collections
 //!   feature was dropped (2026-11-16). Records in an old profile stay in place, unread.
@@ -10,11 +11,12 @@
 //! To change the shape, raise [`DB_VERSION`] and add an `if old_version < N` step in
 //! [`stores_to_create`] and [`upgrade`]. Never edit an earlier step.
 
+use crate::backup::{self, Device, Plan, Undo};
 use crate::js;
 use crate::reading_place::Place;
 use cast_iron_schema::{AliasIndex, EntryId, EntryKind, ReleaseNotes};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
 use wasm_bindgen::prelude::*;
@@ -56,11 +58,21 @@ pub const KEY_UPDATE_CHECK: &str = "update_check";
 pub const KEY_AUTO_UPDATE_CHECK: &str = "auto_update_check";
 /// The launches and the last install that Settings, Diagnostics shows (#423). Local only.
 pub const KEY_DIAGNOSTICS: &str = "diagnostics";
+/// The saved work of the tools, one text record each. The first name is from version 1.0, which
+/// saved only weapons.
+pub const KEY_ATTACK_ROUTINE: &str = "attack_routine_weapons";
+pub const KEY_SPELLCASTING: &str = "spellcasting_worksheet";
+pub const KEY_FRACTIONAL_BONUSES: &str = "fractional_bonuses";
+/// The key of a later tool is this and the name that the tool has in a backup file, so that an app
+/// from before the tool can keep its record (`backup.rs`).
+pub const TOOL_PREFIX: &str = "tool:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
     NotFound(String),
     Backend(String),
+    /// The browser dropped the connection, and it could not be opened again. Only a reload helps.
+    Lost,
 }
 
 impl fmt::Display for StoreError {
@@ -68,6 +80,9 @@ impl fmt::Display for StoreError {
         match self {
             StoreError::NotFound(what) => write!(f, "{what} was not found"),
             StoreError::Backend(message) => write!(f, "local storage error: {message}"),
+            StoreError::Lost => {
+                f.write_str("The browser closed the storage connection. Reload the page.")
+            }
         }
     }
 }
@@ -334,6 +349,14 @@ fn upgrade(db: &IdbDatabase, old_version: u32, _transaction: &IdbTransaction) ->
 
 thread_local! {
     static DB: RefCell<Option<IdbDatabase>> = const { RefCell::new(None) };
+    static OPENED: Cell<bool> = const { Cell::new(false) };
+    static LOST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the latest transaction could not be started on a connection that had worked before. A
+/// tool then offers a reload, because a retry has nothing else to try.
+pub fn connection_lost() -> bool {
+    LOST.get()
 }
 
 async fn database() -> Result<IdbDatabase> {
@@ -351,14 +374,17 @@ async fn database() -> Result<IdbDatabase> {
     let db: IdbDatabase = js::idb_open(DB_NAME, DB_VERSION, on_upgrade.unchecked_ref())
         .await?
         .dyn_into()?;
-    // Another tab may need to upgrade later: step aside.
+    // Another tab may need to upgrade later: step aside. The browser can also close the
+    // connection by itself. The next transaction opens another one.
     let close = db.clone();
-    let on_version_change = Closure::<dyn FnMut()>::new(move || {
+    let on_close = Closure::<dyn FnMut()>::new(move || {
         close.close();
         DB.with(|db| *db.borrow_mut() = None);
     });
-    db.set_onversionchange(Some(on_version_change.as_ref().unchecked_ref()));
-    on_version_change.forget();
+    db.set_onversionchange(Some(on_close.as_ref().unchecked_ref()));
+    db.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+    on_close.forget();
+    OPENED.set(true);
     DB.with(|slot| *slot.borrow_mut() = Some(db.clone()));
     Ok(db)
 }
@@ -370,7 +396,22 @@ struct Tx {
 }
 
 impl Tx {
+    /// Starts a transaction. When that fails, the connection is opened again, once: no request
+    /// has been made yet, so nothing can happen twice.
     async fn begin(stores: &[&str], write: bool) -> Result<Tx> {
+        let mut tx = Tx::start(stores, write).await;
+        if tx.is_err() {
+            if let Some(db) = DB.with(|db| db.borrow_mut().take()) {
+                db.close();
+            }
+            tx = Tx::start(stores, write).await;
+        }
+        let lost = tx.is_err() && OPENED.get();
+        LOST.set(lost);
+        if lost { Err(StoreError::Lost) } else { tx }
+    }
+
+    async fn start(stores: &[&str], write: bool) -> Result<Tx> {
         let db = database().await?;
         let names = js_sys::Array::new();
         for name in stores {
@@ -388,6 +429,11 @@ impl Tx {
 
     fn store(&self, name: &str) -> Result<IdbObjectStore> {
         Ok(self.tx.object_store(name)?)
+    }
+
+    /// Takes back what the transaction wrote.
+    fn abort(&self) {
+        let _ = self.tx.abort();
     }
 
     /// Waits for the commit. Dropping the transaction without this loses the failure signal.
@@ -756,13 +802,12 @@ pub async fn set_update_check(record: &UpdateCheckRecord) -> Result<()> {
 }
 
 /// Whether the automatic update check is on. An absent value is on: that is the owner's
-/// default, and a device that never touched the switch keeps it.
-pub async fn auto_update_check_enabled() -> bool {
-    get_meta::<bool>(KEY_AUTO_UPDATE_CHECK)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or(true)
+/// default, and a device that never touched the switch keeps it. A read that fails says nothing
+/// about the choice, and the caller must not check.
+pub async fn auto_update_check_enabled() -> Result<bool> {
+    Ok(get_meta::<bool>(KEY_AUTO_UPDATE_CHECK)
+        .await?
+        .unwrap_or(true))
 }
 
 pub async fn set_auto_update_check(enabled: bool) -> Result<()> {
@@ -1210,6 +1255,106 @@ pub async fn migrate_entry_ids(
     .await?;
     tx.finish().await?;
     Ok(plan.changed())
+}
+
+// ---- backup ----------------------------------------------------------------------------------
+
+/// The records that a backup file can hold, in one transaction.
+async fn read_device(tx: &Tx) -> Result<Device> {
+    let text = |value: &JsValue| js_sys::JSON::stringify(value).ok()?.as_string();
+    let stars = request(tx.store(BOOKMARKS)?.get_all().map_err(Into::into)).await?;
+    let meta = tx.store(META)?;
+    // Both answers are in the order of the keys.
+    let keys = request(meta.get_all_keys().map_err(Into::into)).await?;
+    let values = request(meta.get_all().map_err(Into::into)).await?;
+    let mut device = Device::default();
+    for star in js_sys::Array::from(&stars) {
+        device.stars.extend(text(&star));
+    }
+    let values = js_sys::Array::from(&values);
+    for (key, value) in js_sys::Array::from(&keys).iter().zip(values.iter()) {
+        if let Some(key) = key.as_string().filter(|key| backup::is_in(key))
+            && let Some(value) = text(&value)
+        {
+            device.meta.insert(key, value);
+        }
+    }
+    Ok(device)
+}
+
+/// Runs the requests of one transaction. An error takes back all of them.
+async fn all_or_nothing<T>(tx: Tx, work: impl AsyncFnOnce(&Tx) -> Result<T>) -> Result<T> {
+    match work(&tx).await {
+        Ok(done) => tx.finish().await.map(|()| done),
+        Err(error) => {
+            tx.abort();
+            Err(error)
+        }
+    }
+}
+
+pub async fn backup_device() -> Result<Device> {
+    let tx = Tx::begin(&[BOOKMARKS, META], false).await?;
+    all_or_nothing(tx, read_device).await
+}
+
+async fn put_json(store: &IdbObjectStore, json: &str, key: Option<&str>) -> Result<()> {
+    let value = js_sys::JSON::parse(json)?;
+    let put = match key {
+        Some(key) => store.put_with_key(&value, &JsValue::from_str(key)),
+        None => store.put(&value),
+    };
+    request(put.map_err(Into::into)).await.map(|_| ())
+}
+
+/// Writes a backup in one transaction. `plan` works out the change from the records as they are in it:
+/// another tab may have changed them since the reader saw the list. A plan with other lines than
+/// `shown` writes nothing and comes back, for the reader to look at.
+pub async fn restore(
+    plan: &dyn Fn(&Device) -> Plan,
+    shown: &Plan,
+) -> Result<std::result::Result<Undo, Plan>> {
+    let tx = Tx::begin(&[BOOKMARKS, META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let device = read_device(tx).await?;
+        let plan = plan(&device);
+        if plan.lines != shown.lines {
+            return Ok(Err(plan));
+        }
+        let (stars, meta) = (tx.store(BOOKMARKS)?, tx.store(META)?);
+        for (_, star) in &plan.stars {
+            put_json(&stars, star, None).await?;
+        }
+        for (key, value) in plan.writes.iter().flat_map(|write| &write.values) {
+            put_json(&meta, value, Some(key)).await?;
+        }
+        Ok(Ok(Undo::of(&plan, &device)))
+    })
+    .await
+}
+
+/// Takes a restore back, but not a record that has changed since. Gives the names of those.
+pub async fn undo_restore(undo: &Undo) -> Result<Vec<String>> {
+    let tx = Tx::begin(&[BOOKMARKS, META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let device = read_device(tx).await?;
+        let (back, stay) = undo.split(&device);
+        let (stars, meta) = (tx.store(BOOKMARKS)?, tx.store(META)?);
+        for id in undo.stars_to_remove(&device) {
+            request(stars.delete(&JsValue::from_str(id)).map_err(Into::into)).await?;
+        }
+        for value in back {
+            match &value.before {
+                Some(before) => put_json(&meta, before, Some(&value.key)).await?,
+                None => {
+                    let key = JsValue::from_str(&value.key);
+                    request(meta.delete(&key).map_err(Into::into)).await?;
+                }
+            }
+        }
+        Ok(stay)
+    })
+    .await
 }
 
 #[cfg(test)]

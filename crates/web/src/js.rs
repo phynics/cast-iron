@@ -35,6 +35,8 @@ extern "C" {
     async fn cache_gunzip_reader_js(cache: &web_sys::Cache, url: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = readPiece, catch)]
     async fn read_piece_js(reader: &JsValue) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = saveFile, catch)]
+    async fn save_file_js(name: &str, text: &str, share: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = holdInstallLock, catch)]
     async fn hold_install_lock_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = installLockHeld, catch)]
@@ -114,6 +116,27 @@ pub async fn sleep(ms: u32) {
     });
     let _clear = ClearTimeout(handle.get());
     let _ = JsFuture::from(promise).await;
+}
+
+/// How a file left the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    Downloaded,
+    Shared,
+    /// The reader closed the share sheet.
+    Stopped,
+}
+
+/// Gives a text to the reader as a file: through the share sheet with `share`, else as a download.
+pub async fn save_file(name: &str, text: &str, share: bool) -> Result<Saved, String> {
+    let how = save_file_js(name, text, share)
+        .await
+        .map_err(|e| describe(&e))?;
+    Ok(match how.as_string().as_deref() {
+        Some("shared") => Saved::Shared,
+        Some("stopped") => Saved::Stopped,
+        _ => Saved::Downloaded,
+    })
 }
 
 /// What this browser offers of what an install needs. It only reads; nothing is called.

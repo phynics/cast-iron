@@ -8,7 +8,7 @@ use crate::library::Library;
 use crate::views::saved_record::Keeper;
 use crate::views::tool::{derive, on, read};
 
-const KEY: &str = "fractional_bonuses";
+const KEY: &str = crate::store::KEY_FRACTIONAL_BONUSES;
 const WHAT: &str = "classes";
 
 /// What the reader has open over the page.

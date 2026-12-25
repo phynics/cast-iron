@@ -723,6 +723,16 @@ impl Saved {
         }
     }
 
+    /// `Cleric 3 and a previous worksheet`, for the list of a restore. Nothing without a worksheet.
+    pub fn summary(&self) -> Option<String> {
+        let current = (self.current.as_ref()).map(|item| item.worksheet.roster_summary());
+        let previous = self.kept().map(|_| "a previous worksheet".to_string());
+        match (current, previous) {
+            (Some(current), Some(previous)) => Some(format!("{current} and {previous}")),
+            (current, previous) => current.or(previous),
+        }
+    }
+
     /// The worksheet that is kept beside the one on the page.
     fn kept(&self) -> Option<&Transfer> {
         self.before_import.as_ref()?.worksheet.as_ref()

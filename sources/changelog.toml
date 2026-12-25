@@ -21,6 +21,7 @@
 version = "1.4.0"
 corpus = "v0.1.90"
 app = [
+  "Settings can save your stars, books, tools and settings to a file and restore them.",
   "Race pages open with a card of ability scores, size, speed, vision and languages.",
   "An index on a race page leads to every trait and to the alternate traits.",
   "Race pages no longer scroll sideways at very large text.",
@@ -30,6 +31,7 @@ app = [
   "The app no longer pauses for a moment shortly after it starts on older phones.",
   "The app icon is redrawn: sharp in a browser tab, and without blocks at the edge of the round Android icon.",
   "Library updates download only the files that changed.",
+  "Recent searches and the update switch survive a storage failure.",
 ]
 library = []
 

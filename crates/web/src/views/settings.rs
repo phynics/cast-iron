@@ -1,4 +1,4 @@
-//! Settings (#584, #747): seven sections in a fixed order. "Version & updates" comes first and
+//! Settings (#584, #747): eight sections in a fixed order. "Version & updates" comes first and
 //! never moves.
 
 use crate::app::{AppCheck, use_app};
@@ -17,6 +17,7 @@ use crate::report;
 use crate::route::{self, Route};
 use crate::theme::{self, Theme};
 use crate::updates::use_updates;
+use crate::views::backup::Backup;
 use crate::views::icons;
 use crate::views::installer::{InstallMode, InstallPanel};
 use crate::views::release_notes;
@@ -51,14 +52,19 @@ fn focus_updates() {
     }
 }
 
-fn format_date(ms: f64) -> String {
+/// The day of a time, as the clock of this device has it: `2026-12-25`.
+pub(super) fn iso_date(ms: f64) -> String {
     let date = js_sys::Date::new(&JsValue::from_f64(ms));
-    let iso = format!(
+    format!(
         "{:04}-{:02}-{:02}",
         date.get_full_year(),
         date.get_month() + 1,
         date.get_date()
-    );
+    )
+}
+
+fn format_date(ms: f64) -> String {
+    let iso = iso_date(ms);
     fmt::day_month_year(&iso).unwrap_or(iso)
 }
 
@@ -252,6 +258,8 @@ pub fn Settings() -> impl IntoView {
                 }.into_any()
             }}
         </section>
+
+        <Backup />
 
         <section class="settings-section" aria-labelledby="set-storage">
             <h2 id="set-storage">"Storage"</h2>
@@ -745,7 +753,8 @@ fn VersionSection() -> impl IntoView {
             <label class="toggle-row">
                 <input
                     type="checkbox"
-                    prop:checked=move || updates.auto.get()
+                    prop:checked=move || updates.auto.get() == Some(true)
+                    prop:indeterminate=move || updates.auto.get().is_none()
                     on:change=move |event| {
                         let enabled = event
                             .target()
@@ -756,6 +765,9 @@ fn VersionSection() -> impl IntoView {
                 />
                 <span>"Check for updates automatically"</span>
             </label>
+            <p class="error" role="alert" hidden=move || updates.auto_note.get().is_empty()>
+                {move || updates.auto_note.get()}
+            </p>
             <p class="muted">
                 "When this is on, Cast Iron checks only the rules library, once a day while you are online. Downloads always wait for\u{00a0}you."
             </p>

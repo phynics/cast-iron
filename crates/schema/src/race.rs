@@ -46,7 +46,7 @@ pub const FLY_MANEUVERABILITIES: [&str; 5] = ["clumsy", "poor", "average", "good
 
 /// Subtype words that have no `ref/subtype` entry. The others come from the ids of those entries
 /// (`ref/subtype/dark-folk` is `dark folk`). Add a word here when a race prints a new one.
-pub const EXTRA_SUBTYPES: [&str; 1] = ["strix"];
+pub const EXTRA_SUBTYPES: [&str; 5] = ["kuru", "lashunta", "strix", "syrinx", "triaxian"];
 
 /// The key of the trait that states the ability modifiers. A race with text only prints them as
 /// the label of a paragraph, so this trait needs no title in the text.

@@ -70,6 +70,15 @@ pub fn aliased_book_source(source: &str) -> &str {
         .unwrap_or(source)
 }
 
+/// The book that a merged tree went into, for the state of a book in a backup file. A deleted
+/// listing tree is not one: its state said nothing about the printed book.
+pub fn merged_book_source(source: &str) -> &str {
+    RETIRED_BOOK_SOURCES
+        .iter()
+        .find_map(|(old, new)| (*old == source).then_some(*new))
+        .unwrap_or(source)
+}
+
 /// True when the installed library still places a tree under a retired source id. The stored
 /// disabled set is migrated only after that tree is gone.
 pub fn has_retired_book(books: &crate::graph::BookLookup) -> bool {

@@ -121,8 +121,9 @@ Readers do not move by themselves. A new address is a new app to their browser.
 - It cannot be installed again or on another device from the old address.
 - The data lives in one browser profile, for one address. The browser may remove it unless persistent
   storage was granted (Settings shows this). Clearing site data removes it.
-- A copy at another address starts empty. Only the spellcasting worksheet can be exported
-  ([#1049](https://github.com/phynics/cast-iron/issues/1049)).
+- A copy at another address starts empty. From version 1.4.0, `Save a backup` in Settings writes stars,
+  active books, saved tools and settings to one file, and a copy of the app at any address restores it
+  ([the file](backup-format.md)). The saved app still does this when the site is gone.
 - Whoever controls the old address later can send a new app to installed copies. Keep the account and
   its name safe, or tell readers to remove the app.
 

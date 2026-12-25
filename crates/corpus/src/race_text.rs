@@ -181,11 +181,15 @@ fn names_after(text: &str, before: &str) -> Option<BTreeSet<String>> {
     names(&rest[..rest.find('.').unwrap_or(rest.len())])
 }
 
-/// `with the kitsune and shapechanger subtypes`.
+/// `with the kitsune and shapechanger subtypes`. `native outsiders with the water subtype` names
+/// the native subtype before the others.
 fn subtypes(text: &str) -> Option<BTreeSet<String>> {
-    let rest = &text[text.find("with the ")? + "with the ".len()..];
+    let (before, rest) = text.split_once("with the ")?;
     let words = &rest[..rest.find(" subtype")?];
-    let words: BTreeSet<String> = words.split(" and ").map(str::to_lowercase).collect();
+    let mut words: BTreeSet<String> = words.split(" and ").map(str::to_lowercase).collect();
+    if before.contains("native outsider") {
+        words.insert("native".to_string());
+    }
     words
         .iter()
         .all(|word| word.split(' ').count() == 1)
@@ -325,6 +329,18 @@ mod tests {
         assert_eq!(read.senses, BTreeMap::from([("darkvision", Some(60))]));
         assert_eq!(read.languages.unwrap().len(), 2);
         assert_eq!(read.bonus_languages.unwrap().len(), 3);
+    }
+
+    #[test]
+    fn native_outsiders_have_the_native_subtype_too() {
+        assert_eq!(
+            subtypes("Outsider: Tritons are native outsiders with the water subtype."),
+            Some(["native".to_string(), "water".to_string()].into())
+        );
+        assert_eq!(
+            subtypes("They are humanoids with the elf subtype."),
+            Some(["elf".to_string()].into())
+        );
     }
 
     #[test]
