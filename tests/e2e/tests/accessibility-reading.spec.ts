@@ -448,6 +448,30 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
   else await expect(status).toBeFocused();
 });
 
+test("Manage books leaves the focus on a control that the reader focused as the page opened", async ({ page }) => {
+  await installLibrary(page);
+  const open = (id: string | null) => page.evaluate(async (id) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    location.hash = "#/";
+    while (document.getElementById("manage-books-heading")) await frame();
+    const built = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        if (!document.getElementById("manage-books-heading")) return;
+        seen.disconnect();
+        if (id) document.getElementById(id)!.focus();
+        done();
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    location.hash = "#/books/manage";
+    await built;
+    for (let frames = 0; frames < 5; frames += 1) await frame();
+    return document.activeElement?.id;
+  }, id);
+  expect(await open(null)).toBe("manage-books-heading");
+  expect(await open("preset-0")).toBe("preset-0");
+});
+
 test("Keyboard focus stays on the page when a press takes its button away or keeps it busy (#983)", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
