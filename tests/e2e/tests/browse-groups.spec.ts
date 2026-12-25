@@ -648,6 +648,31 @@ test("The feat type menu takes several types and lists the feats of any of them,
   await closeQuickSearch(page);
 });
 
+test("A letter leaves the focus on the name field when the reader is in it before the jump ends", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  const nav = page.locator("main").getByRole("navigation", { name: "Jump to letter" });
+  await expect(nav).toBeVisible();
+  const jump = (letter: string, field: string | null) => nav.getByRole("link", { name: `Jump to ${letter}` }).evaluate(async (link, field) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    // The first change of the page is the list with the letter open.
+    const drawn = new Promise<void>((done) => {
+      const seen = new MutationObserver(() => {
+        seen.disconnect();
+        if (field) document.getElementById(field)!.focus();
+        done();
+      });
+      seen.observe(document.getElementById("main")!, { childList: true, subtree: true });
+    });
+    (link as HTMLElement).click();
+    await drawn;
+    for (let frames = 0; frames < 6; frames += 1) await frame();
+    return document.activeElement?.id;
+  }, field);
+  expect(await jump("D", null)).toMatch(/-heading$/);
+  expect(await jump("E", "list-filter")).toBe("list-filter");
+});
+
 test("The name field narrows the feat list with the type, keeps one history entry, and the letters follow", async ({ page }) => {
   await installLibrary(page);
   const has = (entry: any, text: string) => entry.title.toLowerCase().includes(text);
