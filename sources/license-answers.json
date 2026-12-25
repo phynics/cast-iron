@@ -1,0 +1,46 @@
+{
+  "without_license_file": [
+    {
+      "declared": "MIT",
+      "copyright": ["Copyright (c) 2022 Greg Johnston"],
+      "crates": [
+        "any_spawner", "const_str_slice_concat", "either_of", "hydration_context", "leptos",
+        "leptos_config", "leptos_dom", "leptos_hot_reload", "leptos_server", "next_tuple",
+        "oco_ref", "or_poisoned", "reactive_graph", "reactive_stores", "server_fn", "tachys",
+        "throw_error"
+      ]
+    },
+    {
+      "declared": "MIT OR Apache-2.0",
+      "copyright": ["Copyright (c) 2019 Rust and WebAssembly Working Group"],
+      "crates": ["gloo-net", "gloo-utils"]
+    },
+    {
+      "declared": "MIT",
+      "copyright": ["Copyright 2020 stoically@protonmail.com", "Copyright 2023 vldm <me@vldm.cc>"],
+      "crates": ["rstml"]
+    },
+    {
+      "declared": "MIT",
+      "copyright": ["Copyright (c) Jonathan Brouwer and Jonathan Dönszelmann"],
+      "crates": ["erased"]
+    },
+    {
+      "declared": "MIT OR Apache-2.0",
+      "copyright": ["Copyright (c) Greg Johnston, Jeremy Maitin-Shepard and Martin Molzer"],
+      "crates": ["wasm_split_helpers"]
+    },
+    {
+      "declared": "MIT OR Apache-2.0",
+      "copyright": ["Copyright (c) the drain_filter_polyfill authors"],
+      "crates": ["drain_filter_polyfill"]
+    }
+  ],
+  "standard_library": {
+    "declared": "MIT OR Apache-2.0",
+    "copyright": [
+      "Copyright (c) The Rust Project Contributors",
+      "Copyright (c) 2014 Alex Crichton (dlmalloc, the memory allocator)"
+    ]
+  }
+}
