@@ -1472,6 +1472,7 @@ mod tests {
                 },
             ],
             details: vec![],
+            mythic: vec![],
         };
         let rows = spell_level_rows(&lists, &id("c/spell/variant"));
         assert_eq!(

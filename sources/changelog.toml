@@ -29,6 +29,10 @@ app = [
   "In Attack routine the parts of both sums of a roll start at the same height.",
   "Encounter keeps several named encounters and copies one as text.",
   "Encounter adds creatures from the creature list, with its type and CR filters.",
+  "The spell list of a class shows each mythic version under its spell.",
+  "Home has two new categories: Occult rituals and Monster rules.",
+  "Items can be filtered by slot.",
+  "Templates can be filtered by CR and by name, and each row shows its CR.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

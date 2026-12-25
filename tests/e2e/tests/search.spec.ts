@@ -177,19 +177,16 @@ installedTest("Filter chips list each creature size once, from Fine to Colossal,
   await expect.poll(() => new URL(page.url()).hash).toContain("size:");
 });
 
-installedTest("Filter chips list item slots as printed, with no price or cross-reference text in a value (phynics/cast-iron-data#171)", async ({ page }) => {
+installedTest("Filter menus: Slot holds the common slots, never the printed text (phynics/cast-iron-data#171, #1170)", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=cloak&kind=item");
   const group = await openFacetMenu(page, "Slot: All slots");
   await expect(group.getByRole("checkbox").first()).toBeVisible();
   const labels = await menuValues(group, "Slot");
-  expect(labels.length, "the cloak items have slot values").toBeGreaterThan(0);
-  // Two values that name two slots at once stay open by owner decision, and print gives them a
-  // `(see text)` qualifier; every other value is a plain slot.
-  const open = new Set(["chest and neck (see text)", "body and helm (see text)"]);
-  for (const label of labels.filter((label) => !open.has(label))) expect(label, `slot value ${label}`).not.toMatch(/Price|see/i);
-  expect(labels.filter((label) => /Price/i.test(label))).toEqual([]);
-  expect(labels).toContain("shoulders");
+  expect(labels).toContain("Shoulders");
+  const slots = ["Armor", "Belt", "Body", "Chest", "Eyes", "Feet", "Hands", "Head", "Headband", "Neck", "Ring", "Shield", "Shoulders", "Wrists", "Other slots"];
+  // The common slots from A to Z, then the others.
+  expect(labels).toEqual(slots.filter((slot) => labels.includes(slot)));
 });
 
 installedTest("Filter menus: the CR group is one menu with no pills, and ticking two values keeps focus on the row (#579)", async ({ page }) => {

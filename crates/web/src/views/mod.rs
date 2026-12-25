@@ -53,6 +53,7 @@ pub mod recent_searches;
 pub mod related;
 pub mod release_notes;
 pub mod rich;
+pub mod rule_lists;
 pub mod saved_record;
 pub mod scope;
 pub mod search;

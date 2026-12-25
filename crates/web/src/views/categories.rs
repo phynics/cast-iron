@@ -153,6 +153,17 @@ pub const ITEM_PRICE_MENU: MenuSpec = MenuSpec {
     plural: "prices",
 };
 
+/// The item slot menu: the common slots, then `Other slots` (`cast_iron_schema::item_slots`).
+pub const ITEM_SLOT_MENU: MenuSpec = MenuSpec {
+    field: "slot",
+    group: "Slot",
+    all_label: "All slots",
+    find_label: "Find a slot",
+    list_label: "Item slot",
+    singular: "slot",
+    plural: "slots",
+};
+
 /// The class-option group menu. The labels come from `option-groups.json`, not from the facet
 /// value, because a slug such as `arcane-discovery` does not print as `Arcane discoveries`.
 pub const CLASS_OPTION_GROUP_MENU: MenuSpec = MenuSpec {
@@ -230,6 +241,17 @@ pub const TEMPLATE_TYPE_MENU: MenuSpec = MenuSpec {
     list_label: "Template type",
     singular: "type",
     plural: "types",
+};
+
+/// What a template adds to the CR of a creature. A template that prints a choice is under each.
+pub const TEMPLATE_CR_MENU: MenuSpec = MenuSpec {
+    field: "template_cr",
+    group: "CR",
+    all_label: "All changes",
+    find_label: "Find a change",
+    list_label: "CR change",
+    singular: "change",
+    plural: "changes",
 };
 
 /// The creature type menu. Thirteen types, so it has a find field.
@@ -410,7 +432,11 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         // Races are listed under headings by `race_group`, see `grouped_by`.
         EntryKind::Race => Vec::new(),
         EntryKind::Trait => vec![Lens::Menu(TRAIT_CATEGORY_MENU)],
-        EntryKind::Item => vec![Lens::Menu(ITEM_CATEGORY_MENU), Lens::Menu(ITEM_PRICE_MENU)],
+        EntryKind::Item => vec![
+            Lens::Menu(ITEM_CATEGORY_MENU),
+            Lens::Menu(ITEM_PRICE_MENU),
+            Lens::Menu(ITEM_SLOT_MENU),
+        ],
         EntryKind::Creature => vec![
             Lens::Menu(CREATURE_TYPE_MENU),
             Lens::Menu(CR_MENU),
@@ -431,7 +457,7 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
             Lens::Menu(DEITY_DOMAIN_MENU),
             Lens::Menu(PANTHEON_MENU),
         ],
-        EntryKind::Template => vec![Lens::Menu(TEMPLATE_TYPE_MENU)],
+        EntryKind::Template => vec![Lens::Menu(TEMPLATE_TYPE_MENU), Lens::Menu(TEMPLATE_CR_MENU)],
         EntryKind::Trap => vec![Lens::Menu(TRAP_TYPE_MENU), Lens::Menu(CR_MENU)],
         EntryKind::Haunt => vec![Lens::Menu(CR_MENU)],
         EntryKind::Rule | EntryKind::PrestigeClass | EntryKind::Skill => Vec::new(),
@@ -457,6 +483,7 @@ pub fn filters_in_place(kind: EntryKind) -> bool {
             | EntryKind::Affliction
             | EntryKind::Trap
             | EntryKind::Haunt
+            | EntryKind::Template
     )
 }
 
@@ -484,10 +511,12 @@ pub fn list_order_of(kind: EntryKind) -> Option<(&'static str, [ListSort; 2])> {
 }
 
 /// The field that shows whether the library has the data of `field` for an entry. A creature with
-/// a type and no subtype has none in print; one without a type has no data yet.
+/// a type and no subtype has none in print; one without a type has no data yet. An item without a
+/// slot has none in print, and no field proves it: the empty one stands for every item.
 pub fn proof_field(field: &str) -> &str {
     match field {
         "creature_subtype" => "creature_type",
+        "slot" => "",
         field => field,
     }
 }
@@ -652,8 +681,13 @@ mod tests {
         };
         assert_eq!(
             lenses(EntryKind::Item),
-            [ITEM_CATEGORY_MENU, ITEM_PRICE_MENU].map(Lens::Menu)
+            [ITEM_CATEGORY_MENU, ITEM_PRICE_MENU, ITEM_SLOT_MENU].map(Lens::Menu)
         );
+        assert_eq!(
+            lenses(EntryKind::Template),
+            [TEMPLATE_TYPE_MENU, TEMPLATE_CR_MENU].map(Lens::Menu)
+        );
+        assert!(filters_in_place(EntryKind::Template));
         assert_eq!(menu(EntryKind::Trait), Some(TRAIT_CATEGORY_MENU));
         assert_eq!(menu(EntryKind::Archetype), Some(ARCHETYPE_CLASS_MENU));
         assert_eq!(menu(EntryKind::ClassOption), Some(CLASS_OPTION_GROUP_MENU));

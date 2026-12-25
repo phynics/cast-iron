@@ -5,7 +5,7 @@
 //! index alone. A value that the reader cannot read in full is reported and filters nothing; the
 //! entry keeps its text.
 
-use crate::printed_rows::{Reader, Refusal, Row, value_text};
+use crate::printed_rows::{Reader, Refusal, Row, number, value_text};
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::{Block, EntryId, EntryKind, Inline, RuleEntry};
 use std::collections::BTreeMap;
@@ -155,7 +155,46 @@ fn template(entry: &RuleEntry, refused: &mut Vec<Refusal>) -> Vec<(&'static str,
             }
         }
     }
+    if let Some(row) = reader.row(&["Challenge rating"]) {
+        match cr_changes(&row.value) {
+            Some(changes) => {
+                values.extend(changes.into_iter().map(|c| ("template_cr", c)));
+                values.push((cast_iron_search::PRINTED_CR_FACET, row.value));
+            }
+            None => reader.refuse(&row, "not a change of the CR"),
+        }
+    }
     values
+}
+
+/// The changes that a template is found under (#1171): each one of a choice, and every one of a
+/// range. A remark in parentheses does not count. A CR without a sign is no change; the printed
+/// text says what it is, and the template is with those whose change varies.
+fn cr_changes(text: &str) -> Option<Vec<String>> {
+    let text = text.split('(').next().unwrap_or_default().trim();
+    if text == "Varies" || number(text).is_some() {
+        return Some(vec!["Varies".to_string()]);
+    }
+    let signed = |word: &str| {
+        let word = word.trim_end_matches(',');
+        (word.starts_with(['+', '-'])).then(|| word.parse::<i32>().ok())?
+    };
+    let mut changes = Vec::new();
+    let mut range = false;
+    for word in text.split(' ') {
+        match word {
+            "or" => {}
+            "to" => range = true,
+            word => changes.push(signed(word)?),
+        }
+    }
+    if range {
+        let [low, high] = changes[..] else {
+            return None;
+        };
+        changes = (low..=high).collect();
+    }
+    (!changes.is_empty()).then(|| changes.iter().map(|c| format!("{c:+}")).collect())
 }
 
 #[cfg(test)]
@@ -236,5 +275,40 @@ mod tests {
             pairs(&[("template_type", "acquired"), ("template_type", "simple")])
         );
         assert!(values(entry("rule", &rows)).0.is_empty());
+    }
+
+    #[test]
+    fn a_template_is_found_under_every_cr_change_that_it_prints() {
+        let of = |text: &str| cr_changes(text).map(|changes| changes.join(" "));
+        for (printed, changes) in [
+            ("+1", "+1"),
+            ("-1", "-1"),
+            ("+0 or -1", "+0 -1"),
+            ("+1, +2, or +3", "+1 +2 +3"),
+            ("+1 +2 or +3", "+1 +2 +3"),
+            ("+0, -1, or -2", "+0 -1 -2"),
+            ("+1 to +3", "+1 +2 +3"),
+            ("+1 (minimum 2)", "+1"),
+            ("Varies", "Varies"),
+            ("1", "Varies"),
+        ] {
+            assert_eq!(of(printed).as_deref(), Some(changes), "{printed}");
+        }
+        for printed in ["+1 per level", "special", "+1 to +2 or +4", ""] {
+            assert_eq!(of(printed), None, "{printed}");
+        }
+        let (facets, refused) = values(entry("template", &[("Challenge rating:", "+0 or +1")]));
+        assert_eq!(
+            facets,
+            pairs(&[
+                ("template_cr", "+0"),
+                ("template_cr", "+1"),
+                ("template_cr_printed", "+0 or +1"),
+            ])
+        );
+        assert!(refused.is_empty());
+        let (facets, refused) = values(entry("template", &[("Challenge rating:", "special")]));
+        assert!(facets.is_empty());
+        assert_eq!(refused, ["Challenge rating"]);
     }
 }

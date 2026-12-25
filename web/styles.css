@@ -3356,6 +3356,16 @@ mark {
   color: var(--accent-ink);
 }
 
+@media (hover: hover) {
+  .spell-strip button[aria-pressed="false"]:hover {
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  }
+}
+
+.spell-strip button[aria-pressed="false"]:active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--surface));
+}
+
 .spell-strip tr:has(button[aria-pressed="false"]) td {
   color: var(--ink-muted);
 }
@@ -3387,6 +3397,7 @@ mark {
   }
 }
 
+.spell-control .spell-panel .rules-table tbody tr:not(.head-again):active > *,
 .spell-control .spell-panel .rules-table tbody tr.is-chosen > * {
   background: color-mix(in srgb, var(--accent) 15%, var(--surface));
 }
@@ -4831,6 +4842,32 @@ main,
 
   .spell-list[data-density="compact"] .spell-tags {
     order: 2;
+  }
+}
+
+/* A mythic version is a row of its own, set in under its spell, and the line below the spell goes
+   (#1168). Its name is longer, and it has no save and no school, so it takes their columns. */
+.spell-row:has(+ .mythic-row) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.mythic-row {
+  margin-inline-start: var(--space-4);
+}
+
+.spell-list[data-density="compact"] .mythic-row .spell-row-meta {
+  display: none;
+}
+
+/* No save has to stand on a second line. */
+.spell-list[data-density="wide"] .mythic-row .spell-row-meta:has(.spell-gist) {
+  min-height: 0;
+}
+
+@container spell-rows (min-width: 44rem) {
+  .spell-list[data-density="wide"] .mythic-row .spell-name {
+    grid-area: 1 / 1 / auto / 4;
   }
 }
 
@@ -7506,6 +7543,13 @@ html:has(.quick-search[open]) {
 
 .list-sort {
   flex: 1 1 10rem;
+}
+
+/* `Lowest price` is whole beside a menu on a phone. */
+@media (max-width: 47.99rem) {
+  .list-sort:has([value="price"]) {
+    flex-basis: 11.75rem;
+  }
 }
 
 .filter-range {
@@ -11511,6 +11555,17 @@ button.cast-cell:enabled {
   width: 100%;
   overflow: hidden;
   color: var(--ink-muted);
+  font-size: var(--step--1);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a ritual or a monster rule does, on one line. */
+.entry-list .row-line {
+  flex: none;
+  width: 100%;
+  overflow: hidden;
   font-size: var(--step--1);
   line-height: 1.3;
   text-overflow: ellipsis;

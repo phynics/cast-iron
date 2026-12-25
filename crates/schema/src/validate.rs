@@ -821,7 +821,7 @@ mod tests {
                     spells: vec![5],
                 }],
             }],
-            details: vec![],
+            ..Default::default()
         };
         let found = validate_derived(&entries, &good_edges, &books(vec![]), &bad_lists);
         assert!(found.iter().any(|e| e.problem == "list names a non-spell"));

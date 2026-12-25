@@ -136,4 +136,8 @@ largest_file_bytes = 30970000
 # The rest of the Encounter tool (#912): several named encounters with their sheet, the copy as text, the
 # creature list that adds to the encounter in place of the find field, and the mark on a creature that is gone
 # or off. Added 22,516 bytes to the 4,702,184 that #1195 measured; measured 4,724,700 bytes.
-wasm_bytes = 4730000
+# The lists of 1.5.0 (#1168, #1170, #1171): the pages of occult rituals and monster rules with the reader of
+# their file, the mythic rows of the spell lists, the Slot menu, and the template list that now filters in
+# place. Added 60,055 bytes to the 4,724,700 with the Encounter tool above; the two together measured
+# 4,784,755 bytes.
+wasm_bytes = 4790000

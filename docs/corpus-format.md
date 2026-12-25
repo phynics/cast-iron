@@ -2402,6 +2402,11 @@ labelled rows of the body (#673):
 | `domain` | deity | `Domains` | A comma list of the 35 domains of the game |
 | `pantheon` | deity | `Pantheon` | One name, without a comma or semicolon |
 | `template_type` | template | `Acquired`, `Inherited`, `Simple` | `present` |
+| `template_cr` | template | `Challenge rating` | Signed changes: `+1`, `+0 or +1`, `+1, +2, or +3`, `+1 to +3`; or `Varies` |
+
+A template is under each change that it prints, and under every change of a range. A remark in
+parentheses does not count. A CR without a sign is no change, so its template is under `Varies`. The
+index also holds the printed text of the row, which the list shows.
 
 A value outside this table is listed in `generated/reports/refused-rows.tsv`; the entry keeps its
 text and the filter does not find it.
