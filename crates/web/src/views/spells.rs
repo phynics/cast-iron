@@ -6,7 +6,7 @@ use crate::density;
 use crate::fmt;
 use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
 use crate::library::{Library, LibraryError, use_library};
-use crate::route::{Route, push, use_route};
+use crate::route::{Route, push, restores_offset, use_route};
 use crate::spell_row;
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
@@ -16,7 +16,7 @@ use crate::views::filter_menu::{
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
-use crate::views::util::{Shared, local_resource, set_title};
+use crate::views::util::{Shared, drawn_in_frames, local_resource, set_title};
 use cast_iron_schema::{EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -269,6 +269,20 @@ fn part(class: &'static str, text: String) -> Option<impl IntoView> {
     (!text.is_empty()).then(|| view! { <span class=class>{text}</span>" " })
 }
 
+/// How many rows one frame adds. A whole list has more than a thousand, and an older phone needs
+/// seconds for them.
+const ROWS_PER_FRAME: usize = 40;
+
+/// A part of the list that is put on the page when it is its turn.
+fn once_drawn(drawn: RwSignal<usize>, at: usize, part: AnyView) -> impl IntoView {
+    let on = Memo::new(move |_| drawn.get() > at);
+    let part = StoredValue::new_local(Some(part));
+    move || {
+        let taken = on.get().then(|| part.try_update_value(Option::take));
+        taken.flatten().flatten()
+    }
+}
+
 /// One row. The link wraps the name only, so its accessible name stays the title; a stretched
 /// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
 /// book, summary. The stylesheet gives each layout its order and draws the dots.
@@ -491,13 +505,29 @@ fn ListPage(
             }
             .into_any();
         }
+        let all: usize = groups.iter().map(|(_, spells)| spells.len()).sum();
+        let drawn = drawn_in_frames(all.div_ceil(ROWS_PER_FRAME), restores_offset());
+        let mut before = 0;
         let sections = groups
             .into_iter()
             .map(|(l, spells)| {
                 let n = spells.len();
-                let items = spells
-                    .into_iter()
-                    .map(|spell| spell_row(&library_for_body, spell))
+                // The first rows of a level belong to the same part as the last ones of the level
+                // before it, so a list that is short after a filter is drawn at once.
+                let first = before / ROWS_PER_FRAME;
+                let same_part = n.min(ROWS_PER_FRAME - before % ROWS_PER_FRAME);
+                before += n;
+                let (start, rest) = spells.split_at(same_part);
+                let items = std::iter::once(start)
+                    .chain(rest.chunks(ROWS_PER_FRAME))
+                    .zip(first..)
+                    .map(|(spells, at)| {
+                        let rows = spells
+                            .iter()
+                            .map(|&spell| spell_row(&library_for_body, spell))
+                            .collect_view();
+                        once_drawn(drawn, at, rows.into_any())
+                    })
                     .collect_view();
                 let head = level.is_none().then(|| {
                     // A level link keeps the chosen schools, like the level bar's links.
@@ -515,12 +545,13 @@ fn ListPage(
                         </h2>
                     }
                 });
-                view! {
+                let section = view! {
                     <section class="level-group" data-level=l>
                         {head}
                         <ul class="spell-rows">{items}</ul>
                     </section>
-                }
+                };
+                once_drawn(drawn, first, section.into_any())
             })
             .collect_view();
         // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has at most three

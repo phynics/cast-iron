@@ -934,25 +934,26 @@ fn where_line(review: &[String]) -> &'static str {
 
 /// The place of an entry in its book: its neighbours in book order. The chapters above it are the
 /// entry's breadcrumb (#571), not part of this footer. It loads `books.json` after the entry is on
-/// screen and shows nothing when the library has no book order or the entry is in no book.
+/// screen and shows nothing when the library has no book order or the entry is in no book. The
+/// footer belongs to `?book=`: an entry opened without it does not load that file, which is large.
 #[component]
 pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl IntoView {
+    let source = book?;
     let lookup = {
         let library = library.clone();
         local_resource(async move { library.books().await })
     };
-    move || {
+    let footer = move || {
         let id = id.clone();
-        let book = book.clone();
         lookup.with(|state| {
             let Some(Ok(Some(books))) = state else {
                 return ().into_any();
             };
-            // The footer belongs to `?book=`: without it, or when that book does not place this
-            // entry, the page shows no reading footer.
-            let chosen = book
-                .as_deref()
-                .and_then(|source| books.books().iter().position(|tree| tree.source == source))
+            // When that book does not place this entry, the page shows no reading footer.
+            let chosen = books
+                .books()
+                .iter()
+                .position(|tree| tree.source == source)
                 .filter(|&index| {
                     library
                         .reading(index)
@@ -1010,7 +1011,8 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
             }
             .into_any()
         })
-    }
+    };
+    Some(footer)
 }
 
 /// Whether both routes are the page of one book, whatever part of it they open. The router keeps

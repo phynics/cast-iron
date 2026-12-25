@@ -27,6 +27,8 @@ app = [
   "Fractional bonuses shows the totals first, with one row for each class.",
   "Sum of each class shows how the fractions of Fractional bonuses add up.",
   "An insecure address or an old browser now says why nothing can be downloaded.",
+  "Search shows its results sooner while you type, above all on older phones.",
+  "Long spell lists show their first rows sooner.",
 ]
 library = []
 

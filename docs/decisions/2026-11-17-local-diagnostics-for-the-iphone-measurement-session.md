@@ -1,8 +1,8 @@
 ---
 title: "Local diagnostics for the iPhone measurement session"
 date: 2026-11-17
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-24-search-starts-with-the-key"]
 issues: [419, 423]
 prs: []
 area: process

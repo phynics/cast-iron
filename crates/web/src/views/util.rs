@@ -1,5 +1,6 @@
 //! Small helpers shared by views.
 
+use crate::route::{LatePart, late_part};
 use cast_iron_schema::{EntryKind, RelationLabel};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -52,12 +53,53 @@ pub fn local_resource<T: 'static>(
     future: impl Future<Output = T> + 'static,
 ) -> ReadSignal<Option<T>, LocalStorage> {
     let (read, write) = signal_local(None::<T>);
-    let part = crate::route::late_part();
+    let part = late_part();
     spawn_local(async move {
         write.try_set(Some(future.await));
         drop(part);
     });
     read
+}
+
+/// A search that takes at most this long, with the drawing of its rows, is done before a fast typist
+/// presses the next key. It runs on every key press, so that its results come with the letter. A
+/// slower one waits for a pause in the typing, so that it holds up no key.
+const FAST_SEARCH_MS: f64 = 120.0;
+
+/// The pause between a key press and its search, after a search that took `last_ms`: `short` after a
+/// fast one, else `long`.
+pub fn typing_pause(last_ms: f64, short: u32, long: u32) -> u32 {
+    if last_ms <= FAST_SEARCH_MS {
+        short
+    } else {
+        long
+    }
+}
+
+/// How many of the `all` parts of a long list are drawn: one more in each frame, so that the first
+/// screen does not wait for the rest. `whole` draws them at once, for a page that has to be as high
+/// as it was before it can scroll to its place.
+pub fn drawn_in_frames(all: usize, whole: bool) -> RwSignal<usize> {
+    fn next(drawn: RwSignal<usize>, all: usize, part: LatePart) {
+        request_animation_frame(move || {
+            // A list that is gone has no signal to update.
+            let now = drawn.try_update(|drawn| {
+                *drawn += 1;
+                *drawn
+            });
+            if now.is_some_and(|now| now < all) {
+                next(drawn, all, part);
+            } else {
+                // The last rows are there, or the list is gone.
+                drop(part);
+            }
+        });
+    }
+    let drawn = RwSignal::new(if whole { all } else { 1 });
+    if !whole && all > 1 {
+        next(drawn, all, late_part());
+    }
+    drawn
 }
 
 /// Runs `run` as an effect: once on the next tick, then again when a signal it read changes.
@@ -231,6 +273,13 @@ pub fn active_count_line(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_slow_search_waits_for_the_next_key() {
+        assert_eq!(typing_pause(0.0, 0, 100), 0);
+        assert_eq!(typing_pause(FAST_SEARCH_MS, 40, 80), 40);
+        assert_eq!(typing_pause(FAST_SEARCH_MS + 1.0, 40, 80), 80);
+    }
 
     #[test]
     fn a_row_of_no_book_shows_its_kind_alone() {

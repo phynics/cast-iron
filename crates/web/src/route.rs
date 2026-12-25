@@ -1919,9 +1919,11 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
 
 /// How to find the link or button `pressed` again.
 fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
+    // An id is the better name: the link on a rule in the results can change after the list is drawn.
+    let id = pressed.id();
     let (name, value) = match pressed.get_attribute("href") {
-        Some(href) => ("href", href),
-        None => ("id", pressed.id()),
+        Some(href) if id.is_empty() => ("href", href),
+        _ => ("id", id),
     };
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
     let selector = format!("[{name}=\"{value}\"]");

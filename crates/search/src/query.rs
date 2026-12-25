@@ -519,7 +519,7 @@ impl SearchIndex {
                 .entry(field.to_lowercase())
                 .or_insert_with(&mut take_bit);
         }
-        debug_assert!(next_bit <= 64, "too many active filter groups");
+        debug_assert!(next_bit < 64, "too many active filter groups");
 
         let fail_mask = |ord: u32, doc: &crate::store::DocMeta| {
             let mut fail = 0u64;
@@ -554,70 +554,46 @@ impl SearchIndex {
             fail
         };
 
+        // What each document fails, and `OUT` for a document that the text does not match. The
+        // index holds the documents of every kind, source and facet value, so one walk over
+        // those lists counts every chip, however many documents match.
+        const OUT: u64 = u64::MAX;
+        let mut fails = vec![OUT; n];
         let mut counts = FilterCounts::default();
-        // Counted under borrowed names, and each name is allocated once at the end. The three
-        // maps have one type, so the WASM holds one copy of the code: kinds and sources leave
-        // the second name empty.
-        let mut kinds: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        let mut sources: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        let mut facets: BTreeMap<(&str, &str), u32> = BTreeMap::new();
-        // Reused per document so duplicate `(field, value)` pairs count once without allocating
-        // a new set for every document.
-        let mut seen: Vec<(&str, &str)> = Vec::new();
         for ord in base {
-            let doc = &self.meta.docs[ord as usize];
-            let fail = fail_mask(ord, doc);
-            if fail == 0 {
-                counts.total += 1;
-            }
-            if fail == 0 || Some(fail) == kind_bit {
-                *kinds.entry((doc.kind.as_ref(), "")).or_default() += 1;
-            }
-            if fail == 0 || Some(fail) == source_bit {
-                if !doc.source.is_empty() {
-                    *sources.entry((doc.source.as_ref(), "")).or_default() += 1;
-                }
-                for book in self.extra_sources.get(&ord).into_iter().flatten() {
-                    *sources.entry((book.as_str(), "")).or_default() += 1;
-                }
-            }
-            seen.clear();
-            for (field, value) in &doc.facets {
-                // Some 1,500 prices that no filter shows.
-                if field.as_ref() == crate::ORDER_FACET {
-                    continue;
-                }
-                if seen.contains(&(field.as_ref(), value.as_ref())) {
-                    continue;
-                }
-                seen.push((field.as_ref(), value.as_ref()));
-                let bit = facet_bits.get(field.as_ref()).copied().or_else(|| {
-                    facet_bits
-                        .iter()
-                        .find(|(name, _)| name.eq_ignore_ascii_case(field))
-                        .map(|(_, bit)| *bit)
-                });
-                let counts_here = match bit {
-                    Some(bit) => fail == 0 || fail == bit,
-                    None => fail == 0,
-                };
-                if counts_here {
-                    *facets.entry((field.as_ref(), value.as_ref())).or_default() += 1;
-                }
-            }
+            let fail = fail_mask(ord, &self.meta.docs[ord as usize]);
+            fails[ord as usize] = fail;
+            counts.total += u32::from(fail == 0);
         }
-        for ((kind, _), count) in kinds {
-            counts.kinds.insert(kind.to_owned(), count);
-        }
-        for ((source, _), count) in sources {
-            counts.sources.insert(source.to_owned(), count);
-        }
-        for ((field, value), count) in facets {
-            // Two spellings of a field name share one count.
-            *counts
-                .facets
-                .entry((field.to_lowercase(), value.to_owned()))
-                .or_default() += count;
+        // A chip leaves out its own group, so a document counts that fails nothing else.
+        let count = |ords: &[u32], own: Option<u64>| {
+            let own = own.unwrap_or(0);
+            let passes = |&&ord: &&u32| fails[ord as usize] == 0 || fails[ord as usize] == own;
+            ords.iter().filter(passes).count() as u32
+        };
+        let lists = self.doc_lists();
+        let named = |lists: &BTreeMap<String, Vec<u32>>, own| {
+            let mut out = BTreeMap::new();
+            for (name, ords) in lists {
+                let found = count(ords, own);
+                if found > 0 {
+                    out.insert(name.clone(), found);
+                }
+            }
+            out
+        };
+        counts.kinds = named(&lists.kinds, kind_bit);
+        counts.sources = named(&lists.sources, source_bit);
+        // Some 1,500 prices that no filter shows are left out.
+        for (field, values) in lists
+            .facets
+            .iter()
+            .filter(|(f, _)| *f != crate::ORDER_FACET)
+        {
+            let own = facet_bits.get(field).copied();
+            for (value, found) in named(values, own) {
+                counts.facets.insert((field.clone(), value), found);
+            }
         }
         counts
     }
@@ -728,6 +704,19 @@ impl SearchIndex {
     /// order must come from the same query and index.
     pub fn materialize_hit(&self, highlighter: &Highlighter, hit: &mut Hit) {
         self.fill_highlight(hit, &highlighter.matcher, &mut NoTimer);
+    }
+
+    /// [`Self::materialize_hit`] without the snippet, for a list that shows names only. It reads no
+    /// stored text.
+    pub fn materialize_name(&self, highlighter: &Highlighter, hit: &mut Hit) {
+        let d = &self.meta.docs[hit.ord as usize];
+        let matcher = &highlighter.matcher;
+        hit.title_matches = matcher.ranges(&scan(&d.title));
+        hit.alias = if hit.title_matches.is_empty() {
+            matched_alias(&d.aliases, matcher)
+        } else {
+            None
+        };
     }
 
     /// Runs a search and reports the time spent in each phase. Native measurements only.

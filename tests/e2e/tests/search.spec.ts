@@ -1661,6 +1661,22 @@ installedTest("A scope that the Feats choice does not offer still shows and remo
   await expect.poll(() => new URL(page.url()).hash).toBe("#/search?q=bully");
 });
 
+installedTest("Back to results gives the focus to the rule that was opened, though its link was completed after the row", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/search?q=dragon&kind=rule");
+  await waitResults(page, "dragon");
+  // The row comes first. A link to a heading key is the one that the text of the rule completed.
+  const completed = page.locator(".results .hit-link[href*='?a=sec-']:visible").first();
+  await expect(completed).toBeVisible();
+  const id = (await completed.getAttribute("id"))!;
+  await completed.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("article h1")).toBeVisible();
+  await page.goBack();
+  await waitResults(page, "dragon");
+  await expect(page.locator(`[id="${id}"]`)).toBeFocused();
+});
+
 installedTest("Back from a scoped search returns to the list, and the scope follows the page, not a memory", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
