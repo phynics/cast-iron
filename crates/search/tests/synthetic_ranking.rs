@@ -191,6 +191,22 @@ fn the_synthetic_corpus_covers_what_the_golden_claims() {
     };
     // An exact title leads.
     assert_eq!(ids("fire")[0], "rule:fire");
+    // The plural and the possessive count at any place, also when the word itself is in the text.
+    assert_eq!(ids("cat grace")[0], "spell:cats-grace");
+    assert_eq!(ids("mage disjunction"), ["spell:mages-disjunction"]);
+    // A plural finds its own singular and not another word.
+    assert_eq!(ids("runes"), ["item:runes-of-wealth"]);
+    // An abbreviation counts inside a longer query, but not inside quotes.
+    let two_weapons = "feat:improved-two-weapon-fighting";
+    assert_eq!(ids("improved twf")[0], two_weapons);
+    assert_eq!(ids("itwf")[0], two_weapons);
+    assert!(ids("\"improved twf\"").is_empty());
+    // A class stands above a rule of its name. A creature and a race keep their order.
+    assert_eq!(ids("scout")[..2], ["class:scout", "rule:scout-archetypes"]);
+    assert_eq!(
+        ids("troll")[..3],
+        ["monster:troll", "race:troll", "rule:troll"]
+    );
     // An alias finds its document.
     assert_eq!(ids("clw")[0], "spell:cure-light-wounds");
     // A misspelled last word finds nothing, and the engine suggests the right spelling.

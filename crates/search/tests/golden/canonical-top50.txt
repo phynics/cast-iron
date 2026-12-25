@@ -347,8 +347,6 @@ ref/carried/game-mastery-guide/monsters/seers/medium
 ref/npc/seer-medium
 ref/rule/elephant-overview
 ref/faith/magrim
-ref/monster/golem-flesh-golem
-ref/npc/sacred-guardian
 ref/monster/ningyo-undead-ningyo
 ref/spell/detect-undead
 ref/spell/hide-from-undead
@@ -361,6 +359,8 @@ ref/monster/ningyo
 ref/trait/stubborn
 ref/arc-witch/gravewalker
 ref/magic-ioun/amethyst-pyramid
+ref/npc/master-of-undeath
+ref/oraclecurse/lich
 query: magic missile
 ref/spell/magic-missile
 ref/spell/magic-missile/mythic
@@ -413,14 +413,14 @@ ref/npc/mithral-wizard
 ref/rule/casting-time-um
 ref/carried/bestiary-4/monsters/dragon/outer/time/adult
 query: wizard
+ref/class/wizard
+ref/template/wizard
 ref/carried/npc-codex/rules/core-class-npcs/wizard
 ref/carried/ultimate-combat/rules/class-archetypes/wizard
-ref/class/wizard
 ref/rule/class-wizard/wizard
 ref/carried/ultimate-magic/rules/spellcasting-class-options/wizard
 ref/rule/rule-class-grafts-4/wizard
 ref/rule/rule-class-background-tables/wizard
-ref/template/wizard
 ref/rule/wizard
 ref/rule/class-grafts-4
 ref/carried/npc-codex/rules/core-class-npcs/core-classes
@@ -669,14 +669,17 @@ ref/monster/clockwork-clockwork-goblin
 ref/template/mutant-goblin
 query: attack of opportunity
 ref/rule/attacks-of-opportunity
+book-section/core-rulebook/8-6
 ref/feat/target-of-opportunity/stamina
+ref/rule/special-attacks
+ref/rule/melee-and-ranged-attacks
 ref/feat/misdirection-attack
-ref/rule/swift-and-immediate-actions
 ref/feat/shielded-gauntlet-attack
 ref/trait/splash-attack
-ref/rule/free-actions
 ref/feat/ride-by-attack
+ref/rule/swift-and-immediate-actions
 ref/rule/standard-actions
+ref/rule/free-actions
 ref/rule/miscellaneous-actions
 ref/rule/full-round-actions
 ref/rule/move-actions
@@ -715,19 +718,16 @@ ref/feat/linnorm-hunter-style
 ref/rule/action-types-and-subtypes
 ref/spell/symbol-of-striking
 ref/feat/counterpunch
-ref/feat/surprising-strategy
-ref/magic-wondrous/balm-of-impish-grace
-ref/feat/whip-slinger
 query: ranger
+ref/class/ranger
+ref/template/ranger
 ref/carried/ultimate-magic/rules/spellcasting-class-options/ranger
 ref/carried/ultimate-combat/rules/class-archetypes/ranger
 ref/carried/npc-codex/rules/core-class-npcs/ranger
-ref/class/ranger
 ref/rule/class-ranger/ranger
 ref/rule/teitr-ranger
 ref/rule/ranger
 ref/rule/rule-class-background-tables/ranger
-ref/template/ranger
 ref/rule/rule-class-grafts-3/ranger
 ref/rule/class-grafts-3
 ref/carried/advanced-players-guide/rules/races/gnomes
@@ -770,8 +770,8 @@ book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-114
 book-section/the-elephant-in-the-room-feat-taxes-in-pathfinder/1-115
 book-section/pathfinder-unchained/1-1047
 query: stealth
-ref/rule/stealth-dex
 ref/skill/stealth
+ref/rule/stealth-dex
 ref/feat/stealth-synergy
 ref/talent/stealth-stunt
 ref/rule/spell-lists-6
@@ -951,11 +951,13 @@ ref/feat/flying-tackle
 ref/monster/giant-fly
 ref/spell/fly-mass
 ref/monster/hook-fly-giant-hook-fly
-ref/feat/careful-flyer
 ref/monster/hook-fly-hook-fly-swarm
+ref/feat/careful-flyer
 ref/ragepower/bestial-flyer
 ref/trait/natural-flyer
+ref/rule/plague-of-flies
 ref/magic-wondrous/carpet-of-flying
+ref/magic-artifact/shroud-of-flies
 ref/monster/giant-flytrap
 ref/magic-wondrous/broom-of-flying
 book-section/mythic-adventures/5-2-115
@@ -966,13 +968,11 @@ ref/rule/execute-flying-maneuvers
 ref/magic-wondrous/wings-of-flying
 ref/magic-wondrous/cauldron-of-flying
 ref/eq-misc/squirrel-flying
-ref/companion/snapping-flytrap
 ref/magic-wondrous/carpet-of-flying-10-ft-by-10-ft
 ref/magic-wondrous/carpet-of-flying-5-ft-by-10-ft
 ref/magic-wondrous/carpet-of-flying-5-ft-by-5-ft
+ref/companion/snapping-flytrap
 ref/carried/bestiary-2/monsters/fly/giant/special-abilities/disease/filth-fever/giant-fly
-ref/magic-wondrous/figurine-of-wondrous-power-ebony-fly
-ref/arc-fighter/airborne-ambusher
 query: summon
 ref/umr/summon
 ref/rule/umr-summon/summon
@@ -1382,12 +1382,12 @@ ref/carried/core-rulebook/rules/magic-items/weapons/specific-weapons/slaying-arr
 ref/magic-weapon/searing-arrow
 ref/magic-artifact/fortunes-arrow
 query: bard
-ref/carried/ultimate-combat/rules/class-archetypes/bard
 ref/class/bard
+ref/template/bard
+ref/carried/ultimate-combat/rules/class-archetypes/bard
 ref/rule/class-bard/bard
 ref/carried/ultimate-magic/rules/spellcasting-class-options/bard
 ref/rule/bard
-ref/template/bard
 ref/carried/npc-codex/rules/core-class-npcs/bard
 ref/rule/rule-class-grafts-1/bard
 ref/rule/rule-class-background-tables/bard
@@ -1841,13 +1841,13 @@ ref/magic-staff/lawful-staff
 ref/faith/apep
 ref/sorcbloodline/protean
 query: cleric
+ref/class/cleric
+ref/template/cleric
 ref/carried/npc-codex/rules/core-class-npcs/cleric
 ref/carried/ultimate-combat/rules/class-archetypes/cleric
 ref/rule/class-cleric/cleric
-ref/class/cleric
 ref/rule/cleric
 ref/rule/rule-class-grafts-2/cleric
-ref/template/cleric
 ref/carried/ultimate-magic/rules/spellcasting-class-options/cleric
 ref/rule/rule-class-background-tables/cleric
 ref/rule/class-grafts-2
@@ -2300,9 +2300,9 @@ ref/rule/class-paladin/paladin
 ref/rule/spirit-hierophant/hierophant
 ref/carried/mythic-adventures/rules/mythic-heroes/hierophant
 query: dwarf
+ref/race/dwarf
 ref/subtype/dwarf
 ref/rule/dwarf-background
-ref/race/dwarf
 ref/carried/advanced-race-guide/races/duergar/alternate-racial-traits/dwarf-traits
 ref/feat/dwarf-blooded
 ref/trait/dwarf-trained
@@ -2541,6 +2541,7 @@ ref/spell/resist-energy
 ref/ability/channel-energy
 ref/magic-enh/brilliant-energy
 ref/rule/negative-energy-plane-pa
+ref/magic-wondrous/mask-of-conflicting-energies
 ref/rule/positive-energy-plane-pa
 ref/rangertrap/channeled-energy-trap
 ref/rule/negative-energy-plane
@@ -2553,4 +2554,3 @@ ref/spell/quell-energy
 ref/magic-enh/energy-resistance-greater
 ref/magic-enh/energy-resistance-improved
 ref/rule/negative-energy-plane-oa
-ref/ragepower/greater-energy-resistance

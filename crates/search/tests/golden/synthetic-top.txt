@@ -23,6 +23,7 @@ fir
   spell:wall-of-fire
   rule:magic
   rule:attack-of-opportunity
+  class:scout
 fire bolt
   spell:fire-bolt
 firebolt
@@ -51,6 +52,10 @@ cure light wounds
   spell:cure-serious-wounds
 clw
   spell:cure-light-wounds
+  spell:mass-cure-light-wounds
+  item:potion-of-cure-light-wounds
+  spell:cure-moderate-wounds
+  spell:cure-serious-wounds
 wounds
   spell:cure-moderate-wounds
   spell:cure-serious-wounds
@@ -63,9 +68,11 @@ magic
   spell:magic-mouth
   spell:magic-weapon
   spell:magic-circle
+  spell:mages-disjunction
 ma
   rule:magic
   spell:magic-missile
+  spell:mages-disjunction
   spell:mage-armor
   spell:magic-mouth
   spell:magic-weapon
@@ -90,6 +97,8 @@ grap
 weapon
   feat:weapon-focus
   spell:magic-weapon
+  feat:improved-two-weapon-fighting
+  class:scout
 weapon focus
   feat:weapon-focus
 armor class
@@ -98,6 +107,7 @@ armor class
 ac
   rule:armor-class
   spell:mage-armor
+  rule:run
 goblin
   monster:goblin
   monster:goblin-dog
@@ -112,13 +122,18 @@ attack of opp
 of
   spell:wall-of-fire
   rule:attack-of-opportunity
+  item:runes-of-wealth
   item:potion-of-cure-light-wounds
+  rule:scout-archetypes
   monster:fire-elemental
   spell:magic-missile
   item:firewood
   spell:fire-bolt
+  feat:improved-two-weapon-fighting
   feat:weapon-focus
   spell:mage-armor
+  race:troll
+  class:scout
 nothing
 zq
   crowd:common-0
@@ -154,6 +169,24 @@ zqfreq
   crowd:common-7
   crowd:common-8
   crowd:common-9
+cat grace
+  spell:cats-grace
+  arc:cat-burglar
+mage disjunction
+  spell:mages-disjunction
+runes
+  item:runes-of-wealth
+improved twf
+  feat:improved-two-weapon-fighting
+itwf
+  feat:improved-two-weapon-fighting
+scout
+  class:scout
+  rule:scout-archetypes
+troll
+  monster:troll
+  race:troll
+  rule:troll
 == apg off
 fire
   rule:fire
@@ -173,6 +206,7 @@ fir
   spell:wall-of-fire
   rule:magic
   rule:attack-of-opportunity
+  class:scout
 fire bolt
   spell:fire-bolt
 firebolt
@@ -198,6 +232,9 @@ cure light wounds
   spell:cure-serious-wounds
 clw
   spell:cure-light-wounds
+  item:potion-of-cure-light-wounds
+  spell:cure-moderate-wounds
+  spell:cure-serious-wounds
 wounds
   spell:cure-moderate-wounds
   spell:cure-serious-wounds
@@ -208,9 +245,11 @@ magic
   spell:magic-missile
   spell:magic-mouth
   spell:magic-weapon
+  spell:mages-disjunction
 ma
   rule:magic
   spell:magic-missile
+  spell:mages-disjunction
   spell:mage-armor
   spell:magic-mouth
   spell:magic-weapon
@@ -233,6 +272,8 @@ grap
 weapon
   feat:weapon-focus
   spell:magic-weapon
+  feat:improved-two-weapon-fighting
+  class:scout
 weapon focus
   feat:weapon-focus
 armor class
@@ -241,6 +282,7 @@ armor class
 ac
   rule:armor-class
   spell:mage-armor
+  rule:run
 goblin
   monster:goblin
 gob
@@ -256,8 +298,10 @@ of
   monster:fire-elemental
   spell:magic-missile
   spell:fire-bolt
+  feat:improved-two-weapon-fighting
   feat:weapon-focus
   spell:mage-armor
+  class:scout
 nothing
 zq
   crowd:common-0
@@ -293,3 +337,17 @@ zqfreq
   crowd:common-7
   crowd:common-8
   crowd:common-9
+cat grace
+  spell:cats-grace
+mage disjunction
+  spell:mages-disjunction
+runes
+improved twf
+  feat:improved-two-weapon-fighting
+itwf
+  feat:improved-two-weapon-fighting
+scout
+  class:scout
+troll
+  rule:troll
+  monster:troll
