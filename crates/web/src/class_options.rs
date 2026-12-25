@@ -77,10 +77,22 @@ pub fn replaces_line_of(row: &TradeRow) -> Option<String> {
 }
 
 /// `Replaces …` or `Alters …`: the printed names of the trades with `op`, or `None` when the
-/// row has none.
+/// row has none. One printed trade can stand for a trade of each feature that it names, and its
+/// words are said once.
 pub fn trade_line_of(row: &TradeRow, op: TradeOp) -> Option<String> {
-    let names = row.printed(op);
+    let names = once_each(row.printed(op));
     (!names.is_empty()).then(|| format!("{} {}", op.label(), names.join(", ")))
+}
+
+/// `items` without the ones that are equal to an earlier one.
+fn once_each<T: PartialEq>(items: Vec<T>) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::with_capacity(items.len());
+    for item in items {
+        if !kept.contains(&item) {
+            kept.push(item);
+        }
+    }
+    kept
 }
 
 /// One printed name of a trade line, and the feature of the same page that states it.
@@ -93,9 +105,11 @@ pub struct TradeName {
 }
 
 /// The names of the trades with `op`, each with the feature of `heads` that states it. `heads`
-/// is empty when the page offers no jump, and then no name links (#540).
+/// is empty when the page offers no jump, and then no name links (#540). The same words with the same
+/// feature are listed once, as in [`trade_line_of`].
 pub fn trade_names_of(row: &TradeRow, op: TradeOp, heads: &[FeatureHead]) -> Vec<TradeName> {
-    row.trades
+    let names = row
+        .trades
         .iter()
         .filter(|trade| trade.op == op)
         .map(|trade| TradeName {
@@ -107,7 +121,8 @@ pub fn trade_names_of(row: &TradeRow, op: TradeOp, heads: &[FeatureHead]) -> Vec
                     .map(|head| (head.anchor.clone(), head.name.clone()))
             }),
         })
-        .collect()
+        .collect();
+    once_each(names)
 }
 
 /// The muted archetype line for the entry `id`. `None` when the library has no trades for it.

@@ -937,6 +937,32 @@ mod tests {
     }
 
     #[test]
+    fn a_printed_trade_of_two_features_is_said_once_and_touches_both() {
+        // As the Sage familiar has it (#1064).
+        let printed = "The familiar's Intelligence score and natural armor adjustment";
+        let alters = |anchor| Trade {
+            by: vec!["dazzling-intellect".into()],
+            ..trade(TradeOp::Alters, printed, Some(feature(anchor)))
+        };
+        let trades = vec![
+            alters("int"),
+            trade(TradeOp::Alters, "Skills", Some(feature("skills"))),
+            alters("natural-armor-adj"),
+        ];
+        let sage = row("Sage", trades.clone());
+        assert_eq!(sage.alters, Some(format!("Alters {printed}, Skills")));
+        assert!(sage.touches("int") && sage.touches("natural-armor-adj"));
+        // The page of the archetype says it once too.
+        let own = TradeRow {
+            id: id("ref/arc-familiar/sage"),
+            trades,
+        };
+        let names = crate::class_options::trade_names_of(&own, TradeOp::Alters, &[]);
+        let names: Vec<_> = names.iter().map(|name| name.printed.as_str()).collect();
+        assert_eq!(names, [printed, "Skills"]);
+    }
+
+    #[test]
     fn the_keep_menu_lists_the_touched_features_in_the_order_of_the_headings() {
         let rows = rows();
         let headings = vec![
