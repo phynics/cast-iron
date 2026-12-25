@@ -110,6 +110,22 @@ export async function cacheReadGunzip(cache, url) {
   return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+/**
+ * The same file as a reader, for a file too large to hold twice. The browser decodes the next
+ * piece only when `readPiece` asks for it.
+ */
+export async function cacheGunzipReader(cache, url) {
+  const response = await cache.match(url);
+  if (!response) return null;
+  return response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+}
+
+/** The next piece as a Uint8Array, or null at the end. Rejects when the file is damaged. */
+export async function readPiece(reader) {
+  const { done, value } = await reader.read();
+  return done ? null : value;
+}
+
 // ---- One download at a time ----------------------------------------------------------------
 // The tabs of one browser share the library's cache, so only one of them may download into it.
 // The browser gives the lock back when its tab closes or crashes.

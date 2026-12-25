@@ -33,6 +33,7 @@ app = [
   "An insecure address or an old browser now says why nothing can be downloaded.",
   "Search shows its results sooner while you type, above all on older phones.",
   "Long spell lists show their first rows sooner.",
+  "The app answers taps sooner while it starts, above all on older phones.",
   "Haunts can be filtered and ordered by CR.",
   "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
   "The Legal page shows the licenses of the libraries that the app uses.",
