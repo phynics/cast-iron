@@ -40,6 +40,14 @@ pub const INDEX_FORMAT_VERSION: u32 = 3;
 /// A facet that only orders a list (#943): the exact price of an item. No result counts it.
 pub const ORDER_FACET: &str = "price_cp";
 
+/// A facet that only a row shows (#1171): the CR change of a template as printed.
+pub const PRINTED_CR_FACET: &str = "template_cr_printed";
+
+/// Whether results are counted by `field`. No filter offers the values of the others.
+pub(crate) fn is_counted(field: &str) -> bool {
+    field != ORDER_FACET && field != PRINTED_CR_FACET
+}
+
 /// The kind of a book-section document: a node of a book's contents tree. Its id is not an
 /// entry id; the result opens `chapter` at `anchor` on the book's chapter page.
 pub const BOOK_SECTION_KIND: &str = "book-section";
@@ -216,7 +224,7 @@ impl DocLists {
                 .insert(source.clone(), ords.len() as u32);
         }
         for (field, values) in &lists.facets {
-            if field == ORDER_FACET {
+            if !is_counted(field) {
                 continue;
             }
             for (value, ords) in values {

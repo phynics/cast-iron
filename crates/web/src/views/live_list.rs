@@ -30,10 +30,11 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
-use crate::views::search::{facet_label, sort_facet_pairs};
+use crate::views::search::{facet_label, sort_facet_pairs, template_cr_text};
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, FeatPrerequisites};
+use cast_iron_search::PRINTED_CR_FACET;
 use leptos::prelude::*;
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -268,6 +269,9 @@ fn page(
         && !fields.contains(&field)
     {
         fields.push(field);
+    }
+    if kind == EntryKind::Template {
+        fields.push(PRINTED_CR_FACET);
     }
     let facets: LoadedFacets =
         {
@@ -588,15 +592,19 @@ fn page(
                     .map(|stub| values[position[&stub.id]])
                     .collect()
             });
-            // In price order each row says its price.
-            let notes = values.as_ref().filter(|_| by_price).map(|values| {
-                Shared::new(
+            // In price order each row says its price, and a template always says its CR.
+            let notes = match &values {
+                Some(values) if by_price => Some(
                     values
                         .iter()
                         .map(|copper| copper.map(fmt::coins))
                         .collect::<Vec<_>>(),
-                )
-            });
+                ),
+                _ if kind == EntryKind::Template => facets
+                    .with(|loaded| Some(cr_notes(loaded.as_ref()?.as_ref().ok()?, &all, &stubs))),
+                _ => None,
+            }
+            .map(Shared::new);
             let heading = match values {
                 None => "All, A to Z",
                 Some(_) if by_price => "All, by price",
@@ -989,6 +997,21 @@ pub(super) fn menu(
         (!empty).then(|| menu_button(spec, state, text, narrowed))
     };
     (button.into_any(), panel.into_any())
+}
+
+/// The CR of each template of `stubs` as printed: `CR +1 or +2`. `all` is what the facets count.
+fn cr_notes(facets: &RowFacets, all: &[EntryStub], stubs: &[EntryStub]) -> Vec<Option<String>> {
+    let mut printed: HashMap<&EntryId, &str> = HashMap::new();
+    for value in facets.values(PRINTED_CR_FACET) {
+        printed.extend(
+            value
+                .rows
+                .iter()
+                .map(|&i| (&all[i].id, value.value.as_str())),
+        );
+    }
+    let note = |stub: &EntryStub| printed.get(&stub.id).map(|text| template_cr_text(text));
+    stubs.iter().map(note).collect()
 }
 
 /// The state of a list with no row, with the ways out. A book that holds none of the kind says so.

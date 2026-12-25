@@ -133,4 +133,7 @@ largest_file_bytes = 30970000
 # Four class page tickets: the spell table that is its own control (#1159), the features of a prestige class
 # in the index (#1122), the archetype list on the familiar and animal companion pages (#1064) and the place
 # after a quick reload (#1121). Added 46,978 bytes to the 4,653,515 of main; measured 4,700,493 bytes.
-wasm_bytes = 4705000
+# The lists of 1.5.0 (#1168, #1170, #1171): the pages of occult rituals and monster rules with the reader of
+# their file, the mythic rows of the spell lists, the Slot menu, and the template list that now filters in
+# place. Added 61,631 bytes to the 4,700,493 of main; measured 4,762,124 bytes.
+wasm_bytes = 4766000

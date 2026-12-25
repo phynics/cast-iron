@@ -42,7 +42,11 @@ fn upper_first(text: &str) -> String {
 /// value. A bare `10` would read like a count next to another facet, so it reads `CR 10`
 /// (`Search CR 10 Dragon creatures`), and a level reads `Level 5` (`Search Level 5 spells`).
 /// This is the one table to extend when a kind gains another numeric facet.
-const NUMERIC_FACET_NAMES: [(&str, &str); 2] = [("cr", "CR"), ("spell_level", "Level")];
+const NUMERIC_FACET_NAMES: [(&str, &str); 3] = [
+    ("cr", "CR"),
+    ("spell_level", "Level"),
+    ("template_cr", "CR"),
+];
 
 fn numeric_facet_name(field: &str) -> Option<&'static str> {
     NUMERIC_FACET_NAMES

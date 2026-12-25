@@ -24,6 +24,7 @@ use cast_iron_schema::item_slots::OTHER_SLOT;
 use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::rule_lists::ABILITY_TAGS;
 use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
+use cast_iron_search::PRINTED_CR_FACET;
 use cast_iron_search::{
     BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
     normalize,
@@ -121,7 +122,10 @@ pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str
             ("domain", "Domain"),
             ("pantheon", "Pantheon"),
         ],
-        EntryKind::Template => &[("template_type", "Template type")],
+        EntryKind::Template => &[
+            ("template_type", "Template type"),
+            ("template_cr", "CR change"),
+        ],
         _ => &[],
     }
 }
@@ -139,8 +143,9 @@ pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)
     out
 }
 
-/// Facet fields that a library compiled before #577, #578, #592, #673, #910, #931 and #943 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 12] = [
+/// Facet fields that a library compiled before #577, #578, #592, #673, #910, #931, #943 and #1171 does not hold in its index.
+pub const NEWER_FACET_FIELDS: [&str; 13] = [
+    "template_cr",
     "price_band",
     "affliction_save",
     "trap_type",
@@ -254,6 +259,13 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             let rank = ABILITY_TAGS.iter().position(|known| *known == value);
             (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
         }
+        // The changes from low to high, then `Varies`.
+        "template_cr" => (
+            value
+                .parse::<i32>()
+                .map_or(u32::MAX, |change| (change + 100) as u32),
+            String::new(),
+        ),
         // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
         // not know follows them.
         "size" | "alignment" | "deity_alignment" => {
@@ -502,6 +514,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "domain" => (scoped(menus::DEITY_DOMAIN_MENU), DEITIES),
         "pantheon" => (menus::PANTHEON_MENU, DEITIES),
         "template_type" => (scoped(menus::TEMPLATE_TYPE_MENU), ("template", "templates")),
+        "template_cr" => (scoped(menus::TEMPLATE_CR_MENU), ("template", "templates")),
         _ => return None,
     })
 }
@@ -1403,10 +1416,19 @@ fn row_tag(field: &str, value: &str) -> String {
         ("spell_level", "0") => "Cantrip".into(),
         ("spell_level", _) => format!("Level {value}"),
         ("cr", _) => format!("CR {value}"),
+        (PRINTED_CR_FACET, _) => template_cr_text(value),
         // Says less than no tag.
         ("slot", OTHER_SLOT) => String::new(),
         ("affliction_save", _) => format!("{value} save"),
         _ => facet_label(field, value),
+    }
+}
+
+/// What a template prints for the CR, as a row says it: `CR +1 or +2`, `CR varies`.
+pub(super) fn template_cr_text(printed: &str) -> String {
+    match printed {
+        "Varies" => "CR varies".into(),
+        _ => format!("CR {printed}"),
     }
 }
 
@@ -1421,6 +1443,7 @@ fn row_facet_tags(
         "feat" => &["feat_type"],
         "trap" => &["cr", "trap_type"],
         "haunt" => &["cr"],
+        "template" => &["template_type", PRINTED_CR_FACET],
         "affliction" => &["affliction_type", "affliction_save"],
         _ => &[],
     };
@@ -4240,6 +4263,29 @@ mod tests {
         assert_eq!(tags("haunt", &[("cr", "3")]), ["CR 3"]);
         let poison = [("affliction_save", "Will"), ("affliction_type", "poison")];
         assert_eq!(tags("affliction", &poison), ["Poison", "Will save"]);
+    }
+
+    #[test]
+    fn slots_and_changes_of_the_cr_have_their_own_order_and_words() {
+        let sorted = |field: &str, values: &[&str]| -> Vec<String> {
+            let mut pairs: Vec<(String, u32)> = values.iter().map(|v| (v.to_string(), 1)).collect();
+            sort_facet_pairs(field, &mut pairs);
+            pairs.iter().map(|(v, _)| facet_label(field, v)).collect()
+        };
+        assert_eq!(
+            sorted("slot", &["other", "wrists", "belt"]),
+            ["Belt", "Wrists", "Other slots"]
+        );
+        assert_eq!(
+            sorted("template_cr", &["Varies", "+3", "+0", "-1", "-2"]),
+            ["-2", "-1", "+0", "+3", "Varies"]
+        );
+        assert_eq!(
+            sorted("ability_type", &["Sp", "Su", "Ex"]),
+            ["Extraordinary (Ex)", "Supernatural (Su)", "Spell-Like (Sp)"]
+        );
+        assert_eq!(template_cr_text("+0 or +1"), "CR +0 or +1");
+        assert_eq!(template_cr_text("Varies"), "CR varies");
     }
 
     #[test]

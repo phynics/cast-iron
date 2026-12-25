@@ -30,6 +30,7 @@ app = [
   "The spell list of a class shows each mythic version under its spell.",
   "Home has two new categories: Occult rituals and Monster rules.",
   "Items can be filtered by slot.",
+  "Templates can be filtered by CR and by name, and each row shows its CR.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

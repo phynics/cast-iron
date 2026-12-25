@@ -627,11 +627,7 @@ impl SearchIndex {
         counts.kinds = named(&lists.kinds, kind_bit);
         counts.sources = named(&lists.sources, source_bit);
         // Some 1,500 prices that no filter shows are left out.
-        for (field, values) in lists
-            .facets
-            .iter()
-            .filter(|(f, _)| *f != crate::ORDER_FACET)
-        {
+        for (field, values) in lists.facets.iter().filter(|(f, _)| crate::is_counted(f)) {
             let own = facet_bits.get(field).copied();
             for (value, found) in named(values, own) {
                 counts.facets.insert((field.clone(), value), found);

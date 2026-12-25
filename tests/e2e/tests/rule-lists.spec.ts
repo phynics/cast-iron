@@ -210,3 +210,29 @@ installedTest("The Slot menu lists the common slots, then the others", async ({ 
   });
   expect(words).toBeLessThanOrEqual(sortBox.width);
 });
+
+installedTest("The CR menu of templates lists the changes, and a row says the printed one", async ({ page }) => {
+  await installLibrary(page);
+  await page.goto("#/browse/kind/template");
+  const total = corpus.catalog.entries.filter((stub) => stub.kind === "template").length;
+  await expect(listCount(page)).toHaveText(`${total} templates`);
+  const rows = main(page).locator(".entry-list li .row-source");
+  await expect(rows.filter({ hasText: /^CR / })).toHaveCount(total);
+  const texts = labels(await rows.allInnerTexts());
+  const printed = texts.map((text) => text.split(" · ")[0].slice("CR ".length));
+  const under = (change: string) => printed.filter((text) => text.replace(/\(.*/, "").split(/[ ,]+/).includes(change)
+    || (text === "+1 to +3" && change === "+2")).length;
+  const panel = await openMenu(page, "CR: All changes");
+  expect(labels(await panel.locator("label.choice-row").allInnerTexts()).map((text) => text.split(/\s+/)[0]))
+    .toEqual(["-2", "-1", "+0", "+1", "+2", "+3", "Varies"]);
+  await panel.getByRole("checkbox", { name: `CR +2, ${under("+2")} templates`, exact: true }).check();
+  await expect(listCount(page)).toHaveText(`${under("+2")} of ${total} templates · Show all`);
+  await expect(rows.filter({ hasText: /^CR \+1 or \+2 · / }).first()).toBeVisible();
+  expect(hash(page)).toBe("#/browse/kind/template?facet=template_cr:%2B2");
+  await panel.getByRole("checkbox", { name: /^CR Varies, / }).check();
+  await expect(rows.filter({ hasText: /^CR varies/ }).first()).toBeVisible();
+
+  // Search filters by the change too.
+  await page.goto("#/search?q=creature&kind=template");
+  await expect(page.locator(".filters").getByRole("button", { name: "CR change: All changes", exact: true })).toBeVisible();
+});
