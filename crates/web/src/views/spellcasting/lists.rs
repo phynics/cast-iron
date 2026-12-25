@@ -263,6 +263,7 @@ mod tests {
                 },
             ],
             details: Vec::new(),
+            mythic: Vec::new(),
         }
     }
 

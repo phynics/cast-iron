@@ -66,7 +66,7 @@ test("spell lists filter by class, level, and query; search supports source filt
   const matching = entries.filter((entry) => entry.kind === "spell" &&
     entry.title.toLowerCase().includes(spell.title.toLowerCase()) &&
     entry.fields?.levels?.some((level: any) => level.class === listClass));
-  await expect(page.locator('.spell-rows a[href^="#/entry/"]')).toHaveCount(matching.length);
+  await expect(page.locator('.spell-row:not(.mythic-row) a[href^="#/entry/"]')).toHaveCount(matching.length);
   // The name field is route state (#581): typing replaces the history entry, so the typed
   // states add none.
   const hash = () => decodeURIComponent(new URL(page.url()).hash);

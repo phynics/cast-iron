@@ -182,7 +182,7 @@ pub fn package(
     let Library {
         entries,
         relations,
-        spell_lists,
+        mut spell_lists,
         functions_like,
         race_facts,
         race_report,
@@ -332,9 +332,9 @@ pub fn package(
         cast_iron_schema::compact::CATALOG_FILE.into(),
         catalog_bytes,
     );
+    spell_lists.mythic = mythic_lines;
     let mut packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
     packed.functions_like = functions_like;
-    packed.mythic = mythic_lines;
     let list_bytes = json_bytes(&packed)?;
     if packed.unpack()? != spell_lists {
         return Err("spell list round trip changed a detail".to_string().into());

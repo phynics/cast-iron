@@ -337,6 +337,10 @@ A short kind whose few groups are better seen than chosen is one list under head
 
 A feat row carries a quiet marker when its feat leads to more than 5 other feats down its chain (the transitive "leads to" relation, each feat counted once). The marker is a small muted inline SVG (a root joined to two feats, `aria-hidden`, with a hover title) after the title, inside the row's link. A visually hidden suffix gives the row its accessible name: `Power Attack, leads to 92 feats`. The threshold is `CHAIN_MARK_MIN` in `views/browse.rs`; with it, 70 of 3,583 feats (2.0 %) are marked. The numbers come from the relations graph, read once when the page opens (`Relations::long_chains`); the rows do not wait for them. Add-ons are not chain followers and never count toward the marker or its number. No other row tag exists.
 
+### Mythic versions in a spell list
+
+A mythic version (`Protection from Evil, Mythic`) is a row of its own under its spell on a class list (#1168, owner). It is set in by `--space-4`, and no hairline parts it from its spell. The row shows the name, the book and the line, and it opens the page of the mythic version. A Compact row is the name alone. A filter keeps it with its spell, and no count includes it. The Spells page and the spells of a book have no such rows, because they list entries of the kind Spell.
+
 ### Feat chains
 
 The page is a list page: `Feats` crumb, the `h1`, the count line (`171 feats start a chain`, `Loading feat chains…` while the relations load), the rows, and below them one muted note on where the links come from. No lede sits above the rows. Chain-head names use the row type (`--font-text`, weight 600).

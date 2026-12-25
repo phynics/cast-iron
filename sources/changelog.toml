@@ -27,6 +27,7 @@ app = [
   "A quick reload of a class page returns to the place where you were.",
   "Reference lists are lighter, and short titles stay whole with very large text.",
   "In Attack routine the parts of both sums of a roll start at the same height.",
+  "The spell list of a class shows each mythic version under its spell.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

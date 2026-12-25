@@ -357,6 +357,7 @@ pub fn build(entries: &[RuleEntry]) -> Report {
             spells: table,
             classes: list_classes,
             details,
+            mythic: Vec::new(),
         },
     }
 }

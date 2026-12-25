@@ -671,7 +671,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
 
   // Level 5: rows with the school, the book, the summary and the save. Expectations come from the corpus.
   await page.goto("#/spells/Wizard/5");
-  const rows = page.locator(".spell-rows .spell-row");
+  const rows = page.locator(".spell-rows .spell-row:not(.mythic-row)");
   await expect(rows.first()).toBeVisible();
   await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "wide");
   await allSpellRows(page);
