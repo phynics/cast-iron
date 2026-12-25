@@ -9079,18 +9079,29 @@ label.choice-row {
   background: var(--bg);
   font: inherit;
   /* The numbers stay in one line on a phone, so that the creatures keep their place. */
-  font-size: clamp(0.8125rem, 3.85cqi, 0.9375rem);
+  font-size: clamp(0.6875rem, 3.85cqi, 0.9375rem);
   line-height: 1.3;
   text-align: start;
   cursor: pointer;
 }
 
 .encounter-line > b {
-  /* `Challenging` fits the width with large text too. */
-  font: 700 min(1.75rem, 14cqi) / 1.15 var(--font-display);
+  /* `Challenging`, `CR 24` and the chevron fit one line at 320 px. */
+  font: 700 min(1.75rem, 8.4cqi) / 1.15 var(--font-display);
 }
 
-.encounter-line > b + b,
+/* The chevron stands beside the CR, because the numbers need all of their line. */
+.encounter-line > b + b {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.encounter-line .tool-row-chevron {
+  margin-inline: 0;
+}
+
 .encounter-line > span + span {
   text-align: end;
 }
@@ -9126,14 +9137,14 @@ label.choice-row {
   align-content: center;
   justify-items: center;
   min-block-size: 3rem;
-  padding: 0 0.1875rem;
+  padding: 0 0.25rem;
   border: 1px solid var(--control-edge);
   border-radius: var(--radius);
   color: var(--ink);
   background: var(--surface);
   font: inherit;
   /* The longest word and seven digits fit the fifth part of a phone. */
-  font-size: clamp(0.625rem, 3.3cqi, 0.8125rem);
+  font-size: clamp(0.625rem, 3.2cqi, 0.8125rem);
   line-height: 1.3;
   cursor: pointer;
 }
@@ -9162,7 +9173,7 @@ label.choice-row {
 }
 
 .encounter-budgets > [data-now][aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--bg);
+  box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 3px var(--bg);
 }
 
 .encounter-name {
@@ -9250,12 +9261,25 @@ label.choice-row {
   .encounter-budgets > button {
     padding-inline: 0.125rem;
   }
+
+  .encounter-budgets b {
+    letter-spacing: -0.02em;
+  }
+
+  .encounter-budgets > [data-now][aria-pressed="true"] {
+    box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 2px var(--bg);
+  }
 }
 
 /* Large text on a phone: the budgets are lines, and the height is for the creatures. */
 @container tool (max-width: 17rem) {
   .encounter-line {
     position: static;
+    font-size: 0.8125rem;
+  }
+
+  .encounter-line > b {
+    font-size: min(1.75rem, 14cqi);
   }
 
   .encounter-budgets {

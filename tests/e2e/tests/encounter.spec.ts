@@ -236,6 +236,8 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   await number(sheet(page), "Level 6").fill("0");
   await done(page);
   await expect(goal(page, "Epic")).toHaveText("Epic 1,228,800");
+  await goal(page, "Epic").click();
+  await expect(result(page).locator("span").last()).toHaveText(/ over Epic$/);
   const sizes = [[320, 700, ""], [320, 700, "200%"], [390, 844, ""], [844, 390, ""], [1280, 800, ""]] as const;
   for (const [width, height, size] of sizes) {
     await page.setViewportSize({ width, height });
@@ -248,6 +250,12 @@ test("A party with mixed levels, small and large text, and a record that cannot 
     const beyond = await page.locator(".encounter-budgets").evaluate((all) =>
       Math.max(...[...all.children].map((one) => one.getBoundingClientRect().right)) - all.getBoundingClientRect().right);
     expect(beyond, `budgets at ${width} px ${size}`).toBeLessThanOrEqual(0.5);
+    if (size === "") {
+      const [word, cr] = [result(page).locator("b").first(), result(page).locator("b").last()];
+      expect(Math.abs((await top(word)) - (await top(cr))), `headline at ${width} px`).toBeLessThan(5);
+      const [xp, toward] = [result(page).locator("span").first(), result(page).locator("span").last()];
+      expect(await top(xp), `numbers at ${width} px`).toBe(await top(toward));
+    }
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
 

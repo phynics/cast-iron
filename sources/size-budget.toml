@@ -126,6 +126,5 @@ largest_file_bytes = 30970000
 # alone.
 # The Encounter page (#912): the rules, the saved record, the sheets for a creature, its stat sets, the party
 # and the sum, and the list of creatures with their ratings. Added 107,581 bytes to the 4,421,536 of its base.
-# Measured 4,635,410 bytes with the backup file (#1049) and the storage fixes (#1132), which came to main
-# meanwhile.
+# Measured 4,633,683 bytes with the three changes above, which came to main meanwhile.
 wasm_bytes = 4640000

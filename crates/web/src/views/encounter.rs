@@ -14,6 +14,7 @@ use crate::library::{Library, use_library};
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
+use crate::views::icons;
 use crate::views::tool::*;
 use crate::views::util::set_title;
 
@@ -247,7 +248,7 @@ fn result(page: Page) -> AnyView {
             <button type="button" class="encounter-line" data-none=move || none.get().then_some("")
                 aria-haspopup="dialog" on:click=sum>
                 <b>{of(|result| result.word().into())}</b>" "
-                <b>{of(Outcome::cr_text)}</b>" "
+                <b>{of(Outcome::cr_text)}{icons::chevron_right("tool-row-chevron")}</b>" "
                 <span>{of(Outcome::xp_text)}</span>" "
                 <span>{of(Outcome::toward)}</span>
             </button>
