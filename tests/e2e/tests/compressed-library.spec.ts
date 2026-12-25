@@ -116,6 +116,7 @@ test("A stored search index that is damaged or cut is reported, and gives no res
     }, { name: `cast-iron-content-${lib.version}`, path: `content/${lib.version}/search.bin.gz`, how });
 
   await page.goto("#/search?q=fireball");
+  await expect.poll(async () => (await hitTitles(page))[0]).toBe(entry.title);
   for (const how of ["checksum", "cut"] as const) {
     await change(how);
     await page.reload();
