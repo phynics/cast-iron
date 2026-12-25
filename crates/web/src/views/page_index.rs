@@ -429,14 +429,16 @@ pub fn PageIndex(
     });
     let place = move || {
         let (part, feature) = place_name(&rows, shown.get().unwrap_or(0));
-        let feature = feature.map(|feature| {
+        // The sign goes with the part, so the bar hides both where the feature needs the room.
+        let sign = feature.is_some().then(|| {
             view! {
                 <span aria-hidden="true">" › "</span>
                 <span class="sr-only">", "</span>
-                <span class="page-index-feature">{feature}</span>
             }
         });
-        view! { <span class="page-index-part">{part}</span>{feature} }
+        let feature =
+            feature.map(|feature| view! { <span class="page-index-feature">{feature}</span> });
+        view! { <span class="page-index-part"><span>{part}</span>{sign}</span>{feature} }
     };
     view! {
         <nav

@@ -3600,15 +3600,33 @@ mark {
   color: var(--accent);
 }
 
+/* One line high, with the last row of the wrap in view. Where both names do not fit, the part is cut
+   first. Where the part would keep only a few letters, the feature wraps to a row of its own and the
+   part with its sign stands above the box, out of sight. A screen reader still hears it. */
 .page-index-place {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-end;
   min-width: 0;
+  height: 1.2em;
+  overflow: clip;
   white-space: pre;
 }
 
-/* Where both names do not fit, the part gives its room to the feature. */
-.page-index-part,
+.page-index-part {
+  display: flex;
+  /* The least that shows of a part: a few letters, the ellipsis and the sign. */
+  flex: 1 1 6em;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.page-index-part > [aria-hidden] {
+  flex: none;
+}
+
+.page-index-part > span:first-child,
 .page-index-feature {
   min-width: 0;
   overflow: hidden;
@@ -3617,25 +3635,13 @@ mark {
 
 .page-index-feature {
   flex: none;
-  /* The room of the sign between the two names. */
-  max-width: calc(100% - 1.25em);
+  max-width: 100%;
 }
 
-/* Large text: the feature alone, also without the icon. A screen reader still hears the part. */
+/* Large text: the names take the room of the icon. */
 @container (max-width: 17rem) {
-  .page-index-bar .page-index-part:not(:last-child),
-  .page-index-part + [aria-hidden] {
-    position: absolute;
-    width: 1px;
-    clip-path: inset(50%);
-  }
-
   .page-index-bar svg:first-child {
     display: none;
-  }
-
-  .page-index-feature {
-    max-width: 100%;
   }
 }
 
@@ -3659,7 +3665,7 @@ mark {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--touch);
-  padding-block: var(--space-1);
+  padding: var(--space-1) 0.6rem;
   color: var(--ink);
   font-weight: 600;
   line-height: 1.25;
@@ -3698,7 +3704,6 @@ mark {
 }
 
 .page-index-list a[aria-current] {
-  padding-inline-start: 0.6rem;
   color: var(--accent);
   font-weight: 600;
   background: color-mix(in srgb, var(--accent) 10%, var(--bg));
@@ -6251,6 +6256,11 @@ html:has(.home-undo.has-status) {
     grid-area: 2 / 1 / auto / -1;
   }
 
+  /* The title line ends where the text does: the column of the index, the gap and the text. */
+  .entry:has(> .page-index) > .entry-head .entry-title-row {
+    max-width: calc(min(17rem, 28%) + var(--space-6) + var(--measure));
+  }
+
   .entry > .page-index {
     grid-area: 3 / 1 / span 40;
     align-self: stretch;
@@ -6271,7 +6281,6 @@ html:has(.home-undo.has-status) {
 
   .page-index-list a {
     min-height: 2.05rem;
-    padding: var(--space-1) 0.6rem;
     font-size: 0.9375rem;
     border-bottom: 0;
   }

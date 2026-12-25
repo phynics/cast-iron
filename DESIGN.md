@@ -670,12 +670,14 @@ with a chevron: `Spell list 650`.
 
 - **Below 64rem: a bar and a panel.** The bar is one 44 px button on an opaque `--bg` that runs to the page
   gutters, with a short fade under its edge. It sticks at `--pinned-top` and names the place on screen on
-  one line, `Class features › Channel Energy (Su)`; where both do not fit, the part is cut first, and at large text on a phone only the feature shows. A tap opens the list from the bar to the
-  bottom navigation, with the current row in view and in focus. Rows are 44 px with a hairline. A choice,
+  one line, `Class features › Channel Energy (Su)`. Where both do not fit, the part is cut first; where it
+  would keep only a few letters, the feature stands alone. A screen reader hears both. A tap opens the list
+  from the bar to the bottom navigation, with the current row in view and in focus. Rows are 44 px with a
+  hairline, and all have the inset of the current one, so no text moves with the mark. A choice,
   Escape and a tap beside the list close it; after the last two the focus returns to the button.
 - **From 64rem: a column** of 17rem, or 28 % of the page when that is less, at the left of the text on its whole
   length. It sticks and scrolls by itself. There is no bar. The breadcrumb and the head of the entry stand
-  above both columns.
+  above both columns, and the star stands at the right edge of the text.
 - **The current row** is accent text on a tint of the accent with a 3 px accent bar at its left, and has
   `aria-current="true"`. It is the place in view: it follows scrolling, and scrolling changes no address,
   history entry or focus and announces nothing. A chosen row is marked at once and stays marked until the

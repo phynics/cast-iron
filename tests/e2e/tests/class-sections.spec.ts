@@ -371,6 +371,44 @@ test("The panel opens at the current row and closes with Escape, a tap beside it
   expect(await hash(page)).toBe(`#/entry/${archer}`);
 });
 
+test("The bar shows a part whole or cut after some letters, and hides it where the feature needs the room", async ({ page }) => {
+  await installLibrary(page);
+  const names = (anchor: string) =>
+    button(page).locator(".page-index-place").evaluate((place, anchor) => {
+      const box = place.getBoundingClientRect();
+      const [part, feature] = [...place.querySelectorAll(".page-index-part, .page-index-feature")]
+        .map((name) => name.getBoundingClientRect());
+      return {
+        anchor,
+        // Out of sight, and not cut to a sliver.
+        partShows: part.bottom > box.top + 1 && part.top < box.bottom - 1,
+        partWidth: part.width,
+        featureShows: Math.abs(feature.top - box.top) <= 1 && feature.right <= box.right + 1,
+        featureFirst: Math.abs(feature.left - box.left) <= 1,
+      };
+    }, anchor);
+  for (const { anchor, name, part } of [
+    { anchor: "chaotic-evil-good-and-lawful-spells", name: "Chaotic, Evil, Good, and Lawful Spells", part: false },
+    { anchor: "channel-energy", name: "Channel Energy (Su)", part: true },
+    { anchor: "aura", name: "Aura (Ex)", part: true },
+  ]) {
+    await openClass(page, "ref/class/cleric", 390, `?a=${anchor}`);
+    await expectCurrent(page, name);
+    const shown = await names(anchor);
+    expect(shown.featureShows, anchor).toBe(true);
+    expect(shown.partShows, anchor).toBe(part);
+    expect(shown.featureFirst, anchor).toBe(!part);
+    if (part) expect(shown.partWidth, anchor).toBeGreaterThanOrEqual(80);
+    // The whole name stays for a screen reader.
+    await expect(button(page), anchor).toHaveAccessibleName(/^Sections: Class features ?, /);
+    await expect(button(page), anchor).toHaveAccessibleName(new RegExp(`, ${exactly(name).source.slice(1)}`));
+  }
+  // The text of a row stands at the same place with and without the mark.
+  await openIndex(page);
+  const left = (name: string) => row(page, name).locator("> span:first-child").evaluate((el) => el.getBoundingClientRect().left);
+  expect(await left("Aura (Ex)")).toBe(await left("Channel Energy (Su)"));
+});
+
 test("From 1024 px the index stands beside the text on its whole length", async ({ page }) => {
   await installLibrary(page);
   for (const width of [1024, 1280]) {
@@ -385,6 +423,9 @@ test("From 1024 px the index stands beside the text on its whole length", async 
     const card = (await page.locator("section.class-card").boundingBox())!;
     expect(list.x + list.width, `${width}`).toBeLessThan(text.x);
     expect(card.x, `${width}`).toBe(text.x);
+    // The star ends the title line, at the right edge of the text.
+    const star = (await page.locator(".entry-title-row .star-btn").boundingBox())!;
+    expect(Math.abs(star.x + star.width - (card.x + card.width)), `${width} star`).toBeLessThanOrEqual(1);
     expect(Math.abs(list.y - card.y), `${width}`).toBeLessThan(40);
     // It stays under the masthead at the end of the page as well, with a scroll of its own.
     await page.evaluate(() => scrollTo(0, document.querySelector("#entry-related")!.getBoundingClientRect().top - 300));
