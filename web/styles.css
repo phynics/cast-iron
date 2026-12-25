@@ -911,9 +911,7 @@ progress {
 
 /* ==== Reference screens ==================================================================== */
 
-/* Keep the worksheet's live region mounted while its visible message accompanies Undo. */
-.sr-only,
-.worksheet:has(.worksheet-row-undo) .worksheet-status {
+.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1068,11 +1066,7 @@ main:has(> .wide, > .search-page, > .entry) {
   position: relative;
 }
 
-:root[data-short="bars"] .worksheet-modes {
-  position: static;
-}
-
-:root[data-short="bars"] .attack-bar {
+:root[data-short="bars"] :is(.attack-bar, .cast-bar) {
   display: none;
 }
 
@@ -5577,8 +5571,7 @@ input::placeholder {
   margin: calc(var(--space-2) * -1) 0 var(--space-3);
   font-size: var(--text-sm);
 }
-.text-btn,
-.worksheet-dialog .quick-search-cancel {
+.text-btn {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -5590,8 +5583,7 @@ input::placeholder {
   font-weight: 600;
   cursor: pointer;
 }
-.text-btn:hover,
-.worksheet-dialog .quick-search-cancel:hover {
+.text-btn:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
@@ -7458,79 +7450,6 @@ label.choice-row {
   min-height: var(--touch);
 }
 
-.worksheet-heading,
-.worksheet-tools,
-.worksheet-row-actions,
-.worksheet-mode-tabs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.worksheet-heading {
-  justify-content: space-between;
-  align-items: baseline;
-}
-
-.worksheet-heading > * {
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-
-.worksheet-level h2 {
-  margin: 0;
-  font-size: var(--step-1);
-}
-
-.worksheet-level > h2 + .btn {
-  margin-top: var(--space-2);
-}
-
-.worksheet-roster,
-.worksheet-balance,
-.worksheet-pool-label {
-  margin: 0;
-  font-size: var(--step--1);
-  font-variant-numeric: tabular-nums;
-}
-
-.worksheet-level > p.worksheet-muted {
-  font-size: var(--step--1);
-}
-
-.worksheet-heading h1,
-.worksheet-status-bar .status {
-  margin: 0;
-}
-
-.worksheet-status-bar,
-.worksheet-row-undo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
-.worksheet-row-undo {
-  grid-column: 1 / -1;
-}
-
-.worksheet:not(:has(.worksheet-modes)) > .worksheet-status-bar:not(:has(button)):has(.worksheet-status:empty) {
-  display: none;
-}
-
-.worksheet-status-bar {
-  margin-top: var(--space-1);
-}
-
-/* Each save clears and replaces the message. Reserve its space so the rows below stay still. */
-.worksheet:has(.worksheet-modes) > .worksheet-status-bar {
-  min-height: var(--touch);
-}
-
 .worksheet-link {
   display: inline-flex;
   align-items: center;
@@ -7539,654 +7458,6 @@ label.choice-row {
 }
 
 .worksheet-link-icon { flex: none; }
-
-.worksheet-tools {
-  margin-block: var(--space-2);
-}
-
-.worksheet-note:empty,
-.worksheet-target:empty,
-.worksheet-gist:empty,
-.worksheet-school:empty,
-.worksheet-status:empty {
-  display: none;
-}
-
-.worksheet-alert:empty {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-
-.worksheet-alert:empty::before {
-  content: none;
-}
-
-.worksheet-modes {
-  display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-block: var(--space-2) var(--space-4);
-  background: var(--bg);
-  border-bottom: var(--border);
-}
-
-.worksheet-mode-tabs {
-  gap: var(--space-1);
-  align-items: stretch;
-}
-
-.worksheet-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  background: transparent;
-  color: var(--ink-muted);
-  font: inherit;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.worksheet-tab:hover {
-  color: var(--ink);
-}
-
-.worksheet-tab[aria-pressed="true"] {
-  color: var(--ink);
-  font-weight: 650;
-  border-bottom-color: var(--accent);
-}
-
-.worksheet {
-  container: worksheet / inline-size;
-  overflow-wrap: break-word;
-}
-
-/* Anonymous flex items keep a long ID or class name at its intrinsic
-   width. These buttons contain text only, so let the text wrap directly. */
-.worksheet .btn:not([hidden]),
-.worksheet-name,
-.worksheet-result {
-  display: inline-block;
-  overflow-wrap: break-word;
-}
-
-.worksheet-result-meta :is(.worksheet-school, .worksheet-gist):not(:empty) {
-  display: block;
-}
-
-.worksheet-row .worksheet-result-meta {
-  grid-column: 1 / -1;
-}
-
-.worksheet-level button {
-  scroll-margin-bottom: var(--space-2);
-}
-
-.worksheet .btn:not(.btn-primary),
-.worksheet .text-btn {
-  max-width: 100%;
-  min-width: min(var(--touch), 100%);
-  padding-inline: var(--space-2);
-  font-size: var(--step--1);
-  line-height: 1.35;
-}
-
-.worksheet .btn:not(.btn-primary, .btn-quiet) {
-  border-color: var(--control-edge);
-}
-
-/* Quiet buttons stand beside muted labels here, so they are accent text, like `Undo`. */
-.worksheet .btn-quiet {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.worksheet .btn:active:not(:disabled, .btn-primary, .worksheet-action),
-.worksheet-action:enabled:is(:hover, :active)::before,
-.worksheet-name:is(:hover, :active),
-.worksheet-result:active {
-  background: var(--surface-2);
-}
-
-.worksheet-restore-btn[hidden] {
-  display: none;
-}
-
-.worksheet-restore-btn {
-  align-self: center;
-  margin-inline-start: auto;
-}
-
-@container worksheet (max-width: 23rem) {
-  .worksheet-mode-tabs {
-    gap: 0;
-  }
-
-  .worksheet-tab,
-  .worksheet .btn.worksheet-restore-btn {
-    padding-inline: var(--space-1);
-    font-size: var(--step--1);
-  }
-}
-
-/* Only pin a single line. Container units follow the reader's actual text
-   size, including Dynamic Type. Reserve space on the focus targets themselves. */
-@media (min-height: 36.01rem) {
-  @container worksheet (min-width: 19rem) {
-    .worksheet-modes {
-      position: sticky;
-      top: var(--pinned-top);
-      z-index: 2;
-    }
-
-    .worksheet-level :is(button, input, h2, .worksheet-row),
-    .worksheet > .worksheet-tools button {
-      scroll-margin-top: calc(var(--touch) + var(--space-2));
-    }
-  }
-}
-
-@media (max-height: 36rem) {
-  html:has(.worksheet) {
-    scroll-padding-top: var(--space-2);
-  }
-
-  .app:has(.worksheet) {
-    padding-top: 0;
-  }
-
-  .app:has(.worksheet) > .app-header {
-    position: static;
-  }
-}
-
-.worksheet-level {
-  margin-block: var(--space-5) var(--space-3);
-}
-
-.worksheet-level:first-of-type {
-  margin-top: 0;
-}
-
-.worksheet-pool-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-2);
-  margin-block: var(--space-2);
-  padding-block: var(--space-1);
-  border-block: var(--border);
-}
-
-.worksheet-pool-actions {
-  margin-block: 0;
-}
-
-.worksheet-pool-label {
-  min-width: 0;
-}
-
-.worksheet-rows {
-  list-style: none;
-  padding: 0;
-  margin-block: var(--space-1);
-}
-
-.worksheet-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding-block: var(--space-1);
-  border-bottom: var(--border);
-}
-
-.worksheet-row > *,
-.worksheet-title > *,
-.worksheet-row-undo > * {
-  min-width: 0;
-}
-
-.worksheet-spell,
-.worksheet-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-}
-
-/* Keep the name and action on the same baseline. Details use the full
-   measure below both so a second action never squeezes the target. */
-.worksheet-spell:has(.worksheet-title),
-.worksheet-row > div:has(> .worksheet-name) {
-  display: contents;
-}
-
-.worksheet-row-actions:empty {
-  display: none;
-}
-
-.worksheet-row > .btn {
-  justify-self: start;
-}
-
-/* Align Swap, Expend, Restore and Prepare in one column. Inset the visible
-   edge so repeated actions read more quietly, keeping the entire target. */
-.worksheet .btn.worksheet-action {
-  position: relative;
-  isolation: isolate;
-  min-width: 5rem;
-  font-weight: 500;
-  border: 0;
-  background: transparent;
-}
-
-.worksheet-action::before {
-  content: "";
-  position: absolute;
-  inset: var(--space-1) 0;
-  z-index: -1;
-  background: var(--surface);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
-}
-
-.worksheet-row:has(.worksheet-target:not(:empty), .worksheet-gist:not(:empty), div.worksheet-note) {
-  padding-bottom: var(--space-3);
-}
-
-.worksheet-row:has(.worksheet-row-undo) {
-  padding-bottom: var(--space-1);
-}
-
-@container worksheet (min-width: 18rem) {
-  .worksheet-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .worksheet-row-actions,
-  .worksheet-row > .btn {
-    grid-area: 1 / 2;
-    align-self: start;
-    justify-self: end;
-  }
-}
-
-.worksheet-name {
-  max-width: 100%;
-  min-width: var(--touch);
-  min-height: var(--touch);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 650;
-  line-height: 1.25;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 0.14em;
-  cursor: pointer;
-}
-
-.worksheet-open-label {
-  font-weight: 500;
-}
-
-.worksheet-muted,
-.worksheet-school,
-.worksheet-spent .worksheet-name,
-.worksheet-gist {
-  color: var(--ink-muted);
-}
-
-.worksheet-school {
-  font-size: var(--step--2);
-}
-
-.worksheet-target,
-.worksheet-gist,
-.worksheet-note {
-  grid-column: 1 / -1;
-  font-size: var(--step--1);
-  line-height: 1.4;
-}
-
-/* The spell picker and the spellbook keep a summary to two lines, or one on a wide screen, so that a list
-   stays short enough to scan. Large text holds only a few words on a line and gets six. */
-.worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-  overflow: hidden;
-}
-
-@container worksheet (min-width: 18rem) {
-  .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
-    -webkit-line-clamp: 2;
-  }
-}
-
-@container worksheet (min-width: 34rem) {
-  .worksheet .worksheet-result-meta .worksheet-gist:not(:empty) {
-    -webkit-line-clamp: 1;
-  }
-}
-
-.worksheet-note {
-  display: block;
-  min-width: 0;
-}
-
-.worksheet-kind-specialty,
-.worksheet-kind-bonus {
-  font-weight: 500;
-}
-
-/* In Prepare two actions can leave less than half a line for a class and
-   its slot restrictions. Give those notes the same measure as spell facts. */
-@container worksheet (max-width: 21rem) {
-  .worksheet-row:has(.worksheet-row-actions .btn-quiet) .worksheet-spell {
-    display: contents;
-  }
-}
-
-.worksheet-inline-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
-  gap: var(--space-2);
-}
-
-.worksheet-template-list {
-  display: grid;
-  gap: var(--space-2);
-  padding-block: var(--space-2);
-  border-top: var(--border);
-  border-bottom: var(--border);
-}
-
-.worksheet-template-list > p {
-  margin: 0;
-  font-size: var(--step--1);
-}
-
-.worksheet-template-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding-block: var(--space-1);
-  border-top: var(--border);
-  font-variant-numeric: tabular-nums;
-}
-
-.worksheet-template-level {
-  min-width: 5.5rem;
-  font-weight: 600;
-}
-
-.worksheet-mini-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
-.worksheet-form .worksheet-mini-field input {
-  width: 4rem;
-  min-height: var(--touch);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.worksheet-mini-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  min-width: var(--touch);
-  font-size: var(--step--1);
-}
-
-/* Only the fixed label and Close stay outside the scrolling content. A spell
-   title can be an unavailable entry ID up to 200 characters long. */
-.worksheet-dialog .quick-search-bar {
-  align-items: center;
-  flex-wrap: nowrap;
-}
-
-.worksheet-dialog .quick-search-bar .worksheet-muted {
-  font-size: var(--step--1);
-}
-
-.worksheet-dialog .quick-search-cancel {
-  min-width: var(--touch);
-  justify-content: center;
-  padding-inline: var(--space-1);
-  font-size: var(--step--1);
-}
-
-@container worksheet (max-width: 12rem) {
-  .worksheet-dialog .quick-search-bar .worksheet-muted {
-    font-size: var(--step--2);
-  }
-}
-
-#worksheet-dialog-title {
-  overflow-wrap: break-word;
-}
-
-.worksheet-context {
-  overflow-wrap: break-word;
-}
-
-.worksheet-dialog .quick-search-body > :first-child {
-  margin-top: 0;
-}
-
-/* Sideways, the title and the slot line are compact and the find field shares its row with the
-   spell list, so the first results show under them (#980). */
-@media (max-height: 30rem) {
-  #worksheet-dialog-title {
-    margin-block: 0;
-    font-size: var(--step-1);
-  }
-
-  .worksheet-context {
-    margin-block: 0;
-  }
-}
-
-.worksheet-picker,
-.worksheet-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-  margin-block: var(--space-2);
-}
-
-@media (max-height: 30rem) and (min-width: 36rem) {
-  .worksheet-picker:not(.worksheet-book-filters) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-}
-
-.worksheet-form label:not(.worksheet-check) {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.worksheet-form :is(textarea, input),
-.worksheet-picker input,
-.worksheet-choice input {
-  min-width: 0;
-  max-width: 100%;
-  min-height: var(--touch);
-  font: inherit;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
-  padding-inline: var(--space-2);
-}
-
-.worksheet-form input:is([type="radio"], [type="checkbox"]) {
-  flex: none;
-  width: 1.2rem;
-  height: 1.2rem;
-  min-height: auto;
-  margin: 0;
-  padding: 0;
-  accent-color: var(--accent);
-}
-
-fieldset.worksheet-form {
-  min-inline-size: 0;
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-/* The float takes the legend off the border and into the card, as the first row of the grid. */
-fieldset.worksheet-form > legend {
-  float: left;
-  padding: 0;
-  font-weight: 600;
-}
-
-.worksheet-form .worksheet-mini-check {
-  justify-items: center;
-}
-
-fieldset.worksheet-form > .worksheet-check + .worksheet-check {
-  border-top: var(--border);
-  padding-top: var(--space-2);
-}
-
-.worksheet-check {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  min-height: var(--touch);
-}
-
-.worksheet-picker .worksheet-choice-trigger,
-.worksheet-choice input {
-  width: 100%;
-}
-
-.worksheet-choice .btn.worksheet-choice-trigger:not([hidden]) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: var(--space-2);
-  text-align: start;
-}
-
-.worksheet-choice-chevron {
-  flex: none;
-}
-
-.btn[aria-expanded="true"] > .worksheet-choice-chevron {
-  transform: rotate(180deg);
-}
-
-.worksheet-choice input,
-.worksheet-book-filters {
-  margin-block: var(--space-2);
-}
-
-@container worksheet (min-width: 38rem) {
-  .worksheet-book-filters {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
-    align-items: start;
-  }
-}
-
-.worksheet-result {
-  width: 100%;
-  min-height: var(--touch);
-  border: 0;
-  border-bottom: var(--border);
-  background: transparent;
-  font: inherit;
-  text-align: start;
-}
-
-.worksheet-dialog summary {
-  cursor: pointer;
-  min-height: var(--touch);
-  align-content: center;
-}
-
-.worksheet-choice-list {
-  max-block-size: min(18rem, 40vh);
-  overflow-y: auto;
-  padding: var(--space-1);
-  border: var(--border);
-  border-radius: var(--radius);
-}
-
-.worksheet-choice-list .worksheet-result {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-/* A row of a class name and its kind and book. */
-.worksheet-choice-list .worksheet-result:has(> .quick-search-name) {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-
-.worksheet-choice-list .worksheet-result > .quick-search-name {
-  overflow-wrap: break-word;
-}
-
-.worksheet-choice-group {
-  margin: var(--space-2);
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-  font-weight: 650;
-}
-
-.worksheet-choice-list button[aria-pressed="true"] {
-  background: var(--surface-2);
-}
-
-.worksheet-choice-list button[aria-pressed="false"] .choice-check {
-  visibility: hidden;
-}
-
-@media (forced-colors: active) {
-  .worksheet-tools [aria-pressed="true"],
-  .worksheet-tab[aria-pressed="true"],
-  .worksheet-choice-list [aria-pressed="true"] {
-    outline: 1px solid SelectedItem;
-    outline-offset: -2px;
-  }
-
-  .worksheet-tab[aria-pressed="true"]:focus-visible,
-  .worksheet-choice-list [aria-pressed="true"]:focus-visible {
-    outline: 3px solid Highlight;
-    outline-offset: -3px;
-  }
-}
 
 /* Rows of a tool (#1016): a list of named lines, each with one control. */
 .tool-rows {
@@ -8826,13 +8097,13 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 }
 
 /* Attack routine (#1016) */
-.attack-view {
+:is(.attack-view, .cast-view) {
   /* The padding of the page, which the pinned line covers. */
   --page-edge: var(--space-4);
 }
 
 @media (max-width: 30rem) {
-  .attack-view {
+  :is(.attack-view, .cast-view) {
     --page-edge: var(--space-3);
   }
 }
@@ -9114,22 +8385,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   }
 }
 
-.worksheet-spell-lists > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-block-size: var(--touch);
-  cursor: pointer;
-  padding-block: 0.2rem;
-  overflow-wrap: break-word;
-  list-style: none;
-}
-
-.worksheet-spell-lists > summary::-webkit-details-marker {
-  display: none;
-}
-
 /* With a mouse the parts of a sum stand closer. */
 @media (pointer: fine) {
   .attack-sums dl > div,
@@ -9253,7 +8508,7 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   font: 400 var(--step--1) / 1.3 var(--font-text);
 }
 
-.fractional-find {
+.tool-find {
   inline-size: 100%;
   min-block-size: 2.875rem;
   margin-block-end: var(--space-2);
@@ -9261,20 +8516,20 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
   background: var(--bg);
 }
 
-.tool-sheet-body > .fractional-find + .tool-note:not(.sr-only) {
+.tool-sheet-body > .tool-find + .tool-note:not(.sr-only) {
   margin-block: var(--space-2) var(--space-3);
 }
 
 /* The field keeps its place while the list below it gets shorter. */
-.tool-sheets:has(.tool-sheet:not([hidden]) .fractional-find) {
+.tool-sheets:has(.tool-sheet:not([hidden]) .tool-find) {
   block-size: calc(100dvh - var(--space-5));
 }
 
-.tool-sheet:has(.fractional-find) {
+.tool-sheet:has(.tool-find) {
   block-size: 100%;
 }
 
-.tool-sheet:has(.fractional-find) > .tool-sheet-body {
+.tool-sheet:has(.tool-find) > .tool-sheet-body {
   flex: 1 1 0;
 }
 
@@ -9404,6 +8659,731 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
     display: block;
     padding-block: var(--space-2) 0;
     border-block: 2px solid var(--accent);
+  }
+}
+
+/* Spellcasting (#1016): what is left on top, then a row for each slot or spell. */
+.cast-page {
+  font-variant-numeric: tabular-nums;
+  /* The height of the numbers that stay on top while the levels scroll. */
+  --cast-bar: 2.75rem;
+}
+
+.cast-page:has(.cast-bar [data-classes="2"]) {
+  --cast-bar: 5.75rem;
+}
+
+.cast-page:has(.cast-bar [data-classes="3"]) {
+  --cast-bar: 8rem;
+}
+
+.cast-page:has(.cast-bar [data-classes="4"]) {
+  --cast-bar: 0rem;
+}
+
+.cast-page .tool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.cast-page .tool-head .crumbs ol {
+  margin: 0;
+}
+
+/* The name of the page leaves room for `Restore all` in the same line. */
+.cast-page .tool-head > h1 {
+  font-size: clamp(1.1875rem, calc((100cqi - 10rem) / 7.1), var(--step-3));
+}
+
+.cast-page .tool-head > .cast-restore {
+  margin-inline-start: auto;
+}
+
+.cast-restore > .text-btn {
+  padding-inline: 0;
+}
+
+.cast-restore[data-idle] {
+  visibility: hidden;
+}
+
+.cast-count[aria-disabled="true"] {
+  opacity: 0.4;
+  text-decoration: none;
+  cursor: default;
+}
+
+.cast-count > [aria-hidden] {
+  display: none;
+}
+
+/* Its room stays, so that a page at its end does not move when the notice goes. */
+.cast-view > .tool-toast {
+  min-block-size: 3rem;
+  pointer-events: none;
+}
+
+.cast-view > .tool-toast > p {
+  pointer-events: auto;
+}
+
+.cast-numbers {
+  position: relative;
+  z-index: 2;
+  border-block: 2px solid var(--accent);
+  background: var(--bg);
+  /* The short form behind it is as wide as the page. */
+  box-shadow: 0 0 0 var(--page-edge) var(--bg);
+  clip-path: inset(0 calc(-1 * var(--page-edge)));
+}
+
+.cast-first {
+  margin-block-start: var(--space-3);
+}
+
+.cast-numbers :is(.cast-heads, .cast-line) {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1.1fr) repeat(var(--levels), minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.cast-heads {
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.cast-line-name {
+  align-self: center;
+  padding: 0.1875rem 0.125rem;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+}
+
+.cast-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  min-block-size: 2.875rem;
+  margin: 0;
+  padding: 0.125rem 0;
+  border: 0;
+  border-block-start: var(--border);
+  border-inline-start: var(--border);
+  border-radius: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  line-height: 1.1;
+}
+
+button.cast-cell:enabled {
+  cursor: pointer;
+}
+
+.cast-cell:focus-visible {
+  outline-offset: -3px;
+}
+
+.cast-cell small {
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.cast-cell > small {
+  display: none;
+}
+
+.cast-cell b {
+  font: 700 1.625rem/1.1 var(--font-display);
+}
+
+.cast-cell[data-empty] b {
+  color: var(--ink-muted);
+}
+
+/* One class: its numbers are the line, and each has the name of its level. */
+.cast-numbers[data-classes="1"] :is(.cast-heads, .cast-line-name) {
+  display: none;
+}
+
+.cast-numbers[data-classes="1"] .cast-line {
+  grid-template-columns: repeat(var(--levels), minmax(0, 1fr));
+}
+
+.cast-numbers[data-classes="1"] .cast-cell {
+  border-block-start: 0;
+}
+
+.cast-numbers[data-classes="1"] .cast-cell:first-of-type {
+  border-inline-start: 0;
+}
+
+.cast-numbers[data-classes="1"] .cast-cell > small {
+  display: block;
+}
+
+/* More levels than one line of a phone has room for. */
+.cast-numbers[data-many] .cast-heads {
+  display: none;
+}
+
+.cast-numbers[data-many] .cast-line {
+  grid-template-columns: repeat(var(--half), minmax(0, 1fr));
+  /* The lines between the numbers stand outside at the start and at the top. */
+  overflow: hidden;
+}
+
+.cast-numbers[data-many] .cast-line-name {
+  grid-column: 1 / -1;
+}
+
+.cast-numbers[data-many] .cast-cell {
+  margin-block-start: -1px;
+  margin-inline-start: -1px;
+  border-block-start: var(--border);
+  border-inline-start: var(--border);
+}
+
+.cast-numbers[data-many] .cast-cell > small {
+  display: block;
+}
+
+.cast-numbers[data-many] .cast-cell[data-none] {
+  display: none;
+}
+
+/* The same numbers in short. They lie behind the full ones, and stay when those scroll away. */
+.cast-bar {
+  position: sticky;
+  inset-block-start: var(--pinned-top);
+  z-index: 1;
+  block-size: 0;
+}
+
+.cast-bar .cast-numbers {
+  z-index: auto;
+  margin-inline: calc(-1 * var(--page-edge));
+  box-shadow: none;
+  clip-path: none;
+  border-block: 0 1px solid var(--control-edge);
+  background: var(--surface-2);
+}
+
+.cast-bar .cast-numbers:not([data-classes="1"]) :is(.cast-heads, .cast-line) {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, 1.4fr) repeat(var(--levels), minmax(0, 1fr));
+}
+
+.cast-bar .cast-heads {
+  line-height: 1.25rem;
+}
+
+.cast-bar .cast-line-name {
+  grid-column: auto;
+  overflow: hidden;
+  padding-inline-start: var(--page-edge);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-bar .cast-numbers .cast-cell {
+  min-block-size: 2.25rem;
+  margin: 0;
+}
+
+.cast-bar .cast-numbers .cast-cell[data-none] {
+  display: flex;
+}
+
+.cast-bar .cast-numbers:not([data-classes="1"]) .cast-cell > small,
+.cast-bar .cast-cell span > small {
+  display: none;
+}
+
+.cast-bar .cast-cell b {
+  font-size: 1.25rem;
+}
+
+.cast-bar .cast-numbers[data-classes="1"] .cast-line {
+  grid-template-columns: repeat(var(--levels), minmax(0, 1fr));
+}
+
+.cast-bar .cast-numbers[data-classes="1"] .cast-cell {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3125rem;
+  min-block-size: 2.75rem;
+  border-block-start: 0;
+}
+
+.cast-bar .cast-numbers[data-classes="1"][data-many] .cast-cell {
+  flex-direction: column;
+  gap: 0;
+}
+
+.cast-bar .cast-numbers[data-classes="1"][data-many] .cast-cell > small {
+  font-size: 0.6875rem;
+}
+
+.cast-bar .cast-numbers[data-classes="4"] {
+  display: none;
+}
+
+/* The levels. What a press on a number shows, and what takes the focus, stands clear of the bar. */
+.cast-main :is(h2, button, a, input, summary) {
+  scroll-margin-block: calc(var(--pinned-top) + var(--cast-bar) + var(--space-2)) var(--space-3);
+}
+
+.cast-main h2 {
+  margin: 0;
+  padding-block: 0.625rem;
+  padding-inline: 0.125rem;
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.cast-level {
+  container: cast-level / inline-size;
+}
+
+/* Use one and Restore one are a minus and a plus where the words have no room. */
+@container cast-level (max-width: 27rem) {
+  .cast-count {
+    justify-content: center;
+    min-inline-size: 44px;
+    padding: 0;
+    font-size: 1.375rem;
+  }
+
+  .cast-count > :first-child {
+    display: none;
+  }
+
+  .cast-count > [aria-hidden] {
+    display: inline;
+  }
+}
+
+.cast-level:not([data-several]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.cast-level:not([data-several]) > .cast-group {
+  display: contents;
+}
+
+.cast-level:not([data-several]) > .cast-group > .tool-rows {
+  grid-column: 1 / -1;
+}
+
+.cast-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 0 var(--space-1);
+  padding-inline: 0.125rem;
+}
+
+.cast-group-head > h3 {
+  margin: 0;
+  margin-inline-end: auto;
+  color: var(--ink-muted);
+  font: 600 0.9375rem/1.25 var(--font-text);
+}
+
+.cast-cantrips:not([data-several]) .cast-group-head {
+  grid-column: 1 / -1;
+}
+
+.cast-row {
+  flex-wrap: nowrap;
+  padding: 0;
+  padding-inline: var(--space-3) 0.25rem;
+}
+
+.cast-row > .tool-row-name {
+  align-self: stretch;
+  min-block-size: 3.25rem;
+  padding: 0.1875rem 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+
+.cast-row[data-act="Restore"] > .tool-row-name {
+  color: var(--ink-muted);
+}
+
+.cast-act {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 5.25rem;
+  min-block-size: 2.75rem;
+  margin-block: 0.25rem;
+  padding: 0.125rem var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: 0.375rem;
+  color: var(--accent);
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.cast-act > small {
+  font-size: 0.75rem;
+}
+
+/* What was cast steps back, and the way back from it too. */
+.cast-act[data-act="Restore"] {
+  border-color: transparent;
+  color: var(--ink-muted);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cast-act[aria-disabled="true"] {
+  border-style: dashed;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.cast-give {
+  padding-inline-start: var(--space-3);
+  border-block-start: var(--border);
+  background: var(--bg);
+}
+
+.cast-give > .tool-rows {
+  margin: 0;
+  border: 0;
+  border-block-start: var(--border);
+  border-radius: 0;
+  background: none;
+}
+
+.cast-give-head {
+  margin: 0;
+  padding-block: 0.625rem;
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+  line-height: 1.25;
+}
+
+/* A slot in the sheet of a level, and a spell in the list. */
+.cast-slot,
+.cast-pick {
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0;
+}
+
+.cast-slot > button,
+.cast-pick > button {
+  align-self: stretch;
+  min-block-size: 2.875rem;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+
+.cast-slot > button:first-child {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem var(--space-3);
+  min-inline-size: 0;
+  padding: 0.1875rem var(--space-3);
+}
+
+.cast-slot [data-open] {
+  color: var(--accent);
+}
+
+.cast-slot > .cast-slot-edit {
+  flex: none;
+  min-inline-size: 3.875rem;
+  border-inline-start: var(--border);
+  color: var(--accent);
+  text-align: center;
+}
+
+.cast-pick > .tool-row-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-block-size: 3.25rem;
+  padding: 0.1875rem var(--space-3);
+}
+
+.cast-pick > .tool-row-name > small {
+  grid-column: 1;
+}
+
+.cast-pick > .tool-row-name > svg {
+  grid-area: 1 / 2 / span 2;
+  color: var(--accent);
+}
+
+.cast-pick > .tool-row-name:not([aria-pressed="true"]) > svg {
+  display: none;
+}
+
+.cast-pick > .cast-pick-rules {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 3rem;
+  padding: 0;
+  border-inline-start: var(--border);
+}
+
+.cast-text {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--bg);
+  font: 0.875rem/1.4 var(--font-mono, monospace);
+}
+
+.cast-import {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cast-rules > .rich > :first-child {
+  margin-block-start: 0;
+}
+
+.cast-first > form > .btn {
+  margin-block: var(--space-2) var(--space-5);
+}
+
+/* A spell beside the levels. */
+.cast-spell {
+  margin-block-start: var(--space-3);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+}
+
+.cast-spell-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin-block-end: var(--space-2);
+  padding-block-start: var(--space-3);
+}
+
+.cast-spell-head > h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.cast-spell-head > span,
+.cast-page .tool-sheet-result {
+  color: var(--ink-muted);
+  font: 400 var(--step--1) / 1.3 var(--font-text);
+}
+
+.cast-spell-foot {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+}
+
+/* Large text on a phone needs the height for the levels, and the width for the names. */
+@container tool (max-width: 17rem) {
+  .cast-page .tool-head > h1 {
+    font-size: 14cqi;
+  }
+
+  .cast-main h2 {
+    white-space: normal;
+  }
+
+  .cast-level:not([data-several]) {
+    display: block;
+  }
+
+  .cast-bar {
+    display: none;
+  }
+
+  .cast-row {
+    flex-wrap: wrap;
+  }
+
+  .cast-row > .tool-row-name {
+    flex-basis: 100%;
+    min-block-size: 0;
+  }
+
+  .cast-act {
+    margin-inline-start: auto;
+  }
+
+  .cast-numbers:not([data-many]) .cast-line {
+    grid-template-columns: repeat(var(--half), minmax(0, 1fr));
+  }
+
+  .cast-numbers:not([data-many]) .cast-line-name {
+    grid-column: 1 / -1;
+  }
+
+  .cast-numbers .cast-heads {
+    display: none;
+  }
+
+  .cast-numbers .cast-cell > small {
+    display: block;
+  }
+
+  .cast-numbers .cast-cell[data-none] {
+    display: none;
+  }
+}
+
+/* Two columns: what is left stays at the start, with the spell that the reader reads. */
+@container tool (min-width: 44rem) {
+  .cast-view {
+    display: grid;
+    grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 0 var(--space-5);
+  }
+
+  .cast-view > :is(.tool-head, .tool-notices) {
+    grid-column: 1 / -1;
+  }
+
+  /* Not over the button of the rules, which stand in the first column. */
+  .cast-view > .tool-toast {
+    grid-column: 2;
+  }
+
+  .cast-bar {
+    display: none;
+  }
+
+  .cast-first {
+    margin-block-start: 0;
+  }
+
+  .cast-aside {
+    position: sticky;
+    inset-block-start: calc(var(--pinned-top) + var(--space-2));
+    max-block-size: calc(100dvh - var(--pinned-top) - var(--tab-bar) - var(--space-4));
+    overflow-y: auto;
+  }
+
+  .cast-main :is(h2, button, a, input, summary) {
+    scroll-margin-block-start: calc(var(--pinned-top) + var(--space-2));
+  }
+}
+
+@media (min-width: 48rem) and (min-height: 40rem) {
+  @container tool (min-width: 44rem) {
+    .cast-view {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+}
+
+/* A phone held sideways: the levels go down, and the classes stand side by side. */
+@media (max-height: 39.99rem) {
+  @container tool (min-width: 44rem) {
+    .cast-numbers:not([data-classes="1"]) {
+      display: grid;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      grid-template-columns: 2.5rem;
+    }
+
+    .cast-numbers:not([data-classes="1"]) :is(.cast-heads, .cast-line) {
+      display: grid;
+      grid-auto-rows: 2.75rem;
+      grid-template-rows: 2.25rem;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cast-numbers:not([data-classes="1"]) > .cast-heads {
+      align-items: center;
+      text-align: start;
+    }
+
+    .cast-numbers:not([data-classes="1"]) .cast-line-name {
+      grid-column: auto;
+      overflow: hidden;
+      text-align: center;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cast-numbers:not([data-classes="1"]) .cast-cell {
+      min-block-size: 0;
+      margin: 0;
+    }
+
+    .cast-numbers:not([data-classes="1"]) .cast-cell[data-none] {
+      display: flex;
+    }
+
+    .cast-numbers:not([data-classes="1"]) .cast-cell > small {
+      display: none;
+    }
+
+    .cast-numbers[data-classes="1"] .cast-line {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cast-numbers[data-classes="1"] .cast-cell {
+      flex-direction: row;
+      justify-content: space-between;
+      min-block-size: 2.75rem;
+      margin: 0;
+      padding-inline: 0.125rem;
+      border-block-start: var(--border);
+      border-inline-start: 0;
+    }
+
+    .cast-numbers[data-classes="1"] .cast-cell:first-of-type {
+      border-block-start: 0;
+    }
   }
 }
 
@@ -10352,28 +10332,6 @@ fieldset.worksheet-form > .worksheet-check + .worksheet-check {
 
 .active-books > section {
   max-width: var(--book-column);
-}
-
-.worksheet-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-
-/* The two ways to start have one size. */
-.worksheet .worksheet-empty-actions .btn {
-  padding-inline: var(--space-4);
-  font-size: var(--step-0);
-}
-
-@media (max-width: 36rem) {
-  .worksheet-empty-actions {
-    flex-direction: column;
-  }
-  .worksheet-empty-actions .btn {
-    width: 100%;
-  }
 }
 
 .install-ios-note {

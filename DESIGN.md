@@ -70,7 +70,7 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 | 56rem | The search results page shows its filter panel as a sidebar and hides the `Filters` button |
 | 64rem | Home takes three columns; a wide entry becomes the grid with its `sources`, `expanded` and `aon` rows; the strip of a book page becomes a column beside its list |
 | 340 px (container) | The `In this chapter` rectangles of a chapter page become plain rows |
-| 30rem (max height) | A dialog in the Quick search form fills the screen, and the spell picker of the Spellcasting worksheet has a compact head with its two fields side by side |
+| 30rem (max height) | A dialog in the Quick search form fills the screen |
 
 The table lists the changes that the rules in this file depend on, not every query of the stylesheet. Other queries follow the reader's settings: `prefers-color-scheme`, `prefers-reduced-motion`, `forced-colors`, `pointer` and `print`.
 
@@ -110,7 +110,7 @@ Each button form has one job. Do not add a form, and do not use one where anothe
 |---|---|
 | `.btn` | A bordered 44 px action: `Copy code`, `Review`, `Cancel`, `Refresh` |
 | `.btn-primary` | The one filled action of a question or panel: `Use this set`, `Download`, `Copy results`, `Reload` |
-| `.btn-quiet` | A low-emphasis action inside a page: `Dismiss`, `See all (N)`. In a worksheet it stands beside muted labels, so it is accent text there (`Edit`, `Restore all`) |
+| `.btn-quiet` | A low-emphasis action inside a page: `Dismiss`, `See all (N)` |
 | `.text-btn` | An accent-text action in a row or line: `Undo`, `Done`, a series' `Turn all on` |
 | `.page-link` | A link from a filter row to a related page (see Chip roles and Filter menu) |
 | `.count-action` | Accent underlined text inside a count line or an empty state: `Show all` |
@@ -250,8 +250,7 @@ An H1 takes `tabindex="-1"` when its page can move focus to it.
 
 | Page | H1 focus |
 |---|---|
-| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine, Fractional bonuses | The page can focus its H1. |
-| Spellcasting | The frame ordinarily focuses `<main>`. Returning from a spell page restores focus to the originating control, with the spell level heading and then the H1 as fallbacks. |
+| Home, Manage books, kind lists, spell hub, spell lists, Feat chains, Attack routine, Fractional bonuses, Spellcasting | The page can focus its H1. |
 | Tools, Quick reference, Dice, Books, Book page, Chapter page, entries, Settings, Legal, Diagnostics, Not found | The H1 is plain. The frame handles focus. |
 | Search | The H1 is plain. Search focuses its field. |
 
@@ -298,7 +297,7 @@ Home no longer shows Recently viewed. It holds Starred and the category director
 
 ### List pages
 
-A list page is a kind's A to Z list (`#/browse/kind/<kind>`). Feat chains, the spell hub and the spell lists follow the same head. The spell hub (`#/spells`) is the head and the class picker: the count line reads `31 spell lists`, and it has no filter row. A class list (`#/spells/<class>[/<level>]`) is the head, a filter row with `School` (multi-select, below) and the `Class page` `.page-link`, the name field, the level bar (`All levels`, then the levels with their counts: it is not sticky, because up to eleven 44 px targets wrap to two rows at 390 px), a quiet text toggle at the end of the level bar (`Compact rows` or `Expanded rows`, a `.text-btn` named for what a press does) and the rows. An Expanded row is at most three lines: the name line, then the summary on up to two. Where the list is 44 rem or wider, the save, the school and the book stand in columns on the name line and the summary has the full width below. On a narrower list the school and the book follow the name, and the save closes the last line of the summary; it is never cut. Below 26 rem the school is short (`Transm.`, as in the spellcasting worksheet; a screen reader gets the whole name), and a book that does not fit is left out whole. A Compact row is two lines on a phone (name and school, summary) and one (name, summary, school) where the list is 34 rem or wider, so a press always changes the rows. An unusual casting time leads the summary in weight 600; a line above the rows says that it is 1 standard action otherwise. From 48rem the filter row, its panel and the level bar are as wide as the rows (48rem), so their right ends meet. The title of a row looks as on a kind's list: accent text of normal weight, underlined on hover. The saving throw is named and short: `Will save`, `Reflex save, half`, and `No save` for none. The name field (`views/name_filter.rs`, `Filter this list by name`) is route state (`?name=`); typing replaces the history entry rather than adding one. The feat, creature, affliction, trap and item lists have the same field. Its count line reads `199 spells` (`26 cantrips` at level 0). Home, entries, Search, Settings, Legal, the Books directory and the book reader are not list pages.
+A list page is a kind's A to Z list (`#/browse/kind/<kind>`). Feat chains, the spell hub and the spell lists follow the same head. The spell hub (`#/spells`) is the head and the class picker: the count line reads `31 spell lists`, and it has no filter row. A class list (`#/spells/<class>[/<level>]`) is the head, a filter row with `School` (multi-select, below) and the `Class page` `.page-link`, the name field, the level bar (`All levels`, then the levels with their counts: it is not sticky, because up to eleven 44 px targets wrap to two rows at 390 px), a quiet text toggle at the end of the level bar (`Compact rows` or `Expanded rows`, a `.text-btn` named for what a press does) and the rows. An Expanded row is at most three lines: the name line, then the summary on up to two. Where the list is 44 rem or wider, the save, the school and the book stand in columns on the name line and the summary has the full width below. On a narrower list the school and the book follow the name, and the save closes the last line of the summary; it is never cut. Below 26 rem the school is short (`Transm.`, as in the spell list of Spellcasting; a screen reader gets the whole name), and a book that does not fit is left out whole. A Compact row is two lines on a phone (name and school, summary) and one (name, summary, school) where the list is 34 rem or wider, so a press always changes the rows. An unusual casting time leads the summary in weight 600; a line above the rows says that it is 1 standard action otherwise. From 48rem the filter row, its panel and the level bar are as wide as the rows (48rem), so their right ends meet. The title of a row looks as on a kind's list: accent text of normal weight, underlined on hover. The saving throw is named and short: `Will save`, `Reflex save, half`, and `No save` for none. The name field (`views/name_filter.rs`, `Filter this list by name`) is route state (`?name=`); typing replaces the history entry rather than adding one. The feat, creature, affliction, trap and item lists have the same field. Its count line reads `199 spells` (`26 cantrips` at level 0). Home, entries, Search, Settings, Legal, the Books directory and the book reader are not list pages.
 
 From the top, at 390 px:
 
@@ -411,7 +410,7 @@ The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes (
 - **What cannot be used** is one muted line with its reason, not a disabled control.
 - **Sheets** come from the bottom edge on a phone and stand in the middle from 48 × 40 rem. The title and the last line keep their place while the rest scrolls, and a sheet that changes a result shows it beside its title. A sheet can open another over it. Back closes one sheet, Escape and `Done` too, and a press beside a sheet closes all of them. The focus goes back to the control that opened the sheet, or to the nearest row when that is gone, and the page does not scroll for it.
 - **Forms** have `Cancel` and `Save`, and a press beside them does nothing. Back can be a mistake, so it puts a form with input away, and the notice offers `Continue` and `Discard`. `Cancel` and Escape drop the input. When the reader asks for another form of the same kind first, the one that was put away opens and says so in one line.
-- **The notice** stands at the bottom of the view with what just happened and `Undo`. While a sheet is open it stands over the last line of the sheet.
+- **The notice** stands at the bottom of the view with what just happened and `Undo`. A notice that comes while a sheet is open stands over the last line of the sheet.
 - **Touch.** Every control is 44 px high for a finger. The box of a number looks smaller than the area that takes the tap.
 - **No descriptions.** A row name says what it is.
 
@@ -463,15 +462,16 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 
 ### Spellcasting
 
-`#/quick/spellcasting` opens from Tools. The spell review uses a native `School and spell lists` disclosure with the shared chevron and a 44 px minimum target. `Open spell page` uses a right chevron. The entry reached from the worksheet offers `Back to Spellcasting` with a left arrow and restores focus to the worksheet control that opened the spell.
+`#/quick/spellcasting` opens from Tools: the slots left, then the levels, then `Setup` ([decision](docs/decisions/2026-12-25-spellcasting-shows-the-slots-left.md)).
 
-Back closes the dialog, or returns from the rules of a spell to the search that found it. A form with input goes out of sight and keeps it: the status line says `Your changes are not saved yet.` and offers `Continue editing`. Escape and `Close` discard the form.
-
-Its forms use text fields with a `--control-edge` border, and radio buttons and checkboxes of 1.2rem in `--accent` inside label rows of at least 44 px. A group of radio buttons is a `fieldset` with the card border and radius, a weight 600 legend and a hairline between its rows.
-
-Setup, Add class and Edit class share the class choice (`Class (spell list)`) and the casting style. In setup, the class sets the style from its own text; a manual choice of the style stays. In Edit class, a style that converts slots says so above Save, and the saved change offers Undo. `Level and slots` fills a class from its table. With several classes, a level heading gives the slots of each class (`Cleric: 1 ready, 2 open · Wizard: 1 open`) and new slots join the rows of their class. In play, a row that spends from a shared pool shows what is left (`3 of 4 slots left`), because the pool's line can be off screen.
-
-`Record a spell` opens at the list of the class that keeps the spellbook and marks recorded spells `In spellbook`. When a domain or school slot has no match on its list, the picker offers `Search all spells`. `Transfer worksheet` names the previous worksheet and restores it; the restore exchanges the two.
+- **The slots left** are one number for each spell level in `--font-display` between the two accent rules, `4 of 5`. With several classes each has a line of its own under one row of level names. An open slot does not count as left. A press goes to the level. More than four levels stand in two lines on a phone. While the page scrolls, a short copy of the numbers stays on top; with four classes or 200% text on a small phone it does not.
+- **A level** has one row for each prepared slot, known spell and spell that takes the place of another. Several classes share a level, each under its name. The name opens the rules, and the muted line has the kind of the slot, the range and the saving throw: `Domain · Close · Will save`.
+- **The button of a row** is `Cast`, `Restore` or `Prepare`, at the same place and in the same element, so that a press moves nothing and keeps the focus. `Restore all` keeps its room while nothing is spent. A spell of a class with shared slots names the higher slot that it would take, `2nd slot`, or `No slot left`; that button is `aria-disabled` and keeps the focus. `Use one`, `Restore one` and `Change` stand beside the name of the level. `Use one` spends a shared slot without a spell, for a reader who did not enter the spells of the class; Where the words have no room, they are `−` and `+`. A press that can do nothing is `aria-disabled` and keeps the focus.
+- **A cure, a summons or a preferred spell** asks what it takes. On a phone the choice is a sheet; in a view of 48 × 40 rem and more it opens below the row.
+- **Preparing** goes slot by slot: a press on a spell fills the slot and shows the next open one, and the last one closes the sheet. The list starts at the spellbook or the class list for the level of the slot; a domain or spirit slot starts at the spells that any class has at that level. `Leave open` skips a slot. The chevron of a spell shows its rules over the list.
+- **The rules** of a spell are a sheet on a phone. In a wide view they stand beside the levels and stay there after a cast. `Open the spell page` leads to the entry, which offers `Back to Spellcasting`; the way back finds the rules open.
+- **Setup** has each class, `Spontaneous casting` for each class that prepares or has such a spell from before, the spellbook, `Add a class` and `Copy, import, reset`. The form of a class takes its slots from the class table. `Slots for each level` counts them by hand.
+- What an action removes or gives up comes back with `Undo` until the next change. `Restore all` has it too. A press on `Cast` or `Restore` has none, because the same button takes it back. The worksheet is saved on the device. An import and a removal keep the worksheet that they replace. The device keeps one, so they ask first when an older one would go.
 
 ### Entry page
 
