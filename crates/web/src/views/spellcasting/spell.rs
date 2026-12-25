@@ -291,29 +291,29 @@ fn result(page: Page, target: Target) -> Signal<String> {
     })
 }
 
+/// The way to the page of a spell, which leads back here.
+pub(super) fn page_link(page: Page, spell: &EntryId) -> AnyView {
+    let id = untrack(|| page.canonical(spell));
+    let has_page = (page.library).with_value(|library| library.stub(&id).is_some());
+    let to = Route::entry(id);
+    let href = to.href();
+    let click = move |event: web_sys::MouseEvent| {
+        if plain_click(&event) {
+            event.prevent_default();
+            route::remember_scroll();
+            route::push_flagged(&to, FROM_WORKSHEET);
+        }
+    };
+    let link = has_page.then(|| Row::link("Open the spell page", href).click(on(click)));
+    link.map(Row::view).into_any()
+}
+
 /// The rules, the slot to cast with, and the ways on.
 fn parts(page: Page, target: Target, slot: RwSignal<u8>) -> Vec<AnyView> {
     let spell = page.session.with(|sheet| page.spell_in(sheet, target));
     let spell = untrack(|| spell.flatten());
     let rules = spell.clone().map(|spell| rules(page, spell));
-    let link = spell.and_then(|spell| {
-        let id = page.canonical(&spell);
-        let has_page = (page.library).with_value(|library| library.stub(&id).is_some());
-        let to = Route::entry(id);
-        let href = to.href();
-        let click = move |event: web_sys::MouseEvent| {
-            if plain_click(&event) {
-                event.prevent_default();
-                route::remember_scroll();
-                route::push_flagged(&to, FROM_WORKSHEET);
-            }
-        };
-        has_page.then(|| {
-            Row::link("Open the spell page", href)
-                .click(on(click))
-                .view()
-        })
-    });
+    let link = spell.map(|spell| page_link(page, &spell));
     // Swapping a slot is for a slot of its own that is not spent.
     let can_change = page.of(move |sheet| {
         !target.replaces

@@ -137,20 +137,23 @@ impl Session {
     /// Opens another worksheet and keeps this one, so that it is never lost.
     pub(super) fn import(self, transfer: Transfer) {
         self.replace("Worksheet imported".into(), None, |saved| {
-            saved.before_import = Some(ImportBackup {
-                worksheet: saved.current.replace(transfer),
-            });
+            saved.replace(Some(transfer));
         });
     }
 
     pub(super) fn reset(self) {
         self.replace("Worksheet removed".into(), None, |saved| {
-            if let Some(current) = saved.current.take() {
-                saved.before_import = Some(ImportBackup {
-                    worksheet: Some(current),
-                });
-            }
+            saved.replace(None)
         });
+    }
+
+    /// The classes of the worksheet on the page and of the kept copy that an import or a removal
+    /// would lose, as the device keeps one.
+    pub(super) fn loses(self) -> Option<(String, String)> {
+        self.saved.with_untracked(|saved| {
+            let current = saved.current.as_ref()?.worksheet.roster_summary();
+            Some((current, saved.loses()?.worksheet.roster_summary()))
+        })
     }
 
     /// Exchanges the worksheet and its kept copy.
@@ -208,6 +211,8 @@ fn exchange_backup(saved: &mut Saved) {
 
 #[cfg(test)]
 mod tests {
+    use cast_iron_schema::EntryId;
+
     use super::*;
     use crate::spellcasting::ClassDraft;
 
@@ -246,6 +251,42 @@ mod tests {
     }
 
     #[test]
+    fn undo_goes_when_the_record_of_another_tab_comes() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            session.put("Created".into(), Some(sheet("Cleric")), None);
+            assert!(session.undo_message().is_some());
+            let other = Saved {
+                current: Some(Transfer::new(sheet("Druid"))),
+                ..Saved::default()
+            };
+            session.keeper.show(&serde_json::to_string(&other).unwrap());
+            assert_eq!(session.undo_message(), None);
+            assert_eq!(session.with(Worksheet::roster_summary).unwrap(), "Druid 1");
+        });
+    }
+
+    #[test]
+    fn a_spellbook_says_when_it_is_full() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            let mut full = sheet("Wizard");
+            let spell = |at| EntryId::parse(format!("ref/spell/number-{at}")).unwrap();
+            full.book = (1..512).map(spell).collect();
+            session.put("Created".into(), Some(full), None);
+            assert!(session.change(Change::Record(spell(512))));
+            assert!(!session.change(Change::Record(spell(513))));
+            assert_eq!(
+                session.refused.get(),
+                Some("A spellbook holds 512 spells at most.")
+            );
+            assert!(session.act("Removed", Change::Forget(spell(1)), None));
+            assert!(session.change(Change::Record(spell(513))));
+            assert_eq!(session.refused.get(), None);
+        });
+    }
+
+    #[test]
     fn the_worksheet_that_leaves_the_page_is_kept() {
         Owner::new().with(|| {
             let session = Session::new();
@@ -260,6 +301,14 @@ mod tests {
             session.reset();
             assert_eq!(shown(), None);
             assert_eq!(session.backup().unwrap(), "Cleric 1");
+            // Nothing is lost while the page is empty, and an import leaves the kept copy there.
+            assert_eq!(session.loses(), None);
+            session.import(Transfer::new(sheet("Druid")));
+            assert_eq!(session.backup().unwrap(), "Cleric 1");
+            let lost = session.loses().unwrap();
+            assert_eq!((&*lost.0, &*lost.1), ("Druid 1", "Cleric 1"));
+            session.undo();
+            assert_eq!(shown(), None);
             // An empty page keeps no copy of itself.
             session.restore_previous();
             assert_eq!(shown().unwrap(), "Cleric 1");

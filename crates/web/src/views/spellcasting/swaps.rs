@@ -87,22 +87,28 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
     };
     let add_other = move |opener| page.open_form(SwapForm::new(class_id), opener);
     let label = page.of_class(class_id, CasterClass::summary_label);
+    // A class that shares its slots has no prepared spell to give up. What it has from before stays
+    // until the reader removes it.
+    let prepares = page.of_class(class_id, |class| class.style == Style::Individual);
+    let idle = view! {
+        <p class="tool-note" hidden=prepares>"This class prepares no spells, so it cannot cast these now. They are kept until you remove them."</p>
+    };
+    let add_preferred = Row::open("Add a spell", on(add_preferred)).calls(true);
+    let add_other = Row::open("Add a spell with its rule", on(add_other)).calls(true);
+    let part = move |title: &'static str, preferred: bool, add: Row| {
+        let keys = keys(preferred);
+        let shown = derive(move || prepares.get() || keys.with(|keys| !keys.is_empty()));
+        let add = when(prepares, vec![add.view()]);
+        when(
+            shown,
+            vec![rows_title(title), rows(vec![keyed(keys, row), add])],
+        )
+    };
     let body = vec![
-        rows(vec![ability]),
-        rows_title(PREFERRED),
-        rows(vec![
-            keyed(keys(true), row),
-            Row::open("Add a spell", on(add_preferred))
-                .calls(true)
-                .view(),
-        ]),
-        rows_title("Other"),
-        rows(vec![
-            keyed(keys(false), row),
-            Row::open("Add a spell with its rule", on(add_other))
-                .calls(true)
-                .view(),
-        ]),
+        idle.into_fresh(),
+        when(prepares, vec![rows(vec![ability])]),
+        part(PREFERRED, true, add_preferred),
+        part("Other", false, add_other),
     ];
     (page.sheets).frame(
         words("Spontaneous casting"),

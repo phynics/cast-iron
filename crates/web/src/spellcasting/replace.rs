@@ -1,7 +1,7 @@
 //! Casting a spell that is not prepared: the class ability of a cleric or a druid, Preferred Spell
 //! and any other replacement, with the slots that each may take.
 
-use super::{Conversion, Row, Style, Worksheet};
+use super::{CasterClass, Conversion, Row, Style, Worksheet};
 use cast_iron_schema::EntryId;
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +101,20 @@ impl Conversion {
 }
 
 impl Worksheet {
+    /// The classes that the page lists with their replacements: each one that prepares its spells, and
+    /// each other one that has some from before, which can only be removed.
+    pub fn classes_with_replacements(&self) -> Vec<u32> {
+        let prepares = |class: &CasterClass| class.style == Style::Individual;
+        let for_all = self.conversions.iter().any(|item| item.class_id.is_none());
+        let first = self.classes.first().map(|class| class.id);
+        let first = first.filter(|_| for_all && !self.classes.iter().any(prepares));
+        let classes = self.classes.iter().filter(|class| {
+            let mut own = self.conversions.iter().map(|item| item.class_id);
+            prepares(class) || first == Some(class.id) || own.any(|id| id == Some(class.id))
+        });
+        classes.map(|class| class.id).collect()
+    }
+
     /// The replacements that stand in a level of a class: the one of its ability, and those that take
     /// this level at least. One below the lowest level of the class stands in that level.
     pub fn replacements(&self, class_id: u32, number: u8) -> Vec<Replacement> {
@@ -224,7 +238,7 @@ impl Row {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Change, ClassDraft, Saved, Transfer, VERSION};
+    use super::super::{Change, ClassDraft, Saved, SlotKind, SlotNotes, Transfer, VERSION};
     use super::*;
 
     fn spell(name: &str) -> EntryId {
@@ -312,7 +326,7 @@ mod tests {
         assert_eq!(given(&sheet, 1, false), [keys[0], keys[2]]);
         assert_eq!(given(&sheet, 1, true), keys);
         assert_eq!(given(&sheet, 2, false), [keys[2]]);
-        let notes = super::super::SlotNotes {
+        let notes = SlotNotes {
             nonconvertible: true,
             ..Default::default()
         };
@@ -372,6 +386,65 @@ mod tests {
         // Read again in its new form, it is the same.
         let text = serde_json::to_string(&saved).unwrap();
         assert_eq!(Saved::parse(Some(&text)), Ok(saved));
+    }
+
+    #[test]
+    fn a_slot_that_becomes_a_domain_slot_cannot_be_given_up() {
+        let mut sheet = cleric();
+        let id = sheet.classes[0].id;
+        let key = sheet.level(1).unwrap().rows[0].key;
+        sheet = sheet.apply(Change::Assign(1, key, spell("bless"))).unwrap();
+        let keys = |sheet: &Worksheet| {
+            let slots = sheet.slots_to_give(id, 1, true).into_iter();
+            slots.map(|slot| slot.1.key).collect::<Vec<_>>()
+        };
+        assert!(keys(&sheet).contains(&key));
+        let mut notes = SlotNotes::default();
+        notes.set_kind(SlotKind::Domain);
+        assert!(notes.nonconvertible);
+        let with = |notes: &SlotNotes| {
+            sheet.apply(Change::Notes {
+                number: 1,
+                key,
+                notes: notes.clone(),
+                class_id: None,
+            })
+        };
+        assert!(!keys(&with(&notes).unwrap()).contains(&key));
+        // The reader can say otherwise, and a school slot is like any other.
+        notes.nonconvertible = false;
+        assert!(keys(&with(&notes).unwrap()).contains(&key));
+        notes.set_kind(SlotKind::School);
+        assert!(keys(&with(&notes).unwrap()).contains(&key));
+    }
+
+    #[test]
+    fn each_replacement_has_a_class_that_lists_it() {
+        let mut sheet = cleric();
+        let first = sheet.classes[0].id;
+        let mut draft = ClassDraft::new();
+        let start = draft.clone();
+        draft.choose_list("Oracle".into());
+        draft.choose_style(Style::Known);
+        draft.count(&start, None, 1, 2);
+        sheet = draft.save(&start, Some(&sheet), None).unwrap();
+        let second = sheet.classes[1].id;
+        assert_eq!(sheet.classes_with_replacements(), [first]);
+        let item = Conversion::preferred(second, spell("bless"), 1);
+        sheet = sheet.apply(Change::Conversion(item)).unwrap();
+        assert_eq!(sheet.classes_with_replacements(), [first, second]);
+
+        // Both share their slots now, and an old replacement stands for every class.
+        let mut draft = ClassDraft::of(&sheet, first).unwrap();
+        let start = draft.clone();
+        draft.choose_style(Style::Known);
+        sheet = draft.save(&start, Some(&sheet), None).unwrap();
+        assert_eq!(sheet.classes_with_replacements(), [second]);
+        sheet.conversions[0].class_id = None;
+        assert_eq!(sheet.classes_with_replacements(), [first]);
+        let key = sheet.conversions[0].key;
+        sheet = sheet.apply(Change::RemoveConversion(key)).unwrap();
+        assert!(sheet.classes_with_replacements().is_empty());
     }
 
     #[test]

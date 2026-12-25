@@ -8711,6 +8711,13 @@ label.choice-row {
   visibility: hidden;
 }
 
+.cast-use-one[aria-disabled="true"] {
+  color: var(--ink-muted);
+  font-weight: 400;
+  text-decoration: none;
+  cursor: default;
+}
+
 /* Its room stays, so that a page at its end does not move when the notice goes. */
 .cast-view > .tool-toast {
   min-block-size: 3rem;

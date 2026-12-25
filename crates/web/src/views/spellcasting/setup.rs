@@ -15,11 +15,7 @@ pub(super) fn setup(page: Page) -> AnyView {
             .map(|class| class.id)
             .collect::<Vec<_>>()
     });
-    let prepared = page.of(|sheet| {
-        let classes = sheet.classes.iter();
-        let classes = classes.filter(|class| class.style == Style::Individual);
-        classes.map(|class| class.id).collect::<Vec<_>>()
-    });
+    let with_swaps = page.of(Worksheet::classes_with_replacements);
     let class_row = move |id| {
         let open = move |opener| open_class(page, id, opener);
         let value = page.of_class(id, CasterClass::summary_label);
@@ -44,7 +40,7 @@ pub(super) fn setup(page: Page) -> AnyView {
             <h2 id="cast-setup">"Setup"</h2>
             {rows(vec![
                 keyed(classes, class_row),
-                keyed(prepared, swaps_row),
+                keyed(with_swaps, swaps_row),
                 when(has_book, vec![Row::open("Spellbook", on(book)).value(page.of(keep::book_size)).view()]),
                 when(can_add, vec![Row::open("Add a class", on(add)).calls(true).view()]),
                 Row::open("Copy, import, reset", on(copies)).view(),
@@ -554,6 +550,7 @@ pub(super) fn first_visit(page: Page) -> AnyView {
     };
     let restore = move |_| {
         page.sheets.focus_title();
+        form.set(ClassForm::default());
         session.restore_previous();
     };
     let previous = derive(move || session.backup().unwrap_or_default());

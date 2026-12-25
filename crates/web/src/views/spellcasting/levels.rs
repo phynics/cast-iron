@@ -53,9 +53,10 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     };
     let pool = page.of(move |sheet| {
         let pool = sheet.level(number).and_then(|level| level.pool(class_id));
-        pool.map(|pool| pool.used)
+        pool.map(|pool| (pool.used, pool.available()))
     });
-    let used = derive(move || pool.get().unwrap_or_default());
+    let used = derive(move || pool.get().unwrap_or_default().0);
+    let is_full = derive(move || pool.get().unwrap_or_default().1 == 0);
     let change = own_id();
     let change_id = change.clone();
     let restore = move |_| {
@@ -73,6 +74,12 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
                 class_id,
                 number,
             ));
+        }
+    };
+    // For a spell that has no row, and for a class whose spells the reader did not enter.
+    let use_one = move |_| {
+        if !is_full.get_untracked() && session.change(Change::ExpendPool { class_id, number }) {
+            session.say(page.left(format!("{} slot used", ordinal(number)), class_id, number));
         }
     };
     let open = move |event: web_sys::MouseEvent| {
@@ -111,6 +118,9 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         <div class="cast-group">
             <div class="cast-group-head">
                 <h3 hidden=move || name.with(String::is_empty)>{words(name)}</h3>
+                <button type="button" class="text-btn cast-use-one" hidden=move || pool.get().is_none()
+                    aria-disabled=move || is_full.get().then_some("true")
+                    aria-label=move || format!("Use one, {}", one_name()) on:click=use_one>"Use one"</button>
                 // It keeps its room, so that the first cast moves nothing.
                 <button type="button" class="text-btn cast-restore-one" hidden=move || pool.get().is_none()
                     data-idle=move || (used.get() == 0).then_some("")

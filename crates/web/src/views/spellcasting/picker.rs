@@ -8,7 +8,6 @@ use cast_iron_search::normalize;
 
 use super::lists::{Scope, Shelf, detail, options};
 use super::*;
-use crate::spellcasting::MAX_REFERENCES;
 
 /// The spells that a list shows at first, and that `Show more` adds.
 const PAGE_SIZE: usize = 40;
@@ -453,18 +452,12 @@ impl Picker {
                 }
             }
             Purpose::Book => {
-                let (saved, count) = session
-                    .with(|sheet| {
-                        let same = |spell: &&EntryId| untrack(|| page.canonical(spell)) == id;
-                        (sheet.book.iter().find(same).cloned(), sheet.book.len())
-                    })
-                    .unwrap_or_default();
-                if let Some(saved) = saved {
+                let saved = session.with(|sheet| {
+                    let same = |spell: &&EntryId| untrack(|| page.canonical(spell)) == id;
+                    sheet.book.iter().find(same).cloned()
+                });
+                if let Some(saved) = saved.flatten() {
                     session.act(format!("Removed {title}"), Change::Forget(saved), None);
-                } else if count >= MAX_REFERENCES {
-                    session
-                        .refused
-                        .set(Some("A spellbook holds 512 spells at most."));
                 } else {
                     session.change(Change::Record(id));
                 }

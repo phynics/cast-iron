@@ -26,7 +26,12 @@ names of its buttons.
   summon spell of a class ability, the spells of Preferred Spell, and any other spell that the reader adds
   with its rule. `Cast` asks which spell is given up. The app does not decide whether a rule allows it.
 - **A change is on screen at once** and is saved after it, by the shared `Keeper`. No button waits. A change
-  that could not be saved stays on screen with `Retry`.
+  that could not be saved stays on screen with `Retry`. When another tab has changed the worksheet, the
+  page takes that one at once and says that the last change is lost.
+- **`Use one` spends a shared slot without a spell.** The counters of the first worksheet asked for no
+  spells, so a sorcerer can have none in the record.
+- **Undo in place of a question,** with one exception. The device keeps one previous worksheet. An import or a
+  removal that would delete an older one asks first.
 
 ## The record, version 3
 
@@ -43,6 +48,10 @@ with the next change to the worksheet, and a read alone writes nothing. A starti
 `Cleric inflict`, `Druid summon`) that the reader did not change becomes the ability of its class. Every
 other conversion stays. With two classes that prepare spells, an old conversion does not say which one it
 is for, so it stands in both. The test reads a record that the code of version 1.1.0 wrote.
+
+A domain slot is locked against being given up when it gets its kind, as before. The record holds the lock
+apart from the kind, and a domain slot without the lock is one that the reader opened: no released version
+writes it by itself. The sheet of the level says `Can be given up` beside such a slot.
 
 The older app refuses version 3 with its message for a newer version and writes nothing over it. A tab of
 the older app that still has the old worksheet on screen cannot save: its write needs the text that it

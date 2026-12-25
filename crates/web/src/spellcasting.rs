@@ -95,6 +95,15 @@ pub struct SlotNotes {
     pub nonconvertible: bool,
 }
 
+impl SlotNotes {
+    /// A domain slot cannot be given up, so a slot that becomes one is locked. The reader can take
+    /// the lock off again.
+    pub fn set_kind(&mut self, kind: SlotKind) {
+        self.kind = kind;
+        self.nonconvertible |= kind == SlotKind::Domain;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CasterClass {
@@ -701,6 +710,27 @@ pub struct ImportBackup {
     pub worksheet: Option<Transfer>,
 }
 
+impl Saved {
+    /// Puts another worksheet, or none, in the place of the one on the page, and keeps that one. The
+    /// device keeps one copy, so an older one goes. An empty page leaves the older copy where it is.
+    pub fn replace(&mut self, next: Option<Transfer>) {
+        let before = std::mem::replace(&mut self.current, next);
+        if before.is_some() || self.kept().is_none() {
+            self.before_import = Some(ImportBackup { worksheet: before });
+        }
+    }
+
+    /// The worksheet that is kept beside the one on the page.
+    fn kept(&self) -> Option<&Transfer> {
+        self.before_import.as_ref()?.worksheet.as_ref()
+    }
+
+    /// The kept worksheet that `replace` would lose.
+    pub fn loses(&self) -> Option<&Transfer> {
+        self.kept().filter(|_| self.current.is_some())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedV1 {
@@ -1159,11 +1189,10 @@ impl Worksheet {
     ) -> Result<(), &'static str> {
         let individual = self.class_is_individual(class_id, number);
         let key = self.key()?;
-        let notes = SlotNotes {
-            kind: if individual { kind } else { SlotKind::Standard },
-            label: String::new(),
-            nonconvertible: individual && kind == SlotKind::Domain,
-        };
+        let mut notes = SlotNotes::default();
+        if individual {
+            notes.set_kind(kind);
+        }
         self.level_mut(number)?.rows.push(Row {
             key,
             class_id,
@@ -1625,7 +1654,13 @@ impl Worksheet {
                     }
                 }
             }
-            Change::Record(id) => next.book.push(id),
+            Change::Record(id) => {
+                check(
+                    next.book.len() < MAX_REFERENCES,
+                    "A spellbook holds 512 spells at most.",
+                )?;
+                next.book.push(id);
+            }
             Change::Forget(id) => next.book.retain(|spell| *spell != id),
             Change::Conversion(reference) if reference.key != 0 => {
                 let existing = next

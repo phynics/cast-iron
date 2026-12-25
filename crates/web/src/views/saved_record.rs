@@ -235,7 +235,7 @@ impl Keeper {
     }
 
     /// Puts a stored text on screen. Returns whether it can be read.
-    fn show(self, stored: &str) -> bool {
+    pub(crate) fn show(self, stored: &str) -> bool {
         if let Err(message) = self.take.run(stored.into()) {
             let raw = stored.into();
             self.record.set(None);

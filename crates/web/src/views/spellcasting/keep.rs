@@ -128,6 +128,7 @@ fn read_recorded(page: Page, id: EntryId, opener: Opener) {
             spell::rules(page, id.clone()),
             rows(vec![
                 Row::act("Remove from the spellbook", on(remove)).view(),
+                spell::page_link(page, &id),
             ]),
         ];
         (page.sheets).frame(words(title), ().into_any(), body, page.sheets.back())
@@ -173,9 +174,8 @@ fn copies_sheet(page: Page) -> AnyView {
         page.sheets.close_all(Close::Done);
         session.restore_previous();
     };
-    let reset = move |_| {
-        page.sheets.close_all(Close::Done);
-        session.reset();
+    let reset = move |opener| {
+        page.replace("Remove", opener, move || session.reset());
     };
     let previous = derive(move || match session.backup() {
         Some(name) if name.is_empty() => "An empty page".into(),
@@ -206,6 +206,22 @@ fn copies_sheet(page: Page) -> AnyView {
         body,
         page.sheets.done(),
     )
+}
+
+impl Page {
+    /// Closes the sheets and does what puts the worksheet away. The device keeps one copy, so this
+    /// asks first when an older one would go.
+    fn replace(self, action: &'static str, opener: Opener, run: impl Fn() + Send + Sync + 'static) {
+        let Some((current, kept)) = self.session.loses() else {
+            self.sheets.close_all(Close::Done);
+            return run();
+        };
+        let question = format!(
+            "This device keeps one previous worksheet. If you go on, it keeps {current} and deletes {kept}."
+        );
+        let title = "Replace the previous worksheet";
+        self.sheets.ask(title, question, action, run, opener);
+    }
 }
 
 pub(super) fn import_row(page: Page) -> AnyView {
@@ -295,12 +311,15 @@ fn import_form(page: Page) -> AnyView {
     let save = move |()| {
         let text = form.with_untracked(|form| form.text.clone());
         match untrack(|| review(page, &text)) {
-            Ok(transfer) => {
+            Ok(transfer) => page.replace("Import", None, move || {
                 page.giving.set(None);
                 page.session.spell.set(None);
-                page.sheets.close_all(Close::Done);
-                page.session.import(transfer);
-            }
+                if page.session.with(|_| ()).is_none() {
+                    // What the reader began on the first visit gives way too.
+                    page.forms.class.set(setup::ClassForm::default());
+                }
+                page.session.import(transfer.clone());
+            }),
             Err(error) => form.update(|form| form.error = error),
         }
     };

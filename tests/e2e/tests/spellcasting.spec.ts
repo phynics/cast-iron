@@ -238,6 +238,28 @@ test("a shared pool casts and restores in place, and a level without slots takes
   await expectStill(row);
 });
 
+test("a class with shared slots uses one without a spell", async ({ page }) => {
+  await create(page, "Oracle", 2, "Charisma", 12);
+  const first = level(page, "1st level");
+  await expect(left(page, "1st level: 5 of 5 left")).toBeVisible();
+  const use = first.getByRole("button", { name: "Use one, 1st level" });
+  await holdStill(use);
+  for (let count = 4; count >= 0; count -= 1) {
+    await use.click();
+    await expect(left(page, `1st level: ${count} of 5 left`)).toBeVisible();
+    await expect(use).toBeFocused();
+  }
+  await expect(page.locator("#spellcasting-announcement")).toHaveText("1st slot used. 0 of 5 left at 1st level.");
+  await expect(use).toHaveAttribute("aria-disabled", "true");
+  await use.click({ force: true });
+  await first.getByRole("button", { name: "Restore one, 1st level" }).click();
+  await expect(left(page, "1st level: 1 of 5 left")).toBeVisible();
+  await expect(use).not.toHaveAttribute("aria-disabled", "true");
+  await page.waitForTimeout(200);
+  await expectStill(use);
+  await expect.poll(async () => JSON.parse(await saved(page)).current.worksheet.levels.find((level: any) => level.number === 1).pools[0].used).toBe(4);
+});
+
 test("a cure takes a prepared slot, and Preferred Spell an open one that stays spent", async ({ page }, info) => {
   await create(page, "Cleric", 3, "Wisdom", 16);
   const first = level(page, "1st level");
@@ -291,6 +313,35 @@ test("a cure takes a prepared slot, and Preferred Spell an open one that stays s
   await expect(cure).toHaveAccessibleName("Cast Cure Light Wounds, No slot left");
   await press(page.locator(".cast-view > .tool-toast"), "Undo");
   await expect(rowOf(first, "Bless").getByRole("button", { name: "Cast Bless" })).toBeVisible();
+
+  // A slot that becomes a domain slot stays with the domain.
+  await press(first, "Change 1st level");
+  await press(sheet, "Edit Slot 1");
+  await expect(sheet.getByRole("switch", { name: "Can be given up" })).toBeChecked();
+  await sheet.getByRole("combobox", { name: "Kind" }).selectOption({ label: "Domain" });
+  await expect(sheet.getByRole("switch", { name: "Can be given up" })).not.toBeChecked();
+  await press(sheet, "Save");
+  await press(sheet, "Done");
+  await expect(cure).toHaveAccessibleName("Cast Cure Light Wounds, No slot left");
+
+  // The class stops to prepare. The spell of the feat stays until the reader removes it.
+  await press(page, "Restore all");
+  const swaps = page.locator(".cast-setup").getByRole("button", { name: /^Spontaneous casting/ });
+  await page.locator(".cast-setup").getByRole("button", { name: /^Class/ }).click();
+  const more = sheet.locator("details").filter({ hasText: "More" }).locator("summary");
+  if (await more.count()) await more.click();
+  await sheet.getByRole("group", { name: "Casting" }).getByRole("radio", { name: "Spontaneous" }).check();
+  await press(sheet, "Save");
+  await expect(sheet).toBeHidden();
+  await expect(rowOf(first, "Divine Favor")).toHaveCount(0);
+  await expect(swaps).toContainText("Preferred Spell");
+  await swaps.click();
+  await expect(sheet).toContainText("This class prepares no spells");
+  await expect(sheet.getByRole("button", { name: "Add a spell", exact: true })).toBeHidden();
+  await press(sheet, /^Divine Favor/);
+  await press(sheet, "Remove");
+  await press(sheet, "Done");
+  await expect(swaps).toHaveCount(0);
 });
 
 test("a worksheet of version 1.1.0 opens with everything, and one of a newer version stays as it is", async ({ page }) => {
@@ -319,6 +370,11 @@ test("a worksheet of version 1.1.0 opens with everything, and one of a newer ver
   await page.goto(tool);
   await expect(page.getByRole("heading", { name: "Your saved worksheet can't be read" })).toBeVisible();
   expect(await saved(page)).toBe(newer);
+  await store(page, "{not-json");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your saved worksheet can't be read" })).toBeVisible();
+  await page.locator("details.recovery-details summary").click();
+  await expect(page.locator("details.recovery-details")).toContainText("{not-json");
   await press(page, "Delete saved worksheet");
   await press(page.getByRole("dialog"), "Delete");
   await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
@@ -356,10 +412,51 @@ test("a failed save, a failed read and another tab lose nothing", async ({ page,
     return levels.flatMap((level: any) => level.rows).filter((row: any) => row.spent).length;
   }).toBe(2);
   await first.getByRole("button", { name: "Cast Sanctuary" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "changed in another tab" })).toBeVisible();
-  await press(page, "Retry");
+  const changed = page.getByRole("alert").filter({ hasText: "changed in another tab" });
+  await expect(changed).toBeVisible();
+  // The page shows what is saved, so the next change is saved without `Retry`.
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeHidden();
   await expect(restored(page)).toHaveAccessibleName("Restore Bless");
   await expect(first.getByRole("button", { name: "Cast Sanctuary" })).toBeVisible();
+  const spent = async () => {
+    const levels = JSON.parse(await saved(page)).current.worksheet.levels;
+    const rows = levels.flatMap((level: any) => level.rows).filter((row: any) => row.spent);
+    return rows.map((row: any) => row.spell).filter((spell: string) => /sanctuary/.test(spell)).length;
+  };
+  await first.getByRole("button", { name: "Cast Sanctuary" }).click();
+  await expect(changed).toBeHidden();
+  await expect.poll(spent).toBe(1);
+
+  // A later visit whose read fails keeps the worksheet, and a change is still saved.
+  await page.evaluate((key) => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (name: IDBValidKey) {
+      if (name === key) {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, name);
+    };
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, KEY);
+  const unread = page.getByRole("alert").filter({ hasText: "Could not read the saved worksheet" });
+  await expect(unread).toBeVisible();
+  await first.getByRole("button", { name: "Restore Sanctuary" }).click();
+  await expect(unread).toBeHidden();
+  await expect.poll(spent).toBe(0);
+
+  // Undo is for the worksheet that this tab changed last, and the other tab has another one.
+  await press(page, "Restore all");
+  const undo = page.locator(".cast-view > .tool-toast").getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(restored(other)).toHaveAccessibleName("Cast Bless");
+  await restored(other).click();
+  await expect(restored(other)).toHaveAccessibleName("Restore Bless");
+  await expect.poll(async () => (await saved(page)).includes('"spent":true')).toBe(true);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(restored(page)).toHaveAccessibleName("Restore Bless");
+  await expect(undo).toHaveCount(0);
 
   // The slot whose rules are open goes in the other tab.
   await rowOf(first, "Sanctuary").locator(".tool-row-name").click();
@@ -417,6 +514,20 @@ test("a class form follows the class table, and Back keeps what is typed", async
   await press(say, "Undo");
   await expect(level(page, "3rd level")).toHaveCount(0);
   await expect(left(page, "1st level: 0 of 3 left")).toBeVisible();
+
+  // Escape drops the input, and Forward opens nothing again.
+  await open(/^Class/);
+  await field(sheet, "Level").fill("7");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(say).not.toContainText("not saved");
+  await page.goForward();
+  await page.waitForTimeout(300);
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Spellcasting", level: 1 })).toBeVisible();
+  await open(/^Class/);
+  await expect(field(sheet, "Level")).toHaveValue("1");
+  await press(sheet, "Cancel");
 
   // Counted by hand, for a table that does not fit.
   await open(/^Class/);
@@ -537,6 +648,14 @@ test("the spellbook comes first in the list, also when the book of a spell is of
   await press(sheet, "Done");
 
   await book.click();
+  await press(sheet, /^Shield/);
+  await sheet.getByRole("link", { name: "Open the spell page", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Shield", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Back to Spellcasting", exact: true }).click();
+  await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
+  await expect(sheet).toBeHidden();
+
+  await book.click();
   await press(sheet, /^Fireball/);
   await press(sheet, "Remove from the spellbook");
   await expect(sheet).toContainText("2 spells");
@@ -573,11 +692,67 @@ test("a worksheet is copied, imported and restored, and no copy is lost", async 
   await expect(level(page, "3rd level")).toHaveCount(0);
   await copies();
   await expect(sheet.getByRole("button", { name: /^Restore the previous worksheet/ })).toContainText("Mirel 5 · Wizard 3");
+  // The device keeps one worksheet, so a second removal would lose the first.
   await press(sheet, "Remove this worksheet");
+  await expect(sheet).toContainText("it keeps Cleric 1 and deletes Mirel 5 · Wizard 3.");
+  await press(sheet, "Cancel");
+  await expect(sheet.getByRole("button", { name: /^Restore the previous worksheet/ })).toContainText("Mirel 5 · Wizard 3");
+  await press(sheet, "Import a worksheet");
+  await text.fill(transfer);
+  await press(sheet, "Save");
+  await expect(sheet).toContainText("it keeps Cleric 1 and deletes Mirel 5 · Wizard 3.");
+  await press(sheet, "Cancel");
+  await expect(text).toHaveValue(transfer);
+  await press(sheet, "Cancel");
+  await press(sheet, "Remove this worksheet");
+  await press(sheet, "Remove");
+  await expect(sheet).toBeHidden();
+  const restore = page.getByRole("button", { name: /^Restore the previous worksheet/ });
   await expect(page.getByRole("button", { name: "Create", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Restore the previous worksheet/ })).toContainText("Cleric 1");
-  await press(page, /^Restore the previous worksheet/);
+  await expect(restore).toContainText("Cleric 1");
+
+  // An import into the empty page leaves the kept copy, and the class that the reader began goes.
+  await fillClass(page, "Wizard", 2, "Intelligence", 14);
+  await press(page, "Import a worksheet");
+  await text.fill(transfer);
+  await press(sheet, "Save");
+  await expect(level(page, "3rd level")).toBeVisible();
+  const say = page.locator(".cast-view > .tool-toast");
+  await expect(say).toContainText("Worksheet imported");
+  await expect(say).not.toContainText("not saved");
+  await press(say, "Undo");
+  await expect(restore).toContainText("Cleric 1");
+  await restore.click();
   await expect(left(page, "1st level: 0 of 3 left")).toBeVisible();
+  await expect(say).not.toContainText("not saved");
+});
+
+test("the line of a spell is read again after its file could not be read", async ({ page }) => {
+  await create(page, "Cleric", 1, "Wisdom", 12);
+  const sheet = page.getByRole("dialog");
+  const first = level(page, "1st level");
+  await first.getByRole("button", { name: "Prepare Open slot" }).first().click();
+  await page.evaluate(() => {
+    const match = Cache.prototype.match;
+    Object.assign(window, { heal: () => { Cache.prototype.match = match; } });
+    Cache.prototype.match = function (request, options) {
+      const address = typeof request === "string" ? request : (request as Request).url ?? String(request);
+      if (address.includes("/entries/spell-")) {
+        document.documentElement.dataset.failures = "yes";
+        return Promise.resolve(undefined);
+      }
+      return match.call(this, request, options);
+    };
+  });
+  await take(page, "Command");
+  await press(sheet, "Done");
+  await expect(page.locator("html")).toHaveAttribute("data-failures", "yes");
+  await expect(rowOf(first, "Command").locator("small").first()).toHaveText("");
+  await page.evaluate(() => (window as unknown as { heal: () => void }).heal());
+  await first.getByRole("button", { name: "Prepare Open slot" }).first().click();
+  await take(page, "Bless");
+  await press(sheet, "Done");
+  await expect(rowOf(first, "Command")).toContainText("Close · Will save");
 });
 
 test("the page of a spell leads back to the rules that opened it", async ({ page }) => {

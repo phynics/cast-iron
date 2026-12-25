@@ -102,10 +102,11 @@ fn slot_row(page: Page, target: Target) -> AnyView {
     let note = page.of(move |sheet| {
         let row = sheet.row(number, key);
         row.map(|row| {
-            let kept = if row.notes.nonconvertible && !row.notes.kind.is_specialty() {
-                "Cannot be given up"
-            } else {
-                ""
+            // Of a domain slot it goes without saying, so the other case is said.
+            let kept = match (row.notes.kind, row.notes.nonconvertible) {
+                (SlotKind::Domain, false) => "Can be given up",
+                (SlotKind::Domain, true) | (_, false) => "",
+                _ => "Cannot be given up",
             };
             let used = if row.spent { "Used" } else { "" };
             dots([row.notes.label.clone(), kept.into(), used.into()])
@@ -173,6 +174,17 @@ impl SlotForm {
             notes: row.notes.clone(),
             class_id: row.class_id,
         })
+    }
+
+    fn change(self) -> Change {
+        let Target { number, key, .. } = self.target;
+        let moved = number == 0 && self.class_id != self.target.class_id;
+        Change::Notes {
+            number,
+            key,
+            notes: self.notes,
+            class_id: moved.then_some(self.class_id),
+        }
     }
 }
 
@@ -242,7 +254,8 @@ fn slot_form(page: Page) -> AnyView {
             kind.unwrap_or_default()
         });
         let set = write(form, |form: &mut SlotForm, index: usize| {
-            form.notes.kind = SlotKind::ALL.get(index).copied().unwrap_or_default();
+            let kind = SlotKind::ALL.get(index).copied();
+            form.notes.set_kind(kind.unwrap_or_default());
         });
         let kinds = derive(move || kinds.clone().enumerate().collect());
         fields.push(choice("Kind", kinds, kind, set));
@@ -316,18 +329,7 @@ fn slot_form(page: Page) -> AnyView {
         ),
     ];
     let save = move |()| {
-        let SlotForm {
-            notes,
-            class_id: to,
-            ..
-        } = form.get_untracked();
-        let change = Change::Notes {
-            number,
-            key,
-            notes,
-            class_id: (number == 0 && to != class_id).then_some(to),
-        };
-        if session.change(change) {
+        if session.change(form.get_untracked().change()) {
             finish();
         }
     };
@@ -366,4 +368,61 @@ pub(super) fn class_choice(page: Page, value: Signal<u32>, set: Callback<u32>) -
         }
     };
     choice("Class", names, at, on(choose))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spellcasting::ClassDraft;
+
+    #[test]
+    fn the_form_of_a_cantrip_moves_it_to_another_class() {
+        let class = |sheet: Option<&Worksheet>, list: &str| {
+            let mut draft = ClassDraft::new();
+            let start = draft.clone();
+            draft.choose_list(list.into());
+            draft.count(&start, None, 1, 2);
+            draft.save(&start, sheet, None).unwrap()
+        };
+        let mut sheet = class(Some(&class(None, "Cleric")), "Wizard");
+        let [cleric, wizard] = [0, 1].map(|at| sheet.classes[at].id);
+        for class_id in [wizard, cleric] {
+            let spell = if class_id == wizard {
+                "ray-of-frost"
+            } else {
+                "light"
+            };
+            let add = Change::AddRow {
+                class_id,
+                number: 0,
+                spell: EntryId::parse(format!("ref/spell/{spell}")).ok(),
+                kind: SlotKind::Standard,
+            };
+            sheet = sheet.apply(add).unwrap();
+        }
+        let row = |sheet: &Worksheet| {
+            let mut rows = sheet.level(0).unwrap().rows.iter();
+            rows.find(|row| {
+                let spell = row.spell.as_ref();
+                spell.is_some_and(|spell| spell.as_str().ends_with("ray-of-frost"))
+            })
+            .cloned()
+            .unwrap()
+        };
+        let target = Target {
+            class_id: wizard,
+            number: 0,
+            key: row(&sheet).key,
+            replaces: false,
+        };
+        let mut form = SlotForm::of(&sheet, target).unwrap();
+        assert!(!form.is_changed());
+        form.class_id = cleric;
+        form.notes.label = "from a trait".into();
+        assert!(form.is_changed());
+        let moved = sheet.apply(form.change()).unwrap();
+        assert_eq!(row(&moved).class_id, cleric);
+        assert_eq!(row(&moved).notes.label, "from a trait");
+        assert_eq!(row(&moved).key, target.key);
+    }
 }

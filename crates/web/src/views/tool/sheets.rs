@@ -311,11 +311,12 @@ impl Sheets {
     pub(crate) fn ask(
         self,
         title: &'static str,
-        question: &'static str,
+        question: impl Into<String>,
         action: &'static str,
         run: impl Fn() + Send + Sync + 'static,
         opener: Opener,
     ) {
+        let question = question.into();
         // Not a `Callback`, for the reason that `Sheet::closed` gives.
         let run: Arc<dyn Fn() + Send + Sync> = Arc::new(run);
         let view = move || {
@@ -328,7 +329,7 @@ impl Sheets {
                 button("btn", "Cancel", on(move |_| self.close(Close::Done))),
                 button("btn btn-primary tool-sheet-end", action, on(act)),
             ];
-            let question = view! { <p>{question}</p> }.into_any();
+            let question = view! { <p>{question.clone()}</p> }.into_any();
             self.frame(title.into_any(), ().into_any(), vec![question], foot)
         };
         self.open(Sheet::new(view).asks(), opener);
