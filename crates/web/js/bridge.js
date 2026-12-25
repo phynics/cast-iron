@@ -110,14 +110,24 @@ export async function cacheReadGunzip(cache, url) {
   return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+/** How much of a stored file `cacheGunzipReader` gives to the decoder at once. */
+const GZIP_PIECE_BYTES = 64 * 1024;
+
 /**
- * The same file as a reader, for a file too large to hold twice. The browser decodes the next
- * piece only when `readPiece` asks for it.
+ * The same file as a reader, for a file too large to hold twice. WebKit gives a stored file as one
+ * piece and decodes each piece in one go, so the file is cut into small pieces first.
  */
 export async function cacheGunzipReader(cache, url) {
   const response = await cache.match(url);
   if (!response) return null;
-  return response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+  const cut = new TransformStream({
+    transform(piece, out) {
+      for (let at = 0; at < piece.length; at += GZIP_PIECE_BYTES) {
+        out.enqueue(piece.subarray(at, at + GZIP_PIECE_BYTES));
+      }
+    },
+  });
+  return response.body.pipeThrough(cut).pipeThrough(new DecompressionStream("gzip")).getReader();
 }
 
 /** The next piece as a Uint8Array, or null at the end. Rejects when the file is damaged. */

@@ -55,7 +55,8 @@ pub struct IndexLoad {
     /// The decoded size of `search.bin`: what the index parser reads.
     pub bytes: u64,
     /// The stored size: the gzip file in the cache, or the same as `bytes` for a library
-    /// whose files are not gzip. `read_ms` includes the gunzip time.
+    /// whose files are not gzip. `read_ms` includes the gunzip time, the copies into the WASM
+    /// memory and the pauses between the pieces of the stream.
     pub stored_bytes: u64,
 }
 
