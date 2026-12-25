@@ -847,6 +847,8 @@ pub(super) fn Review(page: Page, pick: Pick, spell: EntryId) -> impl IntoView {
                             }),
                             source: String::new(),
                             conditions: String::new(),
+                            class_id: None,
+                            open: false,
                             spell: spell_for_commit.clone(),
                         })
                     }));

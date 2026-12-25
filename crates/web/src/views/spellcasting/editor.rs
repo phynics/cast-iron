@@ -1689,7 +1689,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
     let source = RwSignal::new(item.source.clone());
     let conditions = RwSignal::new(item.conditions.clone());
     let busy = page.session.waits();
-    let key = item.key;
+    let (key, class_id, open) = (item.key, item.class_id, item.open);
     let current_spell = item.spell.clone();
     view! {
         <form class="worksheet-form" on:submit=move |event| {
@@ -1698,6 +1698,7 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                 key, spell: item.spell.clone(), minimum: minimum.get_untracked(),
                 source: source.with_untracked(|s| s.trim().to_owned()),
                 conditions: conditions.with_untracked(|s| s.trim().to_owned()),
+                class_id, open,
             }), "Conversion saved.", None, false);
         }>
             <LevelSelect choices=(1..=9).collect() value=minimum label="Minimum slot level" />
@@ -1720,6 +1721,8 @@ fn EditConversion(page: Page, item: Conversion) -> impl IntoView {
                         minimum: minimum.get_untracked(),
                         source: source.get_untracked(),
                         conditions: conditions.get_untracked(),
+                        class_id,
+                        open,
                     })))>"Change spell"</button>
                 <button class="btn" aria-disabled=busy
                     on:click=move |_| page.open(Screen::Confirm(Confirm::change(
@@ -1792,6 +1795,8 @@ fn starting_list(
                     minimum,
                     source: source.into(),
                     conditions: condition.into(),
+                    class_id: None,
+                    open: false,
                 })
             })
             .collect()

@@ -6,17 +6,28 @@ use cast_iron_schema::{Block, EntryId, RuleEntry, headings::plain_text};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod draft;
+mod play;
+mod replace;
+pub use draft::ClassDraft;
+pub use play::Slots;
+pub use replace::{Ability, PREFERRED, Replacement};
+
 pub const MAX_COUNT: u8 = 99;
 pub const MAX_CLASSES: usize = 8;
 pub const MAX_REFERENCES: usize = 512;
 // The limit accommodates a worksheet filled to the row and text limits, including
 // JSON escaping and multi-byte labels.
 pub const MAX_TRANSFER_BYTES: usize = 4 * 1024 * 1024;
-pub const VERSION: u8 = 2;
+/// Version 3 (2026-12): a class has its own cantrips and spontaneous casting, a replacement names its
+/// class and whether it takes an open slot, and an open slot can be spent. A worksheet of version 1
+/// or 2 opens as one of version 3, and the record on the device changes with the next change to it.
+pub const VERSION: u8 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
+    #[default]
     Individual,
     Known,
     Hybrid,
@@ -108,6 +119,11 @@ pub struct CasterClass {
     pub ability_score: Option<u8>,
     #[serde(default)]
     pub specialty: Option<SlotKind>,
+    /// The spells that the class casts in the place of a prepared one.
+    #[serde(default)]
+    pub spontaneous: Option<Ability>,
+    #[serde(default)]
+    pub cantrips: bool,
 }
 
 impl CasterClass {
@@ -238,7 +254,9 @@ impl Level {
         if total == 0 {
             return None;
         }
-        let open = rows().filter(|row| row.spell.is_none()).count();
+        let open = (rows())
+            .filter(|row| row.spell.is_none() && !row.spent)
+            .count();
         let spent = rows().filter(|row| row.spent).count();
         let ready = total.saturating_sub(open + spent);
         let mut parts = Vec::new();
@@ -281,6 +299,12 @@ pub struct Conversion {
     pub minimum: u8,
     pub source: String,
     pub conditions: String,
+    /// The class that has it. One of an old worksheet can stand for every class.
+    #[serde(default)]
+    pub class_id: Option<u32>,
+    /// Whether it takes an open slot too, as Preferred Spell does.
+    #[serde(default)]
+    pub open: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -608,11 +632,22 @@ impl Transfer {
                     .map_err(|_| "Invalid worksheet data.")?;
                 Self::from_v1(v1.worksheet)?
             }
-            2 => serde_json::from_slice(text.as_bytes()).map_err(|_| "Invalid worksheet data.")?,
+            2 | VERSION => serde_json::from_slice::<Self>(text.as_bytes())
+                .map_err(|_| "Invalid worksheet data.")?
+                .upgraded(),
             _ => return Err("Unsupported worksheet version."),
         };
         transfer.validate()?;
         Ok(transfer)
+    }
+
+    /// A worksheet of version 2 has the form of today, so only what it means changes.
+    fn upgraded(mut self) -> Self {
+        if self.version == 2 {
+            self.version = VERSION;
+            self.worksheet.upgrade();
+        }
+        self
     }
 
     fn from_v1(v1: WorksheetV1) -> Result<Self, &'static str> {
@@ -635,6 +670,8 @@ impl Transfer {
             class_level: None,
             ability_score: None,
             specialty: None,
+            spontaneous: None,
+            cantrips: false,
         };
         let mut levels = Vec::with_capacity(v1.levels.len());
         for level in v1.levels {
@@ -674,16 +711,15 @@ impl Transfer {
                 rows,
             });
         }
-        Ok(Self {
-            version: VERSION,
-            worksheet: Worksheet {
-                classes: vec![class],
-                levels,
-                book: v1.book,
-                conversions: v1.conversions,
-                next_key,
-            },
-        })
+        let mut worksheet = Worksheet {
+            classes: vec![class],
+            levels,
+            book: v1.book,
+            conversions: v1.conversions,
+            next_key,
+        };
+        worksheet.upgrade();
+        Ok(Self::new(worksheet))
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -720,6 +756,7 @@ impl Transfer {
                 item.minimum,
                 item.source.clone(),
                 item.conditions.clone(),
+                item.class_id,
             ))
         });
         self.validate()
@@ -769,7 +806,11 @@ impl Saved {
         let Some(raw) = raw else {
             return Ok(Self::default());
         };
-        if let Ok(saved) = serde_json::from_slice::<Self>(raw.as_bytes()) {
+        if let Ok(mut saved) = serde_json::from_slice::<Self>(raw.as_bytes()) {
+            saved.current = saved.current.map(Transfer::upgraded);
+            if let Some(backup) = &mut saved.before_import {
+                backup.worksheet = backup.worksheet.take().map(Transfer::upgraded);
+            }
             saved
                 .validate()
                 .map_err(|error| format!("The saved worksheet is invalid. {error}"))?;
@@ -817,7 +858,7 @@ impl Saved {
             .into_iter()
             .flatten()
             {
-                if v != 1 && v != VERSION {
+                if !(1..=VERSION).contains(&v) {
                     return Err(
                         "The saved worksheet is invalid. Unsupported worksheet version.".to_owned(),
                     );
@@ -872,6 +913,16 @@ pub enum Change {
         cantrips: bool,
     },
     RemoveClass(u32),
+    /// Whether a class has cantrips. Without them its cantrips leave the worksheet.
+    Cantrips {
+        class_id: u32,
+        on: bool,
+    },
+    /// The spells that a class casts in the place of a prepared one.
+    Spontaneous {
+        class_id: u32,
+        ability: Option<Ability>,
+    },
     AddLevel {
         class_id: u32,
         number: u8,
@@ -903,6 +954,8 @@ pub enum Change {
         bonus: u8,
     },
     Expend(u8, u32),
+    /// Spends a prepared or an open slot for a spell that takes its place.
+    GiveUp(u8, u32),
     ExpendPool {
         class_id: u32,
         number: u8,
@@ -1110,7 +1163,7 @@ impl Worksheet {
                         && row.key < self.next_key
                         && keys.insert(row.key)
                         && row.notes.label.chars().count() <= 100
-                        && (!row.spent || individual && row.spell.is_some())
+                        && (!row.spent || individual)
                         && (individual || row.spell.is_some() && !row.notes.nonconvertible)
                         && row.spell.as_ref().is_none_or(|id| {
                             valid_id(id) && (individual || spells.insert((row.class_id, id)))
@@ -1128,7 +1181,8 @@ impl Worksheet {
                     && (1..=9).contains(&reference.minimum)
                     && !reference.source.trim().is_empty()
                     && reference.source.chars().count() <= 100
-                    && reference.conditions.chars().count() <= 500,
+                    && reference.conditions.chars().count() <= 500
+                    && reference.class_id.is_none_or(|id| self.class(id).is_some()),
                 "Invalid conversion reference.",
             )?;
         }
@@ -1221,6 +1275,8 @@ impl Worksheet {
             class_level,
             ability_score,
             specialty: specialty.filter(|_| style == Style::Individual),
+            spontaneous: None,
+            cantrips: false,
         });
         Ok(id)
     }
@@ -1344,7 +1400,22 @@ impl Worksheet {
         }
         self.clear_levels_without_template(class_id, templates)?;
         if cantrips {
+            self.set_cantrips(class_id, true)?;
+        }
+        Ok(())
+    }
+
+    fn set_cantrips(&mut self, class_id: u32, on: bool) -> Result<(), &'static str> {
+        self.class_mut(class_id)?.cantrips = on;
+        if on {
             self.ensure_level(0)?;
+        } else {
+            for level in self.levels.iter_mut().filter(|level| level.number == 0) {
+                level.rows.retain(|row| row.class_id != class_id);
+            }
+            if !self.classes.iter().any(|class| class.cantrips) {
+                self.levels.retain(|level| level.number > 0);
+            }
         }
         Ok(())
     }
@@ -1564,8 +1635,15 @@ impl Worksheet {
                     level.pools.retain(|p| p.class_id != class_id);
                     level.rows.retain(|r| r.class_id != class_id);
                 }
-                next.levels
-                    .retain(|lvl| lvl.number == 0 || !lvl.pools.is_empty() || !lvl.rows.is_empty());
+                next.conversions.retain(|c| c.class_id != Some(class_id));
+                let cantrips = next.classes.iter().any(|class| class.cantrips);
+                next.levels.retain(|lvl| {
+                    lvl.number == 0 && cantrips || !lvl.pools.is_empty() || !lvl.rows.is_empty()
+                });
+            }
+            Change::Cantrips { class_id, on } => next.set_cantrips(class_id, on)?,
+            Change::Spontaneous { class_id, ability } => {
+                next.class_mut(class_id)?.spontaneous = ability;
             }
             Change::AddLevel {
                 class_id,
@@ -1722,6 +1800,13 @@ impl Worksheet {
                     next.expend_shared(class_id, number)?;
                 }
             }
+            Change::GiveUp(number, key) => {
+                let class_id = next.row_mut(number, key)?.class_id;
+                let individual = next.class_is_individual(class_id, number);
+                let row = next.row_mut(number, key)?;
+                check(individual && !row.spent, "This slot cannot be expended.")?;
+                row.spent = true;
+            }
             Change::ExpendPool { class_id, number } => {
                 check(number > 0, "Reusable cantrips do not spend slots.")?;
                 check(
@@ -1801,6 +1886,7 @@ impl Worksheet {
                 && current.minimum == reference.minimum
                 && current.source == reference.source
                 && current.conditions == reference.conditions
+                && current.class_id == reference.class_id
         }) {
             reference.key = self.key()?;
             self.conversions.push(reference);
@@ -2480,7 +2566,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_transfer_migrates_cleanly_to_v2() {
+    fn v1_transfer_migrates_cleanly() {
         let v1_json = r#"{"version":1,"worksheet":{"style":"individual","list":"Cleric","show_book":true,"levels":[{"number":1,"capacity":0,"used":0,"rows":[{"key":1,"spell":"ref/spell/bless","spent":false,"notes":{"label":"Domain","nonconvertible":true}}]}],"book":[],"conversions":[],"next_key":2}}"#;
         let parsed = Transfer::parse(v1_json).unwrap();
         assert_eq!(parsed.version, VERSION);
@@ -2575,6 +2661,8 @@ mod tests {
                     minimum: 1,
                     source: "Rule".into(),
                     conditions: conditions.into(),
+                    class_id: None,
+                    open: false,
                 }))
                 .unwrap();
         }
@@ -2733,9 +2821,8 @@ mod tests {
         let document = Transfer::new(new(Style::Individual));
         let text = serde_json::to_string(&document).unwrap();
         assert_eq!(Transfer::parse(&text), Ok(document.clone()));
-        assert!(Transfer::parse(&text.replace("\"version\":2", "\"version\":3")).is_err());
+        assert!(Transfer::parse(&text.replace("\"version\":3", "\"version\":4")).is_err());
         assert!(Transfer::parse(&text.replace("\"key\":3", "\"key\":2")).is_err());
-        assert!(Transfer::parse(&text.replacen("\"spent\":false", "\"spent\":true", 1)).is_err());
         assert!(
             Transfer::parse(&text.replace("\"spell\":null", "\"spell\":\"ref/feat/unknown\""))
                 .is_err()
@@ -2757,7 +2844,7 @@ mod tests {
         };
         let raw = serde_json::to_string(&saved).unwrap();
         assert_eq!(Saved::parse(Some(&raw)), Ok(saved));
-        let future = raw.replace("\"version\":2", "\"version\":9");
+        let future = raw.replace("\"version\":3", "\"version\":9");
         assert!(
             Saved::parse(Some(&future))
                 .unwrap_err()
