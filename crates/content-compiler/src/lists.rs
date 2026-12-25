@@ -7,7 +7,7 @@
 use crate::pipeline::school_facet;
 use crate::text::inline_text;
 use cast_iron_schema::{
-    Block, EntryId, EntryKind, RuleEntry, SpellFields, SpellListClass, SpellListCoverage,
+    Block, EntryId, EntryKind, Inline, RuleEntry, SpellFields, SpellListClass, SpellListCoverage,
     SpellListDetail, SpellListLevel, SpellListSpell, SpellLists, TypedFields, UnmappedClass,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,11 +18,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// larger than at 70.
 const GIST_CHARS: usize = 250;
 
-/// The first sentence of the description, for the second line of a list row. The statistics
-/// block, the `Sources:` line and headings are skipped; the first plain paragraph counts.
-/// Empty when the entry has no such paragraph.
-pub fn gist(body: &[Block]) -> String {
-    let paragraph = body.iter().find_map(|block| match block {
+/// The first paragraph of the description and its text on one line. The statistics block, the
+/// `Sources:` line and headings are skipped.
+fn description(body: &[Block]) -> Option<(&[Inline], String)> {
+    body.iter().find_map(|block| match block {
         Block::Paragraph { content, .. } => {
             let text = inline_text(content);
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -30,14 +29,68 @@ pub fn gist(body: &[Block]) -> String {
             // is description.
             let skip =
                 text.is_empty() || text.starts_with("Sources:") || text.starts_with("Source:");
-            (!skip).then_some(text)
+            (!skip).then_some((content.as_slice(), text))
         }
         _ => None,
-    });
-    let Some(text) = paragraph else {
-        return String::new();
-    };
-    first_sentence_within(&text, GIST_CHARS)
+    })
+}
+
+/// The first sentence of the description, for the second line of a list row. Empty when the entry
+/// has no description paragraph.
+pub fn gist(body: &[Block]) -> String {
+    description(body)
+        .map(|(_, text)| first_sentence_within(&text, GIST_CHARS))
+        .unwrap_or_default()
+}
+
+/// The words before the link of a first sentence that says which spell this one functions like.
+const LIKE_PHRASES: [&str; 14] = [
+    "This spell functions like",
+    "This spell functions as",
+    "This spell functions just like",
+    "This spell functions exactly like",
+    "This spell functions exactly as",
+    "This spell functions much like",
+    "This spell functions similarly to",
+    "This spell works like",
+    "This spell works as",
+    "This functions like",
+    "This functions as",
+    "The spell functions as",
+    "Like",
+    "As",
+];
+
+/// The text before the first link of `content`, and the target of that link.
+fn first_link<'a>(content: &'a [Inline], before: &mut String) -> Option<&'a EntryId> {
+    for inline in content {
+        match inline {
+            Inline::Text { v } => before.push_str(v),
+            Inline::Break => before.push(' '),
+            Inline::Link { target, .. } => return Some(target),
+            Inline::Em { c } | Inline::Strong { c } | Inline::Sup { c } | Inline::Sub { c } => {
+                if let Some(target) = first_link(c, before) {
+                    return Some(target);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The spell that the first sentence says this one functions like, from the link in it.
+fn functions_like(body: &[Block]) -> Option<&EntryId> {
+    let (content, _) = description(body)?;
+    let mut before = String::new();
+    let target = first_link(content, &mut before)?;
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let mut before = words.join(" ");
+    for filler in [" the spell", " the", " a", " per"] {
+        if let Some(rest) = before.strip_suffix(filler) {
+            before = rest.to_string();
+        }
+    }
+    LIKE_PHRASES.contains(&before.as_str()).then_some(target)
 }
 
 /// Words that end in a period without ending a sentence. Compared in lowercase, without the
@@ -129,12 +182,22 @@ fn detail(entry: &RuleEntry, fields: &SpellFields) -> SpellListDetail {
         school: school_facet(&fields.school),
         casting_time: clean(&fields.casting_time),
         saving_throw: clean(&fields.saving_throw),
-        gist: gist(&entry.body),
+        // The summary line of the corpus (phynics/cast-iron-data#669), without its final
+        // period, takes the place of the first sentence.
+        gist: match &fields.summary {
+            Some(summary) => summary.text.trim_end_matches('.').trim().to_string(),
+            None => gist(&entry.body),
+        },
     }
 }
 pub struct Report {
     pub lists: SpellLists,
     pub coverage: SpellListCoverage,
+    /// `[position in lists.spells, id]` of the spell that one functions like.
+    pub functions_like: Vec<(u32, EntryId)>,
+    /// Summary lines of the corpus that are printed in a book, and written for this library.
+    pub printed_lines: u32,
+    pub written_lines: u32,
 }
 
 pub fn build(entries: &[RuleEntry]) -> Report {
@@ -164,6 +227,13 @@ pub fn build(entries: &[RuleEntry]) -> Report {
     let mut classes: BTreeMap<String, ClassAcc> = BTreeMap::new();
     let mut spell_titles: BTreeMap<&EntryId, &str> = BTreeMap::new();
     let mut spell_details: BTreeMap<&EntryId, SpellListDetail> = BTreeMap::new();
+    let mut spell_like: BTreeMap<&EntryId, &EntryId> = BTreeMap::new();
+    let (mut printed_lines, mut written_lines) = (0u32, 0u32);
+    let spell_ids: BTreeSet<&EntryId> = entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::Spell)
+        .map(|e| &e.id)
+        .collect();
     let mut pairs_upstream = 0u32;
     let mut spells = 0u32;
     for entry in entries.iter().filter(|e| e.kind == EntryKind::Spell) {
@@ -173,6 +243,19 @@ pub fn build(entries: &[RuleEntry]) -> Report {
         spells += 1;
         spell_titles.insert(&entry.id, &entry.title);
         spell_details.insert(&entry.id, detail(entry, fields));
+        if let Some(summary) = &fields.summary {
+            if summary.written {
+                written_lines += 1;
+            } else {
+                printed_lines += 1;
+            }
+        }
+        if let Some(other) = functions_like(&entry.body)
+            && *other != entry.id
+            && spell_ids.contains(other)
+        {
+            spell_like.insert(&entry.id, other);
+        }
         for level in &fields.levels {
             pairs_upstream += 1;
             let name = level.class.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -203,6 +286,11 @@ pub fn build(entries: &[RuleEntry]) -> Report {
         .iter()
         .enumerate()
         .map(|(i, id)| (*id, i as u32))
+        .collect();
+
+    let functions_like: Vec<(u32, EntryId)> = spell_like
+        .iter()
+        .filter_map(|(id, other)| Some((*position.get(id)?, (*other).clone())))
         .collect();
 
     let mut list_classes: Vec<SpellListClass> = Vec::new();
@@ -249,6 +337,9 @@ pub fn build(entries: &[RuleEntry]) -> Report {
     with_entry.sort();
     unmapped.sort_by(|a, b| a.name.cmp(&b.name));
     Report {
+        functions_like,
+        printed_lines,
+        written_lines,
         coverage: SpellListCoverage {
             spells,
             classes: list_classes.len() as u32,
@@ -399,6 +490,84 @@ mod tests {
         assert_eq!(gist(&body), "Fire leaps from your hand");
         assert_eq!(gist(&[paragraph("Sources: x")]), "");
         assert_eq!(gist(&[]), "");
+    }
+
+    #[test]
+    fn a_summary_line_takes_the_place_of_the_first_sentence() {
+        let mut entry = spell("a/b", "Bless", &[("Cleric", 1)]);
+        entry.body = vec![paragraph("Bless fills your allies with courage. More.")];
+        let mut written = spell("a/c", "Curse", &[("Cleric", 1)]);
+        written.body = entry.body.clone();
+        if let TypedFields::Spell(fields) = &mut entry.fields {
+            fields.summary = Some(cast_iron_schema::SpellSummary {
+                text: "Allies gain +1 on attack rolls.".into(),
+                publication: Some("cr".into()),
+                page: Some("1".into()),
+                written: false,
+            });
+        }
+        if let TypedFields::Spell(fields) = &mut written.fields {
+            fields.summary = Some(cast_iron_schema::SpellSummary {
+                text: "Enemies take -1 on attack rolls".into(),
+                written: true,
+                ..Default::default()
+            });
+        }
+        let report = build(&[entry, written]);
+        let gists: Vec<&str> = report
+            .lists
+            .details
+            .iter()
+            .map(|d| d.gist.as_str())
+            .collect();
+        assert_eq!(
+            gists,
+            [
+                "Allies gain +1 on attack rolls",
+                "Enemies take -1 on attack rolls"
+            ]
+        );
+        assert_eq!((report.printed_lines, report.written_lines), (1, 1));
+    }
+
+    #[test]
+    fn a_first_sentence_that_links_a_like_spell_is_listed_by_position() {
+        let link = |before: &str, target: &str| {
+            vec![Block::Paragraph {
+                style: Default::default(),
+                content: vec![
+                    Inline::Text { v: before.into() },
+                    Inline::Em {
+                        c: vec![Inline::Link {
+                            target: EntryId::parse(target).unwrap(),
+                            anchor: None,
+                            c: text("the other"),
+                        }],
+                    },
+                    Inline::Text {
+                        v: ", except as noted.".into(),
+                    },
+                ],
+            }]
+        };
+        let with = |id: &str, body: Vec<Block>| {
+            let mut entry = spell(id, id, &[("Wizard", 1)]);
+            entry.body = body;
+            entry
+        };
+        let report = build(&[
+            with("a/a", vec![paragraph("A bolt.")]),
+            with("a/b", link("This spell functions like ", "a/a")),
+            with("a/c", link("As ", "a/a")),
+            with("a/d", link("This spell functions as per the spell ", "a/a")),
+            with("a/e", link("You gain the ability, as per ", "a/a")),
+            with("a/f", link("This spell functions like ", "a/none")),
+        ]);
+        let other = EntryId::parse("a/a").unwrap();
+        assert_eq!(
+            report.functions_like,
+            [(1, other.clone()), (2, other.clone()), (3, other)]
+        );
     }
 
     #[test]

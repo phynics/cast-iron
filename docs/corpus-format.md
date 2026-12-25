@@ -229,13 +229,14 @@ order:
 
 | `kind` | Keys |
 |---|---|
-| `spell` | `school` (required), `subschools`, `descriptors`, `levels`, `casting_time`, `components`, `range`, `effects`, `duration`, `saving_throw`, `spell_resistance` |
+| `spell` | `school` (required), `subschools`, `descriptors`, `levels`, `casting_time`, `components`, `range`, `effects`, `duration`, `saving_throw`, `spell_resistance`, [`summary`](#spell-summary-line) |
 | `feat` | `feat_types`, `prerequisites`, `prerequisite_feats`, `benefit`, `normal`, `special` |
 | `creature` | `cr`, `creature_type`, `subtypes`, `size`, `alignment`, `ac`, `hp`, `fortitude`, `reflex`, `will`, `melee`, `ranged`, `special_attacks`, `special_qualities`, `abilities` |
 | `item` | `category`, `price`, `weight`, `slot`, `aura`, `caster_level`, [`weapon_kind`](#weapon-kind), `attributes` |
 | `class` | `class_type`, `hit_die`, `skill_ranks`, `class_skills`, `features` (format 4; see [Feature facts](#feature-facts-format-4)) |
 | `trait` | `category` (required), `detail` |
-| `racial_trait` | `alternate` (required boolean) |
+| `racial_trait` | `alternate` (required boolean); on an alternate trait also [`alternate_for`, `requires`, `gives`](#what-an-alternate-trait-does) |
+| `race` | [the race facts](#race-facts); a race without facts has `none` |
 | `archetype` | `features` (format 4; see [Feature facts](#feature-facts-format-4)), then `trades` (format 2; see [Trades](#trades)). Format 1: `replaces`, `alters` (printed feature names, in print order), `replaces_features`, `alters_features` (heading anchors of the base class, in print order) |
 | `class_option` | `group` (required slug from `option-groups.toml`), then `ability_type` (see [Ability type](#ability-type-of-a-class-option)), `features` and the same trade keys as `archetype`, with the group's classes as the base classes |
 | `none` | none |
@@ -1633,6 +1634,157 @@ without a kind is used in melee, or makes no ranged attack roll. The compiler wr
 
 `corpus-check` refuses any other value, and a kind on an entry without weapon statistics. It warns
 once, with every entry of weapon class `ranged` that has no kind.
+
+## Race facts
+
+A race can state its values, its standard traits and what each alternate trait does
+(phynics/cast-iron-data#663). `[fields]` of the race then has `kind = "race"`; a race without
+facts keeps `kind = "none"`, so the values can come in several changes. The printed sentences
+stay as they are. **Every value is optional:** a value that no book prints stays out.
+
+```toml
+[fields]
+kind = "race"
+ability_modifiers = { dexterity = 2, constitution = -2, intelligence = 2 }
+size = "medium"
+speeds = { land = 30 }
+creature_type = "humanoid"
+subtypes = ["elf"]
+senses = [{ sense = "low-light vision" }]
+languages = ["Common", "Elven"]
+bonus_languages = ["Celestial", "Draconic", "Gnoll", "Gnome", "Goblin", "Orc", "Sylvan"]
+traits = [
+  { key = "ability-scores" },
+  { key = "keen-senses", title = "Keen Senses", entry = "ref/racial-trait/elf/keen-senses" },
+  { key = "burrow", title = "Burrow" },
+]
+alternates = [
+  { title = "Tremorsense", replaces = ["burrow"], gives = { senses = [{ sense = "tremorsense", range = 30 }] } },
+]
+relations_checked = true
+```
+
+The writer keeps the keys in this order: `base_race`, `ability_modifiers`, `ability_choice`,
+`ability_choice_from`, `ability_note`, `size`, `speeds`, `fly_maneuverability`,
+`creature_type`, `subtypes`, `senses`, `languages`, `bonus_languages`, `bonus_languages_any`,
+`traits`, `alternates`, `relations_checked`. Ability modifiers are written in the order
+strength, dexterity, constitution, intelligence, wisdom, charisma.
+
+### Values of a race
+
+| Key | Value |
+|---|---|
+| `ability_modifiers` | table of `strength`, `dexterity`, `constitution`, `intelligence`, `wisdom`, `charisma` |
+| `ability_choice` | the bonus that the player gives to one ability score of their choice: `2` for a human |
+| `ability_choice_from` | the abilities that the choice is limited to |
+| `ability_note` | a printed condition of the modifiers, such as a difference by sex |
+| `size` | `SIZE_CATEGORIES`, in lower case |
+| `speeds` | table of `land`, `burrow`, `climb`, `fly`, `swim`, in feet |
+| `fly_maneuverability` | `clumsy`, `poor`, `average`, `good` or `perfect` |
+| `creature_type` | `CREATURE_TYPES` |
+| `subtypes` | the ids of the `ref/subtype` entries with `-` as a space (`dark folk`), and `EXTRA_SUBTYPES` of `crates/schema/src/race.rs` |
+| `senses` | `{ sense, range }`; `sense` is `darkvision`, `low-light vision`, `scent`, `blindsense`, `tremorsense` or `see in darkness`; `range` in feet is optional |
+| `languages`, `bonus_languages` | names |
+| `bonus_languages_any` | `true` when any language can be a bonus language |
+| `base_race` | the race that states every value and trait that this one does not, such as `ref/race/drow` |
+
+With `base_race`, the compiler takes each value that the race does not state from the base race,
+speed by speed, and the base race's traits, each replaced by the race's own trait of the same
+`key`. Alternate traits do not come from the base race. A base race has facts and no
+`base_race` of its own, so there is no chain and no cycle.
+
+### Standard traits
+
+A row of `traits` has a `key`, a `title` and, when the trait has an entry, its `entry`. The keys
+are what `replaces` and `changes` name; they are unique in the race. The entry is a standard
+racial trait of the race (or of its `base_race`). Without an `entry`, a paragraph or list item of
+the race starts with the title as a bold label. The comparison ignores case, a final colon or
+period, and a final `(Ex)`, `(Su)` or `(Sp)`. The key `ability-scores` needs no `title` and no
+label, because a race with text only labels that paragraph with its numbers.
+
+### What an alternate trait does
+
+One trait can replace different traits for different races, so the data is in the entry of the
+alternate trait:
+
+```toml
+[fields]
+kind = "racial_trait"
+alternate = true
+alternate_for = [
+  { race = "ref/race/elf", replaces = ["keen-senses"] },
+  { race = "ref/race/half-elf", replaces = ["multitalented"], note = "Printed condition." },
+]
+requires = [{ sense = "low-light vision" }]
+gives = { senses = [{ sense = "darkvision", range = 60 }] }
+```
+
+- `race` is one of the races that the trait belongs to (its `part` relations and its `parent`),
+  and a race stands once.
+- `replaces`: the trait goes. `changes`: the trait stays, changed in part. Each key is a `key` of
+  that race's traits, and one key does not stand in both.
+- `note`: a printed condition that the lists cannot say. It also settles a trait that replaces
+  nothing in print.
+- `requires`: senses that the race needs to take the trait.
+- `gives`: the keys of [the values](#values-of-a-race), and `traits` (ids of racial traits that
+  the trait brings). `ability_modifiers`, `languages`, `bonus_languages`, `subtypes` and each
+  speed are the whole new value and take the place of the race's. `senses` are added, and the
+  longer range counts. A relation can have a `gives` of its own, which adds to the trait's for
+  that race.
+
+An alternate trait that stands only in the text of a race has the same keys in the race, under
+`alternates`, with a `title` in place of `race`.
+
+`relations_checked = true` on a race says that a reader has compared all of its relations with
+the text. It needs `traits`, and every alternate trait of the race (entry or text) must have
+`replaces`, `changes` or `note` for it.
+
+### Checks
+
+`corpus-check` refuses an unknown key, a word outside a closed list (the message names the list)
+and every rule above. It also compares a stated value with the printed sentence where a narrow
+rule can read one (`crates/corpus/src/race_text.rs`): the bold labels of the race and the first
+paragraph of each trait entry that `traits` names. A difference is an error. A value that no
+sentence compares is listed as information.
+
+### In the library
+
+No library entry holds a race fact: `fields` of a race is `none` there, and an alternate trait
+keeps `alternate` only, because an installed app refuses a kind that it does not know. The
+compiler writes `race-facts.json`, one record for each race that has facts or that a trait names:
+the values and traits (with `base_race` filled in) and the alternates turned around from the
+trait entries. A trait without an entry has an `anchor`: the position of the top-level body
+block, the list item when the block is a list, and `race` when the text is in the base race. The
+file is optional and additive, and absent when no race has facts
+(`cast_iron_schema::race::RaceFactsIndex`). `race-facts.tsv` of the reports lists each race, its
+`relations_checked` and the values of its card that are not stated.
+
+## Spell summary line
+
+A spell list shows one line under each name. Without a line of its own it is the first sentence of
+the description. The optional key `summary` of a spell's `[fields]` gives a better line
+(phynics/cast-iron-data#669). A printed line names its book and page; a line written for this
+library says so and names no book:
+
+```toml
+summary = { text = "Allies gain +1 on attack rolls and saves against fear.", publication = "core-rulebook", page = "224" }
+summary = { text = "Damage from the weapon stops regeneration.", written = true }
+```
+
+`text` is plain text on one line, word for word as printed for a printed line, without links or
+markup. A final period is allowed, and the list leaves it out. `publication` is a row of
+`publications.toml`; it does not have to be one of the entry's `source_ids`, because a class list
+can stand in another book than the spell. `page` is the page of the class spell list. A written
+line has at most 75 characters; a printed line has no limit. `corpus-check` refuses a `summary`
+with both `written` and a book or with neither, a printed line without a page or with an unknown
+publication, and text that is empty, holds markup or has more than one line.
+
+The compiler writes `text` into `lists.json` in place of the first sentence; the library entry
+does not hold `summary`. The compiler notes count the printed and the written lines.
+
+A spell whose first sentence is "This spell functions like X" (or "as X", "As X", "Like X") needs
+no second field: the compiler takes the id of X from the link in that sentence and writes
+`functions_like` in `lists.json`, as `[position in spells, id]`. An older app ignores the key.
 
 ## Item price
 
