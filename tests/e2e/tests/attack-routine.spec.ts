@@ -968,7 +968,6 @@ test("A weapon comes from the library or is the reader's own, and the form asks 
   await expect(row(form, "Kind")).toContainText("Choose");
   await expect(form.getByText("Old axe discarded.")).toBeVisible();
   await button(form, "Undo").click();
-  await choose(form, "My own").check();
   await expect(name).toHaveValue("Old axe");
 
   // The library states no kind for this weapon, so the form asks. The name follows the enhancement until the reader types one.

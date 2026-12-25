@@ -174,7 +174,11 @@ impl Page {
     /// Fills the open form in from the library. Nothing is saved before Save.
     pub(super) fn pick(self, found: Found, is_small: bool) {
         // What the reader has typed for a weapon of their own makes room, and can come back.
-        self.drop_input(self.draft.get_untracked());
+        let typed = Draft {
+            own: true,
+            ..self.draft.get_untracked()
+        };
+        self.drop_input(typed);
         self.draft.update(|d| {
             *d = Draft {
                 weapon: found.weapon(is_small),
