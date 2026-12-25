@@ -19,7 +19,7 @@
 
 [[release]]
 version = "1.3.0"
-corpus = "v0.1.88"
+corpus = "v0.1.90"
 app = [
   "Quick reference has its own page and shows the rule below its name.",
   "Tools shows your saved work beside each tool.",
@@ -36,7 +36,20 @@ app = [
   "Haunts can be filtered and ordered by CR.",
   "The Legal page shows the licenses of the libraries that the app uses.",
 ]
-library = []
+library = [
+  "Descriptions of deities, planes and factions left the library.",
+  "The background text of the Monster Codex chapters left the library; rules stay.",
+  "47 sample creatures, 13 haunts and the rules for investigating haunts are new.",
+  "A second Ring of Return and a second Bottled Sunlight are new.",
+  "Eight kinds of elemental have a full page for each size.",
+  "Base dragons show a base CR and are no longer found by a CR filter.",
+  "About 1,100 item variants show their own price, weight and caster level.",
+  "Many feats, spells, items, creatures, tables and traits are corrected from the books.",
+  "Missing text is back, such as caravan events, dragon descriptions and trap XP.",
+  "Stray italics, broken links and wrong names on some pages are fixed.",
+  "Two archetypes, Proclaimer and Bellflower Harvester, now show that they change alignment.",
+  "The Legal page has the printed notices of three more books.",
+]
 
 [[release]]
 version = "1.2.0"
