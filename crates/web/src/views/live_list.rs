@@ -267,8 +267,10 @@ fn page(
             let index = library.search_index().await?;
             let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
             let mut facets = RowFacets::read(&index, &fields, &ids);
-            // A library from before traps had facets indexes `cr` for creatures alone.
-            if kind == EntryKind::Trap && !index.facet_fields().iter().any(|f| f == "trap_type") {
+            // An older library indexes `cr` for creatures, and at most for traps.
+            if matches!(kind, EntryKind::Trap | EntryKind::Haunt)
+                && !index.kind_has_facet(kind.slug(), "cr")
+            {
                 facets.ignore("cr");
             }
             Ok(Shared::new(facets))

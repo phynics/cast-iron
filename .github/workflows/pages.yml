@@ -44,7 +44,7 @@ jobs:
           trunk --version
           # Trunk fetches wasm-bindgen and wasm-opt from GitHub on a cold tools cache.
           for attempt in 1 2 3; do
-            cargo xtask build-site --public-url /cast-iron/ && exit 0
+            cargo xtask build-site && exit 0
             echo "::warning::build-site attempt $attempt failed"
             sleep 10
           done

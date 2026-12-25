@@ -6,7 +6,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Notice, Opener, button, keyed, toasts};
+use super::rows::{Notice, Opener, button, keyed, new_toasts};
 use super::state::on;
 use crate::route;
 use crate::views::dialog_entries::DialogEntries;
@@ -129,6 +129,23 @@ impl Sheets {
         });
     }
 
+    /// Closes the sheet that this is called in, with those over it, when what it shows is gone, such
+    /// as after a change in another tab.
+    pub(crate) fn needs(self, there: Signal<bool>) {
+        let Level(own) = expect_context();
+        crate::views::util::effect(move || {
+            if there.get() {
+                return;
+            }
+            // The press that took it away can have closed the sheet already.
+            let at = (self.stack)
+                .with_untracked(|stack| stack.iter().position(|(open, _)| *open == own));
+            if let Some(at) = at {
+                self.close_to(at as u32, Close::Done);
+            }
+        });
+    }
+
     /// Moves the focus to the title of the sheet on top, or of the page: for a button that goes
     /// away with its own press. The page keeps its place.
     pub(crate) fn focus_title(self) {
@@ -165,7 +182,7 @@ impl Sheets {
     }
 
     /// The dialog of a page that has notices. While a sheet is open the page is out of reach, so the
-    /// sheet shows them too, over its last line.
+    /// sheet shows the new ones too, over its last line.
     pub(crate) fn dialog_with(
         self,
         notices: Vec<Signal<Option<Notice>>>,
@@ -253,7 +270,7 @@ impl Sheets {
     ) -> AnyView {
         let id = title_id(expect_context::<Level>().0);
         let notices = use_context::<Notices>().filter(|notices| !notices.0.is_empty());
-        let notices = notices.map(|notices| toasts(notices.0));
+        let notices = notices.map(|notices| new_toasts(notices.0));
         view! {
             <div class="tool-sheet-head">
                 <h2 id=id tabindex="-1">{title}</h2>
@@ -294,11 +311,12 @@ impl Sheets {
     pub(crate) fn ask(
         self,
         title: &'static str,
-        question: &'static str,
+        question: impl Into<String>,
         action: &'static str,
         run: impl Fn() + Send + Sync + 'static,
         opener: Opener,
     ) {
+        let question = question.into();
         // Not a `Callback`, for the reason that `Sheet::closed` gives.
         let run: Arc<dyn Fn() + Send + Sync> = Arc::new(run);
         let view = move || {
@@ -311,7 +329,7 @@ impl Sheets {
                 button("btn", "Cancel", on(move |_| self.close(Close::Done))),
                 button("btn btn-primary tool-sheet-end", action, on(act)),
             ];
-            let question = view! { <p>{question}</p> }.into_any();
+            let question = view! { <p>{question.clone()}</p> }.into_any();
             self.frame(title.into_any(), ().into_any(), vec![question], foot)
         };
         self.open(Sheet::new(view).asks(), opener);

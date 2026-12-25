@@ -575,8 +575,6 @@ fn Reader(library: Library) -> impl IntoView {
                 return;
             }
             let moves_focus = verdict == Verdict::Proceed;
-            let worksheet_focus =
-                route == Route::Spellcasting && views::spellcasting::consume_row_focus();
             match (route.anchor(), route.section(), restore) {
                 // Back and Forward return to the offset, also when the address names a place
                 // (#956).
@@ -597,7 +595,7 @@ fn Reader(library: Library) -> impl IntoView {
             }
             route::activate_arrival_scroll();
             let to_main = !first && !to_search && !section_jump && !book_jump;
-            if !moves_focus || worksheet_focus {
+            if !moves_focus {
                 return;
             }
             if route::restores_offset() {

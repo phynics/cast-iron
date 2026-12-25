@@ -1,8 +1,8 @@
 ---
 title: "Worksheet buttons wait without losing the focus"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-25-spellcasting-shows-the-slots-left"]
 issues: [991]
 prs: []
 area: ui

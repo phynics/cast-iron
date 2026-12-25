@@ -2,7 +2,7 @@
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
 # corpus 9c03c8e4a7134f897d1d4541f8df921310f1a173
 # tag v0.1.88
-# content v572cef05e993ed59
+# content v3410bad4a7ff0dca
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire

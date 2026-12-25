@@ -26,10 +26,7 @@ pub fn Quick() -> impl IntoView {
         link("Attack routine", Route::AttackRoutine).value(derive(move || attack.main_weapon())),
         link("Dice", Route::Dice),
         link("Spellcasting", Route::Spellcasting)
-            .value(derive(move || {
-                let sheet = casting.current();
-                sheet.map_or_else(String::new, |sheet| sheet.short_roster())
-            }))
+            .value(derive(move || casting.short().unwrap_or_default()))
             .click(on(|event| {
                 spellcasting::handle_table_link(&event, &Route::Spellcasting)
             })),

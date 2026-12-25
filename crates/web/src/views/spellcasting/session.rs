@@ -1,625 +1,320 @@
-use crate::focus_guard::{self, FocusTicket};
+//! The worksheet above the router and its saved record. A change is on screen at once, and the
+//! record follows it.
+
+use leptos::prelude::*;
+
+use super::spell::Target;
 use crate::spellcasting::{Change, ImportBackup, Saved, Transfer, Worksheet};
-use crate::views::saved_record::{self, Failure};
-use leptos::{prelude::*, task::spawn_local};
+use crate::views::saved_record::Keeper;
+use crate::views::tool::read;
 
 const KEY: &str = "spellcasting_worksheet";
+const WHAT: &str = "worksheet";
 
-#[derive(Clone)]
-struct Snapshot {
-    raw: Option<String>,
-    saved: Saved,
-}
-
-#[derive(Clone)]
-struct Proposal {
-    expected: Option<String>,
-    saved: Saved,
-    message: String,
-    focus: Option<String>,
-    undo: bool,
-}
-
+/// One step back from an action, and what it can put back on screen.
 #[derive(Clone)]
 struct Undo {
-    transfer: Transfer,
-    focus: Option<String>,
+    message: String,
+    before: Saved,
+    after: Saved,
+    /// The slot that the action filled, which the list of spells goes back to.
+    slot: Option<Target>,
 }
 
 #[derive(Clone, Copy)]
 pub struct Session {
-    snapshot: RwSignal<Option<Snapshot>>,
-    pending: RwSignal<Option<Proposal>>,
+    saved: RwSignal<Saved>,
     undo: RwSignal<Option<Undo>>,
-    pub busy: RwSignal<bool>,
-    /// Whether the work that runs was started by Retry, which stays on the page for it.
-    retrying: RwSignal<bool>,
-    failure: RwSignal<Option<Failure>>,
-    pub status: RwSignal<String>,
-    pub focus: RwSignal<Option<String>>,
+    pub(super) keeper: Keeper,
+    /// The spell that the reader reads: in a sheet, or beside the levels where there is room. It
+    /// stays while the reader follows a link.
+    pub(super) spell: RwSignal<Option<Target>>,
+    /// What a screen reader hears about the last press.
+    pub(super) spoken: RwSignal<Option<String>>,
+    /// Why the last change was not made.
+    pub(super) refused: RwSignal<Option<&'static str>>,
 }
 
 impl Session {
     pub fn provide() {
-        provide_context(Self {
-            snapshot: RwSignal::new(None),
-            pending: RwSignal::new(None),
-            undo: RwSignal::new(None),
-            busy: RwSignal::new(false),
-            retrying: RwSignal::new(false),
-            failure: RwSignal::new(None),
-            status: RwSignal::new(String::new()),
-            focus: RwSignal::new(None),
+        let session = Self::new();
+        provide_context(session);
+        session.keeper.follow();
+    }
+
+    fn new() -> Self {
+        let saved = RwSignal::new(Saved::default());
+        let take = move |raw: String| {
+            let next = Saved::parse(Some(&raw))?;
+            saved.set(next);
+            Ok(())
+        };
+        let text = read(saved, |saved| {
+            serde_json::to_string(saved).unwrap_or_default()
         });
-    }
-
-    pub fn current(self) -> Option<Worksheet> {
-        if self.read_failed() {
-            return None;
+        Self {
+            saved,
+            undo: RwSignal::new(None),
+            keeper: Keeper::new(KEY, WHAT, text, on_take(take)),
+            spell: RwSignal::new(None),
+            spoken: RwSignal::new(None),
+            refused: RwSignal::new(None),
         }
-        self.snapshot.with(|snapshot| {
-            snapshot
-                .as_ref()?
-                .saved
-                .current
-                .as_ref()
-                .map(|item| item.worksheet.clone())
-        })
-    }
-
-    pub fn ready(self) -> bool {
-        !self.read_failed() && self.snapshot.with(Option::is_some)
-    }
-
-    fn read_failed(self) -> bool {
-        self.failure
-            .with(|failure| matches!(failure, Some(Failure::Read(_))))
     }
 
     pub fn refresh_on_mount(self) {
-        self.status.set(String::new());
-        self.focus.set(None);
-        if self.busy.get_untracked() {
-            let mut waiting = true;
-            crate::views::util::effect(move || {
-                if waiting && !self.busy.get() {
-                    waiting = false;
-                    self.refresh();
-                }
-            });
-        } else {
-            self.refresh();
-        }
+        self.keeper.refresh();
     }
 
-    fn refresh(self) {
-        // A failed save must retry against the original snapshot.
-        if !untrack(|| self.can_retry()) {
-            self.load();
-        }
+    /// `Cleric 3 / Wizard 4`, for the Tools page.
+    pub fn short(self) -> Option<String> {
+        self.with(Worksheet::short_roster)
+            .filter(|_| self.keeper.is_ready())
     }
 
-    pub fn global_undo(self) -> bool {
-        self.ready()
-            && self.undo.with(|undo| {
-                undo.as_ref()
-                    .is_some_and(|undo| row_focus(undo.focus.as_deref()).is_none())
-            })
+    /// Reads the worksheet. `None` when there is none.
+    pub(super) fn with<V>(self, get: impl FnOnce(&Worksheet) -> V) -> Option<V> {
+        self.saved
+            .with(|saved| saved.current.as_ref().map(|item| get(&item.worksheet)))
     }
 
-    pub fn row_undo(self, key: u32) -> bool {
-        self.undo.with(|undo| {
-            undo.as_ref()
-                .is_some_and(|undo| row_focus(undo.focus.as_deref()) == Some(key))
+    /// The classes of the copy that the latest import, reset or restore kept. An empty text stands
+    /// for a page without a worksheet.
+    pub(super) fn backup(self) -> Option<String> {
+        self.saved.with(|saved| {
+            let backup = saved.before_import.as_ref()?.worksheet.as_ref();
+            Some(backup.map_or_else(String::new, |item| item.worksheet.roster_summary()))
         })
     }
 
-    pub fn has_backup(self) -> bool {
-        self.snapshot.with(|state| {
-            state
-                .as_ref()
-                .is_some_and(|state| state.saved.before_import.is_some())
-        })
+    fn next(self, change: Change) -> Result<Worksheet, &'static str> {
+        untrack(|| self.with(|sheet| sheet.apply(change))).unwrap_or(Err("There is no worksheet."))
     }
 
-    /// The classes of the kept copy, such as `Cleric 5`. `None` without a copy, and for the copy
-    /// of a page that had no worksheet.
-    pub fn backup_roster(self) -> Option<String> {
-        self.snapshot.with(|state| {
-            let backup = state.as_ref()?.saved.before_import.as_ref()?;
-            Some(backup.worksheet.as_ref()?.worksheet.roster_summary())
-        })
+    /// Makes a change that a press on the same place takes back. Returns whether it was made.
+    pub(super) fn change(self, change: Change) -> bool {
+        let next = self.next(change);
+        self.refused.set(next.as_ref().err().copied());
+        let Ok(next) = next else { return false };
+        self.saved
+            .update(|saved| saved.current = Some(Transfer::new(next)));
+        true
     }
 
-    pub fn error(self) -> Option<String> {
-        self.failure.with(|failure| match failure {
-            Some(
-                Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
-            ) => Some(message.clone()),
-            Some(Failure::Corrupt { .. }) => Some("Cast Iron couldn't read your saved spellcasting worksheet. It may be damaged or from a newer version.".into()),
-            None => None,
-        })
-    }
-
-    pub fn is_corrupt(self) -> bool {
-        self.failure
-            .with(|failure| matches!(failure, Some(Failure::Corrupt { .. })))
-    }
-
-    pub fn corrupt(self) -> Option<(String, String)> {
-        self.failure.with(|failure| match failure {
-            Some(Failure::Corrupt { message, raw }) => Some((message.clone(), raw.clone())),
-            _ => None,
-        })
-    }
-
-    pub fn can_retry(self) -> bool {
-        self.failure
-            .with(|failure| matches!(failure, Some(Failure::Read(_) | Failure::Retryable(_))))
-    }
-
-    /// Whether the page shows Retry. A second failure finds the button, and the focus, in place.
-    pub fn shows_retry(self) -> bool {
-        self.can_retry() || self.retrying.get()
-    }
-
-    /// `aria-disabled` for a button that has to wait while the session reads or saves. The button
-    /// keeps the focus, and `ignore_waiting_press` drops a press on it (#991). `disabled` is for
-    /// the reasons that stay after the work.
-    pub fn waits(self) -> impl Fn() -> Option<&'static str> + Copy + Send + Sync + 'static {
-        move || self.busy.get().then_some("true")
-    }
-
-    pub fn can_configure(self, blank: bool) -> bool {
-        self.ready()
-            && self.snapshot.with(|state| {
-                state
-                    .as_ref()
-                    .is_some_and(|state| state.saved.current.is_none() == blank)
-            })
-    }
-
-    pub fn retry(self) {
-        if self.busy.get_untracked() || !untrack(|| self.can_retry()) {
-            return;
-        }
-        self.retrying.set(true);
-        if let Some(next) = self.pending.get_untracked() {
-            self.save(next);
-        } else {
-            self.load();
-        }
-    }
-
-    fn load(self) {
-        if self.busy.get_untracked() {
-            return;
-        }
-        // Only Retry is a press. The page that opens has its own rule for the focus.
-        let ticket = self.retrying.get_untracked().then(|| {
-            focus_guard::begin_work();
-            FocusTicket::take()
-        });
-        self.busy.set(true);
-        self.failure.set(None);
-        spawn_local(async move {
-            match saved_record::read(KEY, "worksheet").await {
-                Ok(raw) => self.accept_saved(raw),
-                Err(failure) => {
-                    self.failure.try_set(Some(failure));
-                }
-            }
-            self.finish(ticket);
-        });
-    }
-
-    /// Ends a read or a save. `ticket` is there when nothing else moves the focus: a button that
-    /// the result took away, such as Retry, then hands it to the error or to the heading.
-    fn finish(self, ticket: Option<FocusTicket>) {
-        self.retrying.try_set(false);
-        self.busy.try_set(false);
-        if let Some(ticket) = ticket {
-            let failed = self.failure.try_with_untracked(Option::is_some) == Some(true);
-            ticket.focus_if_lost(if failed {
-                "worksheet-error"
-            } else {
-                "worksheet-heading"
-            });
-        }
-    }
-
-    fn accept_saved(self, raw: Option<String>) {
-        let changed = self.snapshot.try_with_untracked(|current| {
-            current.as_ref().is_none_or(|current| current.raw != raw)
-        });
-        if changed != Some(true) {
-            return;
-        }
-        self.clear_edit_state();
-        match Saved::parse(raw.as_deref()) {
-            Ok(saved) => {
-                self.snapshot.try_set(Some(Snapshot { raw, saved }));
-            }
-            Err(message) => {
-                self.snapshot.try_set(None);
-                self.failure.try_set(Some(Failure::Corrupt {
-                    message,
-                    raw: raw.unwrap_or_default(),
-                }));
-            }
-        }
-    }
-
-    fn clear_edit_state(self) {
-        self.pending.try_set(None);
-        self.undo.try_set(None);
-        self.focus.try_set(None);
-        self.status.try_set(String::new());
-    }
-
-    fn submit(
+    /// Makes a change and offers a step back from it.
+    pub(super) fn act(
         self,
-        build: impl FnOnce(&mut Saved) -> Result<(), &'static str>,
-        message: String,
-        focus: Option<String>,
-        undo: bool,
-    ) {
-        if self.busy.get_untracked() || !untrack(|| self.ready()) {
-            return;
-        }
-        let Some(mut snapshot) = self.snapshot.get_untracked() else {
-            return;
-        };
-        // A new edit replaces any unsaved proposal. Its validation failure cannot be retried.
-        self.pending.set(None);
-        match build(&mut snapshot.saved) {
-            Ok(()) => self.save(Proposal {
-                expected: snapshot.raw,
-                saved: snapshot.saved,
-                message,
-                focus,
-                undo,
-            }),
-            Err(error) => self.failure.set(Some(Failure::Validation(error.into()))),
-        }
-    }
-
-    pub fn change(
-        self,
+        message: impl Into<String>,
         change: Change,
-        message: impl FnOnce(&Worksheet) -> String,
-        focus: Option<String>,
-        undo: bool,
-    ) -> Result<(), &'static str> {
-        if self.busy.get_untracked() {
-            return Err("Saving another change. Try again in a moment.");
-        }
-        if untrack(|| self.read_failed()) {
-            return Err("Retry reading the worksheet before editing.");
-        }
-        let (worksheet, before_import, expected) = self.snapshot.with_untracked(|snapshot| {
-            let snapshot = snapshot.as_ref().ok_or("Set up the worksheet first.")?;
-            let saved = &snapshot.saved;
-            let current = saved
-                .current
-                .as_ref()
-                .ok_or("Set up the worksheet first.")?;
-            Ok::<_, &'static str>((
-                current.worksheet.apply(change)?,
-                saved.before_import.clone(),
-                snapshot.raw.clone(),
-            ))
-        })?;
-        let message = message(&worksheet);
-        self.save(Proposal {
-            expected,
-            saved: Saved {
-                current: Some(Transfer::new(worksheet)),
-                before_import,
-            },
+        slot: Option<Target>,
+    ) -> bool {
+        let next = self.next(change);
+        self.refused.set(next.as_ref().err().copied());
+        let Ok(next) = next else { return false };
+        self.put(message.into(), Some(next), slot);
+        true
+    }
+
+    /// Puts a whole worksheet in the place of this one, with a step back.
+    pub(super) fn put(self, message: String, next: Option<Worksheet>, slot: Option<Target>) {
+        self.replace(message, slot, |saved| {
+            saved.current = next.map(Transfer::new);
+        });
+    }
+
+    fn replace(self, message: String, slot: Option<Target>, change: impl FnOnce(&mut Saved)) {
+        let before = self.saved.get_untracked();
+        self.saved.update(change);
+        let after = self.saved.get_untracked();
+        self.undo.set(Some(Undo {
             message,
-            focus,
-            undo,
+            before,
+            after,
+            slot,
+        }));
+    }
+
+    /// Opens another worksheet and keeps this one, so that it is never lost.
+    pub(super) fn import(self, transfer: Transfer) {
+        self.replace("Worksheet imported".into(), None, |saved| {
+            saved.replace(Some(transfer));
         });
-        Ok(())
     }
 
-    pub fn report_validation(self, result: Result<(), &'static str>) {
-        if let Err(error) = result {
-            self.pending.set(None);
-            self.failure.set(Some(Failure::Validation(error.into())));
-        }
-    }
-
-    pub fn create(self, worksheet: Worksheet) {
-        self.submit(
-            move |saved| {
-                if saved.current.is_some() {
-                    return Err("A worksheet already exists.");
-                }
-                saved.current = Some(Transfer::new(worksheet));
-                Ok(())
-            },
-            "Worksheet created.".into(),
-            Some("worksheet-prepare".into()),
-            false,
-        );
-    }
-
-    pub fn import(self, transfer: Transfer) {
-        self.submit(
-            move |saved| {
-                saved.before_import = Some(ImportBackup {
-                    worksheet: saved.current.replace(transfer),
-                });
-                Ok(())
-            },
-            "Worksheet imported.".into(),
-            Some("worksheet-heading".into()),
-            false,
-        );
-    }
-
-    /// Exchanges the worksheet and the copy that the latest reset, import or restore kept, so the
-    /// worksheet that leaves the page is never lost.
-    pub fn restore_previous(self) {
-        self.submit(
-            exchange_backup,
-            "Previous worksheet restored.".into(),
-            Some("worksheet-heading".into()),
-            false,
-        );
-    }
-
-    pub fn reset(self, backup: bool) {
-        if backup {
-            self.submit(
-                |saved| {
-                    let current = saved.current.take().ok_or("Set up the worksheet first.")?;
-                    saved.before_import = Some(ImportBackup {
-                        worksheet: Some(current),
-                    });
-                    Ok(())
-                },
-                "Worksheet reset.".into(),
-                Some("worksheet-heading".into()),
-                false,
-            );
-            return;
-        }
-        if let Some((_, raw)) = untrack(|| self.corrupt()) {
-            self.save(Proposal {
-                expected: Some(raw),
-                saved: Saved::default(),
-                message: "Worksheet reset.".into(),
-                focus: Some("worksheet-heading".into()),
-                undo: false,
-            });
-        }
-    }
-
-    pub fn undo(self) {
-        let Some(previous) = self.undo.get_untracked() else {
-            return;
-        };
-        let focus = row_focus(previous.focus.as_deref())
-            .map(super::read_id)
-            .or(previous.focus)
-            .or_else(|| Some("worksheet-heading".into()));
-        self.submit(
-            move |saved| {
-                let mut transfer = previous.transfer;
-                if let Some(current) = &saved.current {
-                    transfer.worksheet.keep_row_keys_from(&current.worksheet);
-                }
-                saved.current = Some(transfer);
-                Ok(())
-            },
-            "Previous worksheet restored.".into(),
-            focus,
-            false,
-        );
-    }
-
-    fn save(self, proposal: Proposal) {
-        if self.busy.get_untracked() {
-            return;
-        }
-        let undo = if proposal.undo {
-            self.snapshot.with_untracked(|snapshot| {
-                let transfer = snapshot.as_ref()?.saved.current.clone()?;
-                Some(Undo {
-                    transfer,
-                    focus: proposal.focus.clone(),
-                })
-            })
-        } else {
-            None
-        };
-        focus_guard::begin_work();
-        let mut ticket = Some(FocusTicket::take());
-        self.busy.set(true);
-        self.pending.set(None);
-        self.failure.set(None);
-        self.status.set(String::new());
-        spawn_local(async move {
-            let result = saved_record::commit(
-                KEY,
-                "worksheet",
-                proposal.expected.as_deref(),
-                &proposal.saved,
-            )
-            .await;
-            match result {
-                Ok(Some(raw)) => {
-                    self.undo.try_set(undo);
-                    self.snapshot.try_set(Some(Snapshot {
-                        raw: Some(raw),
-                        saved: proposal.saved,
-                    }));
-                    self.status.try_set(proposal.message);
-                    if proposal.focus.is_some() {
-                        ticket = None;
-                    }
-                    self.focus.try_set(proposal.focus);
-                }
-                Ok(None) => {
-                    self.clear_edit_state();
-                    // Block stale edits until Retry loads the latest saved worksheet.
-                    self.snapshot.try_set(None);
-                    self.failure.try_set(Some(Failure::Retryable(
-                        "The worksheet changed in another tab. Retry to load it.".into(),
-                    )));
-                }
-                Err(failure) => {
-                    if matches!(failure, Failure::Retryable(_)) {
-                        self.pending.try_set(Some(proposal));
-                    }
-                    self.failure.try_set(Some(failure));
-                }
-            }
-            self.finish(ticket);
+    pub(super) fn reset(self) {
+        self.replace("Worksheet removed".into(), None, |saved| {
+            saved.replace(None)
         });
+    }
+
+    /// The classes of the worksheet on the page and of the kept copy that an import or a removal
+    /// would lose, as the device keeps one.
+    pub(super) fn loses(self) -> Option<(String, String)> {
+        self.saved.with_untracked(|saved| {
+            let current = saved.current.as_ref()?.worksheet.roster_summary();
+            Some((current, saved.loses()?.worksheet.roster_summary()))
+        })
+    }
+
+    /// Exchanges the worksheet and its kept copy.
+    pub(super) fn restore_previous(self) {
+        self.replace("Previous worksheet restored".into(), None, exchange_backup);
+    }
+
+    /// Clears a record that cannot be read.
+    pub(super) fn delete(self) {
+        self.saved.set(Saved::default());
+        self.undo.set(None);
+        self.keeper.overwrite();
+    }
+
+    /// The message of the action that can be taken back. A later change ends it.
+    pub(super) fn undo_message(self) -> Option<String> {
+        self.undo.with(|undo| {
+            let undo = undo.as_ref()?;
+            let stands = self.saved.with(|saved| *saved == undo.after);
+            stands.then(|| undo.message.clone())
+        })
+    }
+
+    /// Takes the last action back, and says which slot it had filled.
+    pub(super) fn undo(self) -> Option<Target> {
+        let undo = self.undo.try_update(Option::take).flatten()?;
+        let mut before = undo.before;
+        if let (Some(before), Some(after)) = (&mut before.current, &undo.after.current) {
+            before.worksheet.keep_row_keys_from(&after.worksheet);
+        }
+        self.saved.set(before);
+        undo.slot
+    }
+
+    pub(super) fn say(self, text: String) {
+        self.spoken.set(Some(text));
     }
 }
 
-fn exchange_backup(saved: &mut Saved) -> Result<(), &'static str> {
-    let backup = saved
-        .before_import
-        .take()
-        .ok_or("There is no previous worksheet.")?;
+fn on_take(
+    take: impl Fn(String) -> Result<(), String> + Send + Sync + 'static,
+) -> Callback<String, Result<(), String>> {
+    Callback::new(take)
+}
+
+fn exchange_backup(saved: &mut Saved) {
+    let Some(backup) = saved.before_import.take() else {
+        return;
+    };
     let replaced = std::mem::replace(&mut saved.current, backup.worksheet);
     saved.before_import = replaced.map(|worksheet| ImportBackup {
         worksheet: Some(worksheet),
     });
-    Ok(())
-}
-
-fn row_focus(id: Option<&str>) -> Option<u32> {
-    let id = id?;
-    id.strip_prefix("worksheet-read-")
-        .or_else(|| id.strip_prefix("worksheet-action-"))?
-        .parse()
-        .ok()
 }
 
 #[cfg(test)]
 mod tests {
+    use cast_iron_schema::EntryId;
+
     use super::*;
-    use crate::spellcasting::Style;
+    use crate::spellcasting::ClassDraft;
 
-    #[test]
-    fn saved_snapshot_keeps_undo_until_the_record_changes() {
-        Owner::new().with(|| {
-            Session::provide();
-            let session = expect_context::<Session>();
-            let transfer = Transfer::new(
-                Worksheet::new_simple(Style::Individual, "Wizard".into(), true, 1, 2, false)
-                    .unwrap(),
-            );
-            let raw = serde_json::to_string(&Saved {
-                current: Some(transfer.clone()),
-                before_import: None,
-            })
-            .unwrap();
-            session.accept_saved(Some(raw.clone()));
-            session.undo.set(Some(Undo {
-                transfer,
-                focus: None,
-            }));
-            session.accept_saved(Some(raw));
-            assert!(session.global_undo());
-            assert!(session.current().is_some());
-
-            session.accept_saved(None);
-            assert!(!session.global_undo());
-            assert!(session.ready());
-            assert!(session.current().is_none());
-        });
+    fn sheet(list: &str) -> Worksheet {
+        let mut draft = ClassDraft::new();
+        let start = draft.clone();
+        draft.choose_list(list.into());
+        draft.count(&start, None, 1, 2);
+        draft.save(&start, None, None).unwrap()
     }
 
     #[test]
-    fn retry_stays_on_the_page_while_it_runs_and_buttons_wait() {
+    fn an_action_can_be_taken_back_until_the_next_change() {
         Owner::new().with(|| {
-            Session::provide();
-            let session = expect_context::<Session>();
-            let waits = session.waits();
-            assert!(!session.shows_retry());
-            assert_eq!(waits(), None);
-
-            session
-                .failure
-                .set(Some(Failure::Retryable("Could not save.".into())));
-            assert!(session.shows_retry());
-
-            // What Retry does before the store answers.
-            session.retrying.set(true);
-            session.busy.set(true);
-            session.failure.set(None);
-            assert!(session.shows_retry());
-            assert_eq!(waits(), Some("true"));
-
-            // A press while it runs starts nothing and keeps no error.
-            session.reset(true);
+            let session = Session::new();
+            session.put("Created".into(), Some(sheet("Cleric")), None);
+            let keys: Vec<u32> = session
+                .with(|sheet| sheet.level(1).unwrap().rows.iter().map(|r| r.key).collect())
+                .unwrap_or_default();
+            assert!(session.act("Removed", Change::Remove(1, keys[0]), None));
+            assert_eq!(session.undo_message().unwrap(), "Removed");
             session.undo();
-            session.retry();
-            assert!(session.pending.get().is_none());
-            assert_eq!(session.error(), None);
+            assert_eq!(
+                session.with(|sheet| sheet.level(1).unwrap().rows.len()),
+                Some(2)
+            );
+            assert_eq!(session.undo_message(), None);
 
-            session.finish(None);
-            assert!(!session.shows_retry());
-            assert_eq!(waits(), None);
+            assert!(session.act("Removed", Change::Remove(1, keys[0]), None));
+            assert!(session.change(Change::GiveUp(1, keys[1])));
+            assert_eq!(session.undo_message(), None);
+            // What cannot be done says why and changes nothing.
+            assert!(!session.change(Change::GiveUp(1, keys[1])));
+            assert!(session.refused.get().is_some());
         });
     }
 
     #[test]
-    fn restoring_the_previous_worksheet_keeps_the_replaced_one() {
-        let transfer = |list: &str| {
-            Transfer::new(
-                Worksheet::new_simple(Style::Individual, list.into(), false, 1, 2, false).unwrap(),
-            )
-        };
-        let backup = |worksheet| Some(ImportBackup { worksheet });
-        let (cleric, sorcerer) = (transfer("Cleric"), transfer("Sorcerer"));
-        let mut saved = Saved {
-            current: Some(sorcerer.clone()),
-            before_import: backup(Some(cleric.clone())),
-        };
-        exchange_backup(&mut saved).unwrap();
-        assert_eq!(saved.current, Some(cleric.clone()));
-        assert_eq!(saved.before_import, backup(Some(sorcerer.clone())));
-        exchange_backup(&mut saved).unwrap();
-        assert_eq!(saved.current, Some(sorcerer.clone()));
-
-        // After a reset the page is empty, so there is nothing to keep.
-        let mut saved = Saved {
-            current: None,
-            before_import: backup(Some(cleric.clone())),
-        };
-        exchange_backup(&mut saved).unwrap();
-        assert_eq!(saved.current, Some(cleric));
-        assert_eq!(saved.before_import, None);
-        assert!(exchange_backup(&mut saved).is_err());
-
-        // The copy of a first import is an empty page.
-        let mut saved = Saved {
-            current: Some(sorcerer.clone()),
-            before_import: backup(None),
-        };
-        exchange_backup(&mut saved).unwrap();
-        assert_eq!(saved.current, None);
-        assert_eq!(saved.before_import, backup(Some(sorcerer)));
+    fn undo_goes_when_the_record_of_another_tab_comes() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            session.put("Created".into(), Some(sheet("Cleric")), None);
+            assert!(session.undo_message().is_some());
+            let other = Saved {
+                current: Some(Transfer::new(sheet("Druid"))),
+                ..Saved::default()
+            };
+            session.keeper.show(&serde_json::to_string(&other).unwrap());
+            assert_eq!(session.undo_message(), None);
+            assert_eq!(session.with(Worksheet::roster_summary).unwrap(), "Druid 1");
+        });
     }
 
     #[test]
-    fn accepting_a_finished_read_after_disposal_is_safe() {
-        let owner = Owner::new();
-        let session = owner.with(|| {
-            Session::provide();
-            expect_context::<Session>()
+    fn a_spellbook_says_when_it_is_full() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            let mut full = sheet("Wizard");
+            let spell = |at| EntryId::parse(format!("ref/spell/number-{at}")).unwrap();
+            full.book = (1..512).map(spell).collect();
+            session.put("Created".into(), Some(full), None);
+            assert!(session.change(Change::Record(spell(512))));
+            assert!(!session.change(Change::Record(spell(513))));
+            assert_eq!(
+                session.refused.get(),
+                Some("A spellbook holds 512 spells at most.")
+            );
+            assert!(session.act("Removed", Change::Forget(spell(1)), None));
+            assert!(session.change(Change::Record(spell(513))));
+            assert_eq!(session.refused.get(), None);
         });
-        owner.cleanup();
-        session.accept_saved(Some("{invalid".into()));
-        assert!(session.snapshot.try_get_untracked().is_none());
+    }
+
+    #[test]
+    fn the_worksheet_that_leaves_the_page_is_kept() {
+        Owner::new().with(|| {
+            let session = Session::new();
+            session.put("Created".into(), Some(sheet("Cleric")), None);
+            session.import(Transfer::new(sheet("Sorcerer")));
+            let shown = || session.with(Worksheet::roster_summary);
+            assert_eq!(shown().unwrap(), "Sorcerer 1");
+            assert_eq!(session.backup().unwrap(), "Cleric 1");
+            session.restore_previous();
+            assert_eq!(shown().unwrap(), "Cleric 1");
+            assert_eq!(session.backup().unwrap(), "Sorcerer 1");
+            session.reset();
+            assert_eq!(shown(), None);
+            assert_eq!(session.backup().unwrap(), "Cleric 1");
+            // Nothing is lost while the page is empty, and an import leaves the kept copy there.
+            assert_eq!(session.loses(), None);
+            session.import(Transfer::new(sheet("Druid")));
+            assert_eq!(session.backup().unwrap(), "Cleric 1");
+            let lost = session.loses().unwrap();
+            assert_eq!((&*lost.0, &*lost.1), ("Druid 1", "Cleric 1"));
+            session.undo();
+            assert_eq!(shown(), None);
+            // An empty page keeps no copy of itself.
+            session.restore_previous();
+            assert_eq!(shown().unwrap(), "Cleric 1");
+            assert_eq!(session.backup(), None);
+            session.undo();
+            assert_eq!(shown(), None);
+        });
     }
 }

@@ -22,7 +22,7 @@ const RELEASE = DEV ? null : SHELL_RELEASE;
 const SHELL_PREFIX = "cast-iron-shell-";
 const SHELL_CACHE = SHELL_PREFIX + VERSION;
 
-// All URLs are relative to the scope, so the app works at / and at /cast-iron/.
+// All URLs are relative to the scope, so one build works at / and in any folder.
 const SCOPE = self.registration.scope;
 const scoped = (path) => new URL(path, SCOPE).href;
 const SHELL_URLS = new Map(DEV ? [] : SHELL_FILES.map(([path, sha]) => [scoped(path), sha]));
@@ -128,7 +128,9 @@ self.addEventListener("fetch", (event) => {
   if (path.startsWith("content/")) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(serveIndex(request));
+    // index.html names its files relative to its own address, so it only works in the folder of
+    // the scope. A deeper address goes there first; the browser keeps the #/ part.
+    event.respondWith(path.includes("/") ? Response.redirect(SCOPE) : serveIndex(request));
   } else if (SHELL_URLS.has(url.origin + url.pathname)) {
     event.respondWith(cacheFirst(request, url.origin + url.pathname));
   }

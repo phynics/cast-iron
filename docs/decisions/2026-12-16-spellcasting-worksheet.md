@@ -1,8 +1,8 @@
 ---
 title: "Spellcasting worksheet records player decisions"
 date: 2026-12-16
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-25-spellcasting-shows-the-slots-left"]
 issues: [811]
 prs: []
 area: ui
