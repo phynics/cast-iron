@@ -4,7 +4,7 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::attack_routine::*;
-use crate::focus_guard::{focus_after_render, focus_by_id};
+use crate::focus_guard::focus_by_id;
 use crate::route::Route;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
@@ -15,6 +15,7 @@ use crate::views::util::set_title;
 mod character;
 mod editor;
 mod forms;
+mod picker;
 mod roll;
 mod session;
 mod turn;
@@ -44,6 +45,8 @@ struct Page {
     named: RwSignal<roll::NamedDraft>,
     /// The form on screen was put away before, and the reader asked for another.
     form_waits: RwSignal<bool>,
+    dropped: RwSignal<Option<forms::Dropped>>,
+    shelf: RwSignal<picker::Shelf>,
 }
 
 impl Page {
@@ -160,6 +163,8 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         change: RwSignal::new(roll::ChangeDraft::default()),
         named: RwSignal::new(roll::NamedDraft::default()),
         form_waits: RwSignal::new(false),
+        dropped: RwSignal::new(None),
+        shelf: RwSignal::new(picker::Shelf::Closed),
     };
     // The reader followed a link in the sum of a roll and comes back.
     if session.sum_open.get_untracked() {
@@ -181,6 +186,11 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
                 .set(sheet.with_untracked(Worksheet::has_no_values));
         }
     });
+    // The way back from dropped input ends with the next change, as every Undo does.
+    crate::views::util::effect(move || {
+        sheet.track();
+        page.dropped.set(None);
+    });
     let corrupt = memo(move || session.corrupt());
     let tool = live(move || {
         if ready.get() && corrupt.with(Option::is_none) {
@@ -193,6 +203,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         page.kept_notice::<Draft>(),
         page.kept_notice::<roll::ChangeDraft>(),
         page.kept_notice::<roll::NamedDraft>(),
+        page.dropped_notice(),
         derive(move || undo_notice(page)),
     ];
     let head = view! {

@@ -689,8 +689,10 @@ fn an_index_loads_in_steps_that_each_read_one_section_once() {
         let mut at = IndexLoader::HEADER_LEN;
         let mut more = true;
         while more {
+            let wanted = loader.wants();
             more = loader
                 .step(|range| {
+                    assert_eq!(range, wanted, "what a caller that reads ahead holds");
                     assert_eq!(range.start, at, "sections in order, without a gap");
                     at = range.end;
                     bytes[range].to_vec()

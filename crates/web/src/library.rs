@@ -24,7 +24,8 @@ use cast_iron_schema::{
     FeatPrerequisites, LEGACY_SECTIONS_FILE, LegacySections, LegalNotices, ManifestFile,
     OPTION_GROUPS_FILE, OptionGroupIndex, RELATIONS_FILE, REPLACES_FILE, RelationIndex,
     RelationLabel, ReplacesIndex, RetirementReason, RuleEntry, SPELL_LISTS_FILE, SourceInfo,
-    SpellLists, TRADES_FILE, TradeIndex, backlink_shard, backlink_shard_path,
+    SpellLists, TRADES_FILE, TradeIndex, WeaponEntry, backlink_shard, backlink_shard_path,
+    can_state_weapon,
 };
 use cast_iron_search::{Hit, IndexLoader, Query, SearchIndex};
 use futures::FutureExt;
@@ -883,6 +884,28 @@ impl Library {
             .collect())
     }
 
+    /// The entries of the active books that state a weapon. It reads the few shards that can hold
+    /// one, past the cache of [`Self::entry`]: the text of the entries is not kept.
+    pub async fn weapons(&self) -> Result<Vec<WeaponEntry>, LibraryError> {
+        let items = self.entries_of_kind(EntryKind::Item);
+        let mut paths: Vec<&str> = items
+            .filter(|stub| can_state_weapon(&stub.id))
+            .map(|stub| stub.shard.as_str())
+            .collect();
+        cast_iron_sort::sort(&mut paths);
+        paths.dedup();
+        let mut weapons = Vec::new();
+        for path in paths {
+            let entries: Vec<WeaponEntry> =
+                read_json(&self.0.cache, &self.0.manifest, path).await?;
+            weapons.extend(
+                (entries.into_iter())
+                    .filter(|entry| entry.weapon.is_some() && self.is_entry_active(&entry.id)),
+            );
+        }
+        Ok(weapons)
+    }
+
     async fn shard(&self, path: &str) -> Result<Rc<Vec<RuleEntry>>, LibraryError> {
         let shard = self.shard_once(path).await?;
         self.0
@@ -931,44 +954,41 @@ impl Library {
     }
 
     async fn load_index(&self) -> Result<Rc<SearchIndex>, LibraryError> {
-        let read_started = diagnostics::now();
-        let bytes = read_file_bytes(&self.0.cache, &self.0.manifest, "search.bin").await?;
-        let stored_bytes = manifest_row(&self.0.manifest, "search.bin")
-            .map_or(u64::from(bytes.length()), |row| row.bytes);
-        let read_ms = diagnostics::now() - read_started;
+        let mut started = diagnostics::now();
         // The file stays outside the WASM memory, which never shrinks. Each step copies in what it
         // reads, and the pause after it lets the browser answer the reader.
-        let part = |range: std::ops::Range<usize>| {
-            bytes
-                .subarray(range.start as u32, range.end as u32)
-                .to_vec()
-        };
+        let mut file = SequentialFile::open(&self.0.cache, &self.0.manifest, "search.bin").await?;
         let corrupt = |e: cast_iron_search::IndexError| LibraryError::Corrupt {
             path: format!("{}/search.bin", self.version()),
             message: format!("{e:?}"),
         };
-        let mut started = diagnostics::now();
+        let header = file.take(IndexLoader::HEADER_LEN.min(file.len)).await?;
+        let mut read_ms = diagnostics::now() - started;
+        let legacy = self.0.manifest.schema_version < 9;
+        let mut loader = SearchIndex::loader(file.len, &header, legacy).map_err(corrupt)?;
         let mut decode_ms = 0.0;
-        let mut loader = SearchIndex::loader(
-            bytes.length() as usize,
-            &part(0..IndexLoader::HEADER_LEN),
-            self.0.manifest.schema_version < 9,
-        )
-        .map_err(corrupt)?;
-        while loader.step(part).map_err(corrupt)? {
+        loop {
+            started = diagnostics::now();
+            let bytes = file.take(loader.wants().len()).await?;
+            read_ms += diagnostics::now() - started;
+            started = diagnostics::now();
+            let more = loader.step(|_| bytes).map_err(corrupt)?;
             decode_ms += diagnostics::now() - started;
             crate::js::sleep(0).await;
-            started = diagnostics::now();
+            if !more {
+                break;
+            }
         }
+        let (bytes, stored_bytes) = (file.len as u64, file.stored_len);
+        file.finish().await?;
+        started = diagnostics::now();
         let mut index = loader.finish().map_err(corrupt)?;
         diagnostics::mark_index_load(IndexLoad {
             read_ms,
             decode_ms: decode_ms + diagnostics::now() - started,
-            bytes: u64::from(bytes.length()),
+            bytes,
             stored_bytes,
         });
-        drop(bytes);
-        crate::js::sleep(0).await;
         // Equal relevance orders by product line; equal relevance + product line orders by
         // latest printing; extra member books let book filters/chips see every printing (#790).
         index.configure(
@@ -1448,6 +1468,72 @@ async fn read_file_bytes(
         }
     }
     Ok(bytes)
+}
+
+/// A file of the library that is read from its start to its end. Where the browser can decode a
+/// gzip stream, the decoded file is never in memory as a whole.
+struct SequentialFile {
+    logical: String,
+    /// The decoded size.
+    len: usize,
+    /// The size in the cache.
+    stored_len: u64,
+    stream: crate::js::FileStream,
+}
+
+impl SequentialFile {
+    async fn open(
+        cache: &Cache,
+        manifest: &ContentManifest,
+        relative: &str,
+    ) -> Result<Self, LibraryError> {
+        let logical = format!("{}/{relative}", manifest.content_version);
+        let row = manifest_row(manifest, relative)
+            .ok_or_else(|| LibraryError::Missing(logical.clone()))?;
+        let (len, stream) = match &row.gzip {
+            Some(decoded) if crate::js::gunzip_supported() => {
+                let stream = content_cache::stream_gunzip(cache, &row.path)
+                    .await
+                    .map_err(LibraryError::Storage)?
+                    .ok_or_else(|| LibraryError::Missing(row.path.clone()))?;
+                (decoded.bytes, stream)
+            }
+            _ => {
+                let bytes = read_file_bytes(cache, manifest, relative).await?;
+                let len = u64::from(bytes.length());
+                (len, crate::js::FileStream::whole(bytes))
+            }
+        };
+        Ok(Self {
+            logical,
+            len: usize::try_from(len).unwrap_or(usize::MAX),
+            stored_len: row.bytes,
+            stream,
+        })
+    }
+
+    fn corrupt(&self, message: String) -> LibraryError {
+        LibraryError::Corrupt {
+            path: self.logical.clone(),
+            message,
+        }
+    }
+
+    /// The next `len` bytes.
+    async fn take(&mut self, len: usize) -> Result<Vec<u8>, LibraryError> {
+        // The size comes from the file's own header, which nothing has checked yet.
+        if len > self.len {
+            return Err(self.corrupt("a part is larger than the file".into()));
+        }
+        let part = self.stream.take(len).await;
+        part.map_err(|message| self.corrupt(message))
+    }
+
+    /// Confirms that the whole file was read, and that it was not damaged.
+    async fn finish(mut self) -> Result<(), LibraryError> {
+        let end = self.stream.finish().await;
+        end.map_err(|message| self.corrupt(message))
+    }
 }
 
 /// [`read_file_bytes`] for a file that is parsed whole.

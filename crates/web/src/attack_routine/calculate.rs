@@ -12,8 +12,6 @@ pub(crate) struct Breakdown {
     pub(crate) base: String,
     crit: String,
     pub(crate) arrows: bool,
-    attack_ability: Option<usize>,
-    damage_ability: Option<usize>,
 }
 
 impl Breakdown {
@@ -28,13 +26,6 @@ impl Breakdown {
             text.push_str(&format!(", {} {label}", signed(*value)));
         }
         text
-    }
-
-    pub(crate) fn ability_terms(&self) -> [Option<&(String, i32)>; 2] {
-        [
-            self.attack_ability.map(|index| &self.attack[index]),
-            self.damage_ability.map(|index| &self.damage[index]),
-        ]
     }
 
     /// The base damage with its numbers: `1d8+9`.
@@ -80,15 +71,23 @@ impl Breakdown {
 
     /// The damage of a roll in one line. A condition is no part of it.
     pub(crate) fn damage_line(&self) -> String {
-        self.damage(false)
+        self.with_crit(self.damage(false))
     }
 
     /// The damage of a roll, with what a condition adds to it.
     pub(crate) fn damage_text(&self) -> String {
-        self.damage(true)
+        self.with_crit(self.damage(true))
     }
 
-    fn damage(&self, conditions: bool) -> String {
+    fn with_crit(&self, damage: String) -> String {
+        match self.crit_text().as_str() {
+            "" => damage,
+            crit => format!("{damage}, {crit}"),
+        }
+    }
+
+    /// The damage, without the critical.
+    pub(crate) fn damage(&self, conditions: bool) -> String {
         let mut text = self.damage_per_hit();
         for extra in self.extras(Timing::Roll) {
             push_extra(&mut text, extra);
@@ -102,11 +101,6 @@ impl Breakdown {
                 push_extra(&mut text, extra);
                 text.push_str(" (conditional)");
             }
-        }
-        let crit = self.crit_text();
-        if !crit.is_empty() {
-            text.push_str(", ");
-            text.push_str(&crit);
         }
         text
     }
@@ -909,7 +903,6 @@ impl Worksheet {
             slot.step,
         );
         if attack != Ability::None {
-            result.attack_ability = Some(result.attack.len());
             result
                 .attack
                 .push((attack.label().into(), self.ability(attack)));
@@ -1016,7 +1009,6 @@ impl Worksheet {
         }
 
         if damage != Ability::None {
-            result.damage_ability = Some(result.damage.len());
             let (label, cap) = match (slot.use_, damage, weapon.family) {
                 (Use::Projectile, Ability::Strength, Family::Bow) => ("Strength", 0),
                 (Use::Projectile, Ability::Strength, Family::Composite) => {

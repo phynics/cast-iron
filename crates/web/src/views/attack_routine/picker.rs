@@ -1,0 +1,134 @@
+//! The weapons of the library, from which the weapon form takes one.
+
+use std::sync::Arc;
+
+use super::*;
+use crate::library::{Library, use_library};
+
+/// The weapons that the list shows at first, and that `Show more weapons` adds.
+const PAGE_SIZE: usize = 40;
+
+/// The list of weapons. It is read when the form first shows it.
+#[derive(Clone)]
+pub(super) enum Shelf {
+    Closed,
+    Loading,
+    Open(Arc<Vec<Found>>),
+    /// Why the library cannot be read.
+    Failed(&'static str),
+}
+
+impl Shelf {
+    fn all(&self) -> &[Found] {
+        match self {
+            Self::Open(all) => all,
+            _ => &[],
+        }
+    }
+}
+
+fn load(page: Page, library: Library) {
+    page.shelf.set(Shelf::Loading);
+    leptos::task::spawn_local(async move {
+        let read = match library.weapons().await {
+            Ok(entries) => Shelf::Open(Arc::new(shelf(entries))),
+            Err(error) => Shelf::Failed(error.reader_message()),
+        };
+        page.shelf.try_set(read);
+    });
+}
+
+pub(super) fn picker(page: Page) -> AnyView {
+    let library = use_library();
+    let shelf = page.shelf;
+    if shelf.with_untracked(|shelf| matches!(shelf, Shelf::Closed | Shelf::Failed(_))) {
+        load(page, library.clone());
+    }
+    let is_small = (page.session.sheet).with_untracked(|s| takes_small(s.who.size));
+    let query = RwSignal::new(String::new());
+    let limit = RwSignal::new(PAGE_SIZE);
+    let found = memo(move || {
+        let query = query.get();
+        shelf.with(|shelf| find(shelf.all(), &query))
+    });
+    let shown = derive(move || {
+        let limit = limit.get();
+        found.with(|found| found.iter().take(limit).copied().collect::<Vec<_>>())
+    });
+    let row = move |place: u32| {
+        let Some(found) = shelf.with_untracked(|shelf| shelf.all().get(place as usize).cloned())
+        else {
+            return ().into_any();
+        };
+        let weapon = found.weapon(is_small);
+        let press = move |_| page.pick(found.clone(), is_small);
+        Row::open(weapon.name.clone(), on(press))
+            .value(weapon_line(&weapon))
+            .view()
+    };
+    let status = derive(move || {
+        shelf.with(|shelf| match shelf {
+            Shelf::Closed | Shelf::Loading => "Loading weapons…".to_string(),
+            Shelf::Failed(why) => why.to_string(),
+            Shelf::Open(all) if all.is_empty() => {
+                "Your library states no weapon values. Update it in Settings.".into()
+            }
+            Shelf::Open(_) => {
+                let count = found.with(Vec::len);
+                crate::fmt::pluralize(count, "weapon", "weapons")
+            }
+        })
+    });
+    let has_some = derive(move || shelf.with(|shelf| !shelf.all().is_empty()));
+    let failed = derive(move || shelf.with(|shelf| matches!(shelf, Shelf::Failed(_))));
+    let none = derive(move || {
+        let is_empty = found.with(Vec::is_empty);
+        has_some.get() && is_empty
+    });
+    let own = move |what: &'static str, natural: bool| {
+        let name =
+            derive(move || format!("Add “{}” as {what}", query.with(|q| q.trim().to_string())));
+        let press = move |_| page.name_own(query.with_untracked(|q| q.trim().to_string()), natural);
+        Row::act(name, on(press)).view()
+    };
+    let find = move |event| {
+        query.set(event_target_value(&event));
+        limit.set(PAGE_SIZE);
+    };
+    let retry = move |_| {
+        // The button goes away with its press.
+        page.sheets.focus_title();
+        load(page, library.clone());
+    };
+    vec![
+        view! {
+            <input type="search" class="tool-find" aria-label="Find a weapon" placeholder="Find a weapon" autofocus
+                autocomplete="off" autocapitalize="off" spellcheck="false" on:input=find />
+        }
+        .into_fresh(),
+        view! { <p class="tool-note" class:sr-only=move || has_some.get() role="status">{words(status)}</p> }
+            .into_fresh(),
+        when(failed, vec![button("btn", "Retry", on(retry))]),
+        when(
+            derive(move || found.with(|found| !found.is_empty())),
+            vec![rows(vec![keyed(shown, row)])],
+        ),
+        when(
+            derive(move || found.with(Vec::len) > limit.get()),
+            vec![button(
+                "btn",
+                "Show more weapons",
+                on(move |_| limit.update(|limit| *limit += PAGE_SIZE)),
+            )],
+        ),
+        when(
+            none,
+            vec![rows(vec![
+                unusable("Not in the library", ""),
+                own("my own weapon", false),
+                own("a natural attack", true),
+            ])],
+        ),
+    ]
+    .into_any()
+}

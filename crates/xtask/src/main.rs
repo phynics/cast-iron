@@ -480,6 +480,19 @@ fn entries_round_trip(content: &Path) -> Result {
                 again.len()
             ));
         }
+        let hidden = read.iter().find(|entry| {
+            let states = |weapon: &cast_iron_schema::WeaponFields| {
+                !weapon.damage.is_empty() && !weapon.critical.is_empty()
+            };
+            entry.weapon.as_deref().is_some_and(states)
+                && !cast_iron_schema::can_state_weapon(&entry.id)
+        });
+        if let Some(entry) = hidden {
+            return Err(format!(
+                "{} is a weapon that Attack routine cannot find: add its kind of id to `can_state_weapon` (crates/schema/src/equipment.rs)",
+                entry.id
+            ));
+        }
         shards += 1;
         entries += read.len();
     }
