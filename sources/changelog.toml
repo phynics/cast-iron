@@ -33,6 +33,7 @@ app = [
   "Recent searches and the update switch survive a storage failure.",
   "Recently viewed pages are no longer lost when the device cannot read them.",
   "After an app update, the app checks for new rules at once.",
+  "Dark in Settings has the same background as a dark system.",
 ]
 library = []
 
