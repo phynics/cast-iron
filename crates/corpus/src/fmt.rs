@@ -7,7 +7,7 @@
 
 use crate::books::{BOOKS_DIR, BookLayout};
 use crate::config::write_config;
-use crate::entry::{entry_path, write_entry};
+use crate::entry::{entry_path, write_entry_with_access};
 use crate::error::Error;
 use crate::files::{
     write_aliases, write_books, write_curated_book, write_exclusions, write_history, write_legal,
@@ -112,7 +112,7 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
         let stored = &corpus.entries[entry.id.as_str()];
         compare(
             entry_path(&entry.id),
-            write_entry(entry, &corpus.config),
+            write_entry_with_access(entry, &stored.access, &corpus.config),
             &stored.text,
         );
     }
@@ -177,6 +177,7 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
 mod tests {
     use super::*;
     use crate::config::write_config;
+    use crate::entry::write_entry;
     use crate::files::{write_books, write_exclusions, write_legal};
     use crate::testkit::{corpus, heading, link, paragraph, rule};
     #[test]
@@ -205,6 +206,22 @@ mod tests {
             fs::read_to_string(dir.join("entries/rule/a.md")).unwrap(),
             canonical
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fmt_keeps_the_access_marks() {
+        let dir = temp_dir("access");
+        let source = corpus(vec![rule("ref/rule/a", vec![])]);
+        let marks = [cast_iron_schema::access::Access {
+            who: None,
+            name: Some("Varisia".into()),
+            strength: cast_iron_schema::access::AccessStrength::Typical,
+        }];
+        let marked =
+            write_entry_with_access(&source.entries["ref/rule/a"].entry, &marks, &source.config);
+        write_tree(&dir, &source, &[("entries/rule/a.md", &marked)]);
+        assert!(format_corpus(&dir, true).unwrap().changes.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

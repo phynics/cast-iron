@@ -3,9 +3,9 @@
 use cast_iron_content_compiler::corpus_build::{compile_corpus, compile_corpus_with_slots};
 use cast_iron_content_compiler::pipeline::Failure;
 use cast_iron_corpus::{
-    Config, Exclusions, SPLIT_BOOKS_FORMAT, entry_path, write_books, write_config,
-    write_curated_book, write_entry, write_exclusions, write_history, write_legal,
-    write_publications,
+    Config, Exclusions, SPLIT_BOOKS_FORMAT, entry_path, read_entry, write_books, write_config,
+    write_curated_book, write_entry, write_entry_with_access, write_exclusions, write_history,
+    write_legal, write_publications,
 };
 use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, ContentManifest, CoverageHistory, EntryId, EntryKind,
@@ -1918,4 +1918,234 @@ fn race_facts_and_summary_lines_leave_the_entries_and_reach_their_files() {
         notes.contains("relations checked for 0, not checked for 1"),
         "{notes}"
     );
+}
+
+/// Rows of the rule lists and mythic lines (phynics/cast-iron#1168): the library entry keeps
+/// `none`, `rule-lists.json` and `lists.json` carry the rows, an installed app accepts the
+/// manifest, and two compiles give the same bytes.
+#[test]
+fn rule_list_rows_leave_the_entries_and_reach_their_files() {
+    use cast_iron_schema::rule_lists::{ListRowFields, RuleList, RuleLists};
+    use cast_iron_schema::{
+        Relation, RelationKind, RelationLabel, SpellFields, SpellLevel, SpellSummary,
+    };
+    let corpus = temp("rule-lists-corpus");
+    write_corpus(&corpus);
+    let id = |value: &str| EntryId::parse(value).unwrap();
+    let text = |value: &str| Block::Paragraph {
+        style: ParagraphStyle::Normal,
+        content: vec![Inline::text(value)],
+    };
+    let bold = |value: &str| Inline::Strong {
+        c: vec![Inline::text(value)],
+    };
+    let heading = |value: &str| Block::Heading {
+        level: 2,
+        anchor: None,
+        content: vec![Inline::text(value)],
+    };
+    let row = |list, summary: Option<&str>| {
+        TypedFields::ListRow(ListRowFields {
+            list,
+            summary: summary.map(|line| SpellSummary {
+                text: line.into(),
+                written: true,
+                ..Default::default()
+            }),
+        })
+    };
+    // The two rows replace the two rules of the synthetic corpus, which its book places.
+    let mut ritual = typed_entry(
+        "ref/rule/grapple",
+        EntryKind::Rule,
+        "A Ritual",
+        vec![
+            Block::Paragraph {
+                style: ParagraphStyle::Normal,
+                content: vec![
+                    bold("School"),
+                    Inline::text(" divination; "),
+                    bold("Level"),
+                    Inline::text(" 4"),
+                ],
+            },
+            heading("Effect"),
+            text("The ritual opens a door. More."),
+        ],
+        row(RuleList::Ritual, None),
+        vec![],
+    );
+    ritual.parent = Some(id("ref/rule/combat"));
+    let grab = typed_entry(
+        "ref/rule/combat",
+        EntryKind::Rule,
+        "Grab",
+        vec![
+            heading("Grab (Ex or Su)"),
+            text("It grabs. More."),
+            Block::Paragraph {
+                style: ParagraphStyle::Normal,
+                content: vec![Inline::Link {
+                    target: id("ref/rule/armor-class"),
+                    anchor: None,
+                    c: vec![Inline::text("AC")],
+                }],
+            },
+        ],
+        row(RuleList::UniversalMonsterRule, Some("A free grapple.")),
+        vec![],
+    );
+    let spell = typed_entry(
+        "ref/spell/a-bless",
+        EntryKind::Spell,
+        "A Bless",
+        vec![text("Allies gain courage.")],
+        TypedFields::Spell(SpellFields {
+            school: "evocation".into(),
+            levels: vec![SpellLevel {
+                class: "Wizard".into(),
+                level: 1,
+            }],
+            ..Default::default()
+        }),
+        vec![],
+    );
+    let mythic = typed_entry(
+        "ref/spell/a-bless/mythic",
+        EntryKind::Rule,
+        "A Bless, Mythic",
+        vec![text("The bonus is +2.")],
+        row(RuleList::MythicSpell, Some("The bonus grows.")),
+        vec![Relation {
+            kind: RelationKind::Addon,
+            target: id("ref/spell/a-bless"),
+            label: Some(RelationLabel::Mythic),
+        }],
+    );
+    let family = typed_entry(
+        "ref/monster/air-elemental",
+        EntryKind::Creature,
+        "Air Elemental",
+        vec![text("A cloud.")],
+        TypedFields::Creature(Box::new(cast_iron_schema::CreatureFields {
+            family_page: true,
+            ..Default::default()
+        })),
+        vec![],
+    );
+    let term = typed_entry(
+        "ref/rule/armor-class",
+        EntryKind::Rule,
+        "Armor Class",
+        vec![text("Your AC.")],
+        row(RuleList::StatTerm, Some("Touch AC. Flat-footed AC.")),
+        vec![],
+    );
+    for entry in [ritual, grab, spell, mythic, family, term] {
+        let path = corpus.join(entry_path(&entry.id));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, write_entry(&entry, &Config::default())).unwrap();
+    }
+    let compile = |name: &str| {
+        let out = temp(&format!("rule-lists-out-{name}"));
+        let reports = temp(&format!("rule-lists-reports-{name}"));
+        let outcome = compile_corpus(&corpus, &out, &reports, None, None)
+            .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
+        (out, outcome.content_version)
+    };
+    let (out, version) = compile("first");
+    let (again, _) = compile("second");
+    assert_eq!(tree(&out), tree(&again));
+    let manifest: cast_iron_schema::ContentManifest =
+        serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
+    cast_iron_schema::manifest_check::validate_manifest(&manifest).unwrap();
+    assert!(
+        manifest
+            .files
+            .iter()
+            .any(|file| file.path.ends_with("rule-lists.json.gz"))
+    );
+    let version = out.join(version);
+
+    for (path, bytes) in tree(&version) {
+        if path.starts_with("entries") && path.ends_with(".json") {
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(!text.contains("list_row"), "{path}: {text}");
+            assert!(!text.contains("family_page"), "{path}: {text}");
+        }
+    }
+    let lists: RuleLists =
+        serde_json::from_slice(&fs::read(version.join("rule-lists.json")).unwrap()).unwrap();
+    let ritual = &lists.rituals[0];
+    assert_eq!((ritual.level, ritual.school.as_str()), (4, "divination"));
+    assert_eq!(ritual.summary, "The ritual opens a door");
+    assert_eq!(lists.family_pages, [id("ref/monster/air-elemental")]);
+    let grab = &lists.universal_monster_rules[0];
+    assert_eq!(grab.ability_types, ["Ex", "Su"]);
+    assert_eq!(grab.summary, "A free grapple");
+    let term = &lists.stat_terms[0];
+    assert_eq!(term.id, id("ref/rule/armor-class"));
+    assert_eq!(term.summary, "Touch AC. Flat-footed AC");
+
+    let spells: serde_json::Value =
+        serde_json::from_slice(&fs::read(version.join("lists.json")).unwrap()).unwrap();
+    assert_eq!(
+        spells["mythic"],
+        serde_json::json!([[0, "ref/spell/a-bless/mythic", "The bonus grows"]])
+    );
+}
+
+/// `access` (phynics/cast-iron#1168): the library entries stay byte-identical, `access.json`
+/// carries the marks, and without a mark there is no file.
+#[test]
+fn access_marks_reach_their_file_and_leave_the_entries_alone() {
+    use cast_iron_schema::access::{Access, AccessIndex, AccessStrength};
+    let corpus = temp("access-corpus");
+    write_corpus(&corpus);
+    let compile = |name: &str| {
+        let out = temp(&format!("access-out-{name}"));
+        let reports = temp(&format!("access-reports-{name}"));
+        let outcome = compile_corpus(&corpus, &out, &reports, None, None)
+            .unwrap_or_else(|f| panic!("{}", f.lines.join("\n")));
+        out.join(outcome.content_version)
+    };
+    let entries = |dir: &Path| {
+        let mut files = tree(dir);
+        files.retain(|(path, _)| path.starts_with("entries"));
+        files
+    };
+    let plain = compile("plain");
+    assert!(!plain.join("access.json").exists());
+
+    let id = |value: &str| EntryId::parse(value).unwrap();
+    let marks = vec![
+        Access {
+            who: Some(id("ref/rule/combat")),
+            name: None,
+            strength: AccessStrength::Common,
+        },
+        Access {
+            who: None,
+            name: Some("Varisia".into()),
+            strength: AccessStrength::Typical,
+        },
+    ];
+    let path = corpus.join(entry_path(&id("ref/rule/grapple")));
+    let text = fs::read_to_string(&path).unwrap();
+    let entry = read_entry(
+        &entry_path(&id("ref/rule/grapple")),
+        &text,
+        &Config::default(),
+    )
+    .unwrap();
+    fs::write(
+        &path,
+        write_entry_with_access(&entry, &marks, &Config::default()),
+    )
+    .unwrap();
+    let marked = compile("marked");
+    assert_eq!(entries(&plain), entries(&marked));
+    let index: AccessIndex =
+        serde_json::from_slice(&fs::read(marked.join("access.json")).unwrap()).unwrap();
+    assert_eq!(index.entries, [(id("ref/rule/grapple"), marks)]);
 }

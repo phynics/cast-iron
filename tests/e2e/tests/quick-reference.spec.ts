@@ -76,6 +76,7 @@ const tools = [
   { name: "Dice", href: "#/quick/dice" },
   { name: "Spellcasting", href: "#/quick/spellcasting" },
   { name: "Fractional bonuses", href: "#/quick/fractional-bonuses" },
+  { name: "Encounter", href: "#/quick/encounter" },
 ] as const;
 
 test("Tools has a row for each tool and for each group of Quick reference", async ({ page }) => {
@@ -575,10 +576,10 @@ test("An empty unscoped Quick search leads with the Tools row, which typing and 
 
   // Empty and unscoped: the first option, with the muted line, in the existing row form.
   const first = quickAllOptions(page).first();
-  await expect(first).toHaveText("ToolsAttack routine · Dice · Spellcasting · Fractional bonuses · Quick reference");
+  await expect(first).toHaveText("ToolsAttack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference");
   await expect(first.locator(".quick-search-name")).toHaveText("Tools");
   await expect(first.locator(".quick-search-meta"))
-    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Quick reference");
+    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference");
   await expect(referenceRow(page)).toHaveCount(1);
   // Nothing else is highlighted until a key moves the highlight.
   await expect(quickAllOptions(page).locator("xpath=self::*[@aria-selected='true']")).toHaveCount(0);

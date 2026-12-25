@@ -233,10 +233,17 @@ installedTest("An earlier launch keeps the count of its searches when Diagnostic
   await waitReady(page);
   await waitHomeIdle(page);
   const searches = () => storedMeta(page, "diagnostics").then((stored) => stored?.launches?.at(-1)?.searches?.length ?? 0);
-  for (const [at, query] of ["grapple", "initiative", "fireball"].entries()) {
+  for (const query of ["grapple", "initiative", "fireball"]) {
     await searchFor(page, query);
-    await expect.poll(searches).toBeGreaterThan(at);
+    // The run is recorded two frames after its results are painted.
+    await page.waitForTimeout(500);
   }
+  // Leaving the page stores them, without waiting for the pause (#1137).
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await expect.poll(searches).toBeGreaterThanOrEqual(3);
   await page.goto("#/");
   await waitHomeIdle(page);
   await page.reload();
@@ -271,4 +278,46 @@ test("A restart with no network is recorded as an offline launch that reached Ho
   expect(text).toContain("online now: no");
   // The install record from the online launch is still there.
   expect(text).toMatch(/persistent storage asked for: (granted|not granted)/);
+});
+
+installedTest("Settings and Diagnostics close the channel that asks for the version, with an answer and without", async ({ page }) => {
+  await page.addInitScript(() => {
+    const counts = { opened: 0, closed: 0, silent: false };
+    (window as any).__channels = counts;
+    const Real = window.MessageChannel;
+    window.MessageChannel = class extends Real {
+      constructor() {
+        super();
+        counts.opened += 1;
+        const close = this.port1.close.bind(this.port1);
+        this.port1.close = () => {
+          counts.closed += 1;
+          close();
+        };
+      }
+    };
+    const post = ServiceWorker.prototype.postMessage;
+    ServiceWorker.prototype.postMessage = function (message: any, ...rest: any[]) {
+      if (counts.silent && message?.type === "GET_VERSION") return;
+      Reflect.apply(post, this, [message, ...rest]);
+    };
+  });
+  await installLibrary(page);
+  await waitControlled(page);
+  const counts = () => page.evaluate(() => (window as any).__channels as { opened: number; closed: number });
+  const open = () => counts().then((c) => c.opened - c.closed);
+  for (let visit = 0; visit < 3; visit++) {
+    await page.goto("#/settings");
+    await expect(page.getByTestId("shell-version")).not.toHaveText("Checking…");
+    await openDiagnostics(page);
+  }
+  await expect.poll(async () => (await counts()).opened).toBeGreaterThanOrEqual(6);
+  await expect.poll(open).toBe(0);
+
+  // No answer: the wait ends after 1.5 s, and the page still says what it knows.
+  await page.evaluate(() => ((window as any).__channels.silent = true));
+  await page.goto("#/settings");
+  await expect(page.getByTestId("shell-version")).toHaveText("Version unavailable until you reload");
+  await openDiagnostics(page);
+  await expect.poll(open).toBe(0);
 });

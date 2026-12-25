@@ -199,7 +199,7 @@ The sticky header holds the brand, the primary nav (from 48rem; below it the nav
 
 ### Primary navigation
 
-Four tabs in one order, **Home, Books, Tools, Settings**, each an icon above or beside its label. Below 48rem they are the bottom bar: one equal column per tab, each at least 44 px wide and `--nav-h` tall (at 390 px, about 97 px wide). From 48rem they are the header's top nav, icon beside label, after the brand. The tab that holds the current route carries `aria-current="page"`, and a page inside a section keeps its tab: spell lists belong to Home, a book and its chapters to Books, Legal to Settings. An entry or a kind list that names a book the library holds (`?book=` and `?source=`) belongs to Books; one that names a book the library lacks belongs to Home. **Large text.** The bar measures itself (`container: primary-nav / inline-size`). When its width is under 20rem (390 px above about 120 % text, 320 px at any enlargement) the labels are visually hidden (the `sr-only` clip, not `display: none`): the icon, the accessible name, the 44 px target and `aria-current` stay. A media query cannot decide this, because its `rem` ignores the root size. The label is the second `span` of each tab, `.nav-label`. Tools is the die icon (`views/icons.rs`, the set's 24 px grid and 1.8 px round stroke); its landing page opens interactive tools (Attack routine, Dice, Spellcasting, Fractional bonuses) and holds quick rule links. The header keeps the `--wide` column edge from 48rem, so the header is one row at every width from 48rem: four tabs beside the brand, the header action, the Offline mark and the search icon. Between 48rem and 64rem the column gap narrows to `--space-2`. Install and Offline show only their icons below 64rem. Updates keep their visible status.
+Four tabs in one order, **Home, Books, Tools, Settings**, each an icon above or beside its label. Below 48rem they are the bottom bar: one equal column per tab, each at least 44 px wide and `--nav-h` tall (at 390 px, about 97 px wide). From 48rem they are the header's top nav, icon beside label, after the brand. The tab that holds the current route carries `aria-current="page"`, and a page inside a section keeps its tab: spell lists belong to Home, a book and its chapters to Books, Legal to Settings. An entry or a kind list that names a book the library holds (`?book=` and `?source=`) belongs to Books; one that names a book the library lacks belongs to Home. **Large text.** The bar measures itself (`container: primary-nav / inline-size`). When its width is under 20rem (390 px above about 120 % text, 320 px at any enlargement) the labels are visually hidden (the `sr-only` clip, not `display: none`): the icon, the accessible name, the 44 px target and `aria-current` stay. A media query cannot decide this, because its `rem` ignores the root size. The label is the second `span` of each tab, `.nav-label`. Tools is the die icon (`views/icons.rs`, the set's 24 px grid and 1.8 px round stroke); its landing page opens interactive tools (Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter) and holds quick rule links. The header keeps the `--wide` column edge from 48rem, so the header is one row at every width from 48rem: four tabs beside the brand, the header action, the Offline mark and the search icon. Between 48rem and 64rem the column gap narrows to `--space-2`. Install and Offline show only their icons below 64rem. Updates keep their visible status.
 
 Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs-and-tabs.md`):
 
@@ -213,13 +213,13 @@ Which tab a route highlights (#571, `docs/decisions/2026-11-23-entry-breadcrumbs
 | An entry opened from a book (`?book=`) | Books when the library holds the book, otherwise Home |
 | Every other entry page, including an unavailable or retired id | Home |
 | Tools (`#/quick`) | Tools |
-| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`) | Tools |
+| Quick reference (`#/quick/reference`), Attack routine (`#/quick/attack-routine`), Dice (`#/quick/dice`), Spellcasting (`#/quick/spellcasting`), Fractional bonuses (`#/quick/fractional-bonuses`), Encounter (`#/quick/encounter`) | Tools |
 | Settings, Diagnostics, Legal | Settings |
 | Search, Not found | none |
 
 ### Breadcrumbs
 
-A breadcrumb lists the pages between a tab destination and the current page. The four interactive tool pages and Quick reference include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
+A breadcrumb lists the pages between a tab destination and the current page. The five interactive tool pages and Quick reference include a `Tools` crumb as a direct link back to the landing page. Other trails omit the tab destination. An empty trail omits the `<nav>`.
 
 | Page | Breadcrumb |
 |---|---|
@@ -233,7 +233,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | Chapter page | `{Book}` |
 | The old `#/browse/source/<id>` page, in a library without book pages | none |
 | Home, Search, Books, Tools, Settings, Diagnostics, Legal, Not found | none |
-| Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses | `Tools` |
+| Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter | `Tools` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
@@ -362,7 +362,7 @@ Opening a chain head writes `?open=<feat id>` into the address, replacing the cu
 The header search icon opens Quick search. While the reader types, it lists suggestions; with an empty field it lists a Tools row, Recent searches (or the starter searches when none) and then Recently viewed. The empty-state groups are the content of the layer, not a popup, so they stay expanded and Escape closes the layer at once. Over suggestions the first Escape folds the list and puts focus in the field. The placeholder is `Search the rules`, which fits a phone beside `Cancel`. A lookup that finds nothing says so in one muted line: `No matches.`, `No matches in Traits.` or, when a book that is off holds some, `No matches in your active books.`
 
 - **Rows.** Suggestions and recently viewed entries are plain navigation rows: the title, then a muted `Kind · Book` line, 44 px tall, with no border or pill. An affliction and a racial trait name their parent after the kind, here and on the results page: `Affliction · Pit Fiend · Pathfinder Unchained`. The Continue row reads `Continue {Book}` and puts the saved entry's title on the muted line.
-- **Tools row.** While the field is empty and no scope is set, the first option is `Tools`, with the muted line `Attack routine · Dice · Spellcasting · Fractional bonuses · Quick reference`. It is a plain row of the same form, and it opens `#/quick` (the Tools tab) like any row opens its page, replacing the layer's history entry. It sits in a group of its own with a screen-reader heading and no visible one. It is a destination, not a search: it is never saved as a recent search and never counts as a search sample in diagnostics. Typing any text hides it; so does a scope, because a scoped layer was opened from a list to search that list. Removing the scope or clearing the text brings it back.
+- **Tools row.** While the field is empty and no scope is set, the first option is `Tools`, with the muted line `Attack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference`. It is a plain row of the same form, and it opens `#/quick` (the Tools tab) like any row opens its page, replacing the layer's history entry. It sits in a group of its own with a screen-reader heading and no visible one. It is a destination, not a search: it is never saved as a recent search and never counts as a search sample in diagnostics. Typing any text hides it; so does a scope, because a scoped layer was opened from a list to search that list. Removing the scope or clearing the text brings it back.
 - **Recently viewed.** It shows the stored visits whose ids still resolve through the alias map and whose book is active; a retired entry or an inactive book is hidden. The Continue row is its first row when the reader has a saved place in an active book. It opens the entry where the reader left the text, not at the top; the row does not say so. Five rows show; `Show more (N)` expands the rest with `aria-expanded`, and `Show fewer` folds it back. Each group has its own `Clear`: Recent searches clears only searches; Recently viewed clears the visits and the continue points. Each recently viewed row also has a remove button, and Delete on the highlighted row does the same. The remove buttons sit beside the listbox, not inside it (a listbox owns only options): the rows and the buttons share one grid, so a button stays level with its row, and the Continue row has none.
 - **Order and keyboard.** The Tools row comes first when it shows, then Recent searches, then Recently viewed. Down and Up move through the groups in order, and Enter opens the focused row. The rows are options in a listbox per group; the field keeps focus and names every group's listbox through `aria-controls` only while the lists are shown (it is absent while the layer is closed or the suggestions are folded), while `aria-activedescendant` names the focused option. Each listbox takes its name from its heading through `aria-labelledby` alone.
 
@@ -386,7 +386,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Tools
 
-`#/quick` (`views/quick.rs`) has one row for each tool: **Attack routine**, **Dice**, **Spellcasting**, **Fractional bonuses**. The saved work of a tool stands on the right of its row, `Longsword +2`, `Cleric 3 / Wizard 4` or `BAB +6`; from three casting classes on it is `3 classes`. A long value goes below the name. A tool without saved work, and one that keeps nothing, has its name alone. Under the heading `Quick reference` stands one row for each group. From 40 rem of its own width the page has the two lists side by side.
+`#/quick` (`views/quick.rs`) has one row for each tool: **Attack routine**, **Dice**, **Spellcasting**, **Fractional bonuses**, **Encounter**. The saved work of a tool stands on the right of its row, `Longsword +2`, `Cleric 3 / Wizard 4`, `BAB +6` or `CR 8`; from three casting classes on it is `3 classes`. A long value goes below the name. A tool without saved work, and one that keeps nothing, has its name alone. Under the heading `Quick reference` stands one row for each group. From 40 rem of its own width the page has the two lists side by side.
 
 ### Quick reference
 
@@ -402,7 +402,7 @@ Focusing a field never navigates. The scope control is never a second field in t
 
 ### Rows and sheets of a tool
 
-The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine and Fractional bonuses use them.
+The tools share one set of parts in `views/tool.rs`, with the `tool-*` classes ([decision](docs/decisions/2026-12-24-tools-share-their-rows-and-sheets.md)). Tools, Quick reference, Attack routine, Fractional bonuses and Encounter use them.
 
 - **Rows** stand in one box with hairlines between them, at least 45 px high. The name is at the start, one muted line can stand below it, and the control or the value is at the end. A chevron says that a row opens a sheet or a page. A row that acts at once has its name in `--accent` and no chevron.
 - **Controls.** A switch, a number between minus and plus that can also be typed, two to four choices in one bar (two short ones stand beside their name, and with large text a choice goes below the others), a system list for longer choices, a text field, and radio rows in a sheet. Minus and plus have no Tab stop, because the arrow keys of the number do the same.
@@ -458,6 +458,20 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 - **A class that is not counted** says so in its row, in the accent, and its name opens the form: `Not counted: choose how it advances`. `Reading the class table…` shows only when the read takes longer than 0.4 s.
 - **Sum of each class** shows the fractions, the +2 of a good save once, and the exact sums. From 44 rem of the tool's own width the page has two columns, and this table stands at the left in place of the four numbers.
 - `Remove class` and `Reset` act at once and offer `Undo` until the next change. The classes are saved on the device.
+
+### Encounter
+
+`#/quick/encounter` opens from Tools: the result, then the party, then `Creatures` ([rules](docs/decisions/2026-12-24-encounter-rules.md), [page](docs/decisions/2026-12-25-the-encounter-page-asks-for-a-missing-cr.md)).
+
+- **The result** is the difficulty and the CR in `--font-display`, then the XP, the share of each character and the distance to the goal, between the two accent rules. This line stays in view while the page scrolls, and its numbers keep one line down to 320 px. A press, which the chevron beside the CR announces, opens `Sum`, which shows how it comes about and links to the rules.
+- **The five budgets** stand below it with their XP. The difficulty of the encounter is filled. A press makes a budget the goal, which has a ring, and a second press takes it back. Without a goal the line says the distance to the next difficulty. With 200% text on a small phone the budgets are lines and nothing is pinned.
+- **The party** is two numbers on a first visit, `Characters` and `Level`. With the first creature it becomes one row, and it stays one until the reader leaves the page. `Mixed levels` and that row open the sheet with the number of characters for each level. A level that goes to 0 keeps its row until the sheet closes.
+- **A creature** has its underlined name, its CR and XP, and its number between minus and plus. The highest CR stands first. Minus on the last one removes the row and offers `Undo`. The name opens the sheet with the CR, the number, the stat set and the page of the creature. A CR of the reader's own has `Printed: 3` below its label.
+- **Without a CR** a row says `Not counted: choose a CR` in the accent, and the result says how many are not counted, in the place of the share.
+- **`Add a creature`** is a find field over the creatures of the books that are on. A press on a name or its plus adds one, and the sheet stays open. Minus and the number have their room from the start, so nothing moves. A creature that prints several stat sets with their own CR opens them in a sheet.
+- **`Add by CR`** is a form for a trap, a hazard or a creature of the reader's own: name, CR, number. Back puts it away, and `Cancel` and Escape offer `Undo`.
+- **A sheet that changes the result** has it in its last line, beside `Done`.
+- From 44 rem of the tool's own width the result and the party stand at the left and stay in view, and the creatures at the right. The encounters are saved on the device.
 
 ### Spellcasting
 
@@ -620,6 +634,7 @@ spells per day and the spells known or prepared. The index names it `Spell table
 - **From 64rem two tables stand side by side** under `Spells per day` and `Spells known`, without the strip.
   The marked row runs across both.
 - **A prestige class** has its printed columns there (`+1 level of existing class`) and no control.
+- **The line to Table 1–3** (`Bonus spells for a high Charisma: Table 1–3`, #1160) stands below the table.
 - Find in page searches the table that is not shown, and shows it for a match. Print has both tables.
 
 #### Rules tables

@@ -10,8 +10,10 @@ use crate::publish;
 use crate::reachability::{self, Report as ReachabilityReport};
 use crate::text::{blocks_text, inline_text};
 use cast_iron_corpus::Changelog;
+use cast_iron_schema::access::{ACCESS_FILE, AccessIndex};
 use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
+use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
@@ -99,6 +101,12 @@ pub struct Library {
     pub functions_like: Vec<(u32, EntryId)>,
     /// `race-facts.json`, when a race has facts.
     pub race_facts: Option<RaceFactsIndex>,
+    /// `rule-lists.json`, when an entry is a row of a list.
+    pub rule_lists: Option<RuleLists>,
+    /// Who the marked entries are meant for; `None` when no entry has `access`.
+    pub access: Option<AccessIndex>,
+    /// For `lists.json`: the mythic versions of spells, by the position of the spell.
+    pub mythic_lines: Vec<(u32, EntryId, String)>,
     /// `race-facts.tsv` of the reports.
     pub race_report: String,
     pub books: BookIndex,
@@ -178,6 +186,9 @@ pub fn package(
         functions_like,
         race_facts,
         race_report,
+        rule_lists,
+        access,
+        mythic_lines,
         books,
         option_groups,
         trades,
@@ -323,6 +334,7 @@ pub fn package(
     );
     let mut packed = cast_iron_schema::compact::PackedLists::pack(&spell_lists);
     packed.functions_like = functions_like;
+    packed.mythic = mythic_lines;
     let list_bytes = json_bytes(&packed)?;
     if packed.unpack()? != spell_lists {
         return Err("spell list round trip changed a detail".to_string().into());
@@ -359,6 +371,16 @@ pub fn package(
         let bytes = json_bytes(&facts)?;
         derived_bytes.insert(RACE_FACTS_FILE.to_string(), bytes.len() as u64);
         files.insert(RACE_FACTS_FILE.into(), bytes);
+    }
+    if let Some(lists) = rule_lists {
+        let bytes = json_bytes(&lists)?;
+        derived_bytes.insert(RULE_LISTS_FILE.to_string(), bytes.len() as u64);
+        files.insert(RULE_LISTS_FILE.into(), bytes);
+    }
+    if let Some(index) = access {
+        let bytes = json_bytes(&index)?;
+        derived_bytes.insert(ACCESS_FILE.to_string(), bytes.len() as u64);
+        files.insert(ACCESS_FILE.into(), bytes);
     }
     files.insert(BACKLINKS_FILE.into(), backlink_descriptor);
     for (path, bytes) in backlink_files {
@@ -540,6 +562,7 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
             TypedFields::RacialTrait(_)
             | TypedFields::Race(_)
             | TypedFields::Archetype(_)
+            | TypedFields::ListRow(_)
             | TypedFields::None => {}
         }
         // An affliction carries its type as a tag (phynics/cast-iron-data#171). Only the six

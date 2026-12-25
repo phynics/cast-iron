@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary } from "./helpers";
+import { installLibrary, waitControlled } from "./helpers";
 
 // The class summary card and the folded reference panels of a class page (#170, parts B and F).
 // Expectations come from the compiled corpus where it types the value; the rest is the printed
@@ -383,4 +383,33 @@ test("Other entries show Refers to and Mentioned in open in the side panel from 
   const folds = page.locator(".entry-refs details.ref-fold");
   await expect(folds.filter({ hasText: /^Mentioned in/ })).toHaveCount(1);
   for (const fold of await folds.all()) await expect(fold).toHaveAttribute("open", "");
+});
+
+const BONUS = "sec-table-1-3-ability-modifiers-and-bonus-spells-per-day-by-spell-level";
+
+test("The spells per day of a class lead to Table 1–3, offline, and Back returns (#1160)", async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  const line = (ability: string) => page.getByRole("link", { name: `Bonus spells for a high ${ability}: Table 1–3`, exact: true });
+
+  for (const width of [390, 1280]) {
+    // Each width opens the class from another page, so that the class gets a history entry of its own.
+    await page.goto("#/");
+    await openClass(page, "ref/class/wizard", width);
+    const link = line("Intelligence");
+    await link.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => scrollY);
+    await link.click();
+    await expect(page).toHaveURL(/#\/entry\/ref\/rule\/determine-bonuses\?/);
+    await expect(page.locator(`[id="h-${BONUS}"]`)).toBeInViewport();
+    await page.goBack();
+    await expect(link).toBeInViewport();
+    await expect.poll(async () => Math.abs((await page.evaluate(() => scrollY)) - before)).toBeLessThan(5);
+  }
+
+  await openClass(page, "ref/class/paladin", 390);
+  await expect(line("Charisma")).toBeVisible();
+  await openClass(page, "ref/class/barbarian", 390);
+  await expect(page.getByRole("link", { name: /Bonus spells for a high/ })).toHaveCount(0);
 });

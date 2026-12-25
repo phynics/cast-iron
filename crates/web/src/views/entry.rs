@@ -1054,6 +1054,7 @@ fn EntryView(
             if race_list.is_some() {
                 body.retain(|block| !is_favored_placeholder(block));
             }
+            let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
             // The spell columns and the table of spells known get a part of their own (#1159).
             let (body, spell_part) =
                 match spell_table::take(&body, kind == EntryKind::PrestigeClass) {
@@ -1136,6 +1137,12 @@ fn EntryView(
                         view! { <SpellTable part=part.clone() known /> }.into_any()
                     }),
                 ));
+            }
+            // Table 1–3 is where a reader looks up the bonus spells of a high ability (#1160).
+            if let Some(at) = bonus_at {
+                let ability = class_summary::bonus_spells_ability(&body, &read.summary.casting);
+                let line = class_summary::bonus_spells_line(ability);
+                inserts.push((at, bonus_spells_link(line)));
             }
             if let Some(listed) = race_list {
                 inserts.push((
@@ -1579,6 +1586,28 @@ fn options_inserts(
         }),
     ));
     inserts
+}
+
+/// The line that opens the rule Determine Bonuses at its table.
+fn bonus_spells_link(line: String) -> Callback<(), AnyView> {
+    Callback::new(move |()| {
+        let href = EntryId::parse(class_summary::BONUS_SPELLS_RULE)
+            .ok()
+            .map(|id| {
+                Route::Entry {
+                    id,
+                    anchor: Some(class_summary::BONUS_SPELLS_ANCHOR.into()),
+                    book: None,
+                    section: None,
+                    arch: Default::default(),
+                }
+                .href()
+            });
+        view! {
+            <p class="bonus-spells"><a class="page-link" href=href>{line.clone()}</a></p>
+        }
+        .into_any()
+    })
 }
 
 /// The kind in the metadata line: the list it opens and what it says. A trait names its

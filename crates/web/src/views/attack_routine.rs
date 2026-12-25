@@ -163,7 +163,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         named: RwSignal::new(roll::NamedDraft::default()),
         form_waits: RwSignal::new(false),
         dropped: RwSignal::new(None),
-        shelf: RwSignal::new(picker::Shelf::Closed),
+        shelf: session.shelf,
     };
     // Input that is in the form when the page goes stays, as after Back.
     on_cleanup(move || {
@@ -183,9 +183,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     }
     session.refresh_on_mount();
     // Another tab may have changed the characters while this one was out of view.
-    let shown =
-        window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
-    on_cleanup(move || shown.remove());
+    crate::views::util::on_return(move || session.refresh_on_mount());
     // It stays while the record is read again, so that the page keeps its rows and what is open.
     let ready = memo(move || session.keeper.is_ready());
     crate::views::util::effect(move || {

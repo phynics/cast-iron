@@ -29,7 +29,7 @@ use crate::check::base_class_ids;
 use crate::check_statistics::trade_keys;
 use crate::config::{Config, TRADES_FORMAT, write_config};
 use crate::drift::{printed_replaces_alters, printed_replaces_alters_anywhere};
-use crate::entry::write_entry;
+use crate::entry::write_entry_with_access;
 use crate::load::Corpus;
 use crate::trade_match::{BaseHeading, Rule, Verdict, Why, holders, overlaps, resolve};
 use cast_iron_schema::{EntryKind, LegacyFeatureLists, RuleEntry, Trade, TradeOp, TypedFields};
@@ -415,7 +415,7 @@ pub fn plan(corpus: &Corpus) -> Plan {
             }
             _ => {}
         }
-        let text = write_entry(&entry, &target);
+        let text = write_entry_with_access(&entry, &stored.access, &target);
         if text != stored.text {
             report.rewritten += 1;
             texts.insert(stored.path.clone(), text);
@@ -537,6 +537,7 @@ pub fn migrate_trades(dir: &Path) -> Result<TradesReport, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entry::write_entry;
     use crate::testkit::{corpus_in_format, heading, paragraph, rule};
     use cast_iron_schema::{
         ArchetypeFields, ClassOptionFields, EntryId, Inline, Relation, RelationKind,

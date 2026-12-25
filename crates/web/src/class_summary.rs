@@ -376,6 +376,11 @@ fn feature_text(body: &[Block]) -> Option<String> {
             &body[i..i + 1 + end]
         }
     };
+    text_of(scope)
+}
+
+/// The paragraphs of `scope` as one lower-case text.
+fn text_of(scope: &[Block]) -> Option<String> {
     let text: Vec<String> = scope
         .iter()
         .filter_map(|block| match block {
@@ -384,6 +389,26 @@ fn feature_text(body: &[Block]) -> Option<String> {
         })
         .collect();
     (!text.is_empty()).then(|| text.join(" ").to_lowercase())
+}
+
+/// The key ability of a spellcasting text, when it names one ability both as a score and as a
+/// modifier and no other ability that way.
+fn prose_ability(text: &str) -> Option<&'static str> {
+    let named: Vec<&'static str> = ABILITIES
+        .into_iter()
+        .filter(|ability| {
+            let name = ability.to_lowercase();
+            text.contains(&format!("{name} score")) || text.contains(&format!("{name} modifier"))
+        })
+        .collect();
+    match named.as_slice() {
+        [only] => {
+            let name = only.to_lowercase();
+            (text.contains(&format!("{name} score")) && text.contains(&format!("{name} modifier")))
+                .then_some(*only)
+        }
+        _ => None,
+    }
 }
 
 /// Spellcasting read from the feature's own sentences, for a class without the printed block.
@@ -412,28 +437,13 @@ fn casting_prose(body: &[Block]) -> Casting {
             })
         })
         .collect();
-    let named: Vec<&'static str> = ABILITIES
-        .into_iter()
-        .filter(|ability| {
-            let name = ability.to_lowercase();
-            text.contains(&format!("{name} score")) || text.contains(&format!("{name} modifier"))
-        })
-        .collect();
-    let ability = match named.as_slice() {
-        [only] => {
-            let name = only.to_lowercase();
-            (text.contains(&format!("{name} score")) && text.contains(&format!("{name} modifier")))
-                .then_some(*only)
-        }
-        _ => None,
-    };
     Casting {
         tradition: match traditions.as_slice() {
             [only] => Some(only),
             _ => None,
         },
         style: style_of(&text),
-        ability,
+        ability: prose_ability(&text),
     }
 }
 
@@ -567,6 +577,40 @@ pub fn read(fields: &TypedFields, body: &[Block]) -> Read {
     let prestige = matches!(fields, TypedFields::Class(class) if class.class_type.as_deref() == Some("prestige"));
     summary.casting = casting(body, prestige);
     Read { summary, consumed }
+}
+
+/// The rule that holds Table 1–3, and the heading of the table on its page.
+pub const BONUS_SPELLS_RULE: &str = "ref/rule/determine-bonuses";
+pub const BONUS_SPELLS_ANCHOR: &str =
+    "sec-table-1-3-ability-modifiers-and-bonus-spells-per-day-by-spell-level";
+
+/// The index of the class table that prints spells per day by spell level. A prestige class that
+/// only adds to another class's spells has one `Spells Per Day` column, and is left out.
+pub fn spells_per_day_table(body: &[Block]) -> Option<usize> {
+    body.iter().position(|block| match block {
+        Block::Table(table) => progression::split(table)
+            .and_then(|split| split.spells)
+            .is_some_and(|spells| progression::spells_labels(&spells).0 == "Spells per day"),
+        _ => false,
+    })
+}
+
+/// The ability that the line under the spells per day names. The Investigator's extracts are under
+/// an `Alchemy (Su)` heading, which the summary card does not read as a spellcasting feature.
+pub fn bonus_spells_ability(body: &[Block], casting: &Casting) -> Option<&'static str> {
+    casting.ability.or_else(|| {
+        let heading = body.iter().position(|block| {
+            matches!(block, Block::Heading { content, .. }
+                if plain_text(content).trim().starts_with("Alchemy"))
+        })?;
+        prose_ability(&text_of(until_heading(&body[heading + 1..]))?)
+    })
+}
+
+/// The line under the spells per day of a class. It names the ability only when the text does.
+pub fn bonus_spells_line(ability: Option<&str>) -> String {
+    let ability = ability.unwrap_or("ability score");
+    format!("Bonus spells for a high {ability}: Table 1–3")
 }
 
 pub(crate) const SAVE_NAMES: [&str; 3] = ["Fortitude", "Reflex", "Will"];
@@ -1468,4 +1512,82 @@ mod tests {
         let casting = read_without_typed(&body).summary.casting;
         assert_eq!(casting.line(), "Prepared · Intelligence");
     }
+
+    /// The classes of the compiled library with spells per day, and the ability that the line under
+    /// their table names (#1160). The list is checked when this checkout has a library.
+    #[test]
+    fn every_class_with_spells_per_day_names_its_ability() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../generated/content");
+        let mut classes = Vec::new();
+        let mut rule = None;
+        for version in std::fs::read_dir(root).into_iter().flatten().flatten() {
+            let shards = std::fs::read_dir(version.path().join("entries"));
+            for shard in shards.into_iter().flatten().flatten() {
+                let name = shard.file_name().to_string_lossy().into_owned();
+                let wanted = name.starts_with("class-")
+                    || name.starts_with("prestige_class-")
+                    || name.starts_with("rule-");
+                if !wanted || !name.ends_with(".json") {
+                    continue;
+                }
+                let bytes = std::fs::read(shard.path()).unwrap();
+                let entries: Vec<cast_iron_schema::RuleEntry> =
+                    serde_json::from_slice(&bytes).unwrap();
+                for entry in entries {
+                    if entry.id.as_str() == BONUS_SPELLS_RULE {
+                        rule = Some(entry);
+                    } else if !name.starts_with("rule-")
+                        && spells_per_day_table(&entry.body).is_some()
+                    {
+                        let casting = read(&entry.fields, &entry.body).summary.casting;
+                        let ability = bonus_spells_ability(&entry.body, &casting);
+                        classes.push((entry.title, ability.unwrap_or("?")));
+                    }
+                }
+            }
+        }
+        let Some(rule) = rule else {
+            return;
+        };
+        let keys = cast_iron_schema::headings::heading_keys(&rule.body);
+        assert!(keys.contains(&Some(BONUS_SPELLS_ANCHOR.to_string())));
+        cast_iron_sort::sort(&mut classes);
+        let shown: Vec<String> = (classes.iter())
+            .map(|(title, ability)| format!("{title}: {ability}"))
+            .collect();
+        assert_eq!(shown, EXPECTED_ABILITIES);
+    }
+
+    const EXPECTED_ABILITIES: &[&str] = &[
+        "Adept: Wisdom",
+        "Alchemist: Intelligence",
+        "Antipaladin: Charisma",
+        "Arcanist: Intelligence",
+        "Bard: Charisma",
+        "Bloodrager: Charisma",
+        "Cleric: Wisdom",
+        "Druid: Wisdom",
+        "Hunter: Wisdom",
+        "Inquisitor: Wisdom",
+        "Investigator: Intelligence",
+        "Magus: Intelligence",
+        "Medium: Charisma",
+        "Mesmerist: Charisma",
+        "Occultist: Intelligence",
+        "Oracle: Charisma",
+        "Paladin: Charisma",
+        "Prophet of Kalistrade: Charisma",
+        "Psychic: Intelligence",
+        "Ranger: Wisdom",
+        "Red Mantis Assassin: Charisma",
+        "Shaman: Wisdom",
+        "Skald: Charisma",
+        "Sorcerer: Charisma",
+        "Spiritualist: Wisdom",
+        "Summoner: Charisma",
+        "Unchained Summoner: Charisma",
+        "Warpriest: Wisdom",
+        "Witch: Intelligence",
+        "Wizard: Intelligence",
+    ];
 }

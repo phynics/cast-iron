@@ -4,7 +4,11 @@
 //! Everything here is pure. The printed reason for each rule is in
 //! `docs/decisions/2026-12-24-encounter-rules.md`.
 
+use serde::{Deserialize, Serialize};
+
 use crate::rating::SCALE;
+
+pub(crate) mod saved;
 
 /// Total XP of each rating, in the order of [`SCALE`]: Table 12-2 of the Core Rulebook, then
 /// Table 4-1 of Mythic Adventures for CR 26 to 30.
@@ -21,13 +25,40 @@ const XP: [u32; SCALE.len()] = [
 /// 1/2 counts as 0, 1 as 1, and 1/8 as -4.
 const HALF: i8 = 4;
 
-/// A challenge rating from 1/8 to 30: a position on [`SCALE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// A challenge rating from 1/8 to 30: a position on [`SCALE`]. A record holds its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "&'static str")]
 pub struct Cr(u8);
 
+impl TryFrom<String> for Cr {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Cr::parse(&text).ok_or("unknown challenge rating")
+    }
+}
+
+impl From<Cr> for &'static str {
+    fn from(cr: Cr) -> Self {
+        cr.label()
+    }
+}
+
 impl Cr {
+    #[cfg(test)]
     pub const LOWEST: Cr = Cr(0);
     pub const HIGHEST: Cr = Cr(SCALE.len() as u8 - 1);
+    /// CR 1, where a rating that nobody has said starts.
+    pub const ONE: Cr = Cr(HALF as u8 + 1);
+
+    /// The rating at a place on [`SCALE`], held inside it.
+    pub fn at(place: usize) -> Cr {
+        Cr(place.min(SCALE.len() - 1) as u8)
+    }
+
+    pub fn place(self) -> usize {
+        usize::from(self.0)
+    }
 
     /// A rating as the search index writes it. `None` for any other text.
     pub fn parse(text: &str) -> Option<Cr> {
@@ -71,8 +102,23 @@ pub fn total_xp(rows: impl IntoIterator<Item = (u32, Cr)>) -> u64 {
 }
 
 /// A character level, 1 to 20.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
 pub struct Level(u8);
+
+impl TryFrom<u8> for Level {
+    type Error = &'static str;
+
+    fn try_from(level: u8) -> Result<Self, Self::Error> {
+        Level::new(level).ok_or("unknown character level")
+    }
+}
+
+impl From<Level> for u8 {
+    fn from(level: Level) -> Self {
+        level.0
+    }
+}
 
 impl Level {
     pub const HIGHEST: u8 = 20;
@@ -114,9 +160,14 @@ impl Apl {
         Cr::at_step(self.0 as i8 + budget.offset())
     }
 
+    /// The steps from this level up to the rating of a total. `None` when the total has no rating.
+    pub fn steps_to(self, total: u64) -> Option<i8> {
+        Some(Cr::of_xp(total)?.step() - self.0 as i8)
+    }
+
     /// How hard a total is for this party. `None` when the total has no rating.
     pub fn difficulty(self, total: u64) -> Option<Difficulty> {
-        let over = Cr::of_xp(total)?.step() - self.0 as i8;
+        let over = self.steps_to(total)?;
         Some(match Budget::ALL.into_iter().find(|b| b.offset() == over) {
             Some(budget) => Difficulty::Within(budget),
             None if over < Budget::Easy.offset() => Difficulty::BelowEasy,
@@ -126,7 +177,8 @@ impl Apl {
 }
 
 /// The five printed difficulties, which are also the goals a reader can choose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Budget {
     Easy,
     Average,

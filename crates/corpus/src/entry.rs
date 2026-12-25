@@ -1,10 +1,12 @@
 //! Entry files: `+++` TOML front matter followed by the block body.
 
+use crate::access::{read_access, write_access};
 use crate::block::{parse_blocks_with_lines, write_blocks};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::tomlutil;
 use crate::trades::{read_trades, write_trades};
+use cast_iron_schema::access::Access;
 use cast_iron_schema::{
     Block, ChallengeRating, Citation, CreatureFields, EntryId, EntryKind, EntryReference,
     Expansion, FeatFields, Inline, ItemFields, Provenance, RaceGroup, Relation, RelationKind,
@@ -81,7 +83,14 @@ fn collect_inline_links(inlines: &[Inline], links: &mut BTreeSet<EntryReference>
     }
 }
 
+/// It leaves out `access`: a command that rewrites a file of the corpus calls
+/// [`write_entry_with_access`].
 pub fn write_entry(entry: &RuleEntry, config: &Config) -> String {
+    write_entry_with_access(entry, &[], config)
+}
+
+/// [`write_entry`] of an entry file that has `access`, which is not part of [`RuleEntry`].
+pub fn write_entry_with_access(entry: &RuleEntry, access: &[Access], config: &Config) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
     out.push_str("id = ");
@@ -141,6 +150,7 @@ pub fn write_entry(entry: &RuleEntry, config: &Config) -> String {
         }
         out.push_str("]\n");
     }
+    write_access(&mut out, access);
     write_sources(&mut out, &entry.sources);
     write_expanded_in(&mut out, &entry.expanded_in);
     out.push_str("\n[fields]\n");
@@ -319,6 +329,9 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
                 let values: Vec<String> = abilities.to_vec();
                 write_string_array(out, "abilities", &values);
             }
+            if fields.family_page {
+                out.push_str("family_page = true\n");
+            }
         }
         TypedFields::Item(fields) => {
             out.push_str("kind = \"item\"\n");
@@ -375,6 +388,10 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             out.push_str("kind = \"race\"\n");
             crate::race_fields::write_race(out, fields);
         }
+        TypedFields::ListRow(fields) => {
+            out.push_str("kind = \"list_row\"\n");
+            crate::rule_lists::write_list_row(out, fields);
+        }
         TypedFields::None => out.push_str("kind = \"none\"\n"),
     }
 }
@@ -429,6 +446,8 @@ struct RawFront {
     #[serde(default)]
     relations: Vec<Relation>,
     #[serde(default)]
+    access: Option<Vec<toml::Table>>,
+    #[serde(default)]
     sources: Vec<RawSource>,
     #[serde(default)]
     expanded_in: Vec<RawExpansion>,
@@ -454,15 +473,16 @@ struct RawExpansion {
 }
 
 pub fn read_entry(path: &Path, source: &str, config: &Config) -> Result<RuleEntry> {
-    read_entry_with_lines(path, source, config).map(|(entry, _)| entry)
+    read_entry_with_lines(path, source, config).map(|(entry, ..)| entry)
 }
 
-/// [`read_entry`], and the 1-based line of `source` that each top-level body block starts on.
+/// [`read_entry`], the 1-based line of `source` that each top-level body block starts on, and the
+/// `access` of the front matter.
 pub fn read_entry_with_lines(
     path: &Path,
     source: &str,
     config: &Config,
-) -> Result<(RuleEntry, Vec<usize>)> {
+) -> Result<(RuleEntry, Vec<usize>, Vec<Access>)> {
     if let Some(index) = source.find('\r') {
         let line = 1 + source[..index]
             .bytes()
@@ -523,6 +543,7 @@ pub fn read_entry_with_lines(
         .map_err(|e| Error::new(path, key_line(&front, "parent"), e.to_string()))?;
     let fields = parse_fields(path, &front, &raw.fields, config.format)?;
     let relations = merge_relations(&fields, raw.relations);
+    let access = read_access(path, raw.access, key_line(&front, "access"))?;
     let sources: Vec<Citation> = raw
         .sources
         .into_iter()
@@ -587,7 +608,7 @@ pub fn read_entry_with_lines(
             .unwrap_or_else(|| config.license_refs.clone()),
         relations,
     };
-    Ok((entry, block_lines))
+    Ok((entry, block_lines, access))
 }
 
 fn normalized(path: &Path) -> PathBuf {
@@ -646,6 +667,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             "special_attacks",
             "special_qualities",
             "abilities",
+            "family_page",
         ],
         "item" => &[
             "kind",
@@ -670,6 +692,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
         "race" => crate::race_fields::RACE_KEYS,
         "archetype" => &["kind"],
         "class_option" => &["kind", "group", "ability_type"],
+        "list_row" => &["kind", "list", "summary"],
         "none" => &["kind"],
         other => {
             return Err(Error::new(
@@ -781,6 +804,7 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
             special_attacks: optional("special_attacks")?,
             special_qualities: optional("special_qualities")?,
             abilities: parse_abilities(path, table, line("abilities"))?,
+            family_page: family_page(path, table, line("family_page"))?,
         })),
         "item" => TypedFields::Item(ItemFields {
             category: optional("category")?,
@@ -837,9 +861,20 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
                 legacy_features,
             })
         }
+        "list_row" => TypedFields::ListRow(crate::rule_lists::read_list_row(path, table, &line)?),
         "none" => TypedFields::None,
         _ => unreachable!("kind was checked above"),
     })
+}
+
+/// Reads `family_page` of a creature (phynics/cast-iron-data#683).
+fn family_page(path: &Path, table: &toml::Table, line: usize) -> Result<bool> {
+    match table.get("family_page") {
+        None => Ok(false),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| Error::new(path, line, "`family_page` must be true or false")),
+    }
 }
 
 /// Reads `weapon_kind` of an item (#1042), one of a closed list.
@@ -1352,6 +1387,7 @@ mod tests {
                     "14".into(),
                     "15".into(),
                 ]),
+                family_page: true,
             })),
             TypedFields::Item(ItemFields {
                 category: Some("weapon".into()),

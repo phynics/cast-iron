@@ -647,6 +647,7 @@ fn with_launch(change: impl FnOnce(&mut Launch)) {
 
 /// Starts this launch. Call it first, from the root component.
 pub fn start() {
+    persist_on_leave();
     let online = web_sys::window().is_none_or(|w| w.navigator().on_line());
     let first_screen_home = Route::parse(&route::current_hash()) == Route::Home;
     with_launch(|launch| {
@@ -752,10 +753,44 @@ pub fn record_search_painted(
             });
             // A launch that ends without Diagnostics being opened must still count its searches.
             if matches!(kind, SearchKind::Results) {
-                spawn_persist();
+                persist_later();
             }
         });
     });
+}
+
+/// A search is stored when the reader has not searched for this long, or when the page is hidden.
+const SEARCH_PAUSE_MS: u32 = 10_000;
+
+thread_local! {
+    /// How many searches asked to be stored, and whether one still waits.
+    static SEARCH_WAIT: Cell<(u32, bool)> = const { Cell::new((0, false)) };
+}
+
+/// Stores the launch after a pause in the searches, so that typing a word is at most one write.
+fn persist_later() {
+    let turn = SEARCH_WAIT.get().0.wrapping_add(1);
+    SEARCH_WAIT.set((turn, true));
+    leptos::task::spawn_local(async move {
+        crate::js::sleep(SEARCH_PAUSE_MS).await;
+        if SEARCH_WAIT.get() == (turn, true) {
+            persist().await;
+        }
+    });
+}
+
+/// Stores what waits when the page is left, as the pause may never end.
+fn persist_on_leave() {
+    for name in ["visibilitychange", "pagehide"] {
+        leptos::prelude::window_event_listener_untyped(name, move |_| {
+            let hidden = web_sys::window()
+                .and_then(|w| w.document())
+                .is_some_and(|d| d.visibility_state() == web_sys::VisibilityState::Hidden);
+            if (hidden || name == "pagehide") && SEARCH_WAIT.get().1 {
+                spawn_persist();
+            }
+        });
+    }
 }
 
 pub fn record_install(record: InstallRecord) {
@@ -859,6 +894,8 @@ pub async fn load() -> Stored {
 pub async fn persist() {
     let lock = LOCK.with(Rc::clone);
     let _guard = lock.lock().await;
+    // This write takes every search recorded so far.
+    SEARCH_WAIT.set((SEARCH_WAIT.get().0, false));
     let mut launch = current();
     let memory = js_heap();
     launch.wasm_bytes = memory.wasm_bytes;

@@ -171,6 +171,11 @@ fn first_sentence_within(text: &str, limit: usize) -> String {
     format!("{head}…")
 }
 
+/// A summary line of the corpus as a list row shows it.
+pub(crate) fn line(summary: &cast_iron_schema::SpellSummary) -> String {
+    summary.text.trim_end_matches('.').trim().to_string()
+}
+
 fn detail(entry: &RuleEntry, fields: &SpellFields) -> SpellListDetail {
     let clean = |value: &Option<String>| {
         value
@@ -185,7 +190,7 @@ fn detail(entry: &RuleEntry, fields: &SpellFields) -> SpellListDetail {
         // The summary line of the corpus (phynics/cast-iron-data#669), without its final
         // period, takes the place of the first sentence.
         gist: match &fields.summary {
-            Some(summary) => summary.text.trim_end_matches('.').trim().to_string(),
+            Some(summary) => line(summary),
             None => gist(&entry.body),
         },
     }
