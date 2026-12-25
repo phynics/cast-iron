@@ -8706,7 +8706,8 @@ label.choice-row {
   padding-inline: 0;
 }
 
-.cast-restore[data-idle] {
+.cast-restore[data-idle],
+.cast-restore-one[data-idle] {
   visibility: hidden;
 }
 
@@ -8939,6 +8940,7 @@ button.cast-cell:enabled {
   padding-inline: 0.125rem;
   font-size: 1.0625rem;
   line-height: 1.25;
+  white-space: nowrap;
 }
 
 .cast-level:not([data-several]) {
@@ -8960,7 +8962,7 @@ button.cast-cell:enabled {
   flex-wrap: wrap;
   align-items: center;
   justify-content: end;
-  gap: 0 var(--space-3);
+  gap: 0 var(--space-1);
   padding-inline: 0.125rem;
 }
 
@@ -9197,6 +9199,14 @@ button.cast-cell:enabled {
 @container tool (max-width: 17rem) {
   .cast-page .tool-head > h1 {
     font-size: 14cqi;
+  }
+
+  .cast-main h2 {
+    white-space: normal;
+  }
+
+  .cast-level:not([data-several]) {
+    display: block;
   }
 
   .cast-bar {

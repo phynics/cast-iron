@@ -181,7 +181,7 @@ test("a press moves nothing and keeps the focus", async ({ page }) => {
   await expectStill(row);
 });
 
-test("a shared pool casts and restores in place, and a level without slots takes the next one", async ({ page }) => {
+test("a shared pool casts and restores in place, and a level without slots takes the next one", async ({ page }, info) => {
   await create(page, "Sorcerer", 4, "Charisma", 16);
   const first = level(page, "1st level");
   await expect(left(page, "1st level: 7 of 7 left")).toBeVisible();
@@ -227,6 +227,15 @@ test("a shared pool casts and restores in place, and a level without slots takes
   await spell.locator(".btn-primary").click();
   await expect(left(page, "2nd level: 3 of 4 left")).toBeVisible();
   await expect(left(page, "1st level: 7 of 7 left")).toBeVisible();
+
+  // The first cast shows `Restore one`, also where the line of a level is short.
+  if (info.project.name === "chromium") return;
+  await page.setViewportSize({ width: 320, height: 700 });
+  await holdStill(row);
+  await cast.click();
+  await expect(restore).toBeVisible();
+  await page.waitForTimeout(200);
+  await expectStill(row);
 });
 
 test("a cure takes a prepared slot, and Preferred Spell an open one that stays spent", async ({ page }, info) => {

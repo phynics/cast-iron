@@ -51,10 +51,11 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         };
         format!("{class}{}", level_name(number))
     };
-    let used = page.of(move |sheet| {
+    let pool = page.of(move |sheet| {
         let pool = sheet.level(number).and_then(|level| level.pool(class_id));
-        pool.map_or(0, |pool| pool.used)
+        pool.map(|pool| pool.used)
     });
+    let used = derive(move || pool.get().unwrap_or_default());
     let change = own_id();
     let change_id = change.clone();
     let restore = move |_| {
@@ -110,7 +111,9 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         <div class="cast-group">
             <div class="cast-group-head">
                 <h3 hidden=move || name.with(String::is_empty)>{words(name)}</h3>
-                <button type="button" class="text-btn" hidden=move || used.get() == 0
+                // It keeps its room, so that the first cast moves nothing.
+                <button type="button" class="text-btn cast-restore-one" hidden=move || pool.get().is_none()
+                    data-idle=move || (used.get() == 0).then_some("")
                     aria-label=move || format!("Restore one, {}", one_name()) on:click=restore>"Restore one"</button>
                 <button type="button" class="text-btn" id=change
                     aria-label=move || format!("Change {}", one_name()) on:click=open>"Change"</button>
