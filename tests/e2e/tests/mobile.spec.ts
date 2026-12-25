@@ -687,7 +687,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   // The usual casting time is left out, and the line above the rows says so (#1031).
   await expect(page.locator(".spell-list .list-note")).toContainText("Casting time is 1 standard action unless shown.");
   await expect(cone.locator(".spell-cast")).toHaveCount(0);
-  await expect(cone.locator(".spell-row-meta")).toContainText("Cone of cold creates an area of extreme cold");
+  await expect(cone.locator(".spell-row-meta")).toContainText("1d6/level cold damage");
   // A screen reader hears the whole school name and the parts in the order of a wide row, whatever a
   // phone draws: here the short school beside the name, and the save at the end of the summary.
   const heard = await cone.evaluate((row) => {
@@ -695,7 +695,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
     copy.querySelectorAll("[aria-hidden=true]").forEach((el) => el.remove());
     return copy.textContent!.replace(/\s+/g, " ").trim();
   });
-  expect(heard).toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook Cone of cold creates /);
+  expect(heard).toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook 1d6\/level cold damage$/);
   await expect(cone.locator(".spell-school-short")).toHaveText("Evoc.");
   const drawnSave = cone.locator(".spell-save-end");
   await expect(drawnSave).toHaveText("Reflex save, half");

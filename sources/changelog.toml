@@ -19,7 +19,7 @@
 
 [[release]]
 version = "1.5.0"
-corpus = "v0.1.90"
+corpus = "v1.0.0"
 app = [
   "The spell table of a class is always open; tap a level to keep its numbers in view.",
   "The index of a prestige class lists each of its features.",
@@ -28,7 +28,19 @@ app = [
   "Reference lists are lighter, and short titles stay whole with very large text.",
   "In Attack routine the parts of both sums of a roll start at the same height.",
 ]
-library = []
+library = [
+  "The spell lists show a short summary line for about 2,700 spells.",
+  "Text of 27 spells is corrected against the printed books.",
+  "Prerequisites of 23 feats are corrected, so feat chains are right.",
+  "Race pages have corrected traits, and Triaxians gain their size and speed.",
+  "Six duergar and ratfolk alternate racial traits have their own pages.",
+  "Five infestations, such as rot grubs, are listed with the afflictions.",
+  "Universal monster rules name every Bestiary that prints them; five are corrected.",
+  "Notes on who may use 16 spells are corrected.",
+  "Faiths list more spells that their clergy may prepare.",
+  "Missing caravan events, the Boreal Yrthak and a Cold Spot haunt are added.",
+  "More classes link from bonus spells per day to the table.",
+]
 
 [[release]]
 version = "1.4.0"

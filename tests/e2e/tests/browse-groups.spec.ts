@@ -37,12 +37,12 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
   const height = async () => (await row.boundingBox())!.height;
   const expanded = await height();
   // The saving throw says what it is, in a short form. It stands on the name line with the school and
-  // the book, each in a column of its own, and the whole sentence is below (#1031).
+  // the book, each in a column of its own, and the summary line is below (#1031).
   const part = (name: string, selector: string) => page.locator(".spell-row")
     .filter({ has: page.getByRole("link", { name, exact: true }) }).locator(selector);
   await expect(part("Fireball", ".spell-save")).toHaveText("Reflex save, half");
   await expect(part("Fly", ".spell-save")).toHaveText("Will save (harmless)");
-  await expect(part("Fly", ".spell-gist")).toHaveText(/^The subject can fly .* medium or heavy load\)$/);
+  await expect(part("Fly", ".spell-gist")).toHaveText("Subject flies at a speed of 60 ft");
   const box = async (name: string, selector: string) => (await part(name, selector).boundingBox())!;
   const name = await box("Fly", ".spell-name");
   let left = name.x;

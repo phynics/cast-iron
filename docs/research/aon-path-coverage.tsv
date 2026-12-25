@@ -445,6 +445,11 @@ ref/drug/tears-of-razmir	affliction	Tears of Razmir
 ref/drug/vigilance	affliction	Vigilance
 ref/drug/wyrm-pesh	affliction	Wyrm pesh
 ref/drug/zerk	affliction	Zerk
+ref/infestation/ear-seekers	affliction	Ear Seekers
+ref/infestation/fractal-etch	affliction	Fractal Etch
+ref/infestation/rot-grubs	affliction	Rot Grubs
+ref/infestation/soldiers-peace	affliction	Soldier's Peace
+ref/infestation/thought-crawlers	affliction	Thought Crawlers
 ref/madness/amnesia	affliction	Amnesia
 ref/madness/catatonia	affliction	Catatonia
 ref/madness/cognitive-block	affliction	Cognitive Block
@@ -3696,6 +3701,7 @@ ref/monster/beheaded-skull-swarm	creature	Skull Swarm (Beheaded)
 ref/monster/behemoth-ravener	creature	Ravener (Behemoth)
 ref/monster/benaioh	creature	Benaioh
 ref/monster/blighted-fey-satyr	creature	Blighted Fey Satyr
+ref/monster/boreal-yrthak	creature	Boreal Yrthak
 ref/monster/bugbear-echohusk	creature	Bugbear Echohusk
 ref/monster/calligraphy-wyrm	creature	Calligraphy Wyrm
 ref/monster/cat-cheetah	creature	Cheetah (Cat)
@@ -5560,6 +5566,7 @@ ref/haunt/breach-to-the-quickening	haunt	Breach to the Quickening
 ref/haunt/buried-alive	haunt	Buried Alive
 ref/haunt/choking-hands	haunt	Choking Hands
 ref/haunt/cold-spot	haunt	Cold Spot
+ref/haunt/cold-spot-harrowstone	haunt	Cold Spot
 ref/haunt/crushing-terror	haunt	Crushing Terror
 ref/haunt/death-of-curchanus	haunt	Death of Curchanus
 ref/haunt/demanding-dead	haunt	Demanding Dead
@@ -13587,7 +13594,9 @@ ref/racial-trait/drow/alternate-racial-traits/defensive-training	racial_trait	De
 ref/racial-trait/drow/alternate-racial-traits/psychic-sensitivity	racial_trait	Psychic Sensitivity
 ref/racial-trait/drow/alternate-racial-traits/shade-magic	racial_trait	Shade Magic
 ref/racial-trait/drow/alternate-racial-traits/shadow-sorcery	racial_trait	Shadow Sorcery
+ref/racial-trait/duergar/alternate-racial-traits/ironskinned	racial_trait	Ironskinned
 ref/racial-trait/duergar/alternate-racial-traits/magical-taskmaster	racial_trait	Magical Taskmaster
+ref/racial-trait/duergar/alternate-racial-traits/twilight-touched	racial_trait	Twilight-Touched
 ref/racial-trait/duskwalker/alternate-racial-traits/abandoned	racial_trait	Abandoned
 ref/racial-trait/duskwalker/alternate-racial-traits/fosterling	racial_trait	Fosterling
 ref/racial-trait/duskwalker/alternate-racial-traits/olethross-agent	racial_trait	Olethros's Agent
@@ -13915,7 +13924,11 @@ ref/racial-trait/oread/alternate-racial-traits/gemsoul-crystal-oread	racial_trai
 ref/racial-trait/oread/alternate-racial-traits/ironsoul-metal-oread	racial_trait	Ironsoul (Metal Oread)
 ref/racial-trait/oread/alternate-racial-traits/isolated	racial_trait	Isolated
 ref/racial-trait/oread/alternate-racial-traits/oread-gem-magic	racial_trait	Oread Gem Magic
+ref/racial-trait/ratfolk/alternate-racial-traits/cheek-pouches	racial_trait	Cheek Pouches
+ref/racial-trait/ratfolk/alternate-racial-traits/cleanliness	racial_trait	Cleanliness
+ref/racial-trait/ratfolk/alternate-racial-traits/lab-rat	racial_trait	Lab Rat
 ref/racial-trait/ratfolk/alternate-racial-traits/market-dweller	racial_trait	Market Dweller
+ref/racial-trait/ratfolk/alternate-racial-traits/surface-sprinter	racial_trait	Surface Sprinter
 ref/racial-trait/sahuagin/alternate-racial-traits/sahuagin-song	racial_trait	Sahuagin Song
 ref/racial-trait/sahuagin/alternate-racial-traits/stoic-defender	racial_trait	Stoic Defender
 ref/racial-trait/samsaran/alternate-racial-traits/mountaineer	racial_trait	Mountaineer
@@ -15226,11 +15239,6 @@ ref/feat/whirlwind-attack/stamina	rule	Whirlwind Attack (Stamina)
 ref/feat/wind-stance/stamina	rule	Wind Stance (Stamina)
 ref/feat/winters-strike/stamina	rule	Winter's Strike (Stamina)
 ref/feat/wounded-paw-gambit/stamina	rule	Wounded Paw Gambit (Stamina)
-ref/infestation/ear-seekers	rule	Ear Seekers
-ref/infestation/fractal-etch	rule	Fractal Etch
-ref/infestation/rot-grubs	rule	Rot Grubs
-ref/infestation/soldiers-peace	rule	Soldier's Peace
-ref/infestation/thought-crawlers	rule	Thought Crawlers
 ref/magic-enh/agile/teitr	rule	Agile (The Elephant in the Room)
 ref/misc/ability-score	rule	Ability Score
 ref/misc/acolyte	rule	Acolyte

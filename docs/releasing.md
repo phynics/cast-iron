@@ -24,7 +24,7 @@ The app version has three numbers, such as `1.4.2`. Its one source is the worksp
 A release that raises a format cannot be taken back ([Recover a failed release](#recover-a-failed-release)),
 so a change of only the third number tells a maintainer that it can.
 
-The corpus tag (`v0.1.N`) counts editions of the rules. It rises on its own and says nothing about the
+The corpus tag (such as `v1.0.0`) counts editions of the rules. It rises on its own and says nothing about the
 app version. Settings shows both.
 
 ## What the changelog says
