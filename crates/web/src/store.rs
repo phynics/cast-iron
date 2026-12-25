@@ -123,7 +123,7 @@ pub struct UpdateCheckRecord {
     /// The `content_version` of the manifest the check read, when it read one.
     #[serde(default)]
     pub known_version: Option<String>,
-    /// The size of that manifest's library, so Settings can name it after a reload.
+    /// What the update to that library downloads, so Settings can name it after a reload.
     #[serde(default)]
     pub known_bytes: u64,
     /// Display metadata only. A fresh manifest is still required before downloading.
