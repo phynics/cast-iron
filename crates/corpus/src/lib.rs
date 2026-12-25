@@ -30,6 +30,7 @@ mod check_features;
 mod check_memberships;
 mod check_powers;
 mod check_printed_trades;
+mod check_race;
 mod check_residue;
 mod check_statistics;
 mod check_topics;
@@ -50,6 +51,8 @@ mod migrate;
 mod migrate_families;
 mod migrate_trades;
 pub mod printed_rows;
+mod race_fields;
+mod race_text;
 #[cfg(test)]
 mod testkit;
 mod tomlutil;
@@ -67,6 +70,7 @@ pub use check::{
     ITEM_TECH_SLOTS, PRINTED_SLOT_VALUES, Report, base_class_ids, check, fields_kind, fields_match,
     heading_keys, is_item_slot, line_of,
 };
+pub use check_race::races_of_trait;
 pub use check_statistics::trade_keys;
 pub use config::{
     CORPUS_FORMAT, Config, DEFAULT_LICENSE_REFS, FEATURES_FORMAT, MIGRATE_COMMAND,
@@ -88,3 +92,4 @@ pub use load::{Corpus, Stored, list_files};
 pub use migrate::{MIGRATIONS, Migration, migrate, migrate_features, migrate_with};
 pub use migrate_families::migrate_family_kinds;
 pub use migrate_trades::{TradesReport, migrate_trades};
+pub use race_text::{Labelled, label_key, labelled};

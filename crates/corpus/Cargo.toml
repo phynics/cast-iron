@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 cast-iron-schema = { workspace = true, features = ["printed-fields"] }
+cast-iron-sort.workspace = true
 serde.workspace = true
 toml = "0.9"
 

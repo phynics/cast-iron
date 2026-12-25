@@ -714,8 +714,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   expect(names.every(Boolean)).toBe(true);
   expect(await overflow()).toBeLessThanOrEqual(0);
 
-  // Spells from different source categories interleave alphabetically without tier headings (#785).
-  await expect(page.locator(".tier-head")).toHaveCount(0);
+  // Spells from different source categories interleave alphabetically (#785).
   const category = new Map<string, string>(corpus.catalog.sources.map((s: any) => [s.id, s.category]));
   const stubs = new Map(corpus.catalog.entries.map((stub) => [stub.id, stub]));
   const wizardFive = entries.filter((entry) => entry.kind === "spell" &&

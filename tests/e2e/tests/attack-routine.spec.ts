@@ -762,24 +762,6 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await done(page);
   await other.close();
 
-  // A later visit whose read fails closes the tool until Retry, so nothing is typed in vain.
-  await page.evaluate(() => {
-    const get = IDBObjectStore.prototype.get;
-    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
-      if (key === "attack_routine_weapons") {
-        IDBObjectStore.prototype.get = get;
-        throw new DOMException("Test read failure", "UnknownError");
-      }
-      return get.call(this, key);
-    };
-    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-  });
-  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved characters" })).toBeVisible();
-  await expect(setup(page)).toHaveCount(0);
-  await button(page, "Retry").click();
-  await expect(page.getByRole("alert").filter({ hasText: "Could not read the saved characters" })).toBeHidden();
-  await expectRoll(rolls(page).first(), "+9", "1d6+4, ×2");
-
   const replacement = buildUpdatedLibrary("ATTACK-UPDATE");
   try {
     await server.overlay(replacement.dir);
@@ -805,6 +787,29 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   await expect.poll(async () => JSON.parse((await saved())!).characters[0].weapons).toEqual([]);
   await page.reload();
   await expect(button(page, "Add weapon")).toBeVisible();
+});
+
+test("After a failed read nothing can be typed in vain, and Retry reads the characters again", async ({ page }) => {
+  await character(page, { bab: "6", str: "4", dex: "3" });
+  await add(page, "Axe", { kind: "One-handed melee" });
+  await expectRoll(rolls(page).first(), "+10", "1d6+4, ×2");
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+      if (key === "attack_routine_weapons") {
+        IDBObjectStore.prototype.get = get;
+        throw new DOMException("Test read failure", "UnknownError");
+      }
+      return get.call(this, key);
+    };
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  const alert = page.getByRole("alert").filter({ hasText: "Could not read the saved characters" });
+  await expect(alert).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
+  await button(page, "Retry").click();
+  await expect(alert).toBeHidden();
+  await expectRoll(rolls(page).first(), "+10", "1d6+4, ×2");
 });
 
 test("Saved weapons of version 1.0 open, and data that cannot be read is kept until the reader deletes it", async ({ page }) => {
@@ -999,6 +1004,8 @@ test("A weapon comes from the library or is the reader's own, and the form asks 
   await expect(row(form, "Kind")).toBeFocused();
   await pickInForm(page, "Kind", "Sling");
   await expect(form.getByLabel("Weapon preview")).toHaveText("+10 · 1d6+5");
+  // The app gives the focus back to the row a moment after the sheet closes.
+  await expect(row(form, "Kind")).toBeFocused();
   await name.fill("Aunt");
   await button(form, "Enhancement: one more").click();
   await expect(name).toHaveValue("Aunt");

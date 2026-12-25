@@ -8,13 +8,13 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.2.0`](https://github.com/phynics/cast-iron/releases/tag/v1.2.0), published 2026-12-25 |
-| Commit | `357f03f3faca54fcd7ad3152e37017c5a5c48874`, the tip of `release` |
-| Corpus | `phynics/cast-iron-data` tag `v0.1.88`, corpus format 4 |
-| Content version | `v572cef05e993ed59` |
-| Library | 32,176 entries, 445 publications, 445 books |
+| Version | [`v1.3.0`](https://github.com/phynics/cast-iron/releases/tag/v1.3.0), published 2026-12-25 |
+| Commit | `fa821442a84c2ed8493b1fca456346b1c42bf899`, the tip of `release` |
+| Corpus | `phynics/cast-iron-data` tag `v0.1.90`, corpus format 4 |
+| Content version | `v755c6886a2d8b79e` |
+| Library | 32,239 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-25-release-1-2-0.md): CI, Pages, update and live checks |
+| Checks | [Release entry](status/2026-12-25-release-1-3-0.md): CI, Pages, update and live checks |
 
 Not checked: a physical iPhone and Safari on macOS.
 

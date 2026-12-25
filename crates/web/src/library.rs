@@ -1025,10 +1025,10 @@ impl Library {
         self.discovery().warm(&index);
         let index = Rc::new(index);
         *self.0.index.borrow_mut() = Some(index.clone());
-        // "Did you mean" needs the title-word table, which takes tens of milliseconds to build.
-        // Build it in its own task a moment after the index is ready, so the first misspelled
-        // query does not pay for it on the keystroke. A correction asked for sooner builds it
-        // itself; the table is built once either way.
+        // "Did you mean" needs the title-word table, which takes tens of milliseconds to build and
+        // a quarter of a second on a slow phone. Build it in parts a moment after the index is
+        // ready, so that neither the first misspelled query nor a tap waits for all of it. A
+        // correction asked for sooner builds it itself.
         let warm = index.clone();
         leptos::task::spawn_local(async move {
             // The filter chips of the results page need these lists and the first suggestions do not,
@@ -1036,7 +1036,10 @@ impl Library {
             crate::js::sleep(0).await;
             warm.warm_filter_lists();
             crate::js::sleep(CORRECTION_WARM_DELAY_MS).await;
-            warm.warm_corrections();
+            let mut warmer = cast_iron_search::CorrectionWarmer::default();
+            while warm.warm_corrections_step(&mut warmer) {
+                crate::js::sleep(0).await;
+            }
         });
         Ok(index)
     }

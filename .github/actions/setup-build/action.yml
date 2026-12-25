@@ -29,11 +29,18 @@ runs:
     - name: Install the pinned toolchain
       shell: bash
       run: rustup show active-toolchain || rustup toolchain install
-    - uses: Swatinem/rust-cache@v2
+    # Before the cache step: the variable is part of the cache key, so every workflow must
+    # have the same value, or one cannot read the cache of another.
+    - name: Set the variables that the cache key reads
+      shell: bash
+      run: echo "CARGO_TERM_COLOR=always" >> "$GITHUB_ENV"
+    # The only third-party action, and it writes files that the released app is built from:
+    # pinned to a commit, because a tag can move.
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (v2.9.3)
       with:
         shared-key: ${{ inputs.cache-key }}
-        # Save the dependency build even when a later check in the job fails.
-        cache-on-failure: true
+        # A cancelled job would otherwise save a half-built cache, which later runs restore.
+        cache-on-failure: false
     - name: Read the Trunk pin and the wasm-bindgen version
       if: ${{ inputs.trunk == 'true' }}
       id: pin

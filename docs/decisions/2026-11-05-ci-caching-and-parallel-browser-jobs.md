@@ -1,8 +1,8 @@
 ---
 title: "CI caching and parallel browser jobs"
 date: 2026-11-05
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-25-ci-size-job-and-rust-cache-rules"]
 issues: []
 prs: []
 area: process

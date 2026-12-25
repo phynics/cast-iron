@@ -4,12 +4,12 @@
 use leptos::prelude::*;
 
 use crate::attack_routine::{Roster, Source, Undo, Worksheet, saved::SavedCharacters};
+use crate::store;
 use crate::views::saved_record::Keeper;
 
 use super::editor::Draft;
 
-/// The name is from version 1.0, which saved only weapons.
-const KEY: &str = "attack_routine_weapons";
+const KEY: &str = store::KEY_ATTACK_ROUTINE;
 const WHAT: &str = "characters";
 
 #[derive(Clone, Copy)]
@@ -50,10 +50,11 @@ impl Session {
             Ok(())
         };
         let record = Signal::derive(move || {
-            text(&Roster {
+            Roster {
                 current: sheet.get(),
                 others: others.get(),
-            })
+            }
+            .record()
         });
         Self {
             sheet,
@@ -139,11 +140,6 @@ fn set_roster(sheet: RwSignal<Worksheet>, others: RwSignal<Vec<Worksheet>>, rost
     sheet.set(roster.current);
 }
 
-fn text(roster: &Roster) -> String {
-    let saved = SavedCharacters::of(&roster.current, &roster.others);
-    serde_json::to_string(&saved).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,10 +152,11 @@ mod tests {
             base: "1d6".into(),
             ..Weapon::default()
         });
-        text(&Roster {
+        Roster {
             current: sheet,
             others: Vec::new(),
-        })
+        }
+        .record()
     }
 
     #[test]

@@ -609,11 +609,11 @@ Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or 
 
 A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
 
-**Race pages** (#985). A race that prints its standard racial traits as a list of links shows the text of each trait after its link: `Keen Senses: Half-Elves receive …`, the form of the races that print the texts. The texts are read from the trait entries after the first paint, so the page opens at its usual speed; a page that opens at an anchor or at a kept offset waits for them. The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. A race whose text does not list its standard traits keeps the heading `Racial traits` and the group `Standard racial traits`.
+**Race pages** (#985). The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. The lines are read after the first paint; a page that opens at an anchor or at a kept offset waits for them. For the text see Race page.
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class or prestige-class page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 apart. A name stays in one piece and breaks only when it is wider than the column.
@@ -697,6 +697,23 @@ Guide for the general rules and lists the races that print an option for the cla
 order, the race's name as the row's heading and as a link to that option on the race page, then the
 printed text. One line counts the rows, and one more counts the races left out because their books
 are off. A class that no race names keeps its directions to the Races list.
+
+#### Race page
+
+A race page is the printed page with a card and the page index (#1084, decision
+`docs/decisions/2026-12-25-race-page-is-the-printed-page-with-an-index.md`).
+
+- **Card** (`section.race-card.stat-block`, the frame of the class card). The strip has the six ability
+  scores, with a dash in the quiet ink where the race changes nothing; a choice stands in one cell
+  (`Ability scores +2 to one ability score`). Lines follow: `Size Medium; Speed 30 ft.`, `Type humanoid
+  (elf); Vision low-light vision`, `Languages Common, Elven; bonus Celestial, …`, and `Traits`, a link to
+  each standard trait that the lines above do not say in full. A value that the page prints in no known
+  sentence is left out (`race_summary.rs`). The text keeps every trait.
+- **Text.** Each standard trait is a feature head (see below) over its text, also in a core race, where
+  the name links the trait's own entry. The heading of the ability scores is `Ability Scores`, and the printed line stays.
+- **Index.** The parts in the order of the text, with their traits, subtypes and other subheadings one
+  step in. `Favored class options` has its number of classes and no row for each class. The last row,
+  `Alternate traits {N}`, leads to the end panel.
 
 #### Archetype list
 
@@ -989,15 +1006,16 @@ An entry opened from a book or a chapter carries `?book=<id>` and ends with the 
 
 ### Settings
 
-`#/settings` is an `h1` `Settings` with no count line, then seven `section.settings-section` blocks in a fixed order (Version & updates, Appearance, Books, Library, Install, Storage, Help), each named by its `h2` through `aria-labelledby`. One `--measure` column; the left edge follows the brand from 48rem.
+`#/settings` is an `h1` `Settings` with no count line, then eight `section.settings-section` blocks in a fixed order (Version & updates, Appearance, Books, Library, Install, Backup, Storage, Help), each named by its `h2` through `aria-labelledby`. One `--measure` column; the left edge follows the brand from 48rem.
 
 1. **Version & updates** (`#set-updates`, `tabindex="-1"`). Always first, with or without a pending item (#206, #747); the header action opens Settings with `?updates` and moves focus here. App and Rules library each have an H3, a description, the installed release, a separate check result and any available release and action. The library's check result is empty until a check of this session, because `Last checked` already gives the date. A failed check blames the connection only when no answer came. After an update it reads `Library updated.` The library also shows its size, book count and last check date.
 2. **Appearance.** `Theme` and `Spell row density` as native radios in `.choice` fieldsets. The other open tabs take over a change at once.
 3. **Books.** A facts row `Active` with the count line of Books (`28 of 443 books active · Paizo Rulebooks`), then a `.page-link` `Manage books`.
 4. **Library.** Facts rows `Entries` and `Installed`, then a `.btn` `Verify library`; its result is a `p.status` with `role="status"` (`Verifying…`, `Library verified. …`, or what is wrong). The check reads every file. When some are damaged the line counts them and gives the size of the repair, and a `.btn-primary` `Repair library` appears (#972). A tap asks the server for the list of files, then downloads only the damaged ones. When the server has a newer library the line says that these files can't be downloaded on their own, and the button becomes `Go to the library update`. Offline the button is disabled, with `Connect to repair the library.` The paths and checksums are in `Details for a bug report`.
 5. **Install.** One of three states: a facts row `Installed as an app`, the sentence with `Install app`, or the muted hint that the browser menu may offer it.
-6. **Storage.** A muted sentence that the stars, book choices and worksheets are kept only in this browser on this device. Then the facts rows `Used`, `Available to this app` and `Persistent storage`; `Request persistent storage` is a `.btn` that shows only while storage is not granted. A press is answered in a `role="status"` line below it: `Granted. The browser will not clear the library, stars and settings on its own.` (focus moves to that line, because the button goes) or `Not granted. On iPhone, add Cast Iron to the Home Screen; other browsers decide on their own.` (focus stays on the button). The section sits below Install, so a late answer from the browser cannot move Install (#666); the `Persistent storage` value reserves the height of its longest text, so only the button, which appears when storage is not granted, moves Help.
-7. **Help.** `.page-link` rows `Diagnostics`, `Report a problem` (the footer's link, opens a new tab) and `Legal and attribution`.
+6. **Backup** ([decision](docs/decisions/2026-12-25-one-backup-file-for-a-readers-data.md)). Two `.btn`, `Save a backup` and `Restore a backup`, and no explanation. A chosen file opens the question below them, in the form of the one on Manage books: `Restore this backup?`, the day it was saved, a facts row for each kind of data that changes (`Attack routine`, `3 weapons, replaces 2 weapons`), then `Restore` and `Cancel`. A file with nothing new has `Nothing to restore` and `Close`. The answer is an `.undo-line` with `Undo`, which stays until the page closes. A file that is refused is one `.error` line that ends with `Nothing was changed.` The focus goes to the question, then to the line with the answer; `Cancel` gives it back to `Restore a backup`.
+7. **Storage.** A muted sentence that the stars, book choices and worksheets are kept only in this browser on this device. Then the facts rows `Used`, `Available to this app` and `Persistent storage`; `Request persistent storage` is a `.btn` that shows only while storage is not granted. A press is answered in a `role="status"` line below it: `Granted. The browser will not clear the library, stars and settings on its own.` (focus moves to that line, because the button goes) or `Not granted. On iPhone, add Cast Iron to the Home Screen; other browsers decide on their own.` (focus stays on the button). The section sits below Install, so a late answer from the browser cannot move Install (#666); the `Persistent storage` value reserves the height of its longest text, so only the button, which appears when storage is not granted, moves Help.
+8. **Help.** `.page-link` rows `Diagnostics`, `Report a problem` (the footer's link, opens a new tab) and `Legal and attribution`.
 
 **The update rows.** App comes first. Both rows use the same surface and spacing. The installed app reads `Installed · 1.1.0 · Released 5 Jan 2027`, with `Build 27075d35…` on the muted line below, where the library has its size (#1011). A worker without a version (v1.0.0 and older) shows the date and hash instead, and no build line. A waiting app reads `Update ready · 1.1.0 → 1.2.0 · Released …`, where the arrow is an icon that a screen reader hears as `to`, above a filled `Reload app` button. A waiting build with the installed version number shows its date and hash, because the number cannot tell the two apart. When both updates wait, the library action uses the bordered style. The app check reports a failure or a 30-second wait separately from the library result. A late worker can still offer Reload.
 
