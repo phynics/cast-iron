@@ -1844,6 +1844,23 @@ after the first heading. A final period is left out. The mythic versions go to `
 the optional key `mythic`: `[position in spells, id of the mythic page, line]`, with an empty
 line when there is none. An empty list or file is not written.
 
+## Family pages
+
+Some creature pages describe a family and are not a creature that can be met, such as a page that
+only links the sizes of an elemental. `[fields]` of such a creature says so
+(phynics/cast-iron-data#683):
+
+```toml
+[fields]
+kind = "creature"
+family_page = true
+```
+
+`corpus-check` refuses the mark on a page with a challenge rating, in `cr` or in a stat set. It
+lists every other creature page that has no `cr`, no stat set and no mark. The compiler leaves
+the key out of the library entry and writes the ids in the optional key `family_pages` of
+`rule-lists.json`.
+
 ## Item price
 
 The corpus states a price as printed text: the `price` field of an item, and the `Price` or `Cost`

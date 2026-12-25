@@ -24,5 +24,7 @@ The corpus gets `kind = "list_row"` in `[fields]`, with `list` and an optional `
   names. With no row in the corpus, neither is written, so the library does not change.
 - **The mythic key is in `lists.json`**, by the position of the spell in its table, because the
   spell lists show the mark.
+- **Family pages** (`family_page` of a creature, phynics/cast-iron-data#683) work the same way:
+  the library entry does not hold the key, and the ids go to `family_pages` of `rule-lists.json`.
 - **The rules without Ex, Su or Sp are a short named list** in the check. No printed text says that
   a rule has none.

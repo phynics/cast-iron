@@ -2011,7 +2011,18 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
             label: Some(RelationLabel::Mythic),
         }],
     );
-    for entry in [ritual, grab, spell, mythic] {
+    let family = typed_entry(
+        "ref/monster/air-elemental",
+        EntryKind::Creature,
+        "Air Elemental",
+        vec![text("A cloud.")],
+        TypedFields::Creature(Box::new(cast_iron_schema::CreatureFields {
+            family_page: true,
+            ..Default::default()
+        })),
+        vec![],
+    );
+    for entry in [ritual, grab, spell, mythic, family] {
         let path = corpus.join(entry_path(&entry.id));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, write_entry(&entry, &Config::default())).unwrap();
@@ -2041,6 +2052,7 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
         if path.starts_with("entries") && path.ends_with(".json") {
             let text = String::from_utf8(bytes).unwrap();
             assert!(!text.contains("list_row"), "{path}: {text}");
+            assert!(!text.contains("family_page"), "{path}: {text}");
         }
     }
     let lists: RuleLists =
@@ -2048,6 +2060,7 @@ fn rule_list_rows_leave_the_entries_and_reach_their_files() {
     let ritual = &lists.rituals[0];
     assert_eq!((ritual.level, ritual.school.as_str()), (4, "divination"));
     assert_eq!(ritual.summary, "The ritual opens a door");
+    assert_eq!(lists.family_pages, [id("ref/monster/air-elemental")]);
     let grab = &lists.universal_monster_rules[0];
     assert_eq!(grab.ability_types, ["Ex", "Su"]);
     assert_eq!(grab.summary, "A free grapple");

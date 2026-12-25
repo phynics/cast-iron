@@ -963,6 +963,12 @@ pub struct CreatureFields {
     /// The ability scores, in STR, DEX, CON, INT, WIS, CHA order. `-` where none applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abilities: Option<[String; 6]>,
+    /// The page describes a family and is not a creature that can be met
+    /// (phynics/cast-iron-data#683). Only the corpus holds it: the compiler lists the id in
+    /// `rule-lists.json` and leaves the key out of the library entry.
+    #[cfg(feature = "printed-fields")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub family_page: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

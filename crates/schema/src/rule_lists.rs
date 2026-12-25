@@ -77,4 +77,7 @@ pub struct RuleLists {
     pub rituals: Vec<RitualRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub universal_monster_rules: Vec<MonsterRuleRow>,
+    /// Creature pages that describe a family (phynics/cast-iron-data#683).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub family_pages: Vec<EntryId>,
 }

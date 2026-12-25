@@ -9,6 +9,7 @@ use crate::load::{Corpus, Stored};
 use crate::tomlutil;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::rule_lists::{ABILITY_TAGS, ListRowFields, RuleList};
+use cast_iron_schema::stat_sets::derive_stat_sets;
 use cast_iron_schema::{
     Block, EntryId, EntryKind, Inline, RelationKind, RelationLabel, RuleEntry, TypedFields,
 };
@@ -233,6 +234,35 @@ pub(crate) fn check_rule_lists(corpus: &Corpus, report: &mut Report) {
     }
 }
 
+/// A family page has no challenge rating; every other creature page without one and without a
+/// stat set is listed (phynics/cast-iron-data#683).
+pub(crate) fn check_family_pages(corpus: &Corpus, report: &mut Report) {
+    let mut unrated: Vec<&str> = Vec::new();
+    for stored in corpus.entries.values() {
+        let TypedFields::Creature(fields) = &stored.entry.fields else {
+            continue;
+        };
+        let sets = derive_stat_sets(&stored.entry.body);
+        if fields.family_page {
+            if fields.cr.is_some() || sets.iter().any(|set| set.cr.is_some()) {
+                report.problems.push(format!(
+                    "{}: a `family_page` has no challenge rating, in `cr` or in a stat set",
+                    location(stored, "family_page =")
+                ));
+            }
+        } else if fields.cr.is_none() && sets.is_empty() {
+            unrated.push(stored.entry.id.as_str());
+        }
+    }
+    if !unrated.is_empty() {
+        report.info.push(format!(
+            "{} creature pages have no CR, no stat set and no `family_page`: {}",
+            unrated.len(),
+            unrated.join(", ")
+        ));
+    }
+}
+
 fn has_class_level(corpus: &Corpus, id: &EntryId) -> bool {
     corpus.entries.get(id.as_str()).is_some_and(|stored| {
         matches!(&stored.entry.fields, TypedFields::Spell(fields) if !fields.levels.is_empty())
@@ -431,6 +461,43 @@ mod tests {
             items: vec![vec![named("Walk (Su):")], vec![named("Aware (Ex):")]],
         };
         assert_eq!(ability_types(&[abilities]), ["Ex", "Su"]);
+    }
+
+    #[test]
+    fn a_family_page_has_no_rating_and_an_unrated_page_is_listed() {
+        let creature = |id: &str, cr: Option<&str>, family_page: bool| {
+            let mut entry = rule(id, vec![]);
+            entry.kind = EntryKind::Creature;
+            entry.fields = TypedFields::Creature(Box::new(cast_iron_schema::CreatureFields {
+                cr: cr.and_then(cast_iron_schema::ChallengeRating::parse),
+                family_page,
+                ..Default::default()
+            }));
+            entry
+        };
+        let config = Config::default();
+        let family = creature("ref/monster/air-elemental", None, true);
+        let text = write_entry(&family, &config);
+        assert!(text.contains("family_page = true\n"), "{text}");
+        let read = read_entry(&entry_path(&family.id), &text, &config).unwrap();
+        assert_eq!(read.fields, family.fields);
+
+        let mut report = Report::default();
+        check_family_pages(
+            &corpus(vec![
+                family,
+                creature("ref/monster/ogre", Some("3"), false),
+                creature("ref/monster/horse", None, false),
+                creature("ref/monster/wrong", Some("3"), true),
+            ]),
+            &mut report,
+        );
+        assert_eq!(report.problems.len(), 1, "{:#?}", report.problems);
+        assert!(report.problems[0].contains("has no challenge rating"));
+        assert_eq!(
+            report.info,
+            ["1 creature pages have no CR, no stat set and no `family_page`: ref/monster/horse"]
+        );
     }
 
     #[test]

@@ -1774,6 +1774,7 @@ pub fn check(corpus: &Corpus) -> Report {
     crate::check_race::check_race_facts(corpus, &mut report);
     crate::check_race::check_spell_summaries(corpus, &mut report);
     crate::rule_lists::check_rule_lists(corpus, &mut report);
+    crate::rule_lists::check_family_pages(corpus, &mut report);
     check_variant_values(corpus, &mut report);
     check_stray_markup(corpus, &mut report);
     check_option_groups(corpus, &ids, &mut report);
@@ -2557,6 +2558,7 @@ fn fields_are_empty(fields: &TypedFields) -> bool {
                 && fields.special_attacks.is_none()
                 && fields.special_qualities.is_none()
                 && fields.abilities.is_none()
+                && !fields.family_page
         }
         TypedFields::Item(fields) => {
             fields.category.is_none()

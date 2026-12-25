@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 /// The lists of a compile.
 #[derive(Debug, Default)]
 pub struct Taken {
-    /// `None` when no entry is a ritual or a monster rule: no file is written.
+    /// `None` when no entry is a ritual, a monster rule or a family page: no file is written.
     pub lists: Option<RuleLists>,
     /// The mythic versions of spells for `lists.json`, by the position of the spell.
     pub mythic: Vec<(u32, EntryId, String)>,
@@ -32,6 +32,11 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
     let mut mythic = Vec::new();
     let mut untagged: Vec<String> = Vec::new();
     for entry in entries.iter_mut() {
+        if let TypedFields::Creature(fields) = &mut entry.fields
+            && std::mem::take(&mut fields.family_page)
+        {
+            lists.family_pages.push(entry.id.clone());
+        }
         if !matches!(entry.fields, TypedFields::ListRow(_)) {
             continue;
         }
@@ -72,13 +77,14 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
     }
     cast_iron_sort::sort_by_cached_key(&mut mythic, |row| (row.0, row.1.clone()));
     let rows = lists.rituals.len() + lists.universal_monster_rules.len();
-    let note = (rows + mythic.len() > 0).then(|| {
+    let note = (rows + mythic.len() + lists.family_pages.len() > 0).then(|| {
         let mut note = format!(
-            "rule lists: {} rituals, {} universal monster rules, {} mythic versions of spells ({} with a line)",
+            "rule lists: {} rituals, {} universal monster rules, {} mythic versions of spells ({} with a line), {} family pages",
             lists.rituals.len(),
             lists.universal_monster_rules.len(),
             mythic.len(),
-            mythic.iter().filter(|row| !row.2.is_empty()).count()
+            mythic.iter().filter(|row| !row.2.is_empty()).count(),
+            lists.family_pages.len()
         );
         if !untagged.is_empty() {
             note.push_str(&format!("; no Ex, Su or Sp: {}", untagged.join(", ")));
@@ -86,7 +92,7 @@ pub fn take(entries: &mut [RuleEntry], spells: &[SpellListSpell]) -> Result<Take
         note
     });
     Ok(Taken {
-        lists: (rows > 0).then_some(lists),
+        lists: (rows + lists.family_pages.len() > 0).then_some(lists),
         mythic,
         note,
     })
