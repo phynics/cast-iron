@@ -61,7 +61,7 @@ pub struct IndexLoad {
 
 /// One search, from the moment its screen started the run to the results painted: two animation
 /// frames after they were shown. The typing pause before the run
-/// ([`crate::views::search::DEBOUNCE_MS`], and the Quick search pause) is not in these numbers.
+/// ([`crate::views::search::ONE_LETTER_MS`], and the Quick search pause) is not in these numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSample {
@@ -279,7 +279,7 @@ pub struct Snapshot {
     pub launch: Launch,
     /// Other launches, newest first.
     pub earlier: Vec<Launch>,
-    /// The typing pause before every results search, in ms. It is not in the search numbers.
+    /// The longest typing pause before a results search, in ms. It is not in the search numbers.
     pub typing_pause_ms: u32,
     /// The same for a Quick search lookup.
     pub quick_pause_ms: u32,
@@ -352,7 +352,7 @@ fn search_lines(samples: &[SearchSample], unit: &str, pause_ms: u32) -> Vec<Stri
     };
     let mut lines = vec![
         format!(
-            "{} {}. A run starts {} after the last key. Times end when the {unit} are painted.",
+            "{} {}. A run starts at most {} after the last key. Times end when the {unit} are painted.",
             summary.count,
             if summary.count == 1 {
                 "search"
@@ -1133,9 +1133,9 @@ mod tests {
             "library ready: 2.1 s",
             "Home on screen, ready to use: 2.2 s",
             "search index: read 180 ms, decode 520 ms, 38.1 MB; ready at 3.0 s",
-            "4 searches. A run starts 80 ms after the last key. Times end when the results are painted.",
+            "4 searches. A run starts at most 80 ms after the last key. Times end when the results are painted.",
             "first: 7 characters, 312 results: painted after 160 ms (work 130 ms, engine 8.0 ms) (waited 0.0 ms for the index)",
-            "2 searches. A run starts 100 ms after the last key. Times end when the suggestions are painted.",
+            "2 searches. A run starts at most 100 ms after the last key. Times end when the suggestions are painted.",
             "first: 4 characters, 10 suggestions: painted after 30 ms (work 22 ms, engine 7.5 ms)",
             "after the first (3): median 40 ms, 95th percentile 60 ms, slowest 60 ms, engine median 10 ms",
             "Wizard: on screen after 420 ms, 18,340 elements, 212,000 characters",
@@ -1198,7 +1198,7 @@ mod tests {
     fn one_search_is_not_plural() {
         let lines = search_lines(&[search(3, 20.0)], "results", 80);
         assert!(
-            lines[0].starts_with("1 search. A run starts 80 ms"),
+            lines[0].starts_with("1 search. A run starts at most 80 ms"),
             "{lines:?}"
         );
     }

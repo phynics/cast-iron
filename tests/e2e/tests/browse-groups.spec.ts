@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openBookGroups, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
+import { allSpellRows, corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openBookGroups, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -1860,6 +1860,7 @@ test("The school menu on a list is a multi-select: the route holds the schools, 
   await expect(panel).toBeVisible();
   await expect(evocation).toBeChecked();
   await expect(evocation).toBeFocused();
+  await allSpellRows(page);
   const shown = await main.locator(".spell-school").allInnerTexts();
   expect(shown).toHaveLength(of("evocation"));
   expect(new Set(shown)).toEqual(new Set(["Evocation"]));
@@ -1869,6 +1870,7 @@ test("The school menu on a list is a multi-select: the route holds the schools, 
   await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard/3?school=evocation&school=conjuration");
   await expect(button("School: 2 chosen")).toBeVisible();
   await expect(main.locator(".list-count")).toHaveText(`${count(of("evocation", "conjuration"))} of ${count(here.length)} spells · Show all`);
+  await allSpellRows(page);
   expect(new Set(await main.locator(".spell-school").allInnerTexts())).toEqual(new Set(["Evocation", "Conjuration"]));
   expect(await page.evaluate(() => (window as any).__kept)).toBe("yes");
 

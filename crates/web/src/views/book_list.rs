@@ -16,8 +16,7 @@ use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
 use crate::route::{
-    LatePart, ListSort, Route, is_current_arrival, late_part, push, replace, restores_offset,
-    returns_below_top, scroll_to_anchor, use_route,
+    ListSort, Route, late_part, push, replace, returns_to_place, scroll_to_anchor, use_route,
 };
 use crate::row_parents;
 use crate::views::book::go_to_row;
@@ -27,7 +26,7 @@ use crate::views::icons;
 use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
 use crate::views::section_switcher::reveal_current;
-use crate::views::util::{Shared, kind_name};
+use crate::views::util::{Shared, drawn_in_frames, kind_name};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub};
 use leptos::prelude::*;
 use std::cell::{OnceCell, RefCell};
@@ -382,9 +381,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     let list = move || {
         let rows = shown.get()?;
         (!rows.is_empty()).then(|| {
-            // On Back between two parts of a book this runs before the arrival is recorded.
-            let returns = restores_offset() || (!is_current_arrival() && returns_below_top());
-            let whole = returns || marked.with(Option::is_some);
+            let whole = returns_to_place() || marked.with(Option::is_some);
             let items = in_frames(rows, whole, row.clone());
             view! { <ul class="entry-list book-rows">{items}</ul> }
         })
@@ -482,30 +479,11 @@ fn row_maker(
     }))
 }
 
-/// The rows of a long list, some in each frame. `whole` draws them at once, for a page that has to
-/// be as high as it was before it can scroll to its place.
+/// The rows of a long list, some in each frame. `whole` draws them at once.
 fn in_frames(rows: Vec<usize>, whole: bool, row: RowMaker) -> impl IntoView {
-    fn next(drawn: RwSignal<usize>, all: usize, part: LatePart) {
-        request_animation_frame(move || {
-            // A list that is gone has no signal to update.
-            let now = drawn.try_update(|drawn| {
-                *drawn += 1;
-                *drawn
-            });
-            if now.is_some_and(|now| now < all) {
-                next(drawn, all, part);
-            } else {
-                // The last rows are there, or the list is gone.
-                drop(part);
-            }
-        });
-    }
-    let all = rows.len().div_ceil(ROWS_PER_FRAME);
-    let drawn = RwSignal::new(if whole { all } else { 1 });
+    let drawn = drawn_in_frames(rows.len().div_ceil(ROWS_PER_FRAME), whole);
     if whole {
         go_to_row(MARKED_ID.to_string());
-    } else if all > 1 {
-        next(drawn, all, late_part());
     }
     rows.chunks(ROWS_PER_FRAME)
         .enumerate()
@@ -566,22 +544,23 @@ fn read_facts(book: &Book, stubs: &Shared<Vec<EntryStub>>) -> RwSignal<Facts, Lo
         // Every update visits each row on screen, so the updates get rarer: after 1, 2, 4, … files.
         let (last, mut due) = (files.len() - 1, 0);
         let mut read: Vec<(usize, Fact)> = Vec::new();
-        for (at, (_, rows)) in files.into_iter().enumerate() {
-            let ids: Vec<EntryId> = rows.iter().map(|&row| stubs[row].id.clone()).collect();
-            let found = library
-                .read_entries(&ids, |entry| Fact::read(entry, &source))
-                .await
-                .unwrap_or_default();
-            KEPT.with_borrow_mut(|kept| {
-                if kept.0 == key {
-                    kept.1.extend(found.iter().cloned());
-                }
-            });
-            let mut found = found.into_iter().peekable();
-            for row in rows {
-                if let Some((_, fact)) = found.next_if(|(id, _)| *id == stubs[row].id) {
-                    read.push((row, fact));
-                }
+        for (at, (file, rows)) in files.into_iter().enumerate() {
+            // A big list is in most files of its kind. Each is read for this one look and not kept,
+            // and the reading ends when the reader has left the list.
+            if facts.is_disposed() {
+                return;
+            }
+            for entry in library.shard_once(file).await.unwrap_or_default().iter() {
+                let Some(&row) = rows.iter().find(|&&row| stubs[row].id == entry.id) else {
+                    continue;
+                };
+                let fact = Fact::read(entry, &source);
+                KEPT.with_borrow_mut(|kept| {
+                    if kept.0 == key {
+                        kept.1.insert(entry.id.clone(), fact.clone());
+                    }
+                });
+                read.push((row, fact));
             }
             if at < due && at < last {
                 continue;

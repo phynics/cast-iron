@@ -1919,9 +1919,11 @@ fn pressed_control(click: &web_sys::Event) -> Option<Control> {
 
 /// How to find the link or button `pressed` again.
 fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
+    // An id is the better name: the link on a rule in the results can change after the list is drawn.
+    let id = pressed.id();
     let (name, value) = match pressed.get_attribute("href") {
-        Some(href) => ("href", href),
-        None => ("id", pressed.id()),
+        Some(href) if id.is_empty() => ("href", href),
+        _ => ("id", id),
     };
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
     let selector = format!("[{name}=\"{value}\"]");
@@ -2087,6 +2089,12 @@ pub fn returns_below_top() -> bool {
     browser_entry()
         .and_then(|entry| restore(|restore| restore.known(entry)?.y))
         .is_some_and(|y| y > 0.0)
+}
+
+/// Whether a list has to be as high as it was left, because the page returns to a place in it. On
+/// Back between two parts of one page the list is built before the arrival is recorded.
+pub fn returns_to_place() -> bool {
+    restores_offset() || (!is_current_arrival() && returns_below_top())
 }
 
 // ---- open disclosures ------------------------------------------------------------------
