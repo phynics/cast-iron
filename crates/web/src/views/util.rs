@@ -295,9 +295,61 @@ pub fn active_count_line(n: usize) -> String {
     )
 }
 
+/// The two events of one return to the page arrive within this time.
+const SAME_RETURN_MS: f64 = 200.0;
+
+/// Whether an event is a new return, after one that ran at `last`. `None` since the page was left.
+fn is_new_return(last: Option<f64>, now: f64) -> bool {
+    last.is_none_or(|last| now - last > SAME_RETURN_MS)
+}
+
+/// Runs `run` once each time the reader comes back to the page: the window gets the focus, as
+/// between two windows side by side, or the page is visible again. Leaving runs nothing. The
+/// listeners go with the owner.
+pub fn on_return(run: impl Fn() + 'static) {
+    let run = std::rc::Rc::new(run);
+    let last = std::rc::Rc::new(std::cell::Cell::new(None));
+    let back = {
+        let (run, last) = (run.clone(), last.clone());
+        move || {
+            let now = crate::js::now_ms();
+            if is_new_return(last.replace(Some(now)), now) {
+                run();
+            }
+        }
+    };
+    let focused = back.clone();
+    let focus = window_event_listener(leptos::ev::focus, move |_| focused());
+    let left = last.clone();
+    let blur = window_event_listener(leptos::ev::blur, move |_| left.set(None));
+    // It fires on the document and bubbles to the window.
+    let visibility = window_event_listener_untyped("visibilitychange", move |_| {
+        let hidden = web_sys::window()
+            .and_then(|window| window.document())
+            .is_some_and(|document| document.hidden());
+        if hidden {
+            last.set(None);
+        } else {
+            back();
+        }
+    });
+    on_cleanup(move || {
+        focus.remove();
+        blur.remove();
+        visibility.remove();
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_two_events_of_one_return_run_once_and_a_later_return_runs_again() {
+        assert!(is_new_return(None, 0.0));
+        assert!(!is_new_return(Some(0.0), 1.0));
+        assert!(is_new_return(Some(0.0), SAME_RETURN_MS + 1.0));
+    }
 
     #[test]
     fn only_a_slow_search_waits_for_the_next_key() {

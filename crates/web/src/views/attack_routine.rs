@@ -184,9 +184,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     }
     session.refresh_on_mount();
     // Another tab may have changed the characters while this one was out of view.
-    let shown =
-        window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
-    on_cleanup(move || shown.remove());
+    crate::views::util::on_return(move || session.refresh_on_mount());
     // It stays while the record is read again, so that the page keeps its rows and what is open.
     let ready = memo(move || session.can_edit() || session.error().is_some());
     crate::views::util::effect(move || {

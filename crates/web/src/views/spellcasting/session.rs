@@ -1,6 +1,9 @@
 //! The worksheet above the router and its saved record. A change is on screen at once, and the
 //! record follows it.
 
+use std::collections::BTreeMap;
+
+use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use super::spell::Target;
@@ -26,6 +29,9 @@ pub struct Session {
     saved: RwSignal<Saved>,
     undo: RwSignal<Option<Undo>>,
     pub(super) keeper: Keeper,
+    /// The range and the saving throw of the spells that have had a row, so that a return to the
+    /// tool reads no spell file again (#1137).
+    pub(super) facts: RwSignal<BTreeMap<EntryId, String>>,
     /// The spell that the reader reads: in a sheet, or beside the levels where there is room. It
     /// stays while the reader follows a link.
     pub(super) spell: RwSignal<Option<Target>>,
@@ -54,6 +60,7 @@ impl Session {
         });
         Self {
             saved,
+            facts: RwSignal::new(BTreeMap::new()),
             undo: RwSignal::new(None),
             keeper: Keeper::new(KEY, WHAT, text, on_take(take)),
             spell: RwSignal::new(None),

@@ -233,10 +233,17 @@ installedTest("An earlier launch keeps the count of its searches when Diagnostic
   await waitReady(page);
   await waitHomeIdle(page);
   const searches = () => storedMeta(page, "diagnostics").then((stored) => stored?.launches?.at(-1)?.searches?.length ?? 0);
-  for (const [at, query] of ["grapple", "initiative", "fireball"].entries()) {
+  for (const query of ["grapple", "initiative", "fireball"]) {
     await searchFor(page, query);
-    await expect.poll(searches).toBeGreaterThan(at);
+    // The run is recorded two frames after its results are painted.
+    await page.waitForTimeout(500);
   }
+  // Leaving the page stores them, without waiting for the pause (#1137).
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  await expect.poll(searches).toBeGreaterThanOrEqual(3);
   await page.goto("#/");
   await waitHomeIdle(page);
   await page.reload();

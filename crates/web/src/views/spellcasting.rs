@@ -234,7 +234,7 @@ pub fn Spellcasting() -> impl IntoView {
         library: StoredValue::new_local(library.clone()),
         lists: RwSignal::new_local(None),
         has_read: RwSignal::new(false),
-        facts: RwSignal::new(BTreeMap::new()),
+        facts: session.facts,
         giving: RwSignal::new(None),
         slot: RwSignal::new(Target::default()),
         picking: RwSignal::new(false),
@@ -261,9 +261,7 @@ pub fn Spellcasting() -> impl IntoView {
     let keeper = session.keeper;
     session.refresh_on_mount();
     // Another tab may have changed the worksheet while this one was out of view.
-    let shown =
-        window_event_listener_untyped("visibilitychange", move |_| session.refresh_on_mount());
-    on_cleanup(move || shown.remove());
+    crate::views::util::on_return(move || session.refresh_on_mount());
     page.load_facts();
 
     let stage = memo(move || {

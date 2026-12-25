@@ -461,27 +461,12 @@ fn skip_to_main(event: leptos::ev::MouseEvent) {
     focus_main();
 }
 
-/// Follows the book choice of another tab: each time this page gets the focus or comes back into
-/// view it reads the stored set again. The page keeps the reader's place when it is another set.
+/// Follows the book choice of another tab: each time the reader comes back to this page it reads
+/// the stored set again. The page keeps the reader's place when it is another set.
 fn follow_book_choice(library: Library) {
-    let read = move || {
+    views::util::on_return(move || {
         let library = library.clone();
         spawn_local(async move { library.refresh_selection(route::hold_place).await });
-    };
-    let shown = read.clone();
-    let focus = window_event_listener(leptos::ev::focus, move |_| read());
-    // It fires on the document and bubbles to the window.
-    let visible = window_event_listener_untyped("visibilitychange", move |_| {
-        let hidden = web_sys::window()
-            .and_then(|window| window.document())
-            .is_some_and(|document| document.hidden());
-        if !hidden {
-            shown();
-        }
-    });
-    on_cleanup(move || {
-        focus.remove();
-        visible.remove();
     });
 }
 
@@ -617,7 +602,8 @@ fn Reader(library: Library) -> impl IntoView {
     });
 
     views::search::install_slash_shortcut(quick);
-    window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
+    let scroll = window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
+    on_cleanup(move || scroll.remove());
 
     view! {
         <div class="app">
