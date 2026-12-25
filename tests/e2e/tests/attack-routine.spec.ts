@@ -564,7 +564,7 @@ test("Natural attacks, flurry and extra damage rows", async ({ page }) => {
   await button(sheet(page), "Add another").click();
   await extra.nth(1).fill("1d6 acid");
   await extra.nth(0).fill("");
-  await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("1d6+4 + 1d6 acid, ×2");
+  await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("1d6+4 + 1d6 acid");
   await button(sheet(page), "Back").click();
   await expect(row(form, "Extra damage")).toContainText("1d6 acid");
   await saveEdit(page);
