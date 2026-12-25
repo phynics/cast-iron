@@ -4,8 +4,9 @@ use crate::app::use_app;
 use crate::fmt;
 use crate::install::{
     self,
-    plan::{FailureKind, Phase, Progress},
+    plan::{self, FailureKind, Phase, Progress},
 };
+use crate::js;
 use crate::pwa::use_install;
 use crate::store;
 use crate::views::icons;
@@ -94,6 +95,18 @@ pub fn InstallPanel(
     mode: InstallMode,
     #[prop(optional)] manifest: Option<ContentManifest>,
 ) -> impl IntoView {
+    // A first install that this address or browser cannot finish is not offered (#1048). An
+    // update stays as it is: its library was installed here.
+    if mode == InstallMode::Fresh
+        && let Some(reason) = plan::install_blocker(js::browser_features())
+    {
+        return view! {
+            <section class="install-panel" aria-label="Library installer">
+                <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
+            </section>
+        }
+        .into_any();
+    }
     let app = use_app();
     let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
     let (phase, progress) = match updates {
@@ -283,4 +296,5 @@ pub fn InstallPanel(
             <div class="sr-only" role="status" aria-live="polite" data-testid="install-announce">{announce}</div>
         </section>
     }
+    .into_any()
 }

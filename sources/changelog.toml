@@ -23,6 +23,7 @@ corpus = "v0.1.88"
 app = [
   "Quick reference has its own page and shows the rule below its name.",
   "Tools shows your saved work beside each tool.",
+  "An insecure address or an old browser now says why nothing can be downloaded.",
 ]
 library = []
 
