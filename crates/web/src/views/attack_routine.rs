@@ -159,13 +159,22 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
         ),
         wide: crate::views::util::matches_media(WIDE),
         values_open,
-        draft: RwSignal::new(Draft::default()),
+        draft: session.draft,
         change: RwSignal::new(roll::ChangeDraft::default()),
         named: RwSignal::new(roll::NamedDraft::default()),
         form_waits: RwSignal::new(false),
         dropped: RwSignal::new(None),
         shelf: RwSignal::new(picker::Shelf::Closed),
     };
+    // Input that is in the form when the page goes stays, as after Back.
+    on_cleanup(move || {
+        let put_away = |draft: &mut Draft| forms::Form::put_away(draft, Close::Back);
+        page.draft.try_update(put_away);
+    });
+    if let Some(weapon) = crate::route::attack_weapon(&crate::route::current_hash()) {
+        session.sum_open.set(false);
+        page.arrive(weapon);
+    }
     // The reader followed a link in the sum of a roll and comes back.
     if session.sum_open.get_untracked() {
         session.sum_open.set(false);

@@ -36,7 +36,7 @@ fn crit_text(crit: &Critical) -> String {
 
 impl Found {
     /// Nothing without damage or a critical: ammunition, or a weapon that prints no values.
-    fn new(entry: WeaponEntry) -> Option<Self> {
+    pub(crate) fn new(entry: WeaponEntry) -> Option<Self> {
         let weapon = entry.weapon?;
         let (mut small, mut medium) = (Vec::new(), Vec::new());
         for damage in weapon.damage {

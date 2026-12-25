@@ -36,6 +36,7 @@ app = [
   "The app answers taps sooner while it starts, above all on older phones.",
   "Haunts can be filtered and ordered by CR.",
   "Attack routine takes weapons from the library, with damage, critical and kind filled in.",
+  "The page of a weapon can open it in Attack routine.",
   "The Legal page shows the licenses of the libraries that the app uses.",
   "Class pages have an index of every part and feature, always open on a wide screen.",
   "The top of a class page shows its basics in less space.",

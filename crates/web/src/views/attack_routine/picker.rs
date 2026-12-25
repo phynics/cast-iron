@@ -124,7 +124,7 @@ pub(super) fn picker(page: Page) -> AnyView {
         when(
             none,
             vec![rows(vec![
-                unusable("Not in the library", ""),
+                unusable("Not in your books", ""),
                 own("my own weapon", false),
                 own("a natural attack", true),
             ])],

@@ -9,6 +9,8 @@ use leptos::{prelude::*, task::spawn_local};
 use crate::attack_routine::{Roster, Source, Undo, Worksheet, saved::SavedCharacters};
 use crate::views::saved_record::{self, Failure};
 
+use super::editor::Draft;
+
 /// The name is from version 1.0, which saved only weapons.
 const KEY: &str = "attack_routine_weapons";
 const WHAT: &str = "characters";
@@ -22,6 +24,9 @@ pub(crate) struct Session {
     pub(super) chosen: RwSignal<Option<Source>>,
     /// Whether its sum is open in a sheet.
     pub(super) sum_open: RwSignal<bool>,
+    /// The weapon form. It is here, because its input outlives the page: Back can lead out of the
+    /// tool, and the page of a weapon can ask for another form.
+    pub(super) draft: RwSignal<Draft>,
     others: RwSignal<Vec<Worksheet>>,
     undo: RwSignal<Option<Undo>>,
     /// The stored text that this tab last read or wrote. `None` until it is read, and after
@@ -55,6 +60,7 @@ impl Session {
             sheet: RwSignal::new(Worksheet::default()),
             chosen: RwSignal::new(Some(Source::Primary(0))),
             sum_open: RwSignal::new(false),
+            draft: RwSignal::new(Draft::default()),
             others: RwSignal::new(Vec::new()),
             undo: RwSignal::new(None),
             known: StoredValue::new(text(&Roster::default())),
@@ -76,6 +82,19 @@ impl Session {
     fn set_roster(self, roster: Roster) {
         self.others.set(roster.others);
         self.sheet.set(roster.current);
+    }
+
+    /// The name of the character on screen, when there is another one.
+    pub(super) fn shown_name(self) -> Option<String> {
+        if self.others.with(Vec::is_empty) {
+            return None;
+        }
+        let name = self.sheet.with(|sheet| sheet.who.name.trim().to_string());
+        Some(if name.is_empty() {
+            "Unnamed".into()
+        } else {
+            name
+        })
     }
 
     /// Runs an action that clears or removes, and keeps one step back from it.
