@@ -3885,6 +3885,12 @@ mod tests {
             facet_label("archetype_class", "unchained-summoner"),
             "Unchained Summoner"
         );
+        // Two pages that are no class have archetypes (#1064).
+        assert_eq!(facet_label("archetype_class", "familiar"), "Familiar");
+        assert_eq!(
+            facet_label("archetype_class", "animal-companion"),
+            "Animal Companion"
+        );
         // Fields that already read well are not touched.
         assert_eq!(facet_label("school", "evocation"), "Evocation");
         assert_eq!(facet_label("cr", "1/2"), "1/2");
