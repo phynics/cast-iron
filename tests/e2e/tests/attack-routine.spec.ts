@@ -669,7 +669,12 @@ test("The parts of both sums of a roll start at one height, whatever stands abov
         const at = `${width} px ${text}, ${lines.length} lines`;
         await page.setViewportSize({ width, height: 844 });
         await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, text);
-        if (!(await sums.isVisible())) await rolls(page).first().getByRole("button").or(rolls(page).first().and(page.getByRole("button"))).click();
+        // The card of a wide screen goes away a moment after the screen gets narrow.
+        if (width < 1280) {
+          await expect(page.locator(".attack-card .attack-sums"), at).toHaveCount(0);
+          await rolls(page).first().getByRole("button").click();
+        }
+        await expect(sums, at).toBeVisible();
         await expect(sums.locator("small"), at).toHaveText(lines);
         const { tops, parts, out } = await sums.evaluate((all) => {
           const top = (el: Element) => el.getBoundingClientRect().top;
@@ -708,7 +713,10 @@ test("The parts of both sums of a roll start at one height, whatever stands abov
 
   await editWeapon(page, "Longsword");
   await row(sheet(page), "Critical").click();
-  await sheet(page).getByRole("textbox").fill("");
+  // The field is empty while a usual critical is picked, so it needs another one before it can be cleared.
+  const other = sheet(page).getByRole("textbox");
+  await other.fill("15–20/×2");
+  await other.fill("");
   await button(sheet(page), "Back").click();
   await row(sheet(page), "Extra damage").click();
   await choose(sheet(page), "^Every hit$").nth(1).check();
