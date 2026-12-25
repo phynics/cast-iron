@@ -391,8 +391,9 @@ impl<'a> Checker<'a> {
                     Some(range) => format!("{name} {range}"),
                     None => (*name).to_string(),
                 };
-                let stated = match found {
-                    Some(sense) => format!("{name} {}", sense.range.unwrap_or_default()),
+                let stated = match found.map(|sense| sense.range) {
+                    Some(Some(range)) => format!("{name} {range}"),
+                    Some(None) => (*name).to_string(),
                     None => format!("without {name}"),
                 };
                 judge("senses", stated, Some((same, printed)));
@@ -1045,7 +1046,7 @@ mod tests {
     fn a_summary_is_a_printed_or_a_written_line() {
         for good in [
             printed("Allies gain +1 on attack rolls."),
-            printed(&"long ".repeat(30).trim().to_string()),
+            printed("long ".repeat(30).trim()),
             written(&"a".repeat(75)),
         ] {
             let entry = spell(good);
