@@ -68,7 +68,31 @@ pub fn animal(entry: &RuleEntry) -> Option<AnimalForm> {
             }
         }
     }
+    qualify_flight(&mut form);
     Some(form)
+}
+
+// The Speed line (Chicken) or SQ names the restriction. With a printed fly speed,
+// the corresponding Ex text limits that speed. Standalone Glide (e.g. Kakapo)
+// stays withheld and never puts a creature in the Fly filter.
+fn qualify_flight(form: &mut AnimalForm) {
+    let Some(fly) = form.grants.iter_mut().find(|g| g.ability == "fly") else {
+        return;
+    };
+    form.withheld.retain(|ability| {
+        let limit = match ability.as_str() {
+            "glide" => "end each move at least 5 ft. lower",
+            "drift" => "land or perch on a solid surface by the end of each move action",
+            "gliding flight" => "ascend at most 45° and end the turn on the ground",
+            "weak flier" => "ascend at most 45°",
+            _ => return true,
+        };
+        for text in fly.first.iter_mut().chain([&mut fly.second]) {
+            text.push_str(" — no hovering, ");
+            text.push_str(limit);
+        }
+        false
+    });
 }
 
 fn withhold(form: &mut AnimalForm, name: &str) {
@@ -197,24 +221,38 @@ fn melee(form: &mut AnimalForm, printed: &str) {
                 .next()
                 .unwrap_or_default();
             let number = |s: &str| s.parse::<u16>().is_ok();
-            let mut attack = name.to_string();
+            let touch = if weapon.contains("touch") {
+                " touch"
+            } else {
+                ""
+            };
+            // A tongue or tentacles with only (grab) have no independent damage.
+            // Keep the trigger with the II grant, never in I’s natural weapons.
             if dice == "grab" {
-                form.check.push(format!("use of {bare} without damage"));
-            } else if die
+                special(form, "grab", format!("grab with {bare}{touch} (no damage)"));
+                form.check.push(format!(
+                    "whether grab with {bare} requires a separate ability under Beast Shape II"
+                ));
+                continue;
+            }
+            // Electric Eel's tail delivers Electricity (Ex) and nothing else.
+            // A physical attack with additional electricity (Giant Stargazer) still
+            // has its own dice and can carry other riders.
+            if dice.ends_with(" electricity") {
+                withhold(form, &format!("electricity ({bare}{touch})"));
+                continue;
+            }
+            if !(die
                 .split_once('d')
                 .is_some_and(|(n, d)| number(n) && number(d))
-                || number(die)
+                || number(die))
             {
-                attack.push_str(&format!(" ({die})"));
-            } else {
-                form.check.push(format!("base damage of {bare}"));
+                form.check
+                    .push(format!("whether {bare} is a natural attack"));
+                continue;
             }
-            if weapon.contains("touch") {
-                attack.push_str(" touch");
-            }
-            attacks.push(attack);
-            let effects = if dice == "grab" { dice } else { riders };
-            for effect in effects.split(" and ").filter(|s| !s.is_empty()) {
+            attacks.push(format!("{name} ({die}){touch}"));
+            for effect in riders.split(" and ").filter(|s| !s.is_empty()) {
                 match effect {
                     "grab" | "trip" => special(form, effect, format!("{effect} with {bare}")),
                     _ => withhold(form, effect),
@@ -256,6 +294,63 @@ mod tests {
         assert_eq!(form.grants[0].first, None);
         assert_eq!(form.grants[0].second, "trip with bite");
         assert_eq!(form.withheld, ["poison"]);
+    }
+
+    #[test]
+    fn flight_limits_follow_both_speed_caps_but_glide_alone_does_not_grant_flight() {
+        let mut form = sample();
+        movement(&mut form, "20 ft., fly 40 ft. (clumsy)");
+        withhold(&mut form, "glide");
+        withhold(&mut form, "gliding charge");
+        qualify_flight(&mut form);
+        let fly = &form.grants[0];
+        let limit = "no hovering, end each move at least 5 ft. lower";
+        assert_eq!(
+            fly.first.as_ref().unwrap(),
+            &format!("fly 30 ft. (clumsy) — {limit}")
+        );
+        assert_eq!(fly.second, format!("fly 40 ft. (clumsy) — {limit}"));
+        assert_eq!(form.withheld, ["gliding charge"]);
+
+        let mut form = sample();
+        movement(&mut form, "30 ft., climb 10 ft.; glide");
+        qualify_flight(&mut form);
+        assert_eq!(form.withheld, ["glide"]);
+        assert!(!form.grants.iter().any(|g| g.ability == "fly"));
+    }
+
+    #[test]
+    fn only_physical_attacks_keep_their_dice_and_riders() {
+        let mut form = sample();
+        melee(
+            &mut form,
+            "bite +3 (1d6+1) and tail -2 touch (1d6 electricity)",
+        );
+        assert_eq!(form.attacks, "bite (1d6)");
+        assert_eq!(form.withheld, ["electricity (tail touch)"]);
+        assert!(form.check.is_empty());
+
+        let mut form = sample();
+        melee(&mut form, "bite +8 (1d6+3 plus 1d6 electricity and grab)");
+        assert_eq!(form.attacks, "bite (1d6)");
+        assert_eq!(form.grants[0].second, "grab with bite");
+        assert_eq!(form.withheld, ["1d6 electricity"]);
+
+        let mut form = sample();
+        melee(&mut form, "tail +1 (special plus trip)");
+        assert!(form.attacks.is_empty());
+        assert!(form.grants.is_empty());
+        assert!(!form.check.is_empty());
+    }
+
+    #[test]
+    fn a_grab_only_attack_belongs_to_the_second_spell() {
+        let mut form = sample();
+        melee(&mut form, "bite +5 (2d6+4) or tongue +5 touch (grab)");
+        assert_eq!(form.attacks, "bite (2d6)");
+        assert_eq!(form.grants[0].first, None);
+        assert_eq!(form.grants[0].second, "grab with tongue touch (no damage)");
+        assert!(!form.check.is_empty());
     }
 
     #[test]

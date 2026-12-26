@@ -100,3 +100,59 @@ installedTest("Polymorph uses II for animals and inherits Medium bonuses from I 
   await page.getByRole("link", { name: "Printed Wolf" }).click();
   await expect(page.getByTestId("entry-title")).toHaveText(wolf.title);
 });
+
+installedTest("Fly keeps the printed restrictions in filtered rows and on the form", async ({ page }) => {
+  await choose(page, "Beast Shape II");
+  await filter(page, "Ability", "fly");
+  const descent = "no hovering, end each move at least 5 ft. lower";
+  const landing = "no hovering, land or perch on a solid surface by the end of each move action";
+  const ascent = "no hovering, ascend at most 45°";
+  const squirrel = "Flying Squirrel (Familiar)";
+  for (const [name, limit] of [
+    [squirrel, descent],
+    ["Gliding Turtle", descent],
+    ["Chicken (Familiar)", landing],
+    ["Peafowl (Familiar)", landing],
+    ["Petromin", ascent + " and end the turn on the ground"],
+    ["Archaeopteryx (Familiar)", ascent],
+  ]) {
+    await expect(result(page, name).locator("..")).toContainText(limit);
+  }
+  for (const name of ["Kakapo (Familiar)", "Gallerok", "Onwu Azu"]) {
+    await expect(result(page, name)).toHaveCount(0);
+  }
+  await result(page, squirrel).click();
+  await expect(page.locator(".stat-block")).toContainText("fly 40 ft. (clumsy) — " + descent);
+  await expect(page.getByText("glide", { exact: true })).toHaveCount(0);
+  await page.goBack();
+  await result(page, "Peafowl (Familiar)").click();
+  await page.getByRole("link", { name: "View under Beast Shape I", exact: true }).click();
+  await expect(page.locator(".stat-block")).toContainText("fly 30 ft. (clumsy) — " + landing);
+});
+
+installedTest("Electric Eel keeps its bite and leaves the electricity-only tail touch out", async ({ page }) => {
+  await choose(page, "Beast Shape I");
+  await result(page, "Electric Eel").click();
+  const block = page.locator(".stat-block");
+  await expect(block).toContainText("bite (1d6)");
+  await expect(block).not.toContainText("tail");
+  await expect(page.getByText("electricity (tail touch)", { exact: true })).toBeVisible();
+  await expect(page.locator(".notice")).toHaveCount(0);
+  await page.getByRole("link", { name: "View under Beast Shape II", exact: true }).click();
+  await expect(page.locator("h1")).toContainText("Beast Shape II");
+  await expect(block).not.toContainText("tail");
+});
+
+installedTest("Grab-only attacks stay with the grant and out of ordinary damage", async ({ page }) => {
+  await choose(page, "Polymorph");
+  await filter(page, "Ability", "grab");
+  const frog = result(page, "Giant Frog");
+  await expect(frog.locator("..")).toContainText("grab with tongue touch (no damage)");
+  await expect(result(page, "Vampire Squid (Familiar)").locator("..")).toContainText("grab with tentacles (no damage)");
+  await frog.click();
+  await expect(page.locator(".stat-block")).toContainText("grab with bite, grab with tongue touch (no damage)");
+  await expect(page.locator(".notice")).toContainText("Check with the GM");
+  await page.getByRole("link", { name: "View under Beast Shape I", exact: true }).click();
+  await expect(page.locator(".stat-block")).toContainText("bite (1d6)");
+  await expect(page.locator(".stat-block")).not.toContainText("tongue");
+});
