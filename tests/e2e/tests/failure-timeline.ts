@@ -30,8 +30,8 @@ export async function withFailureTimeline(
       return {
         counts: Object.fromEntries(Array.from(fields, (field) => [field.getAttribute("aria-label"), field.value])),
         sheetApl: document.querySelector(".tool-sheet:not([hidden]) .tool-sheet-result")?.textContent,
-        party: document.querySelector(".encounter-party .tool-row-name small")?.textContent,
-        apl: document.querySelector(".encounter-party .tool-row-value")?.textContent,
+        party: document.querySelector(".encounter-party > div:not([hidden]) .tool-row-name small")?.textContent,
+        apl: document.querySelector(".encounter-party > div:not([hidden]) .tool-row-value")?.textContent,
         epic: epic?.textContent,
       };
     };
