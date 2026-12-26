@@ -107,7 +107,7 @@ impl Sheets {
             .update(|stack| stack.push((self.last.get_value(), sheet)));
     }
 
-    fn depth(self) -> u32 {
+    pub(crate) fn depth(self) -> u32 {
         self.stack.try_with_untracked(Vec::len).unwrap_or(0) as u32
     }
 

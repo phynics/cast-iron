@@ -7,11 +7,11 @@ use crate::summon::{
 };
 
 fn blocked(cast: Casting, row: &Row, stats: &Stats, t: Template) -> Option<&'static str> {
-    let source = t.source(cast.spell.nature);
+    let source = t.source(cast.origin.spell.nature);
     if !cast.active(&t.id()) || (!source.is_empty() && !cast.active(source)) {
         return Some("The rule is missing or its book is off.");
     }
-    t.blocked(cast.spell, row.marked(), &row.subtype, stats)
+    t.blocked(cast.origin.spell, row.marked(), &row.subtype, stats)
 }
 
 pub(super) fn view(cast: Casting, member: &Shared<Selected>) -> AnyView {
@@ -23,7 +23,7 @@ pub(super) fn view(cast: Casting, member: &Shared<Selected>) -> AnyView {
     } = &**member;
     let key = member.key;
     let marked = row.marked();
-    let spell = cast.spell;
+    let spell = cast.origin.spell;
     let applied = cast.applied;
     let slot = cast.slot;
     let existing = move || cast.plan.with(|s| s.existing((key, slot.get())));
@@ -114,7 +114,7 @@ pub(super) fn view(cast: Casting, member: &Shared<Selected>) -> AnyView {
         "Printed entry",
         Route::entry_at(id.clone(), printed.anchor.clone()).href(),
     )
-    .click(on(move |event| cast.leave(event)))
+    .click(on(move |event| cast.leave(event, false)))
     .view();
     let controls = tool::rows(vec![
         pick,
@@ -198,7 +198,7 @@ pub(super) fn picker(
     slot: usize,
     applied: RwSignal<bool>,
 ) -> AnyView {
-    let spell = cast.spell;
+    let spell = cast.origin.spell;
     let current = cast.plan.with_untracked(|p| p.choice(slot));
     let select = |t: Option<Template>, why: Option<&'static str>| {
         let label = t.map_or("No template", Template::name);
@@ -297,7 +297,7 @@ fn stats_view(
     let projection = Projection::new(printed, choice, existing);
     let mut from = Vec::new();
     if let Some(t) = choice.template {
-        let source = t.source(cast.spell.nature);
+        let source = t.source(cast.origin.spell.nature);
         let rule = if source.is_empty() {
             "Bestiary 2 note · confirm access".into_any()
         } else {

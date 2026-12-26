@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus, type Locator, type Page } from "./fixtures";
-import { installLibrary, openManagedGroup, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, installLibrary, openManagedGroup, waitControlled } from "./helpers";
 
 const corpus = loadCorpus();
 const top = (page: Page) => page.locator("dialog[open] .tool-sheet:not([hidden])");
@@ -298,9 +298,116 @@ test("Jumping back to the list keeps its filters and the forward reference", asy
   await expect(name).toHaveValue("dog");
   await expect(list).toHaveValue("1");
   await expect(sheet.locator(".summon-kept")).toContainText("Augment Summoning");
+  await name.fill("do");
   await page.evaluate(() => history.go(2));
   await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await expect(sheet.getByRole("switch")).toBeChecked();
+  await page.goBack();
+  await expect(name).toHaveValue("do");
+});
+
+test("Back and Forward keep edits made since opening the printed entry", async ({ page }) => {
+  await choose(page, "monster", 3);
+  const sheet = top(page);
+  const name = sheet.getByRole("searchbox", { name: "Find by name" });
+  await name.fill("dog");
+  await button(page, /^Dog\*/).click();
+  await sheet.getByRole("switch").check();
+  await button(page, /^Template/).click();
+  await button(page, /^Celestial/).click();
+  await sheet.getByRole("link", { name: "Printed entry" }).click();
+  const printed = corpus.entries.get("ref/monster/dog")!;
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await page.goBack();
+  await expect(stats(page)).toContainText("Str 17");
+  await sheet.getByText("Existing enhancement bonuses", { exact: true }).click();
+  await sheet.getByRole("combobox", { name: "Str", exact: true }).selectOption("4");
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await page.goForward();
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await page.goBack();
+  await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await expect(stats(page)).toContainText("smite evil");
+  await page.goBack();
+  await expect(name).toHaveValue("dog");
+  await button(page, /^Done$/).click();
+  await expect(page.locator("#summon-open")).toBeFocused();
+  await page.evaluate(() => history.go(3));
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await page.goBack();
+  await expect(page.locator("#summon-open")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+for (const family of ["monster", "natures-ally"]) {
+  test(`The level I ${family} link reveals the spell under the sheet`, async ({ page }) => {
+    await choose(page, family, 1);
+    const spell = corpus.entries.get(`ref/spell/summon-${family}-1`)!;
+    const sheet = top(page);
+    const name = sheet.getByRole("searchbox", { name: "Find by name" });
+    await name.fill("dog");
+    await sheet.getByText("Summoning restrictions", { exact: true }).click();
+    const rule = sheet.getByRole("link", { name: spell.title, exact: true });
+    await expect(rule).toHaveAttribute("href", "#/entry/" + spell.id);
+    // A modified click belongs to the browser. Stop the test opening a tab.
+    expect(await rule.evaluate(link => {
+      let intercepted = false;
+      window.addEventListener("click", event => {
+        intercepted = event.defaultPrevented;
+        event.preventDefault();
+      }, { once: true });
+      link.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true, cancelable: true }));
+      return intercepted;
+    })).toBe(false);
+    await rule.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
+    await page.goBack();
+    await expect(name).toHaveValue("dog");
+    if (family === "monster") {
+      await button(page, /^Dog\*/).click();
+      await sheet.getByRole("switch").check();
+      await button(page, /^Template/).click();
+      await rule.click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.goBack();
+      await expect(sheet.getByRole("heading", { name: "Template for Dog" })).toBeVisible();
+      await button(page, /^Cancel$/).click();
+      await expect(sheet.getByRole("switch")).toBeChecked();
+    }
+  });
+}
+
+test("A new library with the same books cannot recover a previous casting", async ({ page, context, server }) => {
+  test.setTimeout(300_000);
+  await choose(page, "monster", 3);
+  await button(page, /^Dog\*/).click();
+  await top(page).getByRole("switch").check();
+  await top(page).getByRole("link", { name: "Printed entry" }).click();
+  const dog = corpus.entries.get("ref/monster/dog")!;
+  await expect(page.getByTestId("entry-title")).toHaveText(dog.title);
+  const replacement = buildUpdatedLibrary("SUMMON-UPDATE");
+  try {
+    await server.overlay(replacement.dir);
+    await context.setOffline(false);
+    await page.goto("#/settings/about");
+    await page.getByRole("button", { name: "Check now" }).click();
+    await page.getByRole("button", { name: "Download library update" }).click();
+    await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);
+    await context.setOffline(true);
+    await page.goBack();
+    await expect(page.getByTestId("entry-title")).toHaveText(dog.title);
+    await page.goBack();
+    await expect(page.locator("#summon-open")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    replacement.cleanup();
+  }
 });
 
 test("A shorter viewport keeps the returning creature row in view", async ({ page }) => {

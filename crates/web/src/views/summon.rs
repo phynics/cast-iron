@@ -29,7 +29,8 @@ const FILTERS: [MenuSpec; 3] = [
 
 #[derive(Clone, Copy)]
 struct Casting {
-    spell: Spell,
+    origin: Origin,
+    refresh: RwSignal<()>,
     library: StoredValue<Library, LocalStorage>,
     sheets: Sheets,
     plan: RwSignal<Plan>,
@@ -57,8 +58,6 @@ struct Selected {
 
 #[derive(Default)]
 struct Return {
-    entry: Option<u32>,
-    revision: u64,
     plan: Plan,
     undo: Option<Plan>,
     name: String,
@@ -70,28 +69,64 @@ struct Return {
     current: Option<Shared<Selected>>,
 }
 
+// Following the spell under its own sheet changes no hash. Give the
+// uncovered spell a history step, keeping its scroll id and no casting data.
+const READING: &str = "summonReading";
+
+#[derive(Clone, Copy, PartialEq)]
+struct Visit {
+    entry: Option<u32>,
+    reading: u32,
+}
+
+fn visit() -> Visit {
+    Visit {
+        entry: route::browser_entry(),
+        reading: route::layer_level(READING),
+    }
+}
+
+// A replacement library starts at revision zero too. Its signal has a
+// different identity, even if the reader has exactly the same books on.
+#[derive(Clone, Copy, PartialEq)]
+struct Origin {
+    visit: Visit,
+    spell: Spell,
+    reader: RwSignal<u64>,
+    revision: u64,
+}
+
 thread_local! {
-    static RETURN: std::cell::Cell<Option<Return>> = const { std::cell::Cell::new(None) };
+    static RETURN: std::cell::RefCell<Option<(Origin, Return)>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Casting {
-    fn leave(self, event: web_sys::MouseEvent) {
-        if super::spellcasting::plain_click(&event) {
-            RETURN.set(Some(Return {
-                entry: route::browser_entry(),
-                revision: self
-                    .library
-                    .with_value(|lib| lib.selection_revision().get_untracked()),
-                plan: self.plan.get_untracked(),
-                undo: self.undo.get_untracked(),
-                name: self.name.get_untracked(),
-                level: self.level.get_untracked(),
-                choices: self.choices.get_untracked(),
-                slot: self.slot.get_untracked(),
-                slots: self.slots.get_value(),
-                applied: self.applied.get_untracked(),
-                current: self.current.get_value(),
-            }));
+    fn save(self) {
+        let saved = Return {
+            plan: self.plan.get_untracked(),
+            undo: self.undo.get_untracked(),
+            name: self.name.get_untracked(),
+            level: self.level.get_untracked(),
+            choices: self.choices.get_untracked(),
+            slot: self.slot.get_untracked(),
+            slots: self.slots.get_value(),
+            applied: self.applied.get_untracked(),
+            current: self.current.get_value(),
+        };
+        RETURN.set(Some((self.origin, saved)));
+    }
+
+    fn leave(self, event: web_sys::MouseEvent, same_spell: bool) {
+        if !super::spellcasting::plain_click(&event) {
+            return;
+        }
+        self.save();
+        if same_spell
+            && route::push_layer_entry(READING, self.origin.visit.reading.saturating_add(1), &[])
+        {
+            event.prevent_default();
+            self.refresh.set(());
+            crate::focus_guard::FocusTicket::take().focus_if_lost("main");
         }
     }
 
@@ -142,7 +177,8 @@ impl Casting {
         if !self.active(path) {
             return format!("{title} (book off)").into_any();
         }
-        view! { <a href=Route::entry(id).href() on:click=move |event| self.leave(event)>{title}</a> }.into_fresh()
+        let same = Spell::read(&id) == Some(self.origin.spell);
+        view! { <a href=Route::entry(id).href() on:click=move |event| self.leave(event, same)>{title}</a> }.into_fresh()
     }
 }
 
@@ -152,27 +188,50 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
     if !library.is_entry_active(&entry.id) {
         return None;
     }
-    let sheets = Sheets::new("summon-open", on(|_| {}));
-    let page = route::browser_entry();
-    let revision = library.selection_revision().get_untracked();
-    let saved = sheets
-        .come_back()
-        .then(|| RETURN.take())
-        .flatten()
-        .filter(|s| s.entry == page && s.revision == revision);
+    let title = entry.title.clone();
+    let library = StoredValue::new_local(library);
+    let refresh = RwSignal::new(());
+    Some(tool::live(move || {
+        refresh.track();
+        casting(spell, title.clone(), library, refresh)
+    }))
+}
+
+fn casting(
+    spell: Spell,
+    title: String,
+    library: StoredValue<Library, LocalStorage>,
+    refresh: RwSignal<()>,
+) -> AnyView {
+    let sheets = Sheets::keeping("summon-open", on(|_| {}), &[READING]);
+    let page = visit();
+    let reader = library.with_value(Library::selection_revision);
+    let origin = Origin {
+        visit: page,
+        spell,
+        reader,
+        revision: reader.get_untracked(),
+    };
+    let take = move || {
+        RETURN
+            .with_borrow_mut(|slot| slot.take_if(|(from, _)| *from == origin))
+            .map(|(_, saved)| saved)
+    };
+    let saved = sheets.come_back().then(take).flatten();
     let resume = saved.is_some();
-    let mut saved = saved.unwrap_or_default();
+    let saved = saved.unwrap_or_default();
     let depth = route::layer_level(route::DIALOG_FIELD);
     // A history jump can skip the creature on the way back to its list.
-    // The spell's scroll id alone cannot distinguish those two entries.
+    // Retain the skipped row for a trip Forward and back to the creature,
+    // but only open the levels requested by the destination.
     let return_to = if depth == 1 {
-        saved.current.take().map(|s| (s.key, s.top))
+        saved.current.as_ref().map(|s| (s.key, s.top))
     } else {
         None
     };
-    let library = StoredValue::new_local(library);
     let cast = Casting {
-        spell,
+        origin,
+        refresh,
         library,
         sheets,
         plan: RwSignal::new(saved.plan),
@@ -186,7 +245,20 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         current: StoredValue::new(saved.current),
         return_to: RwSignal::new(return_to),
     };
-    let title = entry.title.clone();
+    // Forward leaves without a click. Save the latest edits before the
+    // dialog processes popstate, using the visit we are leaving.
+    let history = window_event_listener(leptos::ev::popstate, move |_| {
+        let next = visit();
+        if next != page {
+            if resume && sheets.depth() > 0 {
+                cast.save();
+            }
+            if next.entry == page.entry {
+                refresh.set(());
+            }
+        }
+    });
+    on_cleanup(move || history.remove());
     let chooser = Sheet::new(move || {
         let lib = library.get_value();
         let revision = lib.selection_revision();
@@ -236,7 +308,9 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
     })
     .asks()
     .closed(move |_| {
-        let _ = RETURN.take();
+        if visit() == page {
+            drop(take());
+        }
         cast.plan.set(Plan::default());
         cast.undo.set(None);
         cast.name.set(String::new());
@@ -247,7 +321,7 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         cast.slots.set_value(vec![]);
     });
     if resume {
-        if cast.current.with_value(Option::is_some) {
+        if depth > 1 && cast.current.with_value(Option::is_some) {
             sheets.push(chooser.clone(), None);
             cast.open_creature(None, depth == 3);
         } else {
@@ -255,15 +329,15 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         }
     }
     let start = move |event| sheets.open(chooser.clone(), tool::pressed(&event));
-    Some(view! {
+    view! {
         <p class="opt-link entry-use">
             <button type="button" class="page-link text-btn" id="summon-open" aria-haspopup="dialog" on:click=start>
                 <span>"Choose a creature"</span>{super::icons::chevron_right_large()}
             </button>
         </p>
         // Back from the level I spell can belong to another spell’s picker.
-        {sheets.dialog(move || route::browser_entry() != page)}
-    }.into_fresh())
+        {sheets.dialog(move || visit() != page)}
+    }.into_fresh()
 }
 
 #[derive(Clone)]
@@ -389,7 +463,7 @@ fn facets(items: &[Item]) -> RowFacets {
 }
 
 fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
-    let spell = cast.spell;
+    let spell = cast.origin.spell;
     let total = items.len();
     let Casting {
         name,
