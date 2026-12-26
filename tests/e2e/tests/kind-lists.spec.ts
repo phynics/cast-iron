@@ -34,21 +34,19 @@ const frames = (page: Page, n = 6) => page.evaluate(async (n) => {
   for (let i = 0; i < n; i++) await new Promise((done) => requestAnimationFrame(done));
 }, n);
 
-test("On a phone a list has a strip that filters, one row of controls, and rows without the book", async ({ page }) => {
+test("On a phone Creatures has three filter cells and More below the name, and rows without the book", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await installLibrary(page);
   const creatures = active("creature");
   const dragons = creatures.filter((entry) => entry.fields?.creature_type === "dragon");
   await page.goto("#/browse/kind/creature");
-  await expectOnStrip(page, "All");
-  await expect(stripLink(page, "All")).toHaveAccessibleName(`All ${count(creatures.length)} creatures`);
-  await expect(stripLink(page, "Dragon")).toHaveAccessibleName(`Dragon ${count(dragons.length)} creatures`);
-
-  // The name field, CR and Filter share one line, and each is a full target.
+  await expect(listStrip(page)).toBeHidden();
+  const type = main(page).getByRole("button", { name: /^Type:/ });
   const controls = [
-    main(page).getByRole("searchbox", { name: "Find by name" }),
+    type,
+    main(page).getByRole("button", { name: "Terrain: Any" }),
     main(page).getByRole("button", { name: "CR: All CRs", exact: true }),
-    main(page).getByRole("button", { name: "Filter", exact: true }),
+    main(page).getByRole("button", { name: "More filters", exact: true }),
   ];
   const middles: number[] = [];
   for (const control of controls) {
@@ -66,21 +64,16 @@ test("On a phone a list has a strip that filters, one row of controls, and rows 
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   // One type: the rows say the size instead, and Back undoes the choice.
-  await stripLink(page, "Dragon").click();
+  await type.click();
+  await sheet(page).getByRole("checkbox", { name: `Type Dragon, ${count(dragons.length)} creatures` }).check();
+  await sheet(page).getByRole("button", { name: `Show ${count(dragons.length)} creatures` }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?facet=creature_type:dragon");
-  await expectOnStrip(page, "Dragon");
-  await expect(line(page)).toHaveText(`${count(dragons.length)} of ${count(creatures.length)} creatures · Show all`);
+  await expect(type).toHaveAccessibleName("Type: Dragon");
+  await expect(line(page)).toHaveText(`${count(dragons.length)} of ${count(creatures.length)} creatures · Reset filters`);
   await expect(row.locator(".row-size")).toBeVisible();
   await expect(row.locator(".row-tag")).toBeHidden();
   await page.goBack();
-  await expectOnStrip(page, "All");
-
-  // The strip stays under the masthead while the rows scroll. The wheel ends the return of Back,
-  // which can undo a scroll without input.
-  await page.mouse.wheel(0, 1200);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(600);
-  const head = (await page.locator("header.app-header").boundingBox())!;
-  await expect.poll(async () => Math.abs((await listStrip(page).boundingBox())!.y - head.y - head.height)).toBeLessThanOrEqual(1);
+  await expect(type).toHaveAccessibleName("Type: Any");
 });
 
 test("CR is chosen from a grid: two presses are a range, and the sheet applies it as one step of Back", async ({ page }) => {
@@ -112,7 +105,7 @@ test("The Filter sheet holds the other filters, the order and the books, and Esc
   await page.setViewportSize(PHONE);
   await installLibrary(page);
   await page.goto("#/browse/kind/creature");
-  const open = main(page).getByRole("button", { name: /^Filter/ });
+  const open = main(page).getByRole("button", { name: /^More filters/ });
   await open.click();
   await expect(sheet(page).getByRole("heading", { name: "Filter creatures" })).toBeVisible();
   await sheet(page).getByRole("group", { name: "Size" }).getByRole("button", { name: "Large" }).click();
@@ -126,16 +119,18 @@ test("The Filter sheet holds the other filters, the order and the books, and Esc
   await sheet(page).getByRole("group", { name: "Size" }).getByRole("button", { name: "Large" }).click();
   await sheet(page).getByRole("group", { name: "Order" }).getByRole("button", { name: "Lowest CR" }).click();
   // A long field opens over the sheet, and Done comes back to it.
-  await sheet(page).getByRole("button", { name: /^Types/ }).click();
+  await sheet(page).getByRole("button", { name: /^Books/ }).click();
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await sheet(page).getByRole("button", { name: /^Show [\d,]+ creatures/ }).click();
+  await expect(open).toHaveAccessibleName("More filters, 1 in use");
+  await main(page).getByRole("button", { name: "Type: Any" }).click();
   await sheet(page).getByRole("checkbox", { name: /^Type Undead, / }).check();
   await sheet(page).getByRole("checkbox", { name: /^Type Dragon, / }).check();
-  await sheet(page).getByRole("button", { name: "Done" }).click();
   const wanted = active("creature").filter((entry) =>
     ["undead", "dragon"].includes(entry.fields?.creature_type) && entry.fields?.size?.trim().toLowerCase() === "large");
   await sheet(page).getByRole("button", { name: `Show ${count(wanted.length)} creatures`, exact: true }).click();
   await expect.poll(() => hashOf(page)).toContain("sort=cr");
-  await expectOnStrip(page, "Dragon", "Undead");
-  await expect(open).toHaveAccessibleName("Filter, 3 in use");
+  await expect(main(page).getByRole("button", { name: "Type: 2 types" })).toBeVisible();
   await expect(line(page)).toContainText(`${count(wanted.length)} of `);
   await expect(main(page).locator(".letter-head").first()).toHaveText(/^CR /);
 });

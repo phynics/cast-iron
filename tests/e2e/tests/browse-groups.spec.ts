@@ -1287,9 +1287,12 @@ const creatureTypeButton = severalButton;
 const creatureCrButton = (page: Page) => menuButton(page, "CR");
 const sortField = (page: Page) => page.locator("main").getByRole("combobox", { name: "Sort", exact: true });
 const listCount = (page: Page) => page.locator("main .list-count");
-const narrowed = (n: number, all = creatureCount) => `${count(n)} of ${count(all)} creatures · Show all`;
+const narrowed = (n: number, all = creatureCount) => `${count(n)} of ${count(all)} creatures · Reset filters`;
 /** Opens a menu of the filter row and returns its panel. */
 const openMenu = async (page: Page, group: string) => {
+  if (!["Type", "CR"].includes(group) && !await menuButton(page, group).isVisible()) {
+    await page.getByRole("button", { name: /^More filters/ }).click();
+  }
   const button = menuButton(page, group);
   await expect(button).toBeEnabled();
   await button.click();
@@ -1307,7 +1310,8 @@ test("The creature menus take several values, count under each other, and Back s
   await expectOnStrip(page, "All");
   await expect(crButton).toHaveAccessibleName("CR: All CRs");
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
-  // A wide screen has every menu in the row and no sheet for them.
+  // The remaining menus are together in the page.
+  await main.getByRole("button", { name: "More filters" }).click();
   for (const group of ["Show", "Size", "Alignment", "Subtype"]) await expect(menuButton(page, group)).toBeVisible();
   await expect(main.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
 
@@ -1354,7 +1358,7 @@ test("The creature menus take several values, count under each other, and Back s
   await expectOnStrip(page, "Dragon", "Ooze");
   await expect(listCount(page)).toHaveText(narrowed(either.length));
 
-  await main.getByRole("link", { name: "Show all creatures" }).click();
+  await main.getByRole("link", { name: "Reset filters" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
   await expectOnStrip(page, "All");
 });
@@ -1409,7 +1413,7 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   await shows();
 
   // The order is no filter: the way out keeps it.
-  await main.getByRole("link", { name: "Show all creatures" }).click();
+  await main.getByRole("link", { name: "Reset filters" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?sort=cr");
 });
 
@@ -1583,12 +1587,12 @@ test("A creature combination no active book holds shows the empty state and both
   await installLibrary(page);
   await page.goto("#/browse/kind/creature?facet=creature_type:dragon&facet=cr:1/8");
   const main = page.locator("main");
-  await expect(listCount(page)).toHaveText(`0 of ${count(creatureCount)} creatures`);
+  await expect(listCount(page)).toHaveText(narrowed(0));
   await expectOnStrip(page, "Dragon");
   await expect(creatureCrButton(page)).toHaveAccessibleName("CR: 1/8");
   await expect(main.getByText("No CR 1/8 Dragon creatures in your active books.")).toBeVisible();
   await expect(main.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
-  await main.locator("p.empty-actions").getByRole("link", { name: "Show all creatures" }).click();
+  await main.getByRole("link", { name: "Reset filters" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
 });
@@ -1636,7 +1640,7 @@ test("A book-filtered creature list keeps the book when the Type menu narrows it
   await expect(bookPill(page, corpus.catalog.sources.find((source: any) => source.id === bestiary)!.title)).toBeVisible();
   await expectOnStrip(page, "Dragon");
   await expect(main.locator(".list-count")).toHaveText(
-    `${count(bookDragons)} of ${count(bookCreatures)} creatures · Show all`,
+    `${count(bookDragons)} of ${count(bookCreatures)} creatures · Reset filters`,
   );
   await expect(main.locator('.entry-list a[href^="#/entry/"]').first()).toBeVisible();
 });

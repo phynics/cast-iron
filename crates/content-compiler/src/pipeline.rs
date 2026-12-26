@@ -555,7 +555,16 @@ pub(crate) fn canonical_facets(entries: &[RuleEntry]) -> BTreeMap<EntryId, Vec<(
                     push(&mut facets, "cr", &cr.display());
                 }
                 // A creature that prints several stat sets is found under every set's rating.
-                for cr in entry.stat_sets.iter().filter_map(|set| set.cr) {
+                let rated = entry.stat_sets.iter().filter_map(|set| set.cr);
+                let count = rated.clone().count();
+                if count > 1 {
+                    push(
+                        &mut facets,
+                        cast_iron_search::RATED_SETS_FACET,
+                        &count.to_string(),
+                    );
+                }
+                for cr in rated {
                     push(&mut facets, "cr", &cr.display());
                 }
             }
@@ -1310,6 +1319,7 @@ mod tests {
             vec![
                 ("creature_group".into(), "monster".into()),
                 ("cr".into(), "1".into()),
+                (cast_iron_search::RATED_SETS_FACET.into(), "4".into()),
                 ("cr".into(), "5".into()),
                 ("cr".into(), "1/2".into()),
             ]
