@@ -246,13 +246,38 @@ test("Add by CR keeps its input after Back, and what goes comes back with Undo",
   await expect(number(page, "Characters")).toBeHidden();
 });
 
-test("A party with mixed levels, small and large text, and a record that cannot be read", async ({ page }) => {
-  await number(page, "Level").fill("5");
+test("Another level returns focus to its button unless the reader already focused the new count", async ({ page }) => {
   await button(page, "Mixed levels").click();
-  await button(sheet(page), "Another level").click();
+  const another = button(sheet(page), "Another level");
+  await another.click();
+  await button(sheet(page), "Level 3").click();
+  await expect(another).toBeFocused();
+
+  await another.click();
+  // Take focus as soon as the new row appears, before the frame that restores the opener.
+  await page.evaluate(() => {
+    const rows = new MutationObserver(() => {
+      const count = document.querySelector<HTMLInputElement>('.tool-sheet:not([hidden]) input[aria-label="Level 4"]');
+      if (!count) return;
+      rows.disconnect();
+      count.focus();
+    });
+    rows.observe(document.body, { subtree: true, childList: true, attributeFilter: ["hidden"] });
+  });
   await button(sheet(page), "Level 4").click();
-  await number(sheet(page), "Level 4").fill("2");
-  await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("APL 6");
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  await expect(number(sheet(page), "Level 4")).toBeFocused();
+});
+
+test("A party with mixed levels, small and large text, and a record that cannot be read", async ({ page }) => {
+  await withFailureTimeline(page, "mixed-party", async () => {
+    await number(page, "Level").fill("5");
+    await button(page, "Mixed levels").click();
+    await button(sheet(page), "Another level").click();
+    await button(sheet(page), "Level 4").click();
+    await number(sheet(page), "Level 4").fill("2");
+    await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("APL 6");
+  });
   await button(sheet(page), "Everybody one level up").click();
   await expect(number(sheet(page), "Level 6")).toHaveValue("4");
   await expect(number(sheet(page), "Level 5")).toHaveValue("2");
@@ -513,9 +538,14 @@ test("Cold forest wolves, party XP, Back and Reset filters work together offline
   await expect(button(page, "CR, party XP: Up to 3")).toBeVisible();
   await coldForest(page);
   await button(page, "Type: Any").click();
+  const typeQuery = sheet(page).getByRole("searchbox", { name: "Find a type" });
   for (const kind of ["Animal", "Magical Beast"]) {
+    await typeQuery.fill(kind.toLowerCase());
+    await expect(sheet(page).getByRole("checkbox")).toHaveCount(1);
     await sheet(page).getByRole("checkbox", { name: new RegExp(`^Type ${kind},`) }).check();
   }
+  await typeQuery.fill("");
+  await expect(sheet(page).getByRole("checkbox", { checked: true })).toHaveCount(2);
   await applyChoices(page);
   await expect(button(page, "Type: 2 types")).toBeVisible();
   await expect(found(page, "Wolf")).toContainText(wolf);
@@ -586,9 +616,17 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   const tick = (name: string) => panel.getByRole("checkbox", { name: new RegExp(`^Terrain ${name},`) });
   const row = main.locator(".kind-row");
   await button(panel, "Warm").click();
+  const terrainQuery = panel.getByRole("searchbox", { name: "Find a terrain" });
+  await terrainQuery.fill("ground");
   await tick("Underground").check();
   await expect(row).toHaveCount(0);
+  await terrainQuery.fill("nowhere");
+  await expect(panel).toContainText('No terrains match "nowhere".');
+  await terrainQuery.fill("des");
+  await expect(tick("Underground")).toHaveCount(0);
   await tick("Desert").check();
+  await terrainQuery.fill("");
+  await expect(tick("Underground")).toBeChecked();
   await expect(row).toContainText(kyrana);
   await page.goBack();
   await expect(row).toHaveCount(0);
@@ -613,6 +651,55 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   await expect(row).toHaveCount(0);
   await query.fill("Wolf");
   await expect(row.filter({ has: page.getByText("Wolf", { exact: true }) })).toContainText(environment("Wolf"));
+});
+
+test("Reset filters keeps the latest query when consecutive edits have no matches", async ({ page }) => {
+  const main = page.locator("main");
+  const name = main.getByRole("searchbox", { name: "Find by name" });
+  const reset = main.getByRole("link", { name: "Reset filters" });
+  const target = "Elemental, Air, Large";
+  for (const path of ["#/browse/kind/creature", "#/quick/encounter/creatures"]) {
+    await page.goto(path + "?facet=creature_type:undead");
+    await name.fill("air ele");
+    await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+    await expect(page).toHaveURL(/name=air%20ele$/);
+    await name.fill("air elementals");
+    await expect(page).toHaveURL(/name=air%20elementals$/);
+    await name.press("End");
+    await name.press("Backspace");
+    await expect(page).toHaveURL(/name=air%20elemental$/);
+    await expect(reset).toHaveAttribute("href", path + "?name=air%20elemental");
+    await reset.focus();
+    await page.keyboard.press("Enter");
+    await expect(name).toHaveValue("air elemental");
+    await expect(button(main, "Type: Any")).toBeVisible();
+    await expect(main.locator("#list-title")).toBeFocused();
+    await expect(main.getByText(target, { exact: true }).first()).toBeVisible();
+    await page.goBack();
+    await expect(name).toHaveValue("air elemental");
+    await expect(button(main, "Type: Undead")).toBeVisible();
+    await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+  }
+});
+
+test("Empty creature results let the reader lift just one More filter", async ({ page }) => {
+  const main = page.locator("main");
+  const yeti = main.locator(".kind-row").filter({ has: page.getByText("Yeti", { exact: true }) });
+  for (const [facet, action] of [
+    ["alignment:lawful%20good", "Any alignment"],
+    ["creature_subtype:fire", "Any subtype"],
+    ["book:bestiary-2", "Any book"],
+    ["creature_group:npc", "Monsters and NPCs"],
+  ]) {
+    await page.goto(`#/browse/kind/creature?facet=terrain:mountains&facet=${facet}&name=Yeti`);
+    const relax = main.getByRole("link", { name: new RegExp(`^${action}`) });
+    await expect(relax).toBeVisible();
+    await expect(yeti).toHaveCount(0);
+    await relax.click();
+    await expect(yeti).toHaveCount(1);
+    await expect(main.getByRole("searchbox", { name: "Find by name" })).toHaveValue("Yeti");
+    await expect(button(main, "Terrain: Mountains")).toBeVisible();
+  }
 });
 
 test("A broad forest print keeps individual stat sets and their XP", async ({ page }) => {

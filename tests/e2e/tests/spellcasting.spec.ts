@@ -283,6 +283,18 @@ test("a class with shared slots uses one without a spell", async ({ page }) => {
   await expect.poll(async () => JSON.parse(await saved(page)).current.worksheet.levels.find((level: any) => level.number === 1).pools[0].used).toBe(4);
 });
 
+test("Choosing a spell from its rules closes both sheets and returns focus to Spell", async ({ page }) => {
+  await create(page, "Cleric", 3, "Wisdom", 16);
+  const sheet = page.getByRole("dialog");
+  await press(page, /^Spontaneous casting/);
+  await press(sheet, "Add a spell with its rule");
+  await press(sheet, "Spell Choose");
+  await find(page).fill("Bless");
+  await press(sheet, "Rules of Bless");
+  await press(sheet, "Choose");
+  await expect(sheet.getByRole("button", { name: "Spell Bless", exact: true })).toBeFocused();
+});
+
 test("a cure takes a prepared slot, and Preferred Spell an open one that stays spent", async ({ page }, info) => {
   await create(page, "Cleric", 3, "Wisdom", 16);
   const first = level(page, "1st level");

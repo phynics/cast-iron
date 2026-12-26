@@ -579,12 +579,12 @@ fn page(
             } else {
                 kind_count_line(kind, total)
             };
-            // An empty result says `Show all` once, in the block below the line. The link leaves
-            // with the filters it clears, so focus goes to the title.
+            // Creature filters can keep the same result set through several name edits.
+            // Bind the link to the query even when the count line does not change.
             let show_all = (if creatures { applied.with(|a| !a.is_empty()) } else {narrowed && count > 0}).then(|| {
                 view! {
                     " · "
-                    <a class="count-action" href=all_href.get() aria-label=all_label.clone()
+                    <a class="count-action" href=move || all_href.get() aria-label=all_label.clone()
                         on:click=focus_heading_later>
                         {if creatures { "Reset filters" } else if companions.get() { "All class options" } else { "Show all" }}
                     </a>

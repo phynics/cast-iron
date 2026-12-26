@@ -30,13 +30,17 @@ app = [
   "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
   "On phones, choose creature types, terrain and a CR range together, then apply them in one step.",
+  "Find a type or terrain by name and relax one filter at a time when no creatures match.",
+  "Reset filters keeps your latest search in Creatures and Add creatures.",
   "Selected filters and challenge ratings stay underlined in high contrast mode.",
   "When you filter by CR, you can open the creatures left out because they have no rating.",
   "On wide screens, checking a box under Choose several in Creatures keeps the page in place.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
+  "When you add a level in Encounter and start typing right away, the new count keeps the focus.",
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "Archetype counts show how many choices are visible and how many more fit your class.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
+  "Keyboard focus stays on a checkbox you reach while a filter opens.",
   "Tap a spell level to jump to another, or use the arrows.",
 ]
 library = []
