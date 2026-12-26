@@ -694,7 +694,8 @@ test("Duplicate heading keys scroll to their own section and old anchor URLs sti
   for (const anchor of anchors) {
     await contents.locator(`a[href="#/entry/${entry.id}?a=${anchor}"]`).click();
     await expect(page.locator(`#h-${anchor}`)).toBeInViewport();
-    expect(await page.evaluate((key) => {
+    // The heading can be in the view before the page has moved to it.
+    await expect.poll(() => page.evaluate((key) => {
       const top = document.getElementById(`h-${key}`)?.getBoundingClientRect().top ?? -1;
       return top >= 0 && top < innerHeight / 2;
     }, anchor)).toBe(true);

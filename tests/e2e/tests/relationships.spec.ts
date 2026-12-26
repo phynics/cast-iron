@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled } from "./helpers";
+import { allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled, waitHomeIdle } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -129,6 +129,9 @@ test("spell lists filter by class, level, and query; search supports source filt
   await expect(page).toHaveURL(/name=no-such-spell/);
   await expect(page.locator("#list-filter")).toHaveValue("no-such-spell");
 
+  // From another page: on the list itself, an address that drops only the filters keeps the place.
+  await page.goto("#/");
+  await waitHomeIdle(page);
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${level}`);
   await expect(levelHead(page, level)).toBeInViewport();
   await expect(page.locator(`.spell-rows a[href="#/entry/${spell.id}"]`)).toBeVisible();
@@ -138,7 +141,7 @@ test("spell lists filter by class, level, and query; search supports source filt
   await expect(page.locator(".results-region")).toHaveAttribute("data-query", spell.title);
   await expect(page.locator(".results .hit").first()).toBeVisible();
   await expect(page.locator(".results .hit-title").filter({ hasText: new RegExp(`^${spell.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }).first()).toBeVisible();
-  const resultHrefs = await page.locator(".results .hit-link").evaluateAll((nodes) => nodes.map((n) => (n as HTMLAnchorElement).hash));
+  const resultHrefs = await page.locator(".results a[href^='#/entry/']").evaluateAll((nodes) => nodes.map((n) => (n as HTMLAnchorElement).hash));
   expect(resultHrefs.length).toBeGreaterThan(0);
   for (const href of resultHrefs) {
     const id = href.replace(/^#\/entry\//, "").split("?")[0];

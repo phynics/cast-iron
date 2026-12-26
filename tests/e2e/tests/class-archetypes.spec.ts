@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary } from "./helpers";
+import { expectOnStrip, installLibrary } from "./helpers";
 
 // The archetype list of a class page and its compatibility filter (#170, part D; decision
 // `2026-11-22-archetype-list-and-compatibility`). One row per archetype: name, book and what it
@@ -457,7 +457,7 @@ test("The familiar and the animal companion list their archetypes as a class doe
       await panel(page, "keep").getByRole("checkbox", { name: /^Keep Improved Evasion, \d+ archetypes?$/ }).check();
       let want = expectedNarrowed(expected, ["improved-evasion"]);
       expect(want.compatible.length, label).toBeGreaterThan(0);
-      expect(await rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
+      await expect.poll(() => rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
       expect(await rowTitles(list(page).locator("ul.arch-rows").nth(1)), label).toEqual(unplaced);
       await expect(list(page), label).not.toContainText("class feature");
       await countLine(page).getByRole("button", { name: "Show all" }).click();
@@ -466,7 +466,7 @@ test("The familiar and the animal companion list their archetypes as a class doe
       await menu(page, "with").click();
       await panel(page, "with").getByRole("link", { name: new RegExp(`^${chosen.title}, \\d+$`) }).click();
       want = expectedNarrowed(expected, [], chosen.id);
-      expect(await rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
+      await expect.poll(() => rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
       expect(await overflow(page), label).toBeLessThanOrEqual(0);
       // An archetype that names no feature of the page: the note does not call it a class feature.
       for (const title of unplaced) {
@@ -479,6 +479,8 @@ test("The familiar and the animal companion list their archetypes as a class doe
       }
     }
     await page.goto(`#/browse/kind/archetype?facet=archetype_class:${value}`);
-    await expect(page.getByRole("button", { name: `Class: ${name}`, exact: true })).toBeVisible();
+    // The strip is on the value, and the rows are its archetypes.
+    await expectOnStrip(page, name);
+    await expect(page.locator(".list-count")).toHaveText(new RegExp(`^${expected.length} of [\\d,]+ archetypes`));
   }
 });

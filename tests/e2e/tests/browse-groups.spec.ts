@@ -1558,16 +1558,19 @@ test("A creature combination no active book holds shows the empty state and both
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
 });
 
-test("Removing the book pill on a class list focuses the H1", async ({ page }) => {
+test("Removing the book pill on a class list focuses the first filter on screen", async ({ page }) => {
   await installLibrary(page);
   const core = corpus.catalog.sources.find((source: any) => source.id === "core-rulebook")!;
-  await page.goto(`#/browse/kind/class?source=${core.id}`);
-  const heading = page.getByRole("heading", { level: 1, name: "Classes" });
-  await expect(heading).toBeVisible();
-  await bookPill(page, core.title).click();
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/class");
-  await expect(bookPill(page, core.title)).toHaveCount(0);
-  await expect(heading).toBeFocused();
+  // A phone has its filters in one sheet, and hides the control of the wide layout.
+  for (const [width, filter] of [[1280, severalButton(page)], [390, page.locator("main").getByRole("button", { name: /^Filter/ })]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`#/browse/kind/class?source=${core.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Classes" })).toBeVisible();
+    await bookPill(page, core.title).click();
+    await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/class");
+    await expect(bookPill(page, core.title)).toHaveCount(0);
+    await expect(filter).toBeFocused();
+  }
 });
 
 test("A book-filtered creature list keeps the book when the Type menu narrows it", async ({ page }) => {
@@ -1754,8 +1757,10 @@ test("The school menu on a list is a multi-select: the route holds the schools, 
   await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard/4?school=evocation&school=conjuration");
   await expect(button("School: 2 chosen")).toBeVisible();
   await main.getByRole("link", { name: "Show all spells" }).click();
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard/4");
+  // The whole list, which holds every level.
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard");
   await expect(button("School: All schools")).toBeVisible();
+  await expect(main.locator(".list-count")).toHaveText(`${count(here.length)} spells`);
 
   // Escape closes the panel and returns focus to the button.
   await button("School: All schools").click();
@@ -1845,7 +1850,8 @@ async function splitWords(page: Page, scope: string) {
         const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
           const text = node.data;
-          for (const match of text.matchAll(/\S+/g)) {
+          // A line may end after a hyphen, so `Plane-Hopper's` is two parts.
+          for (const match of text.matchAll(/[^\s-]+-*|-+/g)) {
             const start = match.index ?? 0;
             const range = document.createRange();
             const tops = new Set<number>();
@@ -1873,6 +1879,8 @@ async function rowOverflow(page: Page, scope: string) {
     for (const row of document.querySelectorAll(`${selector} > li`)) {
       const box = row.getBoundingClientRect();
       for (const part of row.querySelectorAll(":scope > a, :scope > .row-source")) {
+        // A phone does not draw the book of a creature.
+        if (!part.getClientRects().length) continue;
         const rect = part.getBoundingClientRect();
         if (rect.left < box.left - 1 || rect.right > box.right + 1) bad.push(part.textContent ?? "");
       }

@@ -641,7 +641,10 @@ test("Large text gives a field and a name the room that the control beside it to
     (await searchField(page).boundingBox())!,
     (await page.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!,
   ];
-  expect(cancel.y >= field.y + field.height - 0.5 || cancel.x >= field.x + field.width - 0.5, "Cancel is clear of the field").toBe(true);
+  // A narrow bar draws Cancel as an arrow before the field.
+  const beside = cancel.x + cancel.width <= field.x + 0.5 || cancel.x >= field.x + field.width - 0.5;
+  expect(cancel.y >= field.y + field.height - 0.5 || beside, "Cancel is clear of the field").toBe(true);
+  expect(cancel.x).toBeGreaterThanOrEqual(0);
   expect(cancel.x + cancel.width).toBeLessThanOrEqual(320);
   await leaveSearch(page);
 
@@ -690,7 +693,8 @@ test("Large text gives a field and a name the room that the control beside it to
   // The sheet of the filters shows its first choice.
   await page.goto("#/browse/kind/spell");
   await page.getByRole("button", { name: /^Filter/ }).click();
-  await expect(page.locator("dialog[open]").locator(".sheet-chip, .tool-row").first()).toBeInViewport({ ratio: 0.99 });
+  // The top pixel of the first row lies under the border of its list.
+  await expect(page.locator("dialog[open]").locator(".sheet-chip, .tool-row").first()).toBeInViewport({ ratio: 0.98 });
 });
 
 test("Large text in a short view lets the pinned bars scroll away with the page (#979)", async ({ page }) => {
