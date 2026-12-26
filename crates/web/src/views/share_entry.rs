@@ -48,7 +48,7 @@ pub(super) fn control(entry: &RuleEntry) -> impl IntoView + use<> {
                     }>
                         <option value="">"Whole entry"</option>
                         {headings.iter().map(|h| view! {
-                            <option value=h.anchor.clone() selected=(h.anchor == selected)>{h.title.clone()}</option>
+                            <option value=h.anchor.clone() selected=h.anchor == selected prop:selected=h.anchor == selected>{h.title.clone()}</option>
                         }).collect_view()}
                     </select>
                 </label>
@@ -86,7 +86,9 @@ pub(super) fn control(entry: &RuleEntry) -> impl IntoView + use<> {
                         <span role="status">{move || message.get()}</span>
                     </div>
                     <input type="text" readonly aria-label="Cast Iron link"
-                        prop:value=move || url.get() on:click=move |ev| event_target::<web_sys::HtmlInputElement>(&ev).select() />
+                        prop:value=move || url.get() on:click=move |ev| {
+                            event_target::<web_sys::HtmlInputElement>(&ev).select();
+                        } />
                 </div>
             }
         })}
