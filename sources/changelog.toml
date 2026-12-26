@@ -39,6 +39,8 @@ app = [
   "Items can be filtered by slot.",
   "Templates can be filtered by CR and by name, and each row shows its CR.",
   "Tap a label in a creature's stat block to read what its terms mean.",
+  "Going back to Home is faster, and in Chrome the installed app starts faster.",
+  "If Cast Iron can't be installed in a browser, the screen says why.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",
