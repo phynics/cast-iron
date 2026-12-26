@@ -239,7 +239,8 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
         ("price_band", _) => price_band_named(value)
             .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
-        ("creature_type", _)
+        ("terrain", "plane") => "Another plane".into(),
+        ("creature_type" | "terrain" | "climate", _)
         | (
             "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
             | "affliction_type" | "trap_type" | "deity_alignment" | "template_type" | "slot",

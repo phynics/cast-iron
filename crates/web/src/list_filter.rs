@@ -5,7 +5,8 @@
 //! the rest. The facet values come from the search index; everything here is pure and tested
 //! natively, and it knows no kind, so another kind list reads its fields the same way.
 
-use cast_iron_search::{SearchIndex, normalize};
+use crate::habitat;
+use cast_iron_search::{HABITAT_FACET, SearchIndex, normalize};
 
 /// One value of a field, with the positions of the rows that carry it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,10 +104,18 @@ impl RowFacets {
     /// Which rows pass the choices of every field but `skip`. A field with no choice passes all; a
     /// choice that no row carries matches none.
     fn passing(&self, n: usize, chosen: &[(String, String)], skip: Option<&str>) -> Vec<bool> {
-        let mut pass = vec![true; n];
+        if skip != Some("cr") && habitat::has(chosen, habitat::PARTY, "spent") {
+            return vec![false; n];
+        }
+        let mut pass = habitat::matches(self.values(HABITAT_FACET), chosen, n);
         for (i, (field, _)) in chosen.iter().enumerate() {
             let seen = chosen[..i].iter().any(|(earlier, _)| earlier == field);
-            if seen || skip == Some(field.as_str()) || self.absent.contains(&field.as_str()) {
+            if habitat::FIELDS.contains(&field.as_str())
+                || field == habitat::PARTY
+                || seen
+                || skip == Some(field.as_str())
+                || self.absent.contains(&field.as_str())
+            {
                 continue;
             }
             let mut any = vec![false; n];
@@ -148,10 +157,18 @@ impl RowFacets {
         named: &[bool],
         proof: fn(&str) -> &str,
     ) -> (Vec<usize>, Vec<String>) {
-        let mut left_out = named.to_vec();
+        if habitat::has(chosen, habitat::PARTY, "spent") {
+            return (Vec::new(), Vec::new());
+        }
+        let mut left_out = habitat::matches(self.values(HABITAT_FACET), chosen, named.len());
+        for (out, named) in left_out.iter_mut().zip(named) {
+            *out &= named;
+        }
         let mut missing: Vec<(String, Vec<bool>)> = Vec::new();
         for (i, (field, _)) in chosen.iter().enumerate() {
-            if chosen[..i].iter().any(|(earlier, _)| earlier == field)
+            if habitat::FIELDS.contains(&field.as_str())
+                || field == habitat::PARTY
+                || chosen[..i].iter().any(|(earlier, _)| earlier == field)
                 || self.absent.contains(&field.as_str())
             {
                 continue;

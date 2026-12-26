@@ -25,7 +25,7 @@ mod party;
 mod picker;
 mod session;
 
-pub(crate) use picker::{Adding, Adds};
+pub(crate) use picker::{Adding, Adds, limit};
 use session::Open;
 pub(crate) use session::Session;
 

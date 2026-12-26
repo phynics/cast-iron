@@ -47,6 +47,7 @@ mod forms;
 mod fractional_bonuses;
 mod graph;
 mod gunzip;
+mod habitat;
 mod install;
 mod js;
 mod library;
