@@ -166,6 +166,6 @@ largest_file_bytes = 30970000
 # Feat chains (#1183): the two-pane browser, follower search and the outline of mandatory steps
 # added 35,070 bytes to the 5,092,310 of main. Measured 5,127,380 bytes.
 # Creature stat block search (#1228) adds the on-demand lookup, scope and linked excerpts to both
-# creature lists. Measured 5,153,136 bytes (+25,756 over 5,127,380). No new library file.
+# creature lists. Measured 5,153,652 bytes (+26,272 over 5,127,380). No new library file.
 # Keep about 4 KB of room.
 wasm_bytes = 5157200

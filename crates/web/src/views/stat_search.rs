@@ -191,9 +191,14 @@ impl Matches {
             }
             if !rest.is_empty() {
                 let label = crate::fmt::pluralize(rest.len(), "more field", "more fields");
+                let anchor = set
+                    .heading
+                    .as_ref()
+                    .map_or("", |(_, anchor)| anchor.as_str());
+                let key = format!("stat-fields:{id}:{anchor}");
                 lines.push(
                     view! {
-                        <details><summary>{label}</summary>{rest}</details>
+                        <details data-keep=key><summary>{label}</summary>{rest}</details>
                     }
                     .into_any(),
                 );

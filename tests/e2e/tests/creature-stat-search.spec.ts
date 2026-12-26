@@ -142,10 +142,25 @@ for (const width of [390, 1280]) {
     await expect(row(rider).locator(".stat-matches details")).toHaveCount(2);
     const extra = row(kaminari).locator("details");
     await expect(row(kaminari).locator(".stat-excerpt:visible")).toHaveCount(2);
-    await extra.locator("summary").click();
+    const more = extra.locator("summary");
+    await expect(more).toBeVisible();
+    expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await more.click();
     await expect(extra.locator(".stat-excerpt").first()).toBeVisible();
     await expect(row(kaminari).locator(".stat-excerpt b")).toContainText(["AC", "hp", "Special Attacks", "Feats"]);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    // Back restores both the entry and the particular set whose fields were open.
+    const sets = row(rider).locator(".stat-matches details");
+    await sets.last().locator("summary").click();
+    await expect(sets.last()).toHaveJSProperty("open", true);
+    await row(kaminari).locator(":scope > a").click();
+    await expect(page).toHaveURL(new RegExp(`#/entry/${kaminari}$`));
+    await page.goBack();
+    await expect(query).toHaveValue("trample ac hp");
+    await expect(extra.locator(".stat-excerpt").first()).toBeVisible();
+    await expect(sets.first()).toHaveJSProperty("open", false);
+    await expect(sets.last()).toHaveJSProperty("open", true);
 
     // A label and a linked value in the rider, not the steed. Neither set has both
     // Spirited Charge and the steed's Diehard.
