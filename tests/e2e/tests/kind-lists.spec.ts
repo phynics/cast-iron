@@ -282,7 +282,7 @@ test("Phone pickers switch Search kinds and book sections immediately and keep t
   await expect(page.locator("#filter-btn-book")).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const bottom = document.querySelector(".part-choice")!.getBoundingClientRect().bottom;
-    return document.querySelector(".search-filters")!.getBoundingClientRect().top - bottom;
+    return document.querySelector(".search-menus .filter-btn")!.getBoundingClientRect().top - bottom;
   })).toBeGreaterThanOrEqual(-1);
   await expect(page).toHaveURL(/kind=spell/);
   await page.goBack();
