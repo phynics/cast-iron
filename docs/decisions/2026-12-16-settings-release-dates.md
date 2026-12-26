@@ -1,8 +1,8 @@
 ---
 title: "App and library release dates in Settings"
 date: 2026-12-16
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-settings-and-about"]
 issues: [836, 840]
 prs: []
 area: install-offline
