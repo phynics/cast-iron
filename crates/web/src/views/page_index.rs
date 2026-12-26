@@ -42,11 +42,13 @@ pub struct OutLink {
     pub href: String,
 }
 
-/// Whether the page on screen has an index and the place `anchor`. A move there scrolls the page
-/// and does not build it again.
+/// Whether the page on screen has an index, or the card of an archetype, and the place `anchor`. A
+/// move there scrolls the page and does not build it again.
 pub fn shows(anchor: &str) -> bool {
-    document().get_element_by_id(PANEL_ID).is_some()
-        && Stop::Anchor(anchor.to_string()).element().is_some()
+    matches!(
+        document().query_selector(".page-index, .trade-card"),
+        Ok(Some(_))
+    ) && Stop::Anchor(anchor.to_string()).element().is_some()
 }
 
 /// The marked row, and what decides it.
