@@ -1991,6 +1991,7 @@ mod tests {
         NoteState {
             entry: EntryId::parse("ref/spell/nightmare").unwrap(),
             book: None,
+            chapter: None,
             cited_by: vec![Vec::new(); notes.len()],
             notes,
             position: 0,

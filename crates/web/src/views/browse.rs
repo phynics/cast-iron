@@ -841,7 +841,7 @@ fn adventure_tier_section(
                 .iter()
                 .filter_map(|SeasonGroup { season, books: all }| {
                     let shown = render.shown(&books, all);
-                    (!shown.is_empty()).then(|| (*season, shown))
+                    (!shown.is_empty()).then_some((*season, shown))
                 })
                 .collect();
             if !seasons.is_empty() {
