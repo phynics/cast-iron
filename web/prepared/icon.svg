@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The icon of Prepared Cast Iron: web/icons/icon.svg with a fried egg in the pan. After a change, run: node tests/e2e/render-icons.mjs -->
+  <defs>
+    <linearGradient id="slate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#666c78"/>
+      <stop offset=".2" stop-color="#3a414b"/>
+      <stop offset=".45" stop-color="#20252d"/>
+      <stop offset=".7" stop-color="#16181b"/>
+      <stop offset="1" stop-color="#1c1512"/>
+    </linearGradient>
+    <radialGradient id="pale" cx=".02" cy=".04" r=".5">
+      <stop offset="0" stop-color="#8a919e" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#5a616d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ember" cx="1" cy="1" r=".68">
+      <stop offset="0" stop-color="#f0924a"/>
+      <stop offset=".25" stop-color="#c06c38" stop-opacity=".9"/>
+      <stop offset=".6" stop-color="#6b3a22" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#3a2418" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pan" gradientUnits="userSpaceOnUse" cx="318" cy="398" r="135">
+      <stop offset="0" stop-color="#a55e33"/>
+      <stop offset=".5" stop-color="#5a3626" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#2a2628" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="copper" gradientUnits="userSpaceOnUse" x1="165" y1="165" x2="308" y2="413">
+      <stop offset="0" stop-color="#ffe6cb"/>
+      <stop offset=".2" stop-color="#f0c9a5"/>
+      <stop offset=".5" stop-color="#ac7450"/>
+      <stop offset=".8" stop-color="#84472a"/>
+    </linearGradient>
+    <linearGradient id="handle" gradientUnits="userSpaceOnUse" x1="415" y1="66" x2="330" y2="180">
+      <stop offset="0" stop-color="#eebf96"/>
+      <stop offset=".45" stop-color="#d59a6c"/>
+      <stop offset="1" stop-color="#c98f63" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="heat" gradientUnits="userSpaceOnUse" cx="312" cy="402" r="150">
+      <stop offset="0" stop-color="#ffb65e"/>
+      <stop offset=".45" stop-color="#f08a38" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#c0602a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="150" y1="150" x2="330" y2="420">
+      <stop offset="0" stop-color="#fff4e4"/>
+      <stop offset=".4" stop-color="#fff4e4" stop-opacity=".1"/>
+      <stop offset=".7" stop-color="#ffd9a0" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#ffe2b0"/>
+    </linearGradient>
+    <filter id="blur" x="-20%" y="-20%" width="150%" height="150%"><feGaussianBlur stdDeviation="13"/></filter>
+    <clipPath id="inside"><circle cx="236.5" cy="289" r="128"/></clipPath>
+    <path id="skillet" fill-rule="evenodd" d="M299 158C334 163 341 146 358 116C371 93 381 61 414 61C435 61 444 77 444 95C444 122 417 135 392 152C371 166 357 182 360 212A145.5 145.5 0 1 1 299 158ZM364.5 289a128 128 0 1 0-256 0a128 128 0 1 0 256 0ZM378 122C374 112 381 104 386 94C392 84 401 78 411 79C423 80 428 90 425 100C421 115 387 143 378 122Z"/>
+    <linearGradient id="white" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf8"/><stop offset=".6" stop-color="#f6ecdc"/><stop offset="1" stop-color="#f3cfa2"/></linearGradient>
+    <radialGradient id="yolk" cx=".36" cy=".32" r=".8"><stop offset="0" stop-color="#ffd772"/><stop offset=".5" stop-color="#f4a92f"/><stop offset="1" stop-color="#d9771a"/></radialGradient>
+    <path id="egg" d="M640 -66C650 -77 668 -73 676 -65C686 -61 686 -47 681 -39C681 -26 668 -20 657 -24C643 -19 632 -29 634 -41C628 -51 632 -61 640 -66Z"/>
+  </defs>
+  <!-- render-icons.mjs squares the corners of the tile where the system rounds them itself. -->
+  <g id="tile">
+    <rect width="512" height="512" rx="112" fill="url(#slate)"/>
+    <rect width="512" height="512" rx="112" fill="url(#pale)"/>
+    <rect width="512" height="512" rx="112" fill="url(#ember)"/>
+  </g>
+  <!-- render-icons.mjs makes this smaller for Android, which can cut off the outer fifth. -->
+  <g id="art">
+    <use href="#skillet" x="9" y="14" opacity=".6" filter="url(#blur)"/>
+    <g clip-path="url(#inside)">
+      <circle cx="236.5" cy="289" r="128" fill="#23272f"/>
+      <circle cx="236.5" cy="289" r="128" fill="url(#pan)"/>
+      <g transform="translate(236.5 289) scale(3.75) translate(-658 47)">
+        <use href="#egg" x="2" y="3.5" fill="#0b0c0e" opacity=".45"/>
+        <use href="#egg" fill="url(#white)"/>
+        <circle cx="659" cy="-46" r="12.5" fill="url(#yolk)"/>
+        <ellipse cx="654.5" cy="-51" rx="3.6" ry="2.2" fill="#fff" opacity=".7" transform="rotate(-35 654.5 -51)"/>
+      </g>
+      <use href="#skillet" x="9" y="13" opacity=".55" filter="url(#blur)"/>
+    </g>
+    <use href="#skillet" fill="url(#copper)"/>
+    <use href="#skillet" fill="url(#handle)"/>
+    <use href="#skillet" fill="url(#heat)"/>
+    <use href="#skillet" fill="none" stroke="url(#rim)" stroke-width="1.6" opacity=".8"/>
+  </g>
+</svg>
