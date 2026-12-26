@@ -23,6 +23,7 @@ corpus = "v1.0.0"
 app = [
   "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
+  "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
 ]
 library = []
 

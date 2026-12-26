@@ -71,6 +71,7 @@ pub mod spell_table;
 pub mod spellcasting;
 pub mod spells;
 pub mod stat_note;
+pub mod stat_search;
 pub mod stat_sets;
 pub(crate) mod summon;
 pub(crate) mod tool;
