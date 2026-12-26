@@ -80,6 +80,7 @@ Find the row for the change. Run the e2e tests in that area with `--grep`, and r
 | Offline launch, no runtime server | `Offline launch\|runtime server` (`offline.spec.ts`) | `web/sw.js`, `crates/web/src/app.rs` |
 | Entry rendering | `complex formatting` (`reference.spec.ts`) | `crates/web/src/views/rich.rs`, `crates/web/src/views/entry.rs` |
 | Inline rule previews (#789) | whole file (`link-previews.spec.ts`; also `mobile-chromium`) | `crates/web/src/views/link_preview.rs`, `crates/web/src/views/rich.rs`, `crates/web/src/library.rs`, `web/styles.css` |
+| Summon Monster and Summon Nature’s Ally, spell lists, templates and Augment Summoning (#1225, #1231) | whole file (`summon.spec.ts`; also `mobile-chromium`) | `crates/web/src/summon.rs`, `crates/web/src/summon/`, `crates/web/src/views/summon.rs`, `crates/web/src/views/summon/creature.rs`, `crates/web/src/views/entry.rs`, `web/styles.css` |
 | Notes on the lines of a creature's stat block (#1155) | whole file (`stat-notes.spec.ts`; also `mobile-chromium`) | `crates/web/src/views/stat_note.rs`, `crates/web/src/views/rich.rs`, `crates/content-compiler/src/stat_terms.rs`, `crates/schema/src/stat_terms.rs`, `web/styles.css` |
 | Footnotes: the Notes group and its markers (#507) | whole file (`footnotes.spec.ts`) | `crates/web/src/views/footnotes.rs`, `crates/web/src/views/rich.rs`, `crates/web/src/views/entry_contents.rs`, `web/styles.css` |
 | Cross-references and history | `Cross-reference\|Back/forward` (`reference.spec.ts`) | `crates/web/src/route.rs`, `crates/web/src/views/rich.rs` |

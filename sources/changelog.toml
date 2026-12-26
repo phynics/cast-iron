@@ -21,6 +21,7 @@
 version = "1.6.0"
 corpus = "v1.0.0"
 app = [
+  "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
   "Tap a spell level to jump to another, or use the arrows.",
