@@ -157,7 +157,7 @@ impl Matches {
                 view! {
                     <span class="stat-excerpt">
                         <b>{marked(excerpt.label, &excerpt.label_marks)}</b>" "
-                        {excerpt.before.then_some("…")}{marked(excerpt.value, &excerpt.marks)}{excerpt.after.then_some("…")}
+                        {excerpt.before.then_some("… ")}{marked(excerpt.value, &excerpt.marks)}{excerpt.after.then_some(" …")}
                     </span>
                 }
             }).collect_view();

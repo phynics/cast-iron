@@ -156,8 +156,17 @@ impl Set {
             let text = &row.value;
             let first = ranges.first().map_or(0, |r| r.0);
             let last = ranges.last().map_or(0, |r| r.1);
-            let start = text.floor_char_boundary(first.saturating_sub(32));
-            let end = text.ceil_char_boundary((last + 56).min(text.len()));
+            // A byte cut could turn 10d6 into 0d6. Keep whole words on either side.
+            let mut start = text.floor_char_boundary(first.saturating_sub(36));
+            if start > 0 {
+                start = text[start..first]
+                    .find(' ')
+                    .map_or(first, |at| start + at + 1);
+            }
+            let mut end = text.ceil_char_boundary((last + 56).min(text.len()));
+            if end < text.len() {
+                end = text[last..end].rfind(' ').map_or(last, |at| last + at);
+            }
             for (a, b) in &mut ranges {
                 *a -= start;
                 *b -= start;
@@ -264,6 +273,7 @@ mod tests {
         assert!(line.before && line.after);
         let (a, b) = line.marks[0];
         assert_eq!(&line.value[a..b], "Élan");
+        assert_eq!(line.value, "Élan");
         assert!(!set.words.contains(" hidden"));
     }
 }
