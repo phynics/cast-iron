@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.6.0"
+corpus = "v1.0.0"
+app = [
+  "Choose an animal form from Beast Shape I, Beast Shape II or Polymorph and see which abilities the spell grants.",
+]
+library = []
+
+[[release]]
 version = "1.5.0"
 date = "2026-12-26"
 corpus = "v1.0.0"
