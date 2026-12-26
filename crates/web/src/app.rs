@@ -725,6 +725,8 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::SpellList { .. }
         | Route::FeatChains { .. }
         | Route::RuleList { .. }
+        | Route::Forms { .. }
+        | Route::Form { .. }
         | Route::Entry { .. } => "Home",
         Route::Quick
         | Route::QuickReference(_)
@@ -854,6 +856,8 @@ fn RouteView() -> impl IntoView {
         Route::Spells => view! { <SpellsHub /> }.into_fresh(),
         Route::SpellList { class, .. } => view! { <SpellListView class /> }.into_fresh(),
         Route::FeatChains { .. } => view! { <FeatChains /> }.into_fresh(),
+        Route::Forms { spell, .. } => views::forms::page(spell, None).into_fresh(),
+        Route::Form { spell, id } => views::forms::page(spell, Some(id)).into_fresh(),
         Route::RuleList { list, .. } => {
             view! { <views::rule_lists::RuleListView list /> }.into_fresh()
         }

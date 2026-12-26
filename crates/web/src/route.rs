@@ -23,6 +23,7 @@
 //!                                    the old form and still opens the row it named
 //! #/browse/book/<source>/<chapter>    one chapter page; the id is the anchor or title slug
 //! #/spells                           #/spells/<class>         #/spells/<class>/<level>
+//! #/forms/<spell>?facet=size:medium&name=wolf   #/forms/<spell>/<entry id>
 //! #/feats/chains                     feats that unlock others
 //! #/entry/<entry id>?a=<anchor>&book=<source>&s=<section>   an entry, with the book it was
 //!                                    read from; `s` is a class page's section (`features`,
@@ -134,6 +135,15 @@ impl RuleListPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Home,
+    Forms {
+        spell: crate::forms::Spell,
+        facets: Vec<(String, String)>,
+        name: String,
+    },
+    Form {
+        spell: crate::forms::Spell,
+        id: EntryId,
+    },
     /// A list of rules, with the choices of its menus and the text of its name field.
     RuleList {
         list: RuleListPage,
@@ -598,6 +608,20 @@ impl Route {
                     _ => not_found(),
                 }
             }
+            ["forms", slug] => {
+                crate::forms::Spell::parse(slug).map_or_else(not_found, |spell| Route::Forms {
+                    spell,
+                    facets: parse_facets(query),
+                    name: parse_text(query, "name"),
+                })
+            }
+            ["forms", slug, id @ ..] => match (
+                crate::forms::Spell::parse(slug),
+                EntryId::parse(id.join("/")),
+            ) {
+                (Some(spell), Ok(id)) => Route::Form { spell, id },
+                _ => not_found(),
+            },
             ["lists", slug] => RuleListPage::ALL
                 .into_iter()
                 .find(|list| list.slug() == *slug)
@@ -859,17 +883,14 @@ impl Route {
                 }
                 href
             }
+            Route::Form { spell, id } => format!("#/forms/{}/{}", spell.slug(), id),
+            Route::Forms {
+                spell,
+                facets,
+                name,
+            } => filtered_list(format!("#/forms/{}", spell.slug()), facets, name),
             Route::RuleList { list, facets, name } => {
-                let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
-                if !name.trim().is_empty() {
-                    pairs.push(format!("name={}", percent_encode(name)));
-                }
-                let mut href = format!("#/lists/{}", list.slug());
-                if !pairs.is_empty() {
-                    href.push('?');
-                    href.push_str(&pairs.join("&"));
-                }
-                href
+                filtered_list(format!("#/lists/{}", list.slug()), facets, name)
             }
             Route::FeatChains { open: None } => "#/feats/chains".into(),
             Route::FeatChains { open: Some(id) } => {
@@ -1172,6 +1193,7 @@ pub fn page_move(shown: &Route, next: &Route, screen: Screen) -> Move {
                     class: b, level: y, ..
                 },
             ) => a == b && x == y,
+            (R::Forms { spell: a, .. }, R::Forms { spell: b, .. }) => a == b,
             (R::RuleList { list: a, .. }, R::RuleList { list: b, .. }) => a == b,
             // Another letter or rating is a jump down the list, which starts at its top.
             (
@@ -1283,6 +1305,7 @@ fn own_address(route: &Route) -> Route {
         Route::BrowseKind {
             kind, source, adds, ..
         } => Route::browse_kind(kind).with_source(source).with_adds(adds),
+        Route::Forms { spell, .. } => spell.list(),
         Route::RuleList { list, .. } => Route::rule_list(list),
         Route::FeatChains { .. } => Route::feat_chains(),
         Route::QuickReference(_) => Route::QuickReference(QuickPlace::default()),
@@ -1531,6 +1554,18 @@ fn parse_search(query: Option<&str>) -> Route {
         linked,
         sections,
     }
+}
+
+fn filtered_list(mut href: String, facets: &[(String, String)], name: &str) -> String {
+    let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
+    if !name.trim().is_empty() {
+        pairs.push(format!("name={}", percent_encode(name)));
+    }
+    if !pairs.is_empty() {
+        href.push('?');
+        href.push_str(&pairs.join("&"));
+    }
+    href
 }
 
 /// `facet=field:value` as it appears in a URL.
@@ -3453,6 +3488,20 @@ mod tests {
         ] {
             round_trip(route);
         }
+    }
+
+    #[test]
+    fn form_addresses_keep_the_spell_and_choices() {
+        use crate::forms::Spell;
+        round_trip(Route::Forms {
+            spell: Spell::Polymorph,
+            facets: vec![("ability".into(), "low-light vision".into())],
+            name: "red fox".into(),
+        });
+        round_trip(Route::Form {
+            spell: Spell::Second,
+            id: EntryId::parse("ref/monster/wolf").unwrap(),
+        });
     }
 
     #[test]
