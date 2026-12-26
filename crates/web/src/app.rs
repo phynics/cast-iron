@@ -4,7 +4,6 @@ use crate::content_cache;
 use crate::density::{self, Density};
 use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict, focus_main};
-use crate::install;
 use crate::js;
 use crate::library::{Library, use_library};
 use crate::pwa::InstallCtx;
@@ -875,9 +874,6 @@ fn RouteView() -> impl IntoView {
         Route::NotFound(_) => view! { <NotFound /> }.into_fresh(),
     }
 }
-
-/// Used by Settings to leave no doubt which version of the check ran.
-pub use install::UpdateCheck;
 
 #[cfg(test)]
 mod tests {

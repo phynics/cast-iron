@@ -23,8 +23,6 @@ type Edges = Vec<(RelationKind, EntryId, Option<RelationLabel>)>;
 pub struct Relations {
     outgoing: HashMap<EntryId, Edges>,
     incoming: HashMap<EntryId, Edges>,
-    /// Edge count per kind slug, as the compiler wrote it.
-    pub counts: BTreeMap<String, u32>,
 }
 
 /// A feat in a chain, with the feats one step further along the walk: the feats it requires
@@ -82,11 +80,7 @@ impl Relations {
                 .or_default()
                 .push((kind, source, label));
         }
-        Self {
-            outgoing,
-            incoming,
-            counts: index.counts,
-        }
+        Self { outgoing, incoming }
     }
 
     /// A discovery-only view containing edges whose two endpoints are eligible. Filtering
@@ -94,7 +88,6 @@ impl Relations {
     pub fn filtered(&self, eligible: impl Fn(&EntryId) -> bool) -> Self {
         let mut outgoing = HashMap::new();
         let mut incoming = HashMap::new();
-        let mut counts = BTreeMap::<String, u32>::new();
         for (source, edges) in &self.outgoing {
             if !eligible(source) {
                 continue;
@@ -111,14 +104,9 @@ impl Relations {
                     .entry(target.clone())
                     .or_insert_with(Vec::new)
                     .push((*kind, source.clone(), *label));
-                *counts.entry(kind.slug().to_owned()).or_default() += 1;
             }
         }
-        Self {
-            outgoing,
-            incoming,
-            counts,
-        }
+        Self { outgoing, incoming }
     }
 
     /// Entries that point at `target` with this relation: the racial traits of a race, the
@@ -200,32 +188,6 @@ impl Relations {
             })
     }
 
-    /// A view for an entry page where `base` holds `revision`'s prerequisite edges in place of
-    /// its own. A revision in force changes what the feat requires, so its chain must be walked
-    /// from the revised text. Only the outgoing prerequisite edges move; every other edge keeps
-    /// its source and target.
-    pub fn with_prerequisite_override(&self, base: &EntryId, revision: &EntryId) -> Self {
-        let mut view = self.clone();
-        if let Some(edges) = view.outgoing.get_mut(base) {
-            edges.retain(|(kind, _, _)| *kind != RelationKind::Prerequisite);
-        }
-        let revised: Vec<(RelationKind, EntryId, Option<RelationLabel>)> = self
-            .outgoing
-            .get(revision)
-            .into_iter()
-            .flatten()
-            .filter(|(kind, _, _)| *kind == RelationKind::Prerequisite)
-            .cloned()
-            .collect();
-        if !revised.is_empty() {
-            view.outgoing
-                .entry(base.clone())
-                .or_default()
-                .extend(revised);
-        }
-        view
-    }
-
     /// The outgoing prerequisite edges of one entry, with their either-or labels. A revision
     /// carries the prerequisites of its revised text this way.
     pub fn prerequisite_edges(&self, source: &EntryId) -> Vec<(EntryId, Option<RelationLabel>)> {
@@ -251,7 +213,6 @@ impl Relations {
         fn push(
             outgoing: &mut HashMap<EntryId, Edges>,
             incoming: &mut HashMap<EntryId, Edges>,
-            counts: &mut BTreeMap<String, u32>,
             source: &EntryId,
             kind: RelationKind,
             target: &EntryId,
@@ -265,7 +226,6 @@ impl Relations {
                 .entry(target.clone())
                 .or_default()
                 .push((kind, source.clone(), label));
-            *counts.entry(kind.slug().to_owned()).or_default() += 1;
         }
         let resolve = |target: &EntryId| -> Option<EntryId> {
             let target = if hidden(target) {
@@ -277,7 +237,6 @@ impl Relations {
         };
         let mut outgoing = HashMap::new();
         let mut incoming = HashMap::new();
-        let mut counts = BTreeMap::new();
         for (source, edges) in &self.outgoing {
             if hidden(source) {
                 continue;
@@ -288,15 +247,7 @@ impl Relations {
                     continue;
                 }
                 if let Some(target) = resolve(target) {
-                    push(
-                        &mut outgoing,
-                        &mut incoming,
-                        &mut counts,
-                        source,
-                        *kind,
-                        &target,
-                        *label,
-                    );
+                    push(&mut outgoing, &mut incoming, source, *kind, &target, *label);
                 }
             }
         }
@@ -309,7 +260,6 @@ impl Relations {
                     push(
                         &mut outgoing,
                         &mut incoming,
-                        &mut counts,
                         source,
                         RelationKind::Prerequisite,
                         &target,
@@ -318,11 +268,7 @@ impl Relations {
                 }
             }
         }
-        Self {
-            outgoing,
-            incoming,
-            counts,
-        }
+        Self { outgoing, incoming }
     }
 
     /// Every add-on entry and the label of the edge it holds, for rows that name their kind
@@ -698,24 +644,10 @@ impl BookLookup {
     pub fn book_at(&self, index: usize) -> Option<&BookTree> {
         self.index.books.get(index)
     }
-
-    /// Where a contents node leads: its own entry, or for a heading that holds nested entries,
-    /// the nearest entry above it with the heading's anchor.
-    pub fn target_of(&self, book: &BookTree, path: &[usize]) -> Option<(EntryId, Option<String>)> {
-        let node = node_at(book, path)?;
-        if let Some(entry) = &node.entry {
-            return Some((entry.clone(), node.anchor.clone()));
-        }
-        let anchor = node.anchor.clone()?;
-        (1..path.len()).rev().find_map(|depth| {
-            node_at(book, &path[..depth])
-                .and_then(|n| n.entry.clone())
-                .map(|entry| (entry, Some(anchor.clone())))
-        })
-    }
 }
 
-pub use cast_iron_schema::books::{ChapterId, chapter_base, chapter_ids, node_at_path};
+#[cfg(test)]
+use cast_iron_schema::books::{ChapterId, chapter_ids};
 
 /// The node at a path, or `None` when the path leaves the tree.
 pub fn node_at<'a>(book: &'a BookTree, path: &[usize]) -> Option<&'a BookNode> {
@@ -725,11 +657,6 @@ pub fn node_at<'a>(book: &'a BookTree, path: &[usize]) -> Option<&'a BookNode> {
         node = node.children.get(*i)?;
     }
     Some(node)
-}
-
-/// Entries under a node, itself included: the number a chapter row shows.
-pub fn entries_under(node: &BookNode) -> usize {
-    usize::from(node.entry.is_some()) + node.children.iter().map(entries_under).sum::<usize>()
 }
 
 #[cfg(test)]
@@ -859,48 +786,6 @@ mod tests {
     }
 
     #[test]
-    fn a_prerequisite_override_keeps_the_rest_of_the_graph() {
-        let r = Relations::new(RelationIndex {
-            counts: BTreeMap::new(),
-            edges: vec![
-                RelationEdge(id("c/base"), RelationKind::Prerequisite, id("c/old"), None),
-                RelationEdge(
-                    id("c/base/eitr"),
-                    RelationKind::Prerequisite,
-                    id("c/new"),
-                    None,
-                ),
-                RelationEdge(
-                    id("c/base/eitr"),
-                    RelationKind::Revision,
-                    id("c/base"),
-                    None,
-                ),
-                RelationEdge(id("c/base"), RelationKind::Part, id("c/part"), None),
-            ],
-        });
-        let view = r.with_prerequisite_override(&id("c/base"), &id("c/base/eitr"));
-        assert_eq!(
-            view.targets_of(&id("c/base"), RelationKind::Prerequisite),
-            [&id("c/new")]
-        );
-        // The part edge stays; the revision edge is untouched.
-        assert_eq!(
-            view.targets_of(&id("c/base"), RelationKind::Part),
-            [&id("c/part")]
-        );
-        assert_eq!(
-            view.revision_base(&id("c/base/eitr")),
-            Some((&id("c/base"), None))
-        );
-        // The original graph is unchanged.
-        assert_eq!(
-            r.targets_of(&id("c/base"), RelationKind::Prerequisite),
-            [&id("c/old")]
-        );
-    }
-
-    #[test]
     fn inverse_lookups_find_children_of_a_race_a_class_and_a_feat() {
         let r = relations(&[
             ("c/dwarves/a", Part, "c/dwarves"),
@@ -937,7 +822,6 @@ mod tests {
         let scoped = all.filtered(|id| id.as_str() != "c/b");
         assert!(scoped.targets_of(&id("c/a"), Prerequisite).is_empty());
         assert!(scoped.leads_to(&id("c/c")).is_empty());
-        assert!(scoped.counts.is_empty());
     }
 
     #[test]
@@ -1457,24 +1341,6 @@ mod tests {
         let names: Vec<&str> = shifted.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(names, ["magic", "magic-2", "magic-3", "magic-4"]);
         assert_eq!(shifted[0].path, vec![3]);
-    }
-
-    #[test]
-    fn a_heading_node_opens_its_host_entry_at_the_anchor() {
-        let books = books();
-        let book = books.book("b").unwrap();
-        assert_eq!(
-            books.target_of(book, &[0, 1, 0]),
-            Some((id("b/dwarves"), Some("racial-traits".to_string())))
-        );
-        assert_eq!(
-            books.target_of(book, &[0, 1]),
-            Some((id("b/dwarves"), None))
-        );
-        // A chapter that only groups has no target; a path outside the tree has none either.
-        assert_eq!(books.target_of(book, &[0]), None);
-        assert_eq!(books.target_of(book, &[9, 9]), None);
-        assert_eq!(entries_under(&book.chapters[0]), 4);
     }
 
     #[test]

@@ -143,6 +143,7 @@ pub fn library_line(manifest: &cast_iron_schema::ContentManifest) -> String {
 
 /// About: `1.1.0 · 7 Nov 2026`. A worker that reports no version (v1.0.0 and older) shows its
 /// [`app_build`].
+#[cfg(not(feature = "single-file"))]
 pub fn app_line(shell: &ShellInfo) -> String {
     match &shell.release {
         Some(release) => dated(release, shell.date.as_deref()),

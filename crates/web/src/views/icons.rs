@@ -19,16 +19,6 @@ pub fn star() -> impl IntoView {
     }
 }
 
-/// A filled star: the entry is bookmarked.
-pub fn star_filled() -> impl IntoView {
-    view! {
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>
-        </svg>
-    }
-}
-
 /// A box with an arrow leaving it: the link opens in another app, the device browser. The
 /// control around it keeps the accessible name.
 pub fn external_link() -> impl IntoView {

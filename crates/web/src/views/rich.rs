@@ -21,9 +21,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 // ---- pure helpers -----------------------------------------------------------------------
 
 pub use cast_iron_schema::headings::{
-    RELATED_ANCHOR, RESERVED_ANCHOR_KEYS, heading_keys, headings_in_order, keyed_headings,
-    plain_text, slugify, split_heading_tag,
+    RELATED_ANCHOR, keyed_headings, plain_text, split_heading_tag,
 };
+#[cfg(test)]
+use cast_iron_schema::headings::{RESERVED_ANCHOR_KEYS, heading_keys, headings_in_order, slugify};
 
 /// Views that the page draws among the blocks of a body, each with the index of the block it goes
 /// before.
@@ -90,18 +91,6 @@ fn with_heads_again(rows: Vec<AnyView>, head: &[TableRow]) -> Vec<AnyView> {
         out.push(row);
     }
     out
-}
-
-/// Counts the grid cells a table occupies, as `(cells, with_colspan_or_rowspan)`.
-/// Used by tests to check the typed table against upstream counts.
-pub fn table_stats(table: &Table) -> (usize, usize) {
-    let rows = table.head.iter().chain(&table.body).chain(&table.foot);
-    let cells: Vec<&TableCell> = rows.flat_map(|r| r.cells.iter()).collect();
-    let spanning = cells
-        .iter()
-        .filter(|c| c.colspan > 1 || c.rowspan > 1)
-        .count();
-    (cells.len(), spanning)
 }
 
 // ---- inline -----------------------------------------------------------------------------
@@ -1977,31 +1966,6 @@ mod tests {
         };
         assert!(pins_first(&table(1)));
         assert!(!pins_first(&table(2)));
-    }
-
-    #[test]
-    fn table_stats_count_spans() {
-        let plain = TableCell {
-            content: vec![text("a")],
-            colspan: 1,
-            rowspan: 1,
-            header: false,
-        };
-        let span = TableCell {
-            colspan: 2,
-            ..plain.clone()
-        };
-        let table = Table {
-            caption: vec![],
-            head: vec![TableRow {
-                cells: vec![span.clone()],
-            }],
-            body: vec![TableRow {
-                cells: vec![plain.clone(), plain],
-            }],
-            foot: vec![],
-        };
-        assert_eq!(table_stats(&table), (3, 1));
     }
 
     fn note(key: &str, label: &str, at: usize) -> NoteInfo {

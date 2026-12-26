@@ -73,7 +73,6 @@ pub const TOOL_PREFIX: &str = "tool:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
-    NotFound(String),
     Backend(String),
     /// The browser dropped the connection, and it could not be opened again. Only a reload helps.
     Lost,
@@ -82,7 +81,6 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StoreError::NotFound(what) => write!(f, "{what} was not found"),
             StoreError::Backend(message) => write!(f, "local storage error: {message}"),
             StoreError::Lost => {
                 f.write_str("The browser closed the storage connection. Reload the page.")
@@ -693,13 +691,6 @@ pub async fn set_disabled_books(ids: &std::collections::BTreeSet<String>) -> Res
     set_meta(KEY_DISABLED_BOOKS, ids).await
 }
 
-/// Whether the stored disabled set has already been read under the merged book ids.
-pub async fn book_source_migration_done() -> Result<bool> {
-    Ok(get_meta::<bool>(KEY_BOOK_SOURCE_MIGRATION)
-        .await?
-        .unwrap_or(false))
-}
-
 /// Rewrites the stored disabled set once and records the marker in the same transaction.
 /// Returns the set to use now, or `None` when the profile never stored a choice. The caller
 /// runs this only when the installed library no longer has the retired tree.
@@ -730,13 +721,6 @@ pub async fn settle_book_source_migration(
     .await?;
     tx.finish().await?;
     Ok(migrated)
-}
-
-/// The third-party books the profile saw on its last load, or `None` when no library with a
-/// marked book has loaded yet. Absent separates "arrived with an update" from "the reader
-/// already chose", so a new third-party book starts disabled.
-pub async fn known_third_party() -> Result<Option<std::collections::BTreeSet<String>>> {
-    get_meta(KEY_KNOWN_THIRD_PARTY).await
 }
 
 pub async fn set_known_third_party(ids: &std::collections::BTreeSet<String>) -> Result<()> {
@@ -805,12 +789,6 @@ pub async fn boot_meta() -> Result<BootMeta> {
         known_third_party,
         id_migration_sha256,
     })
-}
-
-/// The first-run book default marker: `seed` on a profile that was new when its first library
-/// was activated, `done` once it has been dealt with, absent on a profile from before it existed.
-pub async fn book_defaults_marker() -> Result<Option<String>> {
-    get_meta(KEY_BOOK_DEFAULTS).await
 }
 
 /// Settles the first-run book default in one transaction: writes `disabled` when there is one,

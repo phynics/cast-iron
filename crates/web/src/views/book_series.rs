@@ -108,14 +108,8 @@ pub struct AdventureSections {
 }
 
 impl AdventureSections {
-    pub fn is_empty(&self) -> bool {
-        self.paths.is_empty()
-            && self.modules.is_empty()
-            && self.seasons.is_empty()
-            && self.other.is_empty()
-    }
-
     /// Every input index exactly once, in display order.
+    #[cfg(test)]
     pub fn indices(&self) -> Vec<usize> {
         self.paths
             .iter()

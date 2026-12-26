@@ -32,14 +32,6 @@ pub enum Rate {
 }
 
 impl Rate {
-    pub fn label(self) -> &'static str {
-        match self {
-            Rate::Good => "Good",
-            Rate::Medium => "Medium",
-            Rate::Poor => "Poor",
-        }
-    }
-
     /// The gain per level that the rate stands for, as the Core Rulebook prints it.
     pub fn per_level(self) -> &'static str {
         match self {
@@ -132,6 +124,7 @@ impl ClassSummary {
     }
 
     /// The count of class skills the card lists.
+    #[cfg(test)]
     pub fn skill_count(&self) -> usize {
         self.skills.iter().map(|group| group.skills.len()).sum()
     }

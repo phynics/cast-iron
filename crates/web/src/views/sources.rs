@@ -2,7 +2,7 @@
 //! Archives of Nethys link that follows it.
 //!
 //! The formatting is pure: [`rows`] turns the typed citations into display rows, and
-//! [`line_text`] gives the whole line for tests. [`aon_href`] turns a stored `aon` path into
+//! `line_text` gives the whole line in tests. [`aon_href`] turns a stored `aon` path into
 //! its full URL. The view only adds the book and Archives of Nethys links.
 
 use crate::library::Library;
@@ -145,6 +145,7 @@ pub fn citation_text(row: &SourceRow) -> String {
 }
 
 /// The whole line, for tests and for callers that only need its text.
+#[cfg(test)]
 pub fn line_text(rows: &[SourceRow]) -> String {
     if rows.is_empty() {
         return String::new();
@@ -266,6 +267,7 @@ pub fn expansion_rows(
 
 /// The whole line, for tests: `Expanded in: Monster Summoner's Handbook p. 18`. An inactive
 /// book's credit ends with the same `Inactive` label the screen shows.
+#[cfg(test)]
 pub fn expansion_text(rows: &[ExpansionRow]) -> String {
     if rows.is_empty() {
         return String::new();

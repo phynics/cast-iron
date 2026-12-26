@@ -102,11 +102,13 @@ impl BookReading {
     }
 
     /// Every Contents-visible entry, in book order, with a later duplicate placement omitted.
+    #[cfg(test)]
     pub fn stops(&self) -> &[ReadingStop] {
         &self.stops
     }
 
     /// The first Contents occurrence of `id` in this book.
+    #[cfg(test)]
     pub fn stop(&self, id: &EntryId) -> Option<&ReadingStop> {
         self.places.get(id).and_then(|&at| self.stops.get(at))
     }

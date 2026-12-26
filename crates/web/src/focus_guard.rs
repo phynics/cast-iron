@@ -30,12 +30,6 @@ pub fn begin_navigation() {
     GENERATION.with(|g| g.set(g.get().wrapping_add(1)));
 }
 
-/// Starts work for a press, such as a save. A focus move that an earlier result planned for a
-/// later frame is stale from now on: the result of this work decides where the focus goes.
-pub fn begin_work() {
-    begin_navigation();
-}
-
 fn generation() -> u64 {
     GENERATION.with(Cell::get)
 }

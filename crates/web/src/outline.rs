@@ -36,6 +36,7 @@ pub fn printed(stored: u8) -> u8 {
 /// the nesting is the one the corpus wrote. A heading never sits more than one level below the
 /// one before it, so a gap in the corpus (`###` then `#####`) closes up and a first heading that
 /// is not the shallowest still starts at `h2`.
+#[cfg(test)]
 pub fn levels(stored: &[u8]) -> Vec<Level> {
     let all: Vec<(u8, bool)> = stored.iter().map(|level| (*level, true)).collect();
     levels_among(&all)

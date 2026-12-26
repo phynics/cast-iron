@@ -1,6 +1,6 @@
 //! Lightweight eligibility snapshot for ordinary discovery.
 
-use crate::graph::{Relations, filtered_spell_lists};
+use crate::graph::filtered_spell_lists;
 use crate::library::{Library, LibraryError};
 use crate::linked::{Limit, Linked};
 use crate::revisions::EffectiveRevisions;
@@ -8,7 +8,7 @@ use cast_iron_schema::SpellLists;
 use cast_iron_schema::rule_lists::RuleLists;
 use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
-    BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters, Hit,
+    BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters,
     HitSummary, Query, SearchIndex,
 };
 use std::cell::RefCell;
@@ -315,19 +315,6 @@ impl Discovery {
         }
     }
 
-    /// Whether the filter counts include the entry while `revisions` are in force.
-    pub fn counts(&self, revisions: Option<&EffectiveRevisions>, id: &str) -> bool {
-        let limit = self.limit.as_ref().map(|limit| &limit.ids);
-        revisions.is_none_or(|state| counts_row(state, &self.eligible_ids, limit, id))
-    }
-
-    /// Whether the limit of the search, if it has one, holds the entry.
-    pub fn in_limit(&self, id: &str) -> bool {
-        self.limit
-            .as_ref()
-            .is_none_or(|limit| limit.ids.contains(id))
-    }
-
     /// The index and the masks of this selection, loaded and built. The masks are built on the
     /// first search at a revision and read by every search after it.
     pub(crate) async fn ready(&self) -> Result<Ready<Library>, LibraryError> {
@@ -341,12 +328,6 @@ impl Discovery {
             revision: self.revision,
             shelf: self.library.clone(),
         })
-    }
-
-    async fn index_and_masks(&self) -> Result<(Rc<SearchIndex>, Rc<SelectionMasks>), LibraryError> {
-        let index = self.library.search_index().await?;
-        let masks = self.masks(&index);
-        Ok((index, masks))
     }
 
     /// Builds what the first search of this selection would otherwise wait for.
@@ -374,9 +355,6 @@ impl Discovery {
         }
     }
 
-    pub fn active_ids(&self) -> &BTreeSet<String> {
-        self.eligible_ids.as_ref()
-    }
     pub(crate) fn shared_ids(&self) -> Rc<BTreeSet<String>> {
         Rc::clone(&self.eligible_ids)
     }
@@ -422,73 +400,6 @@ impl Discovery {
                 .filter(|stub| counted(stub.id.as_str()))
                 .map(|stub| stub.kind),
         )
-    }
-    pub async fn search(&self, query: &Query) -> Result<Vec<Hit>, LibraryError> {
-        let (index, masks) = self.index_and_masks().await?;
-        Ok(index.search_masked(query, &masks.entries))
-    }
-    /// Counts for the search filter chips: kinds, sources and facet values over the eligible
-    /// entries that match `text`, each applying every active filter except its own group.
-    pub async fn filter_counts(
-        &self,
-        text: &str,
-        filters: &Filters,
-    ) -> Result<FilterCounts, LibraryError> {
-        let (index, masks) = self.index_and_masks().await?;
-        Ok(index.filter_counts_masked(text, filters, &masks.entries))
-    }
-    /// Counts over the rows a caller also counts. A revision selection passes its hidden set
-    /// here so a base and its revision count once, and a removed or merged feat counts not at
-    /// all while its book is active.
-    pub async fn filter_counts_counted(
-        &self,
-        text: &str,
-        filters: &Filters,
-        counted: impl Fn(&str) -> bool,
-    ) -> Result<FilterCounts, LibraryError> {
-        let (index, masks) = self.index_and_masks().await?;
-        // The caller's own test narrows the shared mask; it runs only for eligible documents.
-        let narrowed = index.narrow_mask(&masks.entries, |doc| counted(doc.id));
-        Ok(index.filter_counts_masked(text, filters, &narrowed))
-    }
-    pub async fn facet_fields(&self) -> Result<Vec<String>, LibraryError> {
-        let index = self.library.search_index().await?;
-        Ok(index.facet_fields_eligible(|id| self.is_eligible(id)))
-    }
-    pub async fn facet_values(&self, field: &str) -> Result<Vec<(String, u32)>, LibraryError> {
-        self.facet_values_counted(field, |_| true).await
-    }
-    pub async fn facet_values_counted(
-        &self,
-        field: &str,
-        counted: impl Fn(&str) -> bool,
-    ) -> Result<Vec<(String, u32)>, LibraryError> {
-        let index = self.library.search_index().await?;
-        Ok(index.facet_values_eligible(field, |id| self.is_eligible(id) && counted(id)))
-    }
-
-    /// The ids of the eligible entries that carry `value` in facet `field`. A list page filters
-    /// its A to Z list with them.
-    pub async fn facet_entry_ids(
-        &self,
-        field: &str,
-        value: &str,
-    ) -> Result<std::collections::HashSet<String>, LibraryError> {
-        let index = self.library.search_index().await?;
-        Ok(index
-            .facet_ids_eligible(field, value, |id| self.is_eligible(id))
-            .into_iter()
-            .map(str::to_owned)
-            .collect())
-    }
-
-    /// Relationship graph projected for ordinary discovery. Both endpoints must be active.
-    pub async fn relations(&self) -> Result<Option<Rc<Relations>>, LibraryError> {
-        Ok(self
-            .library
-            .relations()
-            .await?
-            .map(|graph| Rc::new(graph.filtered(|id| self.is_eligible(id.as_str())))))
     }
 
     /// Spell lists projected for ordinary discovery. Spell positions remain canonical, while
@@ -552,6 +463,7 @@ fn without_hidden(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Relations;
     use std::cell::Cell;
 
     #[test]

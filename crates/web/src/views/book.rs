@@ -38,22 +38,6 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::HashSet;
 
-/// Distinct entries that a book's contents tree reaches. Every placement counts once, whether
-/// or not the book is active and whether or not the entry's first placement is another book.
-pub fn book_entry_count(nodes: &[BookNode]) -> usize {
-    fn walk<'a>(nodes: &'a [BookNode], seen: &mut HashSet<&'a EntryId>) {
-        for node in nodes {
-            if let Some(entry) = &node.entry {
-                seen.insert(entry);
-            }
-            walk(&node.children, seen);
-        }
-    }
-    let mut seen = HashSet::new();
-    walk(nodes, &mut seen);
-    seen.len()
-}
-
 /// The kinds a book holds, with their counts, in the order of Home's category directory. Empty
 /// kinds and Rules are left out: Rules have no list page, and the kind links only go to one.
 pub fn kinds_in_book(counts: &[(EntryKind, usize)]) -> Vec<(EntryKind, usize)> {
@@ -1211,33 +1195,6 @@ mod tests {
             vec![node("Turn", None, vec![])],
         );
         assert!(kinds_under(&rules, kind_of).is_empty());
-    }
-
-    #[test]
-    fn book_entry_count_uses_every_placement_once() {
-        let node = |title: &str, entry: Option<&str>, children: Vec<BookNode>| BookNode {
-            title: title.to_string(),
-            entry: entry.map(|s| EntryId::parse(s).unwrap()),
-            anchor: None,
-            review: None,
-            collapse: false,
-            lists_children: false,
-            children,
-        };
-        let tree = vec![
-            node(
-                "Chapter",
-                None,
-                vec![
-                    node("Repeated", Some("a/one"), vec![]),
-                    node("Nested", None, vec![node("First", Some("a/two"), vec![])]),
-                    node("Repeated again", Some("a/one"), vec![]),
-                ],
-            ),
-            node("Second", Some("a/three"), vec![]),
-        ];
-        assert_eq!(book_entry_count(&tree), 3);
-        assert_eq!(book_entry_count(&[]), 0);
     }
 
     fn chapter_tree() -> BookTree {

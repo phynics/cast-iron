@@ -27,6 +27,7 @@ impl ParentMap {
         self.index.get(id).map(|&position| &self.parents[position])
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.parents.is_empty()
     }
