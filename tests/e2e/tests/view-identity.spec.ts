@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect } from "./fixtures";
-import { installLibrary } from "./helpers";
+import { homeStars, installLibrary, showAllStars } from "./helpers";
 
 // Some views are replaced, not patched, when they render again (decision
 // docs/decisions/2026-11-23-page-views-are-replaced-not-patched.md). That is allowed only for a view
@@ -90,7 +90,8 @@ test("The star keeps keyboard focus while it saves, on an entry and on Home", as
   }
   // Home: unstar the first row from the keyboard. The row goes; focus moves to the star that took its place.
   await page.goto("#/");
-  const stars = page.locator(".home-bookmarks .star-btn");
+  await showAllStars(page);
+  const stars = homeStars(page).locator(".star-btn");
   await expect(stars).toHaveCount(2);
   await stars.first().focus();
   await page.keyboard.press("Enter");

@@ -3,8 +3,7 @@ import {
   bookSources,
   hitTitles,
   installLibrary,
-  openQuickSearch,
-  quickSearch,
+  openSearchFilter,
   waitControlled,
   waitHomeIdle,
   waitReady,
@@ -36,19 +35,15 @@ async function onlyBooks(page: Page, active: string[]) {
   await waitHomeIdle(page);
 }
 
-test("Elephant active: Quick search names the revising book, and Core alone names Core", async ({ page }) => {
+test("Elephant active: a search for feats names the revising book, and Core alone names Core", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
   const dodgeLine = async () => {
-    await page.goto("#/");
-    await waitHomeIdle(page);
-    const layer = await openQuickSearch(page);
-    await layer.getByRole("combobox", { name: "Search the rules" }).fill("Dodge");
-    const row = quickSearch(page)
-      .locator('[role="option"]')
-      .filter({ has: page.locator(".quick-search-name", { hasText: /^Dodge$/ }) });
+    await page.goto("#/search?q=dodge&kind=feat");
+    await waitResults(page, "dodge");
+    const row = page.locator(".results > .hit").filter({ has: page.locator(".hit-title", { hasText: /^Dodge$/ }) });
     await expect(row).toHaveCount(1);
-    return row.locator(".quick-search-meta");
+    return row.locator(".hit-meta");
   };
   // The effective text is the revision's, so the row names its book, not the base feat's.
   await onlyBooks(page, [CORE, ELEPHANT]);
@@ -120,7 +115,7 @@ test("Elephant active: revised, removed and merged feats show one effective entr
   await expect(dodgeRow.locator(".row-source")).toContainText("The Elephant in the Room");
 
   // Search shows one base row, from the revision's book.
-  await page.goto("#/search?q=dodge");
+  await page.goto("#/search?q=dodge&kind=feat");
   await waitResults(page, "dodge");
   const titles = await hitTitles(page);
   expect(titles.filter((title) => title === "Dodge")).toHaveLength(1);
@@ -223,11 +218,7 @@ test("A facet count drops for a feat that an active revision removes", async ({ 
 
   // The feat type is a filter menu (#579): its Combat row names its count and shows it.
   const combatCount = async () => {
-    const trigger = page.locator(".filters").getByRole("button", { name: "Feat type: All types", exact: true });
-    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
-    const row = page
-      .locator(`#${await trigger.getAttribute("aria-controls")}`)
-      .getByRole("checkbox", { name: /^Feat type Combat, / });
+    const row = (await openSearchFilter(page, "feat_type")).getByRole("checkbox", { name: /^Type Combat, / });
     return row.locator("xpath=..").locator(".choice-count");
   };
   await page.goto("#/search?q=finesse&kind=feat");

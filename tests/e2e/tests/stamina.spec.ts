@@ -3,15 +3,12 @@ import {
   bookSources,
   hitTitles,
   installLibrary,
-  openQuickSearch,
-  quickField,
-  quickOptions,
+  openAllRows,
   waitControlled,
   waitHomeIdle,
   waitReady,
   waitResults,
   writeMeta,
-  openAllRows,
 } from "./helpers";
 
 const CORE = "core-rulebook";
@@ -51,13 +48,6 @@ test("Core only: a base feat shows no Stamina row", async ({ page }) => {
   await waitResults(page, "power attack");
   const titles = await hitTitles(page);
   expect(titles.some((title) => title === "Power Attack (Stamina)")).toBe(false);
-
-  await page.goto("#/");
-  await openQuickSearch(page);
-  await quickField(page).fill("power attack");
-  await expect(
-    quickOptions(page).filter({ has: page.locator(".quick-search-name", { hasText: "Power Attack (Stamina)" }) }),
-  ).toHaveCount(0);
 });
 
 test("Pathfinder Unchained active: the base folds one collapsed Stamina row", async ({ page, server }) => {
@@ -118,17 +108,7 @@ test("Pathfinder Unchained active: the base folds one collapsed Stamina row", as
     .locator(".results .hit")
     .filter({ has: page.locator(".hit-title", { hasText: "Power Attack (Stamina)" }) });
   await expect(staminaRow).toHaveCount(1);
-  await expect(staminaRow.locator(".hit-meta")).toHaveText("Stamina · Pathfinder Unchained");
-
-  // Quick search names the same label without leaving the page.
-  await page.goto("#/");
-  await openQuickSearch(page);
-  await quickField(page).fill("power attack");
-  const suggestion = quickOptions(page).filter({
-    has: page.locator(".quick-search-name", { hasText: "Power Attack (Stamina)" }),
-  });
-  await expect(suggestion).toHaveCount(1);
-  await expect(suggestion.locator(".quick-search-meta")).toHaveText("Stamina · Pathfinder Unchained");
+  await expect(staminaRow.locator(".hit-meta")).toHaveText("Stamina");
 });
 
 test("Unchained active, base inactive: the add-on names its inactive base", async ({ page }) => {

@@ -27,7 +27,7 @@ test("Application is installable where browser support allows", async ({ page, b
   await goOffline(context, server);
   await page.reload();
   await waitReady(page);
-  // The offline indicator must leave Quick Search at the right edge of the header.
+  // The offline indicator must leave the search button at the right edge of the header.
   const header = page.locator("header.app-header");
   await expect(header.locator(".offline-mark")).toBeVisible();
   const search = header.locator(".header-search-btn");

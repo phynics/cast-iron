@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Page } from "@playwright/test";
 import { installedTest, test, expect, loadCorpus, distManifest, logicalPath, GENERATED } from "./fixtures";
-import { allSpellRows, bookSources, count, installLibrary, visibleWithout, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 
 // The lists of 1.5.0 (#1168, #1170, #1171): mythic versions under their spells, the categories "Occult
 // rituals" and "Monster rules", the Slot menu of items and the CR menu of templates. The expected
@@ -75,8 +75,8 @@ installedTest("Occult rituals: the card, the levels, the menus and the name", as
   await installLibrary(page);
   const all = rules.rituals;
   await page.goto("#/");
-  const card = page.locator("section[aria-labelledby=by-kind-more] a.cat").filter({ hasText: "Occult rituals" });
-  await expect(card.locator(".cat-count")).toHaveText(count(all.length));
+  const card = homeCategory(page, "Occult rituals");
+  await expect(card.locator(".home-count")).toHaveText(count(all.length));
   await card.click();
   await expect(page).toHaveURL(/#\/lists\/occult-rituals$/);
   await expect(page.getByRole("heading", { level: 1, name: "Occult rituals", exact: true })).toBeVisible();
@@ -146,8 +146,8 @@ installedTest("Monster rules: A to Z with their tags, and the counts follow the 
   await expect(listCount(page)).toHaveText(left === 1 ? "1 rule" : `${left} rules`);
   expect(inCore(rules.rituals)).toHaveLength(0);
   await page.goto("#/");
-  await expect(page.locator("a.cat").first()).toBeVisible();
-  await expect(page.locator("a.cat", { hasText: "Occult rituals" })).toHaveCount(0);
+  await expect(homeCategories(page).first()).toBeVisible();
+  await expect(homeCategory(page, "Occult rituals")).toHaveCount(0);
   await page.goto("#/lists/occult-rituals");
   await expect(main(page)).toContainText("No rituals in your active books.");
   await page.goto("#/spells/Wizard/1");
@@ -168,8 +168,8 @@ test("A library without the rule lists has no card, and the address says so", as
     await server.overlay(dir);
     await installLibrary(page);
     await waitReady(page);
-    await expect(page.locator("a.cat", { hasText: "Templates" })).toBeVisible();
-    await expect(page.locator("a.cat", { hasText: /Occult rituals|Monster rules/ })).toHaveCount(0);
+    await expect(homeCategory(page, "Templates")).toBeVisible();
+    await expect(homeCategories(page).filter({ hasText: /Occult rituals|Monster rules/ })).toHaveCount(0);
     await page.goto("#/lists/occult-rituals");
     await expect(main(page)).toContainText("This library does not have this list.");
   } finally {
@@ -235,7 +235,7 @@ installedTest("The CR menu of templates lists the changes, and a row says the pr
 
   // Search filters by the change too.
   await page.goto("#/search?q=creature&kind=template");
-  await expect(page.locator(".filters").getByRole("button", { name: "CR change: All changes", exact: true })).toBeVisible();
+  await expect(searchFilter(page, "template_cr")).toHaveAccessibleName("CR change: All changes");
 });
 
 installedTest("The spell table answers the pointer and a press", async ({ page }) => {

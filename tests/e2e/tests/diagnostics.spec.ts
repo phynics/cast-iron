@@ -1,5 +1,5 @@
 import { test, installedTest, expect, distManifest, loadCorpus, type Page } from "./fixtures";
-import { count, installLibrary, quickField, quickSearch, searchFor, searchIcon, storedMeta, waitControlled, waitHomeIdle, waitReady, activeLibrary } from "./helpers";
+import { activeLibrary, count, installLibrary, searchFor, storedMeta, waitControlled, waitHomeIdle, waitReady } from "./helpers";
 
 /**
  * About, Diagnostics (#423): the numbers that the app records about itself, for the iPhone
@@ -16,8 +16,7 @@ const SECTIONS = [
   "Storage and memory",
   "Install (the last one on this device)",
   "This launch (times count from the start of the page)",
-  "Full results searches in this launch",
-  "Quick search suggestions in this launch",
+  "Searches in this launch",
   "Pages opened in this launch",
   "Earlier launches (newest first)",
 ];
@@ -114,24 +113,6 @@ installedTest("Pages are not measured until Diagnostics has been opened in the l
   const { text } = await shown(page);
   expect(text).toContain("none yet. Only pages opened after this screen was first opened in this launch are measured.");
   expect(text).not.toContain(`${spell.title}: on screen`);
-});
-
-installedTest("Quick search suggestions are measured too", async ({ page }) => {
-  await installLibrary(page);
-  await searchIcon(page).click();
-  await expect(quickSearch(page)).toBeVisible();
-  await quickField(page).fill("fireball");
-  await expect(quickSearch(page).getByRole("option").first()).toBeVisible();
-  // The first row is the typed text itself, which shows at once. The suggestions follow after the
-  // lookup pause, and the sample is recorded two frames after them. Closing the layer earlier
-  // replaces the lookup, and nothing is recorded.
-  await page.waitForTimeout(1000);
-  await page.keyboard.press("Escape");
-  await openDiagnostics(page);
-  const { text } = await shown(page);
-  expect(text).toMatch(/\d+ searche?s?\. A run starts at most 100 ms after the last key\. Times end when the suggestions are painted\./);
-  expect(text).toMatch(/first: 8 characters, \d+ suggestions: painted after [\d.]+ (ms|s)/);
-  expect(text).not.toContain("fireball");
 });
 
 installedTest("Clear removes this record and nothing else, and Undo brings it back", async ({ page }) => {

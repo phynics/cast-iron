@@ -1,5 +1,5 @@
 import { installedTest as test, expect, distManifest, loadCorpus } from "./fixtures";
-import { columnEdges, installLibrary, seedHome } from "./helpers";
+import { columnEdges, homeCategories, homeCategory, homeContinue, homeStars, installLibrary, seedHome, showAllStars } from "./helpers";
 
 const corpus = loadCorpus();
 const spells = corpus.catalog.entries.filter((entry) => entry.kind === "spell");
@@ -12,75 +12,60 @@ test.beforeEach(async ({ page }) => {
   await installLibrary(page);
 });
 
-test("Home with no stars has no Starred section and one teaching line, and no Recently viewed", async ({ page }) => {
-  await seedHome(page, { recents: pick(0, 3), stars: [] });
-  await expect(page.getByRole("heading", { name: "Starred" })).toHaveCount(0);
-  await expect(page.locator(".home-bookmarks")).toHaveCount(0);
-  await expect(page.locator(".home-hint")).toHaveText("Tap the star on an entry to keep it here.");
-  // Recently viewed moved to Quick search (#356); Home holds only starred entries and categories.
-  await expect(page.getByRole("heading", { name: "Recently viewed" })).toHaveCount(0);
-  await expect(page.locator(".home-recent")).toHaveCount(0);
-  const hint = await page.locator(".home-hint").evaluate((el) => el.getBoundingClientRect().top);
-  const categories = await page.locator("#by-kind").evaluate((el) => el.getBoundingClientRect().top);
-  expect(hint).toBeLessThan(categories);
-
-  // The old Home sections are gone: the directory replaces the tiles and the books block.
-  await expect(page.locator(".home-page .tiles")).toHaveCount(0);
-  await expect(page.locator(".home-books")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Browse by category" })).toHaveCount(0);
-  await expect(page.locator(".cats-note")).toHaveText(/[\d,]+ of [\d,]+ books active · Manage books/);
-  await expect(page.locator(".cats-note").getByRole("link", { name: "Manage books" })).toHaveAttribute("href", "#/books/manage");
-});
-
-test("Home with nothing recent and no stars shows only the teaching line", async ({ page }) => {
+test("Home of a new reader has only the categories, with a line that teaches the star", async ({ page }) => {
   await seedHome(page, {});
-  await expect(page.getByRole("heading", { name: "Recently viewed" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Starred" })).toHaveCount(0);
-  await expect(page.locator(".home-hint")).toBeVisible();
+  await expect(homeStars(page)).toHaveCount(0);
+  await expect(homeContinue(page)).toHaveCount(0);
+  await expect(page.locator(".home-hint")).toHaveText("Tap the star on an entry to keep it here.");
+  await expect(page.locator("#home-books")).toHaveText(/^[\d,]+ of [\d,]+ books active\. Manage books$/);
+  await expect(page.locator("#home-books")).toHaveAttribute("href", "#/books/manage");
 });
 
-test("Home lists up to six stars above the category directory, and See all expands the rest", async ({ page }) => {
+test("Home lists six stars by name, and All shows the rest with their stars", async ({ page }) => {
   const stars = pick(0, 7);
   await seedHome(page, { recents: pick(10, 2), stars });
   await expect(page.locator(".home-hint")).toHaveCount(0);
-  const rows = page.locator(".home-bookmarks > li");
+  // What the reader opened last comes first, then the stars, then the categories.
+  await expect(homeContinue(page)).toHaveCount(1);
+  await expect(homeContinue(page)).toHaveText(new RegExp(`^${pick(10, 1)[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*Spell$`));
+  const tops = await page.locator(".home-page section").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().top));
+  expect(tops).toHaveLength(3);
+  expect(tops[2]).toBeGreaterThan(Math.max(tops[0], tops[1]));
+  const rows = homeStars(page).getByRole("listitem");
   await expect(rows).toHaveCount(6);
-  const order = await page.evaluate(() => ["home-bookmarks", "by-kind"].map((id) => document.getElementById(id)!.getBoundingClientRect().top));
-  expect(order[0]).toBeLessThan(order[1]);
-  const first = rows.first();
-  await expect(first.locator(".home-row-meta")).toHaveText("Spell");
-  expect((await first.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  const star = first.getByRole("button", { name: /^Star / });
-  const box = (await star.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(44);
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  const seeAll = page.getByRole("button", { name: "See all (7)" });
-  await expect(seeAll).toHaveAttribute("aria-expanded", "false");
-  await seeAll.click();
+  await expect(rows.getByRole("button")).toHaveCount(0);
+  expect((await rows.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const all = homeStars(page).getByRole("button", { name: "All 7" });
+  await expect(all).toHaveAttribute("aria-expanded", "false");
+  await showAllStars(page);
   await expect(rows).toHaveCount(7);
   await expect(page.getByRole("status").filter({ hasText: "Showing all 7 starred entries" })).toHaveCount(1);
-  await page.getByRole("button", { name: "Show fewer" }).first().click();
+  const box = (await rows.first().getByRole("button", { name: /^Star / }).boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await homeStars(page).getByRole("button", { name: "Done" }).click();
   await expect(rows).toHaveCount(6);
 });
 
-test("Unstarring from Home is one tap and the last star brings back the teaching line", async ({ page }) => {
+test("The last star that goes brings back the teaching line", async ({ page }) => {
   await seedHome(page, { recents: pick(5, 1), stars: pick(0, 1) });
+  await showAllStars(page);
   await page.getByRole("button", { name: `Star ${pick(0, 1)[0].title}`, exact: true }).click();
-  await expect(page.locator(".home-bookmarks")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Starred" })).toHaveCount(0);
+  await expect(homeStars(page)).toHaveCount(0);
   await expect(page.locator(".home-hint")).toBeVisible();
   // The section left the page with the star; focus must not fall to the body.
   await expect(page.locator("#home-title")).toBeFocused();
 });
 
-test("Row titles stay on one line, however long", async ({ page }) => {
+test("A star that the library no longer holds stays by its name, without a link", async ({ page }) => {
   const long = "A very long entry title that goes on and on and on for far more than one line of text on a phone";
-  await seedHome(page, {
-    stars: [{ id: "missing-source/old", title: long, kind: "rule" }],
-  });
-  const title = page.locator(".home-bookmarks > li").first().locator(".home-row-title");
-  const lineHeight = await title.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-  expect((await title.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedHome(page, { stars: [{ id: "missing-source/old", title: long, kind: "rule" }] });
+  const row = homeStars(page).getByRole("listitem").first();
+  await expect(row).toContainText(long);
+  await expect(row).toContainText("Not in this library");
+  await expect(row.getByRole("link")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("#/browse opens Home and keeps Home current for category pages", async ({ page }) => {
@@ -91,10 +76,7 @@ test("#/browse opens Home and keeps Home current for category pages", async ({ p
   await expect(nav.getByRole("link")).toHaveText(["Home", "Books", "Tools", "Settings"]);
   await expect(nav.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
 
-  const spells = page.locator("section[aria-labelledby=by-kind] a.cat").filter({
-    has: page.locator(".cat-name", { hasText: /^Spells$/ }),
-  });
-  await spells.click();
+  await homeCategory(page, "Spells").click();
   await expect(page).toHaveURL(/#\/browse\/kind\/spell$/);
   await expect(page.getByRole("heading", { level: 1, name: "Spells" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
@@ -137,14 +119,14 @@ test("From 48rem up the header content shares the wide column with Home", async 
         .pop()!;
       return {
         brand: rect("header.app-header .brand").left,
-        title: rect("main h1").left,
+        title: rect("#by-kind").left,
         last: last.right,
-        grid: rect("main ul.cats").right,
+        grid: rect(".home-categories ul").right,
         header: header.getBoundingClientRect(),
         viewport: document.documentElement.clientWidth,
       };
     });
-    expect(Math.abs(edges.brand - edges.title), `brand vs h1 at ${width}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(edges.brand - edges.title), `brand vs heading at ${width}`).toBeLessThanOrEqual(1);
     expect(Math.abs(edges.last - edges.grid), `last control vs grid at ${width}`).toBeLessThanOrEqual(1);
     // The background and border stay full-bleed.
     expect(edges.header.left).toBe(0);
@@ -216,62 +198,30 @@ test("At 390 px titles, headings and small labels keep their order of size (#986
     await expect(page.locator("main h2").first()).toBeVisible();
     expect(await size("main h1"), `${hash} h1`).toBeGreaterThan(await size("main h2") + 2);
   }
-  await page.goto("#/");
-  await expect(page.locator("main h2.sub-head").first()).toBeVisible();
-  expect(await size("main h2.sub-head")).toBeLessThan(await size("main h2:not(.sub-head)"));
-  expect(await size("main h2.sub-head")).toBeCloseTo(14, 0);
 });
 
-test("Starred cells sit over the category card columns, in reading order", async ({ page }) => {
+test("Home shows names in two columns, categories in four on a wide screen, and one column with large text", async ({ page }) => {
   await seedHome(page, { stars: pick(0, 7) });
-  const columns = async () => page.evaluate(() => {
-    const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top }; };
-    return {
-      cards: [...document.querySelectorAll("main ul.cats > li")].map(box),
-      cells: [...document.querySelectorAll(".home-bookmarks > li")].map(box),
-    };
-  });
-  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
-  /** Every cell has the left and right edge of the card column it falls in. */
-  const expectColumns = async (width: number, count: number) => {
-    await page.setViewportSize({ width, height: 900 });
-    const { cards, cells } = await columns();
-    expect(cells, `${width} cells`).toHaveLength(6);
-    const perRow = cards.filter((card) => near(card.top, cards[0].top)).length;
-    expect(perRow, `card columns at ${width}`).toBe(count);
-    cells.forEach((cell, i) => {
-      const card = cards[i % count];
-      expect(near(cell.left, card.left), `${width} cell ${i} left`).toBe(true);
-      expect(near(cell.right, card.right), `${width} cell ${i} right`).toBe(true);
-    });
-    return cells;
-  };
-
-  // 1280 px: three columns. DOM order is the reading order: along a row, then the next row.
-  const wide = await expectColumns(1280, 3);
-  expect(wide[1].left).toBeGreaterThan(wide[0].left);
-  expect(wide[2].left).toBeGreaterThan(wide[1].left);
-  expect(wide[3].top).toBeGreaterThan(wide[0].top + 1);
-  expect(near(wide[3].left, wide[0].left)).toBe(true);
-  expect(near(wide[3].top, wide[4].top)).toBe(true);
-  expect(near(wide[0].top, wide[2].top)).toBe(true);
-
-  // 800 px and 600 px (inside the 36rem to 48rem band): two columns.
-  await expectColumns(800, 2);
-  const mid = await expectColumns(600, 2);
-  expect(near(mid[0].top, mid[1].top)).toBe(true);
-  expect(mid[2].top).toBeGreaterThan(mid[0].top + 1);
-
-  // 390 px: one column, every cell the width of a card.
-  const narrow = await expectColumns(390, 1);
-  narrow.slice(1).forEach((cell, i) => expect(cell.top, `390 cell ${i + 1} below`).toBeGreaterThan(narrow[i].top + 1));
+  const columns = async (list: string) => page.locator(list).evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await columns("#home-bookmarks-list")).toBe(2);
+  expect(await columns(".home-categories ul")).toBe(2);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(await columns("#home-bookmarks-list")).toBe(2);
+  expect(await columns(".home-categories ul")).toBe(4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect(await columns("#home-bookmarks-list")).toBe(1);
+  expect(await columns(".home-categories ul")).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  for (const link of await homeCategories(page).all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("Undo of a removed star stays in view above the tab bar, whatever the length of the list (#984)", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await seedHome(page, { stars: pick(0, 24) });
-  await page.getByRole("button", { name: "See all (24)" }).click();
-  const rows = page.locator(".home-bookmarks > li");
+  await showAllStars(page);
+  const rows = homeStars(page).getByRole("listitem");
   await expect(rows).toHaveCount(24);
   await rows.nth(1).getByRole("button", { name: /^Star / }).click();
   await expect(rows).toHaveCount(23);
@@ -282,7 +232,7 @@ test("Undo of a removed star stays in view above the tab bar, whatever the lengt
   const box = (await line.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 1);
   // The star that took the focus is not under the line.
-  const star = (await page.locator(".home-bookmarks button:focus").boundingBox())!;
+  const star = (await page.locator("#home-bookmarks-list button:focus").boundingBox())!;
   expect(star.y + star.height).toBeLessThanOrEqual(box.y + 1);
   await undo.click();
   await expect(rows).toHaveCount(24);
@@ -302,7 +252,7 @@ test("Back to Home returns to the offset, and the Starred list stays as the read
     await expect.poll(offset).toBe(y);
   };
 
-  // The teaching line comes above the directory once the stars have been read.
+  // The teaching line comes with the categories, once the stars have been read.
   await seedHome(page, {});
   await expect(page.locator(".home-hint")).toBeVisible();
   await leaveAndReturn(200);
@@ -310,8 +260,8 @@ test("Back to Home returns to the offset, and the Starred list stays as the read
   expect(await offset()).toBe(200);
 
   await seedHome(page, { stars: pick(0, 12) });
-  const rows = page.locator(".home-bookmarks > li");
-  await page.getByRole("button", { name: "See all (12)" }).click();
+  const rows = homeStars(page).getByRole("listitem");
+  await showAllStars(page);
   await expect(rows).toHaveCount(12);
   await leaveAndReturn(420);
   await expect(rows).toHaveCount(12);

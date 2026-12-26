@@ -97,7 +97,7 @@ try {
         smallTargets: [...document.querySelectorAll('.letter-btn, .lvl')].filter(el => {
           const r = el.getBoundingClientRect(); return r.width > 0 && (r.width < 44 || r.height < 44);
         }).length,
-        activeScopes: [...document.querySelectorAll('.scope-choice[aria-pressed="true"]')].map(el => ({ text:el.textContent, background:getComputedStyle(el).backgroundColor, foreground:getComputedStyle(el).color })),
+        activeScopes: [...document.querySelectorAll('.search-strip a[aria-current="true"]')].map(el => ({ text:el.textContent, background:getComputedStyle(el).backgroundColor, foreground:getComputedStyle(el).color })),
       }));
       results.push({ tag, name, ...measurement });
     };
@@ -108,7 +108,7 @@ try {
     await capture('home-empty', null, '#home-title');
     await page.goto('#/entry/core-rulebook/spells/fireball');
     await page.locator('.bookmark-toggle').click();
-    await capture('home-stars', '#/', '.home-bookmarks a');
+    await capture('home-stars', '#/', '.home-starred a');
     // Publications of one title sit under one disclosure. Kind lists are paged by first letter.
     await openSourceVariants(page);
     await capture('source-variants', null, '.source-variants[open]');
@@ -128,13 +128,10 @@ try {
     await capture('spell-list', '#/spells/Wizard/1', '.level-group');
     }
     await capture('search-all', '#/search?q=grapple', '.results .hit-link:visible');
-    await page.getByRole('button', { name:'Rules text', exact:true }).click();
-    await page.waitForFunction(() => document.querySelector('.scope-choice[aria-pressed="true"]')?.textContent === 'Rules text');
-    await page.waitForFunction(() => {
-      const rows = [...document.querySelectorAll('.results .hit-meta')];
-      // The Rules scope also lists Stamina and Mythic add-on rows, so only the first row is a Rule.
-      return location.hash.includes('kind=rule') && rows.length > 0 && rows[0].textContent.startsWith('Rule ·');
-    });
+    await page.locator('.search-strip a', { hasText:/^Rules/ }).click();
+    await page.waitForFunction(() => location.hash.includes('kind=rule')
+      && document.querySelector('.search-strip a[aria-current="true"]')?.textContent.startsWith('Rules')
+      && document.querySelector('.results .hit-link') !== null);
     // The first row can be a group of publications and carry no anchor; some row must.
     await page.waitForFunction(() => [...document.querySelectorAll('.results .hit-link')].some(link => link.getAttribute('href')?.includes('?a=')));
     await capture('search-rules', null, '.results .hit-link:visible');

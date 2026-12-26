@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
-import { buildLibraryWithFeatures, installLibrary, quickSearchFor, waitControlled } from "./helpers";
+import { buildLibraryWithFeatures, installLibrary, searchFromHeader, waitControlled } from "./helpers";
 
 // The feature heads of an archetype in corpus format 4 (#540; decision
 // `2026-11-24-feature-heads-and-search-aliases`): a listed feature renders as the head of a
@@ -299,7 +299,7 @@ async function checkBaseClassFeatures(page: Page, { id, feature: FEATURE }: Base
     await expect(page.getByRole("heading", { level: 1, name: entry.title })).toBeVisible();
     await expect(page.locator(`#h-${FEATURE.anchor}`)).not.toBeInViewport();
     await expect.poll(() => scrollY(page)).toBe(0);
-    await quickSearchFor(page, FEATURE.name);
+    await searchFromHeader(page, FEATURE.name);
     // Another entry can share the title (the Fighter's `ref/rule/class-fighter/fighter` copy), so the hit is
     // the one whose address is the class page at a feature.
     const hit = page.locator(`.results .hit-link[href^="#/entry/${id}?a="]`);

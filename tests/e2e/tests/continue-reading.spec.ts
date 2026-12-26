@@ -2,16 +2,17 @@ import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures
 import {
   activeLibrary,
   afterRouteFrame,
-  buildUpdatedLibrary,
   bookReadingOrder,
   bookTrees,
-  closeQuickSearch,
+  buildUpdatedLibrary,
+  homeContinue,
   installLibrary,
+  leaveSearch,
   openBookEntry,
-  openQuickSearch,
-  quickGroup,
+  openSearch,
   searchFor,
   seedHome,
+  startRows,
   storedMeta,
   waitControlled,
   waitHomeIdle,
@@ -46,16 +47,16 @@ async function expectStoredPoint(page: import("@playwright/test").Page, source: 
     .toBe(entryId);
 }
 
-/** The Continue row of Quick search's Recently viewed group. */
+/** The row of the empty Search page that continues in a book. */
 function continueRow(page: import("@playwright/test").Page) {
-  return quickGroup(page, "Recently viewed").filter({ has: page.locator(".quick-search-name", { hasText: /^Continue / }) });
+  return startRows(page, "Recently viewed").filter({ has: page.locator(".hit-title", { hasText: /^Continue / }) });
 }
 
 test.beforeEach(async ({ page }) => {
   await installLibrary(page);
 });
 
-test("An entry opened from a book sets its continue point on the book page and in Quick search, and both survive a reload", async ({ page }) => {
+test("An entry opened from a book sets its continue point on the book page, on Home and in Search, and all survive a reload", async ({ page }) => {
   const { book, entry } = placedEntry();
   await openBookEntry(page, book, entry.id);
   await expect(page.getByRole("heading", { level: 1, name: entry.title, exact: true })).toBeVisible();
@@ -72,23 +73,22 @@ test("An entry opened from a book sets its continue point on the book page and i
     new RegExp(`#/entry/${entry.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\?.*book=${book.source}`),
   );
 
-  // Home no longer shows reading history at all.
+  // Home offers the place in the book.
   await page.goto("#/");
   await waitReady(page);
   await waitHomeIdle(page);
-  await expect(page.getByTestId("home-continue")).toHaveCount(0);
-  await expect(page.locator(".home-recent")).toHaveCount(0);
+  await expect(homeContinue(page).filter({ hasText: book.title })).toContainText(entry.title);
 
-  // Quick search shows it as the first row of Recently viewed.
-  await openQuickSearch(page);
+  // The empty Search page has it as the first row of Recently viewed.
+  await openSearch(page);
   const row = continueRow(page);
   await expect(row).toHaveCount(1);
   await expect(row.first()).toContainText(`Continue ${book.title}`);
-  await expect(row.first().locator(".quick-search-meta")).toHaveText(entry.title);
-  await expect(quickGroup(page, "Recently viewed").first()).toContainText(`Continue ${book.title}`);
+  await expect(row.first().locator(".hit-meta")).toHaveText(entry.title);
+  await expect(startRows(page, "Recently viewed").first()).toContainText(`Continue ${book.title}`);
 
   // Opening it keeps the book context, which is what makes the point move forward.
-  await row.first().click();
+  await row.first().getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`#/entry/.*[?&]book=${book.source}`));
   await expect(page.getByRole("heading", { level: 1, name: entry.title, exact: true })).toBeVisible();
 
@@ -98,10 +98,10 @@ test("An entry opened from a book sets its continue point on the book page and i
   await page.reload();
   await waitReady(page);
   await waitHomeIdle(page);
-  await openQuickSearch(page);
+  await openSearch(page);
   await expect(continueRow(page)).toHaveCount(1);
   await expect(continueRow(page).first()).toContainText(`Continue ${book.title}`);
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
   await page.goto(`#/browse/book/${book.source}`);
   await expect(page.getByTestId("continue-reading")).toContainText(`Continue reading: ${entry.title}`);
@@ -121,9 +121,9 @@ test("An entry opened from search leaves the continue point alone", async ({ pag
   await page.goto("#/");
   await waitReady(page);
   await waitHomeIdle(page);
-  await openQuickSearch(page);
+  await openSearch(page);
   // The visit is a recently viewed row, but no Continue row exists for it.
-  await expect(quickGroup(page, "Recently viewed")).toHaveCount(1);
+  await expect(startRows(page, "Recently viewed")).toHaveCount(1);
   await expect(continueRow(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
 });
@@ -137,13 +137,9 @@ test("Clear in Recently viewed removes the visit and the continue point, and bot
   await page.goto("#/");
   await waitReady(page);
   await waitHomeIdle(page);
-  const layer = await openQuickSearch(page);
+  await openSearch(page);
   await expect(continueRow(page)).toHaveCount(1);
-  // Each group clears itself: the Clear next to the Recently viewed heading.
-  await layer
-    .locator(".quick-search-heading-row", { hasText: "Recently viewed" })
-    .getByRole("button", { name: "Clear", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Clear recently viewed" }).click();
   await expect(page.getByRole("heading", { name: "Recently viewed" })).toHaveCount(0);
   await expect(continueRow(page)).toHaveCount(0);
   await expect.poll(async () => (await storedContinuePoints(page)).length).toBe(0);
@@ -153,10 +149,10 @@ test("Clear in Recently viewed removes the visit and the continue point, and bot
   await page.reload();
   await waitReady(page);
   await waitHomeIdle(page);
-  await openQuickSearch(page);
+  await openSearch(page);
   await expect(page.getByRole("heading", { name: "Recently viewed" })).toHaveCount(0);
   await expect(continueRow(page)).toHaveCount(0);
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
   await page.goto(`#/browse/book/${book.source}`);
   await expect(page.getByTestId("continue-reading")).toHaveCount(0);
@@ -176,11 +172,11 @@ test("A saved continue point for a book that does not hold the entry is not offe
   const valid = { source: book.source, entry_id: entry.id, read_at: 10000 };
   await seedHome(page, { continuePoints: [seeded, valid] });
 
-  // Quick search offers the valid book's point, not the newer stale one.
-  await openQuickSearch(page);
+  // Search offers the valid book's point, not the newer stale one.
+  await openSearch(page);
   await expect(continueRow(page).first()).toContainText(`Continue ${book.title}`);
   await expect(continueRow(page)).toHaveCount(1);
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
   // The book that holds the entry offers its point, which proves the points have loaded; the
   // book that dropped it offers none.
@@ -341,14 +337,14 @@ test("The place of a continue point survives a restart, offline and another text
   await expectReading(next, was);
   expect((await reading(next)).stop).toBe(was.stop);
 
-  // Quick search opens the same place, here with larger text and a narrow view.
+  // Search opens the same place, here with larger text and a narrow view.
   await next.goto("#/");
   await waitHomeIdle(next);
   await expect.poll(() => storedPlace(next)).toBeTruthy();
   await next.setViewportSize({ width: 390, height: 844 });
   await next.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
-  await openQuickSearch(next);
-  await continueRow(next).first().click();
+  await openSearch(next);
+  await continueRow(next).first().getByRole("link").click();
   await expect(next.locator(".opt-rows > li").first()).toBeVisible();
   await expectReading(next, was);
   expect((await reading(next)).y).not.toBe(was.y);
@@ -411,10 +407,10 @@ test("Only Continue opens at the place of a continue point, and an entry left ne
   expect(await storedPlace(page)).toEqual(place);
   // Nor does leaving it unread.
   await page.goto("#/");
-  await openQuickSearch(page);
+  await openSearch(page);
   await expect(continueRow(page)).toHaveCount(1);
   expect(await storedPlace(page)).toEqual(place);
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
   // Leaving it near its top after reading does.
   await openClassInBook(page);
@@ -427,7 +423,7 @@ test("Only Continue opens at the place of a continue point, and an entry left ne
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test("Scrolling writes no continue point; leaving, hiding the app and opening Quick search do", async ({ page }) => {
+test("Scrolling writes no continue point; leaving, hiding the app and opening Search do", async ({ page }) => {
   await openClassInBook(page);
   await expect.poll(async () => (await storedContinuePoints(page)).length).toBe(1);
   await page.evaluate(() => {
@@ -452,11 +448,11 @@ test("Scrolling writes no continue point; leaving, hiding the app and opening Qu
   const hidden = (await storedPlace(page))!;
   expect(await puts()).toBe(1);
 
-  // Continue in Quick search over the entry itself: the place is where the reader is now.
+  // Continue in Search, opened from the entry itself: the place is where the reader is now.
   const was = await readTo(page, "article.entry > .rich > section", 0.4);
-  await openQuickSearch(page);
+  await openSearch(page);
   await expect.poll(async () => (await storedPlace(page))?.headings[0]).not.toBe(hidden.headings[0]);
-  await continueRow(page).first().click();
+  await continueRow(page).first().getByRole("link").click();
   await expectReading(page, was);
 });
 

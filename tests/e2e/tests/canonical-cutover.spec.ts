@@ -1,5 +1,5 @@
 import { test, expect, goOffline } from "./fixtures";
-import { installLibrary, waitControlled, waitReady } from "./helpers";
+import { homeStars, installLibrary, waitControlled, waitReady } from "./helpers";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -205,7 +205,7 @@ test("Legacy bookmarks and recents migrate to canonical ids after a library cuto
     // The many:1 rows merged, the retired row kept its snapshot, and nothing was lost.
     await page.goto("#/");
     await waitReady(page);
-    const rows = page.locator(".home-bookmarks > li");
+    const rows = homeStars(page).getByRole("listitem");
     await expect(rows).toHaveCount(4);
     const titles = await rows.allInnerTexts();
     for (const title of ["Direct Rule", "Shared Rule", "Dwarf Trait", "Retired Rule"]) {
@@ -256,7 +256,7 @@ test("Legacy bookmarks and recents migrate to canonical ids after a library cuto
     await goOffline(context, server);
     await page.goto("#/");
     await waitReady(page);
-    await expect(page.locator(".home-bookmarks")).toContainText("Direct Rule");
+    await expect(homeStars(page)).toContainText("Direct Rule");
     await page.goto("#/entry/ref/rule/shared");
     await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   } finally {

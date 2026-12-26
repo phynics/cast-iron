@@ -129,7 +129,7 @@ export async function installLibrary(page: Page, options: { freshBooks?: boolean
   // Home reads the catalog from the library cache after the reader appears. Let that finish:
   // a reload or navigation that interrupts an in-flight Cache read is a page error in WebKit
   // ("Context is stopped"), and a pre-installed profile reaches this point almost at once.
-  await page.locator("section[aria-labelledby=by-kind] a.cat").first().waitFor({ state: "visible", timeout: 90_000 });
+  await homeCategories(page).first().waitFor({ state: "visible", timeout: 90_000 });
   // Home also warms the search index in the background. Leaving or reloading while that read is
   // in flight is the same WebKit page error on the next screen, and two specs (journeys and
   // relationships) navigated away quickly enough to hit it.
@@ -305,40 +305,47 @@ export async function searchFor(page: Page, query: string) {
   await waitResults(page, query);
 }
 
-/** The header's search icon: the one control that opens Quick search. */
+/** The header's search icon: it opens the Search page with the field ready. */
 export const searchIcon = (page: Page) => page.locator("header.app-header").getByRole("button", { name: "Search", exact: true });
 
-/** The Quick search layer. */
-export const quickSearch = (page: Page) => page.getByRole("dialog", { name: "Quick search" });
+/** The one search field of the app. It is in the page at all times, and shows on the Search page. */
+export const searchField = (page: Page) => page.locator("#search-input");
 
-/** The field of the Quick search layer. */
-export const quickField = (page: Page) => quickSearch(page).locator("#quick-search-input");
+/** The kinds of the Search page: links with their counts, `All` first and `Book sections` last. */
+export const searchStrip = (page: Page) => page.getByRole("navigation", { name: "Kinds", exact: true });
 
-/**
- * The rows of the Quick search list: suggestions, or recent and starter searches, and recently
- * viewed entries. It leaves out the "Tools" row, which leads the empty unscoped list.
- */
-export const quickOptions = (page: Page) =>
-  quickAllOptions(page).and(quickSearch(page).locator(":not(.quick-search-reference)"));
+/** One link of the strip of kinds, by its label. */
+export const searchKind = (page: Page, label: string) =>
+  searchStrip(page).getByRole("link", { name: new RegExp(`^${label}(?: [\\d,]+)?$`) });
 
-/** Every option of the Quick search list, the "Tools" row included. */
-export const quickAllOptions = (page: Page) => quickSearch(page).getByRole("option");
+/** The count that the strip shows for a kind. */
+export const searchKindCount = async (page: Page, label: string) =>
+  num(await searchKind(page, label).locator(".jump-count").innerText());
 
-/** The options of one named Quick search group, such as "Recently viewed". */
-export const quickGroup = (page: Page, name: string) =>
-  quickSearch(page).getByRole("listbox", { name }).getByRole("option");
+/** The button of a filter menu of the Search page, by the field it filters: `spell_level`, `book`. */
+export const searchFilter = (page: Page, field: string) => page.locator(`.search-menus #filter-btn-${field}`);
 
-/** The names of the entries that Quick search suggests, without the "Did you mean" and "See all results" rows. */
-export async function suggestionTitles(page: Page) {
-  return quickSearch(page).locator('[role="option"]:not(.quick-search-all):not(.quick-search-correction) .quick-search-name').allInnerTexts();
+/** Opens a filter menu of the Search page and returns its panel. */
+export async function openSearchFilter(page: Page, field: string) {
+  const button = searchFilter(page, field);
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
+/** The rows of the Search page: results, book sections, or what the empty page lists. */
+export const searchRows = (page: Page) => page.locator(".search-page .hit-link:visible");
+
+/** The rows of one list of the empty Search page, such as "Recently viewed". */
+export const startRows = (page: Page, name: string) => page.locator(".search-page").getByRole("region", { name }).getByRole("listitem");
+
 /**
- * Open Quick search from the header icon and return the layer. A mouse click makes Playwright
- * scroll the sticky header's natural position into view, which moves a scrolled page. Pass
- * `keyboard` to open with the Enter key and keep the scroll position under test.
+ * Opens Search from the header icon. A mouse click makes Playwright scroll the sticky header's
+ * natural position into view, which moves a scrolled page. Pass `keyboard` to open with the Enter
+ * key and keep the scroll position under test.
  */
-export async function openQuickSearch(page: Page, { keyboard = false } = {}) {
+export async function openSearch(page: Page, { keyboard = false } = {}) {
   if (keyboard) {
     // `locator.focus()` scrolls a sticky element's natural position into view as well.
     await searchIcon(page).evaluate((el) => el.focus({ preventScroll: true }));
@@ -346,41 +353,51 @@ export async function openQuickSearch(page: Page, { keyboard = false } = {}) {
   } else {
     await searchIcon(page).click();
   }
-  const layer = quickSearch(page);
-  await expect(layer).toBeVisible();
-  await expect(quickField(page)).toBeFocused();
-  return layer;
+  await expect(page.locator(".search-page")).toBeVisible();
+  await expect(searchField(page)).toBeFocused();
 }
 
-/**
- * Close Quick search with Escape and wait until the back traversal has run. Escape goes back
- * through the history entry Quick search pushed when it opened (marked `quickSearch` in
- * `history.state`), and `history.back()` runs later; a navigation sent before it lands would be
- * undone by it. The layer can also close on its 400 ms fallback with the back still pending, so
- * wait for the marked entry to be gone, not only for the layer to hide.
- */
-export async function closeQuickSearch(page: Page) {
+/** Leaves Search with Escape, for the page that it was opened from. */
+export async function leaveSearch(page: Page) {
   await page.keyboard.press("Escape");
-  await page.waitForFunction(
-    () => !(window.history.state && (window.history.state as { quickSearch?: unknown }).quickSearch),
-  );
-  await expect(quickSearch(page)).toBeHidden();
+  await expect(page.locator(".search-page")).toHaveCount(0);
+  await expect(searchField(page)).toBeHidden();
 }
 
-/** Search from any page through Quick search and wait for the results of exactly this query. */
-export async function quickSearchFor(page: Page, query: string) {
-  // On the results page the icon focuses that page's own field, so leave it first.
+/** Searches from another page: the header icon, the words, Enter. Waits for exactly these results. */
+export async function searchFromHeader(page: Page, query: string) {
+  // On the Search page the icon goes to the field and keeps the kind, so leave it first.
   if (page.url().includes("#/search")) await page.goto("#/");
-  const layer = await openQuickSearch(page);
-  await quickField(page).fill(query);
+  await openSearch(page);
+  await searchField(page).fill(query);
   await page.keyboard.press("Enter");
   await waitResults(page, query);
 }
 
+/** The starred entries on Home. */
+export const homeStars = (page: Page) => page.getByRole("region", { name: "Starred", exact: true });
+
+/** Shows every star on Home, each with the button that takes it away. */
+export async function showAllStars(page: Page) {
+  const all = homeStars(page).getByRole("button", { name: /^All [\d,]+$/ });
+  await all.click();
+  await expect(homeStars(page).getByRole("button", { name: "Done" })).toBeVisible();
+}
+
+/** The categories on Home: links with their counts. */
+export const homeCategories = (page: Page) => page.getByRole("region", { name: "Categories", exact: true }).getByRole("listitem").getByRole("link");
+
+/** One category on Home, by its name. */
+export const homeCategory = (page: Page, name: string) =>
+  homeCategories(page).filter({ has: page.locator("span:first-child", { hasText: new RegExp(`^${name}$`) }) });
+
+/** The rows of Continue on Home. */
+export const homeContinue = (page: Page) => page.getByRole("region", { name: "Continue", exact: true }).getByRole("link");
+
 export async function waitResults(page: Page, query: string) {
   await expect(page.locator(".results-region")).toHaveAttribute("data-query", query);
   await expect(page.locator(".results-region")).toHaveAttribute("data-search-ms", /.+/);
-  await expect(page.locator(".results .hit, .empty").first()).toBeVisible();
+  await expect(page.locator(".results .hit, .search-none").first()).toBeVisible();
 }
 
 export const hitTitles = (page: Page) => page.locator(".results > .hit > .hit-link > .hit-title, .results > .hit > details > summary .hit-title").allInnerTexts();
@@ -1359,7 +1376,7 @@ export function pathStartsWith(path: number[], prefix: number[]): boolean {
 /**
  * Replaces the stored recent history and stars with the given entries, then opens Home on a
  * fresh load. Writes straight to IndexedDB so a test need not browse to fill the lists. Home
- * shows the stars; Quick search shows the recent history.
+ * shows the stars, and the empty Search page the recent history.
  */
 export async function seedHome(
   page: Page,
@@ -1403,7 +1420,7 @@ export async function seedHome(
   await page.locator(".legal-text").first().waitFor({ state: "visible", timeout: 90_000 });
   await page.goto("#/");
   await waitReady(page);
-  await page.locator("section[aria-labelledby=by-kind] a.cat").first().waitFor({ state: "visible", timeout: 90_000 });
+  await homeCategories(page).first().waitFor({ state: "visible", timeout: 90_000 });
   // Home warms the search index after it renders. A caller that leaves or reloads while that
   // Cache read is in flight is the WebKit page error "Context is stopped" (#121, #273).
   await waitHomeIdle(page);

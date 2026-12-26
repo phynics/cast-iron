@@ -6,33 +6,36 @@ import {
   bodyText,
   bookEntryOrder,
   bookTrees,
+  chapterLinks,
   corpusEntry,
-  firstEntry,
   firstBookPlacement,
-  listedChapterTitles,
-  memberBooks,
-  visibleWithout,
-  listLetters,
+  firstEntry,
   hasBlock,
+  hasChapterList,
   headingAnchors,
   headingKeys,
+  homeCategories,
+  homeCategory,
   inlineText,
+  installLibrary,
   letterId,
+  listedChapterTitles,
+  listLetters,
+  memberBooks,
   openBookEntry,
+  openBookGroups,
   pathToEntry,
+  searchKind,
   showAllResults,
   spans,
   tableRows,
   tablesOf,
-  installLibrary,
-  openBookGroups,
+  visibleWithout,
   waitControlled,
   waitHomeIdle,
   waitReady,
-  writeMeta,
   waitResults,
-  chapterLinks,
-  hasChapterList,
+  writeMeta,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -85,8 +88,7 @@ test("Book routes, legacy routes, and separate class categories work offline", a
 
   // The Prestige classes filter returns only that kind, grouped by title.
   await page.goto("#/search");
-  await page.locator(".filters #filter-btn-kind").click();
-  await page.locator(".filters").getByRole("checkbox", { name: /^Kind Prestige classes, / }).check();
+  await searchKind(page, "Prestige classes").click();
   await showAllResults(page);
   const grouped = uniqueTitles(prestige).length;
   await expect(page.locator(".results .hit")).toHaveCount(grouped);
@@ -165,16 +167,17 @@ test("A converted entry ends its text with one typed Sources line", async ({ pag
   await expect(page.locator(after)).toHaveCount(1);
 });
 
-test("Home is category-only and Books is the publication directory", async ({ page }) => {
+test("Home lists every category and Books is the publication directory", async ({ page }) => {
   const nav = page.getByRole("navigation", { name: "Primary" });
   await nav.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your rules reference", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeAttached();
 
-  // Every category tile shows the count that the compiled catalog has.
-  const tiles = page.locator("section[aria-labelledby=by-kind] a.cat");
+  // Every category shows the count that the compiled catalog has.
+  const tiles = homeCategories(page).and(page.locator('[href^="#/browse/kind/"]'));
+  await expect(tiles.first()).toBeVisible();
   for (const tile of await tiles.all()) {
-    const name = (await tile.locator(".cat-name").innerText()).trim();
-    const shown = Number((await tile.locator(".cat-count").innerText()).replace(/,/g, ""));
+    const name = (await tile.locator("span").first().innerText()).trim();
+    const shown = Number((await tile.locator(".home-count").innerText()).replace(/,/g, ""));
     const kind = new URL(await tile.evaluate((a: HTMLAnchorElement) => a.href)).hash.split("/").pop()!;
     expect(shown, name).toBe(count((s) => s.kind === kind));
   }
@@ -188,7 +191,7 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   const firstLetter = letters[0];
   const firstId = letterId(firstLetter);
   const firstGroup = spells.filter((stub) => sectionOf.get(stub.id) === firstLetter);
-  await tiles.filter({ has: page.locator(".cat-name", { hasText: /^Spells$/ }) }).click();
+  await homeCategory(page, "Spells").click();
   const jump = page.getByRole("navigation", { name: "Jump to letter" });
   await expect(jump).toBeVisible();
   await expect(jump.getByRole("link")).toHaveCount(letters.length);
@@ -213,7 +216,8 @@ test("Home is category-only and Books is the publication directory", async ({ pa
   await openBookGroups(page);
   await expect(page.locator(".book-directory-row")).toHaveCount(corpus.catalog.sources.length);
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home", exact: true }).click();
-  await expect(page.locator("section[aria-labelledby=by-kind] .cat-name", { hasText: /^Rules$/ })).toHaveCount(0);
+  await expect(homeCategories(page).first()).toBeVisible();
+  await expect(homeCategory(page, "Rules")).toHaveCount(0);
 
   // Each installed publication has one row that links to its book page.
   const book = bookTrees().find((candidate) => candidate.chapters.length > 0)!;
@@ -771,8 +775,7 @@ test("Back/forward navigation works", async ({ page }) => {
   await expect(page.locator(".search-page")).toBeVisible();
   await page.locator("#search-input").fill(spell.title);
   await expect(page.locator(".results-region")).toHaveAttribute("data-query", spell.title);
-  await page.locator(".filters #filter-btn-kind").click();
-  await page.locator(".filters").getByRole("checkbox", { name: /^Kind Spells, / }).check();
+  await searchKind(page, "Spells").click();
   await expect.poll(() => page.url()).toContain("kind=spell");
   await page.goBack();
   await expect.poll(() => page.url()).not.toContain("kind=spell");

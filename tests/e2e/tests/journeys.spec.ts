@@ -2,22 +2,24 @@ import { installedTest as test, expect, loadCorpus } from "./fixtures";
 import {
   afterRouteFrame,
   bookReadingOrder,
-  bookTrees,
+  chapterLinks,
   corpusEntry,
   firstBookPlacement,
   hasChapterList,
-  listedChapters,
-  pathStartsWith,
-  pathToEntry,
+  homeCategory,
+  homeStars,
   installLibrary,
+  listedChapters,
+  openAllRows,
   openBookContents,
   openBookEntry,
-  quickSearchFor,
+  pathStartsWith,
+  pathToEntry,
   revealSourceChoice,
+  searchFromHeader,
+  searchKind,
+  showAllStars,
   waitControlled,
-  waitResults,
-  openAllRows,
-  chapterLinks,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -38,11 +40,11 @@ test("Home search opens a matched rule section and keeps stars usable offline", 
   await expect(primary.getByRole("link")).toHaveText(["Home", "Books", "Tools", "Settings"]);
   await expect(primary.getByRole("link", { name: /Search|Bookmark/i })).toHaveCount(0);
 
-  // A quick lookup from a non-search page uses the header search icon and Quick search.
+  // A quick lookup from a non-search page uses the header search icon.
   await primary.getByRole("link", { name: "Home", exact: true }).click();
   await afterRouteFrame(page);
-  await quickSearchFor(page, "grapple");
-  await page.getByRole("group", { name: "Quick search categories" }).getByRole("button", { name: "Rules text", exact: true }).click();
+  await searchFromHeader(page, "grapple");
+  await searchKind(page, "Rules").click();
   await expect.poll(() => page.url()).toContain("kind=rule");
   await expect(page.locator(".results .hit").first()).toBeVisible();
   await expect.poll(async () => {
@@ -64,7 +66,7 @@ test("Home search opens a matched rule section and keeps stars usable offline", 
   const spell = corpusEntry("spell", "Fireball");
   await primary.getByRole("link", { name: "Home", exact: true }).click();
   await afterRouteFrame(page);
-  await quickSearchFor(page, spell.title);
+  await searchFromHeader(page, spell.title);
   await page.locator(".results .hit-link").filter({ has: page.locator(".hit-title", { hasText: new RegExp(`^${spell.title}$`) }) }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: spell.title })).toBeVisible();
 
@@ -72,22 +74,20 @@ test("Home search opens a matched rule section and keeps stars usable offline", 
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 
   await primary.getByRole("link", { name: "Home" }).click();
-  const preview = page.locator(".home-bookmarks");
+  const preview = homeStars(page);
   await expect(preview.getByRole("link", { name: new RegExp(spell.title) })).toBeVisible();
   await preview.getByRole("link", { name: new RegExp(spell.title) }).click();
   await expect(page.getByRole("heading", { level: 1, name: spell.title })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 
   await primary.getByRole("link", { name: "Home" }).click();
+  await showAllStars(page);
   await preview.getByRole("button", { name: `Star ${spell.title}`, exact: true }).click();
   await expect(preview.getByRole("link", { name: new RegExp(spell.title) })).toHaveCount(0);
 });
 
 test("Home categories connect races, class options, spell levels, and reference categories", async ({ page }) => {
-  const byKind = page.locator("section[aria-labelledby=by-kind]");
-  const category = (name: string) => byKind.locator("a.cat").filter({
-    has: page.locator(".cat-name", { hasText: new RegExp(`^${name}$`) }),
-  });
+  const category = (name: string) => homeCategory(page, name);
 
   // Follow a race's own relationship to one of its racial traits.
   const raceTrait = entries.find((entry) => entry.kind === "racial_trait" && related(entry, "part").length > 0)!;

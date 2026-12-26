@@ -2,19 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
 import {
-  count,
   corpusEntry,
+  count,
   expectOnStrip,
+  homeStars,
   installLibrary,
   offNotice,
   openManagedGroup,
-  openQuickSearch,
-  quickOptions,
   seedHome,
   stripLink,
   visibleWithout,
   waitControlled,
-  waitHomeIdle,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -276,24 +274,14 @@ test("Animal companion rules lead to comparable options and anchored stat sheets
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("Search and Quick search label a class option with its group", async ({ page }) => {
+test("Search labels a class option with its group", async ({ page }) => {
   await installLibrary(page);
   await page.goto(`#/search?q=${encodeURIComponent(arcaneBuilder.title)}`);
   const hit = page.locator(".results .hit").filter({
     has: page.locator(".hit-title", { hasText: new RegExp(`^${arcaneBuilder.title}$`) }),
   }).first();
   await expect(hit).toBeVisible();
-  await expect(hit.locator(".hit-meta")).toHaveText(
-    `${discoveries.singular} · Ultimate Magic`,
-  );
-
-  await page.goto("#/");
-  await waitHomeIdle(page);
-  const layer = await openQuickSearch(page);
-  await layer.getByRole("combobox", { name: "Search the rules" }).fill(arcaneBuilder.title);
-  await expect(quickOptions(page).last()).toContainText(`See all results for “${arcaneBuilder.title}”`);
-  const line = layer.locator('[role="option"]', { hasText: arcaneBuilder.title }).locator(".quick-search-meta").first();
-  await expect(line).toHaveText(`${discoveries.singular} · Ultimate Magic`);
+  await expect(hit.locator(".hit-meta")).toHaveText(discoveries.singular);
 });
 
 test("With Ultimate Magic inactive, its discoveries leave the class page and the list", async ({ page }) => {
@@ -354,7 +342,7 @@ test("A starred class option refreshes its stored kind snapshot", async ({ page 
   );
   expect(storedKind).toBe("class_option");
 
-  const row = page.locator(".home-bookmarks .home-row").filter({ hasText: arcaneBuilder.title }).first();
+  const row = homeStars(page).getByRole("listitem").filter({ hasText: arcaneBuilder.title }).first();
   await expect(row).toBeVisible();
   await row.getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1, name: arcaneBuilder.title })).toBeVisible();

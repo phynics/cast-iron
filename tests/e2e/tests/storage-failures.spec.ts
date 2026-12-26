@@ -5,9 +5,9 @@ import { test, expect } from "./fixtures";
 import {
   deleteMeta,
   installLibrary,
-  openQuickSearch,
-  quickField,
-  quickOptions,
+  openSearch,
+  searchField,
+  startRows,
   storedMeta,
   waitControlled,
   waitReady,
@@ -24,16 +24,17 @@ test("A recent search of an unknown kind, or a failed read, loses no saved searc
   await page.reload();
   await waitReady(page);
   const stored = async () => ((await storedMeta(page, "recent_searches")) ?? []) as unknown[];
-  const layer = await openQuickSearch(page);
-  await expect(quickOptions(page).locator(".quick-search-name")).toHaveText(["fireball"]);
-  await quickField(page).fill("grapple");
+  await openSearch(page);
+  await expect(startRows(page, "Recent searches")).toHaveText(["fireball"]);
+  await searchField(page).fill("grapple");
   await page.keyboard.press("Enter");
   await expect.poll(stored).toEqual([{ text: "grapple" }, { text: "fireball" }, unknown]);
 
+  // Clear takes the searches that the list shows, and leaves the one that it cannot show.
   await page.goto("#/");
-  await openQuickSearch(page);
-  await layer.getByRole("button", { name: "Remove “fireball” from recent searches" }).click();
-  await expect.poll(stored).toEqual([{ text: "grapple" }, unknown]);
+  await openSearch(page);
+  await page.getByRole("button", { name: "Clear recent searches" }).click();
+  await expect.poll(stored).toEqual([unknown]);
 
   // The next read of the list fails: the search must not replace what is stored.
   await page.evaluate(() => {
@@ -47,10 +48,10 @@ test("A recent search of an unknown kind, or a failed read, loses no saved searc
       return get.call(this, key);
     };
   });
-  await quickField(page).fill("bull rush");
+  await searchField(page).fill("bull rush");
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-read-failed", "yes");
-  await expect.poll(stored).toEqual([{ text: "grapple" }, unknown]);
+  await expect.poll(stored).toEqual([unknown]);
 });
 
 test("Recently viewed keeps the stored history after a failed read", async ({ page }) => {

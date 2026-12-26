@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, corpusEntry, expectOnStrip, levelHead, stripLink, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch, openManagedGroup } from "./helpers";
+import { allSpellRows, corpusEntry, count, expectOnStrip, featLeadsTo, installLibrary, isMember, leaveSearch, letterId, levelHead, listLetters, num, openManagedGroup, openSearch, openSearchFilter, searchField, searchFilter, searchKind, stripLink, visibleWithout, waitControlled, waitResults } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -257,7 +257,7 @@ const dwarfTraits = [...corpus.entries.values()].filter(
     (entry.relations ?? []).some((relation: any) => relation.kind === "part" && relation.target === "ref/race/dwarf"),
 ).length;
 
-test("The Race menu narrows the racial traits to one race, and Quick search takes the race as its scope", async ({ page }) => {
+test("The Race menu narrows the racial traits to one race, and Search keeps the race", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/racial_trait");
   const main = page.locator("main");
@@ -282,15 +282,15 @@ test("The Race menu narrows the racial traits to one race, and Quick search take
   const sources = await main.locator(".entry-list .row-source").allInnerTexts();
   for (const text of sources) expect(text).not.toContain("Dwarf");
 
-  // The header search keeps the race, with its title as the scope.
-  await page.locator("header.app-header").getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Remove scope: Dwarf racial traits", exact: true })).toBeVisible();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search Dwarf racial traits");
-  await closeQuickSearch(page);
+  // The header search keeps the race.
+  await openSearch(page);
+  await expect(searchKind(page, "Racial traits")).toHaveAttribute("aria-current", "true");
+  await expect(searchFilter(page, "racial_trait_race")).toHaveText("Race Dwarf");
+  await leaveSearch(page);
 
-  // The search filter panel offers the race for racial traits.
+  // Search offers the race for racial traits.
   await page.goto("#/search?q=attributes&kind=racial_trait");
-  await expect(page.locator(".filters").getByRole("button", { name: "Race: All races", exact: true })).toBeVisible();
+  await expect(searchFilter(page, "racial_trait_race")).toHaveAccessibleName("Race: All races");
 
   // A race that holds no trait shows the empty state with the way out.
   await page.goto("#/browse/kind/racial_trait?facet=racial_trait_race:aboleth");
@@ -306,7 +306,7 @@ const afflictionsOfType = (type: string) => activeOf("affliction").filter((entry
 /** The saving throw the printed save names; a bare DC and a missing row name none. */
 const saveOf = (entry: any): string | undefined => entry.affliction?.save?.match(/^(Fortitude|Reflex|Will) /)?.[1];
 
-test("The affliction Type and Save menus narrow the list in place, and Quick search takes the choices", async ({ page }) => {
+test("The affliction Type and Save menus narrow the list in place, and Search keeps the choices", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/affliction");
   const main = page.locator("main");
@@ -335,11 +335,10 @@ test("The affliction Type and Save menus narrow the list in place, and Quick sea
   await expect(main.locator(".entry-list a").first()).toBeVisible();
   await expect(main.getByRole("link", { name: /^Poison \(Ex\)/ })).toHaveCount(0);
 
-  // The header search keeps the type as its scope.
-  await page.locator("header.app-header").getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Remove scope: Disease afflictions", exact: true })).toBeVisible();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search Disease afflictions");
-  await closeQuickSearch(page);
+  // The header search keeps the type.
+  await openSearch(page);
+  await expect(searchFilter(page, "affliction_type")).toHaveText("Type Disease");
+  await leaveSearch(page);
 
   // Back returns to every affliction.
   await page.goBack();
@@ -356,11 +355,10 @@ test("The affliction Type and Save menus narrow the list in place, and Quick sea
   await expect(main.locator(".list-count")).toHaveText(`${count(fortitude.length)} of ${count(afflictionCount)} afflictions · Show all`);
   await expect(main.locator(".list-note")).toHaveText(`${count(unnamed.length)} afflictions are not listed: the library has no save for them.`);
 
-  // The search filter panel offers the type and the save for afflictions.
+  // Search offers the type and the save for afflictions.
   await page.goto("#/search?q=poison&kind=affliction");
-  const filters = page.locator(".filters");
-  await expect(filters.getByRole("button", { name: "Affliction type: All types", exact: true })).toBeVisible();
-  await expect(filters.getByRole("group", { name: "Save" }).getByRole("checkbox", { name: /^Fortitude/ })).toBeAttached();
+  await expect(searchFilter(page, "affliction_type")).toHaveAccessibleName("Type: All types");
+  await expect((await openSearchFilter(page, "affliction_save")).getByRole("checkbox", { name: /Fortitude/ })).toBeVisible();
 });
 
 test("The poison type lists the creature afflictions titled Poison (Ex)", async ({ page }) => {
@@ -425,12 +423,10 @@ test("Traps filter by type and CR, and can be ordered by CR", async ({ page }) =
   await expect(main.locator(".letter-head").first()).toHaveText(/^CR 4 /);
   await expect(main.getByRole("navigation", { name: "Jump to challenge rating" })).toHaveCount(0);
 
-  // The search filter panel offers both for traps, and counts traps.
+  // Search offers both for traps, and counts traps.
   await page.goto("#/search?q=trap&kind=trap");
-  const filters = page.locator(".filters");
-  await expect(filters.getByRole("group", { name: "Trap type" })).toBeAttached();
-  await filters.getByRole("button", { name: "CR: All CRs", exact: true }).click();
-  await expect(filters.getByRole("checkbox", { name: /^CR 1, [\d,]+ traps?$/ })).toBeVisible();
+  await expect(searchFilter(page, "trap_type")).toBeVisible();
+  await expect((await openSearchFilter(page, "cr")).getByRole("checkbox", { name: /^CR 1, [\d,]+ traps?$/ })).toBeVisible();
 });
 
 // ---- Feats: the filter menu, filtering in place, Feat chains and the chain marker (#193 PR 2) ----
@@ -641,10 +637,10 @@ test("The feat type menu takes several types and lists the feats of any of them,
   await page.goBack();
   await expectOnStrip(page, "Style", "Teamwork");
   await expect(main.locator(".list-count")).toHaveText(`${count(either.length)} of ${count(featCount)} feats · Show all`);
-  // The header search takes both types as its scope.
-  await openQuickSearch(page);
-  await expect(quickField(page)).toHaveAttribute("placeholder", /^Search Style or Teamwork feats$/);
-  await closeQuickSearch(page);
+  // The header search takes both types with it.
+  await openSearch(page);
+  await expect(searchFilter(page, "feat_type")).toHaveText("Type: 2 chosen");
+  await leaveSearch(page);
 });
 
 test("A letter leaves the focus on the name field when the reader is in it before the jump ends", async ({ page }) => {
@@ -944,10 +940,10 @@ test("The item category menu finds one of many categories, filters in place, and
   await main.getByRole("link", { name: "Show all items" }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item");
 
-  // The header search keeps the category, without saying "items" twice.
+  // The header search keeps the category.
   await page.goto("#/browse/kind/item?facet=item_category:Rods");
-  await page.locator("header.app-header").getByRole("button", { name: "Search", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Remove scope: Rods", exact: true })).toBeVisible();
+  await openSearch(page);
+  await expect(searchFilter(page, "item_category")).toHaveText("Category Rods");
 });
 
 test("An item category that no active book holds shows the empty state with the way out", async ({ page }) => {
@@ -986,10 +982,10 @@ test("Items filter by price and can be listed by price, and the items without on
   await expect(line).toHaveText(`${count(cheap.length)} of ${count(items.length)} items · Show all`);
   await expect(main.locator(".list-note")).toHaveText(`${count(unpriced)} items are not listed: the library has no single price for them.`);
 
-  // The header search takes the price as its scope.
-  await page.locator("header.app-header").getByRole("button", { name: "Search", exact: true }).click();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search items priced up to 1 gp");
-  await closeQuickSearch(page);
+  // The header search takes the price with it.
+  await openSearch(page);
+  await expect(searchFilter(page, "price_band")).toHaveText("Price Up to 1 gp");
+  await leaveSearch(page);
 
   // By price: rows under their band, cheapest first, each with its price.
   const sort = main.getByRole("combobox", { name: "Sort", exact: true });
@@ -1017,11 +1013,10 @@ test("Items filter by price and can be listed by price, and the items without on
   await page.goto("#/browse/kind/item?sort=price&l=none");
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
 
-  // The search filter panel offers the price for items, and never the exact amount.
+  // Search offers the price for items, and never the exact amount.
   await page.goto("#/search?q=ring&kind=item");
-  const filters = page.locator(".filters");
-  await expect(filters.getByRole("button", { name: "Price: All prices", exact: true })).toBeVisible();
-  await expect(filters.getByText(/price_cp/)).toHaveCount(0);
+  await expect(searchFilter(page, "price_band")).toHaveAccessibleName("Price: All prices");
+  await expect(page.locator(".search-page").getByText(/price_cp/)).toHaveCount(0);
 });
 
 test("Traits, archetypes and spells each have a strip with a menu for several values", async ({ page }) => {
@@ -1660,10 +1655,9 @@ test("The spell hub is a list page: a count of spell lists, the class picker, an
   await page.goBack();
   await expect(main.getByRole("heading", { level: 1, name: "Spell lists" })).toBeVisible();
 
-  // The header search on the hub searches spells, and says so.
-  await openQuickSearch(page);
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search spells");
-  await expect(page.getByRole("button", { name: "Remove scope: Spells", exact: true })).toBeVisible();
+  // The header search on the hub searches spells, and the strip says so.
+  await openSearch(page);
+  await expect(searchKind(page, "Spells")).toHaveAttribute("aria-current", "true");
 });
 
 test("A class list opens with its title, the class page, the strip of levels and one row of controls", async ({ page }) => {
@@ -1763,31 +1757,26 @@ test("The school menu on a list is a multi-select: the route holds the schools, 
   await expect(button("School: All schools")).toHaveAttribute("aria-expanded", "false");
 });
 
-test("Quick search on a spell list names the class and the chosen schools, and one tap removes the scope", async ({ page }) => {
+test("Search from a spell list keeps the class and the chosen schools, and one tap widens it", async ({ page }) => {
   await installLibrary(page);
-  await page.goto("#/spells/Wizard/3");
-  await openQuickSearch(page);
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search Wizard spells");
-  await page.getByRole("button", { name: "Remove scope: Wizard spells", exact: true }).click();
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search the rules");
-  await closeQuickSearch(page);
-
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration");
-  await openQuickSearch(page);
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search Evocation or Conjuration Wizard spells");
-  const pill = page.getByRole("button", { name: "Remove scope: Evocation or Conjuration Wizard spells", exact: true });
-  await expect(pill).toBeVisible();
-  // Enter opens the results with the class and both schools applied; every hit is a spell.
-  await quickField(page).fill("fire");
-  await page.keyboard.press("Enter");
+  await openSearch(page);
+  await expect(searchFilter(page, "class")).toHaveText("Class Wizard");
+  await expect(searchFilter(page, "school")).toHaveText("School: 2 chosen");
+  await searchField(page).fill("fire");
   await waitResults(page, "fire");
+  await expect.poll(() => new URL(page.url()).hash).toContain("q=fire");
   const hash = new URL(page.url()).hash;
   expect(hash).toContain("kind=spell");
   expect(hash).toContain("facet=school:evocation");
   expect(hash).toContain("facet=school:conjuration");
   expect(hash.toLowerCase()).toContain("facet=class:wizard");
-  for (const meta of await page.locator(".results .hit-meta").allInnerTexts()) expect(meta).toMatch(/^Spell/);
-  await expect(page.getByRole("button", { name: "Remove scope: Evocation or Conjuration Wizard spells", exact: true })).toBeVisible();
+  // The rows of a list of spells name their school.
+  for (const meta of await page.locator(".results .hit-meta").allInnerTexts()) expect(meta).toMatch(/^(Evocation|Conjuration)/i);
+  await page.getByRole("button", { name: "Clear Class Wizard", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).hash.toLowerCase()).not.toContain("class:");
+  await searchKind(page, "All").click();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/search?q=fire");
 });
 
 test("In the school menu All schools only closes the panel while nothing is chosen, and clears the choices otherwise", async ({ page }) => {

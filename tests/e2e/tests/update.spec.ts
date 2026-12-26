@@ -9,6 +9,7 @@ import {
   deleteMeta,
   findLibraryFile,
   firstBookPlacement,
+  homeStars,
   installLibrary,
   openManagedGroup,
   storedMeta,
@@ -119,8 +120,8 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     await expect(page.locator("#community-use + .legal-text")).toContainText(marker);
     await expect(updated).toHaveCount(0);
     await page.goto("#/bookmarks");
-    await expect(page.locator(".home-bookmarks")).toContainText(entry.title);
-    await expect(page.locator(".home-bookmarks")).not.toContainText("not in this library");
+    await expect(homeStars(page)).toContainText(entry.title);
+    await expect(homeStars(page)).not.toContainText("not in this library");
     await openManagedGroup(page, otherSource!.id);
     await expect(page.getByRole("checkbox", { name: `Active ${otherSource!.title}`, exact: true })).not.toBeChecked();
     await page.goto(`#/entry/${entry.id}`);

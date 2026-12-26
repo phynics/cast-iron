@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { installedTest as test, expect, goOffline, ROOT, type Page } from "./fixtures";
-import { installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { homeStars, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 // What a file holds and what a restore changes has its tests in crates/web/src/backup/tests.rs. Here the
 // file goes through a real browser: the download, the file field, the transaction and the open pages.
@@ -139,7 +139,7 @@ test("A backup comes back after the data is gone, and only once", async ({ page,
 
   // The pages show it without a reload.
   await page.goto("#/");
-  await expect(page.locator(".home-bookmarks > li")).toHaveCount(2);
+  await expect(homeStars(page).getByRole("listitem")).toHaveCount(2);
   await page.goto("#/quick");
   await expect(page.getByRole("link", { name: /^Attack routine/ })).toContainText("Longsword +1");
 
