@@ -163,5 +163,7 @@ largest_file_bytes = 30970000
 # is on screen) brought the build to 5,084,700 bytes.
 # Retrying interrupted cache cleanup under the install lock and guarding delayed focus (#1142),
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
+# The two creature lists share direct controls, habitat matching, evidence and counted
+# ways out of empty results (#1229). They add 40,769 bytes, bringing the build to 5,133,079.
 # Keep about 4 KB of room.
-wasm_bytes = 5096400
+wasm_bytes = 5137200
