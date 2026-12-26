@@ -55,7 +55,11 @@ async function seed(page: Page, rows: object[], meta: Record<string, unknown>) {
 }
 
 const section = (page: Page) => page.locator("section[aria-labelledby=set-backup]");
-const changes = (page: Page) => page.getByTestId("backup-changes").locator("> div");
+/** The question of a restore. */
+const sheet = (page: Page) => page.getByRole("dialog");
+const answer = (page: Page, name: string) => sheet(page).getByRole("button", { name, exact: true });
+/** What a restore changes, without the day of the file. */
+const changes = (page: Page) => page.getByTestId("backup-changes").locator("> div:not(:has(dt:text-is(\"Saved\")))");
 const button = (page: Page, name: string) => section(page).getByRole("button", { name, exact: true });
 const status = (page: Page) => section(page).getByRole("status");
 
@@ -110,8 +114,8 @@ test("A backup comes back after the data is gone, and only once", async ({ page,
 
   // Its own file changes nothing here.
   await choose(page, text);
-  await expect(section(page).getByRole("heading", { name: "Nothing to restore" })).toBeFocused();
-  await button(page, "Close").click();
+  await expect(sheet(page).getByRole("heading", { name: "Nothing to restore" })).toBeFocused();
+  await answer(page, "Close").click();
   await expect(button(page, "Restore a backup")).toBeFocused();
 
   await seed(page, [], { theme: "light", disabled_books: [], attack_routine_weapons: null, spellcasting_worksheet: null });
@@ -120,11 +124,11 @@ test("A backup comes back after the data is gone, and only once", async ({ page,
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await openSettings(page);
   await choose(page, text);
-  await expect(section(page).getByRole("heading", { name: "Restore this backup?" })).toBeFocused();
+  await expect(sheet(page).getByRole("heading", { name: "Restore this backup?" })).toBeFocused();
   await expect(changes(page)).toHaveText([/^Stars2 new$/, /^BooksTurns off 1$/, /^Attack routine13 weapons$/, /^Spellcasting\S/, /^ThemeDark$/]);
   // Nothing is written before the answer.
   expect(await stars(page)).toEqual([]);
-  await button(page, "Restore").click();
+  await answer(page, "Restore").click();
   await expect(status(page)).toContainText("Backup restored.");
   await expect(status(page)).toBeFocused();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -141,7 +145,7 @@ test("A backup comes back after the data is gone, and only once", async ({ page,
 
   await openSettings(page);
   await choose(page, text);
-  await expect(section(page).getByRole("heading", { name: "Nothing to restore" })).toBeVisible();
+  await expect(sheet(page).getByRole("heading", { name: "Nothing to restore" })).toBeVisible();
 });
 
 test("Backups from Chromium and from Safari restore in this browser", async ({ page }) => {
@@ -152,7 +156,7 @@ test("Backups from Chromium and from Safari restore in this browser", async ({ p
     await openSettings(page);
     await choose(page, fs.readFileSync(path.join(FIXTURES, `${browser}.json`)));
     await expect(changes(page).first()).toHaveText("Stars2 new");
-    await button(page, "Restore").click();
+    await answer(page, "Restore").click();
     await expect(status(page)).toContainText("Backup restored.");
     expect((await stars(page)).map((star) => star.title_snapshot).sort()).toEqual(["A rule that is gone", "Fireball"]);
     expect(await storedMeta(page, "attack_routine_weapons")).toBe(ATTACK);
@@ -177,7 +181,7 @@ test("A file that is no good backup changes nothing", async ({ page }) => {
   for (const [file, message] of files) {
     await choose(page, file);
     await expect(section(page).getByRole("alert")).toContainText(message);
-    await expect(button(page, "Restore")).toHaveCount(0);
+    await expect(answer(page, "Restore")).toHaveCount(0);
   }
   expect(await stars(page)).toHaveLength(2);
   expect(await storedMeta(page, "attack_routine_weapons")).toBe(ATTACK);
@@ -192,7 +196,7 @@ test("Undo brings the earlier data back and leaves later work", async ({ page })
   await openSettings(page);
   await choose(page, good);
   await expect(changes(page).nth(2)).toHaveText("Attack routine13 weapons, replaces 1 weapon");
-  await button(page, "Restore").click();
+  await answer(page, "Restore").click();
   // It waits while the reader looks at the result, and the tool that was open takes the old data over.
   await page.goto("#/quick/spellcasting");
   await expect(page.getByRole("button", { name: /^Cast/ }).first()).toBeVisible();
@@ -206,7 +210,7 @@ test("Undo brings the earlier data back and leaves later work", async ({ page })
 
   await openSettings(page);
   await choose(page, good);
-  await button(page, "Restore").click();
+  await answer(page, "Restore").click();
   await expect(status(page)).toContainText("Backup restored.");
   await writeMeta(page, "attack_routine_weapons", ONE_WEAPON.replace("Longsword", "Broadsword"));
   await button(page, "Undo").click();
@@ -226,10 +230,10 @@ test("A change in another tab gives a new list, and other tabs follow a restore"
   await choose(page, fs.readFileSync(path.join(FIXTURES, "webkit.json")));
   await expect(changes(page).nth(2)).toHaveText("Attack routine13 weapons, replaces 1 weapon");
   await writeMeta(page, "attack_routine_weapons", ONE_WEAPON.replace(/"weapons":\[.*\]\}\]/, '"weapons":[]}]'));
-  await button(page, "Restore").click();
-  await expect(section(page)).toContainText("Your data has changed meanwhile. This is the new list.");
+  await answer(page, "Restore").click();
+  await expect(sheet(page)).toContainText("Your data has changed meanwhile. This is the new list.");
   expect(await stars(page)).toEqual([]);
-  await button(page, "Restore").click();
+  await answer(page, "Restore").click();
   await expect(status(page)).toContainText("Backup restored.");
 
   // The theme follows at once, the tool when the reader comes back to the tab.

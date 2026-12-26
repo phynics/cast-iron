@@ -28,7 +28,10 @@
 //!                                    read from; `s` is a class page's section (`features`,
 //!                                    `options`, `archetypes`, `spells`), which jumps to it (#170).
 //!                                    On `s=options` (#739): `group=<option group slug>`,
-//!                                    `find=<name text>`, `source=<book id>`, `level=<n>`
+//!                                    `find=<name text>`, `source=<book id>`, `level=<n>`.
+//!                                    On a race page (#1104): `replaces=<trait>` narrows the list
+//!                                    of alternate traits, and each `pick=<id>` of a shared link
+//!                                    is one of them that is chosen
 //! #/bookmarks                        #/collection/<id>   old addresses: they open Home
 //! #/quick                            Tools: worksheets and rules for use during play
 //! #/quick/attack-routine?weapon=<entry id>   the tool with the form of that weapon open; the
@@ -46,6 +49,7 @@ use crate::class_sections::Section;
 use crate::focus_guard::{FocusTicket, Verdict, focus_main};
 use crate::js;
 use crate::linked::{Linked, Way};
+use crate::picks::MAX_IN_LINK;
 use crate::quick_reference::Place as QuickPlace;
 use crate::reading_place::{self, Place};
 use crate::restore::{Control, Restore, Target, is_page_key};
@@ -65,6 +69,8 @@ pub struct ArchFilter {
     /// The Options section's group and filters. Boxed: a route is copied everywhere, and the
     /// choices are used on one page.
     pub options: Box<OptionChoice>,
+    /// What the address of a race page says about its alternate traits. Boxed for the same reason.
+    pub race: Box<RaceChoice>,
 }
 
 impl ArchFilter {
@@ -87,6 +93,15 @@ pub struct OptionChoice {
     pub source: Option<String>,
     /// The one printed level the list is narrowed to, for a group whose options print one.
     pub level: Option<u8>,
+}
+
+/// The alternate traits in the address of a race page (#1104).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RaceChoice {
+    /// The standard trait that the list is narrowed to, by its heading key without `trait-`.
+    pub replaces: Option<String>,
+    /// The choices of a shared link. The page takes them out of the address when they are settled.
+    pub picks: Vec<String>,
 }
 
 impl OptionChoice {
@@ -241,8 +256,10 @@ pub enum Route {
     FractionalBonuses,
     Encounter,
     Settings,
-    /// Timings and storage that this device recorded, for a bug report (#423). It belongs to
-    /// Settings in the navigation.
+    /// The versions, the check for updates and what this device keeps (#1165). It belongs to
+    /// Settings in the navigation, as the next page does.
+    About,
+    /// Timings and storage that this device recorded, for a bug report (#423).
     Diagnostics,
     Legal,
     /// Holds the hash that did not match any route.
@@ -623,6 +640,20 @@ impl Route {
                     source: text("source").map(|v| aliased_book_source(&v).to_string()),
                     level: text("level").and_then(|v| v.parse().ok()),
                 };
+                let mut picks: Vec<String> = Vec::new();
+                for (_, value) in query
+                    .into_iter()
+                    .flat_map(query_pairs)
+                    .filter(|(k, _)| k == "pick")
+                {
+                    if !value.is_empty() && !picks.contains(&value) && picks.len() < MAX_IN_LINK {
+                        picks.push(value);
+                    }
+                }
+                let race = RaceChoice {
+                    replaces: text("replaces"),
+                    picks,
+                };
                 Route::Entry {
                     id,
                     anchor,
@@ -632,6 +663,7 @@ impl Route {
                         keep,
                         with,
                         options: Box::new(options),
+                        race: Box::new(race),
                     },
                 }
             }
@@ -650,6 +682,7 @@ impl Route {
                 .with_source(None)
                 .with_adds(true),
             ["settings"] => Route::Settings,
+            ["settings", "about"] => Route::About,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
             _ => not_found(),
@@ -862,6 +895,12 @@ impl Route {
                 if let Some(level) = options.level {
                     pairs.push(format!("level={level}"));
                 }
+                if let Some(replaces) = &arch.race.replaces {
+                    pairs.push(format!("replaces={}", percent_encode(replaces)));
+                }
+                for pick in &arch.race.picks {
+                    pairs.push(format!("pick={}", percent_encode(pick)));
+                }
                 if pairs.is_empty() {
                     format!("#/entry/{id}")
                 } else {
@@ -876,6 +915,7 @@ impl Route {
             Route::FractionalBonuses => "#/quick/fractional-bonuses".into(),
             Route::Encounter => "#/quick/encounter".into(),
             Route::Settings => "#/settings".into(),
+            Route::About => "#/settings/about".into(),
             Route::Diagnostics => "#/settings/diagnostics".into(),
             Route::Legal => "#/legal".into(),
             Route::NotFound(hash) if hash.starts_with("#/") => hash.clone(),
@@ -954,6 +994,23 @@ impl Route {
                     && arch.with == other_arch.with
             }
             _ => false,
+        }
+    }
+
+    /// Whether `other` is another choice of the alternate traits on the race page that `self` shows
+    /// (#1104), at the same place of it. The reader looks at the list, so the frame leaves scroll and
+    /// focus alone.
+    pub fn only_race_differs(&self, other: &Route) -> bool {
+        let (Route::Entry { arch, .. }, Route::Entry { arch: next, .. }) = (self, other) else {
+            return false;
+        };
+        let race = &next.race;
+        arch.race != *race && {
+            let mut same = self.clone();
+            if let Route::Entry { arch, .. } = &mut same {
+                arch.race = race.clone();
+            }
+            same == *other
         }
     }
 
@@ -2612,6 +2669,42 @@ mod tests {
     }
 
     #[test]
+    fn the_alternate_traits_of_a_race_page_are_in_its_address() {
+        let race = |anchor: Option<&str>, replaces: Option<&str>, picks: &[&str]| Route::Entry {
+            id: id("ref/race/elf"),
+            anchor: anchor.map(str::to_string),
+            book: None,
+            section: None,
+            arch: ArchFilter {
+                race: Box::new(RaceChoice {
+                    replaces: replaces.map(str::to_string),
+                    picks: picks.iter().map(ToString::to_string).collect(),
+                }),
+                ..Default::default()
+            },
+        };
+        let shared = race(
+            None,
+            None,
+            &["ref/racial-trait/elf/fleet-footed", "tremorsense"],
+        );
+        round_trip(shared.clone());
+        round_trip(race(Some("rel-traits"), Some("elven-magic"), &[]));
+        // Another choice at the same place keeps the page where it is.
+        let bare = race(None, None, &[]);
+        assert!(shared.only_race_differs(&bare) && bare.only_race_differs(&shared));
+        assert!(!bare.only_race_differs(&bare));
+        assert!(!bare.only_race_differs(&race(Some("rel-traits"), Some("elven-magic"), &[])));
+        // One id counts once, and a link has a limit.
+        let many: String = (0..99).map(|n| format!("&pick=x{n}&pick=x0")).collect();
+        let Route::Entry { arch, .. } = Route::parse(&format!("#/entry/ref/race/elf?{many}"))
+        else {
+            panic!("an entry");
+        };
+        assert_eq!(arch.race.picks.len(), MAX_IN_LINK);
+    }
+
+    #[test]
     fn simple_routes_round_trip() {
         for route in [
             Route::Home,
@@ -2624,6 +2717,7 @@ mod tests {
             Route::FractionalBonuses,
             Route::Encounter,
             Route::Settings,
+            Route::About,
             Route::Diagnostics,
             Route::Legal,
             Route::browse_kind(EntryKind::Spell),

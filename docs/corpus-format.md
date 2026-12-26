@@ -1855,6 +1855,12 @@ after the first heading. A final period is left out. The mythic versions go to `
 the optional key `mythic`: `[position in spells, id of the mythic page, line]`, with an empty
 line when there is none. An empty list or file is not written.
 
+The compiler also matches the names in the stat block of a creature with these lines, with the spells,
+the feats and the bold ability names of the page. Nothing about it is written in the corpus. The
+matches are the optional entry key `stat_terms`, and their texts are the optional file
+`stat-terms.json`. `generated/reports/stat-terms.tsv` lists the names without a match, the most
+frequent first: a spelling there that should match is corrected in the corpus.
+
 ## Family pages
 
 Some creature pages describe a family and are not a creature that can be met, such as a page that

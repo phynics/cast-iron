@@ -14,11 +14,14 @@ use crate::lru::Lru;
 use crate::membership::{self, BookMembership};
 use crate::reading::{BookReading, ReadingCache};
 use crate::revisions::EffectiveRevisions;
+use crate::single_file::{SINGLE_FILE, storage_off};
 use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
+use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
+use cast_iron_schema::stat_terms::{STAT_TERMS_FILE, StatTexts};
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
     BacklinkTarget, BookIndex, Catalog, ContentManifest, CoverageReport, EntryId, EntryKind,
@@ -157,8 +160,10 @@ struct Inner {
     /// Schema-4 class-option groups.
     option_groups: LoadOnce<Option<Rc<OptionGroupIndex>>>,
     rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
+    stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
     feat_prerequisites: LoadOnce<Option<Rc<FeatPrerequisites>>>,
     favored_class_options: LoadOnce<Option<Rc<FavoredClassOptions>>>,
+    race_facts: LoadOnce<Option<Rc<RaceFactsIndex>>>,
     /// Schema-4 typed replacements for archetypes and class options.
     trades: LoadOnce<Option<Rc<TradeIndex>>>,
     /// The optional reverse body-link descriptor.
@@ -207,6 +212,9 @@ async fn settle_first_run_defaults(
     let known_third_party = boot_meta.known_third_party.as_ref();
     let books = book_presets::books_of(sources);
     let settled = book_presets::settle_books(marker, stored.as_ref(), known_third_party, &books);
+    if SINGLE_FILE && storage_off() {
+        return Ok(settled.disabled);
+    }
     // This runs inside `Library::load`, before the `Library` handle exists, so no selection
     // write from the UI can overlap it. `apply_active_plan`'s in-flight flag guards writes
     // that the reader starts; there is nothing to guard here. Two tabs that load at once can
@@ -306,9 +314,13 @@ impl Library {
             catalog
         };
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
-        let boot_meta = store::boot_meta()
-            .await
-            .map_err(|e| LibraryError::BookSelection(e.to_string()))?;
+        let boot_meta = if SINGLE_FILE && storage_off() {
+            store::BootMeta::new_profile()
+        } else {
+            store::boot_meta()
+                .await
+                .map_err(|e| LibraryError::BookSelection(e.to_string()))?
+        };
         let books_cell =
             if !boot_meta.book_source_migration_done && manifest_has_file(&manifest, BOOKS_FILE) {
                 let index: BookIndex = read_json(&cache, &manifest, BOOKS_FILE).await?;
@@ -368,8 +380,10 @@ impl Library {
             readings: ReadingCache::default(),
             option_groups: LoadOnce::default(),
             rule_lists: LoadOnce::default(),
+            stat_texts: LoadOnce::default(),
             feat_prerequisites: LoadOnce::default(),
             favored_class_options: LoadOnce::default(),
+            race_facts: LoadOnce::default(),
             trades: LoadOnce::default(),
             backlinks: LoadOnce::default(),
             backlink_shards: RefCell::new(Lru::new(BACKLINK_SHARD_CACHE)),
@@ -1226,6 +1240,15 @@ impl Library {
         .await
     }
 
+    /// The short texts of the terms in stat blocks, read when the first note opens. `Ok(None)` for
+    /// a library built before the file (#1155).
+    pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {
+        self.lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
+            texts
+        })
+        .await
+    }
+
     /// The prerequisite line of each feat, for the rows of the feat list. `Ok(None)` for a
     /// library built before the file (#919).
     pub async fn feat_prerequisites(&self) -> Result<Option<Rc<FeatPrerequisites>>, LibraryError> {
@@ -1246,6 +1269,17 @@ impl Library {
             &self.0.favored_class_options,
             FAVORED_CLASS_OPTIONS_FILE,
             |index: FavoredClassOptions| index,
+        )
+        .await
+    }
+
+    /// The values, the standard traits and the alternate traits of each race. `Ok(None)` for a
+    /// library built before the file: a race page then has no cart (#1104).
+    pub async fn race_facts(&self) -> Result<Option<Rc<RaceFactsIndex>>, LibraryError> {
+        self.lazy(
+            &self.0.race_facts,
+            RACE_FACTS_FILE,
+            |index: RaceFactsIndex| index,
         )
         .await
     }

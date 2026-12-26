@@ -3,6 +3,7 @@
 use crate::focus_guard::FocusTicket;
 use crate::library::use_library;
 use crate::route::{self, Route};
+use crate::single_file::storage_off;
 use crate::store::{self, Bookmark};
 use crate::views::browse::CategoryDirectory;
 use crate::views::icons;
@@ -207,6 +208,8 @@ pub fn Home() -> impl IntoView {
             {move || match bookmarks.get() {
                 // Nothing while loading and nothing when empty: the section appears with the first star.
                 None => ().into_any(),
+                // The notice above the page already says that no star is kept.
+                Some(Err(_)) if storage_off() => ().into_any(),
                 Some(Err(_)) => view! { <p class="error" role="alert">"Could not load starred entries."</p> }.into_any(),
                 Some(Ok(items)) if items.is_empty() => ().into_any(),
                 Some(Ok(items)) => {

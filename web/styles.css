@@ -615,7 +615,7 @@ progress {
   margin-bottom: var(--space-3);
 }
 
-/* The panel, or the row around it, is the box already. */
+/* The panel is the box already. */
 .install-panel .error {
   padding: 0;
   background: none;
@@ -657,154 +657,315 @@ progress {
   overflow-wrap: break-word;
 }
 
-.settings-section {
-  margin-bottom: var(--space-5);
-}
+/* ---- Settings, About and Diagnostics (#1165) ---------------------------------------------- */
 
-/* A value whose text changes when an answer arrives keeps the height of its longest text: the
-   longest text sits invisible in the same grid cell, so the row never resizes (#666). */
-.reserve-text {
-  display: grid;
-}
-
-.reserve-text::after {
-  content: attr(data-reserve);
-  grid-area: 1 / 1;
+/* The page shows when it knows which rows its first box has, so that nothing moves (#666). */
+.settings-page.is-asking {
   visibility: hidden;
 }
 
-.reserve-text > * {
-  grid-area: 1 / 1;
+.settings-page > h1 {
+  margin-block: 0 var(--space-2);
+  font-size: 1.625rem;
+}
+
+.settings-page > h1:first-child {
+  margin-block-start: var(--space-3);
+}
+
+.settings-page > h1:focus-visible {
+  outline: 0;
+}
+
+.settings-page h2 {
+  margin: var(--space-3) 0.125rem 0.4rem;
+  font-size: 1.0625rem;
+  line-height: 1.2;
+}
+
+.settings-page h2 > small {
+  margin-inline-start: var(--space-1);
+  color: var(--ink-muted);
+  font: 400 0.8125rem var(--font-text);
+}
+
+.settings-page .tool-rows {
+  margin-block: 0;
+}
+
+.settings-page .tool-row-value {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-page .tool-row b {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The first box can take the focus when the header action opens it. */
+.settings-first:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.settings-page .tool-segments-beside > div {
+  flex-basis: 13rem;
+}
+
+/* A page that leaves the app has the icon of a new tab in the place of the chevron. */
+.settings-page .tool-row-chevron > svg {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-block: auto;
+}
+
+.way-back {
+  margin: 0;
+}
+
+.way-back > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-block-size: var(--touch);
+  margin-inline-start: -0.3rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.way-back > a:hover {
+  text-decoration: underline;
+}
+
+.way-back-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  transform: scaleX(-1);
+}
+
+/* An update that waits, or damaged files: the words, and the button that acts on them. */
+.update-row {
+  padding-block: 0.4rem;
+}
+
+.update-row > .tool-row-name {
+  flex-basis: 9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-row > .btn {
+  margin-inline-start: auto;
+}
+
+.update-row > progress {
+  flex: 1 0 100%;
+}
+
+.update-row :focus-visible:not(button, summary) {
+  outline: 0;
+}
+
+.update-error {
+  flex: 1 0 100%;
+}
+
+.update-error > p {
+  margin: 0;
+}
+
+.update-error > .error {
+  margin-block: var(--space-1);
+}
+
+.tool-row > .recovery-details,
+.update-error > .recovery-details {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+/* What a release changed: one row until the reader opens it. */
+.release-notes {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.tool-rows > .release-notes,
+.notes-pending > .release-notes {
+  margin-block-start: -1px;
+  padding-inline: var(--space-3);
+  border-block-start: var(--border);
+}
+
+.notes-pending > .release-notes {
+  visibility: hidden;
+}
+
+.release-notes > summary {
+  color: var(--accent);
+}
+
+.release-notes > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+:is(.release-notes, .sheet-notes) ul {
+  margin: 0 0 var(--space-3);
+  padding-inline-start: 1.1rem;
+}
+
+:is(.release-notes, .sheet-notes) li + li {
+  margin-block-start: 0.3rem;
+}
+
+.settings-page :is(.release-notes, .sheet-notes) h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font: 600 1rem/1.2 var(--font-text);
+}
+
+.settings-page .release-notes > summary + h3,
+.settings-page .sheet-notes > h3:first-child {
+  margin-block-start: 0;
+}
+
+:is(.release-notes, .sheet-notes) h3 > .muted {
+  font-weight: 400;
+}
+
+.sheet-notes {
+  padding-block-end: var(--space-3);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.sheet-notes > p {
+  margin: 0 0 var(--space-2);
+}
+
+.settings-page .tool-sheet-head > h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+}
+
+.settings-page .tool-sheet-body > p {
+  margin: 0 0 var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.tool-sheet-foot:empty {
+  display: none;
+}
+
+.sheet-close {
+  display: grid;
+  place-items: center;
+  inline-size: var(--touch);
+  block-size: var(--touch);
+  margin-inline-end: -0.5rem;
+  padding: 0;
+  border: 0;
+  color: var(--ink-muted);
+  background: none;
+  cursor: pointer;
+}
+
+.sheet-close > svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+/* What a backup changes: a value goes below its name without the room. */
+.sheet-facts {
+  margin: 0 0 var(--space-3);
+  font-size: 0.9375rem;
+}
+
+.sheet-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: var(--border);
+}
+
+.sheet-facts dt {
+  color: var(--ink-muted);
+}
+
+.sheet-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .diagnostics-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
 }
 
-/* Diagnostics: the text that Copy puts on the clipboard, wrapped to the screen. */
-.diagnostics-section pre {
+.diagnostics-page > .muted {
+  margin: 0.4rem 0 0;
+  font-size: 0.9375rem;
+}
+
+.diagnostics-page > :is(section, .undo-line) {
+  max-width: var(--measure);
+}
+
+/* The text that Copy puts on the clipboard, wrapped to the screen. */
+.diagnostics-page pre {
   margin: 0;
-  padding: var(--space-3);
-  background: var(--surface-2);
+  padding: 0.6rem var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  font: 0.875rem/1.5 var(--font-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Parallel sections keep each release, check result and action together. */
-.update-row {
-  margin-bottom: var(--space-3);
-  padding: var(--space-4);
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 22rem) {
+  .settings-page .tool-segments-beside > div {
+    flex-basis: 100%;
+  }
 }
 
-.update-row h3,
-.update-row p {
-  margin: 0;
-}
+@media (min-width: 64rem) {
+  .settings-page > h1 {
+    font-size: 2rem;
+  }
 
-.update-row p:not(:empty),
-.update-row .btn,
-.update-row progress {
-  margin-top: var(--space-2);
-}
-
-.update-row p,
-.update-check .muted,
-#set-updates > .muted {
-  font-size: var(--step--1);
-}
-
-.update-row p {
-  text-wrap: pretty;
-}
-
-.update-row strong,
-.update-row p[role="status"] {
-  font-size: var(--step-0);
-}
-
-.update-row strong {
-  color: var(--accent);
-}
-
-.update-row .install-panel {
-  border: 0;
-  padding: 0;
-}
-
-.update-row .btn {
-  width: auto;
-  max-width: 100%;
-}
-
-/* What a release changed: one quiet line in the row until the reader opens it. */
-.release-notes {
-  font-size: var(--step--1);
-}
-
-.release-notes > summary {
-  font-weight: 600;
-}
-
-.release-notes ul {
-  margin: 0 0 var(--space-3);
-  padding-inline-start: var(--space-4);
-}
-
-.release-notes li + li {
-  margin-top: var(--space-1);
-}
-
-.release-notes h4 {
-  margin: var(--space-3) 0 var(--space-1);
-  font-size: inherit;
-}
-
-.release-notes > summary + h4 {
-  margin-top: 0;
-}
-
-.release-notes h4 .muted {
-  font-weight: 400;
-}
-
-.shell-pending {
-  visibility: hidden;
-}
-
-.version-arrow {
-  margin-inline: var(--space-1);
-  vertical-align: text-bottom;
-}
-
-.update-row .status:empty {
-  min-height: 0;
-}
-
-/* The Updates heading can take focus when the header action opens this section. */
-#set-updates:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
-}
-
-.update-check {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
+  .settings-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 2.5rem;
+    align-items: start;
+  }
 }
 
 /* ---- Legal text and tables --------------------------------------------------------------- */
 
+/* An address breaks after a slash (`<wbr>`), and a word only when it is longer than the line. */
+.legal-page > * {
+  max-width: var(--measure);
+}
+
+.legal-page > .page-index {
+  max-width: none;
+}
+
+.legal-page > h1 {
+  margin-block-start: 0;
+}
+
 .legal-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-family: var(--font-text);
   font-size: var(--step--1);
   line-height: 1.5;
@@ -829,7 +990,7 @@ progress {
 
 .legal-list li {
   margin-bottom: var(--space-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .data-table {
@@ -851,6 +1012,15 @@ progress {
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
+}
+
+/* Three columns do not fit a phone with large text: the table scrolls, and its words stay whole. */
+.table-wrap > .data-table tr > :first-child {
+  min-inline-size: 7rem;
+}
+
+.table-wrap > .data-table caption {
+  padding-inline: var(--space-2);
 }
 
 .data-table thead th {
@@ -2193,7 +2363,7 @@ mark {
   inset: calc((var(--touch) - 1lh) / -2) -0.35rem;
 }
 
-/* A plain text link on its own line (the colophon's legal line, the diagnostics way back) keeps
+/* A plain text link on its own line (the colophon's legal line) keeps
    the 44 px target through the same larger hit area. */
 .touch-link {
   position: relative;
@@ -2940,6 +3110,139 @@ mark {
     margin-left: var(--space-2);
   }
 
+}
+
+/* A label that explains its line (#1155). The underline is dotted, because the label is no link. A
+   browser without popovers shows the plain label. */
+.term {
+  display: inline;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-indent: 0;
+  text-decoration: underline dotted var(--control-edge) 2px;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+
+.term:hover,
+.term:has(+ .term-note:popover-open) {
+  text-decoration-color: var(--accent);
+}
+
+/* The press area reaches past the word without moving the text. In the strip it is the whole cell;
+   a link in the cell stays above it. */
+.term::after {
+  content: "";
+  position: absolute;
+  inset: -0.35em -0.3em;
+}
+
+.stat-cell:has(.term) {
+  position: relative;
+}
+
+.stat-cell .term {
+  position: static;
+}
+
+.stat-cell .term::after {
+  inset: 0;
+}
+
+.stat-cell dd a {
+  position: relative;
+  z-index: 1;
+}
+
+.term-note {
+  position: absolute;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(30rem, calc(100% - 16px));
+  margin: 0;
+  padding: 0 var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 var(--space-1) var(--space-3) var(--shadow-edge);
+  font: 400 0.9375rem/1.4 var(--font-text);
+  text-align: left;
+  text-indent: 0;
+}
+
+/* It takes its place before it shows. */
+.term-note:not([data-placed]) {
+  visibility: hidden;
+}
+
+.term-note ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.term-note li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0.55rem 0;
+}
+
+.term-note li + li {
+  border-top: 1px solid var(--line);
+}
+
+.term-note a {
+  font-size: var(--step-0);
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* The whole row leads to the entry. */
+.term-note a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.term-note small {
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.term-note p {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+@supports not selector(:popover-open) {
+  .term {
+    pointer-events: none;
+    text-decoration: none;
+  }
+
+  .term-note {
+    display: none;
+  }
 }
 
 /* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one
@@ -4156,8 +4459,9 @@ mark {
 /* A place starts below the masthead and the bar. The page already pads its scroll by the masthead,
    so this adds the bar's own height. */
 .entry [data-class-section],
-.entry:has(> .page-index) > .rich :is(h2, h3, h4, h5, h6, p[id]),
-.entry:has(> .page-index) #rel-traits {
+.entry:has(> :is(.page-index, .page-side)) > .rich :is(h2, h3, h4, h5, h6, p[id]),
+.entry:has(> :is(.page-index, .page-side)) #rel-traits,
+.legal-page h2 {
   scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }
 
@@ -4212,6 +4516,7 @@ mark {
   .entry-title-row .bookmark-control,
   .entry-use,
   .link-preview,
+  .term-note,
   .letter-nav,
   .page-index,
   .view-probe {
@@ -4225,6 +4530,10 @@ mark {
 
   .head-again {
     display: none;
+  }
+
+  .term {
+    text-decoration: none;
   }
 }
 
@@ -6670,36 +6979,61 @@ html:has(.home-undo.has-status) {
     --index-bar-h: 0rem;
   }
 
-  .entry:has(> .rich):has(> .page-index) {
+  .entry:has(> .rich):has(> :is(.page-index, .page-side)) {
     display: grid;
     grid-template: none / min(17rem, 28%) minmax(0, 1fr);
     gap: 0 var(--space-6);
   }
 
-  .entry:has(> .page-index) > *,
-  .entry:has(> .page-index) > #entry-related {
+  .entry:has(> :is(.page-index, .page-side)) > *,
+  .entry:has(> :is(.page-index, .page-side)) > #entry-related {
     grid-area: auto / 2;
   }
 
-  .entry:has(> .page-index) > .crumbs {
+  .entry:has(> :is(.page-index, .page-side)) > .crumbs {
     grid-area: 1 / 1 / auto / -1;
   }
 
-  .entry:has(> .page-index) > .entry-head {
+  .entry:has(> :is(.page-index, .page-side)) > .entry-head {
     grid-area: 2 / 1 / auto / -1;
   }
 
   /* The title line ends where the text does: the column of the index, the gap and the text. */
-  .entry:has(> .page-index) > .entry-head .entry-title-row {
+  .entry:has(> :is(.page-index, .page-side)) > .entry-head .entry-title-row {
     max-width: calc(min(17rem, 28%) + var(--space-6) + var(--measure));
   }
 
-  .entry > .page-index {
+  .entry > :is(.page-index, .page-side),
+  .legal-page:has(> .page-index) > .page-index {
     grid-area: 3 / 1 / span 40;
     align-self: stretch;
     contain: size;
     position: static;
     margin: 0;
+  }
+
+  /* The legal page has the way back and the title above its index. */
+  .legal-page:has(> .page-index) {
+    display: grid;
+    grid-template: none / min(17rem, 28%) minmax(0, 1fr);
+    gap: 0 var(--space-6);
+  }
+
+  .legal-page:has(> .page-index) > * {
+    grid-area: auto / 2;
+    inline-size: 100%;
+  }
+
+  .legal-page:has(> .page-index) > .way-back {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .legal-page:has(> .page-index) > h1 {
+    grid-area: 2 / 1 / auto / -1;
+  }
+
+  .legal-page > .page-index + section > h2 {
+    margin-block-start: 0;
   }
 
   .page-index-bar {
@@ -6722,7 +7056,7 @@ html:has(.home-undo.has-status) {
     outline-offset: -3px;
   }
 
-  .entry:has(> .page-index) > :is(.class-card, .race-card) {
+  .entry:has(> :is(.page-index, .page-side)) > :is(.class-card, .race-card) {
     margin-top: 0;
   }
 
@@ -6730,6 +7064,602 @@ html:has(.home-undo.has-status) {
     margin-bottom: 0;
   }
 }
+/* A cart (#1104): what the reader picked on a page. One box holds the bar of a phone and the open box
+   of a wide view. With the page's index it stands in `.page-side`, which has no box of its own until
+   the index has a column. */
+.cart {
+  --tab-bar: 0rem;
+  container: cart / inline-size;
+}
+
+/* Very large text leaves no room for the names beside the number. */
+@container cart (max-width: 14rem) {
+  .cart-names {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .cart {
+    --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  }
+}
+
+.cart [hidden],
+.alt-list [hidden] {
+  display: none;
+}
+
+.cart-title {
+  margin: 0;
+  font: 700 1.125rem/var(--leading-tight) var(--font-display);
+}
+
+.cart-title:focus {
+  outline: none;
+}
+
+.cart-notice p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.cart-notice span,
+.cart-items li > :first-child,
+.cart-left a > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cart .text-btn,
+.cart-mode .text-btn {
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cart-notice .text-btn {
+  flex: none;
+}
+
+.cart-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  line-height: var(--leading-tight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cart-bar b {
+  min-width: 0;
+  font: 700 1.0625rem/var(--leading-tight) var(--font-display);
+}
+
+.cart-bar:focus-visible {
+  outline-offset: -2px;
+}
+
+.cart-count {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 1rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cart-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cart-chevron {
+  flex: none;
+  color: var(--accent);
+  transform: rotate(180deg);
+}
+
+.cart.is-open .cart-chevron {
+  transform: none;
+}
+
+.cart-items,
+.cart-left ul,
+.alt-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cart-items li {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.cart-items li > :first-child {
+  flex: 1;
+  padding-block: 0.45rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cart-items b {
+  display: block;
+  color: var(--accent);
+  font: 700 1.0625rem/var(--leading-tight) var(--font-display);
+}
+
+.cart-items a:hover b {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.cart-items small {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+/* A pick that does not count now: its book is off, or another pick has its place. */
+.cart-rests b {
+  color: var(--ink-muted);
+}
+
+.cart-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.cart-remove:hover {
+  color: var(--accent);
+}
+
+.cart-remove svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.cart-left h3 {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-muted);
+  font: 600 0.875rem/1.3 var(--font-text);
+}
+
+.cart-left a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.cart-left a:hover {
+  color: var(--accent);
+}
+
+.cart-left .jump-count {
+  margin-inline-start: auto;
+}
+
+.cart-left svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.cart-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+
+.cart-actions .tool-copy {
+  flex: 1 0 100%;
+  margin: 0 0 var(--space-2);
+  user-select: all;
+}
+
+/* What the page shows while the reader has picks. */
+.cart-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  max-width: var(--measure);
+  margin: var(--space-1) 0 0;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cart-mode + .race-card {
+  margin-top: 0;
+}
+
+.cart-question {
+  max-width: var(--measure);
+  margin-block: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  border-block: 2px solid var(--accent);
+}
+
+.cart-question p {
+  margin: 0 0 var(--space-2);
+}
+
+.cart-question .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 63.99rem) {
+  .page-side,
+  .page-side-in {
+    display: contents;
+  }
+
+  .cart {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--tab-bar);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--pinned-top) - var(--tab-bar) - var(--touch));
+    padding-inline: max(var(--space-3), env(safe-area-inset-left), env(safe-area-inset-right));
+    border-top: 2px solid var(--accent);
+    background: var(--surface);
+  }
+
+  .cart > * {
+    flex: none;
+  }
+
+  .cart.is-empty:not(:has(.cart-notice p)),
+  .cart-title,
+  .cart:not(.is-open) > .cart-panel {
+    display: none;
+  }
+
+  .cart.is-empty .cart-notice p {
+    border-bottom: 0;
+  }
+
+  /* The panel opens over the bar, which keeps its place. */
+  .cart.is-open {
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18);
+  }
+
+  .cart > .cart-panel {
+    flex: 0 1 auto;
+    order: 1;
+    min-height: 0;
+    max-height: 66dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* The focus rings of its rows. */
+    margin-inline: -4px;
+    padding-inline: 4px;
+  }
+
+  .cart > .cart-bar {
+    order: 2;
+  }
+
+  .cart.is-open > .cart-bar {
+    border-top: 1px solid var(--line);
+  }
+
+  .entry:has(.cart:not(.is-empty)) {
+    padding-bottom: 4rem;
+  }
+
+  /* A focused control scrolls clear of the bar. */
+  html:has(.cart:not(.is-empty)) {
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+
+  :root[data-short="bars"] .cart {
+    position: static;
+    max-height: none;
+    padding-inline: 0;
+  }
+
+  :root[data-short="bars"] .cart > .cart-panel {
+    max-height: none;
+  }
+
+  :root[data-short="bars"] .entry:has(.cart) {
+    padding-bottom: 0;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  html:has(.cart:not(.is-empty)) {
+    scroll-padding-bottom: calc(var(--nav-h) + 4rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 64rem) {
+  /* The cart and the index share the column's height. Each scrolls alone. */
+  .page-side-in {
+    position: sticky;
+    top: calc(var(--pinned-top) + var(--space-3));
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
+  }
+
+  .page-side .page-index {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 40%;
+    position: static;
+    margin: 0;
+  }
+
+  .page-side .page-index-list {
+    position: static;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .cart {
+    flex: 0 1 auto;
+    min-height: min-content;
+    max-height: 60%;
+    margin-bottom: var(--space-3);
+    padding: var(--space-2) 0.7rem 0;
+    overflow-y: auto;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .cart.is-empty:not(:has(.cart-notice p)),
+  .cart-bar,
+  .cart-left {
+    display: none;
+  }
+
+  .cart.is-empty {
+    padding-top: 0;
+  }
+
+  .cart.is-empty .cart-notice p,
+  .cart-items li:last-child {
+    border-bottom: 0;
+  }
+
+  .cart-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .cart-actions {
+    border-top: 1px solid var(--line);
+  }
+
+  .cart-mode {
+    margin-top: 0;
+  }
+}
+
+/* The alternate racial traits (#1104). The button stands beside the name and not in it, so that a tap
+   on the row opens the text. */
+.alt-list {
+  max-width: var(--measure);
+  container-type: inline-size;
+}
+
+.alt-list .filter-row {
+  margin-block: 0 var(--space-2);
+}
+
+.alt-rows > li {
+  position: relative;
+  border-top: 1px solid var(--line);
+}
+
+.alt-rows > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.alt-row > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 3.5rem;
+  padding: var(--space-2) 6.75rem var(--space-2) 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.alt-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.alt-row > summary > svg {
+  margin-top: 0.2rem;
+}
+
+.alt-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alt-name > * {
+  display: block;
+}
+
+.alt-name b {
+  font: 700 1.0625rem/var(--leading-tight) var(--font-display);
+}
+
+.alt-name small {
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.alt-name strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.alt-btn {
+  position: absolute;
+  top: var(--space-2);
+  right: 0;
+  gap: 0.25rem;
+  min-width: 6rem;
+  padding-inline: var(--space-2);
+  border-color: var(--accent);
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.alt-btn > svg {
+  display: none;
+}
+
+.alt-btn[data-way="added"],
+.alt-btn[data-way="added"]:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.alt-btn[data-way="added"] > svg {
+  display: block;
+}
+
+.alt-btn[data-way="swap"] {
+  border-color: var(--control-edge);
+  color: var(--ink);
+}
+
+.alt-text {
+  padding: 0 0 var(--space-2) var(--space-4);
+}
+
+.alt-text > :first-child {
+  margin-top: 0;
+}
+
+/* Very large text: the button goes below the name. */
+@container (max-width: 17rem) {
+  .alt-row > summary {
+    padding-inline-end: 0;
+  }
+
+  .alt-btn {
+    position: static;
+    margin-block-end: var(--space-2);
+  }
+}
+
+/* The way from a standard trait to its alternates, and what stands in its place. */
+.alt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: var(--touch);
+  margin-block: calc((1.4rem - var(--touch)) / 2);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.alt-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.feature-head > .cart-remove {
+  margin-block: calc((1.4rem - var(--touch)) / 2);
+  align-self: center;
+}
+
+.rich .is-replaced .power-name,
+.rich .is-replaced .ability-tag {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+/* The trait that stands in the place of the struck one belongs to it. */
+.rich > .feature-head.is-replaced + .feature-head {
+  margin-top: var(--space-1);
+  padding-top: 0;
+  border-top: 0;
+}
+
+.rich > .pick-by {
+  margin: 0 0 var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.page-index-list a.is-chosen,
+.race-card a.is-chosen {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.race-card .score-note {
+  margin: 0;
+  padding: var(--space-1) 0.65rem;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--step--1);
+}
+
+@media (forced-colors: active) {
+  .alt-btn[data-way="added"],
+  .cart-count {
+    border: 2px solid Highlight;
+  }
+}
+
 .article-contents .contents-level-3 {
   margin-inline-start: .75rem;
 }
@@ -6953,10 +7883,6 @@ html:has(.home-undo.has-status) {
     border-radius: var(--radius) var(--radius) 0 0;
     padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   }
-}
-
-.settings-install p {
-  margin: 0 0 var(--space-3);
 }
 
 /* The brand never shrinks on its own; the two rules below let it give way. */
@@ -8160,7 +9086,7 @@ label.choice-row {
    the column) plus main's own `--space-5` padding. The background and the border stay
    full-bleed. The safe-area insets still apply as a floor.
 
-   Pages at the reading measure (Settings, Legal, the installer) keep their line length but
+   Pages at the reading measure (the installer) keep their line length but
    start at the same left edge: `main` is left-aligned inside the `--wide` column instead of
    centred. The footer paragraphs do the same. A `--wide` main is unchanged, because its
    offset equals the one the auto margin gave it. */
@@ -8254,18 +9180,18 @@ label.choice-row {
   text-decoration: none;
 }
 
-:is(.tool-page, .encounter-list) {
+:is(.tool-page, .encounter-list, .settings-page) {
   /* What the navigation covers at the bottom. */
   --tab-bar: 0rem;
 }
 
 @media (max-width: 47.99rem) {
-  :is(.tool-page, .encounter-list) {
+  :is(.tool-page, .encounter-list, .settings-page) {
     --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
 }
 
-.tool-page [hidden] {
+:is(.tool-page, .settings-page) [hidden] {
   display: none;
 }
 
@@ -8275,7 +9201,7 @@ label.choice-row {
 }
 
 /* The ground of a control under the pointer and of a pressed one: a step from the ground it stands on. */
-:is(.tool-page, .encounter-list) {
+:is(.tool-page, .encounter-list, .settings-page) {
   --wash: var(--surface-2);
 }
 
@@ -11434,15 +12360,6 @@ button.cast-cell:enabled {
   }
   .home-page h2:not(.sub-head) {
     font-size: var(--step-1);
-  }
-  .update-row {
-    padding: var(--space-3);
-    margin-bottom: var(--space-2);
-  }
-  .update-row p:not(:empty),
-  .update-row .btn,
-  .update-row progress {
-    margin-top: var(--space-1);
   }
 }
 

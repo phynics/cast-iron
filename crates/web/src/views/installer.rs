@@ -15,14 +15,6 @@ use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallMode {
-    /// No usable library yet.
-    Fresh,
-    /// A library is active and a newer one is available.
-    Update,
-}
-
 /// Why the installer is on screen when a library was expected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallNotice {
@@ -77,7 +69,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
                 <p class="notice" role="status">{notice.text}</p>
                 {notice.detail.map(recovery_details)}
             })}
-            <InstallPanel mode=InstallMode::Fresh />
+            <InstallPanel />
         </InstallerFrame>
     }
     .into_any()
@@ -99,27 +91,14 @@ pub fn OtherTabScreen() -> impl IntoView {
 
 const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. The Home Screen app may need its own library download, and stars saved in Safari may not carry over.";
 
-/// Fetches the manifest (unless given one), offers the download, runs it, and reports progress.
-/// An update is offered everywhere: its library was installed here.
+/// Fetches the manifest, offers the download, runs it, and reports progress.
 #[component]
-pub fn InstallPanel(
-    mode: InstallMode,
-    #[prop(optional)] manifest: Option<ContentManifest>,
-) -> impl IntoView {
+fn InstallPanel() -> impl IntoView {
     let app = use_app();
-    let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
-    let (phase, progress) = match updates {
-        Some(ctx) => (ctx.phase, ctx.progress),
-        None => (
-            RwSignal::new(Phase::Checking),
-            RwSignal::new(Progress::default()),
-        ),
-    };
-    // `aria-disabled`, so that a check that starts by itself does not take the focus (#983).
-    let disabled = move || updates.is_some_and(|ctx| ctx.checking.get() || !app.online.get());
-    let primary = move || updates.is_none() || app.shell_update.get().is_none();
-    let manifest = RwSignal::new(manifest);
-    // What an interrupted first download left behind. An update shows its own in Settings.
+    let phase = RwSignal::new(Phase::Checking);
+    let progress = RwSignal::new(Progress::default());
+    let manifest = RwSignal::new(None::<ContentManifest>);
+    // What an interrupted first download left behind.
     let kept = RwSignal::new(Progress::default());
     let device = use_install();
     // Pressing Download or Retry unmounts the button that had focus, so the status line (always
@@ -139,9 +118,7 @@ pub fn InstallPanel(
                 Ok(found) => {
                     // Only an interrupted download leaves a marker. An installed library that is
                     // damaged has its files by name too, and is downloaded again, not resumed.
-                    if mode == InstallMode::Fresh
-                        && matches!(store::pending_install().await, Ok(Some(_)))
-                    {
+                    if matches!(store::pending_install().await, Ok(Some(_))) {
                         let _ = kept.try_set(install::kept_progress(&found).await);
                     }
                     let _ = manifest.try_set(Some(found));
@@ -153,14 +130,9 @@ pub fn InstallPanel(
             }
         });
     };
-    if manifest.get_untracked().is_none() {
-        load_manifest();
-    }
+    load_manifest();
 
     let start = move || {
-        if untrack(disabled) {
-            return;
-        }
         if let Some(status) = status_ref.get_untracked() {
             let _ = status.focus();
         }
@@ -193,9 +165,7 @@ pub fn InstallPanel(
 
     view! {
         <section class="install-panel" aria-label="Library installer">
-            // The facts belong to the first install. In Settings the update row already names the
-            // version and the size, so the update form says neither again (#584).
-            {move || (mode == InstallMode::Fresh).then(|| manifest.get()).flatten().map(|m| view! {
+            {move || manifest.get().map(|m| view! {
                 <dl class="facts">
                     <div><dt>"Library version"</dt><dd data-testid="install-version">{
                         fmt::corpus_label(m.corpus_tag.as_deref(), &m.content_version)
@@ -209,8 +179,7 @@ pub fn InstallPanel(
             })}
             {move || match phase.get() {
                 Phase::Checking => view! { <p class="status" role="status">"Checking the library…"</p> }.into_any(),
-                Phase::Offer => match mode {
-                    InstallMode::Fresh => {
+                Phase::Offer => {
                         let kept = kept.get();
                         let resume = kept.files_done > 0;
                         // In Safari on iPhone the advice decides where to download, so it comes
@@ -242,11 +211,6 @@ pub fn InstallPanel(
                                 </details>
                             })}
                         }.into_any()
-                    }
-                    // Settings keeps the guidance visible when the button becomes progress.
-                    InstallMode::Update => view! {
-                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| start()>"Download library update"</button>
-                    }.into_any(),
                 },
                 Phase::Failed(failure) => {
                     let listed = manifest.with(Option::is_some);
@@ -262,10 +226,7 @@ pub fn InstallPanel(
                         {keeps.then(|| view! {
                             <p>"Files that were verified are kept, so a retry continues where it stopped."</p>
                         })}
-                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| {
-                            if untrack(disabled) {
-                                return;
-                            }
+                        <button class="btn btn-primary" type="button" on:click=move |_| {
                             if matches!(phase.get_untracked(), Phase::Failed(ref f) if f.kind == FailureKind::Schema) {
                                 manifest.set(None);
                             }

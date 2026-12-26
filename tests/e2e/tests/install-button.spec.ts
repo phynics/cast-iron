@@ -1,7 +1,7 @@
 import { test, expect, goOffline, type BrowserContext, type Page } from "./fixtures";
 import { installLibrary, storedMeta, waitControlled, waitReady, afterRouteFrame } from "./helpers";
 
-// The header Install button and the Settings install option. Real browsers fire
+// The header Install button and the install row of About. Real browsers fire
 // `beforeinstallprompt` on their own terms, so these tests dispatch a fake one that has the same
 // shape: `prompt()` and `userChoice`. The app must hold such an event even when it arrives
 // before the app has started.
@@ -123,7 +123,7 @@ test("The Offline mark and the header action are not pills, and the masthead doe
   }
 });
 
-test("An installed app shows no header button and Settings says so", async ({ page, context }) => {
+test("An installed app shows no header button and About says so", async ({ page, context }) => {
   await installLibrary(page);
 
   // Both ways of running as an installed app. A fresh page per way, in the same installed library.
@@ -144,17 +144,17 @@ test("An installed app shows no header button and Settings says so", async ({ pa
     const installed = await context.newPage();
     await installed.addInitScript(setup);
     await firePromptEarly(installed);
-    await installed.goto("#/settings");
+    await installed.goto("#/settings/about");
     await waitReady(installed);
-    await expect(installed.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await expect(installed.getByRole("heading", { name: "About Cast Iron" })).toBeVisible();
     await expect(installed.getByTestId("app-install"), name).toContainText("Installed as an app");
     await expect(headerButton(installed), name).toHaveCount(0);
-    await expect(installed.getByRole("button", { name: "Install app" }), name).toHaveCount(0);
+    await expect(installed.getByRole("button", { name: "Install as an app" }), name).toHaveCount(0);
     await installed.close();
   }
 });
 
-test("The header button lasts five launches, and Settings keeps offering install", async ({ page, context }) => {
+test("The header button lasts five launches, and About keeps offering install", async ({ page, context }) => {
   await firePromptEarly(context);
   await installLibrary(page);
   expect(await launches(page)).toBe("1");
@@ -169,8 +169,8 @@ test("The header button lasts five launches, and Settings keeps offering install
   await page.reload();
   await waitReady(page);
   expect(await launches(page)).toBe("1");
-  await page.goto("#/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goto("#/settings/about");
+  await expect(page.getByRole("heading", { level: 1, name: "About Cast Iron" })).toBeVisible();
   await page.goto("#/");
   expect(await launches(page)).toBe("1");
   await expect(headerButton(page)).toBeVisible();
@@ -186,25 +186,22 @@ test("The header button lasts five launches, and Settings keeps offering install
       await next.close();
       continue;
     }
-    // The sixth launch has no header button, but Settings still offers installing.
+    // The sixth launch has no header button, but About still offers installing.
     await expect(headerButton(next)).toHaveCount(0);
-    await next.goto("#/settings");
-    await expect(next.getByText("for full-screen reading and an icon on your device")).toBeVisible();
-    // The Storage section sits below Install (#666), so its late answers cannot move Install and a
+    await next.goto("#/settings/about");
+    // The storage rows sit below Install (#666), so their late answers cannot move Install and a
     // click needs no wait. Keep the wait as a guard: this test is about the prompt.
-    await expect(next.getByTestId("storage-persisted")).not.toHaveText("Checking…");
-    await expect(next.getByTestId("storage-usage")).not.toHaveText("Checking…");
-    await next.getByRole("button", { name: "Install app" }).click();
+    await expect(next.getByText("Checking…")).toHaveCount(0);
+    await next.getByRole("button", { name: "Install as an app" }).click();
     await expect.poll(() => next.evaluate(() => (window as any).__installPrompts)).toBe(1);
   }
 });
 
-// #666: the persistence check resolves late (close to a second in WebKit), and the Storage rows grow
-// and a "Request persistent storage" button appears. Storage sits below Install so that nothing it
-// shows can move Install under a reader's finger. The test holds the answers, so a later reorder of
-// Settings that puts a late section above Install fails here.
+// #666: the persistence check resolves late (close to a second in WebKit), and its row becomes a
+// "Request persistent storage" button. The row keeps its height and the storage rows sit below
+// Install, so that nothing moves under a reader's finger. The test holds the answers.
 for (const granted of [false, true]) {
-  test(`Install does not move when the persistence check answers ${granted ? "granted" : "not granted"}`, async ({ page, context }) => {
+  test(`No row moves when the persistence check answers ${granted ? "granted" : "not granted"}`, async ({ page, context }) => {
     await firePromptEarly(context);
     await installLibrary(page);
     // The first launch starts the update check; let it record its answer before the page closes (#477).
@@ -222,26 +219,27 @@ for (const granted of [false, true]) {
       storage.estimate = async () => { await gate; return estimate(); };
     })();`);
     const next = await context.newPage();
-    await next.goto("./#/settings");
+    await next.goto("./#/settings/about");
     await waitReady(next);
 
-    const install = next.getByRole("button", { name: "Install app" });
+    const install = next.getByRole("button", { name: "Install as an app" });
     await expect(install).toBeVisible();
     await expect(next.getByTestId("storage-persisted")).toHaveText("Checking…");
     await expect(next.getByTestId("storage-usage")).toHaveText("Checking…");
     const checking = await install.boundingBox();
     expect(checking).not.toBeNull();
-    const storageHead = await next.getByRole("heading", { name: "Storage", level: 2 }).boundingBox();
-    expect(storageHead!.y).toBeGreaterThan(checking!.y);
+    const last = next.getByRole("main").getByRole("link", { name: "Diagnostics", exact: true });
+    const lastBefore = await last.boundingBox();
+    expect(lastBefore!.y).toBeGreaterThan(checking!.y);
 
     await next.evaluate(() => (window as any).__releaseStorage());
-    await expect(next.getByTestId("storage-persisted")).not.toHaveText("Checking…");
-    await expect(next.getByTestId("storage-usage")).not.toHaveText("Checking…");
+    await expect(next.getByText("Checking…")).toHaveCount(0);
     // Wait for the layout to settle, then compare.
     await afterRouteFrame(next);
     const resolved = await install.boundingBox();
     expect(resolved).not.toBeNull();
     expect(resolved!.y).toBeCloseTo(checking!.y, 0);
+    expect((await last.boundingBox())!.y).toBeCloseTo(lastBefore!.y, 0);
 
     // The button is in the page only while storage is not granted.
     const request = next.getByRole("button", { name: "Request persistent storage" });
@@ -250,12 +248,12 @@ for (const granted of [false, true]) {
   });
 }
 
-test("A browser without an install option gets only a hint in Settings", async ({ page }) => {
+test("A browser without an install option gets only a hint in About", async ({ page }) => {
   await installLibrary(page);
   await expect(headerButton(page)).toHaveCount(0);
-  await page.goto("#/settings");
-  await expect(page.getByTestId("app-install")).toHaveText("Your browser's menu may offer Install or Add to Home Screen.");
-  await expect(page.getByRole("button", { name: "Install app" })).toHaveCount(0);
+  await page.goto("#/settings/about");
+  await expect(page.getByTestId("app-install")).toHaveText("Install as an appThe menu of your browser may offer it.");
+  await expect(page.getByRole("button", { name: "Install as an app" })).toHaveCount(0);
 });
 
 // #683: the first worker of a profile takes over by itself, so it is never an update. WebKit can
@@ -282,7 +280,7 @@ test("When an app update is ready, only the Update button shows", async ({ page,
   await waitControlled(page);
   await expect(headerButton(page)).toBeVisible();
 
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   const shell = page.getByTestId("shell-version");
   await expect(shell).not.toHaveText(/Checking|Not available/);
   const nextShell = "e2e-both-next";
@@ -293,8 +291,8 @@ test("When an app update is ready, only the Update button shows", async ({ page,
   const update = page.locator("header.app-header").getByRole("button", { name: UPDATE_NAME });
   await expect(update).toBeVisible();
   await expect(headerButton(page)).toHaveCount(0);
-  // Settings keeps offering install, so the update does not hide that option.
-  await expect(page.getByTestId("app-install")).toContainText("for full-screen reading and an icon on your device");
+  // About keeps offering install, so the update does not hide that option.
+  await expect(page.getByRole("button", { name: "Install as an app" })).toBeVisible();
 });
 
 test("Unavailable storage hides the header button without breaking the app", async ({ page, context }) => {
@@ -350,10 +348,10 @@ test.describe("iOS Safari", () => {
     expect((await advice.boundingBox())!.y).toBeLessThan((await download.boundingBox())!.y);
   });
 
-  test("Settings offers the same guidance and returns focus to its button", async ({ page }) => {
+  test("About offers the same guidance and returns focus to its button", async ({ page }) => {
     await installLibrary(page);
-    await page.goto("#/settings");
-    const install = page.getByRole("button", { name: "Install app" });
+    await page.goto("#/settings/about");
+    const install = page.getByRole("button", { name: "Install as an app" });
     await expect(install).toBeVisible();
     // The route change moves focus to <main> one frame later. Let it land first, or it can take
     // focus back from the button and the Enter opens nothing.

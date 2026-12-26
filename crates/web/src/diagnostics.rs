@@ -2,7 +2,7 @@
 //! search and a large page take, and how much storage and memory the app uses.
 //!
 //! Nothing here leaves the device (rule 1). The app records a few numbers in memory and keeps the
-//! last launches in IndexedDB (`meta` key `diagnostics`). Settings, Diagnostics shows them and
+//! last launches in IndexedDB (`meta` key `diagnostics`). About, Diagnostics shows them and
 //! copies them as plain text for the owner to paste into a report.
 //!
 //! The model, the summaries and the text are pure and have native tests. The recorder at the end
@@ -261,6 +261,8 @@ pub struct MemoryFacts {
 pub struct LibraryFacts {
     pub label: String,
     pub content_version: String,
+    /// The day it was installed on this device.
+    pub installed: String,
     pub schema_version: u32,
     pub entries: u64,
     pub files: usize,
@@ -406,7 +408,10 @@ pub fn report(snapshot: &Snapshot) -> Report {
                 fmt::count(snapshot.library.files),
                 fmt::bytes(snapshot.library.bytes)
             ),
-            format!("library id: {}", snapshot.library.content_version),
+            format!(
+                "library id: {}, installed {}",
+                snapshot.library.content_version, snapshot.library.installed
+            ),
             format!("device: {}", snapshot.device),
             format!(
                 "shown as: {}; online now: {}",
@@ -921,11 +926,16 @@ pub async fn persist() {
 
 /// Removes this record and nothing else: the stored launches and install, and what this launch
 /// has measured so far. How the launch began (its time, display mode and first screen) stays.
-pub async fn clear() {
+/// The answer is for `undo_clear`.
+pub async fn clear() -> Cleared {
     let lock = LOCK.with(Rc::clone);
     let _guard = lock.lock().await;
+    let cleared = Cleared {
+        stored: store::get_meta::<Stored>(KEY).await.ok().flatten(),
+        install: LAST_INSTALL.take(),
+        launch: current(),
+    };
     let _ = store::remove_meta(KEY).await;
-    LAST_INSTALL.with(|last| *last.borrow_mut() = None);
     with_launch(|l| {
         *l = Launch {
             started_at: l.started_at,
@@ -936,6 +946,26 @@ pub async fn clear() {
             ..Launch::default()
         };
     });
+    cleared
+}
+
+/// What `clear` removed.
+#[derive(Clone)]
+pub struct Cleared {
+    stored: Option<Stored>,
+    install: Option<InstallRecord>,
+    launch: Launch,
+}
+
+/// Puts back what `clear` removed.
+pub async fn undo_clear(cleared: Cleared) {
+    let lock = LOCK.with(Rc::clone);
+    let _guard = lock.lock().await;
+    if let Some(stored) = &cleared.stored {
+        let _ = store::set_meta(KEY, stored).await;
+    }
+    LAST_INSTALL.set(cleared.install);
+    with_launch(|launch| *launch = cleared.launch);
 }
 
 /// The launches other than the current one, newest first.
@@ -1077,6 +1107,7 @@ mod tests {
             app: "64ecde68 (2026-11-16)".into(),
             library: LibraryFacts {
                 label: "v0.1.23 (v65d35c59…)".into(),
+                installed: "2026-11-16".into(),
                 content_version: "v65d35c593e7620bd".into(),
                 schema_version: 4,
                 entries: 31_800,

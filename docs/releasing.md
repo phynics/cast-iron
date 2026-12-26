@@ -29,7 +29,7 @@ app version. Settings shows both.
 
 ## What the changelog says
 
-`sources/changelog.toml` is the only place where the changes for readers are written. Settings shows it,
+`sources/changelog.toml` is the only place where the changes for readers are written. About shows it,
 and the GitHub release copies it.
 
 - **Who and when:** the pull request that makes the change adds the line. A corpus pin sets `corpus`
@@ -65,6 +65,21 @@ Write each fact once, and link to it from elsewhere.
 
 A corpus pin has no entry in `docs/status/`. Its pull request records the checks, and the release entry
 links the pull requests of the pins that it ships.
+
+## Prepared Cast Iron
+
+The app with its library in one HTML file, for readers who want no website and no installation
+([decision](decisions/2026-12-25-prepared-cast-iron-is-a-download-beside-the-website.md)). Each release from
+1.5.0 has it as `prepared-cast-iron-X.Y.Z.zip`.
+
+The full CI run builds the file, screens it, compares it with the site of the same commit, and opens it from
+disk in the browser tests. The release publishes the file of that run ([Verify
+publication](#verify-publication), step 7), so nobody builds it by hand. To build one for a test:
+
+```sh
+cargo xtask content        # when generated/content is not the pinned library
+cargo xtask single-file    # writes target/single-file/prepared-cast-iron-X.Y.Z.html
+```
 
 ## When to release
 
@@ -224,7 +239,7 @@ Do not switch to publishing from a branch folder, which would publish the source
 
    The response has `Content-Type: application/gzip` and no `Content-Encoding`. Its length and SHA-256 are
    the `bytes` and `sha256` of its row in the manifest.
-4. Check a profile that had the previous release. In Settings, check for an app update and reload when
+4. Check a profile that had the previous release. In Settings, **About Cast Iron**, check for an app update and reload when
    offered. The library update is a separate step. Stars, active books and offline reading must survive
    both, and Settings must show the notes of the release.
 5. If a live check fails, do not create the tag. The fix can go out under the same version: promote it
@@ -250,12 +265,28 @@ Do not switch to publishing from a branch folder, which would publish the source
    git fetch --tags origin
    python3 scripts/release-archive.py build target/pages/artifact.tar X.Y.Z target/release-archive
    gh release upload vX.Y.Z --repo phynics/cast-iron target/release-archive/cast-iron-site-vX.Y.Z.tar*
-   python3 scripts/release-archive.py check X.Y.Z
    ```
 
    `build` fails when a library file does not match `content/manifest.json`. It takes the license files
-   from the tag. `check` fails when the release lacks the archive or its hash file; the release is not
-   finished until it passes.
+   from the tag.
+
+   Then add Prepared Cast Iron. Take the file from the full CI run that allowed the promotion
+   (`CI_RUN_ID`), which built it from the same commit. GitHub keeps it for 14 days.
+
+   ```sh
+   gh run view CI_RUN_ID --repo phynics/cast-iron --json headSha   # the promoted commit
+   gh run download CI_RUN_ID --repo phynics/cast-iron --name prepared-cast-iron --dir target/prepared
+   page=target/prepared/prepared-cast-iron-X.Y.Z.html
+   python3 scripts/check-publication.py $page
+   python3 scripts/release-archive.py prepared $page target/pages/artifact.tar X.Y.Z target/release-archive
+   gh release upload vX.Y.Z --repo phynics/cast-iron target/release-archive/prepared-cast-iron-X.Y.Z.zip*
+   python3 scripts/release-archive.py check X.Y.Z
+   ```
+
+   `prepared` fails when the library, the notes or the notices in the file are not those of the live site.
+   `check` fails when the release lacks one of the four files; the release is not finished until it passes.
+   Unpack the zip, open the file from disk in Safari, search, and open an entry. Say in the release entry
+   what was tried.
 8. Open one pull request with the record:
    - the release entry `docs/status/YYYY-MM-DD-release-X-Y-Z.md`: the full SHA, the compare link, the
      content version, the CI and Pages runs, the local, upgrade and live checks with their results, and

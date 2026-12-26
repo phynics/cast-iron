@@ -10,6 +10,7 @@ use crate::library::{Library, use_library};
 use crate::pwa::InstallCtx;
 use crate::report;
 use crate::route::{self, Route, provide_route, replace, use_route};
+use crate::single_file::{APP_NAME, SINGLE_FILE, storage_notice};
 use crate::store::{self, ActiveLibrary};
 use crate::theme::{self, Theme};
 use crate::views::fresh::IntoFresh as _;
@@ -34,7 +35,7 @@ use crate::views::{
     quick_search::{QuickSearch, QuickSearchButton, QuickSearchLayer},
     recent::{self, Recent},
     search::Search,
-    settings::Settings,
+    settings::{About, Settings},
     spells::{self, SpellListView, SpellsHub},
 };
 use cast_iron_schema::{NotesSince, notes_since};
@@ -56,6 +57,9 @@ pub enum Boot {
         active: ActiveLibrary,
         message: String,
     },
+    /// The single file holds no complete library. Carries the technical text.
+    #[cfg(feature = "single-file")]
+    DamagedFile(String),
     /// The browser will not open its store, such as IndexedDB being unavailable. Carries the
     /// engine's own text only; the reader's words are the `STORAGE_*` constants.
     Fatal(String),
@@ -84,6 +88,8 @@ pub struct AppCtx {
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
     pub shell_update: RwSignal<Option<ShellUpdate>>,
+    /// Whether an app update waits is known: it was there when the app started, or it was not.
+    pub shell_asked: RwSignal<bool>,
     /// A library update just finished. The Reader that opens on the new library takes this.
     pub library_updated: RwSignal<bool>,
     /// The app version and shell hash that the controlling service worker reports, once it
@@ -224,6 +230,10 @@ fn refresh_applies(shown: Option<&str>, stale: &str, loaded: &str) -> bool {
 
 /// Decides between installer and Reader. `active_library` is the only source of "ready".
 async fn boot_check() -> Boot {
+    #[cfg(feature = "single-file")]
+    if SINGLE_FILE {
+        return crate::single_file::boot().await;
+    }
     match store::active_library().await {
         // A browser without IndexedDB at all gets the install screen's reason (#1048).
         Err(_) if !js::browser_features().indexed_db => Boot::Install { notice: None },
@@ -290,9 +300,13 @@ fn normalize_location() {
 #[component]
 pub fn App() -> impl IntoView {
     crate::diagnostics::start();
-    normalize_location();
+    // The page is a file with a name of its own, and it has no `<base>`.
+    if !SINGLE_FILE {
+        normalize_location();
+    }
     provide_route();
-    let online = web_sys::window().is_none_or(|w| w.navigator().on_line());
+    // The single file never uses the network, so to its screens it is never offline.
+    let online = SINGLE_FILE || web_sys::window().is_none_or(|w| w.navigator().on_line());
     let app = AppCtx {
         boot: RwSignal::new(Boot::Starting),
         theme: RwSignal::new(theme::mirrored()),
@@ -300,6 +314,7 @@ pub fn App() -> impl IntoView {
         recents: RwSignal::new(Vec::new()),
         app_check: RwSignal::new(AppCheck::Idle),
         shell_update: RwSignal::new(None),
+        shell_asked: RwSignal::new(SINGLE_FILE),
         library_updated: RwSignal::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
@@ -309,7 +324,8 @@ pub fn App() -> impl IntoView {
     provide_context(InstallCtx::start());
 
     let online_handle = window_event_listener(leptos::ev::online, move |_| app.online.set(true));
-    let offline_handle = window_event_listener(leptos::ev::offline, move |_| app.online.set(false));
+    let offline_handle =
+        window_event_listener(leptos::ev::offline, move |_| app.online.set(SINGLE_FILE));
     // The event fires in the other tabs only: the tab that wrote the choice shows it already.
     let storage_handle = window_event_listener_untyped("storage", move |_| app.follow_appearance());
     on_cleanup(move || {
@@ -329,12 +345,22 @@ pub fn App() -> impl IntoView {
         recent::load_into(app.recents).await;
     });
     spawn_local(async move {
+        if SINGLE_FILE {
+            return;
+        }
+        let waits = std::rc::Rc::new(std::cell::Cell::new(false));
+        let found = waits.clone();
         let result = js::register_service_worker(move || {
+            found.set(true);
             spawn_local(async move {
                 app.shell_update.set(Some(ShellUpdate::read().await));
+                app.shell_asked.set(true);
             });
         })
         .await;
+        if !waits.get() {
+            app.shell_asked.set(true);
+        }
         match result {
             Ok(true) => {}
             Ok(false) => leptos::logging::warn!("service workers are not supported here"),
@@ -370,6 +396,8 @@ pub fn App() -> impl IntoView {
             Boot::OtherTab => view! { <OtherTabScreen /> }.into_any(),
             Boot::Ready(library) => view! { <Reader library /> }.into_any(),
             Boot::BookSelection { active, message } => view! { <BookSelectionRecovery active message /> }.into_any(),
+            #[cfg(feature = "single-file")]
+            Boot::DamagedFile(detail) => view! { <crate::single_file::DamagedFile detail /> }.into_any(),
             Boot::Fatal(engine) => view! { <StorageFailure engine /> }.into_any(),
         }}
     }
@@ -485,6 +513,7 @@ fn Reader(library: Library) -> impl IntoView {
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
     views::encounter::Session::provide();
+    views::race_cart::Session::provide();
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new
@@ -525,7 +554,9 @@ fn Reader(library: Library) -> impl IntoView {
             // So does choosing an archetype filter on the class page that is on screen.
             || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
             // So does choosing a group or a filter in the Options section (#739).
-            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route));
+            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route))
+            // So does narrowing the alternate traits of a race (#1104).
+            || previous.as_ref().is_some_and(|p| p.only_race_differs(&route));
         // A burst can leave us at the same address on a different history entry (#778).
         // That entry gets its own arrival, including its own Back/Forward offset.
         let within_search =
@@ -534,7 +565,10 @@ fn Reader(library: Library) -> impl IntoView {
         // `?a=` address. The page scrolls, and focus moves to the heading of the place, not to
         // <main>.
         let section_jump = previous.as_ref().is_some_and(|p| {
-            p.is_section_jump(&route) || p.anchor_jump(&route).is_some_and(views::page_index::shows)
+            p.is_section_jump(&route)
+                || p.anchor_jump(&route).is_some_and(|anchor| {
+                    views::stat_note::takes_jump() || views::page_index::shows(anchor)
+                })
         });
         // Another part or order of the book that is on screen is a new entry of the history. The
         // page goes back to the start of the list when the reader is past it, and focus stays on
@@ -616,7 +650,7 @@ fn Reader(library: Library) -> impl IntoView {
             <header class="app-header">
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
-                    <span class="sr-only">"Cast Iron"</span>
+                    <span class="sr-only">{APP_NAME}</span>
                 </a>
                 <nav aria-label="Primary">
                     <NavLink label="Home" route=Route::Home />
@@ -637,6 +671,7 @@ fn Reader(library: Library) -> impl IntoView {
             <InstallGuide />
             <QuickSearchLayer />
             <main id="main" tabindex="-1">
+                {storage_notice()}
                 <RouteView />
             </main>
             <footer class="app-footer">
@@ -736,7 +771,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::Dice
         | Route::FractionalBonuses
         | Route::Encounter => "Tools",
-        Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
+        Route::Settings | Route::About | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
 }
@@ -781,6 +816,7 @@ fn NavLink(label: &'static str, route: Route) -> impl IntoView {
 fn static_title(route: &Route) -> Option<&'static str> {
     match route {
         Route::Settings => Some("Settings"),
+        Route::About => Some(views::settings::ABOUT),
         Route::Diagnostics => Some("Diagnostics"),
         Route::Legal => Some("Legal and attribution"),
         Route::NotFound(_) => Some("Page not found"),
@@ -948,6 +984,7 @@ fn RouteView() -> impl IntoView {
         }
         Route::Encounter => view! { <views::encounter::EncounterBuilder /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
+        Route::About => view! { <About /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
         Route::NotFound(_) => view! { <NotFound /> }.into_fresh(),
@@ -1087,7 +1124,12 @@ mod tests {
 
     #[test]
     fn settings_pages_and_pages_without_a_tab() {
-        for settings in [Route::Settings, Route::Diagnostics, Route::Legal] {
+        for settings in [
+            Route::Settings,
+            Route::About,
+            Route::Diagnostics,
+            Route::Legal,
+        ] {
             assert_eq!(tab(&settings), Some("Settings"), "{settings:?}");
         }
         // Tools holds the quick rule links and interactive tool pages.

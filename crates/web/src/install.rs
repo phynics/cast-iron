@@ -10,6 +10,7 @@ pub mod plan;
 use crate::content_cache::{self, FetchError};
 use crate::diagnostics::{self, InstallRecord};
 use crate::js;
+use crate::single_file::SINGLE_FILE;
 use crate::store::{self, ActiveLibrary, PendingInstall};
 use cast_iron_schema::{ContentManifest, ManifestFile};
 use futures::future::{Either, join_all, select};
@@ -33,6 +34,9 @@ const PROGRESS_TICK_MS: u32 = 400;
 
 /// Path of the copy of the manifest that is stored with a version, relative to `content/`.
 pub fn stored_manifest_path(version: &str) -> String {
+    if SINGLE_FILE {
+        return "manifest.json".to_string();
+    }
     format!("{version}/manifest.json")
 }
 

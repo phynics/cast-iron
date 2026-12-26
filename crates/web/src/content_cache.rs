@@ -47,6 +47,10 @@ pub async fn open(version: &str) -> Result<Cache, String> {
 
 /// Opens the cache only when it exists. `open` would create an empty one.
 pub async fn open_existing(version: &str) -> Result<Option<Cache>, String> {
+    #[cfg(feature = "single-file")]
+    if let Some(cache) = crate::single_file::embedded() {
+        return Ok(Some(cache));
+    }
     let name = cache_name(version);
     let has = JsFuture::from(storage()?.has(&name))
         .await
@@ -91,6 +95,10 @@ pub async fn read(cache: &Cache, path: &str) -> Result<Option<Uint8Array>, Strin
 pub async fn shell_notes(shell: &str) -> Vec<ReleaseNotes> {
     let name = format!("cast-iron-shell-{shell}");
     let read = async {
+        #[cfg(feature = "single-file")]
+        if let Some(cache) = crate::single_file::embedded() {
+            return body(settled(cache.match_with_str(APP_NOTES_FILE)).await?).await;
+        }
         // `open` would create a missing cache.
         if !settled(storage()?.has(&name)).await?.is_truthy() {
             return Ok(None);
@@ -109,6 +117,12 @@ pub async fn shell_notes(shell: &str) -> Vec<ReleaseNotes> {
 /// The text of a file of the app shell, by its relative address. The service worker answers
 /// from its cache.
 pub async fn shell_text(path: &str) -> Result<String, String> {
+    #[cfg(feature = "single-file")]
+    if let Some(cache) = crate::single_file::embedded() {
+        let bytes = body(settled(cache.match_with_str(path)).await?).await?;
+        let bytes = bytes.ok_or("the file is missing")?.to_vec();
+        return String::from_utf8(bytes).map_err(|e| e.to_string());
+    }
     let window = web_sys::window().ok_or("no window")?;
     let response: Response = settled(window.fetch_with_str(path))
         .await?

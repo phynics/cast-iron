@@ -12,6 +12,7 @@ use crate::install::{
     plan::{Failure, FailureKind, Phase, Progress, update_check_message},
 };
 use crate::js;
+use crate::single_file::SINGLE_FILE;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
 use cast_iron_schema::{ContentManifest, ReleaseNotes};
 use leptos::prelude::*;
@@ -21,12 +22,135 @@ use wasm_bindgen::closure::Closure;
 
 /// The shortest gap between automatic checks: one day.
 pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
-pub const UP_TO_DATE: &str = "The library is up to date.";
-const UPDATED: &str = "Library updated.";
-const OTHER_TAB: &str = "Another tab is downloading the library update.";
+/// The record of an earlier session says that the check failed, and not why.
+const FAILED_BEFORE: &str = "The last check for new rules failed.";
 const AUTO_UNREAD: &str =
     "Cast Iron couldn’t read this setting, so it does not check by itself for now.";
 const AUTO_UNSAVED: &str = "Could not save this setting.";
+
+/// What the last check of the library said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Answer {
+    /// This device has never asked.
+    #[default]
+    None,
+    UpToDate,
+    Available,
+    /// Resume was for another version than the one that the server has now.
+    Different,
+    /// The check failed, with the words for the reader.
+    Failed(&'static str),
+    /// This Reader opened on an update that just finished.
+    Updated,
+    OtherTab,
+}
+
+impl Answer {
+    /// The answer that the record of an earlier session holds.
+    fn of(record: &UpdateCheckRecord, active: &str) -> Self {
+        match record.known_version.as_deref() {
+            Some(version) if version == active => Self::UpToDate,
+            Some(_) => Self::Available,
+            None => Self::Failed(FAILED_BEFORE),
+        }
+    }
+}
+
+/// When a check ran, seen from now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Day {
+    Today,
+    Yesterday,
+    On(String),
+}
+
+impl Day {
+    /// The days are ISO dates of the clock of this device, `yesterday` the one before `today`.
+    pub fn of(checked: &str, today: &str, yesterday: &str) -> Self {
+        if checked == today {
+            Self::Today
+        } else if checked == yesterday {
+            Self::Yesterday
+        } else {
+            Self::On(crate::fmt::day_month_year(checked).unwrap_or_else(|| checked.to_string()))
+        }
+    }
+
+    fn words(&self) -> &str {
+        match self {
+            Self::Today => "today",
+            Self::Yesterday => "yesterday",
+            Self::On(date) => date,
+        }
+    }
+}
+
+/// What the app may say about its updates. "Up to date" is said only after a check that got an
+/// answer, and for a day: later there can be a new version that nobody has asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    Checking,
+    OtherTab,
+    Updated,
+    Offline(Option<Day>),
+    NeverChecked,
+    Failed,
+    UpToDate(Day),
+    Checked(Day),
+}
+
+impl Standing {
+    pub fn new(
+        answer: Answer,
+        app_failed: bool,
+        checking: bool,
+        online: bool,
+        checked: Option<Day>,
+    ) -> Self {
+        if checking {
+            return Self::Checking;
+        }
+        match answer {
+            Answer::OtherTab => return Self::OtherTab,
+            Answer::Updated => return Self::Updated,
+            _ => {}
+        }
+        if !online {
+            return Self::Offline(checked);
+        }
+        match (answer, checked) {
+            (Answer::None, _) | (_, None) => Self::NeverChecked,
+            (Answer::Failed(_), _) => Self::Failed,
+            _ if app_failed => Self::Failed,
+            (Answer::UpToDate, Some(day @ (Day::Today | Day::Yesterday))) => Self::UpToDate(day),
+            (_, Some(day)) => Self::Checked(day),
+        }
+    }
+
+    /// For the first row of Settings.
+    pub fn short(&self) -> String {
+        match self {
+            Self::Offline(_) => "Offline".into(),
+            Self::UpToDate(_) => "Up to date".into(),
+            _ => self.long(),
+        }
+    }
+
+    /// For the row of About that checks. It says when the last check was.
+    pub fn long(&self) -> String {
+        match self {
+            Self::Checking => "Checking…".into(),
+            Self::OtherTab => "Updating in another tab".into(),
+            Self::Updated => "Library updated".into(),
+            Self::Offline(None) => "Offline. Not checked yet".into(),
+            Self::Offline(Some(day)) => format!("Offline. Checked {}", day.words()),
+            Self::NeverChecked => "Not checked yet".into(),
+            Self::Failed => "Check failed".into(),
+            Self::UpToDate(day) => format!("Up to date {}", day.words()),
+            Self::Checked(day) => format!("Checked {}", day.words()),
+        }
+    }
+}
 
 /// Whether an automatic check should run now. A missing `last_checked` means the app has never
 /// asked; a clock that went backwards waits instead of asking again. A new build asks at once,
@@ -171,7 +295,9 @@ pub struct UpdateCtx {
     /// The download belongs to the Reader. Settings can unmount while it is running.
     pub phase: RwSignal<Phase>,
     pub progress: RwSignal<Progress>,
-    pub result: RwSignal<&'static str>,
+    pub answer: RwSignal<Answer>,
+    /// What the store knows about updates has been read.
+    pub known: RwSignal<bool>,
     /// This Reader opened on an update that just finished. The header says so until the reader
     /// has been to Settings.
     pub updated: RwSignal<bool>,
@@ -201,7 +327,8 @@ impl UpdateCtx {
             checking: RwSignal::new(true),
             phase: RwSignal::new(Phase::Offer),
             progress: RwSignal::new(Progress::default()),
-            result: RwSignal::new(""),
+            answer: RwSignal::new(Answer::None),
+            known: RwSignal::new(false),
             updated: RwSignal::new(false),
             running_build: StoredValue::new(None),
             checked_build: StoredValue::new(None),
@@ -211,27 +338,33 @@ impl UpdateCtx {
         spawn_local(async move {
             let record = store::update_check().await.ok().flatten();
             let auto = store::auto_update_check_enabled().await.ok();
-            let running = js::shell_info(false).await.map(|info| info.version);
             if ctx.is_gone() {
                 return;
             }
             ctx.show_auto(auto);
-            ctx.running_build.set_value(running);
             if let Some(record) = &record {
                 ctx.checked_build.set_value(record.build.clone());
                 ctx.last_checked.set(Some(record.last_checked));
+                (ctx.answer).set(Answer::of(record, &ctx.active_version.get_untracked()));
                 ctx.show_known(record);
             }
             ctx.restore_paused(record.as_ref()).await;
             if ctx.is_gone() {
                 return;
             }
+            // The worker can take a second to answer. Settings does not wait for it.
+            ctx.known.set(true);
+            let running = js::shell_info(false).await.map(|info| info.version);
+            if ctx.is_gone() {
+                return;
+            }
+            ctx.running_build.set_value(running);
             ctx.checking.set(false);
             // Set after the Reader is on screen, so that the live regions announce the change.
             if app.library_updated.get_untracked() {
                 app.library_updated.set(false);
                 ctx.updated.set(true);
-                ctx.result.set(UPDATED);
+                ctx.answer.set(Answer::Updated);
             }
             ctx.maybe_check();
         });
@@ -249,6 +382,9 @@ impl UpdateCtx {
     /// document becomes visible again. The flag is set before the task starts, so two events in
     /// one turn cannot both spawn a fetch.
     pub fn maybe_check(self) {
+        if SINGLE_FILE {
+            return;
+        }
         if should_check(
             js::now_ms(),
             self.last_checked.get_untracked(),
@@ -302,10 +438,10 @@ impl UpdateCtx {
         }
         // The rate limit counts the attempt, so a failing server is not asked on every focus.
         self.last_checked.set(Some(checked_at));
-        self.result.set(match &result {
-            Ok(UpdateCheck::UpToDate) => UP_TO_DATE,
-            Ok(UpdateCheck::Available(_)) => "",
-            Err(failure) => update_check_message(failure.kind),
+        self.answer.set(match &result {
+            Ok(UpdateCheck::UpToDate) => Answer::UpToDate,
+            Ok(UpdateCheck::Available(_)) => Answer::Available,
+            Err(failure) => Answer::Failed(update_check_message(failure.kind)),
         });
         let previous = self.library_update.get_untracked();
         let mut restart = None;
@@ -366,8 +502,7 @@ impl UpdateCtx {
             if let Some(manifest) = restart {
                 start_download(self.app, self.phase, self.progress, manifest);
             } else if resume && matches!(result, Ok(UpdateCheck::Available(_))) {
-                self.result
-                    .set("A different library is available. Choose Download to start it.");
+                self.answer.set(Answer::Different);
             }
         }
         Some(result)
@@ -438,7 +573,7 @@ impl UpdateCtx {
         // Another tab is still downloading it: nothing is paused.
         if js::install_lock_held().await == Some(true) {
             if !self.is_gone() {
-                self.result.set(OTHER_TAB);
+                self.answer.set(Answer::OtherTab);
                 self.follow_other_tab();
             }
             return;
@@ -478,8 +613,10 @@ impl UpdateCtx {
             if self.is_gone() {
                 return;
             }
-            if self.result.get_untracked() == OTHER_TAB {
-                self.result.set("");
+            if self.answer.get_untracked() == Answer::OtherTab {
+                let shown = self.active_version.get_untracked();
+                let answer = (record.as_ref()).map(|record| Answer::of(record, &shown));
+                self.answer.set(answer.unwrap_or_default());
             }
             let shown = self.active_version.get_untracked();
             match active {
@@ -556,6 +693,74 @@ mod tests {
         // Neither the online state nor the switch can be papered over by an old timestamp.
         assert!(!should_check(day, Some(0.0), false, false, true));
         assert!(!should_check(day, Some(0.0), false, true, false));
+    }
+
+    #[test]
+    fn up_to_date_needs_an_answer_of_the_last_day() {
+        let day = |checked| Day::of(checked, "2026-12-26", "2026-12-25");
+        let says = |answer, app_failed, online, checked: Option<&'static str>| {
+            let standing = Standing::new(answer, app_failed, false, online, checked.map(day));
+            (standing.short(), standing.long())
+        };
+        let words = |short: &str, long: &str| (short.to_string(), long.to_string());
+        let (today, old) = (Some("2026-12-26"), Some("2026-12-01"));
+        let current = Answer::UpToDate;
+        assert_eq!(
+            says(current, false, true, today),
+            words("Up to date", "Up to date today")
+        );
+        assert_eq!(
+            says(current, false, true, Some("2026-12-25")),
+            words("Up to date", "Up to date yesterday")
+        );
+        assert_eq!(
+            says(current, false, true, old),
+            words("Checked 1 Dec 2026", "Checked 1 Dec 2026")
+        );
+        // Another answer, no answer, and a check of the app that failed.
+        assert_eq!(
+            says(current, false, false, today),
+            words("Offline", "Offline. Checked today")
+        );
+        assert_eq!(
+            says(Answer::None, false, false, None),
+            words("Offline", "Offline. Not checked yet")
+        );
+        assert_eq!(
+            says(Answer::None, false, true, None),
+            words("Not checked yet", "Not checked yet")
+        );
+        for (answer, app_failed) in [(Answer::Failed("why"), false), (current, true)] {
+            assert_eq!(
+                says(answer, app_failed, true, today),
+                words("Check failed", "Check failed")
+            );
+        }
+        assert_eq!(
+            says(Answer::Available, false, true, today).1,
+            "Checked today"
+        );
+        let checking = Standing::new(current, false, true, true, Some(Day::Today));
+        assert_eq!(checking.short(), "Checking…");
+    }
+
+    #[test]
+    fn a_record_answers_for_the_library_that_is_active() {
+        let record = |known: Option<&str>| UpdateCheckRecord {
+            last_checked: 0.0,
+            known_version: known.map(String::from),
+            known_bytes: 0,
+            known_label: None,
+            known_tag: None,
+            known_notes: vec![],
+            build: None,
+        };
+        assert_eq!(Answer::of(&record(Some("v1")), "v1"), Answer::UpToDate);
+        assert_eq!(Answer::of(&record(Some("v2")), "v1"), Answer::Available);
+        assert_eq!(
+            Answer::of(&record(None), "v1"),
+            Answer::Failed(FAILED_BEFORE)
+        );
     }
 
     #[test]

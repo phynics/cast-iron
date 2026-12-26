@@ -2,6 +2,7 @@
 //! Everything else in the crate stays in Rust.
 
 use crate::install::plan::BrowserFeatures;
+use crate::single_file::{APP_NAME, SINGLE_FILE};
 use js_sys::{Function, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -377,6 +378,13 @@ pub struct ShellInfo {
 
 /// The version and build date that the selected service worker reports.
 pub async fn shell_info(waiting: bool) -> Option<ShellInfo> {
+    if SINGLE_FILE {
+        return Some(ShellInfo {
+            version: APP_NAME.to_string(),
+            release: Some(env!("CARGO_PKG_VERSION").to_string()),
+            date: None,
+        });
+    }
     let value = shell_info_js(waiting).await.ok()?;
     if value.is_null() || value.is_undefined() {
         return None;
