@@ -25,6 +25,8 @@ app = [
   "The spell table of a class is always open; tap a level to keep its numbers in view.",
   "Pick alternate racial traits on a race page and see the race with them.",
   "A link shares the alternate traits you picked, and the backup file keeps them.",
+  "A chapter of a book now reads on as one text, with an index and the next chapter at its end.",
+  "Manage books shows six groups with a switch each, and a tap opens the books of a group.",
   "Settings is shorter, and a new About page holds versions, updates, storage and library checks.",
   "Settings says Up to date only after a check, and restoring a backup shows its changes first.",
   "The index of a prestige class lists each of its features.",
