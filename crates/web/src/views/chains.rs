@@ -195,7 +195,7 @@ fn crumbs() -> impl IntoView {
 struct Selection {
     path: RwSignal<Vec<EntryId>>,
     query: RwSignal<String>,
-    wide: ReadSignal<bool>,
+    current: Memo<Option<EntryId>>,
 }
 
 impl Selection {
@@ -203,13 +203,15 @@ impl Selection {
         let close = self.query.get_untracked().is_empty()
             && self.path.with_untracked(|old| old.first() == path.first());
         let next = if close { &[][..] } else { path };
-        if let Some(head) = next.first() {
-            route::forget_disclosures_under(head.as_str());
-        }
         route::replace(&Route::FeatChains {
             open: next.first().cloned(),
         });
         self.path.set(next.to_vec());
+        // Clearing the URL still replaces the pane on a wide screen. The
+        // first chain is then shown even though the explicit path is empty.
+        if let Some(head) = self.current.get_untracked() {
+            route::forget_disclosures_under(head.as_str());
+        }
         if !self.query.get_untracked().is_empty() {
             self.query.set(String::new());
         }
@@ -240,17 +242,19 @@ fn browser(chains: Shared<Chains>) -> AnyView {
         }
         _ => None,
     };
-    let selection = Selection {
-        path: RwSignal::new(wanted.into_iter().collect()),
-        query: RwSignal::new(String::new()),
-        wide: at_least_64rem(),
-    };
-    let Selection { path, query, wide } = selection;
+    let path = RwSignal::new(wanted.into_iter().collect::<Vec<_>>());
+    let query = RwSignal::new(String::new());
+    let wide = at_least_64rem();
     let first = chains.heads.first().map(|head| head.id.clone());
     let current = Memo::new(move |_| {
         path.with(|path| path.first().cloned())
             .or_else(|| first.clone().filter(|_| wide.get()))
     });
+    let selection = Selection {
+        path,
+        query,
+        current,
+    };
     let phone_detail = move || !wide.get() && current.with(Option::is_some);
     // Keep the selected row in sight on deep links and after finding a follower.
     // Only scroll the side column. Back owns the document offset.

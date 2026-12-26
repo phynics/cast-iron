@@ -471,6 +471,22 @@ test("every feat chain search replaces old siblings and restores a searched leaf
   await page.goBack();
   await expect(leaf).toBeFocused();
   await expect(leaf).toBeInViewport();
+
+  // Closing the selected head on desktop still shows the first chain.
+  const head = page.locator(".chain-head button").filter({ hasText: /^Improved Unarmed Strike/ }).first();
+  await head.click();
+  await pane.locator("summary").filter({ hasText: /^Dragon Style/ }).click();
+  await expect(pane.locator("details[open] > summary")).toHaveText([/^Dragon Style/]);
+  await head.click();
+  await expect(page).toHaveURL(/#\/feats\/chains$/);
+  await expect(pane.locator("details[open]")).toHaveCount(0);
+  await pane.locator("summary").filter({ hasText: /^Crane Style/ }).click();
+  const wing = pane.getByRole("link", { name: "Open Crane Wing", exact: true });
+  await wing.click();
+  await expect(page.getByRole("heading", { name: "Crane Wing", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(wing).toBeFocused();
+  await expect(pane.locator("details[open] > summary")).toHaveText([/^Crane Style/]);
 });
 
 test("every feat chain search uses the revised graph and hides merged and removed feats", async ({ page }) => {
