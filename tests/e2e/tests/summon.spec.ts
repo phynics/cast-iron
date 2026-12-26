@@ -44,6 +44,13 @@ async function choose(page: Page, family: string, level: number) {
   await expect(top(page).locator(".summon-group")).toHaveCount(level);
 }
 
+async function finishBeforeNextSpell(page: Page) {
+  await button(page, /^Done$/).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Done goes back asynchronously. Let it finish before navigating again.
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
+}
+
 test.beforeEach(async ({ page, context }) => {
   await installLibrary(page);
   await waitControlled(page);
@@ -618,8 +625,7 @@ test("Both ninth-level lists resolve all printed rows and elemental ranks offlin
     await expect(stats(page)).toContainText(elder.fields.hp);
     await expect(top(page).getByRole("link", { name: "Printed entry" })).toHaveAttribute("href", `#/entry/${elder.id}`);
     await page.goBack();
-    await button(page, /^Done$/).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await finishBeforeNextSpell(page);
   }
 });
 
@@ -724,7 +730,7 @@ test("Supplementary summons come from the spell notes at the right levels", asyn
     const search = top(page).getByRole("searchbox");
     await search.fill(name);
     await expect(top(page)).toContainText("No creatures match");
-    await button(page, /^Done$/).click();
+    await finishBeforeNextSpell(page);
     await choose(page, family, level);
     await search.fill(name);
     const alternative = button(page, new RegExp("^" + name));
@@ -736,7 +742,6 @@ test("Supplementary summons come from the spell notes at the right levels", asyn
     await expect(stats(page)).toContainText("hp" + corpus.entries.get(id)!.fields.hp.split("~")[0]);
     await expect(top(page).getByRole("link", { name: "Printed entry" })).toHaveAttribute("href", "#/entry/" + id);
     await page.goBack();
-    await button(page, /^Done$/).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await finishBeforeNextSpell(page);
   }
 });

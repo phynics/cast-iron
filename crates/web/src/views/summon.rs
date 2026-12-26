@@ -639,10 +639,12 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
                 // Rotation can put the old position below the new sheet.
                 let bounds = body.get_bounding_client_rect();
                 let rect = row.get_bounding_client_rect();
-                let target = f64::from(top)
-                    .min(bounds.bottom() - rect.height())
-                    .max(bounds.top());
-                let delta = (rect.top() - target).round() as i32;
+                // scrollTop is integral. Round each limit inward so a
+                // fractional edge cannot leave part of the row clipped.
+                let delta = (rect.top() - f64::from(top))
+                    .round()
+                    .max((rect.bottom() - bounds.bottom()).ceil())
+                    .min((rect.top() - bounds.top()).floor()) as i32;
                 if delta != 0 {
                     body.set_scroll_top(before + delta);
                 }
