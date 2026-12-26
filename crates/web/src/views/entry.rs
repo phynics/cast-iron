@@ -1491,8 +1491,8 @@ fn EntryView(
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
-                <EntryStar id=entry.id.clone() title=plain_title kind />
                 {super::share_entry::control(&entry)}
+                <EntryStar id=entry.id.clone() title=plain_title kind />
             </div>
             <div class="entry-meta">
                 {kind_meta}

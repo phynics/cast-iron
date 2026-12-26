@@ -2400,19 +2400,26 @@ mark {
   white-space: nowrap;
 }
 
-/* Center the 44px star on the title's first line. */
-.entry-title-row .star-btn {
-  margin-inline-start: auto;
+/* Center both actions on the first line. The star keeps the right edge of the text. */
+.entry-title-row :is(.share-entry, .star-btn) {
   margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
 }
 
 .entry-title-row .share-entry {
+  margin-inline-start: auto;
   width: var(--touch);
   padding: 0;
-  margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
+  border-color: transparent;
+  background: transparent;
+}
+
+.entry-title-row .share-entry[aria-expanded="true"] {
+  background: var(--surface-2);
 }
 
 .entry-sharing {
+  /* Tab reaches the open panel directly from Share. Draw it below both actions. */
+  order: 1;
   flex: 1 0 100%;
   min-width: 0;
   display: grid;

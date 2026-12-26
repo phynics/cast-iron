@@ -150,7 +150,13 @@ test("Installation keeps the place and the installed reader can send and reopen 
     await page.reload();
     await waitReady(page);
     await expect(page.locator("#h-arcane-bond")).toBeInViewport();
-    expect(await server.requests()).toEqual([]);
+    const active = await activeLibrary(page);
+    await page.goto("#/entry/ref/spell/nonexistent-cast-iron-rule");
+    await expect(page.getByRole("heading", { name: "Entry unavailable" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Check now for updates in About" })).toHaveAttribute("href", "#/settings/about");
+    expect(await activeLibrary(page)).toEqual(active);
+    // Browsers can check the worker script independently, even during offline emulation.
+    expect((await server.requests()).filter(p => !p.startsWith("sw.js"))).toEqual([]);
   } finally {
     await goOnline(context, server);
   }

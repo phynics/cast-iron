@@ -82,13 +82,13 @@ pub fn Visitor() -> impl IntoView {
                                 None => view! { <p class="status" role="status">"Opening entry…"</p> }.into_fresh(),
                                 Some(Err(error)) => view! {
                                     <h1>"Couldn’t open this entry"</h1>
-                                    <p role="alert">"Check your connection and try again."</p>
+                                    <p class="error" role="alert">"Check your connection and try again."</p>
                                     <button class="btn" type="button" on:click=move |_| session.set(Shared::default())>"Retry"</button>
                                     {recovery_details(error.clone())}
                                 }.into_fresh(),
                                 Some(Ok(None)) => view! {
                                     <h1>"Entry unavailable"</h1>
-                                    <p>"This link doesn’t match an entry in the current library."</p>
+                                    <p class="error" role="alert">"This link doesn’t match an entry in the current library."</p>
                                 }.into_fresh(),
                                 Some(Ok(Some((data, entry)))) => article(data, entry),
                             })}
