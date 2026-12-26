@@ -513,10 +513,10 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 `#/entry/<id>` is the entry page. From the top at 390 px, the shipped order is:
 
 1. The breadcrumb (see Breadcrumbs).
-2. The head: the `h1` with the star beside it, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification). A weapon with a damage and a critical has `Use in Attack routine` as the last line, a `.page-link`, also when its book is off.
+2. The head: the `h1` with the star beside it, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification). A weapon with a damage and a critical has `Use in Attack routine` as the last line, a `.page-link`, also when its book is off. An archetype has `Combines with 33 of 62 archetypes` there.
 3. Notices: a book that is turned off, a revision in force, and a collision of revisions.
 4. The original-text disclosure of a revised entry.
-5. On a class page, the summary card, the spell list box and the page index. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).
+5. On a class page, the summary card, the spell list box and the page index. On an archetype page, the card of its trades. On any entry but a creature, the page index from four headings on. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).
 6. The body, ending in the footnotes group.
 7. The `Sources:` line, the `Expanded in:` line, the `Other printings:` line and the Archives of Nethys line.
 8. The relation panels (see Attached entries for the add-ons, and the related panels for the rest).
@@ -593,7 +593,7 @@ No box, no tint and no accent rule; only the stat block has those.
 - A feat reads `Feat · {book}` with its types in the facts line (`Combat`, `Combat · Teamwork`).
 - A trait reads `{Category} trait · {book}`; the kind link opens the Traits list filtered to that category. The trait's detail (`Half-Elf`) is its facts line. A trait with no category keeps `Trait`.
 - A racial trait reads `Alternate racial trait` or `Standard racial trait` (a link to the Racial traits list), then its race as a link, then the book. A race whose book is off keeps its link and ends with the `Inactive` Label.
-- An archetype reads `Archetype · {Class}`, one link per class, then the book. Its facts line is `Replaces {names} · Alters {names}`, the text of its row in the class's Archetypes list; the line is absent while the library has no trades for it.
+- An archetype reads `Archetype · {Class}`, one link per class, then the book. It has no facts line: its card says what it replaces and alters (see Archetype page).
 
 **A revision in force.** A `.notice` reads `Revised by {book}. Changed: {fields}.`, or `Removed by {book}.` / `Merged by {book}.` followed by the printed sentence. Each changed field row carries the Label `changed` (plain muted `.tag`, never accent or bold), then a collapsed `details.rel-disclosure` `Original text · {book}` with a 44 px summary; its body ends with the base's own `Sources` line. The page's `Sources` line follows the revision's text: a revision with typed rows replaces the base citation, and a revision with none keeps the base's rows. A removed or merged page shows the revision's citation under the printed sentence. A list row adds the revision's book as its muted line. Removed feats leave the list, and one prose line under it states the count. When two or more revisions are in force the page shows the original plus `Revised by` and a `.rel-list`; there is no substitution and no last-writer-wins. A removed or merged feat is not in force: its page has no `Requirements`, and the line `The rules below apply only to the original feat.` (`.hint`) stands above its add-on sections when it has any (#985).
 
@@ -607,7 +607,7 @@ No box, no tint and no accent rule; only the stat block has those.
 
 A footnote is never rules text, so it must not look like it (#507). On an entry page the notes leave the flow of the text and sit in one quiet group at the end of the body, `aside.notes` (a complementary landmark named by its `Notes` heading). The corpus keeps a note as a level-six heading with a `footnote-` anchor plus the one paragraph after it; `views/footnotes.rs` classifies that pair from the typed nodes, so the serialized body does not change. Only that paragraph belongs to the note: a monster's note sits inside its stat block, and the lines after it stay in the body.
 
-- **Group.** A hairline `--line` rule above it, then an `h2.notes-title` in small uppercase muted type (`--step--2`, weight 600). The group is always open: a disclosure would hide text that readers look for after they follow a marker. It is the last child of `.rich`, never in the contents list ("On this page" lists sections only), and it has no card, fill or accent border, so it never competes with a stat block or a quote.
+- **Group.** A hairline `--line` rule above it, then an `h2.notes-title` in small uppercase muted type (`--step--2`, weight 600). The group is always open: a disclosure would hide text that readers look for after they follow a marker. It is the last child of `.rich`, never in the page index (which lists sections only), and it has no card, fill or accent border, so it never competes with a stat block or a quote.
 - **Type.** Notes use `--step--1` in `--ink-muted` with a `1.5` line height, below the `1.0625rem` rules text. Sizes are rem, so they scale with Dynamic Type. The label (`1`, `B`) is `--ink-dim`, weight 600, tabular, in a fixed column; a screen reader hears `Note 1`. The note's DOM id is the id its heading would have had (`h-footnote-1`), so an old link to `#footnote-1` still lands on it.
 - **Markers.** A marker (`^1^`, the `^B^` after a monster's bonus feat) in a paragraph becomes `sup.fn-ref`, a quiet annotation and not part of the word before it (#517): `max(0.7em, 0.6875rem)`, so smaller than the text with a floor for small stat lines; `--ink-muted`, the colour of the notes; weight 400 and no underline, so it never reads as a bold or accented part of a feat name. It is a link to its note. Hover and keyboard focus bring back `--accent` and an underline, and the focus ring stays. The accessible name says what the mark is: `Note 1`, and `Bonus feat, note B` for a `B` whose note reads `Bonus feat.` (the note decides, because other books use `B` for other things). The same treatment applies to every marker, number or letter, linked in the corpus or not, because a footnote mark is one kind of thing. The hit area is an invisible `::after`, so it takes no space: about 29 px tall and as wide as the comma after it. It grows up, down and to the right, never left onto the feat name, and on a touch screen (`pointer: coarse`) it is about 36 px tall. A linked marker follows its explicit anchor. A bare marker links to the first note with its label that follows it, or to the last one before it. A number straight after a digit (`10^2^`) is an exponent, not a marker. A marker in a table cell or a stat row is the same link (#534): the same size, colour, name and back link, and the note lists its back links in the order the page renders in. A marker that cites no note of the entry, such as an exponent, stays a plain superscript. A way back to a marker inside a closed disclosure (the spell columns of a class progression) opens the disclosure first.
 - **Way back.** Each note ends with one icon-only link per marker that cites it (`Back to note 1 in the text`). The icon is small and the hit area reaches 44 px through `::after`, so a note stays compact. A note whose marker is missing from the text (a common case) shows its label and text and no way back.
@@ -676,7 +676,7 @@ A count beside a panel heading is Label text inside the heading (`Leads to 61`),
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page and on any page with an index, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 em apart. A small gap parts one kind from the next. In the side panel the names are `--step--1`. A name stays in one piece and breaks only when it is wider than the column.
@@ -695,7 +695,7 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 - **Which values.** Spells: casting time, range, duration, saving throw with spell resistance under it, then the target, area or effect. Afflictions: save, onset, frequency, cure. Drugs: Fortitude DC, damage, addiction. Traps: Perception, Disable Device, trigger, reset. Haunts: hp, trigger, reset, then notice. Weapons: damage, critical, range. Creatures: see below. Any other block has lines only. The effect of an affliction or a trap stands under the lower rule.
 - **Width.** The block is a container. The strip has two columns, up to four from 34 rem of its own width, and one below 17 rem (very large text). Below 20 rem its values are one step smaller.
 - **Words.** The values are the printed words, never shortened. Only the case of a first letter follows its place in the line, a creature's bare distance (`Space 10`) gets its printed `ft.` back, and a label that the corpus writes in two ways has one form (`Armor class` and `AC` are `AC`).
-- **No empty section.** When every row under a heading stands in the strip (the Defense of an NPC without armor or resistances), the heading is not drawn and not listed under `On this page`. Its address stays.
+- **No empty section.** When every row under a heading stands in the strip (the Defense of an NPC without armor or resistances), the heading is not drawn and not listed in the page index or under `On this page`. Its address stays.
 - **Proof.** `cargo xtask stat-blocks` fails when a word, link or raised mark of a row is lost, drawn twice or drawn under the label of another row, and when a heading stays without its text; `cargo xtask content` runs it. It does not see order, punctuation or the drawing itself (`stat_layout::faults` has the full list).
 
 **Creatures and NPCs.** The top block holds CR and XP, what the creature is, senses with Perception, and aura. Its strip has armor class with touch and flat-footed, hit points with Hit Dice, initiative and the three saves: one row from 34 rem, two rows of three below. A note on the saves takes a whole row under them. Defense, Offense, Statistics and Ecology follow as lines under accent headings, outside the two accent rules. A hairline stands above each heading, but not above the first one after the lower accent rule, which divides already; a creature whose statistics the corpus keeps in one block gets the same section names as text (`.stat-section`), which are no headings and have no anchor. The ability scores are a strip of six, and a missing score is a dash. A spell list has one line for each level or use. Each stat set has its own strip; a creature without an armor class has none.
@@ -758,7 +758,13 @@ with a chevron: `Spell list 650`.
   `?s=favored-class-bonuses`; any other heading has `?a=<anchor>`. Each jump is a history entry. The page is
   not built again, and the filters of its lists stay.
 - **The page stays one document,** so Find in page and a screen reader's heading list reach every part.
-- A page with fewer than three rows has no index and keeps `On this page`.
+- **Which pages.** Every kind of entry has the index from four headings on (#1185). The headings of the
+  shallowest level are parts, and every deeper one stands one step in; a listed feature has its level. A list
+  of more than 80 headings leaves out its deepest heading level, and the next one, until it fits (Effect
+  Words: 44 rows, not 225); it never leaves out so much that fewer than four headings stay, and a heading
+  that is left out keeps its address. A creature has no index and keeps `On this page`. A class or race page
+  with fewer than three rows has none.
+- **`Refers to` and `Mentioned in`** are closed rows at the end of a page with an index, at every width.
 
 A prestige class prints each feature as a paragraph that starts with a bold name. That paragraph is the place
 of the feature's row, and the text keeps its look (#1122, decision
@@ -773,6 +779,25 @@ Guide for the general rules and lists the races that print an option for the cla
 order, the race's name as the row's heading and as a link to that option on the race page, then the
 printed text. One line counts the rows, and one more counts the races left out because their books
 are off. A class that no race names keeps its directions to the Races list.
+
+#### Archetype page
+
+An archetype page (#1185, decision
+`docs/decisions/2026-12-26-archetype-pages-show-their-trades-and-long-entries-an-index.md`) has two things
+between its title and its text.
+
+- **`Combines with 33 of 62 archetypes ›`** (`.combines`, a page link as the last line of the head). It opens the
+  archetype list of the class, or of the familiar or animal companion, with this archetype chosen. The numbers
+  are the count line of that list, in the active books. `none of 55` stands for zero. Archetypes that the data
+  cannot place follow in the muted ink: `3 not checked`. For an archetype that cannot be placed itself the line
+  is `Combinations not checked`. There is no line while the archetype's own book is off, and none for the
+  archetypes of a prestige class, whose page has no such list.
+- **Card** (`section.trade-card.stat-block`, the two accent rules of the race card). A row for each feature that
+  states a trade: its level, its name, and in the muted ink `replaces Evasion`, `alters Detect good`, or `altered`
+  when the feature changes the one it shares its name with. The name jumps to the text, and its target is the
+  whole row. Trades that name no feature stand first, in one text over both columns. The rows go by level, and in
+  the order of the text inside a level. A trade that two features state is in the row of each. Below 15rem of
+  room (large text) the words go under the name. An archetype without recorded trades has no card.
 
 #### Race page
 
@@ -962,7 +987,7 @@ On a `class_option` entry, a power reads as printed prose. It sits in a plain `d
    action as its own line; the meta line takes the action from the action row's label. `Benefit`
    is the one effect label that stays visible, because nothing else carries it.
 
-Powers are not added to `On this page`. The layout applies only to a power that passes the canonical
+Powers are not added to the page index. The layout applies only to a power that passes the canonical
 validation, the same check that the corpus runs on class options. A power that fails it renders as
 today's labeled rows.
 
@@ -1010,17 +1035,9 @@ headings that are features (`features = [{ anchor, level }]`), and only those re
    features) has the name alone: no leader, no right side.
 2. **The prose** under the head is the body as printed, in body type, with no label and no meta line.
    A heading that the corpus does not list as a feature renders as every heading does.
-3. **`On this page`** lists the features with the other headings, in page order, by their printed
-   name (`Shattering Strike (Ex)`). The rule is unchanged: it appears from four headings. The contents
-   list shows no level; the head does. A list of more than 80 headings leaves out its deepest heading
-   level, and the next one, until it fits (Effect Words: 44 links, not 225); it never leaves out so much
-   that fewer than four headings stay. The headings keep their anchors, so a saved address still opens.
-4. **The trades line** (`Replaces Bravery, Armor training 1 · Alters …`) keeps its words. A name links to
-   the feature of the same page that states it (the first anchor of the trade's `by` that has a head),
-   when the page lists its sections under `On this page`, because on a longer page the jump saves a
-   scroll. A trade with no `by`, or whose features have no head here, stays plain text. The link is
-   plain text in the muted line, with the visually hidden suffix ` (stated under Shattering Strike)`, so
-   its name says where it goes. A click on the page's own address scrolls without a new history entry.
+3. **The page index** lists the features with the other headings, in page order, by their printed
+   name (`Shattering Strike (Ex)`), each with its level.
+4. **The card of an archetype** has a row for each feature that states a trade (see "Archetype page").
 5. **A class option in format 4** takes the same head. Its page has no class-option power layout, no
    power meta line and no one-power folding: those belong to the import rows, which a format 4 entry no
    longer has. A single-power class option has no `features`, so it keeps the one-power page.
