@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Test the release archive with a synthetic site."""
+import base64
 import gzip
 import hashlib
 import importlib.util
@@ -9,6 +10,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 spec = importlib.util.spec_from_file_location("release_archive", Path(__file__).with_name("release-archive.py"))
 release_archive = importlib.util.module_from_spec(spec)
@@ -37,7 +39,7 @@ def site():
     }
 
 
-class ArchiveTests(unittest.TestCase):
+class SiteCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -61,6 +63,8 @@ class ArchiveTests(unittest.TestCase):
                 tar.addfile(extra)
         return path
 
+
+class ArchiveTests(SiteCase):
     def build(self, source, out="out"):
         return release_archive.build(source, "1.2.3", self.dir / out, LICENSES)
 
@@ -131,11 +135,61 @@ class ArchiveTests(unittest.TestCase):
         self.assert_refused(root, "Not a plain")
 
 
+class PreparedTests(SiteCase):
+    """The zip of the single HTML file."""
+
+    NOTES = {"changelog.json": b'[{"version": "1.2.3"}]', "crate-licenses.txt": b"MIT"}
+
+    def page(self, files):
+        blocks = "".join(
+            f'<script type="application/octet-stream" id="{name}" data-embedded>{base64.b64encode(data).decode()}</script>\n'
+            for name, data in files.items() if name != "index.html"
+        )
+        path = self.dir / "any-name.html"
+        path.write_text(f"<!doctype html>{blocks}")
+        return path
+
+    def prepared(self, held, files=None, out="out"):
+        site_tar = self.tar(files or site() | self.NOTES)
+        return release_archive.build_prepared(self.page(held), site_tar, "1.2.3", self.dir / out)
+
+    def test_the_zip_holds_the_page_and_is_the_same_each_time(self):
+        held = site() | self.NOTES | {"app.wasm": b"\0asm1"}
+        first, digest = self.prepared(held)
+        second, _ = self.prepared(held, out="again")
+        self.assertEqual(first.name, "prepared-cast-iron-1.2.3.zip")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        self.assertEqual(sha(first.read_bytes()), digest)
+        self.assertEqual(Path(f"{first}.sha256").read_text(), f"{digest}  {first.name}\n")
+        with zipfile.ZipFile(first) as archive:
+            self.assertEqual(archive.namelist(), ["prepared-cast-iron-1.2.3.html"])
+            self.assertEqual(archive.read(archive.namelist()[0]), (self.dir / "any-name.html").read_bytes())
+
+    def test_a_page_that_is_not_of_this_site(self):
+        whole = site() | self.NOTES | {"app.wasm": b"\0asm1"}
+        other = {name: data for name, data in whole.items() if name != "content/v1/legal.json.gz"}
+        for held in [
+            other,
+            whole | {"content/v1/legal.json.gz": b"x"},
+            whole | {"content/v1/extra": b"x"},
+            whole | {"changelog.json": b'[{"version": "1.2.2"}]'},
+        ]:
+            with self.subTest(sorted(held)), self.assertRaisesRegex(release_archive.ArchiveError, "differ in"):
+                self.prepared(held)
+        with self.assertRaisesRegex(release_archive.ArchiveError, "no app"):
+            self.prepared(site() | self.NOTES)
+
+
 class CheckTests(unittest.TestCase):
     def test_missing_assets(self):
         name = "cast-iron-site-v1.2.3.tar"
         self.assertEqual(release_archive.missing_assets("1.2.3", {name, name + ".sha256"}), [])
         self.assertEqual(release_archive.missing_assets("1.2.3", {name}), [name + ".sha256"])
+
+    def test_a_release_from_1_5_0_needs_the_single_file_too(self):
+        held = {"cast-iron-site-v1.10.0.tar", "cast-iron-site-v1.10.0.tar.sha256"}
+        zipped = "prepared-cast-iron-1.10.0.zip"
+        self.assertEqual(release_archive.missing_assets("1.10.0", held), [zipped, zipped + ".sha256"])
 
 
 if __name__ == "__main__":

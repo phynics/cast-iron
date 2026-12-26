@@ -739,6 +739,17 @@ pub struct BootMeta {
     pub id_migration_sha256: Option<String>,
 }
 
+impl BootMeta {
+    /// What a new profile holds, for a browser that keeps nothing.
+    pub fn new_profile() -> Self {
+        Self {
+            book_defaults_marker: Some(crate::book_presets::DEFAULTS_PENDING.to_string()),
+            book_source_migration_done: true,
+            ..Self::default()
+        }
+    }
+}
+
 /// Reads all steady-state boot metadata keys in a single readonly IndexedDB transaction (#795).
 pub async fn boot_meta() -> Result<BootMeta> {
     let tx = Tx::begin(&[META], false).await?;

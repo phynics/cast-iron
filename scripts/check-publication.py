@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Screen a built rules library and record evidence, not a legal clearance.
 
-Run after cargo xtask build-site. The named-material list is deliberately
+Run after cargo xtask build-site, and with the path of the HTML file after cargo xtask
+single-file. The named-material list is deliberately
 explicit and incomplete. Named material is allowed only where the entry carries
 the Community Use notice path. Any new book needs a separate licensing review.
 """
@@ -28,6 +29,9 @@ manifest = library.manifest
 # Every file against its row first: the stored hash, and for a gzip row the decoded hash. A
 # library that does not match is not read any further.
 issues = library.verify()
+if library.page is not None:
+    # The website serves these beside the library. The file has to hold them.
+    issues += [f"The page does not hold {name}" for name in ("crate-licenses.txt",) if not library.page.get(name)]
 if issues:
     print("\n".join(issues), file=sys.stderr)
     raise SystemExit(1)
@@ -129,7 +133,7 @@ report = {
     "issues": issues,
     "limitations": "Finite named-material screen and structural checks only. Named material is accepted only on entries that carry the Community Use notice path; descriptive Product Identity prose is screened by the retired import (tag psrd-last-buildable) before the corpus was written. Does not classify every sentence or establish legal permission.",
 }
-output = ROOT / "generated/reports/publication.json"
+output = ROOT / "generated/reports" / ("publication.json" if library.page is None else "publication-prepared.json")
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 print(json.dumps(report, indent=2, sort_keys=True))
