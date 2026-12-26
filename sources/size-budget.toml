@@ -174,5 +174,8 @@ largest_file_bytes = 30970000
 # No new library file.
 # Choosing animal forms (#1231) adds the spell routes, optional index reader, filtered list
 # and form stat block. The combined build measures 5,329,841 bytes, up 55,220 from 5,274,621.
+# The class cart (#1105) adds picks, swaps and shared links, updates the features and index,
+# and marks up the table while keeping styled names, spell links and citations.
+# The combined build measures 5,387,512 bytes, up 57,671 from 5,329,841.
 # Keep about 4 KB of room.
-wasm_bytes = 5333900
+wasm_bytes = 5391600
