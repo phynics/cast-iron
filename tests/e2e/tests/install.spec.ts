@@ -1,5 +1,5 @@
 import { test, expect, corpusLabel, distManifest } from "./fixtures";
-import { activeLibrary, cacheContents, columnEdges, contentCaches, installLibrary, storedMeta, waitReady, writeMeta } from "./helpers";
+import { activeLibrary, cacheContents, columnEdges, contentCaches, installLibrary, storedMeta, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 import path from "node:path";
 
 const manifest = distManifest();
@@ -300,6 +300,7 @@ test("Interrupted cleanup keeps the active and paused libraries and runs once", 
   await page.context().setOffline(true);
   await page.reload();
   await waitReady(page);
+  await waitHomeIdle(page);
   await expect.poll(() => storedMeta(page, "cache_cleanup")).not.toBe("older app");
   const names = () => page.evaluate(() => caches.keys());
   expect(await names()).toEqual(expect.arrayContaining([cacheName, paused, "unrelated"]));
@@ -307,5 +308,6 @@ test("Interrupted cleanup keeps the active and paused libraries and runs once", 
   await page.evaluate(name => caches.open(name).then(() => {}), old);
   await page.reload();
   await waitReady(page);
+  await waitHomeIdle(page);
   expect(await names()).toContain(old);
 });

@@ -2851,6 +2851,8 @@ mod tests {
             ("dragon", "Dragon"),
             ("fey", "Fey"),
             ("humanoid", "Humanoid"),
+            ("magical beast", "Magical Beast"),
+            ("monstrous humanoid", "Monstrous Humanoid"),
             ("ooze", "Ooze"),
             ("outsider", "Outsider"),
             ("plant", "Plant"),
