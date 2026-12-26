@@ -1,7 +1,7 @@
 ---
 title: "The headings and text of read rules are kept, up to 12 MiB"
 date: 2026-12-26
-status: proposed
+status: current
 superseded_by: []
 issues: [1133]
 prs: []
