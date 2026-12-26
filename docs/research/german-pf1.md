@@ -27,6 +27,36 @@ The [DPRD license page](https://prd.5footstep.de/Open-Game-License) designates m
 
 [Paizo's Community Use Policy](https://downloads.paizo.com/CommunityUsePolicy.pdf) and the [project audit](licensing-audit.md) govern separate permitted uses of Paizo material. Keep the project free and unofficial, with the required notice. Do not rely on the DPRD FAQ's historical registration instructions, claim compatibility, or assume Paizo can license someone else's German prose.
 
+### German Foundry module licensing audit
+
+**Hold bulk import of pf1e-de 11.5.2.** The project gives meaningful evidence of OGL intent. I could not verify which German strings the contributors can authorize for redistribution outside Foundry, or recover the full notice chain. This finding concerns using the module as a source. The same rules may be available independently from the DPRD.
+
+I inspected the [published ZIP](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/releases/11.5.2/downloads/pf1e-de-11.5.2.zip) (SHA-256 `9be0f3a3f3e2b8adaea180bcebcc47addf429f2fe457a397dbb49643a87222d3`). All 26 translation JSON files matched the [snapshot used for the overlap study](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/tree/138116adc0ba446a0cc5653a6a3325e3b8008503/translations) byte for byte. The ZIP contains scripts, styles, translations, the module manifest and OGL.txt. The manifest has no license field. A keyword search found no separate rights statements in the translation files. See the [release packaging recipe](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/11.5.2/.gitlab-ci.yml).
+
+[Foundry lists pf1e-de as the replacement](https://foundryvtt.com/packages/pf1e-de)
+for [lang-de-pf1](https://foundryvtt.com/packages/lang-de-pf1). The repositories
+share [v0.1.0](https://gitlab.com/zenvy/foundryvtt-lang-de-pf1/-/commit/3ecd38f73b050ce4f9560eca7baa8cc481961950)
+and the [same commit in the successor](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/commit/3ecd38f73b050ce4f9560eca7baa8cc481961950).
+The [predecessor credits four translation contributors](https://gitlab.com/zenvy/foundryvtt-lang-de-pf1/-/blob/1d5afb8194a728ee1bf1172bcc80a869acf289d5/CONTRIBUTORS.md).
+A search of its 64 reachable commits found no explicit translation reuse grant.
+
+On 21 May 2022 the successor [added the OGL and README](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/commit/7f06e4cbe606085e1a735f1516dccec25fb7ae79)
+without changing the translation files. Its [11.5.2 README](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/b63f86bde73f2647fc357e4b102d893e9c421209/README.md)
+cites Paizo’s Community Use Policy. Its [OGL §15](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/b63f86bde73f2647fc357e4b102d893e9c421209/OGL.txt)
+lists the license, the System Reference Document and Foundry Virtual Tabletop.
+Neither file identifies which German translations the contributors offer as
+Open Game Content. Obtain that designation and the applicable notices or
+separate permission before importing the translations.
+
+Four distinctions affect what Cast Iron can ship.
+
+- **ISC.** The repository's [package.json](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/11.5.2/package.json) declares [ISC](https://spdx.org/licenses/ISC.html), a permissive software license with notice requirements. The shipped ZIP omits this file. Its scope over translation data is unclear, and the declaration cannot convey rights the author lacks. The [credits](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/11.5.2/CONTRIBUTORS.md) name five contributors. No contributor rights agreement was evident in the reviewed material.
+- **OGL.** The upstream [PF1 system v11.11](https://gitlab.com/foundryvtt_pathfinder1e/foundryvtt-pathfinder1/-/blob/v11.11/README.md), the version marked verified in the [German module manifest](https://gitlab.com/arkanamirium/foundryvtt-pf1e-de/-/blob/11.5.2/module.json), expressly separates GPLv3 software and OGL game content. OGL §1 covers translations of OGC. That supports using demonstrable derivatives of OGC, but does not establish the source of every German passage. Both the [upstream notice](https://gitlab.com/foundryvtt_pathfinder1e/foundryvtt-pathfinder1/-/blob/v11.11/OGL.txt) and the module notice lack the PF1 Core Rulebook and German edition credits. Reconstruct the applicable §6 notices from verified original sources and identify covered material under §8.
+- **Community Use.** [Paizo's policy](https://downloads.paizo.com/CommunityUsePolicy.pdf) grants specific rights personally to each qualifying project. Cast Iron must comply independently. The module's disclaimer cannot confer rights in third-party translations.
+- **Foundry.** [Foundry's package development terms](https://foundryvtt.com/article/license/) govern packages for its software. They give no independent permission to republish the module in Cast Iron. They also do not establish a blanket restriction on separately licensed OGC. Leave implementation code, styles and Foundry-specific content behind. Making a pack optional still distributes its contents.
+
+**Question for the maintainers.** Which files or fields are original translations of identified OGC, which use Ulisses or other text, and which include material used only under Community Use? Please identify the applicable notices, whether contributors including predecessor authors authorized redistribution of their translations under OGL 1.0a, and whether ISC is intended to cover any data. Ask separately about the bilingual name table. A maintainer's answer can clarify provenance but cannot replace third-party grants. Until then, retain the aggregate match analysis and build any publishable mapping from independently cleared sources.
+
 ### Request to make before acquiring a dataset
 
 The [DPRD FAQ §1.23](https://prd.5footstep.de/FAQ/Deutsches-PRD-und-Nutzungsrechte) declines direct database access but offers to consider a backup. Approach the maintainers for a dated rules-only export, page IDs, redirects, source keys, revisions and exclusions. Ask Ulisses to confirm the license, including corrections and attribution. No one was contacted for this study.
