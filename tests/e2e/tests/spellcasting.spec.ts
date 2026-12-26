@@ -856,7 +856,7 @@ test("the worksheet stays through an update of the library", async ({ page, cont
   try {
     await server.overlay(replacement.dir);
     await context.setOffline(false);
-    await page.goto("#/settings");
+    await page.goto("#/settings/about");
     await press(page, "Check now");
     await press(page, "Download library update");
     await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);

@@ -1,12 +1,14 @@
-//! Settings, Diagnostics (#423): the timings, storage and memory that this device recorded, as
+//! About, Diagnostics (#423): the timings, storage and memory that this device recorded, as
 //! plain text. The text on screen is the text that Copy puts on the clipboard. Nothing is sent
 //! anywhere (rule 1).
 
-use crate::diagnostics::{self, LibraryFacts, Report, Snapshot, StorageFacts};
+use crate::diagnostics::{self, Cleared, LibraryFacts, Report, Snapshot, StorageFacts};
 use crate::fmt;
 use crate::js;
 use crate::library::{Library, use_library};
 use crate::route::Route;
+use crate::views::settings::{ABOUT, iso_date, way_back};
+use crate::views::tool::focus_id;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -33,6 +35,7 @@ async fn collect(library: &Library, store: bool) -> Report {
         library: LibraryFacts {
             label: fmt::corpus_label(manifest.corpus_tag.as_deref(), &active.content_version),
             content_version: active.content_version.clone(),
+            installed: iso_date(active.activated_at),
             schema_version: active.schema_version,
             entries: u64::from(manifest.entry_count),
             files: manifest.files.len(),
@@ -58,39 +61,76 @@ async fn collect(library: &Library, store: bool) -> Report {
     diagnostics::report(&snapshot)
 }
 
+const STATUS: &str = "diagnostics-status";
+
+/// `Install (the last one on this device)`: the title, and what stands small beside it.
+fn heading(title: &'static str) -> AnyView {
+    match title.split_once(" (") {
+        Some((title, aside)) => {
+            let aside = aside.trim_end_matches(')');
+            view! { {title}" "<small>{aside}</small> }.into_any()
+        }
+        None => title.into_any(),
+    }
+}
+
 #[component]
 pub fn Diagnostics() -> impl IntoView {
     let library = use_library();
     let report = RwSignal::new(None::<Report>);
     let status = RwSignal::new(String::new());
+    // What the last `Clear` removed, until this launch is stored again.
+    let cleared = RwSignal::new(None::<Cleared>);
     // From here on, the pages that are opened are measured. Nothing measures them before.
     diagnostics::start_page_probe();
 
-    let refresh = {
+    let read = {
         let library = library.clone();
-        move || {
+        move |store: bool| {
             let library = library.clone();
-            spawn_local(async move {
-                report.try_set(Some(collect(&library, true).await));
-            });
+            async move {
+                report.try_set(Some(collect(&library, store).await));
+            }
+        }
+    };
+    let refresh = {
+        let read = read.clone();
+        move || {
+            status.set(String::new());
+            cleared.set(None);
+            spawn_local(read(true));
         }
     };
     refresh();
 
     let clear = {
-        let library = library.clone();
+        let read = read.clone();
         move |_| {
-            let library = library.clone();
+            let read = read(false);
             status.set(String::new());
             spawn_local(async move {
-                diagnostics::clear().await;
-                report.try_set(Some(collect(&library, false).await));
-                status.try_set(
-                    "Cleared. Refresh stores this launch again; until then nothing is kept."
-                        .to_string(),
-                );
+                let removed = diagnostics::clear().await;
+                read.await;
+                // A second press removes nothing, and Undo keeps the first record.
+                cleared.try_update(|kept| {
+                    kept.get_or_insert(removed);
+                });
+                status.try_set("Cleared.".to_string());
             });
         }
+    };
+    let undo = move |_| {
+        let Some(removed) = cleared.try_update(Option::take).flatten() else {
+            return;
+        };
+        let read = read(false);
+        spawn_local(async move {
+            diagnostics::undo_clear(removed).await;
+            read.await;
+            status.try_set("The results are back.".to_string());
+            // Undo has gone with its press.
+            focus_id(STATUS);
+        });
     };
 
     let copy = move |_| {
@@ -110,41 +150,38 @@ pub fn Diagnostics() -> impl IntoView {
     };
 
     view! {
-        <h1>"Diagnostics"</h1>
-        <p>
-            "What this device recorded about Cast Iron: how long it took to start, search and open pages, "
-            "and how much storage and memory it uses. Nothing in this report is sent anywhere. "
-            "It holds counts, lengths and times, not what you searched for. "
-            "The recent searches that Quick search lists are stored separately. "
-            "Pages are measured only when they open after this screen was first opened in a launch."
-        </p>
-        <p>
-            "Copy results puts the text below on your clipboard, so you can paste it into a report. "
-            "Clear diagnostics removes this record and nothing else."
-        </p>
-        <p class="diagnostics-actions">
-            <button class="btn btn-primary" type="button" on:click=copy
-                prop:disabled=move || report.get().is_none()>
-                "Copy results"
-            </button>
-            <button class="btn" type="button" on:click=move |_| refresh()>"Refresh"</button>
-            <button class="btn" type="button" on:click=clear>"Clear diagnostics"</button>
-        </p>
-        <div role="status" aria-live="polite" data-testid="diagnostics-status">{move || status.get()}</div>
-        {move || match report.get() {
-            None => view! { <p class="muted" role="status">"Collecting…"</p> }.into_any(),
-            Some(report) => report
-                .sections
-                .into_iter()
-                .map(|section| view! {
-                    <section class="settings-section diagnostics-section" aria-label=section.title>
-                        <h2>{section.title}</h2>
-                        <pre data-testid="diagnostics-text" tabindex="0">{section.lines.join("\n")}</pre>
-                    </section>
-                })
-                .collect_view()
-                .into_any(),
-        }}
-        <p><a class="touch-link" href=Route::Settings.href()>"Back to Settings"</a></p>
+        <div class="wide settings-page diagnostics-page">
+            {way_back(Route::About, ABOUT)}
+            <h1>"Diagnostics"</h1>
+            <p class="diagnostics-actions">
+                <button class="btn btn-primary" type="button" on:click=copy
+                    prop:disabled=move || report.get().is_none()>
+                    "Copy results"
+                </button>
+                <button class="btn" type="button" on:click=move |_| refresh()>"Refresh"</button>
+                <button class="btn" type="button" on:click=clear>"Clear"</button>
+            </p>
+            <p class="muted">"Nothing here is sent anywhere."</p>
+            <p class="undo-line diagnostics-status" class:has-status=move || !status.get().is_empty()>
+                <span id=STATUS tabindex="-1" role="status" data-testid=STATUS>{move || status.get()}</span>
+                {move || cleared.with(Option::is_some).then(|| view! {
+                    <button type="button" class="text-btn" on:click=undo.clone()>"Undo"</button>
+                })}
+            </p>
+            {move || match report.get() {
+                None => view! { <p class="muted" role="status">"Collecting…"</p> }.into_any(),
+                Some(report) => report
+                    .sections
+                    .into_iter()
+                    .map(|section| view! {
+                        <section class="settings-section diagnostics-section" aria-label=section.title>
+                            <h2>{heading(section.title)}</h2>
+                            <pre data-testid="diagnostics-text" tabindex="0">{section.lines.join("\n")}</pre>
+                        </section>
+                    })
+                    .collect_view()
+                    .into_any(),
+            }}
+        </div>
     }
 }

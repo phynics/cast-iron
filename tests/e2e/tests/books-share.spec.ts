@@ -824,7 +824,7 @@ installedTest("A modified click on Manage books marks no entry: Done from Settin
 
   // From Settings the link pushes an entry whose Back is Settings: Done must not use it.
   await visit(page, "#/settings");
-  await page.getByRole("link", { name: "Manage books", exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: /^Books/ }).click();
   await expect(page).toHaveURL(/#\/books\/manage$/);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page).toHaveURL(/#\/books$/);

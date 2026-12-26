@@ -18,7 +18,7 @@ use leptos::task::spawn_local;
 use std::time::Duration;
 
 /// The body of each racial trait that the page shows, by id.
-type Bodies = Vec<(EntryId, Vec<Block>)>;
+pub type Bodies = Vec<(EntryId, Vec<Block>)>;
 
 /// The bodies once the library has read them; `None` before that, or when it cannot.
 pub type TraitTexts = ReadSignal<Option<Bodies>, LocalStorage>;
@@ -106,6 +106,13 @@ pub fn panel_traits(
     ids
 }
 
+/// The texts of these traits, for a page that shows some of them when it opens (#1104).
+pub async fn read_bodies(library: &Library, ids: &[EntryId]) -> Option<Bodies> {
+    let read = library.read_entries(ids, |entry| entry.body.clone()).await;
+    read.map_err(|error| leptos::logging::warn!("racial trait texts are off: {error}"))
+        .ok()
+}
+
 /// Reads the shards of the panel's traits, so that [`load`] finds them in memory. A page that opens
 /// at an anchor or at an offset waits for this: the lines can stand above the target.
 pub async fn warm(library: &Library, ids: &[EntryId]) {
@@ -115,10 +122,16 @@ pub async fn warm(library: &Library, ids: &[EntryId]) {
 }
 
 /// Starts to read the texts. `at_once` is for a page whose shards are in memory (see [`warm`]);
-/// any other page is painted first.
-pub fn load(library: &Library, ids: Vec<EntryId>, at_once: bool) -> TraitTexts {
-    let (read, write) = signal_local(None::<Bodies>);
-    if ids.is_empty() {
+/// any other page is painted first. Texts that are `known` are not read again.
+pub fn load(
+    library: &Library,
+    ids: Vec<EntryId>,
+    known: Option<Bodies>,
+    at_once: bool,
+) -> TraitTexts {
+    let is_known = known.is_some();
+    let (read, write) = signal_local(known);
+    if ids.is_empty() || is_known {
         return read;
     }
     let library = library.clone();

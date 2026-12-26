@@ -8,6 +8,8 @@
 
 use crate::book_source::merged_book_source;
 use crate::density::Density;
+use crate::fmt::pluralize;
+use crate::picks::Picks;
 use crate::store::{self, TOOL_PREFIX};
 use crate::theme::Theme;
 use crate::{attack_routine, encounter, fractional_bonuses, spellcasting};
@@ -67,7 +69,7 @@ const SETTINGS: [Setting; 3] = [
     },
     Setting {
         key: store::KEY_SPELL_DENSITY,
-        label: "Spell row density",
+        label: "Spell rows",
         read: |json| {
             let density = Density::from_slug(&parse::<String>(json)?)?;
             Some((density.label(), to_json(&density.slug())))
@@ -105,7 +107,7 @@ struct Held {
 
 /// The names of the first three differ from their keys. A later tool has [`TOOL_PREFIX`] and its name
 /// as its key, so that an app from before it keeps the record where the tool finds it.
-const TOOLS: [Tool; 4] = [
+const TOOLS: [Tool; 5] = [
     Tool {
         name: "attack_routine",
         key: store::KEY_ATTACK_ROUTINE,
@@ -154,6 +156,18 @@ const TOOLS: [Tool; 4] = [
             })
         },
     },
+    Tool {
+        name: "racial_traits",
+        key: store::KEY_RACIAL_TRAITS,
+        label: "Alternate racial traits",
+        read: |raw| {
+            let saved = Picks::parse(raw).ok()?;
+            Some(Held {
+                summary: (!saved.is_empty()).then(|| pluralize(saved.len(), "race", "races")),
+                work: saved.text(),
+            })
+        },
+    },
 ];
 
 /// A tool without work, for a tool that had no record before the restore that is taken back. A tool
@@ -164,6 +178,7 @@ fn empty_record(key: &str) -> Option<String> {
         store::KEY_SPELLCASTING => to_json(&spellcasting::Saved::default()),
         store::KEY_FRACTIONAL_BONUSES => fractional_bonuses::saved::Classes::default().text(),
         store::KEY_ENCOUNTER_BUILDER => encounter::saved::Encounters::default().text(),
+        store::KEY_RACIAL_TRAITS => Picks::default().text(),
         _ => return None,
     };
     Some(to_json(&record))

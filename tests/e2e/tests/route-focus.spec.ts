@@ -537,7 +537,7 @@ interface PageKind {
 }
 const pageKinds: PageKind[] = [
   { kind: "class page", address: "#/entry/ref/class/wizard", late: ".opt-row", row: (page) => page.locator(".fcb-list > li").filter({ hasText: "Half-Elf" }).getByRole("link").first() },
-  { kind: "race page", address: "#/entry/ref/race/elf", late: "#rel-traits ~ details .rel-meta", row: (page) => page.locator("article.entry .rich a:visible").last() },
+  { kind: "race page", address: "#/entry/ref/race/elf", late: ".alt-rows .alt-row", row: (page) => page.locator("article.entry .rich a:visible").last() },
   {
     kind: "feat with open lists",
     address: "#/entry/ref/feat/power-attack",

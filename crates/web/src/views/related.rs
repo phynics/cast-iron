@@ -15,10 +15,11 @@ use crate::views::backlinks::{GROUP_PREVIEW, show_all};
 use crate::views::chains::chain_tree;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
-use crate::views::race_traits::{TraitTexts, panel_traits, replaces_view};
+use crate::views::race_traits::{Bodies, TraitTexts, panel_traits, replaces_view};
 use crate::views::rich::{blocks, plain_text};
 use crate::views::sources::source_line;
 use crate::views::util::{local_resource, sort_key};
+use cast_iron_schema::race::RaceRecord;
 use cast_iron_schema::{
     Block, EntryId, EntryKind, FavoredClassOptions, Inline, OptionGroupIndex, Relation,
     RelationKind, RelationLabel, RuleEntry, SpellLists, TradeIndex, TypedFields,
@@ -119,6 +120,12 @@ pub struct Indexes {
     pub listed: Option<Listed>,
     /// The texts of a race's racial traits, for the `Replaces` lines of the panel.
     pub trait_texts: Option<TraitTexts>,
+    /// What the library states about the race and its alternate traits (#1104).
+    pub race: Option<RaceRecord>,
+    /// The texts of the alternate traits, when the page opens with some of them.
+    pub race_texts: Option<Bodies>,
+    /// The list of alternate traits that a page with a cart draws in place of the panel.
+    pub race_list: Option<Callback<(), AnyView>>,
     /// The other printings of the entry, newest first, for the `Other printings:` line (#650).
     /// Empty for a creature, for an entry no other book prints and for a library without the
     /// relation index.
@@ -1040,6 +1047,9 @@ pub fn Related(
     let lists = indexes.spell_lists.as_deref();
     let mut panels: Vec<AnyView> = Vec::new();
     match entry.kind {
+        EntryKind::Race if indexes.race_list.is_some() => {
+            panels.extend(indexes.race_list.map(|list| list.run(())));
+        }
         EntryKind::Race => {
             panels.extend(relations.and_then(|r| {
                 race_panel(

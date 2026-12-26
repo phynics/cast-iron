@@ -37,7 +37,9 @@ const screens: [string, string][] = [
   [`#/entry/${headingEntry.id}`, ".rich h2"],
   [`#/entry/${creature.id}`, ".stat-block"],
   ["#/bookmarks", "#home-title"],
-  ["#/settings", "[data-testid=library-facts]"],
+  ["#/settings", "#set-updates"],
+  ["#/settings/about", "[data-testid=library-version]"],
+  ["#/settings/diagnostics", "[data-testid=diagnostics-text]"],
   ["#/legal", ".legal-text"],
 ];
 

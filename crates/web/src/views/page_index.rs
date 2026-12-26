@@ -1,4 +1,4 @@
-//! The index of a long entry page (#1083): every part and every feature, each a link to its place.
+//! The index of a long page (#1083): every part and every feature, each a link to its place.
 //!
 //! On a phone it is the panel of a bar that sticks under the masthead. The bar names the part and
 //! the feature on screen, and a tap opens the index. From 64rem the index is a column beside the
@@ -214,8 +214,16 @@ fn reveal_current(list: &web_sys::HtmlElement) {
 /// The page that an index belongs to, for the addresses of its rows.
 #[derive(Clone)]
 pub enum Page {
-    Entry { id: EntryId, book: Option<String> },
-    Chapter { source: String, chapter: String },
+    Entry {
+        id: EntryId,
+        book: Option<String>,
+    },
+    Chapter {
+        source: String,
+        chapter: String,
+    },
+    /// Its places have no address.
+    Legal,
 }
 
 impl Page {
@@ -229,6 +237,7 @@ impl Page {
             None => (None, None),
         };
         match self.clone() {
+            Page::Legal => Route::Legal,
             Page::Entry { id, book } => Route::Entry {
                 id,
                 anchor,
@@ -418,7 +427,7 @@ pub fn PageIndex(
                 view! { <span class="jump-count">{level}{text}</span> }
             });
             view! {
-                <a href=href aria-current=move || is_current().then_some("true") on:click=choose>
+                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true") on:click=choose>
                     <span>{row.name.clone()}{tag}</span>
                     " "
                     {note}

@@ -113,7 +113,7 @@ test("The panel of a race holds the alternate traits only, and each says what it
   const arms = traits.locator("li").filter({
     has: page.locator('a[href$="/advanced-players-guide/rules/races/half-elves/alternate-racial-traits/ancestral-arms"]'),
   });
-  await expect(arms.locator(".rel-meta")).toHaveText("Replaces the adaptability racial trait");
+  await expect(arms.locator(".alt-name small")).toHaveText(/^Replaces Adaptability · Advanced Player.s Guide$/);
 });
 
 test("A reference panel names a short kind in one line and no book", async ({ page }) => {
@@ -127,21 +127,6 @@ test("A reference panel names a short kind in one line and no book", async ({ pa
   const name = (await line.locator("li a").first().boundingBox())!;
   expect(name.x).toBeGreaterThan(kind.x + kind.width - 1);
   expect(name.y).toBeLessThan(kind.y + kind.height);
-});
-
-test("A race caps each long Racial traits group at 8 rows", async ({ page }) => {
-  await open(page, "#/entry/ref/race/dwarf", 390, 844);
-  const traits = page.locator('section[aria-labelledby="rel-traits"]');
-  await expect(traits).toBeVisible();
-  const groups = traits.locator("details.rel-group");
-  const capped = groups.filter({ has: page.locator("details.backlink-more") });
-  expect(await capped.count()).toBeGreaterThan(0);
-  const group = capped.first();
-  if (!(await group.evaluate((node) => (node as HTMLDetailsElement).open))) await group.locator("> summary").click();
-  await expect(group.locator("> ul > li")).toHaveCount(8);
-  const more = group.locator("details.backlink-more");
-  await expect(more.locator("> summary")).toHaveText(/^Show all [\d,]+$/);
-  await expect(more.locator("li")).toHaveCount(0);
 });
 
 test("A mythic feat that prints its prerequisites in the body does not repeat them", async ({ page }) => {

@@ -25,6 +25,10 @@ pub use cast_iron_schema::headings::{
     plain_text, slugify, split_heading_tag,
 };
 
+/// Views that the page draws among the blocks of a body, each with the index of the block it goes
+/// before.
+pub type Inserts = Vec<(usize, Callback<(), AnyView>)>;
+
 /// The DOM id for a heading key. The prefix keeps content ids away from app ids.
 pub fn heading_dom_id(key: &str) -> String {
     format!("h-{key}")
@@ -479,11 +483,7 @@ impl Renderer {
 
     /// Views that the page draws among the blocks of `body`: each goes before the block at its
     /// index, and one at `body.len()` goes after the last block.
-    fn with_inserts(
-        mut self,
-        body: &[Block],
-        inserts: Vec<(usize, Callback<(), AnyView>)>,
-    ) -> Self {
+    fn with_inserts(mut self, body: &[Block], inserts: Inserts) -> Self {
         for (index, view) in inserts {
             match body.get(index) {
                 Some(block) => self
@@ -972,6 +972,44 @@ fn feature_head(
     };
     let heading = heading(level, id, section, Some("power-name"), content);
     view! { <div class="power-head feature-head">{heading}{level_tail(gained)}</div> }.into_any()
+}
+
+/// The head of a racial trait that the page draws itself (#1104), as [`feature_head`] draws it.
+/// `tail` is what stands at the right. A trait that another one replaces is struck out.
+pub fn trait_head(
+    anchor: &str,
+    content: &[Inline],
+    replaced: bool,
+    tail: Option<AnyView>,
+) -> AnyView {
+    let (name, tag) = split_heading_tag(content);
+    let mut content = match replaced {
+        true => vec![
+            view! { <s>{plain_text(&name)}</s><span class="sr-only">" (replaced)"</span> }
+                .into_any(),
+        ],
+        false => vec![view! { <span class="feature-name">{inlines(&name)}</span> }.into_any()],
+    };
+    if let Some(tag) = tag {
+        content.push(" ".into_any());
+        content.push(view! { <span class="ability-tag">{tag}</span> }.into_any());
+    }
+    let level = Level {
+        element: 3,
+        printed: 3,
+    };
+    let heading = heading(
+        level,
+        Some(heading_dom_id(anchor)),
+        None,
+        Some("power-name"),
+        content,
+    );
+    let tail = tail.map(|tail| {
+        view! { <span class="power-leader" aria-hidden="true"></span>{tail} }
+    });
+    view! { <div class="power-head feature-head" class:is-replaced=replaced>{heading}{tail}</div> }
+        .into_any()
 }
 
 /// The leader and `Level N` at the right of a head. Nothing when there is no level.
@@ -1537,7 +1575,7 @@ pub fn RichBody(
     /// Views that the page draws among the top-level blocks: each goes before the block at its
     /// index, and one at `body.len()` goes at the end (#739).
     #[prop(optional_no_strip)]
-    inserts: Vec<(usize, Callback<(), AnyView>)>,
+    inserts: Inserts,
     #[prop(optional)] companion_sheet: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {

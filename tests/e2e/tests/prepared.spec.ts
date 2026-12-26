@@ -56,11 +56,13 @@ test("Prepared Cast Iron opens from disk, searches and opens an entry", async ({
   // It names its version and says where the website and a newer file are. The parts that need a
   // server are not there.
   await page.goto(at("#/settings"));
-  await expect(page.getByTestId("shell-version")).toHaveText(distRelease());
+  await page.locator("main").getByRole("link", { name: `Prepared Cast Iron ${distRelease()}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "About Prepared Cast Iron" })).toBeVisible();
+  await expect(page.getByTestId("shell-version")).toHaveText(new RegExp(`^${distRelease()}( · \\d+ \\w+ \\d{4})?$`));
   await expect(page.getByTestId("library-version")).toContainText(distManifest().corpus_tag!);
-  await expect(page.getByRole("link", { name: "Look for a newer file" })).toHaveAttribute("href", RELEASES);
-  await expect(page.getByRole("link", { name: "Install the app that updates" })).toHaveAttribute("href", WEBSITE);
-  await expect(page.getByRole("button", { name: /Check now|Install app|Request persistent storage/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Look for a newer file/ })).toHaveAttribute("href", RELEASES);
+  await expect(page.getByRole("link", { name: /^Install the app that updates/ })).toHaveAttribute("href", WEBSITE);
+  await expect(page.getByRole("button", { name: /Check now|Install as an app|Request persistent storage/ })).toHaveCount(0);
   await expect(page.locator("main .error:visible")).toHaveCount(0);
 
   // A link for another player leads to the website and not to the path of this file.
@@ -101,7 +103,7 @@ test("Prepared Cast Iron reads without storage and says once that it keeps nothi
     const heading = page.getByRole("heading", { level: 1 });
     await expect(heading).toBeVisible();
     // Wait for the page to finish its reads, which is when an error would appear.
-    await expect(page.locator("main")).toHaveText(/Categories|1d6 points of fire damage|Version/);
+    await expect(page.locator("main")).toHaveText(/Categories|1d6 points of fire damage|Legal and attribution/);
     await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
     await expect(page.locator("main [role=alert]:visible")).toHaveCount(0);
     expect((await notice.boundingBox())!.x).toBeCloseTo((await heading.boundingBox())!.x, 0);
@@ -128,14 +130,15 @@ test("A backup from the file brings stars and characters into the installed app"
   await installLibrary(app);
   await waitControlled(app);
   await expect(app.locator(".home-bookmarks > li")).toHaveCount(0);
-  await app.goto("#/settings");
   // The website names the file, and nothing of it loads before a tap.
-  const link = settings(app, "set-install").getByRole("link", { name: "Get Prepared Cast Iron" });
+  await app.goto("#/settings/about");
+  const link = settings(app, "about-device").getByRole("link", { name: /^Prepared Cast Iron/ });
   await expect(link).toHaveAttribute("href", RELEASES);
+  await app.goto("#/settings");
   const chooser = app.waitForEvent("filechooser");
   await settings(app, "set-backup").getByRole("button", { name: "Restore a backup" }).click();
   await (await chooser).setFiles({ name: "backup.json", mimeType: "application/json", buffer: backup });
-  await settings(app, "set-backup").getByRole("button", { name: "Restore", exact: true }).click();
+  await app.getByRole("dialog").getByRole("button", { name: "Restore", exact: true }).click();
   await expect(settings(app, "set-backup").getByRole("status")).toContainText("Backup restored.");
   await app.goto("#/");
   await expect(app.locator(".home-bookmarks > li")).toHaveCount(1);

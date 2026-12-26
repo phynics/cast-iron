@@ -35,7 +35,7 @@ use crate::views::{
     quick_search::{QuickSearch, QuickSearchButton, QuickSearchLayer},
     recent::{self, Recent},
     search::Search,
-    settings::Settings,
+    settings::{About, Settings},
     spells::{self, SpellListView, SpellsHub},
 };
 use cast_iron_schema::{NotesSince, notes_since};
@@ -88,6 +88,8 @@ pub struct AppCtx {
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
     pub shell_update: RwSignal<Option<ShellUpdate>>,
+    /// Whether an app update waits is known: it was there when the app started, or it was not.
+    pub shell_asked: RwSignal<bool>,
     /// A library update just finished. The Reader that opens on the new library takes this.
     pub library_updated: RwSignal<bool>,
     /// The app version and shell hash that the controlling service worker reports, once it
@@ -312,6 +314,7 @@ pub fn App() -> impl IntoView {
         recents: RwSignal::new(Vec::new()),
         app_check: RwSignal::new(AppCheck::Idle),
         shell_update: RwSignal::new(None),
+        shell_asked: RwSignal::new(SINGLE_FILE),
         library_updated: RwSignal::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
@@ -345,12 +348,19 @@ pub fn App() -> impl IntoView {
         if SINGLE_FILE {
             return;
         }
+        let waits = std::rc::Rc::new(std::cell::Cell::new(false));
+        let found = waits.clone();
         let result = js::register_service_worker(move || {
+            found.set(true);
             spawn_local(async move {
                 app.shell_update.set(Some(ShellUpdate::read().await));
+                app.shell_asked.set(true);
             });
         })
         .await;
+        if !waits.get() {
+            app.shell_asked.set(true);
+        }
         match result {
             Ok(true) => {}
             Ok(false) => leptos::logging::warn!("service workers are not supported here"),
@@ -503,6 +513,7 @@ fn Reader(library: Library) -> impl IntoView {
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
     views::encounter::Session::provide();
+    views::race_cart::Session::provide();
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new
@@ -545,7 +556,9 @@ fn Reader(library: Library) -> impl IntoView {
             // So does choosing an archetype filter on the class page that is on screen.
             || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
             // So does choosing a group or a filter in the Options section (#739).
-            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route));
+            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route))
+            // So does narrowing the alternate traits of a race (#1104).
+            || previous.as_ref().is_some_and(|p| p.only_race_differs(&route));
         // A burst can leave us at the same address on a different history entry (#778).
         // That entry gets its own arrival, including its own Back/Forward offset.
         let within_search =
@@ -762,7 +775,7 @@ fn section_of(current: &Route, held: &Held) -> Option<&'static str> {
         | Route::Dice
         | Route::FractionalBonuses
         | Route::Encounter => "Tools",
-        Route::Settings | Route::Diagnostics | Route::Legal => "Settings",
+        Route::Settings | Route::About | Route::Diagnostics | Route::Legal => "Settings",
         Route::Search { .. } | Route::NotFound(_) => return None,
     })
 }
@@ -807,6 +820,7 @@ fn NavLink(label: &'static str, route: Route) -> impl IntoView {
 fn static_title(route: &Route) -> Option<&'static str> {
     match route {
         Route::Settings => Some("Settings"),
+        Route::About => Some(views::settings::ABOUT),
         Route::Diagnostics => Some("Diagnostics"),
         Route::Legal => Some("Legal and attribution"),
         Route::NotFound(_) => Some("Page not found"),
@@ -985,6 +999,7 @@ fn RouteView() -> impl IntoView {
         }
         Route::Encounter => view! { <views::encounter::EncounterBuilder /> }.into_fresh(),
         Route::Settings => view! { <Settings /> }.into_fresh(),
+        Route::About => view! { <About /> }.into_fresh(),
         Route::Diagnostics => view! { <Diagnostics /> }.into_fresh(),
         Route::Legal => view! { <Legal /> }.into_fresh(),
         Route::NotFound(_) => view! { <NotFound /> }.into_fresh(),
@@ -1124,7 +1139,12 @@ mod tests {
 
     #[test]
     fn settings_pages_and_pages_without_a_tab() {
-        for settings in [Route::Settings, Route::Diagnostics, Route::Legal] {
+        for settings in [
+            Route::Settings,
+            Route::About,
+            Route::Diagnostics,
+            Route::Legal,
+        ] {
             assert_eq!(tab(&settings), Some("Settings"), "{settings:?}");
         }
         // Tools holds the quick rule links and interactive tool pages.

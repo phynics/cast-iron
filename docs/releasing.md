@@ -29,7 +29,7 @@ app version. Settings shows both.
 
 ## What the changelog says
 
-`sources/changelog.toml` is the only place where the changes for readers are written. Settings shows it,
+`sources/changelog.toml` is the only place where the changes for readers are written. About shows it,
 and the GitHub release copies it.
 
 - **Who and when:** the pull request that makes the change adds the line. A corpus pin sets `corpus`
@@ -239,7 +239,7 @@ Do not switch to publishing from a branch folder, which would publish the source
 
    The response has `Content-Type: application/gzip` and no `Content-Encoding`. Its length and SHA-256 are
    the `bytes` and `sha256` of its row in the manifest.
-4. Check a profile that had the previous release. In Settings, check for an app update and reload when
+4. Check a profile that had the previous release. In Settings, **About Cast Iron**, check for an app update and reload when
    offered. The library update is a separate step. Stars, active books and offline reading must survive
    both, and Settings must show the notes of the release.
 5. If a live check fails, do not create the tag. The fix can go out under the same version: promote it

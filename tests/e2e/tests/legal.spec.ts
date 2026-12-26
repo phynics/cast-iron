@@ -41,12 +41,13 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   await page.goto("#/settings");
   await page.getByRole("main").getByRole("link", { name: "Legal and attribution", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Legal and attribution" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Contact the maintainer" }))
+  await expect(page.getByRole("main").getByRole("link", { name: "GitHub Issues", exact: true }))
     .toHaveAttribute("href", "https://github.com/phynics/cast-iron/issues");
 
-  // The contents list names every section, in page order, and a link moves focus to its heading.
-  const contents = page.getByRole("navigation", { name: "On this page" });
-  await expect(contents.getByRole("heading", { level: 2, name: "On this page" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("href", "#/settings");
+
+  // The index names every section, in page order, and a link moves focus to its heading.
+  const contents = page.getByRole("navigation", { name: "Sections" });
   const headings = await page.locator("main h2[id]").evaluateAll((nodes) =>
     nodes.map((node) => ({ id: node.id, text: node.textContent })),
   );
@@ -54,6 +55,7 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   await expect(contents.getByRole("link")).toHaveText(headings.map((heading) => heading.text!));
   await contents.getByRole("link", { name: "Dataset" }).click();
   await expect(page.locator("#dataset")).toBeFocused();
+  await expect(contents.locator("[aria-current]")).toHaveText("Dataset");
   await expect(page).toHaveURL(/#\/legal$/);
 
   // Nothing that a notice needs is folded: the Community Use notice and the Product Identity

@@ -341,7 +341,7 @@ installedTest("The old #/books/active address opens Manage books and writes the 
 installedTest("Settings links to Manage books", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/settings");
-  const link = page.getByRole("link", { name: "Manage books", exact: true });
+  const link = page.getByRole("main").getByRole("link", { name: /^Books \d+ of \d+$/ });
   await expect(link).toHaveAttribute("href", "#/books/manage");
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: "Manage books", exact: true })).toBeVisible();

@@ -1005,7 +1005,9 @@ mod tests {
             Some(LegacyBook::default())
         );
     }
-    use cast_iron_schema::books::{contents_roots, linked_kind, listed_children, shows_in_contents};
+    use cast_iron_schema::books::{
+        contents_roots, linked_kind, listed_children, shows_in_contents,
+    };
 
     fn node(title: &str, entry: Option<&str>, children: Vec<BookNode>) -> BookNode {
         BookNode {
