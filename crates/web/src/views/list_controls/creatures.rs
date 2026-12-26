@@ -496,6 +496,7 @@ pub(in crate::views) fn empty(
     a: &Facets,
     name: &str,
     book: Option<&str>,
+    scope: crate::views::stat_search::Scope,
 ) -> AnyView {
     let mut ways = Vec::new();
     let mut offer = |label: &str, choices: Facets, query: &str| {
@@ -540,7 +541,12 @@ pub(in crate::views) fn empty(
         }
     }
     if !name.is_empty() {
-        offer("Clear the name", a.clone(), "");
+        let clear = if scope.active.get() {
+            "Clear the stat block search"
+        } else {
+            "Clear the name"
+        };
+        offer(clear, a.clone(), "");
     }
     let plain: Facets = a
         .iter()
@@ -566,6 +572,7 @@ pub(in crate::views) fn empty(
     }
     view!{
         <p>{line}</p>
+        {scope.suggestion()}
         {(!ways.is_empty()).then(||rows(ways))}
         <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>"Manage books"</a></p>
     }.into_any()

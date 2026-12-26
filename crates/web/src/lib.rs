@@ -82,6 +82,7 @@ mod single_file;
 mod spell_row;
 mod spell_table;
 mod spellcasting;
+mod stat_search;
 mod store;
 mod summon;
 mod theme;

@@ -11,7 +11,8 @@ area: search
 # Creature lists match the terrain and climate of one printed habitat, 2026-12-26
 
 A GM chooses each creature and its quantity. Neither list rolls an encounter. Both lists find
-words of the name in any order and keep that name when the GM resets the filters.
+words of the name in any order. Resetting the filters keeps the query and the choice of Name or
+[Stat block](2026-12-26-creature-stat-block-search.md).
 
 The compiler reads only Environment rows of creature stat blocks. It keeps the text beside its
 alternatives in a list-only facet. The existing index shares identical strings, travels with the

@@ -138,6 +138,7 @@ fn tagged_row(
     tag: &RowTag,
     book: Option<String>,
     feats: Option<&FeatRows>,
+    evidence: Option<AnyView>,
 ) -> impl IntoView + use<> {
     let text = |class: &'static str, text: &str| {
         let text = text.to_string();
@@ -164,6 +165,7 @@ fn tagged_row(
             {needs}
             {text("row-source", book.as_deref().unwrap_or_default())}
             {text("row-environment", &tag.environment)}
+            {evidence}
         </li>
     }
 }
@@ -1390,6 +1392,9 @@ pub(crate) fn AzList(
     /// its own there, because a press adds that one.
     #[prop(optional_no_strip)]
     adds: Option<Adds>,
+    /// One result per matching entry, with links to each matching stat set.
+    #[prop(optional_no_strip)]
+    matches: Option<super::stat_search::Matches>,
     /// What each row says beside its name, for a kind whose rows stand in columns.
     #[prop(optional_no_strip)]
     tags: Option<Shared<Vec<RowTag>>>,
@@ -1415,10 +1420,29 @@ pub(crate) fn AzList(
         let source_titles = source_titles.clone();
         let adds = adds.clone();
         move |indices: &[usize]| {
+            let evidence = |i: usize| matches.as_ref().map(|m| m.lines(&stubs[i].id));
             if let Some(adds) = &adds {
                 let rows = indices.iter();
-                let rows = rows.map(|&i| view! { <li>{adds.row(i, &stubs[i], tags.as_ref().map(|tags| &tags[i]))}</li> }.into_any());
+                let rows = rows.map(|&i| {
+                    let row = adds.row(i, &stubs[i], tags.as_ref().map(|tags| &tags[i]));
+                    view! { <li>{row}{evidence(i)}</li> }.into_any()
+                });
                 return rows.collect();
+            }
+            // Every printing can match a different line. Keep its own name and book beside it.
+            if matches.is_some() {
+                return indices
+                    .iter()
+                    .map(|&i| {
+                        let tag = tags
+                            .as_ref()
+                            .map(|tags| &tags[i])
+                            .cloned()
+                            .unwrap_or_default();
+                        tagged_row(&stubs[i], &tag, source_titles[i].clone(), None, evidence(i))
+                            .into_any()
+                    })
+                    .collect();
             }
             // Only the open letter needs comparison facts. Keep the row links available while
             // their summaries are read from the installed library.
@@ -1544,7 +1568,7 @@ pub(crate) fn AzList(
                     let source = source_titles[i].clone();
                     if let Some(tags) = &tags {
                         let book = show_source.then_some(source).flatten();
-                        let row = tagged_row(stub, &tags[i], book, feats.as_ref());
+                        let row = tagged_row(stub, &tags[i], book, feats.as_ref(), None);
                         rendered.push(row.into_any());
                         continue;
                     }

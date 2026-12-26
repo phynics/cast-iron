@@ -660,3 +660,41 @@ test("Climate-only alternatives stay independent of the following terrain", asyn
     await expect(main.locator(".kind-row")).toContainText(`${environment(name)} · broad habitat`);
   }
 });
+
+test("Stat block search keeps linked sets beside printed habitats through filters and Back", async ({ page }) => {
+  const main = page.locator("main");
+  const scope = main.getByRole("radio", { name: "Stat block" });
+  const query = main.getByRole("searchbox", { name: "Find in stat blocks" });
+  const terms = "4d10+30 constrict";
+  const href = "#/entry/ref/monster/waldgeist?a=stat-possessed-tree";
+  const link = main.locator(`.stat-matches a[href="${href}"]`);
+  const row = main.locator(`li:has(> .stat-matches a[href="${href}"])`);
+  for (const path of ["#/browse/kind/creature", "#/quick/encounter/creatures"]) {
+    await page.goto(path);
+    await main.getByRole("searchbox", { name: "Find by name" }).fill(terms);
+    await button(main, "Search stat blocks").click();
+    await expect(link).toContainText("Possessed Tree", { timeout: 30_000 });
+    await coldForest(page);
+    await expect(scope).toBeChecked();
+    await expect(main.getByRole("link", { name: /^Clear the stat block search/ })).toBeVisible();
+    await main.getByRole("link", { name: /^Include broad habitats/ }).click();
+    await expect(row).toContainText("any forests · broad habitat");
+    await expect(link.locator("mark")).toContainText([/constrict/i]);
+    await link.click();
+    await expect(page.locator("#h-stat-possessed-tree")).toBeInViewport();
+    await page.goBack();
+    await expect(query).toHaveValue(terms);
+    await expect(row).toContainText("any forests · broad habitat");
+    await main.getByRole("link", { name: "Reset filters" }).click();
+    await expect(button(main, "Terrain: Any")).toBeVisible();
+    await expect(scope).toBeChecked();
+    await expect(query).toHaveValue(terms);
+    await page.goBack();
+    await expect(row).toContainText("any forests · broad habitat");
+    if (path.includes("encounter")) {
+      await row.locator(".encounter-sets summary").click();
+      await add(page, "Possessed Tree");
+      await expect(list(page).locator(".encounter-foot")).toContainText("1,600 XP");
+    }
+  }
+});
