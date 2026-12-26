@@ -126,6 +126,11 @@ test("A backup from the file brings stars and characters into the installed app"
   const saved = page.waitForEvent("download");
   await settings(page, "set-backup").getByRole("button", { name: "Save a backup" }).click();
   const backup = fs.readFileSync((await (await saved).path())!);
+  const data = JSON.parse(backup.toString());
+  expect(data.stars).toEqual([
+    expect.objectContaining({ id: "ref/spell/fireball", title: "Fireball", kind: "spell" }),
+  ]);
+  expect(data.tools.attack_routine).toEqual(JSON.parse(CHARACTERS));
 
   await goOnline(context, server);
   const app = await context.newPage();
@@ -142,8 +147,16 @@ test("A backup from the file brings stars and characters into the installed app"
   await (await chooser).setFiles({ name: "backup.json", mimeType: "application/json", buffer: backup });
   await app.getByRole("dialog").getByRole("button", { name: "Restore", exact: true }).click();
   await expect(settings(app, "set-backup").getByRole("status")).toContainText("Backup restored.");
-  await app.goto("#/");
+  expect(await storedMeta(app, "attack_routine_weapons")).toBe(CHARACTERS);
+
+  // The status can appear before Back removes the restore sheet's history entry.
+  // Going Home during that step can land us back on Settings.
+  await expect.poll(() => app.evaluate(() => Boolean(history.state?.dialog))).toBe(false);
+  await app.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home", exact: true }).click();
+  await expect(app).toHaveURL(/#\/$/);
   await expect(homeStars(app).getByRole("listitem")).toHaveCount(1);
   await expect(homeStars(app)).toContainText("Fireball");
-  expect(await storedMeta(app, "attack_routine_weapons")).toBe(CHARACTERS);
+  await homeStars(app).getByRole("link", { name: "Fireball", exact: true }).click();
+  await expect(app.getByRole("heading", { level: 1, name: "Fireball", exact: true })).toBeVisible();
+  await expect(app.getByRole("button", { name: "Star Fireball", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
