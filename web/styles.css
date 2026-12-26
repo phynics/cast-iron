@@ -13719,6 +13719,12 @@ button.cast-cell:enabled {
     padding-block: var(--space-1);
   }
 
+  /* The alphabet disappears above short results. Anchoring to a creature row
+     would scroll the page when the reader ticks a type in the side column. */
+  .creature-list .kind-list {
+    overflow-anchor: none;
+  }
+
   .kind-list[data-kind="creature"] .entry-list > .kind-row {
     grid-template-columns: minmax(0, 1fr) 4rem 10rem 6rem 11rem;
   }

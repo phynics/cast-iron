@@ -29,6 +29,7 @@ app = [
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
   "On phones, choose creature types, terrain and a CR range together, then apply them in one step.",
   "When you filter by CR, you can open the creatures left out because they have no rating.",
+  "On wide screens, checking a box under Choose several in Creatures keeps the page in place.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
