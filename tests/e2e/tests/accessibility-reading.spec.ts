@@ -68,26 +68,19 @@ test("Keyboard reading traverses a complete subsystem offline and preserves book
   await openBookEntry(page, book, target.id, { keys: true });
   await expect(page.locator("h1")).toHaveText(target.title);
   const start = page.url();
-  const contents = page.locator(".article-contents");
-  await contents.locator("summary").press("Enter");
-  // The disclosure opens on the key event; read its links only once they are exposed. WebKit can
-  // run the next evaluation before the toggle, which returns no links at all. This assertion checks
-  // that the disclosure opened. `openBookEntry` waits out the route's pending focus frame, so the
-  // Enter is not lost to <main> (#121).
-  await expect(contents).toHaveJSProperty("open", true);
+  // The index is a column beside the text at this width. Its first row is the top of the page.
+  const contents = page.locator("#page-index-panel");
   await expect(contents.getByRole("link").first()).toBeVisible();
   // The reader derives a heading id even when the compiler stored no explicit anchor.
   const ids = await page.locator(".rich :is(h2,h3,h4,h5,h6)[id]").evaluateAll((els) => els.map((el) => el.id));
-  const links = await contents.getByRole("link").evaluateAll((els) => els.map((a) => ({ href: a.getAttribute("href")!, text: a.textContent! })));
+  const links = await contents.locator("a[href*='a=']").evaluateAll((els) => els.map((a) => ({ href: a.getAttribute("href")!, text: a.textContent! })));
   expect(ids.length).toBeGreaterThan(10);
   // The reader namespaces every rendered id, and derives one for an unanchored heading.
   const anchors = links.map((link) => new URLSearchParams(link.href.split("?")[1]).get("a")!);
   expect(anchors).toEqual(ids.map((id) => (id.startsWith("h-") ? id.slice(2) : id)));
-  // Every contents stop must reach a uniquely rendered section of this subsystem.
+  // Every row of the index must reach a uniquely rendered section of this subsystem.
   for (const [index] of links.entries()) {
-    const disclosure = page.locator(".article-contents");
-    if (!(await disclosure.evaluate((e: HTMLDetailsElement) => e.open))) await disclosure.locator("summary").press("Enter");
-    await disclosure.locator(`a[href="${links[index].href}"]`).press("Enter");
+    await contents.locator(`a[href="${links[index].href}"]`).press("Enter");
     await expect.poll(() => page.evaluate((anchor) => {
       const el = document.getElementById(`h-${anchor}`);
       if (!el) return false;

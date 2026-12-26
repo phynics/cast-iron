@@ -291,9 +291,8 @@ test("Rules text search opens the matched heading and article contents link to r
   const headings = headingAnchors(entry);
   await page.locator(`.results .hit-link[href="${href}"]:visible`).first().click();
   await expect(page.getByRole("heading", { level: 1, name: entry.title })).toBeVisible();
-  await expect(page.locator(".article-contents")).toBeVisible();
-  const contents = page.locator(".article-contents");
-  await contents.locator("summary").click();
+  const contents = page.locator("#page-index-panel");
+  await expect(contents).toBeVisible();
   const tocHrefs = await contents.getByRole("link").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).hash));
   for (const heading of headings) expect(tocHrefs).toContain(`#/entry/${id}?a=${heading.anchor}`);
   await contents.getByRole("link").filter({ hasText: new RegExp(escape(headings.find((heading) => heading.anchor === anchor)!.text), "i") }).first().click();
@@ -304,18 +303,17 @@ test("Rules text search opens the matched heading and article contents link to r
   }, anchor)).toBe(true);
 });
 
-test("Article contents lists sections, not its source books", async ({ page }) => {
-  // A class page has an index instead of this disclosure (class-sections.spec.ts), so
-  // the check reads an article that has both a publication-name heading and four other sections.
+test("The index lists sections, not its source books", async ({ page }) => {
+  // The check reads an article that has both a publication-name heading and four other sections.
   const publicationTitles = new Set<string>(
     corpus.catalog.sources.map((source: { title: string }) => source.title.trim().toLowerCase()),
   );
   const headingTitles = (entry: Entry) =>
     bodyHeadings(entry).map((heading) => heading.text.trim()).filter(Boolean);
   const article = firstEntry("an article with a publication-name heading and four sections", (entry) =>
-    // A class, a prestige class and a race are left out: their pages may have an index
-    // instead of this disclosure (class-sections.spec.ts, race-page.spec.ts).
-    entry.kind !== "class" && entry.kind !== "prestige_class" && entry.kind !== "race" &&
+    // A class, a prestige class and a race name the rows of their index in their own way
+    // (class-sections.spec.ts, race-page.spec.ts), and a creature has no index.
+    entry.kind !== "class" && entry.kind !== "prestige_class" && entry.kind !== "race" && entry.kind !== "creature" &&
     headingTitles(entry).length >= 4 &&
     // A longer list leaves out its deepest levels (the next test).
     headingTitles(entry).length <= 80 &&
@@ -324,17 +322,17 @@ test("Article contents lists sections, not its source books", async ({ page }) =
   const sections = headingTitles(article).filter((title) => !publicationTitles.has(title.toLowerCase()));
   await page.goto(`#/entry/${article.id}`);
   await expect(page.getByRole("heading", { level: 1, name: article.title })).toBeVisible();
-  const contents = page.locator(".article-contents");
-  await expect(contents).toBeVisible();
-  await contents.locator("summary").click();
-  const labels = (await contents.getByRole("link").allInnerTexts()).map((label) => label.trim());
+  const names = page.locator("#page-index-panel a > span:first-child");
+  await expect(names.first()).toBeVisible();
+  // The first row is the top of the page.
+  const labels = (await names.allInnerTexts()).map((label) => label.trim()).slice(1);
   // The whole list, in order: every heading of the article except the publication names.
   expect(labels).toEqual(sections);
   // A source attribution heading is not a section of the article.
   expect(labels.filter((label) => named.includes(label))).toEqual([]);
 });
 
-test("The article contents of a very long page lists its main sections only, and a deep address still opens", async ({ page }) => {
+test("The index of a very long page lists its main sections only, and a deep address still opens", async ({ page }) => {
   // Effect Words has more than 200 headings, and dozens of them read only `Boost` (#985).
   const id = "ref/carried/ultimate-magic/rules/words-of-power/effect-words";
   await page.goto(`#/entry/${id}?a=corrosive-bolt`);
@@ -342,9 +340,7 @@ test("The article contents of a very long page lists its main sections only, and
     const top = document.getElementById("h-corrosive-bolt")?.getBoundingClientRect().top ?? -1;
     return top >= 0 && top < innerHeight / 2;
   })).toBe(true);
-  const contents = page.locator(".article-contents");
-  await contents.locator("summary").click();
-  const labels = (await contents.getByRole("link").allInnerTexts()).map((label) => label.trim());
+  const labels = (await page.locator("#page-index-panel a > span:first-child").allInnerTexts()).map((label) => label.trim()).slice(1);
   expect(labels.length).toBeGreaterThanOrEqual(4);
   expect(labels.length).toBeLessThanOrEqual(80);
   // The one main section that explains a boost stays. The `Boost` under each word does not.
@@ -679,18 +675,16 @@ test("Duplicate heading keys scroll to their own section and old anchor URLs sti
   // The rendered ids are exactly the keys the corpus implies, in order.
   const ids = await page.locator(".rich :is(h2,h3,h4,h5,h6)[id]").evaluateAll((els) => els.map((e) => e.id));
   expect(ids).toEqual(keyed.filter((heading) => heading.key !== null).map((heading) => `h-${heading.key}`));
-  const contents = page.locator(".article-contents");
+  const contents = page.locator("#page-index-panel");
   await expect(contents).toBeVisible();
-  const links = contents.getByRole("link").filter({ hasText: new RegExp(`^${escape(repeated)}$`) });
-  await contents.locator("summary").click();
+  const links = contents.getByRole("link").filter({ hasText: new RegExp(`^${escape(repeated)}\\s*$`) });
   expect(await links.count()).toBe(anchors.length);
   for (let i = 0; i < anchors.length; i++) {
     const href = (await links.nth(i).getAttribute("href"))!;
     expect(new URLSearchParams(href.split("?")[1]).get("a")).toBe(anchors[i]);
   }
-  // Every duplicate scrolls into view from the contents list.
+  // Every duplicate scrolls into view from the index.
   for (const anchor of anchors) {
-    if (!(await contents.evaluate((e: HTMLDetailsElement) => e.open))) await contents.locator("summary").click();
     await contents.locator(`a[href="#/entry/${entry.id}?a=${anchor}"]`).click();
     await expect(page.locator(`#h-${anchor}`)).toBeInViewport();
     expect(await page.evaluate((key) => {
