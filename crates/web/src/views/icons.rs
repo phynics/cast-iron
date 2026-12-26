@@ -191,6 +191,16 @@ pub fn search_field() -> impl IntoView {
     }
 }
 
+/// Lines that get shorter, for the button of the filters.
+pub fn filter() -> impl IntoView {
+    view! {
+        <svg class="filter-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M7 12h10M10 17h4"/>
+        </svg>
+    }
+}
+
 /// A close cross, for clearing a field or removing a value. CSS sizes it.
 pub fn close() -> impl IntoView {
     view! {

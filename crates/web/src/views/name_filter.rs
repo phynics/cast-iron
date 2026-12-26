@@ -10,7 +10,7 @@ use crate::views::util::Shared;
 use leptos::prelude::*;
 
 /// What the field of a list page says.
-pub const FILTER_BY_NAME: &str = "Filter this list by name";
+pub const FILTER_BY_NAME: &str = "Find by name";
 
 /// The labelled field; `label` is also its placeholder. `text` is the name the route holds. `with_name` gives the route that the
 /// new text belongs to, from the route as it is at that moment, not as it was when the field was
@@ -49,6 +49,7 @@ fn field(label: String, text: Signal<String>, with_name: Shared<WithName>) -> An
     view! {
         <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
             <label class="sr-only" for="list-filter">{label.clone()}</label>
+            {crate::views::icons::search_field()}
             <input
                 id="list-filter"
                 type="search"

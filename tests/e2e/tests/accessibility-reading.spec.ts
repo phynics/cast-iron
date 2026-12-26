@@ -409,8 +409,8 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("#/spells/Wizard/3");
     await expect(page.locator(".filter-btn").first()).toBeVisible();
-    await expect(page.locator(".level-nav .lvl").first()).toBeVisible();
-    const controls: Record<string, string> = { "filter button": ".filter-btn", "level tab": ".level-nav a.lvl:not([aria-current])" };
+    await expect(page.locator(".level-strip .lvl").first()).toBeVisible();
+    const controls: Record<string, string> = { "filter button": ".filter-btn", "level tab": ".level-strip a.lvl:not([aria-current])" };
     for (const [name, selector] of Object.entries(controls)) {
       const { border, width } = await edge(selector);
       expect(width, `${name} has a border`).not.toBe("0px");
@@ -514,7 +514,7 @@ test("Keyboard focus stays on the page when a press takes its button away or kee
   await expect(verify).toBeFocused();
 });
 
-test("Keyboard focus going up a letter page stays clear of the letter bar (#983)", async ({ page, browserName }) => {
+test("Keyboard focus going up a letter page stays clear of the bar over the rows (#983)", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "WebKit leaves links out of the Tab order by default.");
   await installLibrary(page);
   await waitControlled(page);
@@ -531,7 +531,7 @@ test("Keyboard focus going up a letter page stays clear of the letter bar (#983)
       await page.keyboard.press("Shift+Tab");
       const { top, bar } = await page.evaluate(() => ({
         top: document.activeElement!.getBoundingClientRect().top,
-        bar: document.querySelector(".letter-nav")!.getBoundingClientRect().bottom,
+        bar: document.querySelector(innerWidth < 1024 ? ".list-strip" : "header.app-header")!.getBoundingClientRect().bottom,
       }));
       expect(top, `step ${step} at ${width} px`).toBeGreaterThanOrEqual(bar - 1);
     }
@@ -644,7 +644,9 @@ test("Large text gives a field and a name the room that the control beside it to
   await expect(page.locator(".spell-name").first()).toBeVisible();
   await allSpellRows(page);
   expect(await cut(".spell-name")).toEqual([]);
-  await page.locator(".lvl-density button").click();
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.getByRole("button", { name: "Compact", exact: true }).click();
+  await page.keyboard.press("Escape");
   expect(await cut(".spell-name")).toEqual([]);
   expect(await overflow()).toBeLessThanOrEqual(0);
 
@@ -681,11 +683,10 @@ test("Large text gives a field and a name the room that the control beside it to
   await expect(page.locator("#filters-panel")).toBeVisible();
   expect(await overflow(), "open filters").toBeLessThanOrEqual(0);
 
-  // A menu that opens under the edge of the view shows its first choice.
+  // The sheet of the filters shows its first choice.
   await page.goto("#/browse/kind/spell");
-  await expect(page.locator(".filter-btn").first()).toBeVisible();
-  await page.locator(".filter-btn").first().click();
-  await expect(page.locator(".filter-panel:not([hidden])").locator("input, .choice-row").first()).toBeInViewport({ ratio: 0.99 });
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await expect(page.locator("dialog[open]").locator(".sheet-chip, .tool-row").first()).toBeInViewport({ ratio: 0.99 });
 });
 
 test("Large text in a short view lets the pinned bars scroll away with the page (#979)", async ({ page }) => {
@@ -708,7 +709,7 @@ test("Large text in a short view lets the pinned bars scroll away with the page 
     return 1 - covered.reduce((sum, each) => sum + each, 0) / innerHeight;
   }, bar);
   const pages = [
-    { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".letter-nav" },
+    { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".list-strip" },
     { route: "#/entry/ref/class/wizard", ready: ".progression-table", bar: ".page-index-bar" },
   ];
   for (const { route, ready, bar } of pages) {

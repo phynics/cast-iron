@@ -316,6 +316,9 @@ pub fn FilterMenuButton(
     narrowed: Signal<bool>,
     /// True when a choice just opened this page: take focus, so the reader keeps their place.
     focus: bool,
+    /// The button shows its group alone while nothing is chosen: `CR` for `CR: All CRs`.
+    #[prop(optional)]
+    short: bool,
 ) -> impl IntoView {
     if focus {
         // The button is disabled while the choices load, and a disabled button cannot take focus.
@@ -331,11 +334,13 @@ pub fn FilterMenuButton(
         });
     }
     let label = Memo::new(move |_| {
-        split_label(
-            &text
-                .get()
-                .unwrap_or_else(|| format!("{}: Loading…", spec.group)),
-        )
+        let whole = text.get();
+        if short && !narrowed.get() {
+            // `Choose several` names no group.
+            let words = whole.filter(|text| !text.starts_with(spec.group));
+            return split_label(words.as_deref().unwrap_or(spec.group));
+        }
+        split_label(&whole.unwrap_or_else(|| format!("{}: Loading…", spec.group)))
     });
     view! {
         <button
@@ -345,6 +350,8 @@ pub fn FilterMenuButton(
             class:filter-btn-on=move || narrowed.get()
             aria-expanded=move || state.open.get().to_string()
             aria-controls=panel_id(&spec)
+            // The whole text where the button shows a part of it.
+            aria-label=move || short.then(|| text.get()).flatten()
             disabled=move || text.with(Option::is_none)
             on:click=move |_| {
                 if state.open.get_untracked() {
@@ -383,7 +390,7 @@ pub fn menu_button(
 ) -> AnyView {
     view! {
         <div class="filter-menu">
-            <FilterMenuButton spec state text narrowed focus=false />
+            <FilterMenuButton spec state text narrowed focus=false short=true />
         </div>
     }
     .into_any()

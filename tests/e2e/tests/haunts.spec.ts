@@ -48,7 +48,8 @@ test("Haunts filter by CR on their list and in search, and a haunt without one h
   await button.click();
   const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
   // The whole scale holds every haunt but the one that prints "-".
-  await panel.getByRole("combobox", { name: "From" }).selectOption({ label: "1/8" });
+  await panel.locator(".cr-cell").first().click();
+  await panel.locator(".cr-cell").last().click();
   expect(printed.filter((cr: string | undefined) => !cr || cr === "-")).toEqual(["-"]);
   await expect(listCount).toContainText(`${count(haunts.length - 1)} of ${all}`);
   await expect(main).toContainText("1 haunt is not listed: the library has no CR for it.");
