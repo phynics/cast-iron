@@ -587,3 +587,101 @@ test("Fighter shows each trade at its level and keeps Combine with independent o
   await expect(page.locator(".cart-items b")).toHaveText("Two-Handed Fighter");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+test("A gain can precede its cost or stand alone in the class table", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, "ref/class/rogue", 390);
+  await action(page, "Roof Runner").click();
+  await expect(special(page, 2)).toHaveText("Evasion, rogue talent, Tumbling Descent");
+  await expect(special(page, 3).locator("s")).toHaveText("trap sense +1");
+  await expect(page.locator(".progression-table").getByRole("link", { name: "Tumbling Descent" })).toHaveCount(1);
+  await special(page, 2).getByRole("link").click();
+  await expect(page.locator('.feature-head [id$="--tumbling-descent"]')).toBeInViewport();
+
+  await openClass(page, FIGHTER, 1280);
+  await action(page, "Brawler").click();
+  for (const [level, title] of [[2, "Close Control"], [3, "Close Combatant"], [9, "No Escape"], [13, "Stand Still"]] as const) {
+    await expect(special(page, level).getByRole("link")).toHaveText(title);
+    await expect(page.locator(".progression-table").getByRole("link", { name: title, exact: true })).toHaveCount(1);
+  }
+  await expect(special(page, 3).locator("s")).toHaveText("Armor training 1");
+  await expect(special(page, 5).locator("s")).toHaveText("Weapon training 1");
+  await expect(special(page, 13).locator("s")).toHaveText("Weapon training 3");
+});
+
+test("Replacement rules include their subsections and follow any retained base rules", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, "ref/class/cleric", 1280);
+  await action(page, "Forgemaster").click();
+  const body = page.locator(".entry > .rich");
+  const strong = body.locator("p[data-rule-prose] > strong");
+  for (const rune of ["Ancient Splendor", "Deathstrike", "Durability", "Featherlight", "Forgemaster's Blessing",
+    "Glowglyph", "Spellguard", "Thief-Curse", "Tracer"]) {
+    await expect(strong.filter({ hasText: new RegExp(`^${rune}$`) })).toHaveCount(1);
+  }
+  await expect(body).toContainText("the cleric may sense its location at will");
+  await expect(special(page, 5).getByRole("link", { name: "Master Smith" })).toBeVisible();
+
+  await openClass(page, "ref/class/antipaladin", 1280);
+  await action(page, "Insinuator").click();
+  await expect(strong.filter({ hasText: /^Bonded Weapon$/ })).toHaveCount(1);
+  await expect(strong.filter({ hasText: /^Outsider Servant$/ })).toHaveCount(1);
+  await expect(body).toContainText("the first special ability added to a weapon must correspond");
+  await expect(body).toContainText("the insinuator gains a new outsider servant each day");
+
+  await openClass(page, "ref/class/cavalier", 1280);
+  await action(page, "Beast Rider").click();
+  await expect(body.locator('[id$="--exotic-mount"]')).toHaveCount(1);
+  const rules = await body.innerText();
+  const original = rules.indexOf("A cavalier gains the service of a loyal and trusty steed");
+  const last = rules.indexOf("A Medium cavalier can select a zebra as a mount");
+  const gain = rules.indexOf("Exotic Mount (Ex)");
+  expect(original).toBeGreaterThan(-1);
+  expect(last).toBeGreaterThan(original);
+  expect(gain).toBeGreaterThan(last);
+  expect(rules.indexOf("At 1st level, a beast rider forms a bond")).toBeGreaterThan(gain);
+  expect(rules.indexOf("Order (Ex)")).toBeGreaterThan(gain);
+});
+
+test("Back and Forward restore picks without reviving Undo or a copied link", async ({ page, context, browserName }) => {
+  await installLibrary(page);
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-write"]);
+  await openClass(page, "ref/class/rogue", 1280);
+  await action(page, "Scout").click();
+  await menu(page, "arch-show").click();
+  await panel(page, "arch-show").getByRole("link", { name: /^Fits yours/ }).click();
+  await action(page, "Thug").click();
+  const cart = page.locator(".cart");
+  const picks = cart.locator(".cart-items b");
+  await cart.getByRole("button", { name: "Remove Scout" }).click();
+  await expect(picks).toHaveText(["Thug"]);
+  await expect(cart.locator(".cart-notice")).toContainText("Scout removed");
+  await cart.getByRole("button", { name: "Copy link" }).click();
+  const feedback = cart.getByRole("button", { name: "Link copied" }).or(cart.locator(".tool-copy"));
+  await expect(feedback).toBeVisible();
+  await page.goBack();
+  await expect(picks).toHaveText(["Scout"]);
+  await expect(cart.locator(".cart-notice")).toBeEmpty();
+  await expect(feedback).toHaveCount(0);
+  await page.goForward();
+  await expect(picks).toHaveText(["Thug"]);
+  await expect(cart.locator(".cart-notice")).toBeEmpty();
+  await expect(feedback).toHaveCount(0);
+});
+
+test("Rule links in class features retain keyboard and hover previews", async ({ page, hasTouch }) => {
+  test.skip(hasTouch, "Keyboard and mouse interaction");
+  await installLibrary(page);
+  await openClass(page, "ref/class/rogue", 1280);
+  const link = page.locator('.rich p[data-rule-prose] a[href="#/entry/ref/rule/concealment"]').first();
+  const title = page.getByRole("tooltip").locator("strong");
+  await page.keyboard.press("Tab");
+  await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await link.focus();
+  await expect(title).toHaveText("Concealment");
+  await page.keyboard.press("Escape");
+  await expect(title).toBeHidden();
+  await link.blur();
+  await link.hover();
+  await expect(title).toHaveText("Concealment");
+});

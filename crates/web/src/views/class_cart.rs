@@ -28,6 +28,7 @@ pub struct ClassPage {
     pub fits: Memo<bool>,
     printed: RwSignal<bool>,
     open: RwSignal<bool>,
+    expected: StoredValue<Vec<usize>>,
     notice: RwSignal<Option<Notice>>,
     copied: RwSignal<Option<(String, bool)>>,
 }
@@ -79,6 +80,20 @@ impl ClassPage {
         });
         let places = memo(move || shown.with(|picks| data.get_value().places(picks)));
         let fits = memo(move || !picks.with(Vec::is_empty) && current.with(|r| r.arch().cart.fits));
+        let expected = StoredValue::new(picks.get_untracked());
+        let notice = RwSignal::new(None);
+        let copied = RwSignal::new(None);
+        // Back and Forward can restore a different cart without rebuilding the class.
+        // A local edit records the expected picks before replacing the address.
+        super::util::effect(move || {
+            let now = picks.get();
+            if expected.with_value(|last| *last != now) {
+                expected.set_value(now);
+                notice.set(None);
+                copied.set(None);
+                printed.set(false);
+            }
+        });
         Self {
             data,
             current,
@@ -88,8 +103,9 @@ impl ClassPage {
             fits,
             printed,
             open: RwSignal::new(false),
-            notice: RwSignal::new(None),
-            copied: RwSignal::new(None),
+            expected,
+            notice,
+            copied,
         }
     }
 
@@ -139,6 +155,7 @@ impl ClassPage {
         if next.is_empty() {
             arch.cart.fits = false;
         }
+        self.expected.set_value(next);
         self.printed.set(false);
         self.copied.set(None);
         route::replace(&route);
@@ -441,7 +458,7 @@ impl ClassPage {
         block: &Block,
         level: Level,
         gained: Option<Option<u8>>,
-    ) -> Option<(usize, AnyView)> {
+    ) -> Option<(usize, AnyView, AnyView)> {
         let Block::Heading {
             anchor: Some(anchor),
             content,
@@ -469,9 +486,14 @@ impl ClassPage {
                 parts.push(view! { <p class="pick-by">{note}</p> }.into_any());
             }
             if !place.replaced {
-                parts.extend(rich::blocks(&feature.text));
+                parts.extend(rich::feature_prose(&feature.text));
             }
-            for (p, i) in place.here {
+            parts.into_fresh()
+        });
+        let gains = live(move || {
+            let data = self.data();
+            let mut parts = Vec::new();
+            for (p, i) in place.get().here {
                 let add = &data.additions[p][i];
                 let row = &data.rows[p];
                 parts.push(rich::class_head(
@@ -482,11 +504,11 @@ impl ClassPage {
                     false,
                 ));
                 parts.push(view! { <p class="pick-by"><a href=Route::entry(row.id.clone()).href()>{row.title.clone()}</a>" · "{row.book.clone()}</p> }.into_any());
-                parts.extend(rich::blocks(&add.body));
+                parts.extend(rich::feature_prose(&add.body));
             }
             parts.into_fresh()
         });
-        Some((data.features[at].text.len(), view))
+        Some((data.features[at].text.len(), view, gains))
     }
 
     pub fn special(self, level: u8, text: String) -> AnyView {
@@ -501,12 +523,13 @@ impl ClassPage {
                 if !out.is_empty() {
                     out.push(", ".into_any());
                 }
+                let beside = !item.name.is_empty();
                 if item.replaced {
                     out.push(
                         view! { <s>{item.name}</s><span class="sr-only">" (replaced)"</span> }
                             .into_any(),
                     );
-                } else {
+                } else if beside {
                     out.push(item.name.into_any());
                     if item.changed {
                         out.push(view! { <span class="muted">" (changed)"</span> }.into_any());
@@ -515,7 +538,10 @@ impl ClassPage {
                 for (p, i) in item.new {
                     let add = &data.additions[p][i];
                     let key = add.key.clone();
-                    out.push(view! { " "<a href=move || {self.address(Some(key.clone()))}>{add.head.name.clone()}</a> }.into_any());
+                    if beside {
+                        out.push(" ".into_any());
+                    }
+                    out.push(view! { <a href=move || {self.address(Some(key.clone()))}>{add.head.name.clone()}</a> }.into_any());
                 }
             }
             out.into_fresh()

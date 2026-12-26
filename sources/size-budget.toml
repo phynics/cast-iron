@@ -164,6 +164,6 @@ largest_file_bytes = 30970000
 # Retrying interrupted cache cleanup under the install lock and guarding delayed focus (#1142),
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
 # The class cart (#1105) adds the trade matcher for the table, in-place feature and index
-# updates, and controls for picks, swaps and shared links. Measured 5,135,338 bytes (+43,028).
-# Keep about 4 KB of room.
+# updates, and controls for picks, swaps and shared links. Measured 5,137,781 bytes (+45,471).
+# Keep the reviewed limit, leaving 2,219 bytes of room.
 wasm_bytes = 5140000

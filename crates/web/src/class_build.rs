@@ -14,6 +14,19 @@ pub struct Addition {
     pub key: String,
 }
 
+/// A feature owns its subordinate headings up to the next peer or enclosing section.
+fn section(body: &[Block], start: usize) -> &[Block] {
+    let Block::Heading { level, .. } = &body[start] else {
+        unreachable!("section starts at a heading");
+    };
+    let rest = &body[start + 1..];
+    let end = rest
+        .iter()
+        .position(|b| matches!(b, Block::Heading { level: next, .. } if next <= level))
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
 pub fn additions(entry: &RuleEntry) -> Vec<Addition> {
     feature_heads(&entry.body, entry.fields.features())
         .into_iter()
@@ -21,9 +34,8 @@ pub fn additions(entry: &RuleEntry) -> Vec<Addition> {
             let at = entry.body.iter().position(|block| {
                 matches!(block, Block::Heading { anchor: Some(a), .. } if *a == head.anchor)
             })?;
-            let body = entry.body[at + 1..]
+            let body = section(&entry.body, at)
                 .iter()
-                .take_while(|block| !matches!(block, Block::Heading { .. }))
                 .map(crate::graph::demote_headings)
                 .collect();
             let key = format!(
@@ -111,17 +123,9 @@ pub fn features(index: &[IndexRow], body: &[Block]) -> Vec<Feature> {
             let start = body
                 .iter()
                 .position(|b| matches!(b, Block::Heading {anchor: Some(a), ..} if a == key))?;
-            let Block::Heading { level, .. } = &body[start] else {
-                return None;
-            };
-            let rest = &body[start + 1..];
-            let len = rest
-                .iter()
-                .take_while(|b| !matches!(b, Block::Heading { .. }))
-                .count();
+            let text = section(body, start);
             let simple = plain
-                && !matches!(rest.get(len), Some(Block::Heading{level: next, ..}) if next > level)
-                && rest[..len].iter().all(|b| {
+                && text.iter().all(|b| {
                     matches!(
                         b,
                         Block::Paragraph { .. } | Block::List { .. } | Block::Quote { .. }
@@ -131,11 +135,7 @@ pub fn features(index: &[IndexRow], body: &[Block]) -> Vec<Feature> {
                 anchor: key.clone(),
                 name: row.name.clone(),
                 simple,
-                text: if simple {
-                    rest[..len].to_vec()
-                } else {
-                    Vec::new()
-                },
+                text: if simple { text.to_vec() } else { Vec::new() },
             })
         })
         .collect()
@@ -160,6 +160,20 @@ pub struct Place {
 impl Class {
     pub fn applies(&self, trade: &FeatureTrade) -> bool {
         trade.feature.class.as_ref().is_none_or(|id| *id == self.id)
+    }
+
+    // A multi-class archetype can give different features to the two classes.
+    fn belongs(&self, p: usize, add: &Addition) -> bool {
+        let mut mentioned = false;
+        for trade in &self.rows[p].trades {
+            if trade.by.contains(&add.head.anchor) {
+                if self.applies(trade) {
+                    return true;
+                }
+                mentioned = true;
+            }
+        }
+        !mentioned
     }
 
     pub fn places(&self, picks: &[usize]) -> Vec<Place> {
@@ -207,15 +221,7 @@ impl Class {
         if let Some(last) = places.last_mut() {
             for &p in picks {
                 for (i, add) in self.additions[p].iter().enumerate() {
-                    let states = || {
-                        self.rows[p]
-                            .trades
-                            .iter()
-                            .filter(|t| t.by.contains(&add.head.anchor))
-                    };
-                    if !seen.contains(&(p, i))
-                        && (states().next().is_none() || states().any(|t| self.applies(t)))
-                    {
+                    if !seen.contains(&(p, i)) && self.belongs(p, add) {
                         last.here.push((p, i));
                     }
                 }
@@ -282,6 +288,22 @@ impl Class {
                 }
             }
             items.push(item);
+        }
+        // A gain need not coincide with a cost. Put it beside a matching trade when
+        // possible (above), otherwise give it its own slot at the recorded level.
+        for &p in picks {
+            for (i, add) in self.additions[p].iter().enumerate() {
+                if add.head.level == Some(level) && !used.contains(&(p, i)) && self.belongs(p, add)
+                {
+                    if items.len() == 1 && matches!(items[0].name.as_str(), "" | "-" | "—") {
+                        items.clear();
+                    }
+                    items.push(Item {
+                        new: vec![(p, i)],
+                        ..Default::default()
+                    });
+                }
+            }
         }
         items
     }
@@ -392,5 +414,63 @@ mod tests {
         assert!(class.special(&[0], 6, "trap sense +2")[0].changed);
         class.rows[0].trades[0].feature.class = Some(EntryId::parse("ref/class/other").unwrap());
         assert!(!class.special(&[0], 6, "trap sense +2")[0].changed);
+    }
+
+    #[test]
+    fn the_section_includes_descendants_and_stops_at_a_peer_or_higher_heading() {
+        let heading = |level| Block::Heading {
+            level,
+            anchor: None,
+            content: vec![cast_iron_schema::Inline::text("Title")],
+        };
+        let body = [
+            heading(3),
+            heading(4),
+            heading(5),
+            heading(4),
+            heading(3),
+            heading(2),
+        ];
+        assert_eq!(section(&body, 0), &body[1..4]);
+        assert_eq!(section(&body, 1), &body[2..3]);
+        assert!(section(&body, 4).is_empty());
+        assert!(section(&body, 5).is_empty());
+    }
+
+    #[test]
+    fn a_gain_uses_its_own_level_once_even_when_its_cost_falls_elsewhere() {
+        let mut class = Class {
+            id: EntryId::parse("ref/class/test").unwrap(),
+            title: String::new(),
+            rows: vec![row("a", &["trap-sense"])],
+            features: vec![feature("trap-sense")],
+            additions: vec![vec![Addition {
+                head: FeatureHead {
+                    anchor: "new".into(),
+                    level: Some(2),
+                    printed: "New".into(),
+                    name: "New".into(),
+                },
+                body: vec![],
+                key: "new".into(),
+            }]],
+        };
+        let items = class.special(&[0], 2, "Evasion");
+        assert_eq!(items[0].name, "Evasion");
+        assert!(!items[0].replaced);
+        assert_eq!(items[1].new, [(0, 0)]);
+        let empty = class.special(&[0], 2, "-");
+        assert_eq!(empty.len(), 1);
+        assert_eq!(empty[0].new, [(0, 0)]);
+        let cost = class.special(&[0], 3, "Trap sense +1");
+        assert!(cost[0].replaced && cost[0].new.is_empty());
+        class.additions[0][0].head.level = Some(3);
+        let together = class.special(&[0], 3, "Trap sense +1");
+        assert_eq!(together.len(), 1);
+        assert_eq!(together[0].new, [(0, 0)]);
+        class.rows[0].trades[0].feature.class = Some(EntryId::parse("ref/class/other").unwrap());
+        let other = class.special(&[0], 3, "Trap sense +1");
+        assert_eq!(other.len(), 1);
+        assert!(!other[0].replaced && other[0].new.is_empty());
     }
 }

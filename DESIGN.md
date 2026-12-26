@@ -909,10 +909,12 @@ An unchecked archetype has a reason in place of the button. With picks, the coun
 many more fit. The `Show` menu offers `Fits yours` and `All archetypes` in the same alphabetical
 order. The existing `Keep` and `Combine with` menus still narrow that list.
 
-The Special column strikes the old name beside the new link. A wholly replaced feature keeps its
-heading struck through, with the new text and its source below it. The new index rows take the old
-row's place. A partial change keeps the printed text and names the trade. `Show as printed` above
-the class card and in the cart switches the table, features and index together.
+The Special column strikes the old name at each level it is lost and links the new feature at
+the level it is gained. When both happen at the same level the names stand together. A wholly
+replaced feature keeps its heading struck through, with the new text and its source below it.
+The new index rows take the old row's place. A partial change keeps the printed text and names
+the trade. Any retained rules, including subsections, come before the new feature. `Show as
+printed` above the class card and in the cart switches the table, features and index together.
 
 #### Options section
 

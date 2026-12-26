@@ -305,6 +305,12 @@ pub fn blocks(items: &[Block]) -> Vec<AnyView> {
     Renderer::new(items).blocks(items)
 }
 
+/// A class feature is entry prose even when it is redrawn after a pick. Direct
+/// paragraphs can show rule previews. Lists and quotations keep their nested semantics.
+pub(super) fn feature_prose(items: &[Block]) -> Vec<AnyView> {
+    Renderer::new(items).blocks_of(items.iter(), true, None)
+}
+
 /// The spell columns of a class table, as printed.
 pub fn spell_columns(table: &Table) -> AnyView {
     let (_, region) = progression::spells_labels(table);
@@ -625,6 +631,9 @@ impl Renderer {
     ) -> Vec<AnyView> {
         let mut out = Vec::new();
         let mut run: Vec<AnyView> = Vec::new();
+        // The outer renderer still owns complex features, including tables, footnotes
+        // and subheadings. Their additions follow the entire original section.
+        let mut gains: Vec<(u8, AnyView)> = Vec::new();
         let mut covered = 0;
         for (index, item) in items.enumerate() {
             if top && let Some(state) = self.notes.as_mut() {
@@ -633,6 +642,17 @@ impl Renderer {
             if covered > 0 {
                 covered -= 1;
                 continue;
+            }
+            if !gains.is_empty()
+                && let Block::Heading { level, .. } = item
+            {
+                if !run.is_empty() {
+                    let list = std::mem::take(&mut run);
+                    out.push(view! { <ul class="entry-links">{list}</ul> }.into_any());
+                }
+                while let Some((_, view)) = gains.pop_if(|(parent, _)| *parent >= *level) {
+                    out.push(view);
+                }
             }
             if top && let Some(views) = self.before.remove(&std::ptr::from_ref(item)) {
                 if !run.is_empty() {
@@ -661,13 +681,14 @@ impl Renderer {
             if top
                 && let Some(page) = self.class_page
                 && let Block::Heading { level, anchor, .. } = item
-                && let Some((count, view)) = page.feature(
+                && let Some((count, view, after)) = page.feature(
                     item,
                     self.level_of(item, *level),
                     self.feature_of(anchor.as_deref()),
                 )
             {
                 covered = count;
+                gains.push((*level, after));
                 out.push(view);
                 continue;
             }
@@ -679,6 +700,7 @@ impl Renderer {
         if !run.is_empty() {
             out.push(view! { <ul class="entry-links">{run}</ul> }.into_any());
         }
+        out.extend(gains.into_iter().rev().map(|(_, view)| view));
         if top {
             out.extend(
                 std::mem::take(&mut self.at_end)
