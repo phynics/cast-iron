@@ -129,3 +129,121 @@ test("Both ninth-level lists resolve all printed rows and elemental ranks offlin
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 });
+
+test("Monster II keeps separate Dogs, stat overrides and Undo through Back", async ({ page }) => {
+  await choose(page, "monster", 2);
+  const dog = button(page, /^Dog\*/);
+  await dog.click();
+  const member = top(page).getByRole("combobox", { name: /^Creature/ });
+  await expect(member.locator("option")).toHaveCount(3);
+  await button(page, /^Template/).click();
+  await button(page, /^Aerial/).click();
+  await top(page).getByRole("switch").check();
+  await top(page).getByText("Existing enhancement bonuses", { exact: true }).click();
+  const strength = top(page).getByRole("combobox", { name: "Str", exact: true });
+  await strength.selectOption("4");
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await member.selectOption("1");
+  await expect(stats(page)).not.toContainText("fly 10 ft.");
+  await expect(stats(page)).toContainText("Str 17, Dex 13, Con 19");
+  await button(page, /^Template/).click();
+  await button(page, /^Fiery/).click();
+  await expect(stats(page)).toContainText("vulnerable to cold");
+  await page.goBack();
+  await expect(top(page)).toContainText("1 · Aerial, 2 · Fiery");
+  await button(page, /^Eagle/).click();
+  await expect(stats(page)).toContainText("Str 14");
+  await page.goBack();
+  await dog.click();
+  await expect(member).toHaveValue("1");
+  await expect(stats(page)).toContainText("vulnerable to cold");
+  await member.selectOption("0");
+  await expect(stats(page)).toContainText("fly 10 ft.");
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await top(page).getByText("Existing enhancement bonuses", { exact: true }).click();
+  await expect(strength).toHaveValue("4");
+  await button(page, /^Clear$/).click();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 15");
+  await button(page, /^Undo$/).click();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await member.selectOption("1");
+  await expect(stats(page)).toContainText("vulnerable to cold");
+});
+
+test("Nature’s Ally keeps one template and respects the spell’s giant subtypes", async ({ page }) => {
+  await choose(page, "natures-ally", 8);
+  await button(page, /^Dog\b/).click();
+  await expect(top(page).getByRole("combobox", { name: /^Creature/ })).toHaveCount(0);
+  await button(page, /^Template/).click();
+  await button(page, /^Aerial/).click();
+  await page.goBack();
+  for (const name of [/^Stone giant/i, /^Cloud giant/i]) {
+    await button(page, name).click();
+    await expect(top(page)).toContainText("Aerial skipped");
+    await button(page, /^Template/).click();
+    await expect(button(page, /^Aerial/)).toBeDisabled();
+    await expect(button(page, /^Aerial/)).toContainText("spell lists an excluded subtype");
+    await expect(button(page, /^Primordial/)).toBeEnabled();
+    await button(page, /^Cancel$/).click();
+    await page.goBack();
+  }
+  await button(page, /^Dog\b/).click();
+  await expect(stats(page)).toContainText("fly 10 ft.");
+});
+
+test("Ant variants precede other changes and attack riders get DC checks", async ({ page }) => {
+  await choose(page, "monster", 5);
+  await button(page, /^Ant, giant \(worker\)/).click();
+  await expect(stats(page)).toContainText("CR1");
+  await expect(stats(page)).toContainText("bite +3 (1d6+3)");
+  await expect(stats(page)).not.toContainText(/grab|grapple|sting/);
+  await button(page, /^Template/).click();
+  await button(page, /^Celestial/).click();
+  await expect(stats(page)).toContainText("SR6");
+  await top(page).getByRole("switch").check();
+  await expect(stats(page)).toContainText("bite +5 (1d6+6)");
+  await page.goBack();
+  await button(page, /^Clear$/).click();
+  await button(page, /^Ant, giant \(soldier\)/).click();
+  await expect(stats(page)).toContainText("CR2");
+  await expect(stats(page)).toContainText("sting +3");
+  await page.goBack();
+  await button(page, /^Ant, giant \(drone\)/).click();
+  for (const value of ["CR3", "Armor class19", "22 (2d8+13)", "fly 30 ft. (average)", "Str 18, Dex 14, Con 21", "sting +5", "CMD17", "Climb +12"]) {
+    await expect(stats(page)).toContainText(value);
+  }
+  await top(page).getByRole("switch").check();
+  await expect(stats(page)).toContainText("Str 22, Dex 14, Con 25");
+  await page.goBack();
+  for (const name of [/^Ankylosaurus/, /^Goblin dog/i]) {
+    await button(page, name).click();
+    await expect(top(page).locator(".summon-check")).toContainText("save DCs stay as printed");
+    await page.goBack();
+  }
+});
+
+test("Supplementary summons come from the spell notes at the right levels", async ({ page }) => {
+  for (const [family, level, name, source] of [
+    ["monster", 5, "Agrawgh", "Planes of Power (p. 52)"],
+    ["natures-ally", 4, "Anhana", "Fangs of War (p. 82)"],
+  ] as const) {
+    await choose(page, family, level - 1);
+    const search = top(page).getByRole("searchbox");
+    await search.fill(name);
+    await expect(top(page)).toContainText("No creatures match");
+    await button(page, /^Done$/).click();
+    await choose(page, family, level);
+    await search.fill(name);
+    const alternative = button(page, new RegExp("^" + name));
+    await expect(alternative).toContainText(source);
+    await alternative.click();
+    await expect(top(page)).toContainText("One creature");
+    await expect(top(page)).toContainText(source);
+    const id = "ref/monster/" + name.toLowerCase();
+    await expect(stats(page)).toContainText("hp" + corpus.entries.get(id)!.fields.hp.split("~")[0]);
+    await expect(top(page).getByRole("link", { name: "Printed entry" })).toHaveAttribute("href", "#/entry/" + id);
+    await page.goBack();
+    await button(page, /^Done$/).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
