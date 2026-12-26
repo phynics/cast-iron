@@ -138,7 +138,11 @@ impl Edit {
                 ])
             })
         });
-        view! {{cap}{cr_grid(chosen,counts,set,noun)}}.into_any()
+        view! {
+            {cap}
+            <p class="tool-note">"Choose the first and last ratings to include everything between them."</p>
+            {cr_grid(chosen,counts,set,noun)}
+        }.into_any()
     }
 
     fn options(self, controls: &Controls, field: &'static str) -> AnyView {
@@ -256,7 +260,11 @@ fn extra(controls: &Controls, choices: &Facets, key: &str) -> usize {
 
 fn body(key: &'static str, controls: &Controls, edit: Edit, adding: Option<Adding>) -> AnyView {
     match key {
-        TYPE => edit.options(controls, TYPE),
+        TYPE => view! {
+            <p class="tool-note">"A creature can match any selected type."</p>
+            {edit.options(controls, TYPE)}
+        }
+        .into_any(),
         TERRAIN => edit.terrain(controls),
         _ => edit.ratings(controls, adding),
     }
@@ -283,16 +291,44 @@ fn open(
             choices: draft.choices.into(),
             change: on(move |a| draft.choices.set(a)),
         };
-        let title = match key {
-            TYPE => "Type",
-            TERRAIN => "Terrain",
-            _ => "Challenge rating",
+        let tab = RwSignal::new(key);
+        // A library predating habitats has no Terrain tab.
+        let terrain = controls.facets.with_untracked(
+            |loaded| matches!(loaded, Some(Ok(f)) if !f.values(HABITAT_FACET).is_empty()),
+        );
+        let buttons = [(TYPE, "Type"), (TERRAIN, "Terrain"), (CR, "CR")]
+            .into_iter()
+            .filter(|(field, _)| *field != TERRAIN || terrain)
+            .map(|(field, label)| {
+                let value = memo(move || draft.choices.with(|a| summary(a, field)));
+                let text = derive(move || {
+                    let v = value.get();
+                    if v.is_empty() { "Any".to_owned() } else { v }
+                });
+                list_choices::field(
+                    label,
+                    text,
+                    derive(move || !value.with(String::is_empty)),
+                    Some(derive(move || tab.get() == field)),
+                    on(move |_| tab.set(field)),
+                )
+            })
+            .collect_view();
+        let tabs = view! { <div class="field-row">{buttons}</div> }.into_any();
+        let panel = {
+            let controls = controls.clone();
+            live(move || body(tab.get(), &controls, edit, adding))
         };
+        let clear = on(move |_: Opener| {
+            draft
+                .choices
+                .update(|a| *a = without(a, tab.get_untracked()));
+        });
         sheets.frame(
-            title.into_any(),
+            "Filter creatures".into_any(),
             ().into_any(),
-            vec![body(key, &controls, edit, adding)],
-            foot(&controls, draft, sheets, false, fields(key)),
+            vec![tabs, panel],
+            actions(&controls, draft, sheets, clear),
         )
     });
     sheets.open(sheet, opener);
@@ -466,6 +502,13 @@ pub(in crate::views) fn bar(
     let note = move || {
         let a = controls.applied.get();
         let mut lines = Vec::new();
+        if let [first, second] = chosen_in(&a, TYPE).as_slice() {
+            lines.push(format!(
+                "{} or {}",
+                facet_label(TYPE, first),
+                facet_label(TYPE, second)
+            ));
+        }
         // The live budget belongs in the footer and the CR picker. A new
         // line here would move the quantity controls under the GM's finger.
         if party(&a) == Some("spent") {

@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
+import { withFailureTimeline } from "./failure-timeline";
 import {
   allSpellRows,
   bodyHeadings,
@@ -495,16 +496,18 @@ test("Keyboard focus stays on the page when a press takes its button away or kee
   await expect(page.getByRole("status").filter({ hasText: `Restored “${spell.title}” to Starred.` })).toHaveCount(1);
 
   // Manage books: the preset that is current again.
-  await page.goto("#/books/manage");
-  const preset = (name: string) => page.getByRole("button", { name, exact: true });
-  await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
-  await preset("Paizo Rulebooks").focus();
-  await page.keyboard.press("Space");
-  await expect(preset("Paizo Rulebooks")).toHaveAttribute("aria-pressed", "true");
-  await undo.focus();
-  await page.keyboard.press("Enter");
-  await expect(preset("Paizo Everything")).toBeFocused();
-  await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
+  await withFailureTimeline(page, "books-undo", async () => {
+    await page.goto("#/books/manage");
+    const preset = (name: string) => page.getByRole("button", { name, exact: true });
+    await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
+    await preset("Paizo Rulebooks").focus();
+    await page.keyboard.press("Space");
+    await expect(preset("Paizo Rulebooks")).toHaveAttribute("aria-pressed", "true");
+    await undo.focus();
+    await page.keyboard.press("Enter");
+    await expect(preset("Paizo Everything")).toBeFocused();
+    await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
+  });
 
   // About: a busy button ignores presses and keeps the focus.
   await page.goto("#/settings/about");

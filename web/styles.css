@@ -8588,6 +8588,24 @@ html:has(.home-undo.has-status) {
   display: none;
 }
 
+.list-note summary {
+  min-height: var(--touch);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.list-note ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.list-note a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+}
+
 /* Filter menu role: a rectangle, never a pill. The chevron stays at the right edge. */
 .filter-btn {
   display: flex;

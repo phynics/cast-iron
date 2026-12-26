@@ -122,6 +122,33 @@ pub fn left_out_line(kind: EntryKind, n: usize, npcs: usize, fields: &[String]) 
     format!("{who} {are} not listed: the library has no {fields} for {them}.")
 }
 
+/// The facet index has already restricted these rows to the active books,
+/// query and other filters. An unrated creature has no place in a numeric range.
+fn unrated_creatures(all: &[EntryStub], rows: &[usize]) -> AnyView {
+    let link = |index: usize| {
+        let stub = &all[index];
+        view! { <a href=Route::entry(stub.id.clone()).href()>{stub.title.clone()}</a> }
+    };
+    if let [only] = rows {
+        return view! { {link(*only)}" has no CR in the library." }.into_any();
+    }
+    let summary = format!(
+        "{} creatures have no CR in the library.",
+        fmt::count(rows.len())
+    );
+    let links = rows
+        .iter()
+        .map(|&i| view! { <li>{link(i)}</li> })
+        .collect_view();
+    view! {
+        <details data-keep="unrated-creatures">
+            <summary>{summary}</summary>
+            <ul>{links}</ul>
+        </details>
+    }
+    .into_any()
+}
+
 /// The revisions in force and the prerequisite lines, for a feat list.
 type FeatFacts = (
     Option<Shared<EffectiveRevisions>>,
@@ -567,6 +594,7 @@ fn page(
         }
     };
 
+    let note_entries = all.clone();
     let left_out = move || {
         applied.with(|applied| {
             named.with(|named| {
@@ -574,6 +602,9 @@ fn page(
                     Some(Ok(facets)) => {
                         let (rows, fields) =
                             facets.unknown(applied, named, categories::proof_field);
+                        if kind == EntryKind::Creature && fields == ["cr"] && !rows.is_empty() {
+                            return unrated_creatures(&note_entries, &rows);
+                        }
                         let npcs = facets
                             .values("creature_group")
                             .iter()
@@ -586,9 +617,9 @@ fn page(
                             .filter(|(field, _)| fields.iter().any(|f| f == field))
                             .map(|(_, word)| word.clone())
                             .collect();
-                        left_out_line(kind, rows.len(), npcs, &words)
+                        left_out_line(kind, rows.len(), npcs, &words).into_any()
                     }
-                    _ => String::new(),
+                    _ => ().into_any(),
                 })
             })
         })
@@ -913,7 +944,7 @@ fn page(
                     {row}
                     <p class="muted list-count" class:sr-only=move || !creatures && wide.get() && !is_narrowed.get()
                         role="status" aria-live="polite">{count_line}</p>
-                    <p class="muted list-note" role="status">{left_out}</p>
+                    <div class="muted list-note" role="status" aria-atomic="false">{left_out}</div>
                     {body}
                     {revision_note}
                 </div>
