@@ -97,6 +97,7 @@ pub(crate) fn find<S: Shelf>(
     if let Some(revisions) = revisions {
         hits = revisions::effective_hits(hits, revisions.view(), |id| ready.is_eligible(id));
     }
+    names_first(&mut hits, &query.text);
     // Whether the reader can see the entry while the revisions are in force.
     let shown = |id: &str| revisions.is_none_or(|state| !state.hides(id));
     let Options {
@@ -310,6 +311,60 @@ pub(crate) fn fold_key(kind: &str, title: &str) -> (String, String) {
     )
 }
 
+/// How close two scores must be to count as a near tie: within this share of the best of the run.
+/// `fireb` scores Firebrand 443.2 and Fireball 439.1.
+const NEAR_TIE: f32 = 0.01;
+
+/// How many of the best matches [`names_first`] looks at: about the first page of results.
+const NAMES_LOOKED_AT: usize = 60;
+
+/// The order of the names that the typed text begins, while the reader types. In a near tie the
+/// shorter name is first (Fireball before Firebrand), and a name is before its own variants: Power
+/// Attack before `Power Attack, Mythic` and `Power Attack (Stamina)`, which the engine puts first for
+/// `power at` (#1081). Everything else keeps the order of the engine.
+fn names_first(hits: &mut [HitSummary], typed: &str) {
+    use crate::views::source_variants::normalized_title;
+    let typed = normalized_title(typed);
+    if typed.is_empty() {
+        return;
+    }
+    let looked_at = hits.len().min(NAMES_LOOKED_AT);
+    let hits = &mut hits[..looked_at];
+    let mut start = 0;
+    while start < hits.len() {
+        let best = hits[start].score;
+        let near = |hit: &HitSummary| (best - hit.score).abs() <= NEAR_TIE * best.abs().max(1.0);
+        let run = hits[start..].iter().take_while(|hit| near(hit)).count();
+        let end = start + run.max(1);
+        cast_iron_sort::sort_by_cached_key(&mut hits[start..end], |hit| {
+            let title = normalized_title(&hit.title);
+            match title.starts_with(&typed) {
+                true => (0, title.chars().count()),
+                false => (1, 0),
+            }
+        });
+        start = end;
+    }
+    let mut titles: Vec<String> = hits
+        .iter()
+        .map(|hit| normalized_title(&hit.title))
+        .collect();
+    for at in 1..hits.len() {
+        if !titles[at].starts_with(&typed) {
+            continue;
+        }
+        let is_variant = |title: &String| {
+            title
+                .strip_prefix(titles[at].as_str())
+                .is_some_and(|rest| rest.starts_with(", ") || rest.starts_with(" ("))
+        };
+        if let Some(to) = titles[..at].iter().position(is_variant) {
+            titles[to..=at].rotate_right(1);
+            hits[to..=at].rotate_right(1);
+        }
+    }
+}
+
 /// Keep the best ranked record as the group position, retaining every publication choice.
 pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
     let mut positions = BTreeMap::<(String, String), usize>::new();
@@ -501,6 +556,62 @@ mod tests {
         let mut ids: Vec<&str> = found.rows.iter().map(|row| row.hit.id.as_str()).collect();
         cast_iron_sort::sort(&mut ids);
         ids
+    }
+
+    #[test]
+    fn a_name_comes_before_its_variants_and_the_shorter_name_in_a_near_tie() {
+        let ordered = |typed: &str, found: &[(&str, f32)]| -> Vec<String> {
+            let mut hits: Vec<HitSummary> = found
+                .iter()
+                .map(|(title, score)| HitSummary {
+                    ord: 0,
+                    id: title.to_string(),
+                    title: title.to_string(),
+                    kind: "feat".into(),
+                    source: "core".into(),
+                    score: *score,
+                })
+                .collect();
+            names_first(&mut hits, typed);
+            hits.into_iter().map(|hit| hit.title).collect()
+        };
+        // The scores of the engine for the real library.
+        let power = [
+            ("Power Attack, Mythic", 475.84),
+            ("Power Attack", 434.20),
+            ("Power Attack", 432.75),
+            ("Power Attack (Stamina)", 430.74),
+            ("Qinggong Monk", 48.51),
+        ];
+        assert_eq!(
+            ordered("power at", &power),
+            [
+                "Power Attack",
+                "Power Attack",
+                "Power Attack, Mythic",
+                "Power Attack (Stamina)",
+                "Qinggong Monk"
+            ]
+        );
+        let fire = [
+            ("Firebrand", 443.19),
+            ("Fireball", 439.14),
+            ("Firebelly", 435.11),
+        ];
+        assert_eq!(
+            ordered("fireb", &fire),
+            ["Fireball", "Firebrand", "Firebelly"]
+        );
+        // A real gap is not crossed, and without words nothing moves.
+        let gap = [("Fire Shield", 300.0), ("Fire", 200.0)];
+        assert_eq!(ordered("fire", &gap), ["Fire Shield", "Fire"]);
+        assert_eq!(ordered(" ", &fire), ["Firebrand", "Fireball", "Firebelly"]);
+        // The variant of a name that the text does not begin stays where it is.
+        let other = [("Wall of Fire, Mythic", 60.0), ("Wall of Fire", 50.0)];
+        assert_eq!(
+            ordered("fire", &other),
+            ["Wall of Fire, Mythic", "Wall of Fire"]
+        );
     }
 
     #[test]

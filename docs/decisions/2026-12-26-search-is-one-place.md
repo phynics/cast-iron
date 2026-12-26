@@ -21,9 +21,10 @@ narrow them. DESIGN.md, "Search", has the form. These points are not in the code
 - **Search is a page and not a layer.** It has its own step in the history. Typing replaces that step, and a
   choice of a kind or a filter adds one. `Cancel` and Escape go back to the page before the search, however
   many choices came in between.
-- **The order is the engine's.** Quick search put the shortest title first when scores were nearly equal.
-  With one list there is one order. The rule is gone, because it would have changed the order of saved
-  searches.
+- **The order is the engine's, but for the names that the typed text begins.** The list now answers while
+  the reader types, so it keeps the rule of Quick search: when scores are nearly equal, the shorter name is
+  first. A name also stands before its own variants, `Power Attack` before `Power Attack, Mythic`. This is
+  done on the first matches of the page (`search_run::names_first`), not in the engine.
 - **The number of a kind counts rows.** The filters of the results page counted documents, so `Rules` said
   604 above a list of 537: printings of one rule share a row. The strip and the count above the list now
   come from the same rows. The numbers inside a filter menu still count entries, because the engine counts
