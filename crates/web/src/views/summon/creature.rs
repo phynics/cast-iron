@@ -77,6 +77,7 @@ pub(super) fn view(cast: Casting, member: &Shared<Selected>) -> AnyView {
         .into()
     });
     let pick = tool::Row::open("Template", on(move |opener| cast.open_picker(opener)))
+        .id(super::TEMPLATE_BUTTON.into())
         .note(hint)
         .value(derive(move || {
             active().template.map_or("None", Template::name).to_string()

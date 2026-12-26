@@ -217,6 +217,7 @@ fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
             number => number.to_string(),
         }
     });
+    let summary = StoredValue::new(own_id());
     let opened = RwSignal::new(false);
     let list = live(move || {
         if !opened.get() {
@@ -247,14 +248,18 @@ fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
                     let label = session.of_creature(row, |c| {
                         format!("No stat set chosen · {}", rating_text(c.cr))
                     });
-                    step(
-                        label,
-                        session.of_creature(row, Creature::number),
-                        session.change_creature(row, Creature::set_number),
-                    )
-                    .count(1, MAX_NUMBER.into())
-                    .below(on(move |()| session.remove(row)))
-                    .view()
+                    let change = session.change_creature(row, Creature::set_number);
+                    let set = on(move |number| {
+                        if number == 0 {
+                            session.remove(row);
+                            summary.with_value(|id| crate::focus_guard::focus_by_id(id));
+                        } else {
+                            change.run(number);
+                        }
+                    });
+                    step(label, session.of_creature(row, Creature::number), set)
+                        .count(0, MAX_NUMBER.into())
+                        .view()
                 })
                 .collect_view()
                 .into_any()
@@ -273,7 +278,7 @@ fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
     };
     view! {
         <details class="encounter-sets" data-keep=stub.id.to_string() on:toggle=toggle>
-            <summary class="tool-row">
+            <summary class="tool-row" id=summary.get_value()>
                 <span class="tool-row-name">{stub.title.clone()}<small>{note}</small></span>
                 <span class="tool-row-value">{words(count)}</span>
                 {icons::chevron_down("tool-row-chevron")}

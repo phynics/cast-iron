@@ -784,8 +784,10 @@ test("A saved creature without a stat set keeps its own count and XP after a lib
   await expect(total).toContainText("1,200 XP");
   await printed.first().getByRole("button", { name: /one more$/ }).click();
   await expect(total).toContainText("2,400 XP");
-  await button(sets, old + ": one less").click();
+  await number(sets, old).focus();
+  await page.keyboard.press("ArrowDown");
   await expect(number(sets, old)).toHaveCount(0);
+  await expect(sets.locator("summary")).toBeFocused();
   await expect(printed.first().getByRole("spinbutton")).toHaveValue("1");
   await expect(total).toContainText("1,200 XP");
 });

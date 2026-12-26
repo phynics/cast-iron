@@ -230,6 +230,14 @@ test("A backdrop press and reference links keep the casting until Done", async (
   expect((await page.getByRole("dialog").boundingBox())!.y).toBeGreaterThan(1);
   await page.mouse.click(1, 1);
   await expect(picker).toBeVisible();
+  await page.goBack();
+  await expect(button(page, /^Template/)).toBeFocused();
+  await page.goForward();
+  await expect(picker).toBeVisible();
+  await button(page, /^Cancel$/).click();
+  await expect(button(page, /^Template/)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBe(2);
+  await button(page, /^Template/).click();
   await page.keyboard.press("Escape");
   await expect(sheet.getByRole("switch")).toBeChecked();
 

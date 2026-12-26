@@ -79,6 +79,7 @@ struct Return {
 // Following the spell under its own sheet changes no hash. Give the
 // uncovered spell a history step, keeping its scroll id and no casting data.
 const READING: &str = "summonReading";
+const TEMPLATE_BUTTON: &str = "summon-template";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Visit {
@@ -755,7 +756,13 @@ impl Casting {
         }
         match (self.sheets.depth(), route::layer_level(route::DIALOG_FIELD)) {
             (1, depth @ (2 | 3)) => self.open_creature(None, depth == 3),
-            (2, 3) => self.open_picker(None),
+            (2, 3) => {
+                use wasm_bindgen::JsCast;
+                let opener = document()
+                    .get_element_by_id(TEMPLATE_BUTTON)
+                    .and_then(|button| button.dyn_into().ok());
+                self.open_picker(opener);
+            }
             _ => return false,
         }
         true
