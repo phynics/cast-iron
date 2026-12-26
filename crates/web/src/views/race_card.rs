@@ -3,7 +3,6 @@
 //! line leads to each trait that the card does not say in full. The values come from
 //! `race_summary`; one that the page does not print plainly is not drawn.
 
-use crate::race_sections::Printed;
 use crate::race_summary::{ABILITIES, RaceSummary, Scores};
 use crate::route::Route;
 use cast_iron_schema::EntryId;
@@ -68,23 +67,29 @@ fn strip(scores: &Scores) -> AnyView {
     }
 }
 
-/// `None` when the page prints no value plainly. `id` and `book` are the page's own address.
+/// A trait in the last line of the card.
+pub struct CardName {
+    pub name: String,
+    /// The key of its heading.
+    pub anchor: String,
+    /// Whether the reader picked it (#1104).
+    pub chosen: bool,
+}
+
+/// `None` when the page prints no value plainly. `score_notes` say what the ability scores do not say
+/// in numbers. `id` and `book` are the page's own address.
 pub fn race_card(
     summary: &RaceSummary,
-    traits: &[Printed],
+    score_notes: &[String],
+    names: &[CardName],
     id: &EntryId,
     book: Option<&String>,
 ) -> Option<AnyView> {
     if summary.is_empty() {
         return None;
     }
-    let others: Vec<&Printed> = summary
-        .others
-        .iter()
-        .filter_map(|at| traits.get(*at))
-        .collect();
-    let last = others.len().saturating_sub(1);
-    let links = others
+    let last = names.len().saturating_sub(1);
+    let links = names
         .iter()
         .enumerate()
         .map(|(at, item)| {
@@ -97,17 +102,22 @@ pub fn race_card(
             }
             .href();
             let end = if at < last { ", " } else { "" };
-            view! { <a class="spec" href=href>{item.name.to_lowercase()}</a>{end} }
+            view! { <a class="spec" class:is-chosen=item.chosen href=href>{item.name.to_lowercase()}</a>{end} }
         })
         .collect_view();
-    let traits = (!others.is_empty()).then(|| {
+    let traits = (!names.is_empty()).then(|| {
         view! { <div class="stat-row race-specs"><dt>"Traits"</dt>" "<dd>{links}</dd></div> }
     });
+    let notes: Vec<_> = score_notes
+        .iter()
+        .map(|note| view! { <p class="score-note">{note.clone()}</p> }.into_any())
+        .collect();
     Some(
         view! {
             <section class="stat-block race-card" aria-label="Race summary">
                 <div class="stat-frame">
                     {summary.scores.as_ref().map(strip)}
+                    {notes}
                     <dl class="stat-lines">
                         {line(vec![("Size", summary.size.clone()), ("Speed", joined(&summary.speed))])}
                         {line(vec![("Type", summary.kind.clone()), ("Vision", joined(&summary.vision))])}

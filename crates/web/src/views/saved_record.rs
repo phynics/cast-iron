@@ -183,15 +183,26 @@ impl Keeper {
         let first = self.record.with_untracked(Option::is_none);
         let part = first.then(crate::route::late_part);
         spawn_local(async move {
-            match read(self.key, self.what).await {
-                Ok(raw) => self.accept(raw),
-                Err(failure) => {
-                    self.failure.try_set(Some(failure));
-                }
-            }
+            self.read_now().await;
             self.loading.try_set(false);
             drop(part);
         });
+    }
+
+    async fn read_now(self) {
+        match read(self.key, self.what).await {
+            Ok(raw) => self.accept(raw),
+            Err(failure) => {
+                self.failure.try_set(Some(failure));
+            }
+        }
+    }
+
+    /// [`Self::refresh`] for a page that waits for the record before it draws.
+    pub(crate) async fn refreshed(self) {
+        if !self.saving.get_untracked() && !self.is_unsaved() {
+            self.read_now().await;
+        }
     }
 
     /// Takes what a read found. The page can be gone by then: a library that replaces the active

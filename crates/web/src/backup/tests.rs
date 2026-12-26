@@ -128,7 +128,7 @@ fn a_new_device_gets_everything_and_a_second_restore_changes_nothing() {
             "Fractional bonuses: 2 classes",
             "Encounters: Kept for a newer app version",
             "Automatic update check: Off",
-            "Spell row density: Compact",
+            "Spell rows: Compact",
             "Theme: Dark",
         ]
     );
@@ -264,6 +264,24 @@ fn a_backup_holds_every_encounter() {
     let new = restored(&plan, &empty);
     let text: String = parse(&new.meta[store::KEY_ENCOUNTER_BUILDER]).unwrap();
     assert_eq!(Encounters::parse(&text), Ok(saved));
+}
+
+#[test]
+fn a_backup_holds_the_alternate_traits_of_every_race() {
+    let mut saved = crate::picks::Picks::default();
+    saved.set(
+        "ref/race/elf",
+        vec!["ref/racial-trait/elf/fleet-footed".into()],
+    );
+    saved.set("ref/race/human", vec!["ref/racial-trait/human/gone".into()]);
+    let old = device(&[], &[(store::KEY_RACIAL_TRAITS, to_json(&saved.text()))]);
+    let empty = Device::default();
+    let plan = planned(&file(&old), &empty);
+    assert_eq!(plan.lines[0].label, "Alternate racial traits");
+    assert_eq!(plan.lines[0].text, "2 races");
+    let new = restored(&plan, &empty);
+    let text: String = parse(&new.meta[store::KEY_RACIAL_TRAITS]).unwrap();
+    assert_eq!(crate::picks::Picks::parse(&text), Ok(saved));
 }
 
 /// The rule of the tools: a record with a field that this version does not know is not taken, so
@@ -499,8 +517,12 @@ fn every_stored_key_is_in_a_backup_or_left_out_on_purpose() {
             assert!(TOOLS.iter().any(|tool| tool.key == key), "{name}");
         }
     }
-    let decision =
-        include_str!("../../../../docs/decisions/2026-12-25-one-backup-file-for-a-readers-data.md");
+    // A record that came later is in the decision of its feature.
+    let decision = [
+        include_str!("../../../../docs/decisions/2026-12-25-one-backup-file-for-a-readers-data.md"),
+        include_str!("../../../../docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md"),
+    ]
+    .concat();
     for (name, key) in &keys {
         assert!(decision.contains(&format!("`{key}`")), "{name} ({key})");
     }

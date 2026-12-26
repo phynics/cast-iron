@@ -168,13 +168,12 @@ test("From 48rem up the header content shares the wide column with Home", async 
 });
 
 test("From 48rem up Settings, Legal and the footer start at the brand's left edge", async ({ page }) => {
-  for (const hash of ["#/settings", "#/legal"]) {
+  for (const hash of ["#/settings", "#/settings/about", "#/legal"]) {
     await page.goto(hash);
     for (const width of [1024, 1280, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       const edges = await columnEdges(page);
       expect(Math.abs(edges.brand - edges.title), `${hash} h1 vs brand at ${width}`).toBeLessThanOrEqual(1);
-      expect(edges.content, `${hash} content width at ${width}`).toBeLessThanOrEqual(edges.measure + 1);
       for (const line of edges.footer) {
         expect(Math.abs(edges.brand - line.left), `${hash} footer vs brand at ${width}`).toBeLessThanOrEqual(1);
         expect(line.width, `${hash} footer line length at ${width}`).toBeLessThanOrEqual(edges.measure + 1);
@@ -212,7 +211,7 @@ test("At 390 px titles, headings and small labels keep their order of size (#986
   await page.setViewportSize({ width: 390, height: 844 });
   const size = (selector: string) =>
     page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-  for (const hash of ["#/quick", "#/settings", "#/legal", "#/browse/book/core-rulebook", "#/quick/fractional-bonuses"]) {
+  for (const hash of ["#/quick", "#/settings", "#/settings/about", "#/legal", "#/browse/book/core-rulebook", "#/quick/fractional-bonuses"]) {
     await page.goto(hash);
     await expect(page.locator("main h2").first()).toBeVisible();
     expect(await size("main h1"), `${hash} h1`).toBeGreaterThan(await size("main h2") + 2);

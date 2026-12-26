@@ -2,7 +2,7 @@
 title: "Race pages read the trait texts, and a long contents list drops its deepest levels"
 date: 2026-12-23
 status: partly-superseded
-superseded_by: ["2026-12-25-race-page-is-the-printed-page-with-an-index"]
+superseded_by: ["2026-12-25-race-page-is-the-printed-page-with-an-index", "2026-12-26-alternate-racial-traits-in-a-cart"]
 issues: [985]
 prs: []
 area: ui

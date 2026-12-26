@@ -907,6 +907,7 @@ fn build_site(args: &[String]) -> Result {
     fs::write(dist.join(".nojekyll"), "").map_err(|e| e.to_string())?;
     content_address_snippets(&dist)?;
     stylesheet::publish(&dist)?;
+    drop_wasm_preload(&dist)?;
     // A shell file, so the worker stores it and the Legal page can show it offline.
     write_licenses(&dist)?;
     finish_shell(&dist)
@@ -1311,6 +1312,33 @@ fn size_budget(args: &[String]) -> Result {
         println!("{line}");
     }
     Ok(())
+}
+
+/// Takes the preload of the WASM file out of the page. Chrome hands compiled code over once, to
+/// whoever listens when the answer arrives: that would be the preload, and not the app (#1135).
+/// The scripts keep theirs.
+fn drop_wasm_preload(dist: &Path) -> Result {
+    let index = dist.join("index.html");
+    let html = fs::read_to_string(&index).map_err(|e| e.to_string())?;
+    let html = without_wasm_preload(&html)?;
+    fs::write(&index, html).map_err(|e| e.to_string())
+}
+
+/// `html` without its one `<link rel="preload">` of a WASM file. None, or a second one, means that
+/// Trunk writes its page another way now.
+fn without_wasm_preload(html: &str) -> Result<String> {
+    let links = html.match_indices("<link ").filter_map(|(at, _)| {
+        let link = &html[at..=at + html[at..].find('>')?];
+        let is_wasm = link.contains("rel=\"preload\"") && link.contains("application/wasm");
+        is_wasm.then_some(at..at + link.len())
+    });
+    match links.collect::<Vec<_>>().as_slice() {
+        [link] => Ok(format!("{}{}", &html[..link.start], &html[link.end..])),
+        other => Err(format!(
+            "index.html has {} preloads of a WASM file, expected the one that Trunk writes",
+            other.len()
+        )),
+    }
 }
 
 /// Gives every wasm-bindgen snippet directory a content-derived name.
@@ -2129,6 +2157,19 @@ mod tests {
     fn content_takes_no_arguments() {
         assert!(content(&["--psrd".to_string()]).is_err());
         assert!(content(&["--from-upstream".to_string()]).is_err());
+    }
+
+    #[test]
+    fn only_the_preload_of_the_wasm_file_leaves_the_page() {
+        let scripts = r#"<link rel="modulepreload" href="./web.js" crossorigin="anonymous">"#;
+        let wasm = r#"<link rel="preload" href="./web_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm">"#;
+        let page = |links: &str| format!("<head><link rel=\"icon\" href=\"i.svg\">{links}</head>");
+        assert_eq!(
+            without_wasm_preload(&page(&format!("{scripts}{wasm}"))),
+            Ok(page(scripts))
+        );
+        assert!(without_wasm_preload(&page(scripts)).is_err());
+        assert!(without_wasm_preload(&page(&format!("{wasm}{wasm}"))).is_err());
     }
 
     #[test]

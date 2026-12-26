@@ -158,6 +158,16 @@ pub fn is_scores(label: &str) -> bool {
     modifier_at(label.trim_start())
 }
 
+/// The senses that a trait gives, as the card prints them.
+pub fn senses(item: &Printed) -> Vec<String> {
+    vision(item).0
+}
+
+/// Whether a trait states the race's speed on land.
+pub fn moves_on_land(item: &Printed) -> bool {
+    speeds(item).iter().any(|speed| speed.on_land)
+}
+
 /// `+2` and the place after it.
 fn signed(text: &str) -> Option<(i8, &str)> {
     let mut chars = text.chars();
@@ -466,6 +476,7 @@ pub(crate) mod tests {
             anchor: name.to_string(),
             name: name.to_string(),
             text: text.to_string(),
+            entry: None,
         }
     }
 

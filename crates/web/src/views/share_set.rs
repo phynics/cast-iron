@@ -363,7 +363,7 @@ fn applied_line(library: &Library) -> String {
 
 /// The address of the page without its hash: where a link to this app starts. The path of a file
 /// means nothing to another reader, so a link from there goes to the website.
-fn page_address() -> String {
+pub(crate) fn page_address() -> String {
     if SINGLE_FILE {
         return WEBSITE.to_string();
     }

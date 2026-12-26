@@ -58,7 +58,7 @@ function stamped(name: string): string {
   return match[1];
 }
 
-/** The full shell version stamped into dist/sw.js. Settings shows only its first 8 characters. */
+/** The full shell version stamped into dist/sw.js. The `Version` row of About has it as `data-build`. */
 export const distShellVersion = () => stamped("SHELL_VERSION");
 
 /** The app version stamped into dist/sw.js, such as `1.1.0`. */

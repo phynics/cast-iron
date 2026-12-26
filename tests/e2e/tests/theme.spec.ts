@@ -36,6 +36,6 @@ test("Dark in Settings has the page color of a dark system, and the bar follows 
   expect(await barColors(page)).toEqual(["#14110f", "#14110f"]);
   await choose("Light");
   await expect.poll(() => barColors(page)).toEqual(["#f4efe6", "#f4efe6"]);
-  await choose("Match system");
+  await choose("System");
   await expect.poll(() => barColors(page)).toEqual(["#f4efe6", "#14110f"]);
 });

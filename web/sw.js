@@ -85,11 +85,15 @@ async function whole(answer) {
   const response = await answer;
   if (!response) throw new Error("not cached");
   if (!response.ok) throw new Error(`${response.url}: HTTP ${response.status}`);
+  const kept = response.clone();
   // A body can still fail while it streams, so read all of it here.
   const body = await response.arrayBuffer();
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
   const sha = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return { response: new Response(body, response), body, sha };
+  // The answer itself where possible: Chrome keeps compiled WASM beside an answer from the network,
+  // and not beside a new one around the same bytes (#1135). A page may not be opened with an answer
+  // that was redirected, as some hosts do with index.html, so that one is built again.
+  return { response: response.redirected ? new Response(body, response) : kept, body, sha };
 }
 
 self.addEventListener("activate", (event) => {

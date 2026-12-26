@@ -2,30 +2,60 @@
 
 # Cast Iron
 
-Cast Iron is an offline rules reference for Pathfinder First Edition (PF1e), delivered as an installable progressive web app (PWA). It is written in Rust and compiled to WebAssembly with Leptos. After installation it works with no network connection. It has no backend. The project's code is MIT-licensed, code only (see [LICENSE](LICENSE); the full licensing picture, including OGL content, is in [LICENSES/README.md](LICENSES/README.md)). The project is unofficial.
+Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works without a network. It holds the rules of 445 books, from the Core Rulebook to Planar Adventures, with search, spell lists, feat chains and tools for the table. It is free and unofficial.
 
-The library is compiled from a plain-text corpus of about 31,800 entries, kept in its own repository ([cast-iron-data](https://github.com/phynics/cast-iron-data)) and pinned in `sources/corpus.toml`. The corpus was written once from public Pathfinder datasets; Cast Iron no longer reads those datasets. It does not contain every published PF1e book or every standalone record family. See [status](docs/status.md) for the release that is live.
+## Two ways to use it
 
-## What works now
+**The app:** open **<https://phynics.github.io/cast-iron/>** and download the rules library once.
 
-- Install the app to a device, then use it offline.
-- Browse categories with alphabetical lists and facets, with separate Classes and Prestige classes categories.
-- Follow races to racial traits, classes to archetypes, and feats to named prerequisites and chains.
-- On a class page, choose from the options of each class feature, and see which archetypes can combine.
-- Browse spell lists by class and level, then filter the list by name.
-- Open book contents and move between entries in the curated order. Source notes identify verified chapter order and remaining placement questions.
-- Search titles and full text, with category, source, and applicable field filters.
-- Read formatted entries, with the entries that each one refers to and is mentioned in.
-- Find every starred entry on Home, open it, or remove its star.
-- Activate or disable installed books to control ordinary discovery without deleting downloads or stars.
-- See recently viewed entries on the home screen, and continue reading where you left a book.
-- Use the tools at the table: spellcasting worksheet, attack routine, dice, fractional bonuses and quick reference.
-- Choose light, dark, or system theme.
-- Read the Legal and attribution page, which includes the content coverage report.
+**Prepared Cast Iron:** the whole app and its library in one HTML file, for a computer where you do not want to install anything. It comes with each release from 1.5.0 on. Until 1.5.0 is out, there is no download.
 
-The book view aims to follow original chapter and section order. The Core Rulebook's 15 main chapters match the publisher's contents PDF. Other outlines, nested placement, and appendix grouping still need verification. Feat links preserve prerequisite wording and alternatives; they do not determine whether a character qualifies. See [book evidence](docs/research/book-order-evidence.md) and [relationship coverage](docs/research/relationship-data.md).
+| | The app | Prepared Cast Iron |
+|---|---|---|
+| Get it | From the website | As a zip from the [releases page](https://github.com/phynics/cast-iron/releases/latest) |
+| Download size | About 42 MB | About 44 MB, 61 MB unpacked |
+| Network | For the first download and for updates. It also looks for an update once a day, which you can turn off in Settings | For the download of the file |
+| Updates | Settings offers them, and you decide when to install the library | Never. Download a newer file |
+| Stars, books and saved tools | Stay in the browser or the installed app | Stay in the browser that opened the file, and can be lost when you move or rename it |
 
-## Quick start
+### Use the app
+
+1. On an iPhone or iPad, first add the app to the Home Screen: in Safari, choose Share, then **Add to Home Screen**, and open Cast Iron from there.
+2. Choose **Download**. After that, the app works offline.
+3. On other devices, you can give it an icon of its own: choose **Install as an app** in Settings, **About Cast Iron**, or use the menu of the browser.
+
+### Use Prepared Cast Iron
+
+1. Download `prepared-cast-iron-<version>.zip` from the [releases page](https://github.com/phynics/cast-iron/releases/latest).
+2. Unpack the zip.
+3. Open the HTML file in a current browser. It needs no server and no installation.
+
+### Move your stars and saved work
+
+In Settings, choose **Save a backup** in one of the two, then **Restore a backup** in the other. The backup file holds your stars, book choices, saved tools and settings.
+
+## What it does
+
+- Search titles and full text, with filters for the kind, the book and more.
+- Browse spells, feats, classes, races, items, creatures and the other categories, each with its own filters.
+- Read spell lists by class and level, with the effect of most spells in one line.
+- Read a class with its spell table, the options of each feature, and the archetypes that can combine.
+- Read a race with a summary, its traits and its alternate traits.
+- Follow feats to their prerequisites and along their chains.
+- Read each book chapter by chapter, and continue where you stopped.
+- Choose which books count in lists and in search, and share that choice as a link.
+- Use the tools: Spellcasting, Attack routine, Encounter, Dice, Fractional bonuses and Quick reference.
+- Star entries, and save your stars, book choices, tools and settings to a backup file.
+
+The library does not hold every published PF1e book. Its order of chapters and sections is checked against the printed books one book at a time. The page of a book says when that check is not complete ([evidence](docs/research/book-order-evidence.md)). Feat chains show printed prerequisites. They do not decide whether a character qualifies.
+
+[Status](docs/status.md) says which release is live and what it holds.
+
+## How it is built
+
+Cast Iron is written in Rust and compiled to WebAssembly with Leptos. It is a progressive web app (PWA) without a backend. The library is compiled from a plain-text corpus in its own repository, [cast-iron-data](https://github.com/phynics/cast-iron-data), pinned in `sources/corpus.toml`.
+
+## Build it
 
 Prerequisites:
 
@@ -44,6 +74,7 @@ Run these commands from the repository root:
 | Download the pinned corpus | `cargo xtask fetch-sources` |
 | Compile the library into `generated/content/` | `cargo xtask content` |
 | Build the site into `dist/` | `cargo xtask build-site` |
+| Build Prepared Cast Iron into `target/single-file/` | `cargo xtask single-file` |
 | Run all checks | `cargo xtask check` |
 | Install the browser test dependencies | `npm --prefix tests/e2e ci` |
 | Install the locally verified browsers | `npx --prefix tests/e2e playwright install chromium webkit` |
@@ -51,7 +82,7 @@ Run these commands from the repository root:
 
 `cargo xtask build-site` fetches the corpus and compiles the library when `generated/content/manifest.json` is missing. The built site uses relative addresses only, so it runs in any folder of a web server.
 
-After a compiler, schema, or corpus pin change, run `cargo xtask content` explicitly before rebuilding. An existing manifest makes the site build reuse the generated library. Browser tests read expectations from `generated/` and run against `dist/`, so both must describe the same version. The [verification guide](.agents/skills/verify/SKILL.md) covers offline checks, screenshots, and library upgrades. The default browser test command includes Firefox, which has a known local startup failure recorded in [status](docs/status.md).
+After a compiler, schema, or corpus pin change, run `cargo xtask content` explicitly before rebuilding. An existing manifest makes the site build reuse the generated library. Browser tests read expectations from `generated/` and run against `dist/`, so both must describe the same version. The [verification guide](.agents/skills/verify/SKILL.md) covers offline checks, screenshots, and library upgrades. Without `--project`, the browser tests also run in Firefox, which CI does not use.
 
 ## Development and releases
 
@@ -68,11 +99,13 @@ See [AGENTS.md](AGENTS.md) for the directory layout, the rules that the code mus
 
 ## Content and licensing
 
-The rules content is the plain-text corpus in [phynics/cast-iron-data](https://github.com/phynics/cast-iron-data), pinned by commit and tree hash in `sources/corpus.toml`. Entries enter the library by editing that repository. The corpus was written from [PSRD-Data](https://github.com/devonjones/PSRD-Data) and [pathfinder-data-1-e](https://github.com/jasontankapps/pathfinder-data-1-e), which are derived from Paizo's Pathfinder Reference Document material, used under the Open Game License 1.0a (OGL 1.0a) for Open Game Content and Paizo's Community Use Policy for permitted descriptive references. PSRD-Data has no license file of its own. The Pf Data source identifies the Open Game Content in its `json/` directory under OGL 1.0a (excluding Product Identity), keeps its non-OGC application content under GPL-3.0-or-later (its code is not copied here), and carries ORC-licensed PF2 material that is explicitly excluded from this project. The status of that dataset's editor's notes is unresolved: its notices do not designate them individually and support two readings (Open Game Content of the dataset, or GPL application content), and the basis for any original wording by the dataset's editor or by Archives of Nethys is unresolved. The corpus keep test ([owner decision of 2026-11-20](docs/decisions/2026-11-20-printed-footnotes-stay.md)) is that a note stays when Archives of Nethys or the Paizo PRD carries it, or when the printed book carries it; a match is evidence of provenance, not a license. The OGL 1.0a covers wording identifiable as the book's Open Game Content, with Section 15 attribution; a note kept because the printed book carries it has the same basis as the entry text around it, for wording identifiable as that content, and a kept paraphrase has no basis beyond that, so its exact wording falls under the unresolved question. The footnote audit (merged in cast-iron #526) found notes that only the dataset's editor added (pointers, commentary, compiled lists) and notes of unclear origin; the pinned corpus v0.1.45 removes the 60 editor-added footnotes (40 pointers, 15 commentary notes, 5 compiled lists) and 15 editorial paragraphs (data issue #117, PR #123, in v0.1.31), and keeps the unclear notes as printed, and its `LICENSE.md` states that the Pathfinder Data notes that stay and their basis are named there (data PR #119). The audits in `docs/research/licensing-audit.md` and `docs/research/pf-data-licensing.md` record the facts and open risks; they describe the retired import. The project's own code is MIT-licensed; see [LICENSE](LICENSE) and [LICENSES/README.md](LICENSES/README.md) for how the licenses combine.
+The project's own code is under the MIT license ([LICENSE](LICENSE)). That license does not cover the rules content.
 
-The library covers every publication in the corpus: 445 books, from the Core Rulebook to Planar Adventures, with Player Companions, Campaign Setting books and adventures. Which publications are included, and which imported records were excluded or rejected, is listed in the coverage report at `generated/reports/coverage.md`, which `cargo xtask content` writes. The app shows the same report on its Legal and attribution page.
+The rules content comes from [phynics/cast-iron-data](https://github.com/phynics/cast-iron-data), pinned by commit and tree hash. That corpus was written once from two public datasets, [PSRD-Data](https://github.com/devonjones/PSRD-Data) and [pathfinder-data-1-e](https://github.com/jasontankapps/pathfinder-data-1-e), which derive from Paizo's Pathfinder Reference Document material. Cast Iron no longer reads them. Open Game Content is used under the Open Game License 1.0a (OGL 1.0a), and permitted descriptive references under Paizo's Community Use Policy.
 
-The Legal and attribution page in the app shows the Community Use notice, the Product Identity declaration, the OGL 1.0a text, the Section 15 copyright notices, and the coverage report. The licenses for this repository are listed in [LICENSES/README.md](LICENSES/README.md).
+Two of the open questions concern the sources. PSRD-Data has no license file of its own. The notices of pathfinder-data-1-e do not say which license covers its editor's notes, so the basis for any original wording in those notes, by that editor or by Archives of Nethys, is unresolved. [LICENSES/README.md](LICENSES/README.md) has the full account: which license covers each part, which notes the corpus keeps and why, and what was never copied. The [licensing audit](docs/research/licensing-audit.md) and the [review of the second dataset](docs/research/pf-data-licensing.md) hold the evidence.
+
+The Legal and attribution page in the app shows the Community Use notice, the Product Identity declaration, the OGL 1.0a text, the Section 15 copyright notices, and the coverage report. That report lists which publications are included and which records were left out. `cargo xtask content` writes it to `generated/reports/coverage.md`.
 
 Community Use notice, as the Paizo Community Use Policy requires:
 

@@ -34,6 +34,7 @@ use cast_iron_schema::{
     ChallengeRating, EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
 };
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use wasm_bindgen::JsCast;
 
@@ -392,38 +393,29 @@ pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
     let library = use_library();
     // The counts are totals for the effective rows: a revision replaces its base and a removed
     // or merged feat leaves the kind, so neither inflates the number on Home. The adjustment
-    // arrives with the relation graph; the cards render once without it, then settle. The lists of
-    // rules stand in a file of their own and come with it.
+    // arrives with the relation graph; the cards render once without it, then settle. Without a
+    // third-party book there is nothing to adjust, so the graph waits for the search index.
+    if library.has_third_party_on() {
+        let library = library.clone();
+        let part = crate::route::late_part();
+        spawn_local(async move {
+            let _ = library.revisions().await;
+            drop(part);
+        });
+    }
+    // A memo, because revisions that hide nothing leave the cards as they are.
+    let counts = {
+        let library = library.clone();
+        Memo::new(move |_: Option<&Vec<(EntryKind, usize)>>| library.shown_kind_counts())
+    };
+    // The lists of rules stand in a file of their own.
     let loaded = {
         let library = library.clone();
-        local_resource(async move {
-            let mut counts = HashMap::<EntryKind, usize>::new();
-            let lists = library.discovery().rule_lists().await.ok().flatten();
-            if let Ok(Some(revisions)) = library.revisions().await {
-                for id in revisions.rows().hidden_ids() {
-                    if let Some(stub) = library.stub(id) {
-                        *counts.entry(stub.kind).or_default() += 1;
-                    }
-                }
-            }
-            (counts, lists.unwrap_or_default())
-        })
+        local_resource(async move { library.discovery().rule_lists().await.ok().flatten() })
     };
     let directory = move || {
-        let (hidden, lists) = loaded.get().unwrap_or_default();
-        let counts: Vec<(EntryKind, usize)> = library
-            .discovery()
-            .kind_counts()
-            .into_iter()
-            .map(|(kind, n)| {
-                (
-                    kind,
-                    n.saturating_sub(hidden.get(&kind).copied().unwrap_or(0)),
-                )
-            })
-            .filter(|(_, n)| *n > 0)
-            .collect();
-        let (primary, more) = categories::arrange(&counts);
+        let lists = loaded.get().flatten().unwrap_or_default();
+        let (primary, more) = counts.with(|counts| categories::arrange(counts));
         let primary = primary.into_iter().map(kind_card).collect_view();
         let mut more: Vec<AnyView> = more.into_iter().map(kind_card).collect();
         more.extend(RuleListPage::ALL.into_iter().filter_map(|list| {
