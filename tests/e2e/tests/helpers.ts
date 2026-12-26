@@ -23,6 +23,11 @@ export const stripLink = (page: Page, label: string) =>
 
 /** Waits until exactly these values of the strip are current. No label: the value has no link. */
 export async function expectOnStrip(page: Page, ...labels: string[]) {
+  if (page.viewportSize()!.width < 1024 && !page.url().includes("/kind/creature")) {
+    await expect(page.locator(".named-fields .named-field > span").first()).toHaveText(
+      labels[0] === "All" ? "Any" : labels.join(" or "));
+    return;
+  }
   const current = () => listStrip(page).locator("a[aria-current] > span:first-child").allInnerTexts();
   await expect.poll(async () => (await current()).map((text) => text.trim()).sort()).toEqual([...labels].sort());
 }
@@ -316,7 +321,7 @@ export const searchStrip = (page: Page) => page.getByRole("navigation", { name: 
 
 /** One link of the strip of kinds, by its label. */
 export const searchKind = (page: Page, label: string) =>
-  searchStrip(page).getByRole("link", { name: new RegExp(`^${label}(?: [\\d,]+)?$`) });
+  page.locator(".search-strip, dialog[open] .single-choices").getByRole("link", { name: new RegExp(`^${label}(?: [\\d,]+)?$`) });
 
 /** The count that the strip shows for a kind. */
 export const searchKindCount = async (page: Page, label: string) =>

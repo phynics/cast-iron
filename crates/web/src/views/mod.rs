@@ -37,6 +37,7 @@ pub mod icons;
 pub mod installer;
 pub mod legal;
 mod link_preview;
+pub(crate) mod list_choices;
 pub(crate) mod list_controls;
 pub mod list_order;
 mod list_parts;

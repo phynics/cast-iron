@@ -1743,7 +1743,7 @@ pub fn Search() -> impl IntoView {
             </a>
         }
     };
-    let strip = move || {
+    let links = move || {
         let first = stop(
             "All",
             all_rows.into(),
@@ -1770,7 +1770,44 @@ pub fn Search() -> impl IntoView {
                 }
             })
         };
-        let items = view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} };
+        view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} }.into_any()
+    };
+    let wide = crate::views::util::at_least_64rem();
+    let strip = move || {
+        if !wide.get() {
+            let value = Signal::derive(move || {
+                if shows_sections.get() {
+                    return format!("Book sections {}", fmt::count(section_total.get()));
+                }
+                let kinds = state.with(|s| s.kinds.clone());
+                let (label, count) = if kinds.is_empty() {
+                    ("All kinds".to_string(), all_rows.get())
+                } else {
+                    // Older addresses may name more than one kind.
+                    let names = kinds
+                        .iter()
+                        .map(|k| k.label())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let count = kind_rows.with(|rows| {
+                        Some(
+                            rows.as_ref()?
+                                .iter()
+                                .filter(|(kind, _)| kinds.contains(kind))
+                                .map(|(_, n)| *n)
+                                .sum(),
+                        )
+                    });
+                    (names, count)
+                };
+                match count {
+                    Some(n) => format!("{label} {}", fmt::count(n)),
+                    None => label,
+                }
+            });
+            return super::list_choices::single("Kind", "Kinds", value, links);
+        }
+        let items = links();
         let track = Signal::derive(move || {
             state.track();
             strip_kinds.track();
@@ -1948,7 +1985,7 @@ pub fn Search() -> impl IntoView {
                             aria-label=remove
                             on:click=move |_| {
                                 change_filters(&|s| s.linked = None);
-                                focus_search_element(".search-strip a");
+                                focus_search_element(".search-strip a, .part-choice button");
                             }>
                             <span>{name}</span>{icons::close()}
                         </button>
@@ -2288,7 +2325,7 @@ pub fn Search() -> impl IntoView {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
             <div class="search-parts" class:search-alone=move || !has_strip.get()>
-                <Show when=move || has_strip.get()>{strip()}</Show>
+                <Show when=move || has_strip.get()>{strip}</Show>
                 <section
                     class="results-region"
                     id=LIST_ID

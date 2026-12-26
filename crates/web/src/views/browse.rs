@@ -1222,11 +1222,11 @@ fn wait_for_filter(address: String, ticket: crate::focus_guard::FocusTicket, tri
             .filter_map(|n| found.item(n)?.dyn_into::<web_sys::HtmlElement>().ok())
             .find(|control| control.offset_width() > 0)
     };
-    if let Some(control) = drawn(".filter-btn:not([disabled])") {
+    if let Some(control) = drawn(".filter-btn:not([disabled]), .named-field") {
         focus_element(&control);
         return;
     }
-    let pending = drawn(".filter-btn").is_some();
+    let pending = drawn(".filter-btn, .named-fields[aria-busy=true]").is_some();
     if pending && tries > 0 {
         request_animation_frame(move || wait_for_filter(address, ticket, tries - 1));
         return;
