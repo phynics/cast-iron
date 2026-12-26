@@ -7,8 +7,8 @@
 //! undoes it. The rules for the labels and the find field are plain functions, tested natively.
 //!
 //! A multi-select menu ([`MultiFilterMenuPanel`]) is the same button and panel with checkbox rows.
-//! The route is still the only state, but a choice is one more history entry that the page reads
-//! without being rebuilt, so the panel stays open while the reader ticks several rows.
+//! The panel stays open while the reader ticks several rows. List pages put each choice in
+//! history. A casting keeps its choices in the sheet so Back still closes one sheet.
 
 use crate::fmt;
 use crate::views::icons;
@@ -584,9 +584,9 @@ fn panel_shell(
     .into_any()
 }
 
-/// The multi-select panel under the filter row: an `All` link, then one checkbox row per option,
-/// each with its count. A tick calls `on_change` with the new set of values; the page turns it
-/// into a history entry. Above ten options a find field narrows the rows by label (the nine
+/// The multi-select panel under the filter row: an `All` action, then one checkbox row per option,
+/// each with its count. A tick calls `on_change` with the new set of values.
+/// Above ten options a find field narrows the rows by label (the nine
 /// schools of a spell list have none).
 #[component]
 pub fn MultiFilterMenuPanel(
@@ -597,7 +597,9 @@ pub fn MultiFilterMenuPanel(
     chosen: Signal<Vec<String>>,
     /// The list with nothing chosen. A signal, because the page's other state, such as a name
     /// filter, changes under the open panel.
-    all_href: Signal<String>,
+    /// Without an address, clear via the same callback as the checkboxes.
+    #[prop(optional_no_strip, into)]
+    all_href: Option<Signal<String>>,
     /// What a row's count counts, for its accessible name: `spell`, `spells`.
     count_noun: (&'static str, &'static str),
     on_change: Callback<Vec<String>>,
@@ -692,31 +694,36 @@ pub fn MultiFilterMenuPanel(
         status: Signal::derive(status),
         none_match: Signal::derive(none_match),
     });
-    let items = view! {
-        <li>
-            <a
-                class="choice-row"
-                id=all_id
-                href=move || all_href.get()
+    let label = view! {
+        <span class="choice-box" aria-hidden="true">
+            {move || none_chosen().then(icons::choice_check)}
+        </span>
+        <span class="choice-label">{spec.all_label}</span>
+    };
+    let all = if let Some(href) = all_href {
+        view! {
+            <a class="choice-row" id=all_id href=move || href.get()
                 aria-current=move || none_chosen().then_some("true")
                 on:click=move |event| {
-                    // The current choice only closes the panel, as in a single-choice menu.
                     if none_chosen() {
                         event.prevent_default();
                         state.dismiss(&spec);
                     }
-                }
-            >
-                // The same box as the rows, drawn: it is ticked while nothing is chosen.
-                // It is a link, so it carries no checkbox role; `aria-current` says it.
-                <span class="choice-box" aria-hidden="true">
-                    {move || none_chosen().then(icons::choice_check)}
-                </span>
-                <span class="choice-label">{spec.all_label}</span>
-            </a>
-        </li>
-        {rows}
+                }>{label}</a>
+        }
+        .into_any()
+    } else {
+        view! {
+            <button type="button" class="choice-row" id=all_id
+                aria-current=move || none_chosen().then_some("true")
+                on:click=move |_| {
+                    on_change.run(Vec::new());
+                    state.dismiss(&spec);
+                }>{label}</button>
+        }
+        .into_any()
     };
+    let items = view! { <li>{all}</li>{rows} };
     panel_shell(spec, state, lead, find, hint, items.into_any())
 }
 

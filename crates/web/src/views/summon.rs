@@ -2,10 +2,17 @@
 //! mounted preserves the list, its filters, focus and scroll through Back.
 mod creature;
 
+use super::categories::{CREATURE_SIZE_MENU, CREATURE_TYPE_MENU};
+use super::filter_menu::{MenuSpec, MenuState, one_open};
+use super::forms::ABILITY;
 use super::fresh::IntoFresh;
+use super::list_controls::{MenuFields, choice_menu};
+use super::live_list::{Facets, with_choices};
+use super::name_filter::{FILTER_BY_NAME, name_input};
 use super::tool::{self, Close, Sheet, Sheets, derive, on};
-use super::util::local_resource;
+use super::util::{Shared, local_resource};
 use crate::library::{Library, use_library};
+use crate::list_filter::{FacetValue, RowFacets};
 use crate::route::Route;
 use crate::summon::{self, Choice, Plan, Row, Spell, Stats};
 use cast_iron_schema::{EntryId, RuleEntry};
@@ -236,92 +243,110 @@ const ABILITIES: [&str; 18] = [
     "rend",
 ];
 
-#[derive(Default, Clone)]
-struct Filter {
-    name: String,
-    fields: [String; 4],
-}
-impl Filter {
-    fn matches(&self, item: &Item) -> bool {
-        let [level, kind, size, ability] = &self.fields;
-        if !level.is_empty() && level != &item.row.level.to_string() {
-            return false;
+// Index each eligible stat set once, after applying the printed variants. Missing
+// stat blocks still have a list and a name, but cannot satisfy a stat filter.
+fn facets(items: &[Item]) -> RowFacets {
+    let (mut types, mut sizes, mut abilities) = (vec![], vec![], vec![]);
+    for (key, item) in items.iter().enumerate() {
+        let Some(stats) = &item.stats else { continue };
+        FacetValue::put(&mut types, &stats.kind(), key);
+        FacetValue::put(&mut sizes, &stats.get("Size").to_ascii_lowercase(), key);
+        for ability in ABILITIES {
+            if stats.has(ability) {
+                FacetValue::put(&mut abilities, ability, key);
+            }
         }
-        let stats = item.stats.as_ref();
-        let title = stats.map_or("", |s| s.title.as_str());
-        let text = format!("{} {title}", item.row.label).to_ascii_lowercase();
-        if !self
-            .name
-            .to_ascii_lowercase()
-            .split_whitespace()
-            .all(|t| text.contains(t))
-        {
-            return false;
-        }
-        let Some(s) = stats else {
-            return kind.is_empty() && size.is_empty() && ability.is_empty();
-        };
-        (kind.is_empty() || kind == &s.kind())
-            && (size.is_empty() || s.get("Size").eq_ignore_ascii_case(size))
-            && (ability.is_empty() || s.has(ability))
     }
+    RowFacets::new(vec![
+        (CREATURE_TYPE_MENU.field, types),
+        (CREATURE_SIZE_MENU.field, sizes),
+        (ABILITY.field, abilities),
+    ])
 }
 
 fn list(cast: Casting, items: Vec<Item>) -> AnyView {
     let spell = cast.spell;
-    let filter = RwSignal::new(Filter::default());
-    let mut types = std::collections::BTreeSet::new();
-    let mut sizes = std::collections::BTreeSet::new();
-    for s in items.iter().filter_map(|i| i.stats.as_ref()) {
-        types.insert(s.kind());
-        sizes.insert(s.get("Size").to_ascii_lowercase());
-    }
-    let abilities = ABILITIES
-        .into_iter()
-        .filter(|a| {
-            items
-                .iter()
-                .any(|i| i.stats.as_ref().is_some_and(|s| s.has(a)))
+    let total = items.len();
+    let name = RwSignal::new(String::new());
+    let level = RwSignal::new(String::new());
+    let choices = RwSignal::new(Facets::new());
+    let names = items
+        .iter()
+        .map(|item| {
+            let title = item.stats.as_ref().map_or("", |s| s.title.as_str());
+            (
+                item.row.level.to_string(),
+                format!("{} {title}", item.row.label).to_ascii_lowercase(),
+            )
         })
-        .map(String::from)
-        .collect();
-    let controls = [
-        (
-            "List",
-            (1..=spell.level)
-                .rev()
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>(),
-        ),
-        ("Type", types.into_iter().collect()),
-        ("Size", sizes.into_iter().collect()),
-        ("Ability", abilities),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (label, options))| {
-        let opts = options
-            .into_iter()
-            .map(|opt| {
-                let display = if i == 0 {
-                    format!(
-                        "List {opt} · {}",
-                        spell.quantity(opt.parse().expect("spell level"))
-                    )
-                } else {
-                    opt.clone()
-                };
-                view! {<option value=opt>{display}</option>}
+        .collect::<Vec<_>>();
+    let named = tool::memo(move || {
+        let query = name.get().to_ascii_lowercase();
+        let list = level.get();
+        names
+            .iter()
+            .map(|(n, text)| {
+                (list.is_empty() || n == &list)
+                    && query.split_whitespace().all(|t| text.contains(t))
             })
-            .collect_view();
-        view! {<label>{label}
-            <select prop:value=move || filter.with(|f|f.fields[i].clone())
-                on:change=move |ev|filter.update(|f| f.fields[i]=event_target_value(&ev))>
-                <option value="">"All"</option>{opts}
-            </select>
-        </label>}
-    })
-    .collect_view();
+            .collect::<Vec<_>>()
+    });
+    let facets = Shared::new(facets(&items));
+    let fields = MenuFields {
+        facets: signal_local(Some(Ok(facets.clone()))).0,
+        named,
+        applied: tool::memo(move || choices.get()),
+        noun: ("creature", "creatures"),
+    };
+    let shown = tool::memo(move || choices.with(|c| named.with(|mask| facets.rows(c, mask))));
+    let field = name_input(
+        FILTER_BY_NAME.into(),
+        name.into(),
+        on(move |value| name.set(value)),
+    );
+    let lists = (1..=spell.level).rev().map(|n| {
+        view! { <option value=n.to_string()>{format!("List {n} · {}", spell.quantity(n))}</option> }
+    }).collect_view();
+    let menus = [MenuState::new(), MenuState::new(), MenuState::new()];
+    one_open(&menus);
+    let mut buttons = Vec::new();
+    let mut panels = Vec::new();
+    let ability = MenuSpec {
+        list_label: "Creature ability",
+        ..ABILITY
+    };
+    for (spec, menu) in [CREATURE_TYPE_MENU, CREATURE_SIZE_MENU, ability]
+        .into_iter()
+        .zip(menus)
+    {
+        let change = on(move |values: Vec<String>| {
+            choices.update(|c| *c = with_choices(c, spec.field, &values));
+        });
+        let (button, panel) = choice_menu(fields, spec, menu, change, None);
+        buttons.push(button);
+        panels.push(panel);
+    }
+    let reset = move |_| {
+        for menu in menus {
+            menu.close();
+        }
+        name.set(String::new());
+        level.set(String::new());
+        choices.set(vec![]);
+        cast.sheets.to_top();
+    };
+    let narrowed = move || {
+        !name.with(String::is_empty)
+            || !level.with(String::is_empty)
+            || !choices.with(Vec::is_empty)
+    };
+    let count = move || {
+        if narrowed() {
+            format!("{} of {total} creatures · ", shown.with(Vec::len))
+        } else {
+            crate::fmt::pluralize(total, "creature", "creatures")
+        }
+    };
     // Allocate once for the unfiltered list, outside the row render effect.
     let slots = items
         .iter()
@@ -332,23 +357,27 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
         })
         .collect::<Vec<_>>();
     let rows = move || {
-        filter.with(|f| {
+        let visible = shown.get();
+        let chosen = choices.get();
         let mut groups = vec![];
         for level in (1..=spell.level).rev() {
-            let rows = items.iter().enumerate()
-                .filter(|(_,i)| i.row.level == level && f.matches(i))
-                .map(|(key,i)| item_view(cast, slots[key], i, &f.fields[3]))
+            let rows = visible
+                .iter()
+                .copied()
+                .filter(|&key| items[key].row.level == level)
+                .map(|key| item_view(cast, slots[key], &items[key], &chosen))
                 .collect::<Vec<_>>();
-            if !rows.is_empty(){
+            if !rows.is_empty() {
                 groups.push(view!{<section class="summon-group">
                     <h3 class="letter-head"><span>{format!("List {level}")}</span><span>{spell.quantity(level)}</span></h3>
                     {tool::rows(rows)}
                 </section>}.into_any());
             }
         }
-        if groups.is_empty() {groups.push(view!{<p role="status">"No creatures match. Reset filters to see all permitted lists."</p>}.into_any());}
+        if groups.is_empty() {
+            groups.push(view!{<p role="status">"No creatures match. Reset filters to see all permitted lists."</p>}.into_any());
+        }
         groups
-    })
     };
     let summary = move || {
         let chosen = cast.plan.with(Plan::summary);
@@ -364,12 +393,21 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
         <details class="summon-limits"><summary>"Summoning restrictions"</summary>
             <p>"Choose a supporting environment. No summoning or conjuring other creatures, teleportation or planar travel. No spells or spell-like abilities duplicating spells with expensive material components. " {cast.link(spell.base().as_str())}</p>
         </details>
-        <div class="summon-find">
-            <input type="search" placeholder="Find by name" aria-label="Find by name" prop:value=move ||filter.with(|f|f.name.clone())
-                on:input=move |e|filter.update(|f|f.name=event_target_value(&e)) />
-            <button type="button" class="text-btn" on:click=move |_|filter.set(Filter::default())>"Reset filters"</button>
+        {field}
+        <label class="select-field">"List"
+            <select prop:value=move || level.get()
+                on:change=move |ev| level.set(event_target_value(&ev))>
+                <option value="">"All"</option>{lists}
+            </select>
+        </label>
+        <div class="lenses">
+            <div class="filter-row">{buttons}</div>
+            {panels}
         </div>
-        <div class="summon-fields">{controls}</div>
+        <p class="muted list-count" role="status" aria-live="polite">
+            {count}
+            <button type="button" class="count-action" hidden=move || !narrowed() on:click=reset>"Reset filters"</button>
+        </p>
         <div class="summon-kept"><span role="status">{summary}</span>{cast.actions()}</div>
         {rows}
     </div> }.into_fresh()
@@ -381,7 +419,7 @@ struct Member {
     slot: RwSignal<usize>,
 }
 
-fn item_view(cast: Casting, member: Member, item: &Item, ability: &str) -> AnyView {
+fn item_view(cast: Casting, member: Member, item: &Item, choices: &Facets) -> AnyView {
     let (Some(stats), Some(id)) = (&item.stats, &item.id) else {
         return tool::unusable(
             item.row.label.clone(),
@@ -394,8 +432,14 @@ fn item_view(cast: Casting, member: Member, item: &Item, ability: &str) -> AnyVi
         stats.get("Size"),
         stats.get("CR")
     )];
-    if !ability.is_empty() {
-        notes.push(format!("Has {ability}"));
+    let mut matched = vec![];
+    for (field, ability) in choices {
+        if field == ABILITY.field && stats.has(ability) {
+            matched.push(ability.as_str());
+        }
+    }
+    if !matched.is_empty() {
+        notes.push(format!("Has {}", matched.join(", ")));
     }
     let mut label = item.row.label.clone();
     if !label

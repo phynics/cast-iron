@@ -46,6 +46,15 @@ fn field(label: String, text: Signal<String>, with_name: Shared<WithName>) -> An
             }
         });
     };
+    name_input(label, text, Callback::new(on_name))
+}
+
+/// A sheet can keep its text locally without replacing a history entry.
+pub(super) fn name_input(
+    label: String,
+    text: Signal<String>,
+    on_name: Callback<String>,
+) -> AnyView {
     view! {
         <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
             <label class="sr-only" for="list-filter">{label.clone()}</label>
@@ -58,7 +67,7 @@ fn field(label: String, text: Signal<String>, with_name: Shared<WithName>) -> An
                 autocapitalize="off"
                 spellcheck="false"
                 prop:value=move || text.get()
-                on:input=move |ev| on_name(event_target_value(&ev))
+                on:input=move |ev| on_name.run(event_target_value(&ev))
             />
         </form>
     }

@@ -8457,6 +8457,10 @@ html:has(.home-undo.has-status) {
   cursor: pointer;
 }
 
+.count-action[hidden] {
+  display: none;
+}
+
 .count-action::after {
   content: "";
   position: absolute;
@@ -8813,6 +8817,14 @@ html:has(.home-undo.has-status) {
   text-decoration: none;
 }
 
+button.choice-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
 .choice-row:hover {
   background: var(--surface-2);
 }
@@ -8840,6 +8852,7 @@ html:has(.home-undo.has-status) {
 }
 
 /* A multi-select row: a native checkbox before the label, the whole row is the target. */
+button.choice-row,
 label.choice-row {
   cursor: pointer;
 }
@@ -13264,7 +13277,6 @@ button.cast-cell:enabled {
   cursor: pointer;
 }
 
-.summon-find,
 .summon-kept,
 .summon-actions,
 .summon-fields {
@@ -13290,11 +13302,10 @@ button.cast-cell:enabled {
   font-size: var(--step--1);
 }
 
-.summon-list .summon-fields label:first-child {
-  flex-basis: 15rem;
+.summon-list .select-field {
+  max-width: 28rem;
 }
 
-.summon-find input,
 .summon-fields select {
   display: block;
   inline-size: 100%;
@@ -13306,14 +13317,6 @@ button.cast-cell:enabled {
   border: 1px solid var(--control-edge);
   border-radius: var(--radius);
   padding-inline: var(--space-2);
-}
-
-.summon-find input {
-  flex: 1;
-}
-
-.summon-find {
-  margin-block-end: var(--space-2);
 }
 
 .summon-group .letter-head {

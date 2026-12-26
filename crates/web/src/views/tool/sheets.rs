@@ -264,7 +264,7 @@ impl Sheets {
                     self.close(Close::Back);
                 }
                 on:keydown=move |event: web_sys::KeyboardEvent| {
-                    if event.key() == "Escape" {
+                    if event.key() == "Escape" && !event.default_prevented() {
                         event.prevent_default();
                         self.close(Close::Done);
                     }
