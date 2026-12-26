@@ -59,6 +59,12 @@ const MAX_NODES: usize = 200;
 /// pathological corpus and is never reached by the real one.
 const MAX_DEPENDENT_NODES: usize = 5_000;
 
+enum Direction {
+    Ancestors,
+    MandatoryAncestors,
+    Descendants,
+}
+
 impl Relations {
     /// Every entry with an edge.
     #[cfg(test)]
@@ -360,41 +366,64 @@ impl Relations {
     /// Every feat above `feat`, once each, nearest first. Used to count a chain without the
     /// repeats that [`Relations::prerequisite_chain`] shows.
     pub fn ancestors(&self, feat: &EntryId) -> Vec<EntryId> {
-        self.reach(feat, true)
+        self.reach(feat, Direction::Ancestors)
     }
 
     /// Every feat that depends on `feat`, directly or not, once each, nearest first.
     pub fn descendants(&self, feat: &EntryId) -> Vec<EntryId> {
-        self.reach(feat, false)
+        self.reach(feat, Direction::Descendants)
     }
 
-    /// The feats that `child` needs besides `parent` and that build on `parent` themselves: the
-    /// steps of the chain between the two. Only the last step of each route, since a feat needs what
-    /// its steps need. Empty when `parent` alone leads to `child`. An either-or prerequisite is no
-    /// step, because the reader may take the other feat.
-    pub fn steps_between(&self, parent: &EntryId, child: &EntryId) -> Vec<EntryId> {
-        let steps: Vec<(EntryId, Vec<EntryId>)> = self
+    /// Keep the last mandatory prerequisite on each route. A path through an either-or
+    /// edge cannot prove that taking one feat also gives the reader another.
+    pub fn last_required(&self, child: &EntryId) -> Vec<EntryId> {
+        let steps: Vec<_> = self
             .prerequisite_edges(child)
             .into_iter()
-            .filter(|(id, label)| label.is_none() && id != parent && id != child)
+            .filter(|(id, label)| label.is_none() && id != child)
             .map(|(id, _)| {
-                let above = self.ancestors(&id);
+                let above = self.reach(&id, Direction::MandatoryAncestors);
                 (id, above)
             })
-            .filter(|(_, above)| above.contains(parent))
             .collect();
         steps
             .iter()
-            .filter(|(id, _)| {
-                !steps
-                    .iter()
-                    .any(|(other, above)| other != id && above.contains(id))
+            .filter(|(id, above)| {
+                !steps.iter().any(|(other, required)| {
+                    other != id && required.contains(id) && !above.contains(other)
+                })
             })
             .map(|(id, _)| id.clone())
             .collect()
     }
 
-    fn reach(&self, start: &EntryId, upward: bool) -> Vec<EntryId> {
+    /// A shorter presentation of the same dependents. Drop a shortcut only when a
+    /// mandatory route reaches the same feat. Keep the full walk if that route could
+    /// have been cut short or if removing an edge could hide a cycle warning.
+    pub fn chain_outline(&self, head: &EntryId, order: &SiblingOrder<'_>) -> ChainNode {
+        fn incomplete(node: &ChainNode) -> bool {
+            node.cut || node.cycle || node.next.iter().any(incomplete)
+        }
+        fn trim(graph: &Relations, node: &mut ChainNode) {
+            node.next.retain(|child| {
+                graph
+                    .prerequisite_edges(&child.id)
+                    .iter()
+                    .any(|(id, label)| id == &node.id && label.is_some())
+                    || graph.last_required(&child.id).contains(&node.id)
+            });
+            for child in &mut node.next {
+                trim(graph, child);
+            }
+        }
+        let mut tree = self.dependents_tree(head, order);
+        if !incomplete(&tree) {
+            trim(self, &mut tree);
+        }
+        tree
+    }
+
+    fn reach(&self, start: &EntryId, direction: Direction) -> Vec<EntryId> {
         let mut seen: HashSet<&EntryId> = HashSet::new();
         seen.insert(start);
         let mut order: Vec<EntryId> = Vec::new();
@@ -402,10 +431,19 @@ impl Relations {
         for _ in 0..MAX_DEPTH * 2 {
             let mut next: Vec<&EntryId> = Vec::new();
             for id in &level {
-                let found = if upward {
-                    self.targets_of(id, RelationKind::Prerequisite)
-                } else {
-                    self.leads_to(id)
+                let found = match direction {
+                    Direction::MandatoryAncestors => self
+                        .outgoing
+                        .get(id)
+                        .into_iter()
+                        .flatten()
+                        .filter(|(kind, _, label)| {
+                            *kind == RelationKind::Prerequisite && label.is_none()
+                        })
+                        .map(|(_, target, _)| target)
+                        .collect(),
+                    Direction::Ancestors => self.targets_of(id, RelationKind::Prerequisite),
+                    Direction::Descendants => self.leads_to(id),
                 };
                 for found in found {
                     if seen.insert(found) {
@@ -1034,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn the_steps_between_two_feats_are_the_last_ones_that_build_on_the_first() {
+    fn the_outline_omits_only_shortcuts_that_a_mandatory_path_covers() {
         // Greater names Dodge, Mobility and Spring; Spring names Dodge and Mobility.
         let edges = [
             ("c/mobility", "c/dodge", None),
@@ -1046,6 +1084,11 @@ mod tests {
             ("c/greater", "c/other", None),
             ("c/choice", "c/dodge", None),
             ("c/choice", "c/spring", Some(RelationLabel::Or)),
+            ("c/choice", "c/other", Some(RelationLabel::Or)),
+            ("c/either", "c/dodge", Some(RelationLabel::Or)),
+            ("c/either", "c/other", Some(RelationLabel::Or)),
+            ("c/both", "c/dodge", None),
+            ("c/both", "c/either", None),
         ];
         let r = Relations::new(RelationIndex {
             counts: BTreeMap::new(),
@@ -1054,16 +1097,53 @@ mod tests {
                 .map(|(s, t, label)| RelationEdge(id(s), Prerequisite, id(t), *label))
                 .collect(),
         });
-        let steps = |child: &str| r.steps_between(&id("c/dodge"), &id(child));
-        assert!(steps("c/mobility").is_empty());
+        let steps = |child: &str| r.last_required(&id(child));
         assert_eq!(steps("c/spring"), [id("c/mobility")]);
-        assert_eq!(steps("c/greater"), [id("c/spring")]);
-        // An either-or feat is no step that the reader has to take.
-        assert!(steps("c/choice").is_empty());
-        assert!(
-            r.steps_between(&id("c/spring"), &id("c/greater"))
-                .is_empty()
+        assert_eq!(steps("c/greater"), [id("c/spring"), id("c/other")]);
+        assert_eq!(steps("c/choice"), [id("c/dodge")]);
+        assert_eq!(steps("c/both"), [id("c/dodge"), id("c/either")]);
+        let tree = r.chain_outline(&id("c/dodge"), &EntryId::cmp);
+        assert_eq!(
+            tree.next.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            ["c/both", "c/choice", "c/either", "c/mobility"]
         );
+        let spring = &tree.next[3].next[0];
+        assert_eq!(spring.id, id("c/spring"));
+        assert_eq!(spring.next[0].id, id("c/choice"));
+        assert_eq!(spring.next[1].id, id("c/greater"));
+        assert_eq!(r.descendants(&id("c/dodge")).len(), 6);
+    }
+
+    #[test]
+    fn the_outline_keeps_repeats_and_cut_warnings() {
+        let r = relations(&[
+            ("c/a", Prerequisite, "c/head"),
+            ("c/b", Prerequisite, "c/head"),
+            ("c/b", Prerequisite, "c/a"),
+            ("c/a", Prerequisite, "c/b"),
+        ]);
+        let tree = r.chain_outline(&id("c/head"), &EntryId::cmp);
+        assert_eq!(tree.next.len(), 2);
+        assert!(tree.next[0].next[0].next[0].cycle);
+        let r = relations(&[
+            ("c/a", Prerequisite, "c/head"),
+            ("c/b", Prerequisite, "c/a"),
+            ("c/c", Prerequisite, "c/b"),
+            ("c/d", Prerequisite, "c/c"),
+            ("c/e", Prerequisite, "c/d"),
+            ("c/f", Prerequisite, "c/e"),
+            ("c/g", Prerequisite, "c/f"),
+            ("c/h", Prerequisite, "c/g"),
+            ("c/i", Prerequisite, "c/h"),
+            ("c/i", Prerequisite, "c/head"),
+        ]);
+        let tree = r.chain_outline(&id("c/head"), &EntryId::cmp);
+        assert_eq!(tree.next[1].id, id("c/i"));
+        let mut last = &tree;
+        while let Some(child) = last.next.first() {
+            last = child;
+        }
+        assert!(last.cut);
     }
 
     #[test]

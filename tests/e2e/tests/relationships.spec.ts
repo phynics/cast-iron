@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled, waitHomeIdle } from "./helpers";
+import { bookSources, writeMeta, waitReady, allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled, waitHomeIdle } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -238,24 +238,19 @@ test("every feat chain page follows the list-page head and scopes the search to 
   await expect(h1).toHaveAttribute("tabindex", "-1");
   await expect(main.locator(".wide.list-page")).toHaveCount(1);
 
-  // The count line is the element right after the h1, and no lede sits above the rows.
-  const count = h1.locator("xpath=following-sibling::*[1]");
-  await expect(count).toHaveClass(/list-count/);
-  await expect(count).toHaveAttribute("aria-live", "polite");
-  await expect(count).toHaveText(/^\d[\d,]* feats? starts? a chain$/);
   const heads = main.locator(".chain-heads");
   await expect(heads.locator(".chain-head").first()).toBeVisible();
-  expect(await h1.evaluate((el) => {
-    let between = 0;
-    for (let n = el.nextElementSibling; n && !n.classList.contains("chain-heads"); n = n.nextElementSibling) {
-      if (n.tagName === "P" && !n.classList.contains("list-count")) between++;
-    }
-    return between;
-  })).toBe(0);
-
-  // The provenance note follows the rows.
-  const note = heads.locator("xpath=following-sibling::p[1]");
-  await expect(note).toContainText("A chain starts at a feat with no feat prerequisite.");
+  await expect(main.locator(".list-total")).toHaveText((await main.locator(".chain-head").count()).toLocaleString("en-US"));
+  await expect(main.locator(".chain-note")).toContainText("A chain starts at a feat with no feat prerequisite.");
+  const list = (await main.locator(".chain-side").boundingBox())!;
+  const pane = (await main.locator(".chain-pane").boundingBox())!;
+  expect(list.x + list.width).toBeLessThan(pane.x);
+  await expect(main.locator("#chain-title")).toHaveText(await heads.locator(".chain-name").first().innerText());
+  await expect(main.locator(".chain-short")).toHaveJSProperty("open", false);
+  await main.locator(".chain-short summary").click();
+  await expect(main.locator(".chain-short .chain-head").first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect(main.locator(".chain-side")).toHaveCSS("position", "static");
 
   // A chain-head name uses the row type of the other lists.
   const headFont = await heads.locator(".chain-name").first().evaluate((el) => getComputedStyle(el).fontFamily);
@@ -271,38 +266,43 @@ test("every feat chain page follows the list-page head and scopes the search to 
   expect(await rowLink.evaluate((el) => getComputedStyle(el).fontFamily)).toBe(headFont);
 });
 
-test("every feat chain Open the feat link has a 24 px hit area", async ({ page }) => {
+test("every feat chain opens from the same row, separately from its keyboard disclosure", async ({ page }) => {
   await page.goto("#/feats/chains");
-  const heads = page.locator(".chain-head details");
-  await expect(heads.first()).toBeVisible();
-  const headCount = await heads.count();
-  expect(headCount).toBeGreaterThan(0);
-
-  // Every link lives inside its chain's disclosure. Open them all, then measure each one.
-  await page.evaluate(() => {
-    for (const details of document.querySelectorAll<HTMLDetailsElement>(".chain-head details")) details.open = true;
-  });
-  const heights = await page
-    .locator(".chain-open a")
-    .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height));
-  expect(heights).toHaveLength(headCount);
-  expect(heights.filter((height) => height < 24)).toEqual([]);
+  const pane = page.locator(".chain-pane");
+  const branches = pane.locator("> .chain-rows > .chain-branch");
+  const first = branches.first();
+  const summary = first.locator("> details > summary");
+  await expect(summary).toBeVisible();
+  await expect(first.locator("ul")).toHaveCount(0);
+  await expect(pane.locator("summary a, button a, .chain-go")).toHaveCount(0);
+  await expect(pane.getByText("Open the feat")).toHaveCount(0);
+  const targets = await pane.locator(".chain-open").evaluateAll((links) =>
+    links.map((link) => {
+      const row = link.parentElement!.querySelector("h2, summary")!;
+      const title = row.querySelector(".chain-name") ?? row;
+      const r = row.getBoundingClientRect(), a = link.getBoundingClientRect();
+      return {
+        label: link.getAttribute("aria-label"),
+        name: title.firstChild!.textContent!.trim(),
+        overlap: a.top < r.bottom && r.top < a.bottom && r.right <= a.left + 1,
+        size: Math.min(a.width, a.height, row.matches("summary") ? r.height : a.height),
+      };
+    }));
+  expect(targets.length).toBeGreaterThan(2);
+  for (const { label, name, overlap, size } of targets) {
+    expect(label).toBe("Open " + name);
+    expect(overlap).toBe(true);
+    expect(size).toBeGreaterThanOrEqual(44);
+  }
+  await summary.press("Enter");
+  await expect(first.locator("ul").first()).toBeVisible();
+  await branches.nth(1).locator("> details > summary").press("Space");
+  await expect(first.locator("> details")).toHaveJSProperty("open", false);
+  await expect(branches.nth(1).locator("> details")).toHaveJSProperty("open", true);
+  await expect(first.locator("ul").first()).toBeAttached();
 });
 
-/** Opens every closed branch below `root` until none is left: a branch builds its rows when it opens. */
-async function openAllBranches(page: import("@playwright/test").Page, root: import("@playwright/test").Locator) {
-  for (let round = 0; round < 12; round++) {
-    const closed = await root.locator(".chain-branch > details:not([open])").evaluateAll((all) => {
-      for (const details of all) (details as HTMLDetailsElement).open = true;
-      return all.length;
-    });
-    if (closed === 0) return;
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  }
-  throw new Error("branches kept appearing");
-}
-
-test("every feat chain lists every descendant of the head, one row per route", async ({ page }) => {
+test("every feat chain lists every distinct descendant, keeping independent routes", async ({ page }) => {
   // The feats that name each feat as a prerequisite, from the compiled corpus. A revision row
   // is not a feat of its own in the chains: the page shows the feat it revises.
   const followers = new Map<string, string[]>();
@@ -335,138 +335,137 @@ test("every feat chain lists every descendant of the head, one row per route", a
   expect(expected.size).toBeGreaterThan(200);
 
   await page.goto("#/feats/chains");
-  const item = page.locator(".chain-head", { has: page.locator(`.chain-open a[href="#/entry/${head.id}"]`) });
-  await expect(item).toHaveCount(1);
-  await item.locator("summary").click();
-  await expect(item.locator("ul.chain")).toBeVisible();
-  await openAllBranches(page, item);
-  await expect(item.locator(".chain-cut")).toHaveCount(0);
-  const hrefs = await item.locator("ul.chain a").evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
+  const item = page.locator(".chain-head").filter({ hasText: head.title }).first();
+  await expect(item.locator(".chain-count")).toHaveText(String(expected.size));
+  await item.getByRole("button").click();
+  const pane = page.locator(".chain-pane");
+  await expect(pane.locator("#chain-title")).toHaveText(head.title);
+
+  // Each branch builds its children once. Visit siblings in turn, since opening one closes another.
+  await pane.evaluate(async (root) => {
+    const visit = async (parent: Element) => {
+      for (const branch of parent.querySelectorAll<HTMLDetailsElement>(":scope > ul > li > details")) {
+        const toggled = new Promise<void>((done) => branch.addEventListener("toggle", () => done(), { once: true }));
+        branch.open = true;
+        await toggled;
+        await new Promise(requestAnimationFrame);
+        await visit(branch.querySelector(".chain-sub")!);
+      }
+    };
+    await visit(root);
+  });
+  await expect(pane.locator(".chain-cut")).toHaveCount(0);
+  const hrefs = await pane.locator("ul a").evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
   const shown = new Set(hrefs.map((href) => decodeURIComponent(href.replace(/^#\/entry\//, ""))));
   expect([...expected].filter((id) => !shown.has(id))).toEqual([]);
   expect([...shown].filter((id) => !expected.has(id))).toEqual([]);
-  // A feat that two routes reach keeps a row on each, so the rows are at least the feats.
   expect(hrefs.length).toBeGreaterThanOrEqual(expected.size);
-
-  // The children of a node come in title order, as the `Leads to` list shows them.
-  const titles = await item.locator("ul.chain").evaluate((root) =>
-    [root, ...root.querySelectorAll("ul")].map((list) =>
-      [...list.children].map((li) =>
-        (li.querySelector(":scope > a") ?? li.querySelector(":scope > details > summary .chain-name"))!
-          .textContent!.trim().toLowerCase())));
+  const titles = await pane.locator("ul").evaluateAll((lists) => lists.map((list) =>
+    [...list.children].map((li) => li.querySelector(".chain-name")!.firstChild!.textContent!.trim().toLowerCase())));
   for (const siblings of titles) expect(siblings).toEqual([...siblings].sort());
 });
 
-test("every feat chain folds its branches when it has more than 20 feats", async ({ page }) => {
+test("every feat chain can be found by a follower, including on a narrow phone with large text", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/feats/chains");
-  await expect(page.locator(".chain-head").first()).toBeVisible();
-  const counts = await page.locator(".chain-head > details > summary .chain-count").evaluateAll((all) =>
-    all.map((el) => Number(/^(\d+) /.exec(el.textContent!)![1])));
-  const small = counts.findIndex((n) => n >= 3 && n <= 20);
-  // The smallest chain above 20 keeps the test quick; the big one is covered by the descendants test.
-  const big = counts.lastIndexOf(Math.min(...counts.filter((n) => n > 20)));
-  expect(small, "a chain of 20 or fewer").toBeGreaterThanOrEqual(0);
-  expect(big, "a chain above 20").toBeGreaterThanOrEqual(0);
-
-  // A chain of 20 or fewer stays fully open.
-  const shortItem = page.locator(".chain-head").nth(small);
-  await shortItem.locator("> details > summary").click();
-  await expect(shortItem.locator("ul.chain")).toBeVisible();
-  await expect(shortItem.locator(".chain-branch")).toHaveCount(0);
-  expect(await shortItem.locator("ul.chain a").count()).toBeGreaterThanOrEqual(counts[small]);
-
-  // A chain above 20 shows one closed row for each feat that has dependents.
-  const item = page.locator(".chain-head").nth(big);
-  await item.locator("> details > summary").click();
-  const list = item.locator("ul.chain.chain-fold");
-  await expect(list).toBeVisible();
-  const first = item.locator("ul.chain-fold > li.chain-branch").first();
-  const summary = first.locator("> details > summary");
-  await expect(summary).toBeVisible();
-  await expect(first.locator("> details")).not.toHaveAttribute("open", "");
-  await expect(first.locator("ul")).toHaveCount(0);
-  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  const label = (await summary.locator(".chain-count").textContent())!;
-  const below = Number(/^(\d+) feats? builds? on it$/.exec(label)![1]);
-  expect(below).toBeGreaterThan(0);
-
-  // A branch opens from the keyboard, with the native summary.
-  await summary.focus();
-  await page.keyboard.press("Enter");
-  await expect(first.locator("> details")).toHaveAttribute("open", "");
-  await expect(first.locator("> details > ul").first()).toBeVisible();
-  await expect(first.locator("> details > .chain-go a")).toHaveText("Open the feat");
-
-  // The number of a branch is the number of distinct feats below it.
-  await openAllBranches(page, first);
-  const hrefs = await first.locator("> details > ul a").evaluateAll((links) => links.map((a) => a.getAttribute("href")));
-  expect(new Set(hrefs).size).toBe(below);
-});
-
-test("every feat chain row stands in from its head and names the other feat of the chain that it needs (#976)", async ({ page }) => {
-  const encoded = encodeURIComponent("ref/feat/dodge");
-  await page.goto(`#/feats/chains?open=${encoded}`);
-  const item = page.locator(".chain-head", { has: page.locator('.chain-open a[href="#/entry/ref/feat/dodge"]') });
-  const rows = item.locator("ul.chain-fold > li");
-  const greater = rows.filter({ hasText: /^Greater Spring Attack/ });
-  await expect(greater).toContainText("Also needs Improved Spring Attack");
-  // Mobility needs no other feat of the chain.
-  const mobility = rows.filter({ hasText: /^Mobility/ }).first();
-  await expect(mobility).toBeVisible();
-  await expect(mobility.locator(".chain-needs")).toHaveCount(0);
-  expect((await mobility.boundingBox())!.x).toBeGreaterThan((await item.boundingBox())!.x + 8);
-
-  // The smallest screen with large text: three steps in, the names still have room.
+  const find = page.getByRole("searchbox", { name: "Find a feat" });
+  await expect(find).toBeVisible();
+  await expect(page.locator(".chain-pane")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  const name = page.locator(".chain-head .chain-name").filter({ hasText: /^Improved Unarmed Strike$/ });
+  expect((await name.boundingBox())!.height).toBeLessThan(30);
+  await find.fill("not a feat in these chains");
+  await expect(page.locator(".chain-side")).toContainText("No feat in a chain matches");
+  await page.getByRole("button", { name: "Show all chains" }).click();
+  await expect(find).toBeFocused();
+  await find.fill("Spring Att");
+  const match = page.locator(".chain-results button").filter({ hasText: /^Spring AttackDodge/ });
+  await expect(match).toContainText("Dodge › Mobility");
+  await match.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Dodge" })).toBeVisible();
+  await expect(find).toBeHidden();
+  await expect(page.locator("#chain-hit")).toBeFocused();
+  await expect(page.locator("#chain-hit")).toBeInViewport();
+  const open = page.locator(".chain-pane details[open]");
+  await expect(open).toHaveCount(2);
+  await expect(page.locator(".chain-pane > ul > li > details > summary").filter({ hasText: /^Spring Attack/ })).toHaveCount(0);
+  const improved = page.locator("#chain-hit + .chain-sub summary").filter({ hasText: /^Improved Spring Attack/ });
+  await expect(improved).toContainText("Also needs Nimble Moves");
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await mobility.locator("> details > summary").click();
-  const spring = mobility.locator("> details > ul > li").filter({ hasText: /^Spring Attack/ }).first();
-  await spring.locator("> details > summary").click();
-  await expect(spring.locator("> details > ul > li").first()).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  const widths = await spring.locator("> details > ul > li").evaluateAll((all) => all.map((li) => li.getBoundingClientRect().width));
-  expect(Math.min(...widths)).toBeGreaterThan(200);
-
+  await improved.press("Space");
+  await expect(open).toHaveCount(3);
+  const greater = page.locator("#chain-hit + .chain-sub .chain-row").filter({ hasText: /^Greater Spring Attack/ });
+  await expect(greater).toContainText("Also needs Acrobatic Steps");
+  expect((await greater.boundingBox())!.width).toBeGreaterThan(200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
-  await page.goto("#/entry/ref/feat/spring-attack");
+  const link = page.getByRole("link", { name: "Open Spring Attack", exact: true });
+  await link.click();
   await expect(page.getByText("Each indented feat is a prerequisite of the feat it sits under. Spring Attack is at the top.", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(open).toHaveCount(3);
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  const size = await page.evaluate(() => history.length);
+  await page.getByRole("link", { name: "Feat chains", exact: true }).click();
+  await expect(find).toBeFocused();
+  await expect(page).toHaveURL(/#\/feats\/chains$/);
+  expect(await page.evaluate(() => history.length)).toBe(size);
 });
 
-test("every feat chain opens from ?open= and keeps the chain open on Back", async ({ page }) => {
-  const head = entries.find((e) => e.kind === "feat" && e.title === "Improved Unarmed Strike" &&
-    related(e, "prerequisite").length === 0 && entries.some((o) => related(o, "prerequisite").some((r: any) => r.target === e.id)))!;
-  const encoded = encodeURIComponent(head.id);
-  const item = page.locator(".chain-head", { has: page.locator(`.chain-open a[href="#/entry/${head.id}"]`) });
-
+test("every feat chain opens from ?open= and replaces the address on selection and close", async ({ page }) => {
+  const encoded = encodeURIComponent("ref/feat/dodge");
   await page.goto(`#/feats/chains?open=${encoded}`);
-  await expect(item.locator("> details")).toHaveAttribute("open", "");
-  await expect(item.locator("ul.chain-fold")).toBeVisible();
-  await expect(item).toBeInViewport();
-  await expect(page.locator(".chain-head > details[open]")).toHaveCount(1);
-
-  // Back from a feat of the chain returns to the open chain.
-  await item.locator(".chain-open a").click();
-  await expect(page.getByRole("heading", { name: head.title, level: 1 })).toBeVisible();
+  const title = page.locator("#chain-title");
+  await expect(title).toHaveText("Dodge");
+  await page.getByRole("link", { name: "Open Dodge", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Dodge", level: 1 })).toBeVisible();
   await page.goBack();
-  await expect(item.locator("> details")).toHaveAttribute("open", "");
-  await expect(item).toBeInViewport();
-
-  // Queue both hashes before the router can render Browse. The final history
-  // entry must start collapsed even if the previous chain view is still mounted.
+  await expect(title).toHaveText("Dodge");
   await page.evaluate(() => {
     location.hash = "#/browse";
     location.hash = "#/feats/chains";
   });
-  await expect(item.locator("summary").first()).toBeVisible();
-  await expect(item.locator("> details")).not.toHaveAttribute("open", "");
-  // Opening and closing a head rewrites the address in place and adds no history entry.
+  await expect(title).not.toHaveText("Dodge");
   const length = await page.evaluate(() => history.length);
-  await item.locator("> details > summary").click();
+  const find = page.getByRole("searchbox", { name: "Find a feat" });
+  await find.fill("dodge");
+  await page.locator(".chain-results button").filter({ hasText: /^DodgeStarts a chain/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/feats/chains\\?open=${encoded}$`));
-  expect(await page.evaluate(() => history.length)).toBe(length);
-  await item.locator("> details > summary").click();
+  await expect(title).toHaveText("Dodge");
+  // A second search within the same chain must not compete with the old
+  // disclosure group as the new pane replaces it.
+  await page.locator(".chain-pane summary").filter({ hasText: /^Mobility/ }).first().click();
+  await find.fill("spring attack");
+  await page.locator(".chain-results button").first().click();
+  await expect(page.locator("#chain-hit")).toBeFocused();
+  await expect(page.locator(".chain-pane details[open]")).toHaveCount(2);
+  await page.locator(".chain-head button[aria-current]").click();
   await expect(page).toHaveURL(/#\/feats\/chains$/);
   expect(await page.evaluate(() => history.length)).toBe(length);
+});
+
+test("every feat chain search uses the revised graph and hides merged and removed feats", async ({ page }) => {
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  const active = ["core-rulebook", "the-elephant-in-the-room-feat-taxes-in-pathfinder"];
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => !active.includes(id)));
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/feats/chains");
+  const find = page.getByRole("searchbox", { name: "Find a feat" });
+  for (const name of ["Mobility", "Power Attack"]) {
+    await find.fill(name);
+    await expect(page.locator(".chain-side")).toContainText("No feat in a chain matches");
+  }
+  await find.fill("Point Blank Shot");
+  const match = page.locator(".chain-results button");
+  await expect(match).toHaveCount(1);
+  await expect(match).toContainText("Precise Shot");
+  await match.click();
+  await expect(page.locator("#chain-title")).toHaveText("Precise Shot");
+  await expect(page.locator("#chain-hit")).toContainText("Point-Blank Shot");
 });
 
 test("category hub exposes requested reference areas and dedicated lenses", async ({ page }) => {

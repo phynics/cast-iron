@@ -163,5 +163,7 @@ largest_file_bytes = 30970000
 # is on screen) brought the build to 5,084,700 bytes.
 # Retrying interrupted cache cleanup under the install lock and guarding delayed focus (#1142),
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
+# Feat chains (#1183): the two-pane browser, follower search and the outline of mandatory steps
+# added 34,150 bytes to the 5,092,310 of main. Measured 5,126,460 bytes.
 # Keep about 4 KB of room.
-wasm_bytes = 5096400
+wasm_bytes = 5130500

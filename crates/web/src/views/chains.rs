@@ -1,39 +1,53 @@
-//! Feat chains: the feats that start a chain, and the feats that follow from each. Also the
-//! tree renderer that the feat entry screen uses for its own chain.
+//! Find a feat in the effective chains, then follow one branch at a time.
 
 use crate::fmt;
+use crate::focus_guard::{focus_after_render, focus_by_id};
 use crate::graph::{ChainHead, ChainNode, Relations};
 use crate::library::{Library, use_library};
+use crate::revisions::EffectiveRevisions;
 use crate::route::{self, Route, use_route};
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::fresh::IntoFresh;
 use crate::views::icons;
-use crate::views::util::{Shared, local_resource, set_title, sort_key};
-use cast_iron_schema::{EntryId, EntryKind};
+use crate::views::util::{Shared, at_least_64rem, local_resource, set_title, sort_key};
+use cast_iron_schema::{EntryId, EntryKind, FeatPrerequisites};
+use cast_iron_search::normalize;
 use leptos::prelude::*;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The title of a feat for display, from the catalog; the id when the catalog lacks it.
 fn title_of(library: &Library, id: &EntryId) -> String {
     library
         .stub(id)
         .map_or_else(|| id.to_string(), |s| s.title.clone())
 }
 
-/// `Also needs Mobility`, for a feat that stands directly under `parent` and also needs a feat that
-/// builds on `parent`: the row then shows where it comes in the chain (#976). `None` when it needs
-/// no such feat.
-fn needs_text(
-    library: &Library,
-    relations: &Relations,
-    parent: &EntryId,
-    feat: &EntryId,
-) -> Option<String> {
-    let names: Vec<String> = relations
-        .steps_between(parent, feat)
-        .iter()
-        .map(|id| title_of(library, id))
-        .collect();
-    needs_line(&names)
+fn cut(node: &ChainNode) -> Option<impl IntoView + use<>> {
+    node.cut
+        .then(|| view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> })
+}
+
+fn cycle(node: &ChainNode) -> Option<impl IntoView + use<>> {
+    node.cycle
+        .then(|| view! { <span class="tag">"repeats"</span> })
+}
+
+/// The prerequisite chain on a feat's own page stays unfolded and shows every route.
+pub fn chain_tree(library: &Library, node: &ChainNode) -> AnyView {
+    let list = (!node.next.is_empty()).then(|| {
+        let items = node.next.iter().map(|child| {
+            view! {
+                <li>
+                    <a href=Route::entry(child.id.clone()).href()>{title_of(library, &child.id)}</a>
+                    {cycle(child)}
+                    {chain_tree(library, child)}
+                </li>
+            }
+        }).collect_view();
+        view! { <ul>{items}</ul> }
+    });
+    view! { {list}{cut(node)} }.into_any()
 }
 
 fn needs_line(names: &[String]) -> Option<String> {
@@ -45,358 +59,523 @@ fn needs_line(names: &[String]) -> Option<String> {
     })
 }
 
-fn needs_view(text: Option<String>) -> Option<AnyView> {
-    text.map(|text| view! { <span class="muted chain-needs">{text}</span> }.into_any())
+struct Chains {
+    library: Library,
+    graph: Shared<Relations>,
+    revisions: Shared<EffectiveRevisions>,
+    lines: Option<Shared<FeatPrerequisites>>,
+    heads: Vec<ChainHead>,
+    // Build the title index only when someone searches, and once per book selection.
+    index: OnceCell<Vec<Hit>>,
 }
 
-/// A chain as nested lists, without its root: the feat that the walk started from.
-pub fn chain_tree(library: &Library, node: &ChainNode) -> AnyView {
-    chain_list(library, node, None, "")
+struct Hit {
+    key: String,
+    path: Vec<EntryId>,
+    total: usize,
 }
 
-/// The feats under `node`, each with its own list. `below` is the graph of a chain that lists the
-/// feats that build on the root: its rows then say which other feat of the chain they need.
-fn chain_list(
-    library: &Library,
-    node: &ChainNode,
-    below: Option<&Relations>,
-    class: &'static str,
-) -> AnyView {
-    let list = (!node.next.is_empty()).then(|| {
-        let items = node
-            .next
-            .iter()
-            .map(|child| {
-                let needs =
-                    below.and_then(|relations| needs_text(library, relations, &node.id, &child.id));
-                chain_item(library, child, below, needs)
-            })
-            .collect_view();
-        view! { <ul class=class>{items}</ul> }
-    });
-    let cut = node.cut.then(|| {
-        view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> }
-    });
-    view! { {list}{cut} }.into_any()
-}
-
-fn chain_item(
-    library: &Library,
-    node: &ChainNode,
-    below: Option<&Relations>,
-    needs: Option<String>,
-) -> AnyView {
-    let href = Route::entry(node.id.clone()).href();
-    let title = title_of(library, &node.id);
-    let cycle = node
-        .cycle
-        .then(|| view! { <span class="tag">"repeats"</span> });
-    view! {
-        <li>
-            <a href=href>{title}</a>
-            {cycle}
-            {needs_view(needs)}
-            {chain_list(library, node, below, "")}
-        </li>
+impl Chains {
+    fn title(&self, id: &EntryId) -> String {
+        title_of(&self.library, id)
     }
-    .into_any()
+
+    fn outline(&self, head: &EntryId) -> ChainNode {
+        let keys: HashMap<_, _> = self
+            .graph
+            .descendants(head)
+            .into_iter()
+            .map(|id| (id.clone(), sort_key(&self.title(&id))))
+            .collect();
+        self.graph.chain_outline(head, &|a, b| {
+            keys.get(a).cmp(&keys.get(b)).then_with(|| a.cmp(b))
+        })
+    }
+
+    /// Take one actual, expandable path per feat, preferring the most intermediate steps.
+    /// The index and the pane walk the same bounded outline, even for cycles and diamonds.
+    fn hits(&self, query: &str) -> Vec<&Hit> {
+        fn visit(
+            node: &ChainNode,
+            path: &mut Vec<EntryId>,
+            paths: &mut HashMap<EntryId, Vec<EntryId>>,
+        ) {
+            if node.cycle {
+                return;
+            }
+            path.push(node.id.clone());
+            let best = paths.entry(node.id.clone()).or_default();
+            if best.len() < path.len() {
+                best.clone_from(path);
+            }
+            for child in &node.next {
+                visit(child, path, paths);
+            }
+            path.pop();
+        }
+        let index = self.index.get_or_init(|| {
+            let mut paths = HashMap::new();
+            for head in &self.heads {
+                visit(&self.outline(&head.id), &mut Vec::new(), &mut paths);
+            }
+            paths
+                .into_iter()
+                .map(|(id, path)| Hit {
+                    key: normalize(&self.title(&id)),
+                    path,
+                    total: self.graph.descendants(&id).len(),
+                })
+                .collect()
+        });
+        let mut hits: Vec<_> = index.iter().filter(|hit| hit.key.contains(query)).collect();
+        cast_iron_sort::sort_by(&mut hits, |a, b| {
+            b.key
+                .starts_with(query)
+                .cmp(&a.key.starts_with(query))
+                .then_with(|| b.total.cmp(&a.total))
+                .then_with(|| a.key.cmp(&b.key))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        hits
+    }
 }
 
-/// `#/feats/chains`.
 #[component]
 pub fn FeatChains() -> impl IntoView {
     set_title("Feat chains");
     let library = use_library();
-    let revisions = {
-        let library = library.clone();
-        let revision = library.selection_revision();
-        local_resource(async move {
-            let _ = revision.get();
-            library.revisions().await.ok().flatten()
-        })
-    };
+    let loaded = local_resource(async move {
+        let revisions = library.revisions().await.ok().flatten()?;
+        let graph = Shared::from_rc(revisions.graph());
+        let lines = library
+            .feat_prerequisites()
+            .await
+            .ok()
+            .flatten()
+            .map(Shared::from_rc);
+        let mut heads = graph.chain_heads();
+        cast_iron_sort::sort_by(&mut heads, |a, b| {
+            b.total.cmp(&a.total).then_with(|| {
+                sort_key(&title_of(&library, &a.id)).cmp(&sort_key(&title_of(&library, &b.id)))
+            })
+        });
+        Some(Shared::new(Chains {
+            library,
+            graph,
+            revisions: Shared::from_rc(revisions),
+            lines,
+            heads,
+            index: OnceCell::new(),
+        }))
+    });
     let body = move || {
-        let library = library.clone();
-        revisions.with(|state| match state {
+        let status = match loaded.get() {
             None => view! {
                 <p class="muted list-count" role="status" aria-live="polite">"Loading feat chains…"</p>
-            }
-            .into_any(),
+            }.into_any(),
             Some(None) => view! {
                 <p class="notice">
                     "This library has no feat chains. It was installed before they existed. "
                     "Open Settings and check for a library update."
                 </p>
+            }.into_any(),
+            Some(Some(chains)) => return browser(chains),
+        };
+        view! { {crumbs()}<h1 tabindex="-1">"Feat chains"</h1>{status} }.into_any()
+    };
+    view! { <div class="wide list-page">{body}</div> }
+}
+
+fn crumbs() -> impl IntoView {
+    view! { <Crumbs items=vec![Crumb::new("Feats", Route::browse_kind(EntryKind::Feat))] /> }
+}
+
+#[derive(Clone, Copy)]
+struct Selection {
+    path: RwSignal<Vec<EntryId>>,
+    query: RwSignal<String>,
+    wide: ReadSignal<bool>,
+}
+
+impl Selection {
+    fn choose(self, path: &[EntryId]) {
+        let close = self.query.get_untracked().is_empty()
+            && self.path.with_untracked(|old| old.first() == path.first());
+        let next = if close { &[][..] } else { path };
+        route::replace(&Route::FeatChains {
+            open: next.first().cloned(),
+        });
+        self.path.set(next.to_vec());
+        if !self.query.get_untracked().is_empty() {
+            self.query.set(String::new());
+        }
+        focus_after_render(
+            match next.len() {
+                0 => "chain-find",
+                1 => "chain-title",
+                _ => "chain-hit",
             }
-            .into_any(),
-            Some(Some(revisions)) => {
-                // The effective graph already hides revision rows and removed or merged
-                // feats, and walks a revised feat's own prerequisites.
-                view! {
-                    <HeadList library relations=Shared::from_rc(revisions.graph()) />
+            .into(),
+        );
+    }
+}
+
+fn browser(chains: Shared<Chains>) -> AnyView {
+    let wanted = match use_route().get_untracked() {
+        Route::FeatChains { open } => {
+            open.filter(|id| chains.heads.iter().any(|head| &head.id == id))
+        }
+        _ => None,
+    };
+    let selection = Selection {
+        path: RwSignal::new(wanted.into_iter().collect()),
+        query: RwSignal::new(String::new()),
+        wide: at_least_64rem(),
+    };
+    let Selection { path, query, wide } = selection;
+    let first = chains.heads.first().map(|head| head.id.clone());
+    let current = Memo::new(move |_| {
+        path.with(|path| path.first().cloned())
+            .or_else(|| first.clone().filter(|_| wide.get()))
+    });
+    let phone_detail = move || !wide.get() && current.with(Option::is_some);
+    // Keep the selected row in sight on deep links and after finding a follower.
+    // Only scroll the side column. Back owns the document offset.
+    let side = NodeRef::<leptos::html::Div>::new();
+    crate::views::util::effect(move || {
+        current.track();
+        if wide.get() && query.with(String::is_empty) {
+            request_animation_frame(move || {
+                if let Some(side) = side.try_get_untracked().flatten()
+                    && let Ok(Some(row)) = side.query_selector("[aria-current]")
+                {
+                    let rect = row.get_bounding_client_rect();
+                    let bounds = side.get_bounding_client_rect();
+                    if rect.top() < bounds.top() || rect.bottom() > bounds.bottom() {
+                        side.set_scroll_top(
+                            side.scroll_top() + (rect.top() - bounds.top()) as i32
+                                - side.client_height() / 2,
+                        );
+                    }
                 }
-                .into_any()
+            });
+        }
+    });
+    let total = chains.heads.len();
+    let list = {
+        let chains = chains.clone();
+        move || {
+            let text = query.get();
+            let needle = normalize(&text);
+            if needle.is_empty() {
+                groups(&chains, selection, current)
+            } else {
+                matches_list(&chains, selection, &needle, &text)
             }
-        })
+        }
+    };
+    let detail = move || {
+        let head = current.get()?;
+        let tree = chains.outline(&head);
+        let path = path.get();
+        Some(pane(&chains, tree, &path, wide))
     };
     view! {
-        <div class="wide list-page">
-            <Crumbs items=vec![Crumb::new("Feats", Route::browse_kind(EntryKind::Feat))] />
-            <h1 tabindex="-1">"Feat chains"</h1>
-            {body}
+        <div class="chain-page" class:chain-detail=phone_detail>
+            <div class="chain-index-head">
+                {crumbs()}
+                <div class="list-head">
+                    <h1 tabindex="-1">"Feat chains"</h1>
+                    <span class="list-total">{fmt::count(total)}</span>
+                </div>
+            </div>
+            {move || phone_detail().then(|| view! {
+                <nav class="crumbs" aria-label="Breadcrumb">
+                    <ol>
+                        <li><a href=Route::browse_kind(EntryKind::Feat).href()>"Feats"</a></li>
+                        <li><a href=Route::feat_chains().href() on:click=move |ev| {
+                            ev.prevent_default();
+                            selection.choose(&[]);
+                        }>"Feat chains"</a></li>
+                    </ol>
+                </nav>
+            })}
+            <div class="chain-grid">
+                <div class="chain-side" node_ref=side>
+                    <div class="list-controls">
+                        <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
+                            <label class="sr-only" for="chain-find">"Find a feat"</label>
+                            {icons::search_field()}
+                            <input id="chain-find" type="search" placeholder="Find a feat"
+                                autocomplete="off" autocapitalize="off" spellcheck="false"
+                                prop:value=move || query.get()
+                                on:input=move |ev| query.set(event_target_value(&ev)) />
+                        </form>
+                    </div>
+                    {list}
+                </div>
+                <div>
+                    {detail}
+                    <p class="muted measure chain-note">
+                        "Each number counts the feats that build on that feat, each counted once. "
+                        "A chain starts at a feat with no feat prerequisite. The links come from each feat’s "
+                        "prerequisite text. An either-or list links to every choice."
+                    </p>
+                </div>
+            </div>
         </div>
-    }
+    }.into_fresh()
 }
 
-/// A chain folds when its head has more than this many feats below it. A shorter chain stays
-/// fully open, as before.
-const FOLD_MORE_THAN: usize = 20;
-
-/// What a folding chain needs to draw a branch: the library for titles, the graph, and the number of
-/// distinct feats below each feat that has dependents (the number of the head summary and the marker).
-#[derive(Clone)]
-struct Fold {
-    library: Library,
-    relations: Shared<Relations>,
-    below: Shared<HashMap<EntryId, usize>>,
+fn group_title(title: &'static str, count: usize) -> impl IntoView {
+    view! { <h2 class="chain-group">{title}<small class="muted">{fmt::count(count)}</small></h2> }
 }
 
-/// The feats below each feat of `node` that has dependents, once each.
-fn count_below(relations: &Relations, node: &ChainNode, out: &mut HashMap<EntryId, usize>) {
-    if node.next.is_empty() {
-        return;
-    }
-    if !out.contains_key(&node.id) {
-        out.insert(node.id.clone(), relations.descendants(&node.id).len());
-    }
-    for child in &node.next {
-        count_below(relations, child, out);
-    }
-}
-
-/// The rows of `nodes`, the feats under `parent`, for a folding chain: a feat with dependents is a
-/// closed disclosure and a feat without is a link.
-fn fold_rows(fold: &Fold, parent: &EntryId, nodes: &[ChainNode]) -> AnyView {
-    nodes
-        .iter()
-        .map(|node| {
-            let needs = needs_text(&fold.library, &fold.relations, parent, &node.id);
-            fold_row(fold, node, needs)
+fn groups(chains: &Chains, selection: Selection, current: Memo<Option<EntryId>>) -> AnyView {
+    let large = chains.heads.partition_point(|head| head.total > 20);
+    let medium = chains.heads.partition_point(|head| head.total > 5);
+    let groups = [
+        ("Over 20 feats", &chains.heads[..large]),
+        ("6 to 20 feats", &chains.heads[large..medium]),
+        ("Up to 5 feats", &chains.heads[medium..]),
+    ];
+    groups
+        .into_iter()
+        .filter(|(_, heads)| !heads.is_empty())
+        .map(|(title, heads)| {
+            let rows = heads
+                .iter()
+                .map(|head| {
+                    let id = head.id.clone();
+                    let selected = move || {
+                        current.with(|active| (active.as_ref() == Some(&id)).then_some("true"))
+                    };
+                    let path = vec![head.id.clone()];
+                    view! {
+                        <li class="chain-head">
+                            <button type="button" class="chain-row" aria-current=selected
+                                on:click=move |_| selection.choose(&path)>
+                                <span class="chain-name">{chains.title(&head.id)}</span>
+                                {count(head.total)}
+                                {icons::chevron_right("chain-next")}
+                            </button>
+                        </li>
+                    }
+                })
+                .collect_view();
+            let list = view! { <ul class="chain-heads">{rows}</ul> };
+            let body = if heads[0].total <= 5 {
+                let show = current
+                    .with_untracked(|id| heads.iter().any(|head| Some(&head.id) == id.as_ref()));
+                view! {
+                    <details class="chain-short" open=show data-keep="short-chains">
+                        <summary class="chain-row">
+                            {format!("{} short chains", fmt::count(heads.len()))}
+                            {icons::chevron_right("disclosure-chevron")}
+                        </summary>
+                        {list}
+                    </details>
+                }
+                .into_any()
+            } else {
+                list.into_any()
+            };
+            view! { {group_title(title, heads.len())}{body} }
         })
         .collect_view()
         .into_any()
 }
 
-fn fold_row(fold: &Fold, node: &ChainNode, needs: Option<String>) -> AnyView {
-    let library = &fold.library;
-    let href = Route::entry(node.id.clone()).href();
-    let title = title_of(library, &node.id);
-    let cycle = node
-        .cycle
-        .then(|| view! { <span class="tag">"repeats"</span> });
-    let cut = node.cut.then(|| {
-        view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> }
-    });
-    let Some(count) = fold
-        .below
-        .get(&node.id)
-        .copied()
-        .filter(|_| !node.next.is_empty())
-    else {
-        return view! {
+fn matches_list(chains: &Chains, selection: Selection, needle: &str, text: &str) -> AnyView {
+    const LIMIT: usize = 40;
+    let hits = chains.hits(needle);
+    let status = match hits.len() {
+        0 => format!("No feat in a chain matches “{text}”."),
+        1 => "1 feat in a chain matches.".into(),
+        n => format!(
+            "{} feats in a chain match.{}",
+            fmt::count(n),
+            if n > LIMIT {
+                " Showing the first 40."
+            } else {
+                ""
+            }
+        ),
+    };
+    let rows = hits.into_iter().take(LIMIT).filter_map(|hit| {
+        let path = hit.path.clone();
+        let (id, trail) = path.split_last()?;
+        let title = chains.title(id);
+        let range = title.to_ascii_lowercase().find(needle).map(|start| (start, start + needle.len()));
+        let marked = crate::views::search::marked(&title, range.as_slice());
+        let trail = if trail.is_empty() { "Starts a chain".into() } else {
+            trail.iter().map(|id| chains.title(id)).collect::<Vec<_>>().join(" › ")
+        };
+        Some(view! {
             <li>
-                <a href=href>{title}</a>
-                {cycle}
-                {needs_view(needs)}
-                {cut}
+                <button type="button" class="chain-row" on:click=move |_| selection.choose(&path)>
+                    <span class="chain-name">{marked}<span class="muted chain-needs">{trail}</span></span>
+                    {(hit.total > 0).then(|| count(hit.total))}
+                    {icons::chevron_right("chain-next")}
+                </button>
             </li>
-        }
-        .into_any();
-    };
-    // The children are built when the branch first opens, so a closed chain costs one row for
-    // each branch that is shown.
-    let opened = RwSignal::new(false);
-    let next = Shared::new(node.next.clone());
-    let children = {
-        let (fold, parent) = (fold.clone(), node.id.clone());
-        move || {
-            opened.get().then(|| {
-                let rows = fold_rows(&fold, &parent, &next);
-                view! { <ul>{rows}</ul> }
-            })
-        }
-    };
+        })
+    }).collect_view();
     view! {
-        <li class="chain-branch">
-            <details
-                data-keep=node.id.to_string()
-                on:toggle=move |ev| {
-                    if event_target::<web_sys::HtmlDetailsElement>(&ev).open() {
-                        opened.set(true);
-                    }
-                }
-            >
-                <summary>
-                    {icons::chevron_right("disclosure-chevron")}
-                    <span class="chain-name">{title}</span>
-                    <span class="muted chain-count">{builds_on_it(count)}</span>
-                    {needs_view(needs)}
-                </summary>
-                <p class="chain-go"><a href=href>"Open the feat"</a></p>
-                {children}
-                {cut}
-            </details>
-        </li>
+        <p class="muted list-count" role="status">{status}" "
+            <button type="button" class="text-btn" on:click=move |_| {
+                focus_by_id("chain-find");
+                selection.query.set(String::new());
+            }>"Show all chains"</button>
+        </p>
+        <ul class="chain-results">{rows}</ul>
     }
     .into_any()
 }
 
-/// `12 feats build on it`.
-fn builds_on_it(count: usize) -> String {
-    if count == 1 {
-        "1 feat builds on it".to_string()
+fn builds_on_it(n: usize) -> String {
+    if n == 1 {
+        "1 feat builds on it".into()
     } else {
-        format!("{count} feats build on it")
+        format!("{} feats build on it", fmt::count(n))
     }
 }
 
-#[component]
-fn HeadList(library: Library, relations: Shared<Relations>) -> impl IntoView {
-    let mut heads: Vec<(String, ChainHead)> = relations
-        .chain_heads()
-        .into_iter()
-        .map(|h| (title_of(&library, &h.id), h))
-        .collect();
-    // Most built-upon first; equal counts in name order.
-    cast_iron_sort::sort_by(&mut heads, |a, b| {
-        b.1.total
-            .cmp(&a.1.total)
-            .then_with(|| sort_key(&a.0).cmp(&sort_key(&b.0)))
-    });
-    let count = heads.len();
-    // The chain that the address asks for (`?open=`), shown open and scrolled to.
-    let address = use_route();
-    let wanted = match address.get_untracked() {
-        Route::FeatChains { open } => open,
-        _ => None,
-    };
-    let rows = heads
-        .into_iter()
-        .map(|(title, head)| {
-            let is_wanted = wanted.as_ref() == Some(&head.id);
-            let opened = RwSignal::new(is_wanted);
-            let row = NodeRef::<leptos::html::Li>::new();
-            if is_wanted {
-                // After the frame that scrolls a new page to its top, so two frames. Back and
-                // Forward restore the offset the reader left at, which is inside the chain.
-                request_animation_frame(move || {
-                    request_animation_frame(move || {
-                        if !route::restores_offset()
-                            && let Some(row) = row.try_get_untracked().flatten()
-                        {
-                            row.scroll_into_view();
-                        }
-                    });
-                });
-            }
-            let href = Route::entry(head.id.clone()).href();
-            let folds = head.total > FOLD_MORE_THAN;
-            let tree = {
-                let (library, relations, id) =
-                    (library.clone(), relations.clone(), head.id.clone());
-                move || {
-                    opened.get().then(|| {
-                        // Every feat below the head, children by title as `Leads to` lists them.
-                        let keys: HashMap<EntryId, String> = relations
-                            .descendants(&id)
-                            .into_iter()
-                            .map(|d| {
-                                let key = sort_key(&title_of(&library, &d));
-                                (d, key)
-                            })
-                            .collect();
-                        let tree = relations.dependents_tree(&id, &|a, b| {
-                            keys.get(a).cmp(&keys.get(b)).then_with(|| a.cmp(b))
-                        });
-                        if folds {
-                            let mut below = HashMap::new();
-                            count_below(&relations, &tree, &mut below);
-                            let fold = Fold {
-                                library: library.clone(),
-                                relations: relations.clone(),
-                                below: Shared::new(below),
-                            };
-                            let rows = fold_rows(&fold, &id, &tree.next);
-                            let cut = tree.cut.then(|| {
-                                view! { <p class="chain-cut muted">"The chain goes on beyond this point."</p> }
-                            });
-                            view! { <ul class="chain chain-fold">{rows}</ul>{cut} }.into_any()
-                        } else {
-                            chain_list(&library, &tree, Some(&*relations), "chain")
-                        }
-                    })
-                }
-            };
-            let summary = builds_on_it(head.total);
-            let head_id = head.id.clone();
-            view! {
-                <li class="chain-head" node_ref=row>
-                    <details
-                        data-keep=head.id.to_string()
-                        open=is_wanted
-                        on:toggle=move |ev| {
-                            let open = event_target::<web_sys::HtmlDetailsElement>(&ev).open();
-                            if open {
-                                opened.set(true);
-                            }
-                            remember_open(address, &head_id, open);
-                        }
-                    >
-                        <summary>
-                            {icons::chevron_right("disclosure-chevron")}
-                            <span class="chain-name">{title}</span>
-                            <span class="muted chain-count">{summary}</span>
-                        </summary>
-                        <p class="chain-open"><a href=href>"Open the feat"</a></p>
-                        {tree}
-                    </details>
-                </li>
-            }
-        })
-        .collect_view();
+fn count(n: usize) -> impl IntoView {
     view! {
-        <p class="muted list-count" role="status" aria-live="polite">{format!(
-            "{} {} a chain",
-            fmt::pluralize(count, "feat", "feats"),
-            if count == 1 { "starts" } else { "start" }
-        )}</p>
-        <ul class="chain-heads">{rows}</ul>
-        <p class="muted measure chain-note">
-            "A chain starts at a feat with no feat prerequisite. The links come from each feat's "
-            "prerequisite text; a feat with an either-or list links to every feat in it."
-        </p>
+        <span class="muted chain-count" aria-hidden="true">{fmt::count(n)}</span>
+        <span class="sr-only">{format!(", {}", builds_on_it(n))}</span>
     }
 }
 
-/// Writes the chain the reader opened into the address, in place of the current history entry,
-/// so Back from one of its feats returns to the chain. Closing the chain that the address names
-/// clears it; any other chain leaves the address alone. So does a chain that the app opens again
-/// after Back.
-fn remember_open(address: ReadSignal<Route>, head: &EntryId, open: bool) {
-    let current = match address.get_untracked() {
-        Route::FeatChains { open } if !route::is_reopening() => open,
-        _ => return,
-    };
-    let target = if open {
-        Some(head.clone())
-    } else if current.as_ref() == Some(head) {
-        None
-    } else {
-        return;
-    };
-    if target != current {
-        route::replace(&Route::FeatChains { open: target });
+fn open_feat(id: &EntryId, title: &str) -> impl IntoView + use<> {
+    let label = format!("Open {title}");
+    view! {
+        <a class="chain-open" href=Route::entry(id.clone()).href() aria-label=label.clone() title=label>
+            {icons::arrow_right("chain-arrow")}
+        </a>
     }
+}
+
+fn pane(
+    chains: &Shared<Chains>,
+    tree: ChainNode,
+    path: &[EntryId],
+    wide: ReadSignal<bool>,
+) -> AnyView {
+    let title = chains.title(&tree.id);
+    let heading = {
+        let title = title.clone();
+        move || {
+            if wide.get() {
+                view! { <h2 id="chain-title" tabindex="-1">{title.clone()}</h2> }.into_any()
+            } else {
+                view! { <h1 id="chain-title" tabindex="-1">{title.clone()}</h1> }.into_any()
+            }
+        }
+    };
+    let n = chains.graph.descendants(&tree.id).len();
+    let line = chains
+        .lines
+        .as_ref()
+        .and_then(|lines| lines.line(chains.revisions.prerequisite_source(&tree.id)))
+        .map(|line| format!(" Needs {line}"));
+    let branches = rows(chains, &tree, path.get(1..).unwrap_or_default(), true);
+    view! {
+        <section class="chain-pane" aria-labelledby="chain-title" data-keep=tree.id.to_string()>
+            <div class="chain-heading">{heading}{open_feat(&tree.id, &title)}</div>
+            <p class="muted chain-meta">{format!("{}, {} next.", builds_on_it(n), tree.next.len())}{line}</p>
+            {branches}
+            {cut(&tree)}
+        </section>
+    }.into_fresh()
+}
+
+fn rows(chains: &Shared<Chains>, node: &ChainNode, path: &[EntryId], top: bool) -> AnyView {
+    // The browser enforces exclusivity on insertion, when the previous pane may
+    // still be mounted. Give each set of siblings its own name, even when a search
+    // reopens the same chain. Only data-keep needs to be stable across visits.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let group = format!("chain-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    [true, false]
+        .into_iter()
+        .filter_map(|leads| {
+            let items: Vec<_> = node
+                .next
+                .iter()
+                .filter(|child| child.next.is_empty() != leads)
+                .map(|child| row(chains, &node.id, child, path, &group))
+                .collect();
+            if items.is_empty() {
+                return None;
+            }
+            let heading = top
+                .then(|| group_title(if leads { "Lead further" } else { "End here" }, items.len()));
+            Some(view! {
+                {heading}
+                <ul class="chain-rows" class:chain-leaves=top && !leads>{items}</ul>
+            })
+        })
+        .collect_view()
+        .into_any()
+}
+
+fn row(
+    chains: &Shared<Chains>,
+    parent: &EntryId,
+    node: &ChainNode,
+    path: &[EntryId],
+    group: &str,
+) -> AnyView {
+    let title = chains.title(&node.id);
+    let needs: Vec<_> = chains
+        .graph
+        .last_required(&node.id)
+        .iter()
+        .filter(|id| *id != parent)
+        .map(|id| chains.title(id))
+        .collect();
+    let needs =
+        needs_line(&needs).map(|text| view! { <span class="muted chain-needs">{text}</span> });
+    let name = view! { <span class="chain-name">{title.clone()}{needs}</span> };
+    let selected = path.first() == Some(&node.id);
+    let hit = (selected && path.len() == 1).then_some("chain-hit");
+    if node.next.is_empty() {
+        return view! {
+            <li>
+                <a class="chain-row" id=hit href=Route::entry(node.id.clone()).href()>{name}</a>
+                {cycle(node)}
+                {cut(node)}
+            </li>
+        }
+        .into_any();
+    }
+    let total = chains.graph.descendants(&node.id).len();
+    let built = RwSignal::new(selected);
+    let children = {
+        let chains = chains.clone();
+        let branch = Shared::new(node.clone());
+        let next = if selected { path[1..].to_vec() } else { vec![] };
+        move || built.get().then(|| rows(&chains, &branch, &next, false))
+    };
+    view! {
+        <li class="chain-branch">
+            {open_feat(&node.id, &title)}
+            <details name=group.to_owned() data-keep=node.id.to_string() open=selected
+                on:toggle=move |ev| {
+                    if event_target::<web_sys::HtmlDetailsElement>(&ev).open() && !built.get_untracked() {
+                        built.set(true);
+                    }
+                }>
+                <summary class="chain-row" id=hit>
+                    {icons::chevron_right("disclosure-chevron")}
+                    {name}
+                    {count(total)}
+                </summary>
+                <div class="chain-sub">{children}{cut(node)}</div>
+            </details>
+        </li>
+    }.into_any()
 }
 
 #[cfg(test)]
