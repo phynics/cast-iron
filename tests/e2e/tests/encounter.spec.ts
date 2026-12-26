@@ -1,6 +1,6 @@
 import type { Locator, Request } from "@playwright/test";
 import { installedTest as test, expect, type Page } from "./fixtures";
-import { installLibrary, storedMeta, waitControlled, writeMeta } from "./helpers";
+import { installLibrary, storedMeta, stripLink, waitControlled, writeMeta } from "./helpers";
 
 const encounter = "#/quick/encounter";
 const button = (area: Page | Locator, name: string | RegExp) =>
@@ -34,7 +34,7 @@ async function openList(page: Page) {
 /** Finds a creature in the list that adds, and opens the list first. */
 async function find(page: Page, name: string) {
   if (!(await list(page).isVisible())) await openList(page);
-  await list(page).getByRole("searchbox", { name: "Filter this list by name" }).fill(name);
+  await list(page).getByRole("searchbox", { name: "Find by name" }).fill(name);
   await expect(page).toHaveURL(new RegExp(`name=${encodeURIComponent(name.split(" ")[0]).replace(/'/g, "(%27|')")}`));
   await expect(listCount(page)).toHaveText(/^\d.* of .* creatures/);
 }
@@ -61,6 +61,18 @@ test.beforeEach(async ({ page, context }) => {
   await expect(page.getByRole("heading", { name: "Encounter", level: 1 })).toBeVisible();
 });
 
+/** Sets the order of the creature list: a select on a wide screen, chips in the sheet on a phone. */
+async function sortBy(page: Page, order: string) {
+  const select = list(page).getByRole("combobox", { name: "Sort" });
+  const filter = list(page).getByRole("button", { name: /^Filter/ });
+  await expect(select.or(filter).first()).toBeVisible();
+  if (await select.isVisible()) return void (await select.selectOption({ label: order }));
+  await filter.click();
+  const filters = page.locator("dialog[open]").last();
+  await filters.getByRole("group", { name: "Order" }).getByRole("button", { name: order, exact: true }).click();
+  await filters.getByRole("button", { name: /^Show [\d,]+ creatures?$/ }).click();
+}
+
 test("The printed example is a challenging encounter of CR 10, with its sum, and it is saved", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request: Request) => {
@@ -78,7 +90,7 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
   await openList(page);
   await expect(list(page).getByRole("button", { name: "CR: 1/8 to 10" })).toBeVisible();
   await expect(list(page).locator(".letter-head").first()).toHaveText(/^CR 10 9,600 XP · fits 1×$/);
-  await expect(list(page).getByRole("combobox", { name: "Sort" })).toHaveValue("cr-desc");
+  await expect(page).toHaveURL(/sort=cr-desc/);
   await find(page, "Stone Giant");
   const plus = button(page, "Stone Giant: one more");
   const before = await top(plus);
@@ -98,7 +110,7 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
   await page.goBack();
   await expect(number(page, "Gargoyle")).toHaveValue("4");
   // `Done` leaves every choice of the list behind it.
-  await list(page).getByRole("combobox", { name: "Sort" }).selectOption("");
+  await sortBy(page, "Name");
   await expect(found(page, "Gargoyle").locator("small")).toHaveText("CR 4 · 1,200 XP");
   await added(page);
 
@@ -271,10 +283,9 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   const place = await page.evaluate(() => scrollY);
   expect(place).toBeGreaterThan(50);
   await openList(page);
-  await list(page).getByRole("button", { name: /^Type: / }).click();
-  await list(page).getByRole("checkbox", { name: /^Type Undead,/ }).check();
+  await stripLink(page, "Undead").click();
   await expect(listCount(page)).toHaveText(/^\d+ of /);
-  await list(page).getByRole("combobox", { name: "Sort" }).selectOption("cr");
+  await sortBy(page, "Lowest CR");
   await expect(page).toHaveURL(/sort=cr/);
   await added(page);
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(place);

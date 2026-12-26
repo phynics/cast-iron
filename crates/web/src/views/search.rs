@@ -3127,7 +3127,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_page_keeps_the_facets_its_kind_offers_one_value_per_field() {
+    fn a_list_page_keeps_the_facets_that_its_kind_offers() {
         let facet = |f: &str, v: &str| (f.to_string(), v.to_string());
         let url = [
             facet("feat_type", "Combat"),
@@ -3135,23 +3135,16 @@ mod tests {
             facet("feat_type", "General"),
         ];
         assert_eq!(
-            list_facets(&url, EntryKind::Feat),
-            [facet("feat_type", "Combat")]
-        );
-        assert_eq!(
-            list_facets(&url, EntryKind::Spell),
+            prune_facets(&url, &[EntryKind::Spell]),
             [facet("school", "evocation")]
         );
-        assert!(list_facets(&url, EntryKind::Trap).is_empty());
+        assert!(prune_facets(&url, &[EntryKind::Trap]).is_empty());
         // A class option's group and a racial trait's race are index facets like the others.
         let group = [facet("group", "rage-power")];
-        assert_eq!(list_facets(&group, EntryKind::ClassOption), group);
-        assert!(list_facets(&group, EntryKind::Feat).is_empty());
+        assert_eq!(prune_facets(&group, &[EntryKind::ClassOption]), group);
+        assert!(prune_facets(&group, &[EntryKind::Feat]).is_empty());
         let race = [facet("racial_trait_race", "dwarf")];
-        assert_eq!(list_facets(&race, EntryKind::RacialTrait), race);
-        let poison = [facet("affliction_type", "poison")];
-        assert_eq!(list_facets(&poison, EntryKind::Affliction), poison);
-        assert!(list_facets(&poison, EntryKind::Rule).is_empty());
+        assert_eq!(prune_facets(&race, &[EntryKind::RacialTrait]), race);
         assert_eq!(facet_label("affliction_type", "poison"), "Poison");
     }
 

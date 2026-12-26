@@ -33,11 +33,12 @@ installedTest("A mythic version is a row under its spell, and the count is spell
   const own = mythic.filter(([spell]) => first.includes(spell));
   expect(own.length).toBeGreaterThan(20);
   await page.goto("#/spells/Wizard/1");
-  await expect(listCount(page)).toHaveText(`${count(first.length)} spells`);
+  const level = page.locator(".level-group:has(> #level-1)");
+  await expect(level.locator(".level-head")).toContainText(`${count(first.length)} spells`);
   await allSpellRows(page);
-  const rows = page.locator(".mythic-row");
+  const rows = level.locator(".mythic-row");
   await expect(rows).toHaveCount(own.length);
-  await expect(page.locator(".spell-row")).toHaveCount(first.length + own.length);
+  await expect(level.locator(".spell-row")).toHaveCount(first.length + own.length);
 
   // Each stands right below its spell.
   const pairs = await rows.evaluateAll((nodes) => nodes.map((node) =>
@@ -49,12 +50,12 @@ installedTest("A mythic version is a row under its spell, and the count is spell
   const [, id, line] = own.find(([, id]) => stubs.get(id)!.title === "Protection from Evil, Mythic")!;
   await expect(row.locator(".spell-book")).toHaveText("Mythic Adventures");
   await expect(row.locator(".spell-gist")).toHaveText(line);
-  const spell = page.locator(".spell-row", { has: page.getByRole("link", { name: "Protection from Evil", exact: true }) });
+  const spell = level.locator(".spell-row", { has: page.getByRole("link", { name: "Protection from Evil", exact: true }) });
   expect((await row.boundingBox())!.x).toBeGreaterThan((await spell.boundingBox())!.x + 8);
 
   // The name filter and a school keep the pair together.
   await page.locator("#list-filter").fill("protection from evil");
-  await expect(listCount(page)).toHaveText(new RegExp(`^\\d+ of ${count(first.length)} spells · Show all$`));
+  await expect(listCount(page)).toHaveText(/^\d+ of [\d,]+ spells · Show all$/);
   await expect(row).toBeVisible();
   await expect(spell).toBeVisible();
   await (await openMenu(page, "School: All schools")).getByRole("checkbox", { name: /^School Abjuration, / }).check();
@@ -178,7 +179,7 @@ test("A library without the rule lists has no card, and the address says so", as
 
 installedTest("The Slot menu lists the common slots, then the others", async ({ page }) => {
   await installLibrary(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto("#/browse/kind/item");
   const panel = await openMenu(page, "Slot: All slots");
   await expect(panel.getByRole("searchbox", { name: "Find a slot" })).toBeFocused();
@@ -196,7 +197,7 @@ installedTest("The Slot menu lists the common slots, then the others", async ({ 
   await expect(main(page)).not.toContainText("not listed");
   await page.keyboard.press("Escape");
 
-  // The order stands beside the menu on a phone, and its words are whole.
+  // The order stands in the row of the menus, and its words are whole.
   const sort = main(page).getByRole("combobox", { name: "Sort" });
   await sort.selectOption({ label: "Lowest price" });
   await expect(main(page).locator(".letter-head").first()).toBeVisible();

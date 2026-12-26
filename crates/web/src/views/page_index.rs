@@ -51,15 +51,31 @@ pub fn shows(anchor: &str) -> bool {
 
 /// The marked row, and what decides it.
 #[derive(Clone)]
-struct Mark {
+pub(super) struct Mark {
     rows: Shared<Vec<Row>>,
-    shown: RwSignal<Option<usize>>,
+    pub(super) shown: RwSignal<Option<usize>>,
     state: StoredValue<ScrollMark>,
     /// The last route scroll that the state knows of.
     seen: StoredValue<u32>,
 }
 
 impl Mark {
+    /// A mark that follows the page and the address. `named` is the row that the address names.
+    pub(super) fn of_page(rows: Shared<Vec<Row>>, named: Memo<Option<usize>>) -> Self {
+        let mark = Self::new(rows, named.get_untracked());
+        mark.follow();
+        let own = mark.clone();
+        crate::views::util::effect(move || {
+            match named.get() {
+                Some(row) => own.choose(Some(row)),
+                // Back to the plain address returns to an offset, and the offset decides the mark.
+                None => own.state.update_value(ScrollMark::leave),
+            }
+            own.expect_jump();
+        });
+        mark
+    }
+
     fn new(rows: Shared<Vec<Row>>, chosen: Option<usize>) -> Self {
         Self {
             rows,
@@ -123,7 +139,7 @@ impl Mark {
         });
     }
 
-    fn choose(&self, row: Option<usize>) {
+    pub(super) fn choose(&self, row: Option<usize>) {
         self.update(|state| {
             state.choose(row);
             row
@@ -281,19 +297,7 @@ pub fn PageIndex(
             })
         })
     };
-    let mark = Mark::new(rows.clone(), named.get_untracked());
-    mark.follow();
-    {
-        let mark = mark.clone();
-        crate::views::util::effect(move || {
-            match named.get() {
-                Some(row) => mark.choose(Some(row)),
-                // Back to the plain address returns to an offset, and the offset decides the mark.
-                None => mark.state.update_value(ScrollMark::leave),
-            }
-            mark.expect_jump();
-        });
-    }
+    let mark = Mark::of_page(rows.clone(), named);
     // The current row can be out of sight in a long list. A reader who is in the list with the
     // keyboard keeps the row they are at in view.
     let reveal = move || {

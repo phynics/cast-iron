@@ -3,13 +3,12 @@
 
 use crate::animal_companion;
 use crate::book_presets;
-use crate::class_options;
-use crate::facets::{facet_label, sort_facet_pairs};
+use crate::facets::facet_label;
 use crate::fmt;
 use crate::focus_guard::FocusTicket;
-use crate::library::{Library, LibraryError, use_library};
+use crate::library::{Library, use_library};
 use crate::revisions::EffectiveRevisions;
-use crate::route::{self, GroupKey, Route, RuleListPage, navigate, replace, use_route};
+use crate::route::{self, GroupKey, Route, RuleListPage, use_route};
 use crate::row_parents::{self, ParentMap};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
@@ -19,22 +18,16 @@ use crate::views::book_series::{
     NamedGroup, SeasonGroup, SeriesFields, adventure_sections, display_title,
 };
 use crate::views::book_tier::{Tier, group_is_open, remember_group};
-use crate::views::categories::{self, Lens, applied_facets};
-use crate::views::crumbs::{Crumb, Crumbs, book_route};
+use crate::views::categories;
 use crate::views::encounter::Adds;
-use crate::views::filter_menu::{
-    FilterMenuButton, FilterMenuPanel, MenuOption, MenuSpec, MenuState, current_option, one_open,
-    take_focus_request, trigger_text,
-};
 use crate::views::icons;
+use crate::views::list_controls::GroupJump;
 use crate::views::list_order::list_order;
-use crate::views::scope::{FilterPill, Scope};
 use crate::views::source_variants::{
     Parent, SourceVariant, SourceVariants, group_variants, prerequisite_line,
 };
 use crate::views::util::{
-    Shared, active_count_line, addon_name, group_letter, kind_name, local_resource, set_title,
-    sort_key,
+    Shared, active_count_line, addon_name, kind_name, local_resource, set_title, sort_key,
 };
 use cast_iron_schema::price::price_band;
 use cast_iron_schema::{
@@ -149,6 +142,52 @@ fn sort_rows(list: &mut Vec<EntryStub>) {
 }
 
 // ---- views ------------------------------------------------------------------------------
+
+/// What a row says beside its name, in columns on a wide screen. An empty text leaves no element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowTag {
+    /// The type or the category.
+    pub tag: String,
+    /// The size of a creature, which a phone shows in place of a type that all rows have.
+    pub size: String,
+    pub cr: String,
+}
+
+/// A row in columns: the name, what it is, and its book. The order in the markup is the one that a
+/// screen reader says; `web/styles.css` gives each width its layout.
+fn tagged_row(
+    stub: &EntryStub,
+    tag: &RowTag,
+    book: Option<String>,
+    feats: Option<&FeatRows>,
+) -> impl IntoView + use<> {
+    let text = |class: &'static str, text: &str| {
+        let text = text.to_string();
+        (!text.is_empty()).then(|| view! { " "<span class=class>{text}</span> })
+    };
+    let mark = feats.map(|feats| {
+        let (info, id) = (feats.marks, stub.id.clone());
+        move || {
+            info.with(|loaded| {
+                let info = loaded.as_ref().and_then(Option::as_ref)?;
+                info.marks.get(&id).copied().map(chain_mark)
+            })
+        }
+    });
+    let needs = feats
+        .and_then(|feats| feats.prerequisites(&stub.id))
+        .map(prerequisite_line);
+    view! {
+        <li class="kind-row">
+            <a href=Route::entry(stub.id.clone()).href()>{stub.title.clone()}{mark}</a>
+            {text("row-tag", &tag.tag)}
+            {text("row-size", &tag.size)}
+            {text("row-cr", &tag.cr)}
+            {needs}
+            {text("row-source", book.as_deref().unwrap_or_default())}
+        </li>
+    }
+}
 
 type CompanionSummaries = ReadSignal<Option<HashMap<EntryId, Vec<String>>>, LocalStorage>;
 
@@ -1266,345 +1305,6 @@ fn topic_group(library: &Library) -> AnyView {
     )
 }
 
-/// The facets with one value changed: `value` replaces the field's value, and `None` removes the
-/// field. The other fields keep theirs, so two menus on one page do not undo each other.
-pub fn facets_with(
-    current: &[(String, String)],
-    field: &str,
-    value: Option<&str>,
-) -> Vec<(String, String)> {
-    let mut next: Vec<(String, String)> = current
-        .iter()
-        .filter(|(f, _)| f != field)
-        .cloned()
-        .collect();
-    if let Some(value) = value {
-        next.push((field.to_string(), value.to_string()));
-    }
-    next
-}
-
-/// The choices of a menu from the index's values: the label as the page says it, the count,
-/// and the filtered list each one opens.
-fn menu_options(
-    kind: EntryKind,
-    spec: &MenuSpec,
-    current: &[(String, String)],
-    source: Option<String>,
-    values: &[(String, u32)],
-) -> Vec<MenuOption> {
-    values
-        .iter()
-        .map(|(value, count)| MenuOption {
-            value: value.clone(),
-            label: facet_label(spec.field, value),
-            count: *count,
-            href: Route::browse_kind_facets(kind, facets_with(current, spec.field, Some(value)))
-                .with_source(source.clone())
-                .href(),
-        })
-        .collect()
-}
-
-type FacetValues = ReadSignal<Option<Result<Vec<(String, u32)>, LibraryError>>, LocalStorage>;
-
-/// One filter menu, as the button for the filter row and the panel that goes under the row.
-/// Both read the values of the facet from the search index, which the page loads once.
-fn filter_menu(
-    library: &Library,
-    kind: EntryKind,
-    spec: MenuSpec,
-    state: MenuState,
-    applied: &[(String, String)],
-    source: Option<String>,
-    focus: bool,
-) -> (AnyView, AnyView) {
-    let values: FacetValues = {
-        let library = library.clone();
-        local_resource(async move {
-            library
-                .discovery()
-                .facet_values(spec.field)
-                .await
-                .map(|mut values| {
-                    sort_facet_pairs(spec.field, &mut values);
-                    values
-                })
-        })
-    };
-    let value = applied
-        .iter()
-        .find(|(field, _)| field == spec.field)
-        .map(|(_, value)| value.clone());
-    let applied_for_text = applied.to_vec();
-    let value_for_text = value.clone();
-    let source_for_text = source.clone();
-    let text = Signal::derive(move || {
-        values.with(|loaded| match loaded {
-            None => None,
-            Some(Err(_)) => Some(trigger_text(&spec, None)),
-            Some(Ok(values)) => {
-                let options = menu_options(
-                    kind,
-                    &spec,
-                    &applied_for_text,
-                    source_for_text.clone(),
-                    values,
-                );
-                Some(trigger_text(
-                    &spec,
-                    current_option(&options, value_for_text.as_deref()),
-                ))
-            }
-        })
-    });
-    let value_for_narrowed = value.clone();
-    let applied_for_narrowed = applied.to_vec();
-    let source_for_narrowed = source.clone();
-    let narrowed = Signal::derive(move || {
-        values.with(|loaded| match loaded {
-            Some(Ok(values)) => {
-                let options = menu_options(
-                    kind,
-                    &spec,
-                    &applied_for_narrowed,
-                    source_for_narrowed.clone(),
-                    values,
-                );
-                current_option(&options, value_for_narrowed.as_deref()).is_some()
-            }
-            _ => false,
-        })
-    });
-    let applied_for_panel = applied.to_vec();
-    let source_for_panel = source.clone();
-    let all_href = Route::browse_kind_facets(kind, facets_with(applied, spec.field, None))
-        .with_source(source.clone())
-        .href();
-    let button = move || {
-        values.with(|loaded| match loaded {
-            // The filters could not be loaded: the hint under the row says so.
-            Some(Err(_)) => None,
-            Some(Ok(values)) if values.is_empty() => None,
-            _ => Some(view! { <FilterMenuButton spec state text narrowed focus /> }),
-        })
-    };
-    let panel = move || {
-        values.with(|loaded| match loaded {
-            Some(Ok(values)) if !values.is_empty() => {
-                let options = menu_options(
-                    kind,
-                    &spec,
-                    &applied_for_panel,
-                    source_for_panel.clone(),
-                    values,
-                );
-                Some(view! {
-                    <FilterMenuPanel spec state options current=value.clone() all_href=all_href.clone() />
-                }.into_any())
-            }
-            Some(Err(_)) => Some(view! {
-                <p class="hint">"The filters could not be loaded. Search still works."</p>
-            }
-            .into_any()),
-            _ => None,
-        })
-    };
-    (
-        view! { <div class="filter-menu">{button}</div> }.into_any(),
-        panel.into_any(),
-    )
-}
-
-/// The class-option group menu. Its choices and labels come from `option-groups.json`, because
-/// the search index has no `group` field: a slug such as `arcane-discovery` does not print as
-/// `Arcane discoveries`. A group with no option in the active books is left out, except the one
-/// the URL selects, so the button can still name it.
-fn class_option_menu(
-    library: &Library,
-    kind: EntryKind,
-    spec: MenuSpec,
-    state: MenuState,
-    applied: &[(String, String)],
-    source: Option<String>,
-    focus: bool,
-) -> (AnyView, AnyView) {
-    let wanted = applied
-        .iter()
-        .find(|(field, _)| field == spec.field)
-        .map(|(_, value)| value.clone());
-    let applied_for_values = applied.to_vec();
-    let source_for_values = source.clone();
-    let wanted_for_values = wanted.clone();
-    let values: ReadSignal<Option<Result<Vec<MenuOption>, LibraryError>>, LocalStorage> = {
-        let library = library.clone();
-        local_resource(async move {
-            let Some(index) = library.option_groups().await? else {
-                return Ok(Vec::new());
-            };
-            let discovery = library.discovery();
-            let mut options: Vec<MenuOption> = index
-                .groups
-                .iter()
-                .filter_map(|group| {
-                    let count = group
-                        .entries
-                        .iter()
-                        .filter(|id| discovery.is_eligible(id.as_str()))
-                        .count();
-                    if count == 0 && wanted_for_values.as_deref() != Some(group.slug.as_str()) {
-                        return None;
-                    }
-                    Some(MenuOption {
-                        value: group.slug.clone(),
-                        label: group.label.clone(),
-                        count: u32::try_from(count).unwrap_or(u32::MAX),
-                        href: Route::browse_kind_facets(
-                            kind,
-                            facets_with(&applied_for_values, spec.field, Some(group.slug.as_str())),
-                        )
-                        .with_source(source_for_values.clone())
-                        .href(),
-                    })
-                })
-                .collect();
-            cast_iron_sort::sort_by_key(&mut options, |option| option.label.to_lowercase());
-            Ok(options)
-        })
-    };
-    let value_for_text = wanted.clone();
-    let text = Signal::derive(move || {
-        values.with(|loaded| match loaded {
-            None => None,
-            Some(Err(_)) => Some(trigger_text(&spec, None)),
-            Some(Ok(options)) => Some(trigger_text(
-                &spec,
-                current_option(options, value_for_text.as_deref()),
-            )),
-        })
-    });
-    let value_for_narrowed = wanted.clone();
-    let narrowed = Signal::derive(move || {
-        values.with(|loaded| match loaded {
-            Some(Ok(options)) => current_option(options, value_for_narrowed.as_deref()).is_some(),
-            _ => false,
-        })
-    });
-    let all_href = Route::browse_kind_facets(kind, facets_with(applied, spec.field, None))
-        .with_source(source)
-        .href();
-    let button = move || {
-        values.with(|loaded| match loaded {
-            Some(Err(_)) => None,
-            Some(Ok(options)) if options.is_empty() => None,
-            _ => Some(view! { <FilterMenuButton spec state text narrowed focus /> }),
-        })
-    };
-    let panel = move || {
-        values.with(|loaded| {
-            match loaded {
-            Some(Ok(options)) if !options.is_empty() => Some(
-                view! {
-                    <FilterMenuPanel spec state options=options.clone() current=wanted.clone()
-                        all_href=all_href.clone() />
-                }
-                .into_any(),
-            ),
-            Some(Err(_)) => Some(
-                view! { <p class="hint">"The filters could not be loaded. Search still works."</p> }
-                    .into_any(),
-            ),
-            _ => None,
-        }
-        })
-    };
-    (
-        view! { <div class="filter-menu">{button}</div> }.into_any(),
-        panel.into_any(),
-    )
-}
-
-/// The filter row of a list page: the filter menus on the left, the related pages as plain
-/// links on the right, and each menu's panel under the row.
-#[component]
-fn Lenses(
-    kind: EntryKind,
-    /// The facets that narrow the list now.
-    applied: Vec<(String, String)>,
-    /// The book the list is limited to, kept by every filter link.
-    source: Option<String>,
-    /// The field of the menu whose choice just opened this page, if any.
-    focus: Option<&'static str>,
-) -> impl IntoView {
-    let all = categories::lenses(kind);
-    if all.is_empty() {
-        return ().into_any();
-    }
-    let library = use_library();
-    let mut buttons = Vec::new();
-    let mut panels = Vec::new();
-    let mut states = Vec::new();
-    let mut links = Vec::new();
-    for lens in all {
-        match lens {
-            Lens::Menu(spec) => {
-                let menu_focus = focus == Some(spec.field);
-                let (state, source) = (MenuState::new(), source.clone());
-                states.push(state);
-                let (button, panel) = if kind == EntryKind::ClassOption
-                    && spec.field == categories::CLASS_OPTION_GROUP_MENU.field
-                {
-                    class_option_menu(&library, kind, spec, state, &applied, source, menu_focus)
-                } else {
-                    filter_menu(&library, kind, spec, state, &applied, source, menu_focus)
-                };
-                buttons.push(button);
-                panels.push(panel);
-            }
-            Lens::Link { label, route } => {
-                // The spell and feat pages need the schema-3 files; an old library has none.
-                let usable = match route {
-                    Route::Spells => library.has_spell_lists(),
-                    Route::FeatChains { .. } => library.has_relations(),
-                    _ => true,
-                };
-                if usable {
-                    links.push((label, route));
-                }
-            }
-        }
-    }
-    one_open(&states);
-    let companions = animal_companion::is_list(kind, &applied);
-    if companions {
-        let overview = animal_companion::overview_id();
-        if library.stub(&overview).is_some() {
-            links.push(("Companion rules", Route::entry(overview)));
-        }
-    }
-    let row = (!buttons.is_empty() || !links.is_empty()).then(|| {
-        let links = links
-            .into_iter()
-            .map(|(label, route)| {
-                view! {
-                    <a class="page-link" href=route.href()>
-                        <span>{label}</span>
-                        {icons::chevron_right_large()}
-                    </a>
-                }
-            })
-            .collect_view();
-        view! { <div class="filter-row" class:companion-filters=companions>{buttons}{links}</div> }
-    });
-    view! {
-        <div class="lenses">
-            {row}
-            {panels}
-        </div>
-    }
-    .into_any()
-}
-
 /// Kinds with more entries than this open one letter group at a time. Shorter kinds stay a
 /// plain list.
 pub(crate) const GROUP_THRESHOLD: usize = 200;
@@ -1799,6 +1499,12 @@ pub(crate) fn AzList(
     /// its own there, because a press adds that one.
     #[prop(optional_no_strip)]
     adds: Option<Adds>,
+    /// What each row says beside its name, for a kind whose rows stand in columns.
+    #[prop(optional_no_strip)]
+    tags: Option<Shared<Vec<RowTag>>>,
+    /// The way to another group from the heading of the open one, on a phone.
+    #[prop(optional_no_strip)]
+    jump: Option<GroupJump>,
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
@@ -1918,7 +1624,15 @@ pub(crate) fn AzList(
                     }
                     let line =
                         row_parents::line(row_parents::is_alternate(stub), group.parent(), None);
-                    let line = noted(note_of(i), line).unwrap_or_default();
+                    let mut line = noted(note_of(i), line).unwrap_or_default();
+                    if let Some(tag) = tags.as_ref().map(|tags| &tags[i]) {
+                        let parts = [&tag.tag, &tag.size, &tag.cr].into_iter();
+                        let parts: Vec<&str> = parts
+                            .filter(|part| !part.is_empty())
+                            .map(String::as_str)
+                            .collect();
+                        line = parts.join(" · ");
+                    }
                     let prerequisites = feats
                         .iter()
                         .flat_map(|feats| group.variants.iter().map(|v| feats.prerequisites(&v.id)))
@@ -1931,6 +1645,12 @@ pub(crate) fn AzList(
                     );
                 } else {
                     let source = source_titles[i].clone();
+                    if let Some(tags) = &tags {
+                        let book = show_source.then_some(source).flatten();
+                        let row = tagged_row(stub, &tags[i], book, feats.as_ref());
+                        rendered.push(row.into_any());
+                        continue;
+                    }
                     rendered.push(match &feats {
                         Some(feats) => feat_row(stub, source, show_source, feats).into_any(),
                         None => {
@@ -2001,18 +1721,28 @@ pub(crate) fn AzList(
             let count = kind_count_line(kind, n);
             let label = key.heading();
             let dom_id = key.dom_id();
-            let count = match adds.as_ref().and_then(|adds| adds.heading(*key)) {
-                Some(fit) => fit,
-                None => Signal::stored(count),
+            let fit = adds.as_ref().and_then(|adds| adds.heading(*key));
+            // The number says enough beside the letter, and a screen reader hears what it counts.
+            let shown = match fit {
+                Some(fit) => fit.into_any(),
+                None => {
+                    let (number, noun) = count.split_once(' ').unwrap_or((&count, ""));
+                    let (number, noun) = (number.to_string(), format!(" {noun}"));
+                    view! { {number}<span class="sr-only">{noun}</span> }.into_any()
+                }
             };
+            let count = fit.unwrap_or_else(|| Signal::stored(count));
             if short || Some(*key) == selected {
                 let (rows_for, indices) = (rows_for.clone(), indices.clone());
                 let rows = move || rows_for(&indices);
                 view! {
                     <section class="letter-group" id=dom_id data-letter=label.clone()>
-                        <h2 class="letter-head" id=format!("{dom_id}-heading") tabindex="-1">
-                            {label.clone()}<span class="letter-count">" "{count}</span>
-                        </h2>
+                        <div class="letter-bar">
+                            <h2 class="letter-head" id=format!("{dom_id}-heading") tabindex="-1">
+                                {label.clone()}<span class="letter-count">" "{shown}</span>
+                            </h2>
+                            {(Some(*key) == selected).then(|| jump.as_ref().map(GroupJump::button))}
+                        </div>
                         <ul class="entry-list">{rows}</ul>
                     </section>
                 }
@@ -2028,7 +1758,7 @@ pub(crate) fn AzList(
                         <h2 class="letter-head">
                             // The whole collapsed row is the one link to this letter.
                             <a class="letter-head-link" href=href aria-label=group_name>
-                                {label.clone()}<span class="letter-count">" "{count}</span>
+                                {label.clone()}<span class="letter-count">" "{shown}</span>
                                 {icons::chevron_right("letter-head-chevron")}
                             </a>
                         </h2>
@@ -2046,17 +1776,6 @@ pub(crate) fn AzList(
 /// the filter button, so the line does not repeat it.
 pub fn narrowed_count_line(kind: EntryKind, shown: usize, total: usize) -> String {
     format!("{} of {}", fmt::count(shown), kind_count_line(kind, total))
-}
-
-/// What a narrowed list says when nothing is left: `No Combat feats in your active books.`
-pub fn empty_filter_line(kind: EntryKind, applied: &[(String, String)]) -> String {
-    let scope = Scope {
-        kind,
-        facets: applied.to_vec(),
-        source: None,
-        source_title: None,
-    };
-    format!("No {} in your active books.", scope.label())
 }
 
 /// The count line of a book-filtered list. It counts the book's set and never repeats the book
@@ -2094,230 +1813,8 @@ pub fn unknown_source_notice(kind: EntryKind) -> String {
     )
 }
 
-/// A kind's A to Z list. The URL may narrow it by a facet (`?facet=feat_type:Combat`) and by a
-/// publication (`?source=core-rulebook`); the index then names the entries that carry the value,
-/// and the list, its letters and its count all follow. Without a facet the list is built at
-/// once. An unknown source is the plain list with a notice, never a missing page.
-#[component]
-pub fn BrowseKind(
-    kind: EntryKind,
-    letter: Option<GroupKey>,
-    #[prop(optional)] facets: Vec<(String, String)>,
-    source: Option<String>,
-) -> impl IntoView {
-    let label = if animal_companion::is_list(kind, &facets) {
-        animal_companion::LABEL
-    } else {
-        kind.label()
-    };
-    set_title(label);
-    let library = use_library();
-    // A choice in a filter menu asks the page it opens to focus the menu's button. Removing the
-    // book pill asks the same page to focus its first filter control.
-    let focus_menu = take_focus_request();
-    let focus_first = take_filter_focus();
-    let applied = applied_facets(kind, &facets);
-    let known = source.as_deref().and_then(|id| {
-        library
-            .source(id)
-            .map(|source| (id.to_string(), source.title.clone()))
-    });
-    let unknown = source
-        .as_deref()
-        .filter(|id| library.source(id).is_none())
-        .map(str::to_owned);
-    let source_id = known.as_ref().map(|(id, _)| id.clone());
-    let source_title = known.as_ref().map(|(_, title)| title.clone());
-    // A class page names itself when it opens a group that serves several classes. The value
-    // is a scope only: the group's options already apply to every class it serves.
-    let class_scope = (kind == EntryKind::ClassOption)
-        .then(|| {
-            facets
-                .iter()
-                .find(|(field, _)| field == "class_scope")
-                .map(|(_, value)| value.clone())
-        })
-        .flatten();
-    // A book's set comes from the whole catalog, so a disabled book still lists what it holds.
-    let all = Shared::new(match &source_id {
-        Some(source) => sorted_of_kind_in_source(&library, kind, source),
-        None => sorted_of_kind(&library, kind),
-    });
-    if source_id.is_none()
-        && let Some(field) = categories::grouped_by(kind)
-    {
-        if focus_first {
-            focus_heading_later();
-        }
-        // An old link that names a group shows the grouped list; make the address match it.
-        if facets.iter().any(|(name, _)| name == field) {
-            let rest = facets
-                .iter()
-                .filter(|(name, _)| name != field)
-                .cloned()
-                .collect();
-            let route = Route::browse_kind_facets(kind, rest).with_source(source.clone());
-            crate::views::util::effect(move || replace(&route));
-        }
-        return view! { <GroupedKind kind field all /> }.into_any();
-    }
-    if applied.is_empty() {
-        let stubs = all.to_vec();
-        return view! {
-            <BrowseList kind letter applied=applied source=source_id source_title
-                unknown stubs total=all.len() focus_menu focus_first
-                class_scope=class_scope.clone().unwrap_or_default() />
-        }
-        .into_any();
-    }
-
-    let ids = {
-        let (library, applied, source) = (library.clone(), applied.clone(), source_id.clone());
-        local_resource(async move {
-            // Several facets narrow together: a feat has to carry every value. A book filter
-            // reads the whole index, because the book may be disabled and its entries are then
-            // not eligible; a plain list keeps the active-book snapshot.
-            let full = library.search_index().await?;
-            let index = source.is_some().then_some(&full);
-            let discovery = library.discovery();
-            // A library compiled before the index held the class-option group has no `group`
-            // field: its list reads `option-groups.json` instead, as a book filter does the
-            // whole catalog and a plain list the active books.
-            if kind == EntryKind::ClassOption
-                && !full.facet_fields().iter().any(|field| field == "group")
-            {
-                let groups = library.option_groups().await?.unwrap_or_default();
-                let mut ids: Option<HashSet<String>> = None;
-                for (field, value) in &applied {
-                    if field != "group" {
-                        continue;
-                    }
-                    let found = class_options::group_ids(&groups, value, |id| match &source {
-                        Some(source) => library
-                            .stub(id)
-                            .is_some_and(|stub| library.stub_is_in_source(stub, source)),
-                        None => discovery.is_eligible(id.as_str()),
-                    });
-                    ids = Some(match ids {
-                        None => found,
-                        Some(earlier) => earlier.intersection(&found).cloned().collect(),
-                    });
-                }
-                return Ok(ids.unwrap_or_default());
-            }
-            let mut ids: Option<HashSet<String>> = None;
-            for (field, value) in &applied {
-                let found: HashSet<String> = match &index {
-                    Some(index) => index
-                        .facet_ids_eligible(field, value, |_| true)
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect(),
-                    None => discovery.facet_entry_ids(field, value).await?,
-                };
-                ids = Some(match ids {
-                    None => found,
-                    Some(earlier) => earlier.intersection(&found).cloned().collect(),
-                });
-            }
-            Ok::<_, LibraryError>(ids.unwrap_or_default())
-        })
-    };
-    let page = move || {
-        ids.with(|loaded| match loaded {
-            None => view! {
-                <div class="wide list-page">
-                    <h1 tabindex="-1">{label}</h1>
-                    <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
-                </div>
-            }
-            .into_any(),
-            Some(Err(error)) => view! {
-                <div class="wide list-page">
-                    <h1 tabindex="-1">{label}</h1>
-                    <p class="error" role="alert">{error.to_string()}</p>
-                </div>
-            }
-            .into_any(),
-            Some(Ok(ids)) => {
-                let stubs: Vec<EntryStub> = all
-                    .iter()
-                    .filter(|stub| ids.contains(stub.id.as_str()))
-                    .cloned()
-                    .collect();
-                view! {
-                    <BrowseList kind letter applied=applied.clone() source=source_id.clone()
-                        source_title=source_title.clone() unknown=unknown.clone() stubs
-                        total=all.len() focus_menu focus_first
-                        class_scope=class_scope.clone().unwrap_or_default() />
-                }
-                .into_any()
-            }
-        })
-    };
-    view! { {page} }.into_any()
-}
-
-/// Entries under headings by a facet, for a short kind whose few groups are better seen than
-/// chosen: classes by type and races by printed group. The groups come from the search index, so they follow the active
-/// books and show a group only while one of its entries is active. Until the index answers the
-/// page shows its head alone, and if it fails the list falls back to plain A to Z.
-#[component]
-fn GroupedKind(kind: EntryKind, field: &'static str, all: Shared<Vec<EntryStub>>) -> impl IntoView {
-    let library = use_library();
-    let focus_menu = None;
-    let total = all.len();
-    let groups = {
-        let library = library.clone();
-        local_resource(async move {
-            let discovery = library.discovery();
-            let values: Vec<String> = discovery
-                .facet_values(field)
-                .await?
-                .into_iter()
-                .map(|(value, _)| value)
-                .collect();
-            let mut found = Vec::new();
-            for value in categories::order_groups(kind, &values) {
-                let ids = discovery.facet_entry_ids(field, &value).await?;
-                found.push((value, ids));
-            }
-            Ok::<_, LibraryError>(found)
-        })
-    };
-    let page = move || {
-        groups.with(|loaded| match loaded {
-            None => view! {
-                <div class="wide list-page">
-                    <h1 tabindex="-1">{kind.label()}</h1>
-                    <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
-                </div>
-            }
-            .into_any(),
-            Some(Err(_)) => {
-                let stubs = all.to_vec();
-                view! {
-                    <BrowseList kind letter=None applied=Vec::new() source=None source_title=None
-                        unknown=None stubs total focus_menu focus_first=false />
-                }
-                .into_any()
-            }
-            Some(Ok(found)) => {
-                let sections = sections_by_group(field, &all, found);
-                let stubs = all.to_vec();
-                view! {
-                    <BrowseList kind letter=None applied=Vec::new() source=None source_title=None
-                        unknown=None stubs total focus_menu focus_first=false sections />
-                }
-                .into_any()
-            }
-        })
-    };
-    view! { {page} }
-}
-
 /// A group heading and the entries under it.
-type Section = (String, Vec<EntryStub>);
+pub(crate) type Section = (String, Vec<EntryStub>);
 
 /// The heading of a group: the page's label for the value, which the value itself does not
 /// change. A race group drops the book suffix that the search facet carries, because the order
@@ -2334,7 +1831,7 @@ fn group_heading(field: &str, value: &str) -> String {
 /// group of races printed outside the Advanced Race Guide, so the two are one section. A group
 /// with no entry is left out, so the page never shows an empty heading. Entries keep the A to
 /// Z order of `all` inside each section.
-fn sections_by_group(
+pub(crate) fn sections_by_group(
     field: &str,
     all: &[EntryStub],
     groups: &[(String, HashSet<String>)],
@@ -2375,264 +1872,6 @@ fn sections_by_group(
         }
     }
     sections
-}
-
-/// The list page itself, over the entries that are left after the filter. The list-page
-/// template (DESIGN.md): title, count, the filter row, the letter bar, the rows. No lede or
-/// search link, and a breadcrumb only for a list that a held book filters (the book). The tab
-/// bar and the brand lead home, the category cards on Home carry the blurb, and the header
-/// search icon opens Quick search scoped to this list.
-#[component]
-fn BrowseList(
-    kind: EntryKind,
-    letter: Option<GroupKey>,
-    applied: Vec<(String, String)>,
-    /// The book the list is limited to, if any.
-    source: Option<String>,
-    /// The book's display name, so the pill can name it.
-    source_title: Option<String>,
-    /// A source id the library does not publish: the list stays whole and says so.
-    unknown: Option<String>,
-    stubs: Vec<EntryStub>,
-    /// The size of the whole kind before a facet filter. With a book, the book's size.
-    total: usize,
-    /// The field of the menu whose choice opened this page, if any.
-    focus_menu: Option<&'static str>,
-    /// True when the book pill was just removed: focus the first filter control.
-    #[prop(optional)]
-    focus_first: bool,
-    /// The class that opened a shared option group, named by a scope pill. It does not narrow
-    /// the group's options, which are the same for every class the group serves. Empty when the
-    /// list has no class context.
-    #[prop(optional)]
-    class_scope: String,
-    /// A short list under headings, in order: `(heading, entries)`. Without it the list is one
-    /// A to Z list.
-    #[prop(optional)]
-    sections: Option<Vec<Section>>,
-) -> impl IntoView {
-    let library = use_library();
-    // The order and the letter sections follow the titles of this list, after the filter: a
-    // modifier title sits after its base only while the base is in the list, and under the
-    // base's letter.
-    let (stubs, letters) = if sections.is_some() {
-        let letters = stubs.iter().map(|s| group_letter(&s.title)).collect();
-        (stubs, letters)
-    } else {
-        arranged(stubs)
-    };
-    let count = stubs.len();
-    let companions = animal_companion::is_list(kind, &applied);
-    let narrowed = !applied.is_empty();
-    let book = source_title.is_some();
-    // A row names the book the list is filtered by, else the member book the active books
-    // select, so it never names a disabled primary book that another member keeps visible.
-    let chosen: Vec<String> = source.iter().cloned().collect();
-    let row_source = |stub: &EntryStub| -> String {
-        crate::membership::listed_book(None, stub, &chosen, || library.row_book(stub))
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let multi_source = stubs
-        .first()
-        .is_some_and(|first| stubs.iter().any(|s| row_source(s) != row_source(first)));
-    let groups = group_by_letter(&letters);
-    let requested = letter.filter(|letter| groups.iter().any(|(group, _)| group == letter));
-    let selected = requested.or_else(|| groups.first().map(|(letter, _)| *letter));
-    // A class scope is part of the URL but not an applied facet, so the letter links and the
-    // letter-mismatch rewrite have to put it back beside the facets that narrow the list.
-    let mut letter_facets = applied.clone();
-    if !class_scope.is_empty()
-        && !letter_facets
-            .iter()
-            .any(|(field, _)| field == "class_scope")
-    {
-        letter_facets.push(("class_scope".to_string(), class_scope.clone()));
-    }
-    let base = Route::browse_kind_facets(kind, letter_facets).with_source(source.clone());
-    // A letter the list does not have still renders the first group; make the URL match it.
-    if letter.is_some() && requested.is_none() {
-        let route = base.clone();
-        crate::views::util::effect(move || replace(&route));
-    }
-    // Removing the book pill rebuilds this page; take focus after the route frame has moved it.
-    if focus_first {
-        request_animation_frame(|| focus_first_filter(120));
-    }
-    let jump = (count > GROUP_THRESHOLD).then(|| {
-        let keys = groups.iter().map(|(key, _)| *key).collect();
-        view! { <LetterNav base=base.clone() keys selected=selected /> }
-    });
-
-    // A racial trait, an archetype, a class option and an affliction name their parent on the
-    // muted line, and printings of one rule fold only under the same parent. The list builds its
-    // rows once the lookup has resolved (near-instant once cached), so no row is built twice. A
-    // list that the parent's own menu narrows names the parent once, in the menu, so its rows
-    // need no lookup.
-    let parents: Option<RowParents> = (row_parents::names_parent(kind)
-        && !row_parents::parent_facet(kind)
-            .is_some_and(|field| applied.iter().any(|(name, _)| name == field)))
-    .then(|| row_parents_of(&library, kind, &stubs));
-
-    let sectioned = sections.is_some();
-    let body = if count == 0
-        && total == 0
-        && let Some(title) = &source_title
-    {
-        // The book holds none of this kind.
-        view! {
-            <p>{book_empty_line(kind, title)}</p>
-            <p class="empty-actions">
-                <a class="count-action" href=Route::browse_kind(kind).href()>
-                    {browse_all_label(kind)}
-                </a>
-            </p>
-        }
-        .into_any()
-    } else if count == 0 {
-        // The value is not in the active books. Say so, and offer the two ways out.
-        view! {
-            <p>{empty_filter_line(kind, &applied)}</p>
-            <p class="empty-actions">
-                <a class="count-action" href=Route::browse_kind(kind).href()>
-                    {format!("Show all {}", kind.label().to_lowercase())}
-                </a>
-                " · "
-                <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
-            </p>
-        }
-        .into_any()
-    } else if let Some(sections) = sections {
-        let sections = sections
-            .into_iter()
-            .enumerate()
-            .map(|(i, (label, group))| {
-                let heading_id = format!("group-{i}");
-                let labelled_by = heading_id.clone();
-                let n = group.len();
-                let source_titles: Vec<Option<String>> = group
-                    .iter()
-                    .map(|s| library.source(&row_source(s)).map(|src| src.title.clone()))
-                    .collect();
-                view! {
-                    <section class="letter-group" aria-labelledby=labelled_by>
-                        <h2 class="letter-head" id=heading_id>
-                            {label}<span class="letter-count">{fmt::count(n)}</span>
-                        </h2>
-                        <AzList kind base=Route::browse_kind(kind) groups=Vec::new()
-                            stubs=group source_titles show_source=multi_source
-                            parents=None selected=None focus=false />
-                    </section>
-                }
-            })
-            .collect_view();
-        view! { {sections} }.into_any()
-    } else {
-        let source_titles: Vec<Option<String>> = stubs
-            .iter()
-            .map(|s| library.source(&row_source(s)).map(|src| src.title.clone()))
-            .collect();
-        let focus = requested.is_some() && focus_menu.is_none() && !focus_first;
-        let list = {
-            let (base, stubs) = (base.clone(), stubs.clone());
-            move |parents: Option<Shared<ParentMap>>| {
-                view! {
-                    <AzList kind base=base.clone()
-                        groups=groups.clone() stubs=stubs.clone()
-                        source_titles=source_titles.clone() show_source=multi_source || (companions && !book)
-                        parents selected=selected focus=focus />
-                }
-                .into_any()
-            }
-        };
-        match parents {
-            None => list(None),
-            Some(ready) => (move || match ready.get() {
-                None => view! { <p class="muted" role="status">"Loading…"</p> }.into_any(),
-                Some(map) => list(Some(map)),
-            })
-            .into_any(),
-        }
-    };
-
-    let count_line = if companions {
-        fmt::pluralize(count, "animal companion", "animal companions")
-    } else if book {
-        book_count_line(kind, count, total, narrowed)
-    } else if narrowed {
-        narrowed_count_line(kind, count, total)
-    } else {
-        kind_count_line(kind, total)
-    };
-    // A facet widens back to the book's whole kind when a book filter is on. Without a book it
-    // widens to the whole kind, as before.
-    let show_all_route = Route::browse_kind(kind).with_source(source.clone());
-    // An empty result says `Show all` once, in the block below the line.
-    let show_all = (narrowed && count > 0).then(|| {
-        view! {
-            " · "
-            <a class="count-action" href=show_all_route.href()
-                aria-label=format!("Show all {}", kind.label().to_lowercase())>
-                {if companions { "All class options" } else { "Show all" }}
-            </a>
-        }
-    });
-    let remove_route = base.with_source(None).with_group(letter);
-    let pill = source_title.clone().map(|title| {
-        let route = remove_route.clone();
-        view! {
-            <div class="book-filter">
-                <FilterPill label=title.clone() name=format!("Remove filter: {title}")
-                    on_remove=Callback::new(move |()| {
-                        request_filter_focus();
-                        navigate(&route);
-                    }) />
-            </div>
-        }
-    });
-    // A shared class-option group opened from a class page names that class. Removing the pill
-    // keeps the group and drops the class context.
-    let class_pill = EntryId::parse(&class_scope).ok().map(|class| {
-        let title = library
-            .stub(&class)
-            .map_or_else(|| class.to_string(), |stub| stub.title.clone());
-        let route = Route::browse_kind_facets(kind, applied.clone())
-            .with_source(source.clone())
-            .with_group(letter);
-        view! {
-            <div class="book-filter">
-                <FilterPill label=title.clone() name=format!("Remove filter: {title}")
-                    on_remove=Callback::new(move |()| {
-                        request_filter_focus();
-                        navigate(&route);
-                    }) />
-            </div>
-        }
-    });
-    let notice = unknown
-        .is_some()
-        .then(|| view! { <p class="notice" role="status">{unknown_source_notice(kind)}</p> });
-    // A list filtered by a book the library holds sits under that book (#571).
-    let crumbs = source
-        .as_deref()
-        .zip(source_title.as_deref())
-        .map(|(id, title)| vec![Crumb::new(title, book_route(&library, id))])
-        .unwrap_or_default();
-
-    view! {
-        <div class="wide list-page">
-        <Crumbs items=crumbs />
-        <h1 tabindex="-1">{if companions { animal_companion::LABEL } else { kind.label() }}</h1>
-        {notice}
-        {pill}
-        {class_pill}
-        <p class="muted list-count" role="status" aria-live="polite">{count_line}{show_all}</p>
-        <Lenses kind applied=applied.clone() source=source.clone() focus=focus_menu />
-        {jump}
-        {(!sectioned).then(|| view! { <h2 class="sr-only">"All, A to Z"</h2> })}
-        {body}
-        </div>
-    }
 }
 
 #[component]
@@ -2706,6 +1945,7 @@ pub fn BrowseSource(id: String, #[prop(optional)] bare: bool) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::util::group_letter;
 
     fn id(s: &str) -> EntryId {
         EntryId::parse(s).unwrap()
@@ -2825,26 +2065,48 @@ mod tests {
         );
         assert_eq!(narrowed_count_line(EntryKind::Feat, 1, 1), "1 of 1 feat");
         assert_eq!(
-            empty_filter_line(EntryKind::Feat, &[facet("feat_type", "Combat")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Feat,
+                &vec![facet("feat_type", "Combat")],
+                "",
+                None
+            ),
             "No Combat feats in your active books."
         );
         assert_eq!(
-            empty_filter_line(EntryKind::Feat, &[facet("feat_type", "armor mastery")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Feat,
+                &vec![facet("feat_type", "armor mastery")],
+                "",
+                None
+            ),
             "No Armor mastery feats in your active books."
         );
         assert_eq!(
-            empty_filter_line(
+            crate::views::live_list::empty_line(
                 EntryKind::Creature,
-                &[facet("creature_type", "dragon"), facet("cr", "1/8")]
+                &vec![facet("creature_type", "dragon"), facet("cr", "1/8")],
+                "",
+                None
             ),
             "No CR 1/8 Dragon creatures in your active books."
         );
         assert_eq!(
-            empty_filter_line(EntryKind::Spell, &[facet("spell_level", "5")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Spell,
+                &vec![facet("spell_level", "5")],
+                "",
+                None
+            ),
             "No Level 5 spells in your active books."
         );
         assert_eq!(
-            empty_filter_line(EntryKind::Spell, &[facet("spell_level", "0")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Spell,
+                &vec![facet("spell_level", "0")],
+                "",
+                None
+            ),
             "No Cantrips in your active books."
         );
     }
@@ -2877,54 +2139,6 @@ mod tests {
         assert_eq!(
             unknown_source_notice(EntryKind::PrestigeClass),
             "That book isn't in your library, so this list shows all prestige classes."
-        );
-    }
-
-    #[test]
-    fn choosing_a_value_replaces_that_field_and_keeps_the_others() {
-        let current = [facet("feat_type", "Combat"), facet("cr", "5")];
-        assert_eq!(
-            facets_with(&current, "feat_type", Some("General")),
-            [facet("cr", "5"), facet("feat_type", "General")]
-        );
-        assert_eq!(facets_with(&current, "feat_type", None), [facet("cr", "5")]);
-        assert_eq!(
-            facets_with(&[], "feat_type", Some("Combat")),
-            [facet("feat_type", "Combat")]
-        );
-    }
-
-    #[test]
-    fn every_menu_option_opens_the_list_filtered_at_its_first_letter() {
-        let values = vec![("Combat".to_string(), 1324), ("General".to_string(), 600)];
-        let options = menu_options(
-            EntryKind::Feat,
-            &crate::views::categories::FEAT_TYPE_MENU,
-            &[facet("feat_type", "General")],
-            None,
-            &values,
-        );
-        assert_eq!(options.len(), 2);
-        assert_eq!(options[0].label, "Combat");
-        assert_eq!(options[0].count, 1324);
-        // No `l=`: choosing a value resets the letter.
-        assert_eq!(options[0].href, "#/browse/kind/feat?facet=feat_type:Combat");
-        // A book filter survives a choice.
-        let in_book = menu_options(
-            EntryKind::Feat,
-            &crate::views::categories::FEAT_TYPE_MENU,
-            &[],
-            Some("core-rulebook".into()),
-            &values,
-        );
-        assert_eq!(
-            in_book[0].href,
-            "#/browse/kind/feat?source=core-rulebook&facet=feat_type:Combat"
-        );
-        // The href parses back to the route the page then renders.
-        assert_eq!(
-            Route::parse(&options[1].href),
-            Route::browse_kind_facets(EntryKind::Feat, vec![facet("feat_type", "General")])
         );
     }
 
@@ -3101,11 +2315,21 @@ mod tests {
         );
         assert_eq!(kind_count_line(EntryKind::Item, 8151), "8,151 items");
         assert_eq!(
-            empty_filter_line(EntryKind::Item, &[facet("item_category", "Rods")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Item,
+                &vec![facet("item_category", "Rods")],
+                "",
+                None
+            ),
             "No Rods in your active books."
         );
         assert_eq!(
-            empty_filter_line(EntryKind::Spell, &[facet("school", "evocation")]),
+            crate::views::live_list::empty_line(
+                EntryKind::Spell,
+                &vec![facet("school", "evocation")],
+                "",
+                None
+            ),
             "No Evocation spells in your active books."
         );
     }

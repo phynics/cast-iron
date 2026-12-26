@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openManagedGroup, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
+import { allSpellRows, corpusEntry, expectOnStrip, levelHead, stripLink, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch, openManagedGroup } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -33,12 +33,11 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
     return box.x + box.width;
   };
   expect(Math.abs(await right("main .page-link") - await right(".spell-rows"))).toBeLessThan(2);
-  expect(await right(".lvl-density")).toBeLessThanOrEqual(await right(".spell-rows") + 9);
   const height = async () => (await row.boundingBox())!.height;
   const expanded = await height();
   // The saving throw says what it is, in a short form. It stands on the name line with the school and
   // the book, each in a column of its own, and the summary line is below (#1031).
-  const part = (name: string, selector: string) => page.locator(".spell-row")
+  const part = (name: string, selector: string) => levelHead(page, 3).locator("xpath=..").locator(".spell-row")
     .filter({ has: page.getByRole("link", { name, exact: true }) }).locator(selector);
   await expect(part("Fireball", ".spell-save")).toHaveText("Reflex save, half");
   await expect(part("Fly", ".spell-save")).toHaveText("Will save (harmless)");
@@ -54,21 +53,20 @@ test("Compact spell rows are shorter than Expanded ones on a wide screen too (#9
     left = fact.x;
   }
   expect((await box("Fly", ".spell-gist")).y).toBeGreaterThanOrEqual(name.y + name.height - 2);
-  await page.locator(".level-nav").getByRole("button", { name: "Compact rows" }).click();
+  await page.locator("main").getByRole("button", { name: "Compact rows" }).click();
   await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "compact");
   const compact = await height();
   expect(compact).toBeGreaterThanOrEqual(44);
   expect(compact).toBeLessThan(expanded - 8);
-  // A Compact row leaves out the save and the book, and says so to a screen reader.
+  // A Compact row leaves out the save and the book.
   await expect(part("Fly", ".spell-save")).toBeHidden();
   await expect(part("Fly", ".spell-book")).toBeHidden();
-  await expect(page.locator(".spell-list .list-note")).toContainText("Expanded rows also show the saving throw.");
 });
 
-test("The Class menu of the archetypes names a class as its page does (#976)", async ({ page }) => {
+test("The strip of the archetypes names a class as its page does (#976)", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/archetype?facet=archetype_class:unchained-summoner");
-  await expect(page.getByRole("button", { name: "Class: Unchained Summoner", exact: true })).toBeVisible();
+  await expectOnStrip(page, "Unchained Summoner");
 });
 
 test("A long kind opens one letter group, focuses it, and Back returns to it", async ({ page }) => {
@@ -121,7 +119,7 @@ test("A short kind stays one flat list without a jump bar", async ({ page }) => 
   await expect(page.locator('.entry-list a[href^="#/entry/"]')).toHaveCount(classes.length);
 });
 
-test("A kind's list page is a title, a count line, the filters, a letter bar and rows, with no breadcrumb, lede or search link", async ({ page }) => {
+test("A kind's list page is a title, the filters, a letter bar and rows, with no breadcrumb, lede or search link", async ({ page }) => {
   await installLibrary(page);
   const feats = activeStubs.filter((stub) => stub.kind === "feat");
   expect(feats.length).toBeGreaterThan(200);
@@ -142,14 +140,15 @@ test("A kind's list page is a title, a count line, the filters, a letter bar and
   await expect(main.getByRole("link", { name: /^Search feats$/ })).toHaveCount(0);
   await expect(main.getByText("in your active books")).toHaveCount(0);
 
-  // The order, top to bottom: title, count, filters, letter bar, rows.
+  // The order, top to bottom: title, controls, letter bar, rows. The count line is for a screen reader
+  // until a filter narrows the list, because the strip shows the number.
   const nav = main.getByRole("navigation", { name: "Jump to letter" });
   await expect(nav).toBeVisible();
   const top = async (locator: ReturnType<typeof main.locator>) => (await locator.first().boundingBox())!.y;
-  const ys = [await top(title), await top(line), await top(main.locator(".lenses")), await top(nav), await top(main.locator(".letter-group"))];
+  const ys = [await top(title), await top(main.locator(".list-controls")), await top(nav), await top(main.locator(".letter-group"))];
   expect([...ys].sort((a, b) => a - b)).toEqual(ys);
   expect(new Set(ys).size).toBe(ys.length);
-  expect(await nav.evaluate((el) => getComputedStyle(el).position)).toBe("sticky");
+  expect((await line.boundingBox())!.height).toBeLessThanOrEqual(1);
 
   // The ways out of the removed pieces still exist: the tab bar leads home, and the header
   // icon opens a search scoped to this list.
@@ -195,7 +194,7 @@ const raceGroupCounts = typedRaces.reduce((counts, entry) => {
 }, new Map<string, number>());
 const raceCount = activeStubs.filter((stub) => stub.kind === "race").length;
 
-test("The Races list sits under the printed group headings, with no filter", async ({ page }) => {
+test("The Races list sits under the printed group headings", async ({ page }) => {
   // The pinned corpus carries all four printed race groups (#196). No skip: a corpus
   // without them must fail here.
   expect([...raceGroupCounts.keys()].sort()).toEqual([
@@ -211,16 +210,15 @@ test("The Races list sits under the printed group headings, with no filter", asy
   await expect(main.locator(".list-count")).toHaveText(`${count(raceCount)} races`);
   await expect(main.locator("h2.letter-head").first()).toBeVisible();
 
-  // No pill, no filter and no letter bar: the groups are all visible at once.
-  await expect(main.locator(".lens-chip, .lens-more, .filter-btn, .filter-row")).toHaveCount(0);
+  // No letter bar: the groups are all visible at once, and the strip has the same ones.
   await expect(main.getByRole("navigation", { name: "Jump to letter" })).toHaveCount(0);
 
-  // The headings follow the Advanced Race Guide order, each with its count. Other races also
-  // holds a race that has no group, so its count is at least the typed group's.
-  const heads = await main.locator("h2.letter-head").allInnerTexts();
-  const labels = heads.map((head) => head.replace(/\s*[\d,]+$/, "").trim());
-  expect(labels).toEqual(RACE_GROUP_HEADINGS.map(([, label]) => label));
-  const headCounts = heads.map((head) => num(head.match(/([\d,]+)$/)?.[1]));
+  // The headings follow the Advanced Race Guide order. Other races also holds a race that has no
+  // group, so its count is at least the typed group's.
+  const heads = await main.locator("h2.letter-head").evaluateAll((all) => all.map((el) => el.firstChild!.textContent!.trim()));
+  expect(heads).toEqual(RACE_GROUP_HEADINGS.map(([, label]) => label));
+  const sections = await main.locator("section.letter-group").all();
+  const headCounts = await Promise.all(sections.map((section) => section.locator(".entry-list > li").count()));
   for (const [index, [group]] of RACE_GROUP_HEADINGS.entries()) {
     const typed = raceGroupCounts.get(group)!;
     if (group === "other_race") expect(headCounts[index]).toBeGreaterThanOrEqual(typed);
@@ -237,11 +235,10 @@ test("The Races list sits under the printed group headings, with no filter", asy
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/race");
   await expect(main.locator("h2.letter-head")).toHaveCount(RACE_GROUP_HEADINGS.length);
 
-  // An old link with a group in it shows the same grouped list, and the address drops the group.
+  // A link with a group in it shows that group.
   await page.goto("#/browse/kind/race?facet=race_group:core_race");
-  await expect(main.locator("h2.letter-head")).toHaveCount(RACE_GROUP_HEADINGS.length);
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/race");
-  await expect(main.locator(".list-count")).toHaveText(`${count(raceCount)} races`);
+  await expect(main.locator("h2.letter-head")).toHaveCount(1);
+  await expect(main.locator(".list-count")).toHaveText(`${count(raceGroupCounts.get("core_race")!)} of ${count(raceCount)} races · Show all`);
 
   // A book-filtered list stays one A to Z list.
   await page.goto("#/browse/kind/race?source=core-rulebook");
@@ -264,8 +261,8 @@ test("The Race menu narrows the racial traits to one race, and Quick search take
   await installLibrary(page);
   await page.goto("#/browse/kind/racial_trait");
   const main = page.locator("main");
-  const button = main.getByRole("button", { name: /^Race: / });
-  await expect(button).toHaveText("Race: All races");
+  const button = main.getByRole("button", { name: "Choose several", exact: true });
+  await expectOnStrip(page, "All");
   await expect(main.locator(".list-count")).toHaveText(`${count(racialTraitCount)} racial traits`);
   expect(dwarfTraits).toBeGreaterThan(0);
   expect(dwarfTraits).toBeLessThan(racialTraitCount);
@@ -275,13 +272,13 @@ test("The Race menu narrows the racial traits to one race, and Quick search take
   const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
   await expect(panel.getByRole("searchbox", { name: "Find a race" })).toBeFocused();
   await panel.getByRole("searchbox").fill("dwarf");
-  await panel.getByRole("list", { name: "Racial trait race" }).getByRole("link", { name: `Dwarf, ${count(dwarfTraits)}`, exact: true }).click();
+  await panel.getByRole("list", { name: "Racial trait race" }).getByRole("checkbox", { name: `Race Dwarf, ${count(dwarfTraits)} racial traits`, exact: true }).check();
 
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/racial_trait?facet=racial_trait_race:dwarf");
   const line = main.locator(".list-count");
   await expect(line).toHaveText(`${count(dwarfTraits)} of ${count(racialTraitCount)} racial traits · Show all`);
-  await expect(main.getByRole("button", { name: "Race: Dwarf" })).toBeFocused();
-  // The race is the menu's value, so no row repeats it.
+  await expectOnStrip(page, "Dwarf");
+  // The race is on the strip, so no row repeats it.
   const sources = await main.locator(".entry-list .row-source").allInnerTexts();
   for (const text of sources) expect(text).not.toContain("Dwarf");
 
@@ -313,8 +310,8 @@ test("The affliction Type and Save menus narrow the list in place, and Quick sea
   await installLibrary(page);
   await page.goto("#/browse/kind/affliction");
   const main = page.locator("main");
-  const button = main.getByRole("button", { name: /^Type: / });
-  await expect(button).toHaveText("Type: All types");
+  const button = main.getByRole("button", { name: "Choose several", exact: true });
+  await expectOnStrip(page, "All");
   await expect(main.locator(".list-count")).toHaveText(`${count(afflictionCount)} afflictions`);
   const diseases = afflictionsOfType("disease");
   expect(diseases.length).toBeGreaterThan(0);
@@ -333,7 +330,7 @@ test("The affliction Type and Save menus narrow the list in place, and Quick sea
   await list.getByRole("checkbox", { name: /^Type Disease, / }).check();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/affliction?facet=affliction_type:disease");
   await expect(main.locator(".list-count")).toHaveText(`${count(diseases.length)} of ${count(afflictionCount)} afflictions · Show all`);
-  await expect(main.getByRole("button", { name: "Type: Disease" })).toBeVisible();
+  await expectOnStrip(page, "Disease");
   // Rows are listed, and none is a creature's poison.
   await expect(main.locator(".entry-list a").first()).toBeVisible();
   await expect(main.getByRole("link", { name: /^Poison \(Ex\)/ })).toHaveCount(0);
@@ -347,7 +344,7 @@ test("The affliction Type and Save menus narrow the list in place, and Quick sea
   // Back returns to every affliction.
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/affliction");
-  await expect(main.getByRole("button", { name: "Type: All types" })).toBeVisible();
+  await expectOnStrip(page, "All");
   await expect(main.locator(".list-count")).toHaveText(`${count(afflictionCount)} afflictions`);
 
   // Save: an affliction without a named save is in no choice, and the list counts them.
@@ -372,7 +369,7 @@ test("The poison type lists the creature afflictions titled Poison (Ex)", async 
   expect(poison).toBeGreaterThan(0);
   await page.goto("#/browse/kind/affliction?facet=affliction_type:poison&l=P");
   const main = page.locator("main");
-  await expect(main.getByRole("button", { name: "Type: Poison" })).toBeVisible();
+  await expectOnStrip(page, "Poison");
   await expect(main.locator(".list-count")).toHaveText(`${count(poison)} of ${count(afflictionCount)} afflictions · Show all`);
   await expect(main.locator(".entry-list a", { hasText: /^Poison \(Ex\)/ }).first()).toBeVisible();
 });
@@ -402,7 +399,7 @@ test("Traps filter by type and CR, and can be ordered by CR", async ({ page }) =
   const listCount = main.locator(".list-count");
   await expect(listCount).toHaveText(`${count(traps.length)} traps`);
   const open = async (group: string) => {
-    const button = main.getByRole("button", { name: new RegExp(`^${group}: `) });
+    const button = main.getByRole("button", { name: group === "Type" ? "Choose several" : new RegExp(`^${group}: `) });
     await button.click();
     return page.locator(`#${await button.getAttribute("aria-controls")}`);
   };
@@ -417,8 +414,8 @@ test("Traps filter by type and CR, and can be ordered by CR", async ({ page }) =
   // The CR range of the creature list.
   await page.goto("#/browse/kind/trap");
   const cr = await open("CR");
-  await cr.getByRole("combobox", { name: "From" }).selectOption({ label: "2" });
-  await cr.getByRole("combobox", { name: "To" }).selectOption({ label: "4" });
+  await cr.getByRole("button", { name: /^CR 2, / }).click();
+  await cr.getByRole("button", { name: /^CR 4, / }).click();
   await expect(main.getByRole("button", { name: "CR: 2 to 4" })).toBeVisible();
   await expect(listCount).toHaveText(`${count(atCr(2, 4).length)} of ${count(traps.length)} traps · Show all`);
 
@@ -442,14 +439,16 @@ const featsInCombat = [...corpus.entries.values()]
   .filter((entry) => activeIds.has(entry.id) && entry.kind === "feat" && (entry.fields?.feat_types ?? []).includes("Combat"))
   .length;
 const featCount = activeStubs.filter((stub) => stub.kind === "feat").length;
-const typeButton = (page: Page) => page.getByRole("button", { name: /^Type: /, exact: false });
+/** The menu of several values under the strip. */
+const severalButton = (page: Page) => page.locator("main").getByRole("button", { name: "Choose several", exact: true });
+const typeButton = severalButton;
 
 test("The feat type menu opens, finds a type, filters the list in place, and Back returns to all types", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
   const main = page.locator("main");
   // The pill wall, its heading, "24 more" and the Feat chains card are gone.
-  await expect(typeButton(page)).toHaveText("Type: All types");
+  await expectOnStrip(page, "All");
   await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
   await expect(main.getByText("By feat type")).toHaveCount(0);
 
@@ -498,9 +497,9 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect(main.getByRole("heading", { level: 1, name: "Feats" })).toBeVisible();
   const line = main.locator(".list-count");
   await expect(line).toHaveText(`${count(featsInCombat)} of ${count(featCount)} feats · Show all`);
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
   await expect(typeButton(page)).toBeEnabled();
-  // The selected value appears once, in the button.
+  // The selected value appears once, on the strip.
   await expect(main.locator(".list-count").getByText("Combat")).toHaveCount(0);
   // The panel stays open for a second type, and the focus stays on the row.
   await expect(panel).toBeVisible();
@@ -518,10 +517,10 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:Combat");
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat");
-  await expect(typeButton(page)).toHaveText("Type: All types");
+  await expectOnStrip(page, "All");
   await expect(main.locator(".list-count")).toHaveText(`${count(featCount)} feats`);
   await page.goForward();
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
 
   // Show all in the count line clears the filter.
   await main.getByRole("link", { name: "Show all feats" }).click();
@@ -551,7 +550,7 @@ test("The feat type menu lists General for every untyped feat and no book abbrev
 
   await general.click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:General");
-  await expect(typeButton(page)).toHaveText("Type: General");
+  await expectOnStrip(page, "General");
   await expect(main.locator(".list-count")).toHaveText(new RegExp(`^${count(generalCount)} of ${count(featCount)} feats`));
   await expect(main.getByRole("link", { name: "Acrobatic", exact: true })).toBeVisible();
 });
@@ -580,12 +579,12 @@ test("A shared feat type link with another case still reads as that type, and an
   await installLibrary(page);
   await page.goto("#/browse/kind/feat?facet=feat_type:COMBAT");
   const main = page.locator("main");
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
   await expect(main.locator(".list-count")).toHaveText(new RegExp(`^${count(featsInCombat)} of ${count(featCount)} feats`));
   await page.goto("#/browse/kind/feat?facet=feat_type:Nonesuch");
   await expect(main.locator(".list-count")).toHaveText(`0 of ${count(featCount)} feats`);
   // The choice stays in the menu, so the reader can take it back there.
-  await expect(typeButton(page)).toHaveText("Type: Nonesuch");
+  await expectOnStrip(page);
   await expect(main.getByText("No Nonesuch feats in your active books.")).toBeVisible();
   // The way out is offered once: the count line has no `Show all` of its own.
   await expect(main.getByRole("link", { name: /^Show all/ })).toHaveCount(1);
@@ -601,7 +600,7 @@ test("A shared feat type link with another case still reads as that type, and an
 const activeFeats: any[] = [...corpus.entries.values()].filter((entry: any) => activeIds.has(entry.id) && entry.kind === "feat");
 const ofType = (...types: string[]) => activeFeats.filter((entry) => types.some((type) => (entry.fields?.feat_types ?? []).includes(type)));
 const hashOf = (page: Page) => new URL(page.url()).hash;
-const nameField = (page: Page) => page.getByRole("searchbox", { name: "Filter this list by name" });
+const nameField = (page: Page) => page.getByRole("searchbox", { name: "Find by name" });
 /** Every row of a list that has at most one page: the hrefs of its entry links, folds included. */
 const rowIds = (page: Page) =>
   page.locator('main .entry-list a[href^="#/entry/"]').evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).hash.slice("#/entry/".length)).sort());
@@ -616,10 +615,10 @@ test("The feat type menu takes several types and lists the feats of any of them,
   await typeButton(page).click();
   const list = main.getByRole("list", { name: "Feat type" });
   await list.getByRole("checkbox", { name: /^Type Combat, / }).check();
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
   await list.getByRole("checkbox", { name: /^Type Teamwork, / }).check();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
-  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+  await expectOnStrip(page, "Combat", "Teamwork");
   // A feat of both types counts once.
   await expect(main.locator(".list-count")).toHaveText(`${count(both.length)} of ${count(featCount)} feats · Show all`);
   // The count of a type does not fall because another type is chosen: a tick adds feats.
@@ -627,11 +626,11 @@ test("The feat type menu takes several types and lists the feats of any of them,
 
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat");
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
   await expect(list.getByRole("checkbox", { name: /^Type Teamwork, / })).not.toBeChecked();
   await expect(main.locator(".list-count")).toHaveText(`${count(featsInCombat)} of ${count(featCount)} feats · Show all`);
   await page.goForward();
-  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+  await expectOnStrip(page, "Combat", "Teamwork");
 
   // A shared link opens the same list, and an entry and Back return to it.
   await page.goto("#/browse/kind/feat?facet=feat_type:Style&facet=feat_type:Teamwork");
@@ -640,7 +639,7 @@ test("The feat type menu takes several types and lists the feats of any of them,
   await first.click();
   await expect.poll(() => hashOf(page)).toContain("#/entry/");
   await page.goBack();
-  await expect(typeButton(page)).toHaveText("Type: 2 chosen");
+  await expectOnStrip(page, "Style", "Teamwork");
   await expect(main.locator(".list-count")).toHaveText(`${count(either.length)} of ${count(featCount)} feats · Show all`);
   // The header search takes both types as its scope.
   await openQuickSearch(page);
@@ -711,7 +710,7 @@ test("The name field narrows the feat list with the type, keeps one history entr
   await nav.getByRole("link", { name: "Jump to D" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&name=e&l=D");
   await expect(field).toHaveValue("e");
-  await expect(typeButton(page)).toHaveText("Type: Combat");
+  await expectOnStrip(page, "Combat");
 
   // No row left: the line names the type and the text, and the way out clears both.
   await field.fill("zzzz");
@@ -720,7 +719,7 @@ test("The name field narrows the feat list with the type, keeps one history entr
   await main.getByRole("link", { name: "Show all feats" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat");
   await expect(field).toHaveValue("");
-  await expect(typeButton(page)).toHaveText("Type: All types");
+  await expectOnStrip(page, "All");
   await expect(main.locator(".list-count")).toHaveText(`${count(featCount)} feats`);
 });
 
@@ -773,10 +772,10 @@ test("A feat row shows its prerequisites on one line that is cut, and reads them
   await expect(plain.locator(".row-prereq")).toHaveCount(0);
 });
 
-test("Feat chains is a plain accent link in the filter row, not a card", async ({ page }) => {
+test("Feat chains is a plain accent link beside the title, not a card", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
-  const link = page.locator("main .filter-row").getByRole("link", { name: "Feat chains" });
+  const link = page.locator("main .list-head").getByRole("link", { name: "Feat chains" });
   await expect(link).toBeVisible();
   const style = await link.evaluate((el) => {
     const s = getComputedStyle(el);
@@ -879,7 +878,7 @@ test("A modifier title sits after its base under the base's letter, and the lett
 const itemCount = corpus.catalog.entries.filter((stub) => stub.kind === "item").length;
 const itemsIn = (category: string) => [...corpus.entries.values()].filter((entry) => entry.kind === "item" && entry.fields?.category === category).length;
 const traitsIn = (category: string) => [...corpus.entries.values()].filter((entry) => entry.kind === "trait" && entry.fields?.category === category).length;
-const categoryButton = (page: Page) => page.getByRole("button", { name: /^Category: / });
+const categoryButton = severalButton;
 
 test("The item category menu finds one of many categories, filters in place, and Back and Escape behave", async ({ page }) => {
   await installLibrary(page);
@@ -891,7 +890,7 @@ test("The item category menu finds one of many categories, filters in place, and
 
   // No pill wall, no "N more", no card; one menu.
   const button = categoryButton(page);
-  await expect(button).toHaveText("Category: All categories");
+  await expectOnStrip(page, "All");
   await expect(button).toBeEnabled();
   await expect(main.locator(".lens-chip, .lens-chips, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
   await expect(main.getByText(/By category|\d+ more/)).toHaveCount(0);
@@ -927,7 +926,7 @@ test("The item category menu finds one of many categories, filters in place, and
   const line = main.locator(".list-count");
   await expect(line).toHaveText(`${count(rods)} of ${count(itemCount)} items · Show all`);
   await expect(line).not.toContainText("Rods");
-  await expect(categoryButton(page)).toHaveText("Category: Rods");
+  await expectOnStrip(page, "Rods");
   // The panel stays open for a second category, and the focus stays on the row.
   await expect(panel).toBeVisible();
   await expect(choice).toBeFocused();
@@ -938,10 +937,10 @@ test("The item category menu finds one of many categories, filters in place, and
   // Back returns to all items, Forward to the category, and Show all clears it.
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item");
-  await expect(categoryButton(page)).toHaveText("Category: All categories");
+  await expectOnStrip(page, "All");
   await expect(line).toHaveText(`${count(itemCount)} items`);
   await page.goForward();
-  await expect(categoryButton(page)).toHaveText("Category: Rods");
+  await expectOnStrip(page, "Rods");
   await main.getByRole("link", { name: "Show all items" }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item");
 
@@ -956,7 +955,7 @@ test("An item category that no active book holds shows the empty state with the 
   await page.goto("#/browse/kind/item?facet=item_category:Nonesuch");
   const main = page.locator("main");
   await expect(main.locator(".list-count")).toHaveText(`0 of ${count(itemCount)} items`);
-  await expect(categoryButton(page)).toHaveText("Category: Nonesuch");
+  await expectOnStrip(page);
   await expect(main.getByText("No Nonesuch in your active books.")).toBeVisible();
   // The way out is the page where the active set changes, not the read-only Books list.
   await expect(main.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
@@ -1025,7 +1024,7 @@ test("Items filter by price and can be listed by price, and the items without on
   await expect(filters.getByText(/price_cp/)).toHaveCount(0);
 });
 
-test("Traits, archetypes and spells each have one filter menu in the filter row and no pill wall", async ({ page }) => {
+test("Traits, archetypes and spells each have a strip with a menu for several values", async ({ page }) => {
   await installLibrary(page);
   const main = page.locator("main");
   const combat = traitsIn("Combat");
@@ -1033,46 +1032,46 @@ test("Traits, archetypes and spells each have one filter menu in the filter row 
   expect(combat).toBeGreaterThan(0);
 
   await page.goto("#/browse/kind/trait");
-  await expect(categoryButton(page)).toHaveText("Category: All categories");
+  await expectOnStrip(page, "All");
   await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
   await categoryButton(page).click();
   const traitPanel = page.locator(`#${await categoryButton(page).getAttribute("aria-controls")}`);
-  await traitPanel.getByRole("list", { name: "Trait category" }).getByRole("link", { name: `Combat, ${count(combat)}` }).click();
+  await traitPanel.getByRole("list", { name: "Trait category" }).getByRole("checkbox", { name: `Category Combat, ${count(combat)} traits`, exact: true }).check();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/trait?facet=trait_category:Combat");
   await expect(main.locator(".list-count")).toHaveText(`${count(combat)} of ${count(traitCount)} traits · Show all`);
-  await expect(categoryButton(page)).toHaveText("Category: Combat");
+  await expectOnStrip(page, "Combat");
 
   await page.goto("#/browse/kind/archetype");
-  const classButton = main.getByRole("button", { name: /^Class: / });
-  await expect(classButton).toHaveText("Class: All classes");
+  const classButton = severalButton(page);
+  await expectOnStrip(page, "All");
   await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
   await classButton.click();
   const archetypePanel = page.locator(`#${await classButton.getAttribute("aria-controls")}`);
   await expect(archetypePanel.getByRole("searchbox", { name: "Find a class" })).toBeFocused();
   await archetypePanel.getByRole("searchbox").fill("wizard");
-  await archetypePanel.getByRole("list", { name: "Archetype class" }).getByRole("link", { name: /^Wizard, / }).click();
+  await archetypePanel.getByRole("list", { name: "Archetype class" }).getByRole("checkbox", { name: /^Class Wizard, / }).check();
   await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/browse\/kind\/archetype\?facet=archetype_class:wizard/i);
   await expect(main.locator(".list-count")).toHaveText(/^[\d,]+ of [\d,]+ archetypes · Show all$/);
-  await expect(main.getByRole("button", { name: "Class: Wizard" })).toBeVisible();
+  await expectOnStrip(page, "Wizard");
 
-  // Spells: the school menu, and the spell lists as a plain link beside it, not a card.
+  // Spells: the schools, and the spell lists as a plain link beside the title, not a card.
   await page.goto("#/browse/kind/spell");
-  const school = main.getByRole("button", { name: /^School: / });
-  await expect(school).toHaveText("School: All schools");
+  const school = severalButton(page);
+  await expectOnStrip(page, "All");
   await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
-  const lists = main.locator(".filter-row").getByRole("link", { name: "Spell lists" });
+  const lists = main.locator(".list-head").getByRole("link", { name: "Spell lists" });
   await expect(lists).toBeVisible();
   await school.click();
   const schoolPanel = page.locator(`#${await school.getAttribute("aria-controls")}`);
-  await schoolPanel.getByRole("list", { name: "Spell school" }).getByRole("link", { name: /^Evocation, / }).click();
+  await schoolPanel.getByRole("list", { name: "Spell school" }).getByRole("checkbox", { name: /^School Evocation, / }).check();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/spell?facet=school:evocation");
-  await expect(main.getByRole("button", { name: "School: Evocation" })).toBeFocused();
+  await expectOnStrip(page, "Evocation");
   await expect(main.locator(".list-count")).toHaveText(/^[\d,]+ of [\d,]+ spells · Show all$/);
-  await main.locator(".filter-row").getByRole("link", { name: "Spell lists" }).click();
+  await main.locator(".list-head").getByRole("link", { name: "Spell lists" }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/spells");
 });
 
-test("Classes are listed under their data group headings, without pills or a menu", async ({ page }) => {
+test("Classes are listed under their data group headings, without pills", async ({ page }) => {
   await installLibrary(page);
   const classes = [...corpus.entries.values()].filter((entry) => entry.kind === "class");
   // Derive the groups from the built data, so a new class_type does not break the test.
@@ -1088,22 +1087,20 @@ test("Classes are listed under their data group headings, without pills or a men
   const main = page.locator("main");
   await expect(main.locator(".list-count")).toHaveText(`${count(classes.length)} classes`);
   await expect(main.locator("section.letter-group")).toHaveCount(groupCount);
-  await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages, .filter-row, .filter-btn")).toHaveCount(0);
+  await expect(main.locator(".lens-chip, .lens-more, .lens-page, .lens-pages")).toHaveCount(0);
   await expect(main.getByText("Core, base, and NPC")).toHaveCount(0);
   await expect(main.getByRole("navigation", { name: "Jump to letter" })).toHaveCount(0);
-  const heads = await main.locator("h2.letter-head").allInnerTexts();
-  const labels = heads.map((head) => head.replace(/\s*[\d,]+$/, "").trim());
+  // The heading names the book once when the whole group shares it.
+  const labels = await main.locator("h2.letter-head").evaluateAll((all) => all.map((el) => el.firstChild!.textContent!.trim()));
   expect(new Set(labels).size).toBe(labels.length);
   expect(labels.every((label) => label.length > 0)).toBe(true);
-  const groupCounts = heads.map((head) => num(head.match(/([\d,]+)$/)?.[1]));
-  expect(groupCounts.reduce((sum, value) => sum + value, 0)).toBe(classes.length);
   // Every class is under its heading, and a heading names its list.
   const seen: string[] = [];
   for (const [index] of labels.entries()) {
     const section = main.locator("section.letter-group").nth(index);
     await expect(section).toHaveAttribute("aria-labelledby", /.+/);
     const titles = (await section.locator(".entry-list a").allInnerTexts()).map((text) => text.trim());
-    expect(titles).toHaveLength(groupCounts[index]);
+    expect(titles.length).toBeGreaterThan(0);
     seen.push(...titles);
   }
   expect(seen.sort()).toEqual(classes.map((entry) => entry.title).sort());
@@ -1117,11 +1114,10 @@ test("Classes are listed under their data group headings, without pills or a men
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/class");
   await expect(main.locator("section.letter-group")).toHaveCount(groupCount);
 
-  // An old link with a group in it shows the same grouped list, and the address drops the group.
+  // A link with a group in it shows that group.
   await page.goto("#/browse/kind/class?facet=class_type:core");
-  await expect(main.locator("section.letter-group")).toHaveCount(groupCount);
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/class");
-  await expect(main.locator(".list-count")).toHaveText(`${count(classes.length)} classes`);
+  await expect(main.locator("section.letter-group")).toHaveCount(1);
+  await expectOnStrip(page, "Core");
 });
 
 // ---- Book-filtered kind lists (#158) --------------------------------------------------------
@@ -1195,7 +1191,7 @@ test("Removing the book pill keeps the letter and the facet, and moves focus to 
     `#/browse/kind/spell?facet=school:evocation&l=${encodeURIComponent(letter)}`,
   );
   await expect(bookPill(page, core.title)).toHaveCount(0);
-  await expect(main.getByRole("button", { name: "School: Evocation" })).toBeFocused();
+  await expectOnStrip(page, "Evocation");
 });
 
 test("A book with none of a kind says so and offers the whole list", async ({ page }) => {
@@ -1283,8 +1279,9 @@ const sizeOf = (entry: any): string | undefined => entry.fields?.size?.trim().to
 const ofCreatureType = (type: string) => creatures.filter((entry) => entry.fields?.creature_type === type);
 const dragons = ofCreatureType("dragon");
 const dragonsAtCr10 = dragons.filter((entry) => hasCr(entry, 10));
-const menuButton = (page: Page, group: string) => page.locator("main").getByRole("button", { name: new RegExp(`^${group}: `) });
-const creatureTypeButton = (page: Page) => menuButton(page, "Type");
+const menuButton = (page: Page, group: string) =>
+  group === "Type" ? severalButton(page) : page.locator("main").getByRole("button", { name: new RegExp(`^${group}: `) });
+const creatureTypeButton = severalButton;
 const creatureCrButton = (page: Page) => menuButton(page, "CR");
 const sortField = (page: Page) => page.locator("main").getByRole("combobox", { name: "Sort", exact: true });
 const listCount = (page: Page) => page.locator("main .list-count");
@@ -1305,12 +1302,12 @@ test("The creature menus take several values, count under each other, and Back s
   const main = page.locator("main");
   const typeButton = creatureTypeButton(page);
   const crButton = creatureCrButton(page);
-  await expect(typeButton).toHaveText("Type: All types");
-  await expect(crButton).toHaveText("CR: All CRs");
+  await expectOnStrip(page, "All");
+  await expect(crButton).toHaveAccessibleName("CR: All CRs");
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
-  // A wide screen has every menu in the row and no button for the rest.
+  // A wide screen has every menu in the row and no sheet for them.
   for (const group of ["Show", "Size", "Alignment", "Subtype"]) await expect(menuButton(page, group)).toBeVisible();
-  await expect(main.getByRole("button", { name: /^More( filters|: )/ })).toBeHidden();
+  await expect(main.getByRole("button", { name: "Filter", exact: true })).toHaveCount(0);
 
   // The type menu has a find field, and every label reads as a title, not the index value.
   const typePanel = await openMenu(page, "Type");
@@ -1324,40 +1321,40 @@ test("The creature menus take several values, count under each other, and Back s
   await find.fill("dragon");
   await typeList.getByRole("checkbox", { name: `Type Dragon, ${count(dragons.length)} creatures`, exact: true }).check();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?facet=creature_type:dragon");
-  await expect(typeButton).toHaveText("Type: Dragon");
+  await expectOnStrip(page, "Dragon");
   await expect(listCount(page)).toHaveText(narrowed(dragons.length));
   await expect(typePanel).toBeVisible();
 
   // The CR menu lists every rating in number order and counts the dragons, not the library.
   const crPanel = await openMenu(page, "CR");
-  const crList = crPanel.getByRole("list", { name: "Challenge rating" });
-  const crLabels = (await crList.locator(".choice-label").allInnerTexts()).filter((label) => label !== "All CRs");
+  const crGrid = crPanel.getByRole("group", { name: "Challenge rating" });
+  const crLabels = await crGrid.locator(".cr-cell > :first-child").allInnerTexts();
   expect(crLabels).toEqual(["1/8", "1/6", "1/4", "1/3", "1/2", ...Array.from({ length: 30 }, (_, i) => String(i + 1))]);
-  await crList.getByRole("checkbox", { name: new RegExp(`^CR 10, ${count(dragonsAtCr10.length)} creatures?$`) }).check();
+  await crGrid.getByRole("button", { name: new RegExp(`^CR 10, ${count(dragonsAtCr10.length)} creatures?$`) }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?facet=creature_type:dragon&facet=cr:10");
-  await expect(crButton).toHaveText("CR: 10");
+  await expect(crButton).toHaveAccessibleName("CR: 10");
   await expect(listCount(page)).toHaveText(narrowed(dragonsAtCr10.length));
   await expect.poll(() => rowIds(page)).toEqual(dragonsAtCr10.map((entry) => entry.id).sort());
 
   // Back undoes one choice at a time, and Forward replays them.
   await page.goBack();
-  await expect(crButton).toHaveText("CR: All CRs");
+  await expect(crButton).toHaveAccessibleName("CR: All CRs");
   await expect(listCount(page)).toHaveText(narrowed(dragons.length));
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
-  await expect(typeButton).toHaveText("Type: All types");
+  await expectOnStrip(page, "All");
   await page.goForward();
-  await expect(typeButton).toHaveText("Type: Dragon");
+  await expectOnStrip(page, "Dragon");
 
   // A second type widens the list to either type.
   const either = [...dragons, ...ofCreatureType("ooze")];
   await page.goto("#/browse/kind/creature?facet=creature_type:dragon&facet=creature_type:ooze");
-  await expect(typeButton).toHaveText("Type: 2 chosen");
+  await expectOnStrip(page, "Dragon", "Ooze");
   await expect(listCount(page)).toHaveText(narrowed(either.length));
 
   await main.getByRole("link", { name: "Show all creatures" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
-  await expect(typeButton).toHaveText("Type: All types");
+  await expectOnStrip(page, "All");
 });
 
 test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and survives a reload and Back", async ({ page }) => {
@@ -1375,14 +1372,12 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   await sizes.getByRole("checkbox", { name: /^Size Large, / }).check();
 
   const ratings = await openMenu(page, "CR");
-  const [from, to] = [ratings.getByRole("combobox", { name: "From" }), ratings.getByRole("combobox", { name: "To" })];
-  await expect(from).toBeFocused();
-  await from.selectOption({ label: "5" });
-  await expect(creatureCrButton(page)).toHaveText("CR: 5 to 30");
-  await to.selectOption({ label: "8" });
-  await expect(creatureCrButton(page)).toHaveText("CR: 5 to 8");
-  // The range ticked the ratings between its ends.
-  expect(await ratings.locator("input:checked").evaluateAll((boxes) => boxes.map((box) => box.getAttribute("aria-label")!.split(",")[0])))
+  await ratings.getByRole("button", { name: /^CR 5, / }).click();
+  await expect(creatureCrButton(page)).toHaveAccessibleName("CR: 5");
+  await ratings.getByRole("button", { name: /^CR 8, / }).click();
+  await expect(creatureCrButton(page)).toHaveAccessibleName("CR: 5 to 8");
+  // The second press took the ratings between.
+  expect(await ratings.locator(".cr-cell[aria-pressed=true]").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("aria-label")!.split(",")[0])))
     .toEqual(["CR 5", "CR 6", "CR 7", "CR 8"]);
   await page.keyboard.press("Escape");
   await expect(creatureCrButton(page)).toBeFocused();
@@ -1397,7 +1392,7 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   const held = [5, 6, 7, 8].filter((cr) => wanted.some((entry) => crsOf(entry).find((own) => own >= 120 && own <= 192) === cr * 24));
   const shows = async () => {
     await expect(listCount(page)).toHaveText(narrowed(wanted.length));
-    await expect(creatureCrButton(page)).toHaveText("CR: 5 to 8");
+    await expect(creatureCrButton(page)).toHaveAccessibleName("CR: 5 to 8");
     await expect(sortField(page).locator("option:checked")).toHaveText("Lowest CR");
     await expect.poll(async () => (await main.locator("h2.letter-head, h3.letter-head").allInnerTexts()).map((text) => /^CR (\S+)/.exec(text)?.[1]))
       .toEqual(held.map(String));
@@ -1414,58 +1409,6 @@ test("Large undead of CR 5 to 8, lowest CR first, is a few choices away and surv
   // The order is no filter: the way out keeps it.
   await main.getByRole("link", { name: "Show all creatures" }).click();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?sort=cr");
-});
-
-test("The CR range can be opened again at each end, and its panel holds the whole scale (#976)", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await installLibrary(page);
-  await page.goto("#/browse/kind/creature");
-  const ratings = await openMenu(page, "CR");
-  await expect(ratings.getByRole("checkbox", { name: /^CR 30, / })).toBeInViewport({ ratio: 0.99 });
-  expect(await ratings.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-  // Each button shows its whole text.
-  expect(await page.locator("main .filter-btn-text:visible").evaluateAll((boxes) => boxes
-    .filter((box) => box.firstElementChild!.getBoundingClientRect().height > box.getBoundingClientRect().height + 4)
-    .map((box) => box.textContent))).toEqual([]);
-
-  const [from, to] = [ratings.getByRole("combobox", { name: "From" }), ratings.getByRole("combobox", { name: "To" })];
-  const reads = async (low: string, high: string, button: string) => {
-    await expect(creatureCrButton(page)).toHaveText(button);
-    await expect(from.locator("option:checked")).toHaveText(low);
-    await expect(to.locator("option:checked")).toHaveText(high);
-  };
-  await reads("Any", "Any", "CR: All CRs");
-  await from.selectOption({ label: "10" });
-  await reads("10", "Any", "CR: 10 to 30");
-  // Ends that cross change places.
-  await to.selectOption({ label: "5" });
-  await reads("5", "10", "CR: 5 to 10");
-  // Ticks with a gap are no range.
-  await ratings.getByRole("checkbox", { name: /^CR 7, / }).uncheck();
-  await reads("Mixed", "Mixed", "CR: 5 chosen");
-  await ratings.getByRole("checkbox", { name: /^CR 7, / }).check();
-  await reads("5", "10", "CR: 5 to 10");
-  await from.selectOption({ label: "Any" });
-  await reads("Any", "10", "CR: 1/8 to 10");
-  await to.selectOption({ label: "Any" });
-  await reads("Any", "Any", "CR: All CRs");
-  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
-});
-
-test("On a phone a creature menu that opens closes the one that was open, and shows its choices (#976)", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await installLibrary(page);
-  await page.goto("#/browse/kind/creature");
-  const types = await openMenu(page, "Type");
-  await types.getByRole("checkbox", { name: /^Type Dragon, / }).check();
-  await expect(types).toBeVisible();
-  await page.locator("main").getByRole("button", { name: /^More( filters|: )/ }).click();
-  const show = await openMenu(page, "Show");
-  await expect(types).toBeHidden();
-  await expect(menuButton(page, "Type")).toHaveAttribute("aria-expanded", "false");
-  await expect(show.getByRole("checkbox").last()).toBeInViewport({ ratio: 0.99 });
-  // The choice of the closed menu stays.
-  await expect(menuButton(page, "Type")).toHaveText("Type: Dragon");
 });
 
 test("The order by CR has CR groups and a jump bar in number order, with the unrated last both ways", async ({ page }) => {
@@ -1521,7 +1464,7 @@ test("NPCs can be listed alone and left out, and a filter counts the creatures t
   const show = await openMenu(page, "Show");
   await show.getByRole("checkbox", { name: `Show NPCs, ${count(npcs.length)} creatures`, exact: true }).check();
   await expect(listCount(page)).toHaveText(narrowed(npcs.length));
-  await expect(menuButton(page, "Show")).toHaveText("Show: NPCs");
+  await expect(menuButton(page, "Show")).toHaveAccessibleName("Show: NPCs");
   await expect(note).toBeHidden();
   await show.getByRole("checkbox", { name: /^Show NPCs, / }).uncheck();
   await show.getByRole("checkbox", { name: /^Show Monsters, / }).check();
@@ -1561,8 +1504,8 @@ test("A humanoid NPC is listed under Show: NPCs with Type: Humanoid (#910)", asy
   await page.goto("#/browse/kind/creature");
   await (await openMenu(page, "Show")).getByRole("checkbox", { name: /^Show NPCs, / }).check();
   await (await openMenu(page, "Type")).getByRole("checkbox", { name: `Type Humanoid, ${count(wanted.length)} creatures`, exact: true }).check();
-  await expect(menuButton(page, "Show")).toHaveText("Show: NPCs");
-  await expect(creatureTypeButton(page)).toHaveText("Type: Humanoid");
+  await expect(menuButton(page, "Show")).toHaveAccessibleName("Show: NPCs");
+  await expectOnStrip(page, "Humanoid");
   await expect(listCount(page)).toHaveText(narrowed(wanted.length));
   await page.goto(`${hashOf(page)}&name=${encodeURIComponent(one.title)}`);
   await expect(page.locator(`main .entry-list a[href="#/entry/${one.id}"]`)).toHaveCount(1);
@@ -1587,84 +1530,11 @@ test("An alignment printed as a choice and a subtype printed as a choice are fou
   expect(labels.filter((label) => / or /.test(label))).toEqual([]);
 });
 
-test("On a narrow screen the first menus and the order stay in view, and the rest open with the keyboard", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await installLibrary(page);
-  await page.goto("#/browse/kind/creature?facet=size:large");
-  const main = page.locator("main");
-  await expect(creatureTypeButton(page)).toBeVisible();
-  await expect(creatureCrButton(page)).toBeVisible();
-  await expect(sortField(page)).toBeVisible();
-  // A filter behind the button is counted in it.
-  const more = main.getByRole("button", { name: /^More( filters|: )/ });
-  await expect(more).toHaveText("More: 1 on");
-  await expect(more).toHaveAttribute("aria-expanded", "false");
-  await expect(menuButton(page, "Size")).toBeHidden();
-  await more.focus();
-  await page.keyboard.press("Enter");
-  await expect(more).toHaveAttribute("aria-expanded", "true");
-  for (const group of ["Show", "Size", "Alignment", "Subtype"]) await expect(menuButton(page, group)).toBeVisible();
-  await expect(menuButton(page, "Show")).toBeEnabled();
-  await page.keyboard.press("Tab");
-  await expect(menuButton(page, "Show")).toBeFocused();
-  const panel = await openMenu(page, "Size");
-  await expect(panel.getByRole("checkbox", { name: /^Size Large, / })).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(more).toHaveText("More filters");
-  // The panel goes with its button.
-  await more.click();
-  await expect(panel).toBeHidden();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-});
-
-test("A menu button that is too narrow for its text shows the value whole, and the menu rows reach the edge with a gap (#673)", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await installLibrary(page);
-  const main = page.locator("main");
-  const seen = (group: string) => menuButton(page, group).locator(".filter-btn-text").evaluate((box) => {
-    const edge = box.getBoundingClientRect();
-    return [...box.querySelectorAll(":scope > span > span")].filter((part) => {
-      const rect = part.getBoundingClientRect();
-      return rect.width > 0 && rect.top > edge.top - 4 && rect.bottom < edge.bottom + 4 && rect.right <= edge.right + 1;
-    }).map((part) => part.textContent).join("");
-  });
-  const more = main.getByRole("button", { name: /^More( filters|: )/ });
-  for (const [facets, type, alignment] of [
-    ["", "Type: All types", "All alignments"],
-    ["?facet=alignment:neutral+good", "Type: All types", "Neutral Good"],
-    ["?facet=alignment:neutral+good&facet=alignment:neutral+evil", "Type: All types", "Alignment: 2"],
-  ]) {
-    await page.goto(`#/browse/kind/creature${facets}`);
-    if ((await more.getAttribute("aria-expanded")) === "false") await more.click();
-    await expect(menuButton(page, "Alignment")).toBeEnabled();
-    await expect.poll(() => seen("Alignment")).toBe(alignment);
-    expect(await seen("Type")).toBe(type);
-  }
-  // The whole text stays the name.
-  await expect(main.getByRole("button", { name: "Alignment: 2 chosen", exact: true })).toBeVisible();
-  const boxes = await main.locator(".filter-row .filter-btn:visible").evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON()));
-  const row = (await main.locator(".filter-row").boundingBox())!;
-  const tops = [...new Set(boxes.map((box) => Math.round(box.top)))].sort((a, b) => a - b);
-  for (const [i, top] of tops.entries()) {
-    if (i > 0) expect(top - tops[i - 1]).toBeGreaterThanOrEqual(44 + 7);
-  }
-  expect(Math.round(Math.max(...boxes.map((box) => box.right)))).toBe(Math.round(row.x + row.width));
-
-  // Large text on the smallest screen: the whole text wraps.
-  await page.setViewportSize({ width: 320, height: 640 });
-  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  const text = menuButton(page, "Alignment").locator(".filter-btn-text");
-  await expect(text).toHaveText("Alignment: 2 chosen");
-  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-});
-
 test("Escape closes the creature CR menu and returns focus to its button without changing the route", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/creature");
   const panel = await openMenu(page, "CR");
-  await expect(panel.getByRole("combobox", { name: "From" })).toBeFocused();
+  await expect(panel.locator(".cr-cell").first()).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(creatureCrButton(page)).toHaveAttribute("aria-expanded", "false");
@@ -1677,8 +1547,8 @@ test("A creature combination no active book holds shows the empty state and both
   await page.goto("#/browse/kind/creature?facet=creature_type:dragon&facet=cr:1/8");
   const main = page.locator("main");
   await expect(listCount(page)).toHaveText(`0 of ${count(creatureCount)} creatures`);
-  await expect(creatureTypeButton(page)).toHaveText("Type: Dragon");
-  await expect(creatureCrButton(page)).toHaveText("CR: 1/8");
+  await expectOnStrip(page, "Dragon");
+  await expect(creatureCrButton(page)).toHaveAccessibleName("CR: 1/8");
   await expect(main.getByText("No CR 1/8 Dragon creatures in your active books.")).toBeVisible();
   await expect(main.getByRole("link", { name: "Manage books", exact: true })).toHaveAttribute("href", "#/books/manage");
   await main.locator("p.empty-actions").getByRole("link", { name: "Show all creatures" }).click();
@@ -1716,7 +1586,7 @@ test("A book-filtered creature list keeps the book when the Type menu narrows it
   await expect(main.locator(".list-count")).toHaveText(`${count(bookCreatures)} creatures`);
   await expect(bookPill(page, corpus.catalog.sources.find((source: any) => source.id === bestiary)!.title)).toBeVisible();
 
-  const typeButton = main.getByRole("button", { name: /^Type: / });
+  const typeButton = severalButton(page);
   await typeButton.click();
   const panel = page.locator(`#${await typeButton.getAttribute("aria-controls")}`);
   await panel.getByRole("checkbox", { name: /^Type Dragon, / }).check();
@@ -1724,7 +1594,7 @@ test("A book-filtered creature list keeps the book when the Type menu narrows it
     `#/browse/kind/creature?source=${bestiary}&facet=creature_type:dragon`,
   );
   await expect(bookPill(page, corpus.catalog.sources.find((source: any) => source.id === bestiary)!.title)).toBeVisible();
-  await expect(typeButton).toHaveText("Type: Dragon");
+  await expectOnStrip(page, "Dragon");
   await expect(main.locator(".list-count")).toHaveText(
     `${count(bookDragons)} of ${count(bookCreatures)} creatures · Show all`,
   );
@@ -1761,6 +1631,9 @@ function wizardSpells(level: number, klass = "wizard") {
     }));
 }
 
+/** The rows of the whole Wizard list. */
+const wizardList = () => Array.from({ length: 10 }, (_, level) => wizardSpells(level)).flat();
+
 test("The spell hub is a list page: a count of spell lists, the class picker, and no school pill wall", async ({ page }) => {
   await installLibrary(page);
   const classes = new Set<string>();
@@ -1793,48 +1666,32 @@ test("The spell hub is a list page: a count of spell lists, the class picker, an
   await expect(page.getByRole("button", { name: "Remove scope: Spells", exact: true })).toBeVisible();
 });
 
-test("A class list opens with the list-page head: title, count line, then the filter row with the school menu and the class page", async ({ page }) => {
+test("A class list opens with its title, the class page, the strip of levels and one row of controls", async ({ page }) => {
   await installLibrary(page);
-  const here = wizardSpells(3);
-  expect(here.length).toBeGreaterThan(20);
-  await page.goto("#/spells/Wizard/3");
+  const all = wizardList();
+  await page.goto("#/spells/Wizard");
   const main = page.locator("main");
-  const title = main.getByRole("heading", { level: 1, name: "Wizard spells, level 3" });
-  await expect(title).toBeVisible();
-  const line = main.locator(".list-count");
-  await expect(line).toHaveText(`${count(here.length)} spells`);
-  const row = main.locator(".filter-row");
+  await expect(main.getByRole("heading", { level: 1, name: "Wizard spells" })).toBeVisible();
+  await expect(main.locator(".list-count")).toHaveText(`${count(all.length)} spells`);
+  const row = main.locator(".list-controls");
   const school = row.getByRole("button", { name: "School: All schools", exact: true });
   await expect(school).toBeVisible();
   expect((await school.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  const classPage = row.getByRole("link", { name: "Wizard class page" });
-  await expect(classPage).toHaveClass(/page-link/);
-  // The name field has the block gap under the filter row, not a shared edge (12 px at least).
-  await expect(main.locator(".list-filter")).toBeVisible();
-  const gap = await page.evaluate(() => {
-    const row = document.querySelector("main .filter-row")!.getBoundingClientRect();
-    const field = document.querySelector("main .list-filter")!.getBoundingClientRect();
-    return field.top - row.bottom;
-  });
-  expect(gap).toBeGreaterThanOrEqual(11.5);
-  // The old disclosure of pills and the bordered class rectangle are gone.
+  await expect(main.locator(".list-head").getByRole("link", { name: "Wizard class page" })).toHaveClass(/page-link/);
+  await expect(row.locator(".list-filter")).toBeVisible();
   await expect(main.locator("details.school-filter, .class-page, .chip-count")).toHaveCount(0);
-  // The order from the top: title, count line, filter row, level bar, rows.
-  await expect(main.locator(".level-nav")).toBeVisible();
-  await expect(main.locator(".spell-rows").first()).toBeVisible();
-  const tops = await page.evaluate(() => {
-    const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top;
-    return [top("main h1"), top("main .list-count"), top("main .filter-row"), top("main .level-nav"), top("main .spell-rows")];
-  });
-  expect([...tops].sort((a, b) => a - b)).toEqual(tops);
-  // Cantrips name themselves.
-  await page.goto("#/spells/Wizard/0");
-  await expect(main.locator(".list-count")).toHaveText(`${count(wizardSpells(0).length)} cantrips`);
+  for (const level of [0, 3]) {
+    await expect(levelHead(page, level)).toContainText(`${count(wizardSpells(level).length)} spells`);
+  }
+  // The title opens the other spell lists.
+  await main.getByRole("button", { name: "Wizard spells" }).click();
+  await page.locator("dialog[open]").getByRole("link", { name: /^Bard/ }).first().click();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Bard");
 });
 
 test("The school menu on a list is a multi-select: the route holds the schools, the list narrows in place, and Back walks the choices", async ({ page }) => {
   await installLibrary(page);
-  const here = wizardSpells(3);
+  const here = wizardList();
   const of = (...schools: string[]) => here.filter((spell) => schools.includes(spell.school)).length;
   expect(of("evocation")).toBeGreaterThan(0);
   expect(of("conjuration")).toBeGreaterThan(0);
@@ -1887,12 +1744,12 @@ test("The school menu on a list is a multi-select: the route holds the schools, 
   await expect(button("School: Evocation")).toBeVisible();
   expect(await page.evaluate(() => (window as any).__kept)).toBe("yes");
 
-  // A shared link opens the same state, closed; the level links keep the schools; Show all clears them.
+  // A shared link opens the same state, closed; the links of the strip keep the schools; Show all clears them.
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration");
   await page.reload();
   await expect(button("School: 2 chosen")).toHaveAttribute("aria-expanded", "false");
   await expect(main.locator(".list-count")).toHaveText(`${count(of("evocation", "conjuration"))} of ${count(here.length)} spells · Show all`);
-  await main.locator(".level-nav").getByRole("link", { name: /^Level 4, / }).click();
+  await stripLink(page, "Level 4").click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard/4?school=evocation&school=conjuration");
   await expect(button("School: 2 chosen")).toBeVisible();
   await main.getByRole("link", { name: "Show all spells" }).click();
@@ -1971,22 +1828,8 @@ test("A school checkbox is named with its label and its spell count", async ({ p
   await page.goto("#/spells/Wizard/3");
   await main.getByRole("button", { name: "School: All schools", exact: true }).click();
   const evocation = main.getByRole("checkbox", { name: /^School Evocation, / });
-  const n = wizardSpells(3).filter((spell) => spell.school === "evocation").length;
+  const n = wizardList().filter((spell) => spell.school === "evocation").length;
   await expect(evocation).toHaveAccessibleName(`School Evocation, ${count(n)} ${n === 1 ? "spell" : "spells"}`);
-});
-
-test("A level heading in the whole-list view keeps the chosen schools", async ({ page }) => {
-  await installLibrary(page);
-  const main = page.locator("main");
-  // The whole-list view: a level heading is a link to that level, and keeps the schools.
-  await page.goto("#/spells/Wizard?school=evocation&school=conjuration");
-  const heading = main.locator(".level-head a", { hasText: "Level 3" });
-  await expect(heading).toBeVisible();
-  expect(await heading.getAttribute("href")).toBe("#/spells/Wizard/3?school=evocation&school=conjuration");
-  await heading.click();
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/spells/Wizard/3?school=evocation&school=conjuration");
-  await expect(main.getByRole("button", { name: "School: 2 chosen", exact: true })).toBeVisible();
-  await expect(main.locator(".list-count")).toHaveText(/^[\d,]+ of [\d,]+ spells · Show all$/);
 });
 
 /**

@@ -139,7 +139,7 @@ test("Home categories connect races, class options, spell levels, and reference 
   await page.locator(".class-picker").getByRole("link", { name: new RegExp(`^${listClass} spells,`, "i") }).click();
   await expect(page.getByRole("heading", { level: 1, name: `${listClass} spells` })).toBeVisible();
   const levelName = listLevel === 0 ? "Cantrips" : `Level ${listLevel}`;
-  await page.locator(".level-nav").getByRole("link", { name: new RegExp(`^${levelName},`) }).click();
+  await page.locator(".level-strip").getByRole("link", { name: new RegExp(`^${levelName} `) }).click();
   await page.locator(`.spell-rows a[href="#/entry/${listSpell.id}"]`).click();
   await expect(page.getByRole("heading", { level: 1, name: listSpell.title })).toBeVisible();
 

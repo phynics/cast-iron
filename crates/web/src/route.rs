@@ -225,10 +225,11 @@ pub enum Route {
     /// One class's spell list. `class` is the name that the spells carry, such as `Wizard`.
     SpellList {
         class: String,
+        /// The level that the address opens the list at. The list holds every level.
         level: Option<u8>,
-        /// The schools the list is narrowed to, in the order they were chosen: a spell of any of
-        /// them stays. Lower case, as the search index holds them. Empty is every school.
-        schools: Vec<String>,
+        /// The filters by [`SPELL_FILTERS`], in the order they were chosen: values of one field
+        /// combine with OR. Empty is every spell.
+        facets: Vec<(String, String)>,
         /// The text of the name field, as typed. Empty is no name filter.
         name: String,
     },
@@ -312,12 +313,12 @@ impl Route {
         }
     }
 
-    /// A class's spell list, whole or at one level, with every school.
+    /// A class's spell list, from its start or at one level, with every spell.
     pub fn spell_list(class: impl Into<String>, level: Option<u8>) -> Self {
         Route::SpellList {
             class: class.into(),
             level,
-            schools: Vec::new(),
+            facets: Vec::new(),
             name: String::new(),
         }
     }
@@ -577,7 +578,7 @@ impl Route {
                 Some(class) if !class.is_empty() => Route::SpellList {
                     class,
                     level: None,
-                    schools: parse_schools(query),
+                    facets: parse_spell_filters(query),
                     name: parse_text(query, "name"),
                 },
                 _ => not_found(),
@@ -590,7 +591,7 @@ impl Route {
                     (Some(class), Some(level)) if !class.is_empty() => Route::SpellList {
                         class,
                         level: Some(level),
-                        schools: parse_schools(query),
+                        facets: parse_spell_filters(query),
                         name: parse_text(query, "name"),
                     },
                     _ => not_found(),
@@ -840,19 +841,19 @@ impl Route {
             Route::SpellList {
                 class,
                 level,
-                schools,
+                facets,
                 name,
             } => {
                 let mut href = match level {
                     Some(level) => format!("#/spells/{}/{level}", percent_encode(class)),
                     None => format!("#/spells/{}", percent_encode(class)),
                 };
-                for (i, school) in schools.iter().enumerate() {
+                for (i, (field, value)) in facets.iter().enumerate() {
                     href.push(if i == 0 { '?' } else { '&' });
-                    href.push_str(&format!("school={}", percent_encode(school)));
+                    href.push_str(&format!("{field}={}", percent_encode(value)));
                 }
                 if !name.trim().is_empty() {
-                    href.push(if schools.is_empty() { '?' } else { '&' });
+                    href.push(if facets.is_empty() { '?' } else { '&' });
                     href.push_str(&format!("name={}", percent_encode(name)));
                 }
                 href
@@ -1099,6 +1100,10 @@ impl Route {
             Route::Entry { anchor, .. } | Route::BookChapter { anchor, .. } => {
                 anchor.as_deref().map(std::borrow::Cow::Borrowed)
             }
+            // The levels of a spell list stand below each other on one page.
+            Route::SpellList { level, .. } => {
+                level.map(|level| std::borrow::Cow::Owned(level_anchor(level)))
+            }
             _ => None,
         }
     }
@@ -1314,16 +1319,27 @@ fn facet_pair((field, value): &(String, String)) -> String {
     format!("facet={}:{}", percent_encode(field), percent_encode(value))
 }
 
-/// The `school=<name>` pairs of a spell list's query: lower case, in order, each school once.
-fn parse_schools(query: Option<&str>) -> Vec<String> {
-    let mut schools: Vec<String> = Vec::new();
+/// The fields of a spell list's filters, in the order of the address. Each is a key of its own:
+/// `?school=evocation&save=will`.
+const SPELL_FILTERS: [&str; 4] = ["school", "save", "cast", "book"];
+
+/// The filters of a spell list's query, in order, each value once. A value is a word that the app
+/// chose, in lower case.
+fn parse_spell_filters(query: Option<&str>) -> Vec<(String, String)> {
+    let mut filters: Vec<(String, String)> = Vec::new();
     for (key, value) in query.into_iter().flat_map(query_pairs) {
-        let value = value.trim().to_lowercase();
-        if key == "school" && !value.is_empty() && !schools.contains(&value) {
-            schools.push(value);
+        let pair = (key, value.trim().to_lowercase());
+        let known = SPELL_FILTERS.contains(&pair.0.as_str());
+        if known && !pair.1.is_empty() && !filters.contains(&pair) {
+            filters.push(pair);
         }
     }
-    schools
+    filters
+}
+
+/// The id of the heading of a level on a spell list.
+pub fn level_anchor(level: u8) -> String {
+    format!("level-{level}")
 }
 
 /// The `<key>=<text>` of a query: the first one, empty when it has none or holds only blanks.
@@ -3778,7 +3794,10 @@ mod tests {
         let list = Route::SpellList {
             class: "Wizard".into(),
             level: Some(3),
-            schools: vec!["evocation".into(), "conjuration".into()],
+            facets: vec![
+                ("school".into(), "evocation".into()),
+                ("school".into(), "conjuration".into()),
+            ],
             name: String::new(),
         };
         assert_eq!(
@@ -3789,7 +3808,7 @@ mod tests {
         round_trip(Route::SpellList {
             class: "Wizard".into(),
             level: None,
-            schools: vec!["illusion".into()],
+            facets: vec![("school".into(), "illusion".into())],
             name: String::new(),
         });
         // Case and repeats do not make a second choice, and an empty value is none.
@@ -3798,7 +3817,7 @@ mod tests {
             Route::SpellList {
                 class: "Wizard".into(),
                 level: None,
-                schools: vec!["evocation".into()],
+                facets: vec![("school".into(), "evocation".into())],
                 name: String::new(),
             }
         );
@@ -3809,7 +3828,7 @@ mod tests {
         let list = Route::SpellList {
             class: "Wizard".into(),
             level: Some(1),
-            schools: vec!["evocation".into()],
+            facets: vec![("school".into(), "evocation".into())],
             name: "fire ball".into(),
         };
         assert_eq!(
@@ -3820,7 +3839,7 @@ mod tests {
         let only_name = Route::SpellList {
             class: "Wizard".into(),
             level: None,
-            schools: Vec::new(),
+            facets: Vec::new(),
             name: "fire".into(),
         };
         assert_eq!(only_name.href(), "#/spells/Wizard?name=fire");
@@ -3831,7 +3850,7 @@ mod tests {
             let route = Route::SpellList {
                 class: "Wizard".into(),
                 level: Some(2),
-                schools: vec!["evocation".into()],
+                facets: vec![("school".into(), "evocation".into())],
                 name: text.into(),
             };
             let href = route.href();
@@ -3856,7 +3875,7 @@ mod tests {
             Route::SpellList {
                 class: "Wizard".into(),
                 level: Some(1),
-                schools: Vec::new(),
+                facets: Vec::new(),
                 name: "a".into(),
             }
         );
@@ -3867,7 +3886,7 @@ mod tests {
         let list = Route::SpellList {
             class: "Elementalist Wizard".into(),
             level: Some(3),
-            schools: Vec::new(),
+            facets: Vec::new(),
             name: String::new(),
         };
         assert_eq!(list.href(), "#/spells/Elementalist%20Wizard/3");
@@ -3875,7 +3894,7 @@ mod tests {
         let all = Route::SpellList {
             class: "Wizard".into(),
             level: None,
-            schools: Vec::new(),
+            facets: Vec::new(),
             name: String::new(),
         };
         assert_eq!(all.href(), "#/spells/Wizard");
@@ -3883,7 +3902,7 @@ mod tests {
         round_trip(Route::SpellList {
             class: "Witch".into(),
             level: Some(0),
-            schools: Vec::new(),
+            facets: Vec::new(),
             name: String::new(),
         });
         for bad in [

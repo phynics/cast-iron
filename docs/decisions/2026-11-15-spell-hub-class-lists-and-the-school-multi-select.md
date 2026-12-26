@@ -1,8 +1,8 @@
 ---
 title: "Spell hub, class lists and the school multi-select"
 date: 2026-11-15
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-spell-levels-are-one-list-drawn-near-the-reader"]
 issues: [182, 193]
 prs: [5, 392]
 area: ui

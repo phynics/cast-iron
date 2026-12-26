@@ -63,6 +63,53 @@ fn save_name(word: &str) -> Option<&'static str> {
     }
 }
 
+/// The values of the filters by saving throw and by casting time, in the order that the reader sees.
+pub const FILTER_ORDER: [&str; 8] = [
+    "fort", "reflex", "will", "none", "swift", "standard", "full", "longer",
+];
+
+/// The saves that a filter finds the printed text under. `Will half or none` is under both; a text
+/// that names no save, such as `see text`, is under none.
+pub fn saves(printed: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    let words = printed.split(|c: char| !c.is_ascii_alphabetic());
+    for (i, word) in words.filter(|word| !word.is_empty()).enumerate() {
+        let save = match save_name(word) {
+            Some("Fort") => Some("fort"),
+            Some("Reflex") => Some("reflex"),
+            Some(_) => Some("will"),
+            None => (word == "none" || (i == 0 && word == "no")).then_some("none"),
+        };
+        push_new(&mut found, save);
+    }
+    found
+}
+
+/// The groups that a filter finds the printed casting time under: a text with a choice, such as `1
+/// standard action or 1 minute`, is under each.
+pub fn cast_groups(printed: &str) -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for part in printed.split(" or ") {
+        let has = |word: &str| part.contains(word);
+        push_new(
+            &mut found,
+            match () {
+                () if has("swift") || has("immediate") => Some("swift"),
+                () if has("standard action") => Some("standard"),
+                () if has("full-round") || part == "1 round" => Some("full"),
+                () if ["round", "minute", "hour", "day", "week"]
+                    .iter()
+                    .any(|unit| has(unit)) =>
+                {
+                    Some("longer")
+                }
+                () => None,
+            },
+        );
+    }
+    found
+}
+
 /// What a successful save does, when a printed word says it.
 fn outcome(word: &str) -> Option<&'static str> {
     match word {
@@ -171,6 +218,30 @@ pub fn range(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_filter_finds_a_spell_under_each_save_and_casting_time_that_it_prints() {
+        assert_eq!(saves("Will negates (harmless)"), ["will"]);
+        assert_eq!(
+            saves("Fortitude partial or Reflex half; see text"),
+            ["fort", "reflex"]
+        );
+        assert_eq!(saves("none or Will disbelief"), ["none", "will"]);
+        assert_eq!(saves("no"), ["none"]);
+        assert!(saves("see text").is_empty() && saves("").is_empty());
+        for (printed, groups) in [
+            ("1 standard action", vec!["standard"]),
+            ("1 immediate action", vec!["swift"]),
+            ("1 full-round action", vec!["full"]),
+            ("1 round", vec!["full"]),
+            ("3 rounds", vec!["longer"]),
+            ("10 minutes; see text", vec!["longer"]),
+            ("1 standard action or 1 minute", vec!["standard", "longer"]),
+            ("see text", vec![]),
+        ] {
+            assert_eq!(cast_groups(printed), groups, "{printed}");
+        }
+    }
 
     #[test]
     fn a_school_without_a_short_name_stays_whole() {
