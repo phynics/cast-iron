@@ -159,8 +159,102 @@ impl Strength {
     }
 }
 
+impl Stats {
+    /// Bestiary p. 16 prints the soldier and gives changes for two listed
+    /// variants. Construct the variant first so filters and all later bonuses
+    /// use the same CR, abilities and attacks. Refuse an unfamiliar routine.
+    pub fn variant(&self, label: &str) -> Option<Self> {
+        let drone = match label.trim_end_matches('*').to_ascii_lowercase().as_str() {
+            "ant, giant (worker)" => false,
+            "ant, giant (drone)" => true,
+            _ => return Some(self.clone()),
+        };
+        let mut base = Projection {
+            stats: self.clone(),
+            checks: vec![],
+        };
+        let cr = self.get("CR").parse::<i32>().ok()?;
+        let melee = self.get("Melee");
+        let (bite, sting) = melee.split_once(" plus grab), sting ")?;
+        if !bite.starts_with("bite ") || !sting.ends_with(" plus poison)") {
+            return None;
+        }
+        if !drone {
+            // Loss of grab removes its +4 grapple bonus. A lone primary bite
+            // uses 1.5 × Strength rather than the soldier's 1 × Strength.
+            let cmb = self.get("CMB").split_once(" (")?.0;
+            let (lead, damage) = bite.rsplit_once('+')?;
+            let strength = modifier(self.score("Str")?);
+            if damage.parse::<i32>().ok()? != strength {
+                return None;
+            }
+            base.set("CR", (cr - 1).to_string());
+            base.set(
+                "Melee",
+                format!("{lead}{})", bonus(damage_mod(strength, 3))),
+            );
+            base.set("CMB", cmb);
+            return Some(base.stats);
+        }
+
+        // Advanced rebuild (Bestiary p. 294). Its +4 Str and Con use the same
+        // deltas as Augment but are part of the variant, not enhancement bonuses.
+        if self.score("Int").is_some()
+            || self.score("Dex")? != 10
+            || self.get("AC modifiers") != "+5 natural"
+        {
+            return None;
+        }
+        base.str_con(self, [0, 0]);
+        if !base.checks.is_empty() {
+            return None;
+        }
+        let mut scores = base.stats.get("Ability scores").to_string();
+        for key in ["Dex", "Wis", "Cha"] {
+            let old = self.score(key)?;
+            scores = scores.replace(&format!("{key} {old}"), &format!("{key} {}", old + 4));
+        }
+        base.set("Ability scores", scores);
+        base.set("CR", (cr + 1).to_string());
+        base.add("Speed", "fly 30 ft. (average)");
+        base.set("AC modifiers", "+2 Dex, +7 natural");
+        for key in ["Initiative", "Ref", "Will", "Perception"] {
+            base.set(key, totals(self.get(key), 2, true)?);
+        }
+        for (key, delta) in [
+            ("Armor class", 4),
+            ("Touch", 2),
+            ("Flat-footed", 2),
+            ("CMD", 4),
+        ] {
+            base.set(key, totals(self.get(key), delta, false)?);
+        }
+        let mut skills = base.stats.get("Skills").to_string();
+        for key in ["Perception", "Survival"] {
+            let (before, rest) = skills.split_once(&format!("{key} "))?;
+            skills = format!("{before}{key} {}", totals(rest, 2, true)?);
+        }
+        base.set("Skills", skills);
+        Some(base.stats)
+    }
+}
+
 impl Projection {
     pub(super) fn augment(&mut self, p: &Stats, existing: [i32; 2]) {
+        self.str_con(p, existing);
+        if p.ability_dc
+            || !p.get("Special attacks").is_empty()
+            || p.has("poison")
+            || p.has("disease")
+            || ["Melee", "Ranged"]
+                .iter()
+                .any(|key| p.get(key).contains(" plus "))
+        {
+            self.check("Special attacks and save DCs stay as printed. Check Strength and Constitution effects, including extra attacks, damage and poison.");
+        }
+    }
+
+    fn str_con(&mut self, p: &Stats, existing: [i32; 2]) {
         let mut scores = p.get("Ability scores").to_owned();
         for (name, enhancement) in ["Str", "Con"].into_iter().zip(existing) {
             let Some(score) = p.score(name) else {
@@ -226,9 +320,6 @@ impl Projection {
         if !scores.is_empty() {
             self.set("Ability scores", scores);
         }
-        if !p.get("Special attacks").is_empty() || p.has("poison") || p.has("disease") {
-            self.check("Special attacks and save DCs stay as printed. Check Strength and Constitution effects, including extra attacks, damage and poison.");
-        }
     }
 
     fn adjust(&mut self, p: &Stats, key: &str, delta: i32, signed: bool) {
@@ -283,6 +374,7 @@ mod tests {
         let p = Stats {
             title: "Dog".into(),
             anchor: None,
+            ability_dc: false,
             lines: [
                 ("Ability scores", scores),
                 ("hp", "6 (1d8+2)"),
@@ -305,6 +397,54 @@ mod tests {
             existing,
         )
     }
+    #[test]
+    fn worker_precedes_augmentation_and_template() {
+        let mut p = apply("Str 14, Dex 10, Con 17", [4, 4]).stats;
+        p.lines
+            .extend([("CR".into(), "2".into()), ("Type".into(), "vermin".into())]);
+        for (key, value) in &mut p.lines {
+            if key == "Melee" {
+                *value = "bite +3 (1d6+2 plus grab), sting +3 (1d4+2 plus poison)".into();
+            }
+            if key == "CMB" {
+                *value = "+3 (+7 grapple)".into();
+            }
+        }
+        let worker = p.variant("Ant, giant (worker)*").unwrap();
+        assert_eq!(worker.get("CR"), "1");
+        assert_eq!(worker.get("Melee"), "bite +3 (1d6+3)");
+        assert_eq!(worker.get("CMB"), "+3");
+        let result = Projection::new(
+            &worker,
+            Choice {
+                augment: true,
+                template: Some(crate::summon::Template::Celestial),
+            },
+            [0, 0],
+        );
+        assert_eq!(result.stats.get("SR"), "6");
+        assert_eq!(result.stats.get("Melee"), "bite +5 (1d6+6)");
+        assert!(p.has("grab"));
+    }
+
+    #[test]
+    fn alert_for_effects_outside_the_special_attacks_row() {
+        let mut p = apply("Str 13, Dex 13, Con 15", [4, 4]).stats;
+        for effect in ["stun", "allergic reaction", "other effect"] {
+            p.lines.iter_mut().find(|(k, _)| k == "Melee").unwrap().1 =
+                format!("bite +2 (1d4+1 plus {effect})");
+            let result = Projection::new(
+                &p,
+                Choice {
+                    augment: true,
+                    template: None,
+                },
+                [0, 0],
+            );
+            assert!(result.checks.iter().any(|s| s.contains("save DCs")));
+        }
+    }
+
     #[test]
     fn dog_and_non_stacking() {
         let scores = "Str 13, Dex 13, Con 15";

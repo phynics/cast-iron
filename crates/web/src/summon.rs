@@ -13,6 +13,8 @@ pub(crate) struct Stats {
     pub title: String,
     pub anchor: Option<String>,
     pub lines: Vec<(String, String)>,
+    // Special abilities can live entirely in prose outside the stat block.
+    ability_dc: bool,
 }
 
 impl Stats {
@@ -39,7 +41,12 @@ impl Stats {
                 }
             }
         }
+        let ability_dc = body.iter().any(|b| match b {
+            Block::Paragraph { content, .. } => plain_text(content).contains("DC "),
+            _ => false,
+        });
         let out = Self {
+            ability_dc,
             title,
             anchor,
             lines,
@@ -119,15 +126,63 @@ impl Choice {
             },
         }
     }
-    pub fn summary(self) -> String {
-        [
-            self.template.map(Template::name),
-            self.augment.then_some("Augment Summoning"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" and ")
+}
+
+/// The roll is the reader's. One kind can appear up to five times (1d4+1).
+/// Each Monster slot remembers its own template while comparing eligible kinds.
+/// Nature's Ally always uses slot zero. Augment applies to the entire casting.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Plan {
+    templates: [Option<Template>; 5],
+    pub augment: bool,
+    // Index in the unfiltered list (one row per target and stat set), slot.
+    bonuses: Vec<((usize, usize), [i32; 2])>,
+}
+
+impl Plan {
+    pub fn choice(&self, slot: usize) -> Choice {
+        Choice {
+            template: self.templates[slot],
+            augment: self.augment,
+        }
+    }
+    pub fn set(&mut self, slot: usize, choice: Choice) {
+        self.templates[slot] = choice.template;
+        self.augment = choice.augment;
+    }
+    pub fn existing(&self, key: (usize, usize)) -> [i32; 2] {
+        self.bonuses
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or([0, 0], |(_, v)| *v)
+    }
+    pub fn record(&mut self, key: (usize, usize), index: usize, value: i32) {
+        let mut scores = self.existing(key);
+        scores[index] = value;
+        self.bonuses.retain(|(k, _)| *k != key);
+        if scores != [0, 0] {
+            self.bonuses.push((key, scores));
+        }
+    }
+    pub fn summary(&self) -> String {
+        let numbered = self.templates[1..].iter().any(Option::is_some);
+        let mut parts = vec![];
+        for (i, t) in self.templates.iter().enumerate() {
+            if let Some(t) = t {
+                parts.push(if numbered {
+                    format!("{} · {}", i + 1, t.name())
+                } else {
+                    t.name().into()
+                });
+            }
+        }
+        if self.augment {
+            parts.push("Augment Summoning".into());
+        }
+        if !self.bonuses.is_empty() {
+            parts.push("existing bonuses saved".into());
+        }
+        parts.join(", ")
     }
 }
 
@@ -178,5 +233,30 @@ impl Projection {
         } else {
             self.set(key, format!("{printed}, {value}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn templates_by_creature_and_bonuses_by_stat_set() {
+        let spell = Spell {
+            nature: false,
+            level: 2,
+        };
+        let mut plan = Plan::default();
+        plan.set(0, plan.choice(0).pick(Some(Template::Aerial), spell));
+        plan.set(1, plan.choice(1).pick(Some(Template::Fiery), spell));
+        plan.set(1, plan.choice(1).switch(true, spell));
+        assert_eq!(plan.choice(0).template, Some(Template::Aerial));
+        assert_eq!(plan.choice(1).template, Some(Template::Fiery));
+        assert_eq!(plan.choice(2).template, None);
+        assert!(plan.choice(0).augment);
+        plan.record((12, 1), 0, 4);
+        plan.record((12, 1), 1, 2);
+        assert_eq!(plan.existing((12, 1)), [4, 2]);
+        assert_eq!(plan.existing((13, 1)), [0, 0]);
+        assert_eq!(plan.existing((12, 0)), [0, 0]);
     }
 }

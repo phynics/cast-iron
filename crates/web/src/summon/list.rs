@@ -2,7 +2,7 @@
 //! lives in the client. New wording stays visible for review until it has a match.
 
 use super::Stats;
-use cast_iron_schema::{Block, EntryId, RuleEntry, TypedFields, headings::plain_text};
+use cast_iron_schema::{Block, EntryId, Inline, RuleEntry, TypedFields, headings::plain_text};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Spell {
@@ -29,6 +29,17 @@ impl Spell {
             "ref/spell/summon-monster-1"
         })
         .expect("Core spell id")
+    }
+
+    pub fn slots(self, row: &Row) -> usize {
+        if self.nature || !row.marked() {
+            return 1;
+        }
+        match self.level - row.level {
+            0 => 1,
+            1 => 3,
+            _ => 5,
+        }
     }
 
     pub fn quantity(self, list: u8) -> &'static str {
@@ -70,13 +81,60 @@ impl Spell {
                     label,
                     subtype: plain_text(&subtype.content),
                     ids: targets(&key),
-                    review: review(&key),
+                    review: review(&key).into(),
                 });
             }
+        }
+        if let Some(extra) = self.alternative(body) {
+            rows.push(extra);
         }
         (1..=self.level)
             .all(|l| rows.iter().any(|r| r.level == l))
             .then_some(rows)
+    }
+    /// Some publications add an option in a quoted note after the table.
+    /// Require its reviewed link and spell level in this installed library.
+    fn alternative(self, body: &[Block]) -> Option<Row> {
+        fn linked(items: &[Inline], id: &EntryId) -> bool {
+            items.iter().any(|item| match item {
+                Inline::Link { target, .. } => target == id,
+                Inline::Em { c } | Inline::Strong { c } => linked(c, id),
+                _ => false,
+            })
+        }
+        let (level, label, spell, path) = if self.nature {
+            (4, "Anhana", "summon nature's ally IV", "ref/monster/anhana")
+        } else {
+            (5, "Agrawgh", "summon monster V", "ref/monster/agrawgh")
+        };
+        if self.level < level {
+            return None;
+        }
+        let id = EntryId::parse(path).ok()?;
+        let mut review = body.iter().find_map(|block| {
+            let Block::Quote { content } = block else {
+                return None;
+            };
+            content.iter().find_map(|b| match b {
+                Block::Paragraph { content, .. } if linked(content, &id) => {
+                    Some(plain_text(content))
+                }
+                _ => None,
+            })
+        })?;
+        if !review.contains(spell) {
+            return None;
+        }
+        if self.level > level {
+            review.push_str(" Check whether this alternative extends to higher-level castings.");
+        }
+        Some(Row {
+            level,
+            label: label.into(),
+            subtype: "-".into(),
+            ids: vec![id],
+            review,
+        })
     }
 }
 
@@ -86,7 +144,7 @@ pub(crate) struct Row {
     pub label: String,
     pub subtype: String,
     pub ids: Vec<EntryId>,
-    pub review: &'static str,
+    pub review: String,
 }
 
 impl Row {
@@ -99,7 +157,7 @@ impl Row {
             notes.push(self.subtype.as_str());
         }
         if !self.review.is_empty() {
-            notes.push(self.review);
+            notes.push(&self.review);
         }
         notes.join(" · ")
     }
@@ -108,10 +166,10 @@ impl Row {
 fn review(key: &str) -> &'static str {
     match key {
         "ant, giant (worker)" => {
-            "Check the worker variant. The soldier below loses grab and its sting, drops to CR 1 and uses a single bite."
+            "Worker variant of the printed soldier. CR −1, no grab or sting, single bite at 1½ Strength."
         }
         "ant, giant (drone)" => {
-            "Check the drone variant. Apply Advanced and fly 30 ft. (average) to the printed soldier. CR rises by 1."
+            "Drone variant of the printed soldier. Includes Advanced and flight. Check the poison DC by hand."
         }
         "viper (snake)" => "Two possible matches. Check which snake the spell means.",
         "mephit (any)" => "Choose a mephit type in the entry and check its abilities by hand.",
@@ -303,6 +361,88 @@ pub(crate) fn sets(entry: &RuleEntry) -> Vec<Stats> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quoted_options_require_the_right_level_and_link() {
+        for (nature, level, name, spell) in [
+            (true, 4, "anhana", "summon nature's ally IV"),
+            (false, 5, "agrawgh", "summon monster V"),
+        ] {
+            let body = [Block::Quote {
+                content: vec![Block::Paragraph {
+                    style: Default::default(),
+                    content: vec![Inline::Em {
+                        c: vec![
+                            Inline::Link {
+                                target: EntryId::parse(format!("ref/monster/{name}")).unwrap(),
+                                anchor: None,
+                                c: vec![Inline::text(name)],
+                            },
+                            Inline::text(spell),
+                        ],
+                    }],
+                }],
+            }];
+            let at = Spell { nature, level };
+            assert!(at.alternative(&[]).is_none());
+            assert!(
+                Spell {
+                    level: level - 1,
+                    ..at
+                }
+                .alternative(&body)
+                .is_none()
+            );
+            assert!(
+                Spell {
+                    nature: !nature,
+                    level: 9
+                }
+                .alternative(&body)
+                .is_none()
+            );
+            let row = at.alternative(&body).unwrap();
+            assert_eq!(row.level, level);
+            assert!(!row.marked());
+            assert!(row.note().contains(spell));
+        }
+    }
+    #[test]
+    fn number_of_template_choices_follows_the_spell() {
+        let mut row = Row {
+            level: 1,
+            label: "Dog*".into(),
+            subtype: "-".into(),
+            ids: targets("dog"),
+            review: String::new(),
+        };
+        for (level, count) in [(1, 1), (2, 3), (3, 5), (9, 5)] {
+            assert_eq!(
+                Spell {
+                    nature: false,
+                    level
+                }
+                .slots(&row),
+                count
+            );
+            assert_eq!(
+                Spell {
+                    nature: true,
+                    level
+                }
+                .slots(&row),
+                1
+            );
+        }
+        row.label.pop();
+        assert_eq!(
+            Spell {
+                nature: false,
+                level: 3
+            }
+            .slots(&row),
+            1
+        );
+    }
     #[test]
     fn scope_and_unreviewed_names() {
         for nature in [false, true] {

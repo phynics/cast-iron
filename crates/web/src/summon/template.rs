@@ -86,7 +86,13 @@ impl Template {
             marked
         }
     }
-    pub fn blocked(self, spell: Spell, marked: bool, s: &Stats) -> Option<&'static str> {
+    pub fn blocked(
+        self,
+        spell: Spell,
+        marked: bool,
+        subtype: &str,
+        s: &Stats,
+    ) -> Option<&'static str> {
         if !self.offered(spell, marked) {
             return Some("The spell does not mark this row with *.");
         }
@@ -101,10 +107,19 @@ impl Template {
                 return Some("Requires a known non-outsider type.");
             }
             let sub = format!("{} {}", s.get("Type"), s.get("Subtype")).to_ascii_lowercase();
-            if sub
-                .split(|c: char| !c.is_ascii_alphabetic())
-                .any(|word| matches!(word, "air" | "cold" | "earth" | "fire" | "water" | "varies"))
+            let excluded =
+                |word: &str| matches!(word, "air" | "cold" | "earth" | "fire" | "water" | "varies");
+            let words = |c: char| !c.is_ascii_alphabetic();
+            if subtype
+                .to_ascii_lowercase()
+                .split(words)
+                .any(|word| excluded(word) && !sub.split(words).any(|w| w == word))
             {
+                return Some(
+                    "The spell lists an excluded subtype absent from the stat block. Check with your GM.",
+                );
+            }
+            if sub.split(words).any(excluded) {
                 return Some("Check subtype. Air, cold, earth, fire and water are excluded.");
             }
             if self == Fiery && (s.has("swim") || s.get("Speed").is_empty()) {
@@ -331,6 +346,7 @@ mod tests {
         Stats {
             title: "Animal".into(),
             anchor: None,
+            ability_dc: false,
             lines: vec![
                 ("Type".into(), "animal".into()),
                 ("hp".into(), format!("12 ({hd}d8+2)")),
@@ -351,15 +367,34 @@ mod tests {
             level: 3,
         };
         let p = animal(1);
-        assert!(Fiery.blocked(nature, false, &p).is_some());
-        assert!(Dark.blocked(nature, false, &p).is_some());
-        assert!(Celestial.blocked(monster, false, &p).is_some());
+        assert!(Fiery.blocked(nature, false, "-", &p).is_some());
+        assert!(Dark.blocked(nature, false, "-", &p).is_some());
+        assert!(Celestial.blocked(monster, false, "-", &p).is_some());
         let aug = Choice::default().switch(true, nature);
         let temp = aug.pick(Some(Aerial), nature);
         assert!(!temp.augment);
         assert_eq!(temp.switch(true, nature), aug);
         assert!(aug.pick(Some(Aerial), monster).augment);
     }
+    #[test]
+    fn giant_subtypes_from_either_source_exclude_elemental_templates() {
+        let spell = Spell {
+            nature: true,
+            level: 8,
+        };
+        let mut p = animal(12);
+        p.lines[0].1 = "humanoid".into();
+        p.lines.push(("Subtype".into(), "Giant".into()));
+        for subtype in ["Earth", "Air", "Fire", "Cold", "Water"] {
+            let why = Aerial.blocked(spell, false, subtype, &p).unwrap();
+            assert!(why.contains("spell lists"));
+            assert!(Primordial.blocked(spell, false, subtype, &p).is_none());
+        }
+        assert!(Aerial.blocked(spell, false, "-", &p).is_none());
+        p.lines.last_mut().unwrap().1 = "Giant, Earth".into();
+        assert!(Aerial.blocked(spell, false, "-", &p).is_some());
+    }
+
     #[test]
     fn defenses_and_damage_follow_hit_dice_not_spell_level() {
         let project = |t, n| {

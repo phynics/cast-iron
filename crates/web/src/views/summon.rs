@@ -7,7 +7,7 @@ use super::tool::{self, Close, Sheet, Sheets, derive, on};
 use super::util::local_resource;
 use crate::library::{Library, use_library};
 use crate::route::Route;
-use crate::summon::{self, Choice, Row, Spell, Stats};
+use crate::summon::{self, Choice, Plan, Row, Spell, Stats};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
 
@@ -16,36 +16,38 @@ struct Casting {
     spell: Spell,
     library: StoredValue<Library, LocalStorage>,
     sheets: Sheets,
-    choice: RwSignal<Choice>,
-    undo: RwSignal<Option<Choice>>,
+    plan: RwSignal<Plan>,
+    undo: RwSignal<Option<Plan>>,
 }
 
 impl Casting {
-    fn change(self, next: Choice) {
-        let old = self.choice.get_untracked();
+    fn change(self, edit: impl FnOnce(&mut Plan)) {
+        let old = self.plan.get_untracked();
+        let mut next = old.clone();
+        edit(&mut next);
         if old != next {
             self.undo.set(Some(old));
-            self.choice.set(next);
+            self.plan.set(next);
         }
     }
     fn actions(self) -> AnyView {
         let clear = tool::button(
             "text-btn",
             "Clear",
-            on(move |_| self.change(Choice::default())),
+            on(move |_| self.change(|p| *p = Plan::default())),
         );
         let undo = tool::button(
             "text-btn",
             "Undo",
             on(move |_| {
                 if let Some(prior) = self.undo.get_untracked() {
-                    self.choice.set(prior);
+                    self.plan.set(prior);
                     self.undo.set(None);
                 }
             }),
         );
         view! { <div class="summon-actions">
-            {tool::when(derive(move || self.choice.get()!=Choice::default()),vec![clear])}
+            {tool::when(derive(move || self.plan.with(|p| *p!=Plan::default())),vec![clear])}
             {tool::when(derive(move || self.undo.get().is_some()),vec![undo])}
         </div> }
         .into_fresh()
@@ -87,7 +89,7 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
                     spell,
                     library,
                     sheets,
-                    choice: RwSignal::new(Choice::default()),
+                    plan: RwSignal::new(Plan::default()),
                     undo: RwSignal::new(None),
                 };
                 let lib = library.get_value();
@@ -176,11 +178,23 @@ async fn load(lib: Library, spell: Spell) -> Result<Vec<Item>, &'static str> {
                 problem = "Check the printed entry. No matching stat block.";
                 continue;
             };
+            if row.label.contains("(drone)")
+                && !lib
+                    .is_entry_active(&EntryId::parse("ref/template/advanced").expect("Advanced id"))
+            {
+                problem = "The drone requires the Advanced template. Check Manage books.";
+                continue;
+            }
             for stats in sets {
+                let Some(stats) = stats.variant(&row.label) else {
+                    problem =
+                        "Check the Giant Ant entry. This soldier needs a manual variant rebuild.";
+                    continue;
+                };
                 items.push(Item {
                     row: row.clone(),
                     id: Some(id.clone()),
-                    stats: Some(stats.clone()),
+                    stats: Some(stats),
                     problem: if sets.len() > 1 {
                         "Several stat sets. Check your choice."
                     } else {
@@ -249,18 +263,8 @@ impl Filter {
         };
         (kind.is_empty() || kind == &s.kind())
             && (size.is_empty() || s.get("Size").eq_ignore_ascii_case(size))
-            && (ability.is_empty() || has(item, s, ability))
+            && (ability.is_empty() || s.has(ability))
     }
-}
-
-fn has(item: &Item, s: &Stats, ability: &str) -> bool {
-    if item.row.label.contains("(worker)") && matches!(ability, "poison" | "grab") {
-        return false;
-    }
-    if item.row.label.contains("(drone)") && ability == "fly" {
-        return true;
-    }
-    s.has(ability)
 }
 
 fn list(cast: Casting, items: Vec<Item>) -> AnyView {
@@ -277,7 +281,7 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
         .filter(|a| {
             items
                 .iter()
-                .any(|i| i.stats.as_ref().is_some_and(|s| has(i, s, a)))
+                .any(|i| i.stats.as_ref().is_some_and(|s| s.has(a)))
         })
         .map(String::from)
         .collect();
@@ -318,13 +322,22 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
         </label>}
     })
     .collect_view();
+    // Allocate once for the unfiltered list, outside the row render effect.
+    let slots = items
+        .iter()
+        .enumerate()
+        .map(|(key, _)| Member {
+            key,
+            slot: RwSignal::new(0),
+        })
+        .collect::<Vec<_>>();
     let rows = move || {
         filter.with(|f| {
         let mut groups = vec![];
         for level in (1..=spell.level).rev() {
-            let rows = items.iter()
-                .filter(|i| i.row.level == level && f.matches(i))
-                .map(|i| item_view(cast, i, &f.fields[3]))
+            let rows = items.iter().enumerate()
+                .filter(|(_,i)| i.row.level == level && f.matches(i))
+                .map(|(key,i)| item_view(cast, slots[key], i, &f.fields[3]))
                 .collect::<Vec<_>>();
             if !rows.is_empty(){
                 groups.push(view!{<section class="summon-group">
@@ -338,7 +351,7 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
     })
     };
     let summary = move || {
-        let chosen = cast.choice.get().summary();
+        let chosen = cast.plan.with(Plan::summary);
         (!chosen.is_empty()).then(|| format!("Kept where eligible: {chosen}."))
     };
     let scope = if spell.nature {
@@ -362,7 +375,13 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
     </div> }.into_fresh()
 }
 
-fn item_view(cast: Casting, item: &Item, ability: &str) -> AnyView {
+#[derive(Clone, Copy)]
+struct Member {
+    key: usize,
+    slot: RwSignal<usize>,
+}
+
+fn item_view(cast: Casting, member: Member, item: &Item, ability: &str) -> AnyView {
     let (Some(stats), Some(id)) = (&item.stats, &item.id) else {
         return tool::unusable(
             item.row.label.clone(),
@@ -396,7 +415,7 @@ fn item_view(cast: Casting, item: &Item, ability: &str) -> AnyView {
     let show = on(move |opener| {
         let (stats, row, id) = (stats.clone(), row.clone(), id.clone());
         cast.sheets.open(
-            Sheet::new(move || creature::view(cast, &row, &stats, &id)).asks(),
+            Sheet::new(move || creature::view(cast, member, &row, &stats, &id)).asks(),
             opener,
         );
     });

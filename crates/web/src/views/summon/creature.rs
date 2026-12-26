@@ -6,30 +6,57 @@ use crate::summon::{
     template::{AUGMENT, MONSTER, NATURE, NEUTRAL},
 };
 
-fn blocked(cast: Casting, marked: bool, stats: &Stats, t: Template) -> Option<&'static str> {
+fn blocked(cast: Casting, row: &Row, stats: &Stats, t: Template) -> Option<&'static str> {
     let source = t.source(cast.spell.nature);
     if !cast.active(&t.id()) || (!source.is_empty() && !cast.active(source)) {
         return Some("The rule is missing or its book is off.");
     }
-    t.blocked(cast.spell, marked, stats)
+    t.blocked(cast.spell, row.marked(), &row.subtype, stats)
 }
 
-pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> AnyView {
+pub(super) fn view(
+    cast: Casting,
+    member: Member,
+    row: &Row,
+    printed: &Stats,
+    id: &EntryId,
+) -> AnyView {
     let printed = StoredValue::new(printed.clone());
     let marked = row.marked();
     let spell = cast.spell;
     let applied = RwSignal::new(true);
-    let existing = RwSignal::new([0, 0]);
+    let slot = member.slot;
+    let existing = derive(move || cast.plan.with(|p| p.existing((member.key, slot.get()))));
+    let selected = derive(move || cast.plan.with(|p| p.choice(slot.get())));
+    let count = spell.slots(row);
+    let which = (count>1).then(|| {
+        let options = (0..count).map(|i| view! {
+            <option value=i.to_string()>{move || cast.plan.with(|p| format!("{} · {}",i+1,p.choice(i).template.map_or("No template",Template::name)))}</option>
+        }).collect_view();
+        view! {<div class="summon-fields">
+            <label>"Creature · use the number rolled"
+                <select prop:value=move ||slot.get().to_string() on:change=move |ev| {
+                    if let Ok(i) = event_target_value(&ev).parse::<usize>() && i<count {
+                        slot.set(i);
+                        applied.set(true);
+                    }
+                }>{options}</select>
+            </label>
+        </div>}
+    });
+    let context = StoredValue::new(row.clone());
     let active = derive(move || {
-        let mut chosen = cast.choice.get();
-        chosen.template = chosen
-            .template
-            .filter(|t| printed.with_value(|p| blocked(cast, marked, p, *t).is_none()));
+        let mut chosen = selected.get();
+        chosen.template = chosen.template.filter(|t| {
+            printed.with_value(|p| context.with_value(|r| blocked(cast, r, p, *t).is_none()))
+        });
         chosen
     });
     let hint = derive(move || {
-        if let Some(t) = cast.choice.get().template {
-            if let Some(why) = printed.with_value(|p| blocked(cast, marked, p, t)) {
+        if let Some(t) = selected.get().template {
+            if let Some(why) =
+                printed.with_value(|p| context.with_value(|r| blocked(cast, r, p, t)))
+            {
                 return format!("{} skipped. {why}", t.name());
             }
             return if spell.nature {
@@ -52,7 +79,11 @@ pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> A
         "Template",
         on(move |opener| {
             cast.sheets.open(
-                Sheet::new(move || printed.with_value(|p| picker(cast, marked, p, applied))),
+                Sheet::new(move || {
+                    printed.with_value(|p| {
+                        context.with_value(|r| picker(cast, r, p, slot.get_untracked(), applied))
+                    })
+                }),
                 opener,
             );
         }),
@@ -74,9 +105,10 @@ pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> A
         };
         tool::Row::switch(
             "Augment Summoning",
-            derive(move || cast.choice.get().augment),
+            derive(move || selected.get().augment),
             on(move |yes| {
-                cast.change(cast.choice.get_untracked().switch(yes, spell));
+                let i = slot.get_untracked();
+                cast.change(|plan| plan.set(i, plan.choice(i).switch(yes, spell)));
                 applied.set(true);
             }),
         )
@@ -124,22 +156,30 @@ pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> A
         row.note()
     );
     let note = note.trim_end_matches(" · ").to_owned();
+    let variant = row
+        .label
+        .contains("(drone)")
+        .then(|| cast.link("ref/template/advanced"));
     let prior=["Str","Con"].into_iter().enumerate().map(|(i,label)|view!{
         <label>{label}
-            <select on:change=move |ev|existing.update(|v|v[i]=event_target_value(&ev).parse().unwrap_or(0))>
+            <select prop:value=move ||existing.get()[i].to_string() on:change=move |ev|{
+                let value = event_target_value(&ev).parse().unwrap_or(0);
+                cast.change(|plan|plan.record((member.key,slot.get_untracked()),i,value));
+                applied.set(true);
+            }>
                 <option value="0">"None"</option><option value="1">"+1"</option><option value="2">"+2"</option>
                 <option value="3">"+3"</option><option value="4">"+4 or more"</option>
             </select>
         </label>
     }).collect_view();
     let choices = move || {
-        let chosen = cast.choice.get();
+        let chosen = cast.plan.get();
         let last = cast.undo.get()?;
-        let action = if chosen == Choice::default() {
+        let action = if chosen == Plan::default() {
             "Cleared.".into()
-        } else if spell.nature && last.augment && chosen.template.is_some() {
+        } else if spell.nature && last.augment && chosen.choice(0).template.is_some() {
             "Template replaces Augment Summoning.".into()
-        } else if spell.nature && last.template.is_some() && chosen.augment {
+        } else if spell.nature && last.choice(0).template.is_some() && chosen.augment {
             "Augment Summoning replaces the template.".into()
         } else {
             format!("Kept for this casting: {}.", chosen.summary())
@@ -147,9 +187,9 @@ pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> A
         Some(action)
     };
     let body=view!{ <div class="summon-creature">
-        <p class="tool-note">{note}</p>
+        <p class="tool-note">{note}" "{variant}</p>
         <div class="summon-columns">
-            <div>{controls}
+            <div>{which}{controls}
                 <details hidden=move || !active.get().augment class="summon-limits">
                     <summary>"Existing enhancement bonuses"</summary>
                     <p>"Enter bonuses already included in the printed scores. Only the higher bonus applies."</p>
@@ -168,14 +208,20 @@ pub(super) fn view(cast: Casting, row: &Row, printed: &Stats, id: &EntryId) -> A
     )
 }
 
-fn picker(cast: Casting, marked: bool, stats: &Stats, applied: RwSignal<bool>) -> AnyView {
+fn picker(
+    cast: Casting,
+    row: &Row,
+    stats: &Stats,
+    slot: usize,
+    applied: RwSignal<bool>,
+) -> AnyView {
     let spell = cast.spell;
-    let current = cast.choice.get_untracked();
+    let current = cast.plan.with_untracked(|p| p.choice(slot));
     let select = |t: Option<Template>, why: Option<&'static str>| {
         let label = t.map_or("No template", Template::name);
         let hint = t.map_or("", Template::hint);
         let action = move |_| {
-            cast.change(current.pick(t, spell));
+            cast.change(|p| p.set(slot, current.pick(t, spell)));
             applied.set(true);
             cast.sheets.close(Close::Done);
         };
@@ -219,8 +265,8 @@ fn picker(cast: Casting, marked: bool, stats: &Stats, applied: RwSignal<bool>) -
     ] {
         let options = Template::ALL
             .into_iter()
-            .filter(|t| t.offered(spell, marked) && t.source(spell.nature) == source)
-            .map(|t| select(Some(t), blocked(cast, marked, stats, t)))
+            .filter(|t| t.offered(spell, row.marked()) && t.source(spell.nature) == source)
+            .map(|t| select(Some(t), blocked(cast, row, stats, t)))
             .collect::<Vec<_>>();
         if options.is_empty() {
             continue;
