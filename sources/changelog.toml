@@ -19,6 +19,7 @@
 
 [[release]]
 version = "1.5.0"
+date = "2026-12-26"
 corpus = "v1.0.0"
 app = [
   "Prepared Cast Iron, the whole app and its library in one file, is on the releases page.",
