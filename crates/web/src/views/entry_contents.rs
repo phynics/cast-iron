@@ -160,7 +160,7 @@ pub(crate) fn matching_heading_in(all: &[Heading], query: &str) -> Option<String
 /// does not read the entry; the entry page resolves it here, from the entry it loaded. An anchor
 /// that already is a listed feature's anchor, or that names no feature, is returned as it is, so
 /// an alias that the entry no longer lists opens the entry at the top. In a rule entry every
-/// heading is such a name (#974): Quick search opens `Weapons` at `Flaming Burst`.
+/// heading is such a name (#974): Search opens `Weapons` at `Flaming Burst`.
 pub fn resolve_anchor(entry: &RuleEntry, anchor: &str) -> String {
     let heads = feature_heads(&entry.body, entry.fields.features());
     if heads.iter().any(|head| head.anchor == anchor) {
@@ -546,7 +546,7 @@ mod tests {
             "Shattering Strike (Ex)"
         );
 
-        // Every heading of a rule is a name that Quick search can carry (#974).
+        // Every heading of a rule is a name that a search result can carry (#974).
         let mut rule = entry;
         rule.kind = EntryKind::Rule;
         rule.fields = TypedFields::None;

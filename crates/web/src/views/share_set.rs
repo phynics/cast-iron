@@ -18,8 +18,6 @@ use crate::single_file::{SINGLE_FILE, WEBSITE};
 use crate::views::active_books::{PAGE_HEADING, Recent, focus_and_reveal_after_frame, live_recent};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use std::cell::RefCell;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -30,18 +28,16 @@ const CONFIRM_HEADING: &str = "share-confirm-heading";
 /// moves there so that the reader sees what happened and where Undo is.
 const STATUS: &str = "share-status";
 
-/// Moves focus to the status line, unless Quick search is open over the page.
+/// Moves focus to the status line.
 fn show_status() {
-    if !route::current_entry_has_flag(route::QUICK_SEARCH_FIELD) {
-        focus_and_reveal_after_frame(STATUS);
-    }
+    focus_and_reveal_after_frame(STATUS);
 }
 
 /// The history-state field that marks the entry that holds a share link. Back and Forward change
 /// the entry without changing the page, so the route alone cannot say that the reader left the
 /// entry whose question is on screen: `#/books/manage` is also the address of the entry before it.
 /// The mark is a number that is drawn once for the entry and lives only in that entry's history
-/// state. An entry that another page pushes on top of it (Quick search) does not copy it, so a
+/// state. An entry that comes after it does not copy it, so a
 /// task that finishes later and finds the mark on the entry on screen knows that entry is the one
 /// it began on.
 const LINK_ENTRY: &str = route::SHARE_LINK_FIELD;
@@ -73,8 +69,8 @@ struct Panel {
     /// The mark of the history entry whose link opened the question or the error on screen, or
     /// zero (a mark is never zero). The question belongs to that entry: Back leaves it behind.
     link_entry: Arc<AtomicU32>,
-    /// The mark of an entry whose link was answered while the reader was on another entry (Quick
-    /// search's, say), so its address still holds the code. It is taken out when the reader is
+    /// The mark of an entry whose link was answered while the reader was on another entry of
+    /// this page, so its address still holds the code. It is taken out when the reader is
     /// back on that entry. Zero when there is none.
     settled: Arc<AtomicU32>,
     /// The text that the current review read from the `Enter a code` field (empty for a link).
@@ -83,15 +79,6 @@ struct Panel {
     reviewed: Arc<Mutex<String>>,
     /// False once the view is gone. A write that finishes after that has no screen to update.
     alive: Arc<AtomicBool>,
-}
-
-thread_local! {
-    /// The marks of the link entries whose link was answered (cancelled, applied or failed). The
-    /// entry that Quick search leaves behind over such an entry keeps the link's address; going
-    /// Forward into it is no new link. It lives as long as the loaded app, not the panel:
-    /// Settings unmounts the panel, and Forward must still find the marks when the panel is built
-    /// again. A reload forgets them, and a leftover link entry then asks once more.
-    static HANDLED: RefCell<HashSet<u32>> = RefCell::new(HashSet::new());
 }
 
 /// Whether the address on screen still carries a share link's code.
@@ -148,24 +135,12 @@ impl Panel {
         }
     }
 
-    /// Whether the entry on screen is a layer that Quick search pushed over a link entry whose
-    /// link has been answered.
-    fn is_handled_layer(&self) -> bool {
-        route::current_entry_mark(route::SHARE_LINK_LAYER_FIELD)
-            .is_some_and(|mark| HANDLED.with_borrow(|handled| handled.contains(&mark)))
-    }
-
     /// The reader moved to another history entry, by Back or Forward: the question and the error
     /// that a link opened belong to the entry that was left. The same entry with a new address
-    /// (the rewrite that takes the code out) is not leaving, and neither is the entry that Quick
-    /// search pushes on top of it: that is the same page with a layer over it, and Forward from
-    /// the entry reaches it after the layer has closed.
+    /// (the rewrite that takes the code out) is not leaving.
     fn left_link_entry(&self) {
         let mark = self.link_entry.load(Ordering::Relaxed);
-        if mark == 0
-            || route::current_entry_mark(LINK_ENTRY) == Some(mark)
-            || route::current_entry_has_flag(route::QUICK_SEARCH_FIELD)
-        {
+        if mark == 0 || route::current_entry_mark(LINK_ENTRY) == Some(mark) {
             return;
         }
         self.link_entry.store(0, Ordering::Relaxed);
@@ -200,14 +175,11 @@ impl Panel {
     /// Ends the question, applied or not, and takes its code out of the address so a reload or
     /// Back does not ask again. `asked_on` is the mark of the entry the reader was on when
     /// answering (`None`: an entry that holds no link). The address that gets rewritten is that
-    /// entry's, and only while it is the entry on screen: when the reader has since opened
-    /// another entry on top (Quick search), that one is not rewritten, and the link's own is
+    /// entry's, and only while it is the entry on screen: when the reader has since gone
+    /// to another entry, that one is not rewritten, and the link's own is
     /// rewritten when the reader comes back to it.
     fn finish(&self, asked_on: Option<u32>) {
-        let own = self.link_entry.swap(0, Ordering::Relaxed);
-        HANDLED.with_borrow_mut(|handled| {
-            handled.extend(asked_on.into_iter().chain((own != 0).then_some(own)));
-        });
+        self.link_entry.store(0, Ordering::Relaxed);
         self.pending.set(None);
         if self.entered.get_untracked() == *self.reviewed.lock().unwrap() {
             self.entered.set(String::new());
@@ -414,11 +386,6 @@ pub fn share_parts() -> ShareParts {
     let linked = panel.clone();
     crate::views::util::effect(move || match route.get() {
         Route::BooksSet(code) => {
-            // The entry that Quick search left over an answered link keeps the link's address.
-            if linked.is_handled_layer() {
-                replace(&Route::books_manage());
-                return;
-            }
             linked.entered.set(String::new());
             linked.review(&code, true);
             if linked.pending.get_untracked().is_none() {
@@ -429,7 +396,7 @@ pub fn share_parts() -> ShareParts {
         _ => linked.left_link_entry(),
     });
     // Back or Forward between two entries with the same address (a link answered or rejected
-    // there, and the entry before it; the entry that Quick search pushes) fires `popstate` and
+    // there, and the entry before it) fires `popstate` and
     // no `hashchange`: the route does not change, so the effect above cannot see it.
     let popped = panel.clone();
     let history = window_event_listener(leptos::ev::popstate, move |_| popped.moved_to_entry());

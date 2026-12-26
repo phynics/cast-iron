@@ -36,30 +36,6 @@ pub const MORE: [EntryKind; 8] = [
     EntryKind::Template,
 ];
 
-/// One line on what a category holds and how it is browsed.
-pub fn blurb(kind: EntryKind) -> &'static str {
-    match kind {
-        EntryKind::Rule => "Rules are read through Books and search",
-        EntryKind::Spell => "Spell descriptions, with lists by class and level",
-        EntryKind::Feat => "Feats by type, with prerequisites and the chains they form",
-        EntryKind::Class => "Core, base, and NPC classes, with their archetypes",
-        EntryKind::PrestigeClass => "Advanced classes and what a character needs to enter them",
-        EntryKind::Race => "Player and monster races, with their racial traits",
-        EntryKind::Trait => "Character traits and drawbacks, by category",
-        EntryKind::Item => "Weapons, armor, gear, and magic items",
-        EntryKind::Creature => "Monsters and NPCs, by type, size, and challenge rating",
-        EntryKind::Archetype => "Class variants, with a filter by class",
-        EntryKind::RacialTrait => "Standard and alternate traits of every race",
-        EntryKind::Skill => "What each skill does and how to use it",
-        EntryKind::Affliction => "Diseases, poisons, curses, and other lasting effects",
-        EntryKind::Trap => "Traps and their mechanics",
-        EntryKind::Haunt => "Haunts and how to destroy them",
-        EntryKind::Deity => "Deities, by alignment, domain, and pantheon",
-        EntryKind::Template => "Changes that make a new creature out of another",
-        EntryKind::ClassOption => "Bloodlines, domains, rage powers, and other class choices",
-    }
-}
-
 /// Counts split into the primary categories (in hub order) and the rest, without empty kinds.
 /// A kind that is in neither list lands in the second group, so it is never lost.
 #[allow(clippy::type_complexity)]
@@ -643,11 +619,7 @@ mod tests {
                 kind != EntryKind::Rule,
                 "unexpected hub membership for {kind:?}"
             );
-            assert!(!blurb(kind).is_empty());
-            assert!(!blurb(kind).ends_with('.'), "one line, no full stop");
         }
-        // Most class options are choices that a feature grants, not replacements of one (#976).
-        assert!(!blurb(EntryKind::ClassOption).contains("in place of"));
     }
 
     #[test]

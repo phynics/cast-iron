@@ -33,9 +33,9 @@ use crate::views::{
     live_list::LiveList,
     not_found::NotFound,
     quick::Quick,
-    quick_search::{QuickSearch, QuickSearchButton, QuickSearchLayer},
     recent::{self, Recent},
     search::Search,
+    search_field::{SearchBar, SearchButton, SearchField},
     settings::{About, Settings},
     spells::{SpellListView, SpellsHub},
 };
@@ -84,7 +84,7 @@ pub struct AppCtx {
     pub theme: RwSignal<Theme>,
     /// The reader's spell-row density. Both the spell lists and Settings read it.
     pub density: RwSignal<Density>,
-    /// Recently viewed entries. The entry screen records a visit here; Quick search shows them.
+    /// Recently viewed entries. The entry screen records a visit here; the empty search and Home show them.
     pub recents: RwSignal<Vec<Recent>>,
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
@@ -509,7 +509,7 @@ fn Reader(library: Library) -> impl IntoView {
     provide_context(updates);
     let app = use_app();
     let current = use_route();
-    let quick = QuickSearch::provide();
+    let field = SearchField::provide();
     views::spellcasting::Session::provide();
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
@@ -533,6 +533,7 @@ fn Reader(library: Library) -> impl IntoView {
         // page goes back to the start of the list when the reader is past it, and focus stays on
         // the control.
         let book_jump = moved == Move::Part;
+        route::count_search_steps(first, &route);
         let takes_focus = route.takes_focus();
         if let Some(title) = static_title(&route) {
             views::util::set_title(title);
@@ -599,12 +600,12 @@ fn Reader(library: Library) -> impl IntoView {
         next
     });
 
-    views::search::install_slash_shortcut(quick);
+    field.install_shortcuts();
     let scroll = window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
     on_cleanup(move || scroll.remove());
 
     view! {
-        <div class="app">
+        <div class="app" class:on-search=move || matches!(current.get(), Route::Search { .. })>
             <header class="app-header">
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
@@ -624,10 +625,10 @@ fn Reader(library: Library) -> impl IntoView {
                         <span class="sr-only">". Everything here still works."</span>
                     </span>
                 </Show>
-                <QuickSearchButton />
+                <SearchButton />
             </header>
+            <SearchBar />
             <InstallGuide />
-            <QuickSearchLayer />
             <main id="main" tabindex="-1">
                 {storage_notice()}
                 <RouteView />

@@ -1822,9 +1822,8 @@ pub fn navigate(route: &Route) {
 /// `hashchange` as usual.
 ///
 /// The new entry starts with no history state, on purpose. Its fields describe one entry:
-/// `scrollId` is that entry's scroll offset, and `quickSearch` marks the entry that Quick search
-/// pushed. Copying them (as [`push_layer_entry`] does for the page that is on screen) would
-/// give two entries one scroll offset and mark this one as a Quick search entry.
+/// `scrollId` is that entry's scroll offset. Copying it (as [`push_layer_entry`] does for the page
+/// that is on screen) would give two entries one scroll offset.
 pub fn push(route: &Route) {
     push_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
@@ -1872,9 +1871,8 @@ pub fn replace(route: &Route) {
     replace_with_state(route, &current_state());
 }
 
-/// Replaces the current history entry with a different page. The entry starts clean, so the
-/// page gets its own scroll offset instead of the one of the page it replaces. Quick search
-/// uses this when it leaves its own entry for a result.
+/// Replaces the current history entry with a different page. The entry starts clean, so the page
+/// gets its own scroll offset instead of the one of the page it replaces.
 pub fn replace_as_new_page(route: &Route) {
     replace_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
@@ -1909,24 +1907,19 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 // ---- history state ---------------------------------------------------------------------
 //
 // One object describes every history entry the app touches. Each owner reads and writes only its
-// own field and copies the others: `scrollId` names the entry to `restore::Restore`, `quickSearch`
-// marks the entry that Quick search pushes, and `dialog` those of a tool's full-screen dialog
-// (`views::dialog_entries`). `{ scrollId: 7, quickSearch: true }` is one entry that has two.
+// own field and copies the others: `scrollId` names the entry to `restore::Restore`, `searchSteps`
+// says how far the page before a search is, and `dialog` marks the entries of a tool's full-screen
+// dialog (`views::dialog_entries`). `{ scrollId: 7, searchSteps: 2 }` is one entry that has two.
 
 const SCROLL_ID_FIELD: &str = "scrollId";
-/// The field that marks the history entry that Quick search pushed.
-pub const QUICK_SEARCH_FIELD: &str = "quickSearch";
+/// How many entries before this one the page stands that the reader searched from. Zero when the
+/// app opened on the search, so that no page of the app is before it.
+const SEARCH_STEPS_FIELD: &str = "searchSteps";
 /// The field that marks the history entries of a tool's full-screen dialog (#971).
 pub const DIALOG_FIELD: &str = "dialog";
 /// The field that marks the history entry that holds a share link (#504): a number drawn once
 /// for the entry (see [`mark_current_entry`]). Only that entry has it.
 pub const SHARE_LINK_FIELD: &str = "shareLink";
-/// The field of an entry that Quick search pushed over a share link's entry: the link entry's
-/// mark. The layer keeps the link's address, so Forward into it after the question was answered
-/// must not read that address as a new link. It is a separate field, so a task that finds
-/// [`SHARE_LINK_FIELD`] on the entry on screen still knows that entry is the link's own.
-pub const SHARE_LINK_LAYER_FIELD: &str = "shareLinkLayer";
-
 fn state_field(state: &wasm_bindgen::JsValue, field: &str) -> Option<wasm_bindgen::JsValue> {
     if !state.is_object() {
         return None;
@@ -2002,8 +1995,7 @@ pub fn layer_level(field: &str) -> u32 {
 /// restores the same offset, and the fields in `keep`, and nothing else: every other field of the
 /// page's entry (a share link's mark, how Manage books was opened) says something about that one
 /// entry, and a copy on this one would let a task that finishes later take the new entry for the
-/// old one. The one thing it records about a share link's mark is [`SHARE_LINK_LAYER_FIELD`], under
-/// another name. Returns false when the browser refuses the push.
+/// old one. Returns false when the browser refuses the push.
 pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
     let Some(history) = web_sys::window().and_then(|w| w.history().ok()) else {
         return false;
@@ -2021,10 +2013,6 @@ pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
         f64::from(level).into()
     };
     let state = state_with(&state, field, &mark);
-    let state = match current_entry_mark(SHARE_LINK_FIELD) {
-        Some(mark) => state_with(&state, SHARE_LINK_LAYER_FIELD, &f64::from(mark).into()),
-        None => state,
-    };
     history.push_state_with_url(&state, "", None).is_ok()
 }
 
@@ -2057,6 +2045,34 @@ pub fn go_back_by(steps: u32) {
     }
 }
 
+/// Counts the way back to the page that the reader searched from: a choice of a kind or a filter is
+/// an entry of the history, and `Cancel` leaves them all. Call it at each arrival. `first` is the
+/// page that the app opened on.
+pub fn count_search_steps(first: bool, route: &Route) {
+    if !matches!(route, Route::Search { .. }) {
+        SEARCH_STEPS.set(None);
+        return;
+    }
+    let steps = current_entry_mark(SEARCH_STEPS_FIELD).unwrap_or_else(|| {
+        let steps = match SEARCH_STEPS.get() {
+            None => u32::from(!first),
+            Some(0) => 0,
+            Some(steps) => steps + 1,
+        };
+        set_entry_mark(SEARCH_STEPS_FIELD, steps)
+    });
+    SEARCH_STEPS.set(Some(steps));
+}
+
+/// Goes back to the page that the reader searched from. False when the app opened on the search.
+pub fn leave_search() -> bool {
+    let steps = current_entry_mark(SEARCH_STEPS_FIELD).unwrap_or(0);
+    if steps > 0 {
+        go_back_by(steps);
+    }
+    steps > 0
+}
+
 /// Whether the browser itself scrolls when it returns to the current history entry. An entry that
 /// is pushed next takes the setting over.
 pub fn browser_restores_scroll(on: bool) {
@@ -2067,6 +2083,8 @@ pub fn browser_restores_scroll(on: bool) {
 }
 
 thread_local! {
+    /// The steps of the search on screen, see [`count_search_steps`]. `None` on any other page.
+    static SEARCH_STEPS: Cell<Option<u32>> = const { Cell::new(None) };
     static RESTORE: RefCell<Restore> = RefCell::default();
     /// The page that Continue reading is about to open, and the place in it. It is no part of the
     /// address, so a copied link does not carry it. The next arrival takes it.

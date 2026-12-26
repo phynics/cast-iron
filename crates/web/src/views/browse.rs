@@ -8,7 +8,7 @@ use crate::fmt;
 use crate::focus_guard::FocusTicket;
 use crate::library::{Library, use_library};
 use crate::revisions::EffectiveRevisions;
-use crate::route::{self, GroupKey, Route, RuleListPage, use_route};
+use crate::route::{self, GroupKey, Route, use_route};
 use crate::row_parents::{self, ParentMap};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
@@ -34,7 +34,6 @@ use cast_iron_schema::{
     ChallengeRating, EntryId, EntryKind, EntryStub, FeatPrerequisites, RelationLabel, SeriesKind,
 };
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use wasm_bindgen::JsCast;
 
@@ -362,115 +361,6 @@ pub(super) fn row_parents_of(
             })
         }
     }
-}
-
-fn category_card(route: Route, name: &'static str, n: usize, blurb: &'static str) -> AnyView {
-    view! {
-        <li>
-            <a class="cat" href=route.href()>
-                <span class="cat-name">{name}</span>
-                <span class="cat-count">{fmt::count(n)}</span>
-                <span class="cat-blurb">{blurb}</span>
-            </a>
-        </li>
-    }
-    .into_any()
-}
-
-fn kind_card((kind, n): (EntryKind, usize)) -> AnyView {
-    category_card(
-        Route::browse_kind(kind),
-        kind.label(),
-        n,
-        categories::blurb(kind),
-    )
-}
-
-/// The category directory shared by Home and any other screen that lists every category.
-/// `note` adds the line about what the counts mean, which only Home shows.
-#[component]
-pub fn CategoryDirectory(#[prop(optional)] note: bool) -> impl IntoView {
-    let library = use_library();
-    // The counts are totals for the effective rows: a revision replaces its base and a removed
-    // or merged feat leaves the kind, so neither inflates the number on Home. The adjustment
-    // arrives with the relation graph; the cards render once without it, then settle. Without a
-    // third-party book there is nothing to adjust, so the graph waits for the search index.
-    if library.has_third_party_on() {
-        let library = library.clone();
-        let part = crate::route::late_part();
-        spawn_local(async move {
-            let _ = library.revisions().await;
-            drop(part);
-        });
-    }
-    // A memo, because revisions that hide nothing leave the cards as they are.
-    let counts = {
-        let library = library.clone();
-        Memo::new(move |_: Option<&Vec<(EntryKind, usize)>>| library.shown_kind_counts())
-    };
-    // The lists of rules stand in a file of their own.
-    let loaded = {
-        let library = library.clone();
-        local_resource(async move { library.discovery().rule_lists().await.ok().flatten() })
-    };
-    let directory = move || {
-        let lists = loaded.get().flatten().unwrap_or_default();
-        let (primary, more) = counts.with(|counts| categories::arrange(counts));
-        let primary = primary.into_iter().map(kind_card).collect_view();
-        let mut more: Vec<AnyView> = more.into_iter().map(kind_card).collect();
-        more.extend(RuleListPage::ALL.into_iter().filter_map(|list| {
-            let n = list.count(&lists);
-            (n > 0).then(|| category_card(Route::rule_list(list), list.title(), n, list.blurb()))
-        }));
-        let more_section = (!more.is_empty()).then(|| {
-            view! {
-                <section aria-labelledby="by-kind-more">
-                    <h2 id="by-kind-more" class="sub-head">"More categories"</h2>
-                    <ul class="cats cats-quiet" aria-describedby=note.then_some("by-kind-scope")>{more}</ul>
-                </section>
-            }
-        });
-        let shortcuts = library.has_spell_lists().then(|| {
-            view! {
-                <section aria-labelledby="shortcuts">
-                    <h2 id="shortcuts" class="sub-head">"Shortcuts"</h2>
-                    <ul class="jump-list">
-                        <li><a class="jump" href=Route::Spells.href()>"Spell lists by class and level"</a></li>
-                        <li><a class="jump" href=Route::feat_chains().href()>"Feat chains"</a></li>
-                    </ul>
-                </section>
-            }
-        });
-        let scope_note = note.then(|| {
-            let sources = library.sources();
-            let total = sources.len();
-            let active = sources
-                .iter()
-                .filter(|source| library.book_active(&source.id))
-                .count();
-            let count = crate::book_presets::count_line(active, total, None);
-            view! {
-                <p id="by-kind-scope" class="muted cats-note">
-                    {count}
-                    {(active > 0).then(|| view! {
-                        " · "
-                        <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
-                    })}
-                </p>
-            }
-            .into_any()
-        });
-        view! {
-            <section aria-labelledby="by-kind">
-                <h2 id="by-kind">"Categories"</h2>
-                {scope_note}
-                <ul class="cats" aria-describedby=note.then_some("by-kind-scope")>{primary}</ul>
-            </section>
-            {shortcuts}
-            {more_section}
-        }
-    };
-    view! { {directory} }
 }
 
 /// One publication row. Grouping is a pure function over these so the order can be tested

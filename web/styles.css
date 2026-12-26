@@ -1279,18 +1279,6 @@ main:has(> .wide, > .search-page, > .entry) {
 
 /* ---- Small parts -------------------------------------------------------------------------- */
 
-.btn-quiet {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-muted);
-  font-weight: 500;
-}
-
-.btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
-  color: var(--ink);
-  border-color: var(--ink-muted);
-}
-
 mark {
   background: var(--mark-bg);
   color: var(--mark-ink);
@@ -1353,12 +1341,6 @@ mark {
 
 .plain {
   display: block;
-}
-
-.examples {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .empty {
@@ -1657,7 +1639,7 @@ mark {
   min-width: 0;
 }
 
-/* The one search field: results page and Quick search. A magnifier at the start, a clear
+/* The search field. A magnifier at the start, a clear
    button at the end, and no native clear control. */
 .search-field {
   position: relative;
@@ -1734,112 +1716,458 @@ mark {
   height: 1.1rem;
 }
 
-.search-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  margin-top: var(--space-2);
-}
-
-/* The Filters button of the results page: a Filter-menu control (44 px, card radius, 1 px line,
-   accent border while facets are on), compact and fixed at the end of the scope row. */
-.filters-toggle {
-  display: inline-flex;
-  flex: none;
+/* The field is a part of the frame, under the header, and shows on the Search page. On a phone it
+   stands in the place of the header; the tab bar stays. */
+.search-bar {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--touch);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius);
+  min-height: var(--header-h);
+  padding-inline: max(var(--space-3), env(safe-area-inset-left)) max(var(--space-2), env(safe-area-inset-right));
   background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
+  border-bottom: var(--border);
+  container: search-bar / inline-size;
 }
 
-.filters-toggle:hover {
-  background: var(--surface-2);
-}
-
-.filters-toggle.filters-active {
-  border-color: var(--accent);
-  font-weight: 600;
-}
-
-.filters-toggle-icon {
-  flex: none;
-  transition: transform 0.12s ease;
-}
-
-.filters-toggle[aria-expanded="true"] .filters-toggle-icon {
-  transform: rotate(180deg);
-}
-
-/* The panel measures its column, and nothing in it may widen the page (#979). */
-.filters {
-  container: filters / inline-size;
-  min-width: 0;
-}
-
-/* Below 56rem the panel is a filter-menu panel: in the page flow under the scope row, at most
-   half the viewport with its own scroll, no backdrop and no focus trap. */
-.filters-panel {
+.search-bar[hidden] {
   display: none;
 }
 
-.filters-panel.open {
-  display: block;
-  max-height: 50dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3) var(--space-3) 0;
-  border: var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+.search-cancel {
+  display: grid;
+  place-items: center;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-@container filters (max-width: 11.99rem) {
-  .filters-panel.open {
-    padding-inline: var(--space-1);
+.search-cancel-icon {
+  display: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Large text: an arrow before the field leaves the words more room. */
+@container search-bar (max-width: 19.99rem) {
+  .search-cancel {
+    order: -1;
+    padding: 0;
+  }
+
+  .search-cancel > span {
+    display: none;
+  }
+
+  .search-cancel-icon {
+    display: block;
   }
 }
 
-.filter-group {
-  border: 0;
-  padding: 0;
-  margin: 0 0 var(--space-4);
+@media (max-width: 47.99rem) {
+  .on-search > .search-bar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 5;
+  }
+
+  /* The bar under the view is a child of the header. */
+  .on-search > .app-header {
+    visibility: hidden;
+  }
+
+  .on-search > .app-header nav {
+    visibility: visible;
+  }
+
+  :root[data-short] .on-search > .search-bar {
+    position: absolute;
+  }
+}
+
+@media (min-width: 48rem) {
+  .search-bar {
+    --column-gutter: calc(max(0px, (100% - var(--wide)) / 2) + var(--space-5));
+    padding-inline: max(var(--column-gutter), env(safe-area-inset-left)) max(var(--column-gutter), env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 48rem) and (min-height: 30.01rem) {
+  .search-bar {
+    min-height: 0;
+    padding-block: var(--space-3) var(--space-2);
+    border-bottom: 0;
+    background: none;
+  }
+
+  .search-cancel {
+    display: none;
+  }
+}
+
+/* A phone held sideways: the field takes the place of the header, and both scroll away. */
+@media (min-width: 48rem) and (max-height: 30rem) {
+  .on-search > .app-header {
+    display: none;
+  }
+}
+
+.search-strip {
+  margin-bottom: 0;
+}
+
+.search-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  min-height: 3.25rem;
+}
+
+/* Its menus are items of the row, and an open panel is a line below them. */
+.search-filters {
+  display: contents;
+}
+
+:is(.search-filters, .result-count)[hidden] {
+  display: none;
+}
+
+.search-tools:not(:has(> :not([hidden]))) {
+  min-height: 0;
+}
+
+.search-menus {
+  display: flex;
+  order: 2;
+  gap: var(--space-2);
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* Room for the focus ring, which the scroll box would clip. */
+  padding: 3px;
+  margin: -3px;
 }
 
-/* A facet group that is a filter menu: the button fills the panel, with no legend above it (the
-   button names the group). The menu's panel is in flow with no scroll of its own: the filter
-   panel (below 56 rem) or the sidebar (from 56 rem) is the scroll area, and the menu's find
-   field sticks to its top. The rows stay one column, so the 16 rem sidebar is not cut. */
-.filter-menu-group .filter-menu {
-  max-width: none;
+.search-tools .filter-panel {
+  order: 3;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: var(--space-2) 0;
 }
 
-.filter-menu-group .filter-panel {
-  max-height: none;
-  overflow: visible;
-  margin: var(--space-1) 0 0;
+.search-tools .search-books {
+  padding: var(--space-3);
 }
 
-.filter-menu-group .choice-list {
-  columns: auto;
-}
-
-.filter-group legend {
-  padding: 0;
-  margin-bottom: var(--space-2);
-  font-size: var(--step--1);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.result-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  order: 1;
+  min-height: 2.5rem;
+  margin: 0;
   color: var(--ink-muted);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The menus of one kind have a line of their own above the number of rows. */
+.search-narrowed .search-menus {
+  order: 0;
+  flex: 1 0 100%;
+  margin-top: calc(var(--space-2) - 3px);
+}
+
+.search-narrowed .filter-panel {
+  order: 0;
+}
+
+.search-menu {
+  display: flex;
+  flex: none;
+  border-radius: var(--radius);
+}
+
+.search-menu .filter-menu {
+  container-type: normal;
+  flex: none;
+}
+
+.search-menus .filter-btn {
+  flex: none;
+  width: auto;
+  max-width: 16rem;
+  gap: 0.35rem;
+  padding-inline: 0.7rem;
+  font-size: 0.9375rem;
+}
+
+.search-menus .filter-btn-on {
+  color: var(--accent);
+}
+
+/* A choice and the cross that takes it away share one outline. */
+.search-menu-on {
+  border: 1px solid var(--accent);
+  background: var(--surface);
+}
+
+.search-menu-on .filter-btn {
+  min-height: calc(var(--touch) - 2px);
+  padding-inline-end: 0.2rem;
+  border: 0;
+}
+
+.search-menu-clear {
+  display: grid;
+  place-items: center;
+  min-width: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+:is(.search-menu-clear, .search-limit) svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+:is(.search-menus, .search-strip) :focus-visible {
+  outline-offset: -3px;
+}
+
+.search-hint {
+  margin: 0 0 var(--space-2);
+  font-size: var(--step--1);
+}
+
+/* A result is one line: the name, and the kind at its end. */
+.results-region {
+  min-width: 0;
+  container: results / inline-size;
+}
+
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--border);
+}
+
+.hit {
+  border-bottom: var(--border);
+}
+
+.hit-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  column-gap: var(--space-3);
+  align-items: center;
+  min-height: var(--touch);
+  padding-block: 0.35rem;
+  color: var(--ink);
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.hit-link:hover {
+  background: var(--surface-2);
+}
+
+.hit-title {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.hit-meta {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The words of the text, under a name that does not have them. */
+.hit-snippet {
+  display: none;
+  grid-column: 1 / -1;
+  min-height: 1.35em;
+  overflow: hidden;
+  font-size: var(--step--1);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hit-text .hit-snippet {
+  display: block;
+}
+
+.hit :is(.hit-title, .hit-snippet) mark {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.inactive-hit .hit-title {
+  color: var(--ink-muted);
+}
+
+/* The printings of one rule open in place. */
+.hit-group summary {
+  cursor: pointer;
+}
+
+.hit-more {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.35rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.hit-chevron {
+  width: 1rem;
+  height: 1rem;
+}
+
+.source-variants[open] > summary .hit-chevron {
+  transform: rotate(180deg);
+}
+
+.hit-group > .source-variants > ul {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  border-top: var(--border);
+}
+
+.hit-group .hit:last-child {
+  border-bottom: 0;
+}
+
+.search-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 0;
+  font-size: var(--step--1);
+}
+
+.search-none {
+  margin-top: var(--space-2);
+}
+
+.search-none .did-you-mean {
+  margin-top: 0;
+}
+
+.search-first {
+  margin: var(--space-4) 0;
+}
+
+.search-start-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.search-start-head h2 {
+  margin: 0;
+  color: var(--ink-muted);
+  font: 600 var(--step--1) / 1.2 var(--font-text);
+}
+
+.search-start-head .text-btn {
+  margin-inline-end: calc(-1 * var(--space-2));
+  font-size: var(--step--1);
+}
+
+.recent-searches {
+  margin: 0 0 var(--space-2);
+}
+
+.recent-searches .jump {
+  border-color: var(--line);
+}
+
+/* Large text: the kind follows the name, and the words have two lines. */
+@container results (max-width: 17.99rem) {
+  .hit-link {
+    display: block;
+    padding-block: var(--space-2);
+  }
+
+  .hit-title {
+    margin-inline-end: var(--space-2);
+  }
+
+  .hit-text .hit-snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+
+  .result-count {
+    flex: 1 1 0;
+    text-align: start;
+  }
+
+  .result-count .count-action {
+    text-align: start;
+  }
+}
+
+/* The strip is a column beside the rows, and a row has the words between the name and the kind. */
+@media (min-width: 64rem) {
+  .search-parts:not(.search-alone) {
+    display: grid;
+    grid-template-columns: 13.5rem minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  .search-strip .jump {
+    min-height: 2.15rem;
+  }
+
+  .search-tools {
+    min-height: 3rem;
+  }
+
+  .results .hit-link {
+    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) 9.5rem;
+    min-height: 2.4rem;
+  }
+
+  .results .hit-link > * {
+    grid-row: 1;
+  }
+
+  .results .hit-snippet {
+    display: block;
+    grid-column: 2;
+  }
+
+  .results .hit-meta {
+    grid-column: 3;
+  }
 }
 
 .publication-filter {
@@ -1979,8 +2307,7 @@ mark {
 }
 
 /* The selected state is filled and carries a check, so it does not rely on color alone. */
-.chip input:checked + span::before,
-.scope-choice[aria-pressed="true"]::before {
+.chip input:checked + span::before {
   content: "";
   flex: none;
   display: inline-block;
@@ -1990,12 +2317,6 @@ mark {
   border: solid currentColor;
   border-width: 0 2px 2px 0;
   transform: translateY(-0.08em) rotate(45deg);
-}
-
-.scope-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 /* Only the visible pill shows the ring; the hidden input would draw a second, square one. */
@@ -2011,247 +2332,6 @@ mark {
 @media (pointer: fine) {
   .chip span {
     min-height: 2.25rem;
-  }
-}
-
-/* The status area under the scope row: the count line and, when an inactive book holds more
-   matches, the hint. Both stay small. */
-.results-status {
-  margin: 0 0 var(--space-2);
-}
-
-.result-count {
-  min-height: 1.5em;
-  margin: 0;
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-  font-variant-numeric: tabular-nums;
-}
-
-.inactive-books-hint {
-  margin: var(--space-1) 0 0;
-  padding-left: var(--space-2);
-  border-left: 3px solid var(--accent);
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-}
-
-.inactive-books-hint .count-action {
-  margin-left: var(--space-1);
-}
-
-.inactive-books-hint .count-action[hidden] {
-  display: none;
-}
-
-/* Leave room for the enlarged touch targets of Hide and Jump. */
-.inactive-books-hint .count-action + .count-action {
-  margin-left: var(--space-3);
-  white-space: nowrap;
-}
-
-.results,
-.section-results {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 var(--space-4);
-}
-
-/* Entries come first: the book sections fold into one Navigation row (a 6 px rectangle, not a
-   pill) that names their count. The group owns the border, so an open list ends inside its own
-   container and the entry results start below it. */
-.book-sections {
-  margin-bottom: var(--space-3);
-}
-
-.section-fold {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.section-fold:has(> summary:hover) {
-  border-color: var(--accent);
-}
-
-.section-fold > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
-  color: var(--ink);
-  cursor: pointer;
-  list-style: none;
-}
-
-.section-fold > summary::-webkit-details-marker {
-  display: none;
-}
-
-.section-fold[open] > summary {
-  border-bottom: var(--border);
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.section-fold-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.section-fold-label {
-  font-weight: 600;
-}
-
-.section-fold-count {
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.section-fold > .section-results {
-  margin: 0;
-  padding: 0 var(--space-2);
-}
-
-.section-fold > .section-results > .hit:last-child {
-  border-bottom: 0;
-}
-
-.section-results-note {
-  margin: 0 0 var(--space-1);
-  font-size: var(--step--1);
-}
-
-.section-fold > .section-results-note {
-  margin: 0;
-  padding: var(--space-2) var(--space-3) 0;
-}
-
-.book-sections > .section-heading {
-  display: block;
-  margin-bottom: var(--space-2);
-  font-size: var(--step-0);
-}
-
-.hit {
-  border-bottom: var(--border);
-}
-
-.hit-link,
-.section-hit-link {
-  display: block;
-  padding: var(--space-3) var(--space-2);
-  color: var(--ink);
-  text-decoration: none;
-  border-radius: var(--radius);
-}
-
-.hit-link:hover,
-.section-hit-link:hover {
-  background: var(--surface-2);
-}
-
-.hit-title {
-  display: block;
-  font-family: var(--font-display);
-  font-size: var(--step-1);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-  color: var(--accent);
-  overflow-wrap: break-word;
-}
-
-/* The match keeps the color of its title, so an exact match still reads as a link. */
-.hit-title mark {
-  background: var(--mark-title-bg);
-  color: inherit;
-}
-
-.hit-link:hover .hit-title,
-.section-hit-link:hover .hit-title {
-  text-decoration: underline;
-}
-
-.hit-meta {
-  display: block;
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
-/* Label role: one more muted line, `Evocation · Level 3`, that starts where the line above starts. */
-.hit-tags {
-  display: flex;
-  flex-wrap: wrap;
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
-/* The first `content` serves a browser that does not know the alternative text of the second. */
-.hit-tag + .hit-tag::before {
-  content: "·";
-  content: "·" / "";
-  margin-inline: var(--space-1);
-}
-
-.empty-recovery {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: var(--space-3) 0;
-}
-
-.hit-snippet {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  white-space: pre-line;
-  margin-top: var(--space-1);
-  font-size: var(--step--1);
-  line-height: 1.45;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-/* The excerpt of this row comes after the row, from the rule's own file. */
-.hit-snippet-awaited {
-  min-height: calc(3 * 1.45em);
-}
-
-@media (min-width: 56rem) {
-  .search-layout {
-    grid-template-columns: 16rem minmax(0, 1fr);
-    gap: var(--space-5);
-    align-items: start;
-  }
-
-  .filters {
-    position: sticky;
-    top: calc(var(--pinned-top) + var(--space-3));
-    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
-    overflow-y: auto;
-    padding-right: var(--space-2);
-  }
-
-  .filters-toggle {
-    display: none;
-  }
-
-  .filters-panel {
-    display: block;
-    max-height: none;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-
-  .search-layout {
-    margin-top: var(--space-4);
   }
 }
 
@@ -4719,50 +4799,12 @@ main,
   max-width: var(--measure);
 }
 
-/* Category cards. */
-.cats,
-.home-bookmarks {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
-}
-
-.cat {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  align-content: start;
-  column-gap: var(--space-3);
-  row-gap: var(--space-1);
-  height: 100%;
-  min-height: 4.25rem;
-  padding: var(--space-3) var(--space-4);
-  color: var(--ink);
-  text-decoration: none;
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-}
-
-.cat:hover {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-
 .cat-name {
   font-family: var(--font-display);
   font-size: var(--step-1);
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
-}
-
-.cat-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-muted);
-  font-size: var(--step-0);
 }
 
 .cat-blurb {
@@ -4772,36 +4814,8 @@ main,
   line-height: 1.35;
 }
 
-.cats-quiet .cat {
-  background: transparent;
-}
-
-.cats-quiet .cat:hover {
-  background: var(--surface);
-}
-
-.cats-quiet .cat-name {
-  font-size: var(--step-0);
-}
-
 .book-card .cat-blurb {
   font-variant-numeric: tabular-nums;
-}
-
-/* Starred on Home (`.home-bookmarks`) shares these columns and the column gap, so each
-   Starred cell sits exactly over a category card (#404). */
-@media (min-width: 36rem) {
-  .cats,
-  .home-bookmarks {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 64rem) {
-  .cats,
-  .home-bookmarks {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 /* Ways to look at one category. */
@@ -6263,89 +6277,166 @@ details[open] > summary > .disclosure-chevron {
 .nav-icon {
   display: flex;
 }
-.home-page > h1 {
-  margin: var(--space-4) 0 var(--space-5);
+.home-page {
+  container: home / inline-size;
 }
-.home-page section {
-  margin-block: var(--space-5);
+.home-note {
+  margin: var(--space-3) 0;
+  padding-block: 0.6rem;
+  border-block: 1px solid var(--accent);
 }
-.home-page h2 {
-  margin-bottom: var(--space-1);
+.home-note a {
+  color: var(--accent);
+  font-weight: 600;
 }
-
-/* The anonymous text item in a flex heading keeps its min-content width. Let text use
-   the full column when it needs to wrap, and give the decorative rule the space left. */
-.home-page .sub-head {
+.home-grid {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  padding-top: var(--space-3);
 }
-
-.home-page .sub-head::after {
-  margin-inline-start: min(var(--space-3), 100%);
-}
-
-/* One compact list for Starred and Recently viewed: plain rows, one line each, hairline
-   separators. The title truncates; the kind (and, for equal titles, the book) follows it. */
-.home-list {
-  list-style: none;
-  padding: 0;
-  margin: var(--space-1) 0 0;
-  border-top: var(--border);
-}
-.home-row {
+.home-head {
   display: flex;
-  align-items: center;
-  border-bottom: var(--border);
-  min-height: var(--touch);
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-4);
+  margin-bottom: 0.35rem;
 }
-.home-row-link {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--touch);
-  padding-block: var(--space-2);
+.home-head h2 {
+  margin: 0;
+  font: 600 1.125rem/1.2 var(--font-display);
+}
+/* A target of 44 px that does not make the line higher. */
+.home-head > :is(a, button) {
+  min-height: 0;
+  margin-block: -0.9rem;
+  padding: 0.9rem 0;
+  color: var(--accent);
+  font: 600 var(--step--1) / 1.2 var(--font-text);
   text-decoration: none;
 }
-.home-row-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-a.home-row-link:hover .home-row-title {
-  text-decoration: underline;
-}
-.home-row-meta {
-  flex: 0 1 auto;
-  max-width: 45%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--ink-muted);
-  font-size: var(--step--1);
-}
-.home-row .star-btn {
-  flex: none;
-}
-.home-list-more {
-  margin-top: var(--space-1);
-}
 .home-hint {
-  margin-block: var(--space-3);
+  margin: 0 0 var(--space-2);
   font-size: var(--step--1);
+}
+:is(.home-lines, .home-columns) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--border);
+}
+.home-lines li {
+  border-bottom: var(--border);
+}
+.home-lines a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--touch);
+  padding-block: 0.3rem;
+  line-height: 1.25;
+  text-decoration: none;
+}
+.home-line-name {
+  color: var(--accent);
+}
+.home-line-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.home-line-chevron {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--accent);
+}
+.home-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.25rem;
+}
+.home-columns li {
+  display: grid;
+  border-bottom: var(--border);
+}
+.home-columns li > :is(a, .home-missing) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-height: var(--touch);
+  color: var(--accent);
+  line-height: 1.2;
+  text-decoration: none;
+}
+.home-columns li > .home-missing {
+  color: var(--ink-muted);
+}
+.home-columns a > span:first-child {
+  overflow-wrap: anywhere;
+}
+.home-page :is(.home-lines, .home-columns) a:hover {
+  background: var(--surface-2);
+}
+.home-count {
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+/* All stars, each with the button that takes it away: one below the other. */
+.home-starred-all .home-columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+.home-columns .home-starred-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+@media (min-width: 64rem) {
+  .home-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+    padding-top: var(--space-5);
+  }
+  /* A part that is alone takes the whole line. */
+  .home-grid > section:is(.home-categories, :nth-last-child(2):first-child) {
+    grid-column: 1 / -1;
+  }
+  .home-categories .home-columns {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* Large text: one column, and what a row says goes below its name. */
+@container home (max-width: 17.99rem) {
+  .home-categories .home-columns,
+  .home-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-lines a {
+    position: relative;
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-inline-end: 1.5rem;
+  }
+  .home-line-name {
+    flex: 1 0 100%;
+  }
+  .home-line-value {
+    text-align: start;
+  }
+  .home-line-chevron {
+    position: absolute;
+    right: 0;
+  }
 }
 .home-hint svg {
   width: 1em;
   height: 1em;
   vertical-align: -0.12em;
-}
-.cats-note {
-  font-size: var(--step--1);
-  margin: 0 0 var(--space-3);
 }
 @media (max-width: 47.99rem) {
   .app-header {
@@ -6354,53 +6445,6 @@ a.home-row-link:hover .home-row-title {
   .app-header .header-search-btn {
     margin-left: auto;
   }
-}
-
-/* One row at the usual text size: the quick kinds scroll sideways, and the Filters button after
-   them stays in view. The row has no scrollbar; a focused pill scrolls itself into view. Where
-   large text leaves the kinds less than 9rem, the Filters button takes a line of its own. */
-.search-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block: var(--space-2) 0;
-}
-.search-scopes {
-  display: flex;
-  flex: 1 1 9rem;
-  min-width: 0;
-  flex-wrap: nowrap;
-  gap: var(--space-2);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  /* Room for the focus ring, which the scroll box would clip. */
-  padding: 3px;
-  margin: -3px;
-  /* A pill scrolled into view keeps its ring clear of the row's edge. */
-  scroll-padding-inline: 3px;
-}
-.search-scopes::-webkit-scrollbar {
-  display: none;
-}
-.search-scopes .scope-choice {
-  flex: none;
-  white-space: nowrap;
-}
-.scope-choice {
-  min-height: var(--touch);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--control-edge);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-muted);
-  font: inherit;
-  cursor: pointer;
-}
-.scope-choice:hover {
-  color: var(--ink);
-  background: var(--surface-2);
 }
 
 input::placeholder {
@@ -6974,25 +7018,6 @@ html:has(.home-undo.has-status) {
   max-width: var(--book-column);
   margin: var(--space-2) 0 var(--space-3);
 }
-/* Starred rows keep their hairline per cell. One column keeps the list's own top rule and
-   no gap between rows; with more columns the first row of cells carries the top rule, so the
-   line stops at each cell instead of crossing the gap. */
-.home-bookmarks {
-  row-gap: 0;
-}
-@media (min-width: 36rem) {
-  .home-bookmarks {
-    border-top: 0;
-  }
-  .home-bookmarks > li:nth-child(-n+2) {
-    border-top: var(--border);
-  }
-}
-@media (min-width: 64rem) {
-  .home-bookmarks > li:nth-child(3) {
-    border-top: var(--border);
-  }
-}
 .bookmark-toggle svg {
   flex: none;
 }
@@ -7025,12 +7050,6 @@ html:has(.home-undo.has-status) {
   margin-top: var(--space-5);
   border-top: var(--border);
   padding-top: var(--space-3);
-}
-.scope-choice[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
 }
 @media (min-width: 64rem) {
   /* The one grid template for a wide entry; the earlier rules set the display, the gap and the
@@ -7867,7 +7886,7 @@ html:has(.home-undo.has-status) {
 }
 
 /* Publication choices preserve each rule's identity without repeated top-level rows. */
-.source-variants > summary {
+.source-variants > summary:where(:not(.hit-link)) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -7892,27 +7911,9 @@ html:has(.home-undo.has-status) {
   padding-inline-start: 1rem;
   margin-block: .25rem .75rem;
 }
-.source-variants > ul > li > a {
+.source-variants > ul > li > a:where(:not(.hit-link)) {
   display: block;
   padding: .6rem .25rem;
-}
-.hit-group > .source-variants > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-}
-.hit-group > .source-variants > summary .hit-text {
-  flex: 1;
-  min-width: 0;
-}
-.hit-group > .source-variants > summary .hit-meta {
-  display: block;
-  margin-top: .25rem;
-}
-.hit-group > .source-variants > ul {
-  padding-inline: 1rem;
 }
 .rel-chips .source-variants {
   min-width: 14rem;
@@ -8161,7 +8162,7 @@ html:has(.home-undo.has-status) {
   }
 }
 
-/* ---- Header search icon and Quick search --------------------------------------------------- */
+/* ---- Header search icon ------------------------------------------------------------------- */
 
 .header-search-btn {
   display: grid;
@@ -8187,204 +8188,6 @@ html:has(.home-undo.has-status) {
   height: 1.25rem;
 }
 
-/* A full-screen layer on a phone, a large sheet near the top on a wide screen. */
-.quick-search {
-  box-sizing: border-box;
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--ink);
-  background: var(--bg);
-  overscroll-behavior: contain;
-}
-
-.quick-search[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.quick-search::backdrop {
-  background: var(--backdrop);
-}
-
-html:has(.quick-search[open]) {
-  overflow: hidden;
-}
-
-.quick-search-bar {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right))
-    var(--space-2) max(var(--space-3), env(safe-area-inset-left));
-  background: var(--surface);
-  border-bottom: var(--border);
-}
-
-/* Cancel moves below the field, at the same edge, when the two do not fit one line. */
-.quick-search-bar > .search-field {
-  flex: 1 1 11rem;
-}
-
-.quick-search-cancel {
-  flex: none;
-  margin-inline-start: auto;
-  padding: 0 var(--space-3);
-}
-
-.quick-search-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right))
-    max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
-}
-
-.quick-search-heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--touch);
-  padding-inline: var(--space-2);
-}
-
-.quick-search-groups > * + * {
-  margin-top: var(--space-2);
-}
-
-.quick-search-more {
-  margin-top: var(--space-1);
-}
-
-.quick-search-heading {
-  margin: 0;
-  font-family: var(--font-text);
-  font-size: var(--step--1);
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
-.quick-search-clear-all {
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--step--1);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.quick-search-clear-all:hover {
-  text-decoration: underline;
-}
-
-.quick-search-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.quick-search-list[hidden],
-.quick-search-removes[hidden] {
-  display: none;
-}
-
-/* A group whose rows can be removed puts the listbox and the remove buttons side by side. The
-   buttons are not options, so they live outside the listbox; both columns share the group's
-   rows (subgrid), so a button stays level with its row however tall the row grows. */
-.quick-search-group-body.has-removes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: repeat(var(--quick-rows), auto);
-}
-
-.has-removes > .quick-search-list,
-.has-removes > .quick-search-removes {
-  display: grid;
-  grid-row: 1 / span var(--quick-rows);
-  grid-template-rows: subgrid;
-}
-
-.has-removes > .quick-search-list {
-  grid-column: 1;
-}
-
-.has-removes > .quick-search-removes {
-  grid-column: 2;
-}
-
-.has-removes > .quick-search-list[hidden],
-.has-removes > .quick-search-removes[hidden] {
-  display: none;
-}
-
-.quick-search-remove-cell {
-  display: flex;
-  align-items: stretch;
-  min-width: var(--touch);
-  border-bottom: var(--border);
-}
-
-.quick-search-item {
-  display: flex;
-  align-items: stretch;
-  border-bottom: var(--border);
-}
-
-/* A row of the listbox. The field keeps focus; the highlighted row carries a rule at its
-   start as well as a tint, so the highlight never depends on color alone. */
-.quick-search-row {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  min-height: var(--touch);
-  padding: var(--space-2);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.quick-search-row:hover,
-.quick-search-row[aria-selected="true"] {
-  background: var(--surface-2);
-}
-
-.quick-search-row[aria-selected="true"] {
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.quick-search-name {
-  overflow-wrap: anywhere;
-}
-
-.quick-search-all .quick-search-name {
-  font-weight: 600;
-}
-
-/* "Did you mean": in a Quick search row the corrected words read as a link (accent, underlined),
-   the question as plain text. On the results page the link is a `.count-action`. A row, never a
-   pill. */
-.correction-text {
-  color: var(--accent);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-}
-
 .did-you-mean {
   margin: var(--space-3) 0;
 }
@@ -8396,72 +8199,6 @@ html:has(.quick-search[open]) {
   top: 50%;
   height: var(--touch);
   transform: translateY(-50%);
-}
-
-/* Metadata role: one muted line. */
-.quick-search-meta {
-  font-size: var(--step--1);
-  color: var(--ink-muted);
-}
-
-.quick-search-status {
-  padding: var(--space-1) var(--space-2);
-  margin: 0 0 var(--space-1);
-  font-size: var(--step--1);
-}
-
-.quick-search-remove {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--touch);
-  min-height: var(--touch);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-muted);
-  cursor: pointer;
-}
-
-.quick-search-remove:hover {
-  color: var(--ink);
-}
-
-.quick-search-remove svg {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-/* The scope of a search: Quick search under its field, the results page under its field. */
-.quick-search-scope,
-.search-scope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.quick-search-scope {
-  flex: none;
-  padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right)) var(--space-2)
-    max(var(--space-3), env(safe-area-inset-left));
-  background: var(--surface);
-  border-bottom: var(--border);
-}
-
-/* The bar draws no rule of its own while the scope row follows it. */
-.quick-search-bar:has(+ .quick-search-scope) {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.search-scope {
-  margin-top: var(--space-3);
-}
-
-.quick-search-scope-label {
-  color: var(--ink-muted);
-  font-size: var(--step--1);
 }
 
 /* Filter role: a pill, filled while the filter is on. It shows a cross instead of a check,
@@ -9173,68 +8910,6 @@ label.choice-row {
   color: var(--ink-muted);
 }
 
-@media (min-width: 48rem) {
-  .quick-search {
-    inset: 8vh 0 auto 0;
-    width: min(40rem, calc(100% - 2 * var(--space-5)));
-    height: auto;
-    max-height: 80vh;
-    margin-inline: auto;
-    border: var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-
-  .quick-search-bar {
-    padding-top: var(--space-2);
-  }
-}
-
-/* A phone held sideways (#980): a wide view that is short takes the phone's full-screen form, so
-   the rows get the height that the sheet's margins would hold. A media query is right here: the
-   dialogs keep their one scroll at every text size, and page zoom counts. */
-@media (max-height: 30rem) {
-  .quick-search {
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    height: 100dvh;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .quick-search[open] {
-    animation: quick-search-in 0.16s ease-out;
-  }
-
-  .quick-search[open]::backdrop {
-    animation: quick-search-fade 0.16s ease-out;
-  }
-}
-
-@keyframes quick-search-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.5rem);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes quick-search-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 /* ---- Header, measure pages and footer share the wide column on desktop ------------------- */
 
 /* Where the top nav replaces the bottom bar, the header's content lines up with `main`: its
@@ -9266,7 +8941,7 @@ label.choice-row {
 /* ---- Panic notice (#468) ----------------------------------------------------------------- */
 
 /* Added by `panic_notice.rs` when the app panics: a modal dialog, so that it stays above and
-   reachable when Quick search (also a modal dialog) is open. */
+   reachable over another dialog. */
 .panic-notice {
   max-width: min(32rem, calc(100vw - 2 * var(--space-3)));
   padding: var(--space-4);
@@ -9282,16 +8957,6 @@ label.choice-row {
 
 .panic-notice p {
   margin: 0 0 var(--space-3);
-}
-
-/* Inactive entries keep normal snippet, highlight and focus contrast. */
-.inactive-hit .hit-title,
-.quick-search-row.inactive-hit .quick-search-name {
-  color: var(--ink-muted);
-}
-
-.quick-search-status .count-action {
-  min-height: var(--touch);
 }
 
 .worksheet-link {
@@ -12517,20 +12182,6 @@ button.cast-cell:enabled {
 
 :root[data-short="bars"] :is(.quick-top, .quick-list) {
   --quick-bar: 0rem;
-}
-
-/* Home: clearer h1/h2 hierarchy on phones, compact spacing. */
-@media (max-width: 47.99rem) {
-  .home-page > h1 {
-    font-size: var(--step-2);
-    margin: var(--space-3) 0 var(--space-4);
-  }
-  .home-page section {
-    margin-block: var(--space-4);
-  }
-  .home-page h2:not(.sub-head) {
-    font-size: var(--step-1);
-  }
 }
 
 /* Search sidebar: reuse native accent checkboxes in compact choice-row layout. */

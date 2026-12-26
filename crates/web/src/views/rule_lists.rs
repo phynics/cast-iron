@@ -49,14 +49,6 @@ impl RuleListPage {
         }
     }
 
-    /// The line of its card on Home.
-    pub fn blurb(self) -> &'static str {
-        match self {
-            Self::Rituals => "Rituals by level and school",
-            Self::MonsterRules => "What the abilities of monsters do",
-        }
-    }
-
     fn noun(self) -> (&'static str, &'static str) {
         match self {
             Self::Rituals => ("ritual", "rituals"),

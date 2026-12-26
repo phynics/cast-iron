@@ -63,7 +63,7 @@ pub struct IndexLoad {
 
 /// One search, from the moment its screen started the run to the results painted: two animation
 /// frames after they were shown. The typing pause before the run
-/// ([`crate::views::search::ONE_LETTER_MS`], and the Quick search pause) is not in these numbers.
+/// ([`crate::views::search::ONE_LETTER_MS`]) is not in these numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchSample {
@@ -77,15 +77,6 @@ pub struct SearchSample {
     pub work_ms: f64,
     /// Until the results were painted.
     pub total_ms: f64,
-}
-
-/// Which screen ran a search.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchKind {
-    /// The full results page.
-    Results,
-    /// The suggestions of the Quick search layer.
-    Quick,
 }
 
 /// One page, from the moment its screen opened to the text on screen, and how big it is.
@@ -126,8 +117,6 @@ pub struct Launch {
     /// The search index was loaded.
     pub index_ready_ms: Option<f64>,
     pub searches: Vec<SearchSample>,
-    /// Quick search suggestion lookups.
-    pub quick_searches: Vec<SearchSample>,
     pub pages: Vec<PageSample>,
     pub wasm_bytes: Option<u64>,
     pub heap_used: Option<u64>,
@@ -285,8 +274,6 @@ pub struct Snapshot {
     pub earlier: Vec<Launch>,
     /// The longest typing pause before a results search, in ms. It is not in the search numbers.
     pub typing_pause_ms: u32,
-    /// The same for a Quick search lookup.
-    pub quick_pause_ms: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -549,17 +536,8 @@ pub fn report(snapshot: &Snapshot) -> Report {
     });
 
     sections.push(Section {
-        title: "Full results searches in this launch",
+        title: "Searches in this launch",
         lines: search_lines(&launch.searches, "results", snapshot.typing_pause_ms),
-    });
-
-    sections.push(Section {
-        title: "Quick search suggestions in this launch",
-        lines: search_lines(
-            &launch.quick_searches,
-            "suggestions",
-            snapshot.quick_pause_ms,
-        ),
     });
 
     sections.push(Section {
@@ -733,7 +711,6 @@ pub fn mark_index_ready() {
 /// the run is still the newest one, so a search that was replaced never reports. A run whose
 /// frame came while the page was hidden is dropped too.
 pub fn record_search_painted(
-    kind: SearchKind,
     mut sample: SearchSample,
     began: f64,
     current: impl Fn() -> bool + 'static,
@@ -750,16 +727,10 @@ pub fn record_search_painted(
             }
             sample.total_ms = now() - began;
             with_launch(|l| {
-                let list = match kind {
-                    SearchKind::Results => &mut l.searches,
-                    SearchKind::Quick => &mut l.quick_searches,
-                };
-                push_keep_first(list, sample, MAX_SEARCHES);
+                push_keep_first(&mut l.searches, sample, MAX_SEARCHES);
             });
             // A launch that ends without Diagnostics being opened must still count its searches.
-            if matches!(kind, SearchKind::Results) {
-                persist_later();
-            }
+            persist_later();
         });
     });
 }
@@ -1158,7 +1129,6 @@ mod tests {
                 }),
                 index_ready_ms: Some(3000.0),
                 searches: samples,
-                quick_searches: vec![search(4, 30.0), search(6, 50.0)],
                 pages: vec![PageSample {
                     title: "Wizard".into(),
                     load_ms: 420.0,
@@ -1176,7 +1146,6 @@ mod tests {
                 ..Launch::default()
             }],
             typing_pause_ms: 80,
-            quick_pause_ms: 100,
         }
     }
 
@@ -1205,8 +1174,6 @@ mod tests {
             "search index: read 180 ms, decode 520 ms, 38.1 MB; ready at 3.0 s",
             "4 searches. A run starts at most 80 ms after the last key. Times end when the results are painted.",
             "first: 7 characters, 312 results: painted after 160 ms (work 130 ms, engine 8.0 ms) (waited 0.0 ms for the index)",
-            "2 searches. A run starts at most 100 ms after the last key. Times end when the suggestions are painted.",
-            "first: 4 characters, 10 suggestions: painted after 30 ms (work 22 ms, engine 7.5 ms)",
             "after the first (3): median 40 ms, 95th percentile 60 ms, slowest 60 ms, engine median 10 ms",
             "Wizard: on screen after 420 ms, 18,340 elements, 212,000 characters",
             "#2: Home Screen app, online at start yes, Home 2.5 s, 0 searches",
