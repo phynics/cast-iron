@@ -52,7 +52,7 @@ struct Selected {
     row: Row,
     stats: Stats,
     id: EntryId,
-    offset: i32,
+    top: i32,
 }
 
 #[derive(Default)]
@@ -72,13 +72,6 @@ struct Return {
 
 thread_local! {
     static RETURN: std::cell::Cell<Option<Return>> = const { std::cell::Cell::new(None) };
-}
-
-fn list_body() -> Option<web_sys::Element> {
-    document()
-        .query_selector(".tool-sheet-body:has(.summon-list)")
-        .ok()
-        .flatten()
 }
 
 impl Casting {
@@ -173,7 +166,7 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
     // A history jump can skip the creature on the way back to its list.
     // The spell's scroll id alone cannot distinguish those two entries.
     let return_to = if depth == 1 {
-        saved.current.take().map(|s| (s.key, s.offset))
+        saved.current.take().map(|s| (s.key, s.top))
     } else {
         None
     };
@@ -488,7 +481,7 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
                 groups.push(view!{<section class="summon-group">
                     <h3 class="letter-head"><span>{format!("List {level}")}</span><span>{spell.quantity(level)}</span></h3>
                     {tool::rows(rows)}
-                </section>}.into_fresh());
+                </section>}.into_any());
             }
         }
         if groups.is_empty() {
@@ -510,7 +503,7 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     let root = NodeRef::<leptos::html::Div>::new();
     super::util::effect(move || {
         let Some(list) = root.get() else { return };
-        let Some((key, offset)) = cast.return_to.get() else {
+        let Some((key, top)) = cast.return_to.get() else {
             return;
         };
         cast.return_to.set(None);
@@ -532,9 +525,17 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
                 return;
             };
             let id = row_id(key);
-            if active.id() == id || (active.id().starts_with("tool-sheet-") && tool::focus_id(&id))
+            if !(active.id() == id || active.id().starts_with("tool-sheet-") && tool::focus_id(&id))
             {
-                body.set_scroll_top(offset);
+                return;
+            }
+            // The kept choices above the list can grow. Correct only the
+            // displacement the browser's own scroll anchoring left behind.
+            if let Some(row) = document().get_element_by_id(&id) {
+                let delta = row.get_bounding_client_rect().top().round() as i32 - top;
+                if delta != 0 {
+                    body.set_scroll_top(before + delta);
+                }
             }
         });
     });
@@ -604,11 +605,13 @@ fn item_view(cast: Casting, key: usize, item: &Item, choices: &Facets) -> AnyVie
         row: item.row.clone(),
         stats: stats.clone(),
         id: id.clone(),
-        offset: 0,
+        top: 0,
     };
-    let show = on(move |opener| {
+    let show = on(move |opener: tool::Opener| {
         let mut selected = selected.clone();
-        selected.offset = list_body().map_or(0, |el| el.scroll_top());
+        selected.top = opener
+            .as_ref()
+            .map_or(0, |row| row.get_bounding_client_rect().top().round() as i32);
         cast.current.set_value(Some(Shared::new(selected)));
         cast.slot.set(cast.slots.with_value(|slots| slots[key]));
         cast.applied.set(true);
@@ -633,7 +636,7 @@ impl Casting {
             .asks()
             .closed(move |_| {
                 if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
-                    self.return_to.set(Some((selected.key, selected.offset)));
+                    self.return_to.set(Some((selected.key, selected.top)));
                 }
             });
         if picker {

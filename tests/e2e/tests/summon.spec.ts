@@ -1,10 +1,35 @@
-import { installedTest as test, expect, loadCorpus, type Page } from "./fixtures";
+import { installedTest as test, expect, loadCorpus, type Locator, type Page } from "./fixtures";
 import { installLibrary, openManagedGroup, waitControlled } from "./helpers";
 
 const corpus = loadCorpus();
 const top = (page: Page) => page.locator("dialog[open] .tool-sheet:not([hidden])");
 const stats = (page: Page) => top(page).locator(".summon-stats dl");
 const button = (page: Page, name: RegExp) => top(page).getByRole("button", { name });
+
+// WebKit may anchor the row as the kept choices grow above it. Measure
+// the reader's actual place, and retain the exact offset for stable layouts.
+async function place(row: Locator) {
+  await row.scrollIntoViewIfNeeded();
+  return row.evaluate(el => {
+    const body = el.closest(".tool-sheet-body")!;
+    return { top: el.getBoundingClientRect().top, offset: body.scrollTop, height: body.scrollHeight };
+  });
+}
+
+async function expectInPlace(row: Locator, left: Awaited<ReturnType<typeof place>>) {
+  await expect(row).toBeFocused();
+  const off = () => row.evaluate((el, top) => Math.abs(el.getBoundingClientRect().top - top), left.top);
+  await expect.poll(off).toBeLessThanOrEqual(2);
+  await row.evaluate(async () => {
+    for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+  });
+  expect(await off()).toBeLessThanOrEqual(2);
+  const { height, offset } = await row.evaluate(el => {
+    const body = el.closest(".tool-sheet-body")!;
+    return { height: body.scrollHeight, offset: body.scrollTop };
+  });
+  if (height === left.height) expect(offset).toBeCloseTo(left.offset, 0);
+}
 
 async function choose(page: Page, family: string, level: number) {
   const spell = corpus.entries.get(`ref/spell/summon-${family}-${level}`)!;
@@ -94,10 +119,9 @@ test("Monster III keeps quantity, filters, place and only eligible choices", asy
   }
   await page.keyboard.press("Escape");
   const dog = button(page, /^Dog\*/);
-  await dog.scrollIntoViewIfNeeded();
   const body = top(page).locator(".tool-sheet-body");
-  const position = await body.evaluate((el) => el.scrollTop);
-  expect(position).toBeGreaterThan(0);
+  const position = await place(dog);
+  expect(position.offset).toBeGreaterThan(0);
   await dog.click();
   await top(page).getByRole("switch").check();
   await button(page, /^Template/).click();
@@ -113,8 +137,7 @@ test("Monster III keeps quantity, filters, place and only eligible choices", asy
   await expect(stats(page)).not.toContainText("smite evil");
   await expect(stats(page)).toContainText("vulnerable to cold");
   await page.goBack();
-  await expect(dog).toBeFocused();
-  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeCloseTo(position, 0);
+  await expectInPlace(dog, position);
   await expect(name).toHaveValue("o");
   await expect(ability).toHaveAccessibleName("Ability: 3 chosen");
   await expect(dog).toContainText("Has scent");
@@ -179,10 +202,8 @@ test("A backdrop press and reference links keep the casting until Done", async (
   await sheet.getByRole("checkbox", { name: /^Type Animal,/ }).check();
   await page.keyboard.press("Escape");
   const dog = button(page, /^Dog\*/);
-  await dog.scrollIntoViewIfNeeded();
-  const body = sheet.locator(".tool-sheet-body");
-  const offset = await body.evaluate(el => el.scrollTop);
-  expect(offset).toBeGreaterThan(0);
+  const position = await place(dog);
+  expect(position.offset).toBeGreaterThan(0);
   await dog.click();
   const slot = sheet.getByRole("combobox", { name: /^Creature/ });
   await slot.selectOption("1");
@@ -217,7 +238,15 @@ test("A backdrop press and reference links keep the casting until Done", async (
   const changed = sheet.locator(".tool-fold summary", { hasText: "What changed" });
   await expect(changed.locator(".disclosure-chevron")).toBeVisible();
   await changed.click();
-  await expect(sheet.getByRole("table")).toContainText("Ability scores");
+  const scores = sheet.getByRole("row", { name: /^Ability scores/ }).locator("td").last();
+  await expect(scores).toContainText("Str 13, Dex 13, Con 19");
+  await bonuses.click();
+  const strength = sheet.getByRole("combobox", { name: "Str", exact: true });
+  await strength.selectOption("0");
+  await expect(scores).toBeVisible();
+  await expect(scores).toContainText("Str 17, Dex 13, Con 19");
+  await strength.selectOption("4");
+  await expect(scores).toContainText("Str 13, Dex 13, Con 19");
   for (const [label, path] of [["Printed entry", "ref/monster/dog"], ["Augment Summoning", "ref/feat/augment-summoning"]]) {
     await reference(label, path);
     await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();
@@ -228,14 +257,15 @@ test("A backdrop press and reference links keep the casting until Done", async (
     await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
   }
   await page.goBack();
-  await expect(dog).toBeFocused();
-  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeCloseTo(offset, 0);
+  await expectInPlace(dog, position);
   await expect(name).toHaveValue("o");
   await expect(button(page, /^Type:/)).toHaveAccessibleName(/Animal/);
+  const stable = await place(dog);
   await dog.click();
   await expect(slot).toHaveValue("1");
   await expect(stats(page)).toContainText("smite evil");
   await page.goBack();
+  await expectInPlace(dog, stable);
   await button(page, /^Done$/).click();
   await expect(page.locator("#summon-open")).toBeFocused();
   await page.locator("#summon-open").click();
