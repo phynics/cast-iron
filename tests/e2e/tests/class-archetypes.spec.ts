@@ -493,6 +493,39 @@ const action = (page: Page, name: string) => cartRow(page, name).getByRole("butt
 const special = (page: Page, level: number) =>
   page.locator(".progression-table tbody tr:not(.head-again)").nth(level - 1).locator("td").last();
 
+test("Fits yours counts visible picks and explains an empty Keep result without removing the pick", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, "ref/class/rogue", 390);
+  const total = await rowsOf(page).count();
+  const visible = rowsOf(page).filter({ visible: true });
+  const picked = action(page, "Bellflower Irrigator");
+  await picked.click();
+  await menu(page, "arch-show").click();
+  await panel(page, "arch-show").getByRole("link", { name: /^Fits yours/ }).click();
+  await expect(picked).toBeVisible();
+  const matches = await visible.count();
+  expect(matches).toBeLessThan(total);
+  await expect(countLine(page)).toContainText(`${matches} of ${total} archetypes, ${matches - 1} more`);
+  const keep = menu(page, "keep");
+  await keep.click();
+  for (const feature of ["Trapfinding", "Trap Sense", "Rogue Talents"]) {
+    await panel(page, "keep").getByRole("checkbox", { name: new RegExp(`^Keep ${feature},`, "i") }).check();
+  }
+  await page.keyboard.press("Escape");
+  const empty = list(page).getByText("No archetype is known to fit that choice.");
+  await expect(visible).toHaveCount(0);
+  await expect(countLine(page)).toContainText(`0 of ${total} archetypes, 0 more`);
+  await expect(empty).toBeVisible();
+  await countLine(page).getByRole("button", { name: "Show all" }).click();
+  await expect(keep).toBeFocused();
+  await expect(visible).toHaveCount(total);
+  await expect(empty).toBeHidden();
+  await expect(picked).toHaveAccessibleName("Added: Bellflower Irrigator");
+  await page.goBack();
+  await expect(empty).toBeVisible();
+  await expect(visible).toHaveCount(0);
+});
+
 test("Rogue picks stay in alphabetical order, swap known conflicts, and leave unchecked trades read-only", async ({ page }) => {
   await installLibrary(page);
   await openClass(page, "ref/class/rogue", 390);
