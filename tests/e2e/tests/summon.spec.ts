@@ -16,13 +16,17 @@ async function place(row: Locator) {
   });
 }
 
+async function settle(row: Locator) {
+  await row.evaluate(async () => {
+    for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+  });
+}
+
 async function expectInPlace(row: Locator, left: Awaited<ReturnType<typeof place>>) {
   await expect(row).toBeFocused();
   const off = () => row.evaluate((el, top) => Math.abs(el.getBoundingClientRect().top - top), left.top);
   await expect.poll(off).toBeLessThanOrEqual(2);
-  await row.evaluate(async () => {
-    for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
-  });
+  await settle(row);
   expect(await off()).toBeLessThanOrEqual(2);
   const { height, offset } = await row.evaluate(el => {
     const body = el.closest(".tool-sheet-body")!;
@@ -297,6 +301,21 @@ test("Jumping back to the list keeps its filters and the forward reference", asy
   await page.evaluate(() => history.go(2));
   await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("A shorter viewport keeps the returning creature row in view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await choose(page, "monster", 3);
+  const dog = button(page, /^Dog\*/);
+  await dog.evaluate(el => el.scrollIntoView({ block: "end" }));
+  expect((await dog.boundingBox())!.y).toBeGreaterThan(390);
+  await dog.click();
+  await expect(stats(page)).toContainText("Str 13");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goBack();
+  await expect(dog).toBeFocused();
+  await settle(dog);
+  await expect(dog).toBeInViewport({ ratio: 0.99 });
 });
 
 test("Back leaves a reader who has already moved to the name field in place", async ({ page }) => {

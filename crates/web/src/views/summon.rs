@@ -532,7 +532,13 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
             // The kept choices above the list can grow. Correct only the
             // displacement the browser's own scroll anchoring left behind.
             if let Some(row) = document().get_element_by_id(&id) {
-                let delta = row.get_bounding_client_rect().top().round() as i32 - top;
+                // Rotation can put the old position below the new sheet.
+                let bounds = body.get_bounding_client_rect();
+                let rect = row.get_bounding_client_rect();
+                let target = f64::from(top)
+                    .min(bounds.bottom() - rect.height())
+                    .max(bounds.top());
+                let delta = (rect.top() - target).round() as i32;
                 if delta != 0 {
                     body.set_scroll_top(before + delta);
                 }
