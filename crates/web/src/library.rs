@@ -380,7 +380,7 @@ impl Library {
             migration_refused: RwSignal::new(false),
         })));
         // The racial-trait facet holds the race's slug; its menu and pill read the race's title.
-        crate::views::search::register_facet_titles(
+        crate::facets::register_facet_titles(
             "racial_trait_race",
             library.entries_of_kind(EntryKind::Race).filter_map(|stub| {
                 let slug = stub.id.as_str().rsplit('/').next()?;
@@ -1183,7 +1183,7 @@ impl Library {
             &self.0.option_groups,
             OPTION_GROUPS_FILE,
             |index: OptionGroupIndex| {
-                crate::views::search::register_facet_titles(
+                crate::facets::register_facet_titles(
                     "group",
                     index
                         .groups

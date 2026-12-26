@@ -4,6 +4,7 @@
 use crate::animal_companion;
 use crate::book_presets;
 use crate::class_options;
+use crate::facets::{facet_label, sort_facet_pairs};
 use crate::fmt;
 use crate::focus_guard::FocusTicket;
 use crate::library::{Library, LibraryError, use_library};
@@ -28,7 +29,6 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::list_order::list_order;
 use crate::views::scope::{FilterPill, Scope};
-use crate::views::search::{facet_label, sort_facet_pairs};
 use crate::views::source_variants::{
     Parent, SourceVariant, SourceVariants, group_variants, prerequisite_line,
 };

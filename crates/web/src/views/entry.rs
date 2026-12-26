@@ -8,6 +8,7 @@ use crate::bold_features;
 use crate::class_options;
 use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
+use crate::facets::facet_label;
 use crate::favored_options;
 use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
@@ -45,7 +46,6 @@ use crate::views::related::{Indexes, RACE_PANEL, Related, needs};
 use crate::views::rich::{
     RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts, plain_text,
 };
-use crate::views::search::facet_label;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::spell_table::SpellTable;
 use crate::views::stat_sets::{self, StatSetList};
