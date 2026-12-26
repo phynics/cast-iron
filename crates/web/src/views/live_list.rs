@@ -241,6 +241,7 @@ fn page(
                     name,
                     sort,
                     adds: routed_adds,
+                    ..
                 } if routed == kind && routed_adds == adds && (unknown || source == raw_source) => {
                     let mut facets = applied_facets(kind, &facets);
                     if raw_source.is_some() {
@@ -335,6 +336,8 @@ fn page(
             })
         };
 
+    let stats =
+        (kind == EntryKind::Creature).then(|| super::stat_search::Scope::new(library, wanted));
     // Which rows the name leaves, then which the choices leave. The titles are made ready to
     // compare once, when the reader first types.
     let named = {
@@ -343,6 +346,11 @@ fn page(
             wanted.with(|needle| {
                 if needle.is_empty() {
                     return vec![true; all.len()];
+                }
+                if let Some(stats) = stats.filter(|s| s.active.get()) {
+                    return stats
+                        .matches()
+                        .map_or_else(|| vec![false; all.len()], |m| m.mask(&all));
                 }
                 let names =
                     names.get_or_init(|| Names::new(all.iter().map(|stub| stub.title.as_str())));
@@ -357,6 +365,9 @@ fn page(
     };
     // `None` while the index loads, or when it failed and a choice needs it.
     let shown = Memo::new(move |_| {
+        if stats.is_some_and(|s| s.pending() || s.error().is_some()) {
+            return None;
+        }
         applied.with(|applied| {
             named.with(|named| {
                 if applied.is_empty() {
@@ -383,6 +394,7 @@ fn page(
                 .with_name(name)
                 .with_sort(sort)
                 .with_adds(adds)
+                .with_stat_blocks(stats.is_some_and(|s| s.active.get()))
         }))
     };
 
@@ -423,16 +435,20 @@ fn page(
         extra: None,
         sheets,
     };
-    let field = name_field(
-        FILTER_BY_NAME.to_string(),
-        name.into(),
-        move |route, name| match &route {
-            Route::BrowseKind { kind: now, .. } if *now == kind => {
-                Some(route.with_group(None).with_name(name))
-            }
-            _ => None,
-        },
-    );
+    let field = if let Some(stats) = stats {
+        stats.field(name)
+    } else {
+        name_field(
+            FILTER_BY_NAME.to_string(),
+            name.into(),
+            move |route, name| match &route {
+                Route::BrowseKind { kind: now, .. } if *now == kind => {
+                    Some(route.with_group(None).with_name(name))
+                }
+                _ => None,
+            },
+        )
+    };
     let row = controls_row(&controls, filters, field);
     let strip = strip.map(|spec| {
         // The groups of classes and races have an order of their own.
@@ -576,6 +592,9 @@ fn page(
             {
                 return view! { <p class="error" role="alert">{text}</p> }.into_any();
             }
+            if let Some(text) = stats.and_then(|s| s.error()) {
+                return view! { <p class="error" role="alert">{text}</p> }.into_any();
+            }
             let (applied, name, group, sort) = state.get();
             let Some(rows) = shown.get() else {
                 return ().into_any();
@@ -622,6 +641,7 @@ fn page(
                     &empty_line(kind, &applied, &name, book.as_deref()),
                     &all_label,
                     &all_href.get(),
+                    stats.and_then(|s| s.suggestion()),
                 );
             }
             // The order and the letter sections follow the titles that are left: a modifier title
@@ -748,7 +768,7 @@ fn page(
                 <div class="kind-list" data-kind=kind.slug() data-one=one.then_some("")>
                     <AzList kind base
                         feats=feats.clone() groups stubs source_titles show_source
-                        parents notes selected focus adds tags jump />
+                        parents notes selected focus adds tags jump matches=stats.and_then(|s| s.matches()) />
                 </div>
             }
             .into_any()
@@ -1082,6 +1102,7 @@ fn empty_view(
     line: &str,
     all_label: &str,
     all_href: &str,
+    suggestion: Option<AnyView>,
 ) -> AnyView {
     if let Some(book) = book.filter(|_| total == 0) {
         return view! {
@@ -1096,6 +1117,7 @@ fn empty_view(
     }
     view! {
         <p>{line.to_string()}</p>
+        {suggestion}
         <p class="empty-actions">
             <a class="count-action" href=all_href.to_string() on:click=focus_heading_later>
                 {all_label.to_string()}
