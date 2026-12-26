@@ -26,7 +26,7 @@ pub use mask::EligibleMask;
 pub use query::SearchTiming;
 pub use query::{Highlighter, HitSummary};
 pub use store::{IndexError, IndexLoader};
-pub use text::{normalize, tokenize};
+pub use text::{for_each_word, normalize, tokenize};
 
 use metadata::MetaSection;
 use std::sync::Arc;

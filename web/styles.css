@@ -4849,8 +4849,6 @@ main,
 }
 
 .rel-group > summary,
-.chain-head > details > summary,
-.chain-branch > details > summary,
 .coverage-more > summary {
   display: flex;
   align-items: center;
@@ -5604,8 +5602,7 @@ main,
   margin: 0;
 }
 
-.chain ul,
-.chain-head .chain {
+.chain ul {
   margin-left: var(--space-2);
   padding-left: var(--space-4);
   border-left: 2px solid var(--line);
@@ -5638,92 +5635,278 @@ main,
   }
 }
 
-.chain-heads {
-  container: chain-heads / inline-size;
+/* Feat chains: the index gives way to the chosen chain on a phone. */
+.chain-detail :is(.chain-index-head, .chain-side) {
+  display: none;
+}
+
+.chain-side,
+.chain-pane {
+  container: chains / inline-size;
+}
+
+.chain-heads,
+.chain-results,
+.chain-rows {
   list-style: none;
-  padding: 0;
   margin: 0;
-  border-top: var(--border);
+  padding: 0;
 }
 
-/* Narrow, or large text: a step in is short, because a chain is up to five steps deep. */
-@container chain-heads (max-width: 29.99rem) {
-  .chain ul,
-  .chain-head .chain {
-    margin-left: 0;
-    padding-left: var(--space-3);
-  }
+.chain-group {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-2) 0 var(--space-1);
+  border-bottom: 1px solid var(--control-edge);
+  font-size: var(--step-1);
 }
 
-@container chain-heads (max-width: 17.99rem) {
-  .chain ul,
-  .chain-head .chain {
-    padding-left: var(--space-1);
-  }
-}
-
-.chain-head {
-  border-bottom: var(--border);
-}
-
-/* A name and its count: the count drops below the name where large text leaves the name too little
-   (#979). The same form serves every row of a name and a count: contents, book groups, presets,
-   filter choices and the class picker. */
-.chain-head > details > summary,
-.chain-branch > details > summary {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 var(--space-3);
-}
-
-.chain-name {
-  font-family: var(--font-text);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-/* The provenance note below the list. */
-.chain-note {
-  margin-top: var(--space-4);
-}
-
+.chain-group small,
 .chain-count {
-  flex: 0 1 auto;
-  margin-inline-start: auto;
+  font-family: var(--font-text);
   font-size: var(--step--1);
-  text-align: right;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
-/* The other feat of the chain that a row needs, on a line of its own under the name. */
-.chain-needs {
-  display: block;
-  margin-bottom: var(--space-2);
-  font-size: var(--step--1);
-  line-height: var(--leading-tight);
+.chain-heading,
+.chain-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+}
+
+.chain-heading :is(h1, h2) {
+  margin: var(--space-1) 0;
+  min-width: 0;
   overflow-wrap: break-word;
 }
 
-summary > .chain-needs {
-  flex: 0 0 100%;
-  /* Under the name: the width of the chevron and its gap. */
-  padding-inline-start: calc(1rem + var(--space-3));
-}
-
-.chain-open,
-.chain-go {
+.chain-meta {
   margin: 0;
 }
 
-/* The chain heading's own link sits outside .chain, so it needs its own 24 px hit area. */
-.chain-open a,
-.chain-go a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.5rem;
+.chain-note {
+  margin-top: var(--space-4);
+  font-size: var(--step--1);
 }
 
-.chain-head .chain {
-  margin-bottom: var(--space-3);
+.chain-row {
+  width: 100%;
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.chain-row:focus-visible {
+  outline-offset: 0;
+}
+
+.chain-open:focus-visible {
+  outline-offset: -3px;
+}
+
+.chain-head,
+.chain-results > li,
+.chain-rows > li,
+.chain-short > summary {
+  border-bottom: var(--border);
+}
+
+.chain-name {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+
+a.chain-row,
+.chain-short > summary,
+.chain-next {
+  color: var(--accent);
+}
+
+a.chain-row .chain-name {
+  font-weight: 400;
+}
+
+.chain-needs {
+  display: block;
+  font-weight: 400;
+  font-size: var(--step--1);
+  color: var(--ink-muted);
+}
+
+.chain-cut {
+  padding-block: var(--space-1);
+  font-weight: 600;
+}
+
+.chain-short > summary {
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.chain-row[aria-current],
+.chain-hit {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-inline-start: var(--space-2);
+}
+
+.chain-sub {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--line);
+}
+
+.chain-sub > ul:last-child > li:last-child {
+  border-bottom: 0;
+}
+
+/* The link and the summary have disjoint hit areas. Only the summary reserves
+   the last 44 px, so the next level gets the full width back. */
+.chain-branch {
+  position: relative;
+}
+
+.chain-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  color: var(--accent);
+}
+
+.chain-arrow {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.chain-branch > .chain-open {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+.chain-branch > details > summary {
+  width: calc(100% - 44px);
+}
+
+@media (hover: hover) {
+  .chain-row:hover .chain-name {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .chain-open:hover {
+    background: var(--surface-2);
+  }
+}
+
+.chain-row:active,
+.chain-open:active {
+  background: var(--surface-2);
+}
+
+@media (min-width: 64rem) {
+  .chain-grid {
+    display: grid;
+    grid-template-columns: min(17rem, 34%) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  .chain-side {
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
+    overflow-y: auto;
+  }
+
+  .chain-side .list-controls {
+    margin-top: 0;
+  }
+
+  .chain-side input:focus-visible,
+  .chain-side .chain-row:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .chain-side .chain-row {
+    padding-inline: var(--space-2);
+  }
+
+  .chain-head .chain-next {
+    display: none;
+  }
+
+  .chain-leaves {
+    columns: 17rem 2;
+    column-gap: var(--space-5);
+  }
+
+  .chain-leaves > li {
+    break-inside: avoid;
+  }
+}
+
+@media (min-width: 64rem) and (min-height: 40rem) {
+  :root:not([data-short]) .chain-side {
+    position: sticky;
+    top: calc(var(--pinned-top) + var(--space-3));
+  }
+}
+
+/* Leave the whole prompt visible on a narrow phone at 200% text. */
+@container chains (max-width: 12rem) {
+  .chain-side .search-field-icon {
+    display: none;
+  }
+
+  #chain-find {
+    padding-inline: var(--space-1);
+  }
+}
+
+@container chains (max-width: 18rem) {
+  .chain-sub {
+    padding-inline-start: var(--space-1);
+  }
+
+  .chain-row {
+    flex-wrap: wrap;
+    gap: 0 var(--space-1);
+  }
+
+  .chain-name {
+    flex: 1 1 min(100%, 10rem);
+  }
+
+  /* Keep the disclosure, first line and open link together at 200% text. */
+  .chain-branch > details > summary {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .chain-branch .disclosure-chevron {
+    align-self: start;
+    width: 16px;
+    height: 1.35em;
+  }
+
+  .chain-branch .chain-count {
+    grid-column: 2;
+  }
 }
 
 .coverage-more {
@@ -6238,7 +6421,7 @@ details[open] > summary > .disclosure-chevron {
 }
 
 .rel-group > summary,
-.chain-head > details > summary,
+.chain-short > summary,
 .chain-branch > details > summary,
 .coverage-more > summary,
 .rel-disclosure > summary,
@@ -6251,7 +6434,7 @@ details[open] > summary > .disclosure-chevron {
 }
 
 .rel-group > summary::-webkit-details-marker,
-.chain-head > details > summary::-webkit-details-marker,
+.chain-short > summary::-webkit-details-marker,
 .chain-branch > details > summary::-webkit-details-marker,
 .coverage-more > summary::-webkit-details-marker,
 .rel-disclosure > summary::-webkit-details-marker,
@@ -6270,18 +6453,6 @@ details[open] > summary > .disclosure-chevron {
 }
 
 .rel-group > summary {
-  justify-content: flex-start;
-}
-
-.chain-head > details > summary .chain-name,
-.chain-branch > details > summary .chain-name {
-  flex: 1 1 min(6rem, 100% - 2.25rem);
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-
-.chain-head > details > summary,
-.chain-branch > details > summary {
   justify-content: flex-start;
 }
 
@@ -12504,6 +12675,108 @@ button.cast-cell:enabled {
   margin-top: var(--space-2);
 }
 
+/* Keep the scope with the creature query as filters wrap to the next line. */
+.creature-query {
+  display: flex;
+  flex: 1 1 23rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.creature-query .list-filter {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
+  max-width: none;
+}
+
+.creature-query .tool-segments {
+  flex: 0 1 auto;
+  inline-size: auto;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.creature-query legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.creature-query .tool-segments label {
+  flex: auto;
+  padding-inline: var(--space-2);
+}
+
+/* On a phone the query still shares its line with CR and Filter. */
+@media (max-width: 63.99rem) {
+  .creature-query {
+    display: contents;
+  }
+
+  .creature-query .list-filter {
+    flex-basis: 9rem;
+  }
+
+  .creature-query .tool-segments {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .creature-query .tool-segments > div {
+    width: fit-content;
+  }
+}
+
+/* A stat set has its own link above the title link's stretched touch target. */
+.entry-list .stat-matches {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-block-end: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.stat-matches .stat-excerpt + .stat-excerpt {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.stat-matches summary {
+  min-block-size: var(--touch);
+  position: relative;
+  z-index: 1;
+  padding-block: var(--space-2);
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.entry-list .stat-matches > a {
+  display: block;
+  position: relative;
+  z-index: 1;
+  padding-block: var(--space-2);
+  text-decoration: none;
+}
+
+.stat-matches strong {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.stat-matches .stat-excerpt {
+  color: var(--ink-muted);
+}
+
 /* One row: the name field, and the filters. */
 .list-controls {
   display: flex;
@@ -12937,6 +13210,189 @@ button.cast-cell:enabled {
 
 .install-ios-note > .install-guidance {
   margin: var(--space-1) 0 0;
+}
+
+/* One casting. The chooser and creature use the available width, while
+   the Template sheet keeps the standard single column of tool rows. */
+.tool-sheets:has(.tool-sheet:not([hidden]) .summon-creature) {
+  max-inline-size: 68rem;
+}
+
+.tool-sheets:has(.tool-sheet:not([hidden]) .summon-list) {
+  max-inline-size: 48rem;
+}
+
+.summon-list,
+.summon-creature,
+.summon-source,
+.summon-stats {
+  overflow-wrap: anywhere;
+}
+
+.summon-source,
+.summon-stats,
+.summon-group {
+  margin-block: var(--space-4);
+}
+
+.summon-source h3,
+.summon-group h3,
+.summon-check h3 {
+  margin: 0;
+  font-size: var(--step-0);
+}
+
+.summon-source .tool-row[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.summon-source .tool-row:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.summon-source small,
+.summon-limits,
+.summon-kept {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.summon-limits summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.summon-find,
+.summon-kept,
+.summon-actions,
+.summon-fields {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.summon-fields,
+.summon-kept {
+  flex-wrap: wrap;
+}
+
+.summon-kept > span:not(:empty) {
+  flex: 1 1 12rem;
+  padding-block: var(--space-2);
+}
+
+.summon-fields label {
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.summon-list .summon-fields label:first-child {
+  flex-basis: 15rem;
+}
+
+.summon-find input,
+.summon-fields select {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  color: var(--ink);
+  font-size: var(--step-0);
+  background: var(--surface);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+}
+
+.summon-find input {
+  flex: 1;
+}
+
+.summon-find {
+  margin-block-end: var(--space-2);
+}
+
+.summon-group .letter-head {
+  position: static;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: var(--space-2);
+  background: none;
+}
+
+.summon-from,
+.summon-check ul {
+  padding-inline-start: var(--space-4);
+  margin-block: var(--space-2);
+  font-size: var(--step--1);
+}
+
+.summon-stats dl {
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.summon-stats dl > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 29%) 1fr;
+  gap: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  padding-block: var(--space-1);
+}
+
+.summon-stats dl > div:last-child {
+  border: 0;
+}
+
+.summon-stats dt {
+  font-weight: 600;
+}
+
+.summon-stats dd {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.summon-changed dd,
+.summon-stats td:last-child {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.summon-stats table {
+  inline-size: 100%;
+  table-layout: fixed;
+  text-align: start;
+  font-size: var(--step--1);
+}
+
+.summon-stats :is(th, td) {
+  padding: var(--space-1);
+  vertical-align: top;
+  text-align: start;
+  border-block-end: 1px solid var(--line);
+}
+
+@media (min-width: 48rem) {
+  .summon-columns {
+    display: grid;
+    grid-template-columns: minmax(16rem, 34%) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  .summon-stats {
+    margin-block-start: 0;
+  }
 }
 
 /* The spell fixes the scope above the optional animal form filters (#1231). */

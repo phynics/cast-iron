@@ -1463,6 +1463,7 @@ fn EntryView(
             {combines}
             {use_weapon}
             {super::forms::choose(&entry.id)}
+            {crate::views::summon::opener(&entry)}
         </header>
         {disabled_book.then(|| off_notice(&library, &entry.id))}
         {revision_notice}
