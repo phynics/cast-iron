@@ -30,6 +30,7 @@ pub struct PrintingOrder {
 
 impl PrintingOrder {
     /// The order of an entry that no book of the catalog describes: neutral rank, undated.
+    #[cfg(test)]
     pub const UNKNOWN: PrintingOrder = PrintingOrder {
         rank: NEUTRAL_SOURCE_RANK,
         newest: 0,

@@ -263,6 +263,7 @@ impl Scope {
     }
 
     /// The field's placeholder and accessible name: `Search feats`, `Search Combat feats`.
+    #[cfg(test)]
     pub fn placeholder(&self) -> String {
         format!("Search {}", self.phrase())
     }

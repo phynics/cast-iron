@@ -39,15 +39,6 @@ impl RevisionLabel {
             ) => None,
         }
     }
-
-    /// The word a notice uses: `Revised`, `Removed`, or `Merged`.
-    pub fn notice_word(self) -> &'static str {
-        match self {
-            Self::Revised => "Revised",
-            Self::Removed => "Removed",
-            Self::Merged => "Merged",
-        }
-    }
 }
 
 /// One revision whose own book is active.
@@ -547,16 +538,20 @@ mod tests {
 
     #[test]
     fn removed_and_merged_revisions_keep_their_label_and_leave_the_list() {
-        for (revision, label, word) in [
-            ("ref/feat/power-attack/eitr", "removed", "Removed"),
-            ("ref/feat/mobility/eitr", "merged", "Merged"),
+        for (revision, label, kept) in [
+            (
+                "ref/feat/power-attack/eitr",
+                "removed",
+                RevisionLabel::Removed,
+            ),
+            ("ref/feat/mobility/eitr", "merged", RevisionLabel::Merged),
         ] {
             let graph = relations(&[(revision, Some(label), revision.trim_end_matches("/eitr"))]);
             let view = RevisionView::build(&graph, |_| true, |_| Some("the-elephant".into()));
             let active = view
                 .in_force(&id(revision.trim_end_matches("/eitr")))
                 .unwrap();
-            assert_eq!(active.label.notice_word(), word);
+            assert_eq!(active.label, kept);
             let rows = view.rows(|_| true);
             assert!(rows.hides(&id(revision)));
             assert!(rows.hides(&id(revision.trim_end_matches("/eitr"))));

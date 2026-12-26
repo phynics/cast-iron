@@ -64,15 +64,6 @@ pub fn current_option<'a>(
         .find(|option| option.value.eq_ignore_ascii_case(value))
 }
 
-/// The button's text: `Type: All types`, or `Type: Combat` once a choice narrows the list.
-pub fn trigger_text(spec: &MenuSpec, current: Option<&MenuOption>) -> String {
-    format!(
-        "{}: {}",
-        spec.group,
-        current.map_or(spec.all_label, |option| option.label.as_str())
-    )
-}
-
 /// The options whose label contains `query`, folded as the search folds text, in their given order.
 pub fn matching<'a>(options: &'a [MenuOption], query: &str) -> Vec<&'a MenuOption> {
     let query = normalize(query);
@@ -793,14 +784,6 @@ mod tests {
         assert!(!needs_find(0));
         assert!(!needs_find(10));
         assert!(needs_find(11));
-    }
-
-    #[test]
-    fn the_button_says_the_group_and_the_value() {
-        let options = options();
-        assert_eq!(trigger_text(&TYPE, None), "Type: All types");
-        let combat = current_option(&options, Some("Combat"));
-        assert_eq!(trigger_text(&TYPE, combat), "Type: Combat");
     }
 
     #[test]

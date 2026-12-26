@@ -4,7 +4,7 @@
 use crate::book_presets::{self, Change};
 use crate::content_cache;
 use crate::diagnostics::{self, IndexLoad};
-use crate::discovery::{CountedKey, DiscoveryCache, PerRevision, count_kinds};
+use crate::discovery::{CountedKey, DiscoveryCache, PerRevision};
 use crate::graph::{BookLookup, Relations};
 use crate::gunzip;
 use crate::install;
@@ -33,7 +33,7 @@ use cast_iron_schema::{
     SpellLists, TRADES_FILE, TradeIndex, WeaponEntry, backlink_shard, backlink_shard_path,
     can_state_weapon,
 };
-use cast_iron_search::{Hit, IndexLoader, Query, SearchIndex};
+use cast_iron_search::{IndexLoader, SearchIndex};
 use futures::future::{LocalBoxFuture, Shared};
 use futures::{FutureExt, TryFutureExt};
 use js_sys::Uint8Array;
@@ -837,19 +837,6 @@ impl Library {
             .filter(move |s| s.kind == kind)
     }
 
-    pub fn entries_of_source<'a>(&'a self, source: &'a str) -> impl Iterator<Item = &'a EntryStub> {
-        self.0
-            .catalog
-            .entries
-            .iter()
-            .filter(move |s| membership::is_member(s, source))
-    }
-
-    /// Entry counts per kind, in `EntryKind::ALL` order, without empty kinds.
-    pub fn kind_counts(&self) -> Vec<(EntryKind, usize)> {
-        count_kinds(self.0.catalog.entries.iter().map(|stub| stub.kind))
-    }
-
     /// Totals per kind over the rows that the lists of the active books show. Reading them is
     /// cheap: only the first call after a change of books counts. The totals are without the
     /// revisions until something has loaded those ([`Self::revisions`]), and the reader of this
@@ -1090,11 +1077,6 @@ impl Library {
             }
         });
         Ok(index)
-    }
-
-    /// Runs a search against the local index.
-    pub async fn search(&self, query: &Query) -> Result<Vec<Hit>, LibraryError> {
-        Ok(self.search_index().await?.search(query))
     }
 
     pub async fn legal(&self) -> Result<Rc<LegalNotices>, LibraryError> {

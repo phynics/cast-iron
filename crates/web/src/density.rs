@@ -7,10 +7,6 @@ use crate::{store, theme};
 
 const MIRROR_KEY: &str = "cast-iron-spell-density";
 
-/// The radio group under Settings > Appearance. A spell list has no radio group: it switches with
-/// one text button.
-pub const SETTINGS_RADIO_GROUP: &str = "spell-density-settings";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Density {
     /// Two lines on a phone: name and school, then one fact line that ellipsises. One line where

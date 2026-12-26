@@ -138,6 +138,7 @@ pub fn others(
 }
 
 /// The whole line, for tests: `Other printings: Ultimate Equipment; Core Rulebook · Inactive`.
+#[cfg(test)]
 pub fn line_text(printings: &[Printing]) -> String {
     if printings.is_empty() {
         return String::new();

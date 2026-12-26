@@ -4,7 +4,7 @@
 //! group an option belongs to, which groups a class takes, and how many of a group's options the
 //! active books keep. They live here so the rules are tested without a browser.
 
-use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TradeIndex, TradeOp, TradeRow};
+use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TradeOp, TradeRow};
 use std::collections::HashSet;
 
 /// The group that holds `id`, if the index has one.
@@ -94,15 +94,10 @@ fn once_each<T: PartialEq>(items: Vec<T>) -> Vec<T> {
     kept
 }
 
-/// The muted archetype line for the entry `id`. `None` when the library has no trades for it.
-pub fn replaces_line(index: Option<&TradeIndex>, id: &EntryId) -> Option<String> {
-    replaces_line_of(index?.row(id)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cast_iron_schema::{OptionGroup, ReplacesIndex, ReplacesRow, Trade};
+    use cast_iron_schema::{OptionGroup, ReplacesIndex, ReplacesRow, Trade, TradeIndex};
 
     fn id(value: &str) -> EntryId {
         EntryId::parse(value).unwrap()
@@ -302,18 +297,11 @@ mod tests {
             ],
         };
         assert_eq!(
-            replaces_line(Some(&replaces), &id("ref/arc-wizard/scrollmaster")),
+            replaces_line_of(&replaces.entries[1]),
             Some("Replaces Arcane bond, 10th-level bonus feat".to_string())
         );
         // A row that only alters has no Replaces line.
-        assert_eq!(
-            replaces_line(Some(&replaces), &id("ref/arc-wizard/empty")),
-            None
-        );
-        assert_eq!(
-            replaces_line(None, &id("ref/arc-wizard/scrollmaster")),
-            None
-        );
+        assert_eq!(replaces_line_of(&replaces.entries[0]), None);
     }
 
     #[test]
@@ -327,7 +315,7 @@ mod tests {
         };
         let index = TradeIndex::from_replaces(older);
         assert_eq!(
-            replaces_line(Some(&index), &id("ref/arc-wizard/scrollmaster")),
+            replaces_line_of(&index.entries[0]),
             Some("Replaces Arcane bond".to_string())
         );
         // No feature: a compatibility filter has nothing to compare, so it must not match.

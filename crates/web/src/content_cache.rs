@@ -167,14 +167,6 @@ pub async fn stream_gunzip(
     crate::js::FileStream::gunzip(cache, &url(path)).await
 }
 
-/// True when the cache holds the file. Does not read the body.
-pub async fn contains(cache: &Cache, path: &str) -> Result<bool, String> {
-    let found = JsFuture::from(cache.match_with_str(&url(path)))
-        .await
-        .map_err(|e| describe(&e))?;
-    Ok(!found.is_undefined())
-}
-
 /// The paths of the files a cache holds, without reading any body. Fewer than the real count is
 /// possible only when the browser dropped entries; the caller treats the answer as progress, not
 /// proof, because the installer re-verifies every file before it uses one.

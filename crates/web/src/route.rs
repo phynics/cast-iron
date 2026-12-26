@@ -373,6 +373,7 @@ impl Route {
     }
 
     /// A kind's A to Z list with one letter group open.
+    #[cfg(test)]
     pub fn browse_kind_letter(kind: EntryKind, letter: char) -> Self {
         Route::BrowseKind {
             kind,
@@ -399,6 +400,7 @@ impl Route {
     }
 
     /// The same list with a letter group open, keeping the rest.
+    #[cfg(test)]
     pub fn with_letter(&self, letter: char) -> Self {
         self.with_group(Some(GroupKey::Letter(letter)))
     }
@@ -1875,16 +1877,6 @@ pub fn replace(route: &Route) {
 /// gets its own scroll offset instead of the one of the page it replaces.
 pub fn replace_as_new_page(route: &Route) {
     replace_with_state(route, &wasm_bindgen::JsValue::NULL);
-}
-
-/// [`replace_as_new_page`], with `field` set to true as [`push_flagged`] does.
-pub fn replace_flagged(route: &Route, field: &str) {
-    let state = state_with(
-        &wasm_bindgen::JsValue::NULL,
-        field,
-        &wasm_bindgen::JsValue::TRUE,
-    );
-    replace_with_state(route, &state);
 }
 
 fn replace_with_state(route: &Route, state: &wasm_bindgen::JsValue) {

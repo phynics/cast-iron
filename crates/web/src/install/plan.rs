@@ -1,7 +1,9 @@
 //! The pure core of the installer: manifest validation, work scheduling, progress,
 //! the quota check, and the verification rule. No web types, so it is tested natively.
 
-pub use cast_iron_schema::manifest_check::{PlanError, REQUIRED_FILES, validate_manifest};
+#[cfg(test)]
+use cast_iron_schema::manifest_check::REQUIRED_FILES;
+pub use cast_iron_schema::manifest_check::{PlanError, validate_manifest};
 use cast_iron_schema::{ContentManifest, ManifestFile};
 use std::fmt;
 
@@ -231,10 +233,6 @@ impl InstallPlan {
         })
     }
 
-    pub fn manifest(&self) -> &ContentManifest {
-        &self.manifest
-    }
-
     pub fn file(&self, index: usize) -> &ManifestFile {
         &self.manifest.files[index]
     }
@@ -275,6 +273,7 @@ impl InstallPlan {
         Some(index)
     }
 
+    #[cfg(test)]
     pub fn is_complete(&self) -> bool {
         self.verified.iter().all(|&done| done)
     }

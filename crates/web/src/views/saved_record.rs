@@ -10,7 +10,6 @@ use crate::store;
 
 #[derive(Clone)]
 pub enum Failure {
-    Validation(String),
     Read(String),
     Retryable(String),
     Corrupt { message: String, raw: String },
@@ -149,7 +148,7 @@ impl Keeper {
             ),
             None => String::new(),
             Some(
-                Failure::Validation(message) | Failure::Read(message) | Failure::Retryable(message),
+                Failure::Read(message) | Failure::Retryable(message),
             ) => message.clone(),
             Some(Failure::Corrupt { .. }) => format!(
                 "Cast Iron couldn't read your saved {}. The data may be damaged or from a newer version.",

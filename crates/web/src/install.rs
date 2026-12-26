@@ -23,8 +23,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use web_sys::Cache;
 
-pub use plan::PlanError;
-
 /// Called as the installer moves: the phase it is in and the files and bytes verified so far.
 pub type Report<'a> = &'a dyn Fn(Phase, Progress);
 
@@ -507,14 +505,6 @@ pub async fn check_installed_with_cache(
         }
     }
     Ok((manifest, cache))
-}
-
-/// The boot check. Confirms that the active library's cache exists and holds every file of the
-/// manifest stored with it. Looks at presence only; "Verify library" re-hashes.
-pub async fn check_installed(active: &ActiveLibrary) -> Result<ContentManifest, String> {
-    check_installed_with_cache(active)
-        .await
-        .map(|(manifest, _)| manifest)
 }
 
 /// True when the cache already holds this file and its bytes verify. Never fails: any problem
