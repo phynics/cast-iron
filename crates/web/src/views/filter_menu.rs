@@ -628,7 +628,17 @@ pub fn MultiFilterMenuPanel(
                 let ticket = crate::focus_guard::FocusTicket::take();
                 let all_id = all_id.clone();
                 request_animation_frame(move || {
-                    if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
+                    if state.open.try_get_untracked() != Some(true) {
+                        return;
+                    }
+                    // A pending name edit replaces the URL on this same page. Even if that
+                    // invalidated the ticket, the original button can still own focus.
+                    if ticket.verdict() != crate::focus_guard::Verdict::Proceed
+                        && (ticket.reader_moved_focus()
+                            || !document()
+                                .active_element()
+                                .is_some_and(|el| el.id() == button_id(&spec)))
+                    {
                         return;
                     }
                     if find {

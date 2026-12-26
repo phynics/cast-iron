@@ -25,7 +25,6 @@ app = [
   "The library takes less space, but this update downloads the whole library once.",
   "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",
   "Choose an animal form from Beast Shape I, Beast Shape II or Polymorph and see which abilities the spell grants.",
-  "Keyboard focus stays on a checkbox you reach while a filter opens.",
   "Narrow a summon list by several creature types, sizes or abilities at once.",
   "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
@@ -37,6 +36,7 @@ app = [
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "Archetype counts show how many choices are visible and how many more fit your class.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
+  "Keyboard focus stays on a checkbox you reach while a filter opens.",
   "Tap a spell level to jump to another, or use the arrows.",
 ]
 library = []
