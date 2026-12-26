@@ -39,12 +39,14 @@ use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
 use crate::views::page_index::{OutLink, PageIndex};
-use crate::views::race_card::race_card;
+use crate::views::race_card::{CardName, race_card};
+use crate::views::race_cart::{self, RacePage};
 use crate::views::race_traits;
 use crate::views::recent;
 use crate::views::related::{Indexes, RACE_PANEL, Related, needs};
 use crate::views::rich::{
-    RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts, plain_text,
+    self, RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts,
+    plain_text,
 };
 use crate::views::search::facet_label;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
@@ -416,6 +418,8 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     // The index files that this kind of entry shows panels from load with it, so that the panels
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
+    let race_session = use_context::<race_cart::Session>();
+    let link = route::use_route().get_untracked().arch().race.picks;
     let entry = local_resource(async move {
         let entry = fetch_library.entry(&fetch_id).await?;
         let wanted = needs(entry.kind);
@@ -500,6 +504,16 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
         indexes.printings = other_printings(&fetch_library, &entry, &indexes).await;
         if entry.kind == EntryKind::Race {
             indexes.listed = race_traits::read_listed(&fetch_library, &entry).await;
+            match fetch_library.race_facts().await {
+                Ok(facts) => indexes.race = facts.and_then(|facts| facts.of(&entry.id).cloned()),
+                Err(error) => leptos::logging::warn!("the cart of the race is off: {error}"),
+            }
+            if let (Some(record), Some(session)) = (&indexes.race, race_session)
+                && (session.refreshed(&fetch_library, &entry.id, &link).await || at_place)
+            {
+                let ids = race_cart::text_ids(record);
+                indexes.race_texts = race_traits::read_bodies(&fetch_library, &ids).await;
+            }
             if at_place {
                 let relations = indexes.relations.as_deref();
                 let ids = race_traits::panel_traits(&entry.id, relations, indexes.listed.as_ref());
@@ -1188,28 +1202,51 @@ fn EntryView(
         }
     };
     // A race page opens with its card, and each standard trait has a heading of its own (#1084).
+    let mut race_inserts = Vec::new();
+    let mut race_page = None;
     let (page_head, rendered_body, race_features) = match kind == EntryKind::Race && !hide_body {
         true => {
             let layout = race_sections::lay_out(&rendered_body, indexes.listed.as_ref());
-            let summary = race_summary::read(&layout.traits);
-            let panel = race_traits::panel_traits(
-                &entry.id,
-                indexes.relations.as_deref(),
-                indexes.listed.as_ref(),
-            );
-            let rows = race_sections::index_rows(
-                &entry.title,
-                &layout.body,
-                (!panel.is_empty()).then_some((panel.len(), RACE_PANEL)),
-            );
-            let index = page_index::worth_an_index(&rows).then(|| {
-                view! { <PageIndex id=entry.id.clone() book=book.clone() rows out=None /> }
-            });
-            let has_index = index.is_some();
-            let card = race_card(&summary, &layout.traits, &entry.id, book.as_ref());
-            let features = layout.features();
-            let head = view! { {card}{index} }.into_any();
-            (Some((head, has_index)), layout.body, Some(features))
+            // With the facts of the race the reader can pick alternate traits (#1104).
+            race_page = indexes
+                .race
+                .as_ref()
+                .and_then(|race| RacePage::new(&library, &entry, race, &layout, book.as_ref()));
+            if let Some(page) = race_page {
+                let (body, inserts) = page.body();
+                race_inserts = inserts;
+                (Some((page.head(), true)), body, Some(Vec::new()))
+            } else {
+                let summary = race_summary::read(&layout.traits);
+                let panel = race_traits::panel_traits(
+                    &entry.id,
+                    indexes.relations.as_deref(),
+                    indexes.listed.as_ref(),
+                );
+                let rows = race_sections::index_rows(
+                    &entry.title,
+                    &layout.body,
+                    (!panel.is_empty()).then_some((panel.len(), RACE_PANEL)),
+                );
+                let index = page_index::worth_an_index(&rows).then(|| {
+                    view! { <PageIndex id=entry.id.clone() book=book.clone() rows out=None /> }
+                });
+                let has_index = index.is_some();
+                let names: Vec<CardName> = summary
+                    .others
+                    .iter()
+                    .filter_map(|at| layout.traits.get(*at))
+                    .map(|item| CardName {
+                        name: item.name.clone(),
+                        anchor: item.anchor.clone(),
+                        chosen: false,
+                    })
+                    .collect();
+                let card = race_card(&summary, &[], &names, &entry.id, book.as_ref());
+                let features = layout.features();
+                let head = view! { {card}{index} }.into_any();
+                (Some((head, has_index)), layout.body, Some(features))
+            }
         }
         false => {
             let head = class_head.map(|(head, has_index)| (head.into_any(), has_index));
@@ -1217,6 +1254,7 @@ fn EntryView(
         }
     };
     let mut body_inserts = class_inserts;
+    body_inserts.append(&mut race_inserts);
     if entry.id.as_str() == animal_companion::OVERVIEW
         && !hide_body
         && crate::library::manifest_has_file(
@@ -1322,8 +1360,15 @@ fn EntryView(
     if kind == EntryKind::Race && !hide_body {
         let at_place = live_anchor.is_some() || route::returns_below_top();
         let relations = indexes.relations.as_deref();
-        let ids = race_traits::panel_traits(&entry.id, relations, indexes.listed.as_ref());
-        indexes.trait_texts = Some(race_traits::load(&library, ids, at_place));
+        if let (Some(page), Some(race)) = (race_page, &indexes.race) {
+            let ids = race_cart::text_ids(race);
+            let known = indexes.race_texts.take();
+            page.set_texts(race_traits::load(&library, ids, known, at_place));
+            indexes.race_list = Some(Callback::new(move |()| page.list().into_any()));
+        } else {
+            let ids = race_traits::panel_traits(&entry.id, relations, indexes.listed.as_ref());
+            indexes.trait_texts = Some(race_traits::load(&library, ids, None, at_place));
+        }
     }
     if let Some(section) = live.section()
         && live_anchor.is_none()
@@ -1566,9 +1611,9 @@ fn options_inserts(
     entry: &RuleEntry,
     book: &Option<String>,
     groups: Vec<cast_iron_schema::OptionGroup>,
-) -> Vec<(usize, Callback<(), AnyView>)> {
+) -> rich::Inserts {
     let named: Vec<&cast_iron_schema::OptionGroup> = groups.iter().collect();
-    let mut inserts: Vec<(usize, Callback<(), AnyView>)> = Vec::new();
+    let mut inserts: rich::Inserts = Vec::new();
     for link in option_list::option_links(body, entry.id.as_str(), &entry.title, &named) {
         let Some(group) = groups.iter().find(|group| group.slug == link.group) else {
             continue;

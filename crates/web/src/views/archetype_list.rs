@@ -165,6 +165,7 @@ pub fn ArchetypeList(
                     keep,
                     with,
                     options: route.with(|route| route.arch().options),
+                    race: Default::default(),
                 },
             },
         )

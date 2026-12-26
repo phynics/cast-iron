@@ -503,6 +503,7 @@ fn Reader(library: Library) -> impl IntoView {
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
     views::encounter::Session::provide();
+    views::race_cart::Session::provide();
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new
@@ -543,7 +544,9 @@ fn Reader(library: Library) -> impl IntoView {
             // So does choosing an archetype filter on the class page that is on screen.
             || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
             // So does choosing a group or a filter in the Options section (#739).
-            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route));
+            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route))
+            // So does narrowing the alternate traits of a race (#1104).
+            || previous.as_ref().is_some_and(|p| p.only_race_differs(&route));
         // A burst can leave us at the same address on a different history entry (#778).
         // That entry gets its own arrival, including its own Back/Forward offset.
         let within_search =

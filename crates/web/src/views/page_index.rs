@@ -399,7 +399,7 @@ pub fn PageIndex(
                 view! { <span class="jump-count">{level}{text}</span> }
             });
             view! {
-                <a href=href aria-current=move || is_current().then_some("true") on:click=choose>
+                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true") on:click=choose>
                     <span>{row.name.clone()}{tag}</span>
                     " "
                     {note}

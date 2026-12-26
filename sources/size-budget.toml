@@ -142,4 +142,7 @@ largest_file_bytes = 30970000
 # 4,784,755 bytes.
 # The note on the lines of a creature's stat block (#1155): the match of a line to its terms, the reader of
 # their texts, and the note with its place. Added 34,810 bytes; measured 4,819,565 bytes.
-wasm_bytes = 4825000
+# Alternate racial traits in a cart (#1104): the calculation (20 KB), the reader of the race facts (20 KB), the
+# cart, the list and the race page that draws itself again after each pick (80 KB), and the framework code that
+# they are the first to use. Added 171,468 bytes to the 4,819,565 of main; measured 4,991,033 bytes.
+wasm_bytes = 4996000
