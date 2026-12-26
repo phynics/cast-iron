@@ -22,6 +22,7 @@ version = "1.6.0"
 corpus = "v1.0.0"
 app = [
   "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",
+  "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
 ]
 library = []
