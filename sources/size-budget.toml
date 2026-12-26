@@ -184,4 +184,6 @@ largest_file_bytes = 30860000
 # limit add 33,984 bytes. Measured 5,471,748 bytes.
 # A shared creature filter draft, type and range guidance and missing CR links (#1226, #1227,
 # #1230) add 7,286 bytes. Measured 5,479,034 bytes. Keep about 4 KB of room.
-wasm_bytes = 5483100
+# Sharing a rule or heading and reading verified entries before installation (#1257)
+# add 41,614 bytes over 5,479,034. Measured 5,520,648 bytes. Keep about 4 KB of room.
+wasm_bytes = 5524700
