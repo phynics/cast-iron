@@ -450,6 +450,8 @@ fn page(
         )
     };
     let row = controls_row(&controls, filters, field);
+    let wide = super::util::at_least_64rem();
+    let rail = strip.is_some();
     let strip = strip.map(|spec| {
         // The groups of classes and races have an order of their own.
         let ordered: Option<crate::views::list_controls::Ordered> = match kind {
@@ -457,8 +459,13 @@ fn page(
             EntryKind::Race => Some(|values| categories::order_groups(EntryKind::Race, values)),
             _ => None,
         };
-        let strip = field_strip(&controls, spec, ordered);
-        view! { <div class="list-side">{strip}{several(&controls, spec)}</div> }
+        let controls = controls.clone();
+        move || {
+            (kind == EntryKind::Creature || wide.get()).then(|| {
+                let strip = field_strip(&controls, spec, ordered);
+                view! { <div class="list-side">{strip}{several(&controls, spec)}</div> }
+            })
+        }
     });
     let mut links: Vec<(&'static str, Route)> = Vec::new();
     for lens in categories::lenses(kind) {
@@ -843,7 +850,7 @@ fn page(
             .map(|(id, title)| vec![Crumb::new(title, book_route(library, id))])
             .unwrap_or_default()
     };
-    let has_strip = strip.is_some();
+    let has_strip = move || rail && (kind == EntryKind::Creature || wide.get());
     let is_narrowed = Memo::new(move |_| narrowed());
     view! {
         <div class="wide list-page" class:encounter-list=adds>
@@ -860,7 +867,7 @@ fn page(
                 {strip}
                 <div class="list-main">
                     {row}
-                    <p class="muted list-count" class:sr-only=move || !is_narrowed.get()
+                    <p class="muted list-count" class:sr-only=move || !is_narrowed.get() && (kind == EntryKind::Creature || wide.get())
                         role="status" aria-live="polite">{count_line}</p>
                     <p class="muted list-note" role="status">{left_out}</p>
                     {body}

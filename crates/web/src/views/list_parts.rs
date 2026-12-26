@@ -344,10 +344,11 @@ fn element_at(list: &web_sys::NodeList, at: u32) -> Option<web_sys::Element> {
     list.item(at)?.dyn_into().ok()
 }
 
-/// The first heading or row that starts in the view or below it. They are in the order of the page,
+/// The first group or row that starts in the view or below it. A pinned heading would move
+/// independently of its rows, so measure its group. They are in the order of the page,
 /// so a few reads find it among a thousand.
 fn first_in_view(list: &web_sys::HtmlElement) -> Option<web_sys::Element> {
-    let all = list.query_selector_all(".level-head, .spell-row").ok()?;
+    let all = list.query_selector_all(".level-group, .spell-row").ok()?;
     let (mut low, mut high) = (0, all.length());
     while low < high {
         let at = (low + high) / 2;

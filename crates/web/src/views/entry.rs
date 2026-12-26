@@ -33,6 +33,7 @@ use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
 use crate::views::book_tier::Tier;
 use crate::views::class_card::{class_card, spell_box};
+use crate::views::class_cart::ClassPage;
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, EntryCrumbs, EntryFacts};
 use crate::views::entry_contents::{self, ArticleContents, resolve_anchor};
@@ -419,7 +420,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     // arrive with the text and nothing above the body moves afterwards. A file that is missing
     // or damaged only costs the panels.
     let race_session = use_context::<race_cart::Session>();
-    let link = route::use_route().get_untracked().arch().race.picks;
+    let link = route::use_route().get_untracked().arch().cart.picks;
     let entry = local_resource(async move {
         let entry = fetch_library.entry(&fetch_id).await?;
         let wanted = needs(entry.kind);
@@ -473,6 +474,26 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             match fetch_library.trades().await {
                 Ok(found) => indexes.trades = found,
                 Err(error) => leptos::logging::warn!("replacement lines are off: {error}"),
+            }
+        }
+        if entry.kind == EntryKind::Class
+            && let Some(relations) = indexes.relations.as_deref()
+        {
+            let ids: Vec<_> = relations
+                .sources_of(&entry.id, RelationKind::Archetype)
+                .into_iter()
+                .cloned()
+                .collect();
+            if !ids.is_empty() {
+                match fetch_library
+                    .read_entries(&ids, crate::class_build::additions)
+                    .await
+                {
+                    Ok(texts) => indexes.archetype_texts = texts,
+                    Err(error) => {
+                        leptos::logging::warn!("the archetype texts could not be read: {error}")
+                    }
+                }
             }
         }
         if entry.kind == EntryKind::Class && also_available::has_line(&entry.body) {
@@ -1018,6 +1039,7 @@ fn EntryView(
     // leave the body, so no fact shows twice; every other paragraph stays.
     let is_class = matches!(kind, EntryKind::Class | EntryKind::PrestigeClass);
     let mut named = Vec::new();
+    let mut class_page = None;
     let mut archetype_count = 0;
     let (class_head, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
         && !hide_body
@@ -1115,6 +1137,15 @@ fn EntryView(
                         .map(|listed| (favored_at, listed.races.len())),
                 },
             );
+            if folded_key.is_some() && !indexes.archetype_texts.is_empty() {
+                class_page = Some(ClassPage::new(
+                    &entry,
+                    &rows,
+                    &body,
+                    &index,
+                    std::mem::take(&mut indexes.archetype_texts),
+                ));
+            }
             let index = page_index::worth_an_index(&index).then(|| {
                 let out = list.map(|(list, borrowed)| OutLink {
                     name: match borrowed {
@@ -1124,7 +1155,14 @@ fn EntryView(
                     count: fmt::count(crate::graph::list_total(list)),
                     href: Route::spell_list(list.name.clone(), None).href(),
                 });
-                view! { <PageIndex page=Page::Entry { id: entry.id.clone(), book: book.clone() } rows=index out /> }
+                let page = Page::Entry {
+                    id: entry.id.clone(),
+                    book: book.clone(),
+                };
+                match class_page {
+                    Some(cart) => cart.side(page, index, out),
+                    None => view! { <PageIndex page rows=index out /> }.into_any(),
+                }
             });
             let mut inserts = match option_groups.is_empty() {
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
@@ -1159,11 +1197,12 @@ fn EntryView(
             let slot = folded_key.map(|key| {
                 (
                     key,
-                    archetype_list(&entry, &book, rows, &body, "class feature"),
+                    archetype_list(&entry, &book, rows, &body, "class feature", class_page),
                 )
             });
             let has_index = index.is_some();
             let head = view! {
+                {class_page.map(ClassPage::mode)}
                 {class_card(&read.summary)}
                 {list.map(|(list, borrowed)| spell_box(list, borrowed))}
                 {index}
@@ -1182,7 +1221,7 @@ fn EntryView(
                 Some((body, key)) => {
                     indexes.archetypes_in_page = true;
                     archetype_count = rows.len();
-                    let list = archetype_list(&entry, &book, rows, &body, "feature");
+                    let list = archetype_list(&entry, &book, rows, &body, "feature", None);
                     let sections = Sections::with_archetypes_only(key.clone());
                     (None, body, Some(sections), Some((key, list)), Vec::new())
                 }
@@ -1472,7 +1511,7 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
@@ -1528,6 +1567,7 @@ fn archetype_list(
     rows: Vec<archetypes::Row>,
     body: &[Block],
     feature: &'static str,
+    cart: Option<ClassPage>,
 ) -> Callback<(), AnyView> {
     let (of, book) = (entry.id.clone(), book.clone());
     let features = archetypes::feature_options(&rows, &archetypes::feature_headings(body));
@@ -1538,6 +1578,7 @@ fn archetype_list(
                 book=book.clone()
                 feature
                 rows=rows.clone()
+                cart
                 features=features.clone()
             />
         }

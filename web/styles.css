@@ -7708,7 +7708,7 @@ html:has(.home-undo.has-status) {
   font-weight: 600;
 }
 
-.cart-mode + .race-card {
+.cart-mode + :is(.race-card, .class-card) {
   margin-top: 0;
 }
 
@@ -8978,11 +8978,56 @@ label.choice-row {
 /* `.arch-note` stays in the text colour: it is a rule about the reader's choice (#940). */
 .arch-row .arch-meta,
 .arch-row .arch-note,
+.arch-row .arch-reason,
 .opt-row .opt-meta {
   flex: 1 0 100%;
   margin: 0 0 var(--space-2);
   font-size: var(--step--1);
   overflow-wrap: break-word;
+}
+
+/* A class keeps the title link of the list and gives the cart action a separate target. */
+.arch-list {
+  container-type: inline-size;
+}
+
+.arch-list .arch-row[hidden],
+.entry .cart-mode[hidden] {
+  display: none;
+}
+
+.arch-row:has(.alt-btn) {
+  padding-inline-end: 6.75rem;
+  min-height: calc(var(--touch) + 2 * var(--space-2));
+}
+
+.arch-row .alt-btn {
+  z-index: 1;
+}
+
+.arch-row:has(.alt-btn) > a::after {
+  right: 6.75rem;
+}
+
+@container (max-width: 17rem) {
+  .arch-row:has(.alt-btn) {
+    padding-inline-end: 0;
+  }
+
+  .arch-row:has(.alt-btn) > a::after {
+    right: 0;
+    bottom: calc(var(--touch) + var(--space-2));
+  }
+}
+
+.progression-table s {
+  color: var(--ink-muted);
+}
+
+.rich .feature-head:has([id^="h-pick-"]) .power-name,
+.progression-table a[href*="a=pick-"] {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .arch-unchecked {
@@ -12619,10 +12664,6 @@ button.cast-cell:enabled {
   --strip-h: calc(var(--touch) + 2 * var(--space-2) + 1px);
 }
 
-.spell-list-page .list-parts {
-  --strip-h: calc(3.25rem + 2 * var(--space-2) + 1px);
-}
-
 :root[data-short="bars"] .list-page .list-parts {
   --strip-h: 0rem;
 }
@@ -12653,15 +12694,338 @@ button.cast-cell:enabled {
   scroll-margin-top: var(--strip-h);
 }
 
-/* A phone draws the numeral, and a screen reader hears `Level 3`. */
+/* A phone shows the name and the value together (#1230). The same fields switch
+   between parts of one draft in a sheet. */
+.named-fields,
+.part-choice {
+  position: sticky;
+  top: var(--pinned-top);
+  z-index: 3;
+  background: var(--bg);
+  padding-block: var(--space-2);
+}
+
+.named-fields:has(.field-row:empty),
+.named-fields[aria-busy="false"]:empty {
+  display: none;
+}
+
+.named-fields[aria-busy="true"] {
+  min-height: 4.5rem;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--control-edge);
+}
+
+.field-row > .named-field {
+  border: 0;
+  border-radius: 0;
+}
+
+.named-field {
+  display: flex;
+  flex: 1 1 6rem;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  min-height: 3.35rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.3;
+  text-align: start;
+  cursor: pointer;
+}
+
+.named-field:first-child {
+  flex-grow: 2;
+  flex-basis: 8rem;
+}
+
+.named-field small {
+  padding-inline-end: 1.2rem;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.named-field > span {
+  width: 100%;
+  overflow-wrap: break-word;
+}
+
+.named-field > svg {
+  position: absolute;
+  inset: 0.4rem 0.45rem auto auto;
+  color: var(--ink-muted);
+}
+
+.named-field:hover,
+.named-field[aria-pressed="true"] {
+  background: var(--surface-2);
+}
+
+.named-field[aria-pressed="true"] {
+  box-shadow: inset 0 -3px var(--accent);
+}
+
+.named-field[aria-pressed] svg {
+  display: none;
+}
+
+.named-field[aria-pressed] small {
+  padding: 0;
+}
+
+.named-fields,
+.tool-sheet-body:has(> .field-row) {
+  container-type: inline-size;
+}
+
+/* A narrow line gives the first value its full width. At very large text
+   the fields scroll away so they cannot cover the list. */
+@container (max-width: 20.25rem) {
+  .field-row:has(> :nth-child(3)) > :first-child {
+    flex-basis: 100%;
+  }
+}
+
+@container (max-width: 15rem) {
+  .field-row > .named-field {
+    flex-basis: 100%;
+  }
+}
+
+/* At 200% text keep room for a choice between the tabs and the actions. */
+.tool-sheet:has(> .tool-sheet-body > .field-row) {
+  container: named-sheet / inline-size;
+}
+
+@container named-sheet (max-width: 15rem) {
+  .tool-sheet-head::before {
+    display: none;
+  }
+
+  .tool-sheet-head {
+    min-block-size: 0;
+    padding-block: var(--space-1);
+  }
+
+  .field-row > .named-field {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    align-items: center;
+    padding-block: 0;
+    min-height: 44px;
+  }
+
+  .named-field > span {
+    width: auto;
+  }
+
+  .tool-sheet-body {
+    padding-inline: var(--space-2);
+  }
+
+  .sheet-values .choice-row {
+    padding-block: 2px;
+  }
+
+  .tool-sheet-foot button,
+  input.filter-find-input {
+    min-height: 44px;
+    padding-inline: var(--space-1);
+  }
+}
+
+.field-on > span,
+.single-choices .jump[aria-current] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.named-field:focus-visible,
+.single-choices .jump:focus-visible {
+  outline-offset: -3px;
+}
+
+.part-choice > button {
+  width: 100%;
+}
+
+.single-choices {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.single-choices > li {
+  border: 0;
+  border-bottom: var(--border);
+  padding: 0;
+}
+
+.single-choices .jump {
+  width: 100%;
+  padding: var(--space-1) 0;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.single-choices .jump::before {
+  content: "";
+  width: 1rem;
+}
+
+.single-choices .jump[aria-current]::before {
+  width: 0.8rem;
+  height: 0.45rem;
+  margin: -0.2rem 0.1rem 0;
+  border-inline-start: 2px solid;
+  border-block-end: 2px solid;
+  transform: rotate(-45deg);
+}
+
+.single-choices .jump > span:first-child {
+  flex: 1 1 min(6rem, 100% - 2rem);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.single-choices .jump-count {
+  margin-left: auto;
+}
+
+.single-choices .jump:disabled,
+.level-head button:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+  opacity: 0.65;
+}
+
+.tool-sheet-body > .field-row {
+  margin-bottom: var(--space-2);
+}
+
+.tool-sheet-body:has(> .field-row) {
+  container-name: filter-panel;
+  height: 60dvh;
+}
+
 @media (max-width: 63.99rem) {
-  .level-strip .lvl-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .list-controls:has(.named-fields) {
+    display: contents;
+  }
+
+  .list-controls:has(.named-fields) > .list-filter {
+    margin-top: var(--space-2);
+  }
+
+  :root:not([data-short="bars"]) .search-parts:has(.part-choice) .results-region,
+  :root:not([data-short="bars"]) :is(
+    .list-page:not(.spell-list-page) .list-main:has(.named-fields),
+    .search-parts:has(.part-choice) .results-region,
+    .book-parts:has(.part-choice)
+  ) :is(a, button, input, select, summary, .letter-group) {
+    scroll-margin-top: calc(var(--fields-h, 0px) + var(--space-1));
+  }
+
+  /* The heading of a spell level takes the place of the fields while scrolling. */
+  :root:not([data-short="bars"]) .spell-list-page .list-main .spell-row :is(a, button) {
+    scroll-margin-top: calc(var(--level-h, var(--touch)) + var(--space-1));
+  }
+
+  .search-menus {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .search-menu,
+  .search-menu .filter-menu {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .search-menus .filter-btn {
+    max-width: min(16rem, 100%);
+  }
+
+  .search-menu-clear {
+    min-width: var(--touch);
+  }
+
+  .spell-list-page .named-fields,
+  :is(.named-fields, .part-choice, .level-head)[data-unpinned],
+  :root[data-short="bars"] :is(.part-choice, .named-fields, .level-head) {
+    position: static;
+  }
+
+  .spell-list-page .list-side {
+    display: none;
+  }
+
+  .spell-list-page .list-parts {
+    --strip-h: 0rem;
+  }
+
+  .level-head {
+    position: sticky;
+    top: var(--pinned-top);
+    z-index: 2;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0;
+    background: var(--bg);
+    border-bottom: var(--border);
+  }
+
+  .level-head button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch);
+    min-height: var(--touch);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .level-head .level-pick {
+    flex: 1 1 10rem;
+    padding-inline: var(--space-2);
+    border: 1px solid var(--control-edge);
+    border-radius: var(--radius);
+    flex-wrap: wrap;
+    justify-content: start;
+    gap: var(--space-2);
+  }
+
+  .level-arrow {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  .spell-list-page .list-main .level-head button {
+    scroll-margin-top: 0;
   }
 }
 

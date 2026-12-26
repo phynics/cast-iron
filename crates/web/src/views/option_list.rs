@@ -93,16 +93,13 @@ fn scrolled() -> f64 {
 
 /// How far down the page the sticky bars cover the view: the masthead and the bar of the page's
 /// index, less the bars that scroll away in a short view. A wide page has no index bar.
-/// The strip of a spell list sticks under the masthead while it is a row.
-const LEVEL_STRIP: &str = ".list-side[data-row] .level-strip";
-
 pub fn covered_to() -> f64 {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return 0.0;
     };
     let bars: &[&str] = match pinned() {
-        Pinned::All => &["header.app-header", ".page-index-bar", LEVEL_STRIP],
-        Pinned::SubBar => &[".page-index-bar", LEVEL_STRIP],
+        Pinned::All => &["header.app-header", ".page-index-bar"],
+        Pinned::SubBar => &[".page-index-bar"],
         Pinned::Nothing => &[],
     };
     bars.iter()

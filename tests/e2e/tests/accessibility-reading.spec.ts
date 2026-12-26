@@ -204,9 +204,10 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   expect(reachedLastChapter, "the walk goes through all the chapters before it ends").toBe(true);
   expect(scrolled).toBeGreaterThan(0);
 
-  // M2: a focused kind of the search is fully visible in its strip.
+  // M2: a focused kind of the search is fully visible in its sheet.
   await page.goto("#/search?q=fire");
-  const strip = searchStrip(page).locator(".jump");
+  await searchStrip(page).getByRole("button").click();
+  const strip = page.locator("dialog[open] .single-choices .jump");
   const spells = strip.nth(1);
   await expect(spells).toBeVisible();
   await strip.first().focus();
@@ -219,11 +220,12 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   await settle();
   await expect.poll(async () => {
     const pill = (await spells.boundingBox())!;
-    const scroller = (await searchStrip(page).boundingBox())!;
+    const scroller = (await page.locator("dialog[open] .tool-sheet-body").boundingBox())!;
     return {
       insideScroller: pill.x >= scroller.x - 0.5 && pill.x + pill.width <= scroller.x + scroller.width + 0.5,
     };
   }).toEqual({ insideScroller: true });
+  await page.keyboard.press("Escape");
 
   // L7: the diagnostics way back and the book page's legal line keep a 44 px target. The hit
   // area is the link's box including its ::after, so probe the point 20 px below the text's
@@ -413,9 +415,9 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("#/spells/Wizard/3");
-    await expect(page.locator(".filter-btn").first()).toBeVisible();
-    await expect(page.locator(".level-strip .lvl").first()).toBeVisible();
-    const controls: Record<string, string> = { "filter button": ".filter-btn", "level tab": ".level-strip a.lvl:not([aria-current])" };
+    await expect(page.locator(".named-field").first()).toBeVisible();
+    await expect(page.locator(".level-pick").first()).toBeVisible();
+    const controls: Record<string, string> = { "school field": ".named-fields > .field-row", "level picker": ".level-pick" };
     for (const [name, selector] of Object.entries(controls)) {
       const { border, width } = await edge(selector);
       expect(width, `${name} has a border`).not.toBe("0px");
@@ -423,9 +425,9 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
       expect(ratio, `${name} edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
     }
     await page.goto("#/search?q=fire");
-    const pill = page.locator(".search-strip .jump:not([aria-current])").first();
+    const pill = page.locator(".part-choice .named-field").first();
     await expect(pill).toBeVisible();
-    const { border } = await edge(".search-strip .jump:not([aria-current])");
+    const { border } = await edge(".part-choice .named-field");
     const ratio = contrastRatio(border, await pageGround());
     expect(ratio, `kind edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
   }
@@ -538,7 +540,7 @@ test("Keyboard focus going up a letter page stays clear of the bar over the rows
       await page.keyboard.press("Shift+Tab");
       const { top, bar } = await page.evaluate(() => ({
         top: document.activeElement!.getBoundingClientRect().top,
-        bar: document.querySelector(innerWidth < 1024 ? ".list-strip" : "header.app-header")!.getBoundingClientRect().bottom,
+        bar: document.querySelector(innerWidth < 1024 ? ".named-fields" : "header.app-header")!.getBoundingClientRect().bottom,
       }));
       expect(top, `step ${step} at ${width} px`).toBeGreaterThanOrEqual(bar - 1);
     }
@@ -653,7 +655,7 @@ test("Large text gives a field and a name the room that the control beside it to
   await expect(page.locator(".spell-name").first()).toBeVisible();
   await allSpellRows(page);
   expect(await cut(".spell-name")).toEqual([]);
-  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.locator(".named-fields").getByRole("button", { name: /^More/ }).click();
   await page.getByRole("button", { name: "Compact", exact: true }).click();
   await page.keyboard.press("Escape");
   expect(await cut(".spell-name")).toEqual([]);
@@ -678,7 +680,10 @@ test("Large text gives a field and a name the room that the control beside it to
   await expect(chapterLinks(page).first()).toBeVisible();
   expect(await overflow(), "a book of chapters").toBeLessThanOrEqual(0);
   expect(await cut(".book-rows a > span")).toEqual([]);
-  expect(await cut(".book-strip .jump > span")).toEqual([]);
+  await page.locator(".part-choice button").click();
+  await expect(page.locator("dialog[open] .jump").first()).toBeVisible();
+  expect(await cut(".single-choices .jump > span")).toEqual([]);
+  await page.keyboard.press("Escape");
   await page.goto("#/entry/ref/class/wizard");
   await expect(page.locator("h1")).toBeVisible();
   expect(await splitWords(page, "h1")).toEqual([]);
@@ -692,9 +697,9 @@ test("Large text gives a field and a name the room that the control beside it to
 
   // The sheet of the filters shows its first choice.
   await page.goto("#/browse/kind/spell");
-  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.locator(".named-fields").getByRole("button", { name: /^School/ }).click();
   // The top pixel of the first row lies under the border of its list.
-  await expect(page.locator("dialog[open]").locator(".sheet-chip, .tool-row").first()).toBeInViewport({ ratio: 0.98 });
+  await expect(page.locator("dialog[open]").locator(".choice-row").first()).toBeInViewport({ ratio: 0.98 });
 });
 
 test("Large text in a short view lets the pinned bars scroll away with the page (#979)", async ({ page }) => {
@@ -717,7 +722,7 @@ test("Large text in a short view lets the pinned bars scroll away with the page 
     return 1 - covered.reduce((sum, each) => sum + each, 0) / innerHeight;
   }, bar);
   const pages = [
-    { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".list-strip" },
+    { route: "#/browse/kind/spell", ready: ".entry-list li", bar: ".named-fields" },
     { route: "#/entry/ref/class/wizard", ready: ".progression-table", bar: ".page-index-bar" },
   ];
   for (const { route, ready, bar } of pages) {
