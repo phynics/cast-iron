@@ -1462,6 +1462,7 @@ fn EntryView(
             {facts}
             {combines}
             {use_weapon}
+            {crate::views::summon::opener(&entry)}
         </header>
         {disabled_book.then(|| off_notice(&library, &entry.id))}
         {revision_notice}
