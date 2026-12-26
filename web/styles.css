@@ -615,6 +615,13 @@ progress {
   margin-bottom: var(--space-3);
 }
 
+/* The panel, or the row around it, is the box already. */
+.install-panel .error {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
 .install-panel .btn {
   width: 100%;
 }

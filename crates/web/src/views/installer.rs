@@ -33,7 +33,7 @@ pub struct InstallNotice {
 
 /// The masthead, heading and footer that the screens before the first library share.
 #[component]
-fn InstallerFrame(children: Children) -> impl IntoView {
+fn InstallerFrame(heading: &'static str, children: Children) -> impl IntoView {
     view! {
         <div class="app app-install">
             <header class="app-header">
@@ -43,11 +43,7 @@ fn InstallerFrame(children: Children) -> impl IntoView {
                 </span>
             </header>
             <main id="main" tabindex="-1" class="install-main">
-                <h1>"Install the rules library"</h1>
-                <p class="lede">
-                    "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
-                    "It needs to download its library once. After that it works without a connection."
-                </p>
+                <h1>{heading}</h1>
                 {children()}
             </main>
             <footer class="app-footer">
@@ -59,11 +55,24 @@ fn InstallerFrame(children: Children) -> impl IntoView {
     }
 }
 
-/// The first-run screen.
+/// The first-run screen. An address or a browser that cannot finish an install gets the reason
+/// and no word of a download (#1048, #1187).
 #[component]
 pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
+    if let Some(reason) = plan::install_blocker(js::browser_features()) {
+        return view! {
+            <InstallerFrame heading="Cast Iron can't be installed here">
+                <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
+            </InstallerFrame>
+        }
+        .into_any();
+    }
     view! {
-        <InstallerFrame>
+        <InstallerFrame heading="Install the rules library">
+            <p class="lede">
+                "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
+                "It needs to download its library once. After that it works without a connection."
+            </p>
             {notice.map(|notice| view! {
                 <p class="notice" role="status">{notice.text}</p>
                 {notice.detail.map(recovery_details)}
@@ -71,6 +80,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
             <InstallPanel mode=InstallMode::Fresh />
         </InstallerFrame>
     }
+    .into_any()
 }
 
 /// The first-run screen of a second tab while the first one downloads. It offers no download of
@@ -79,7 +89,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
 pub fn OtherTabScreen() -> impl IntoView {
     use_app().follow_other_tab();
     view! {
-        <InstallerFrame>
+        <InstallerFrame heading="Download in progress">
             <p class="notice" role="status" data-testid="install-other-tab">
                 "Another tab is downloading the library. Keep that tab open. This page continues on its own when the download ends."
             </p>
@@ -90,23 +100,12 @@ pub fn OtherTabScreen() -> impl IntoView {
 const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. The Home Screen app may need its own library download, and stars saved in Safari may not carry over.";
 
 /// Fetches the manifest (unless given one), offers the download, runs it, and reports progress.
+/// An update is offered everywhere: its library was installed here.
 #[component]
 pub fn InstallPanel(
     mode: InstallMode,
     #[prop(optional)] manifest: Option<ContentManifest>,
 ) -> impl IntoView {
-    // A first install that this address or browser cannot finish is not offered (#1048). An
-    // update stays as it is: its library was installed here.
-    if mode == InstallMode::Fresh
-        && let Some(reason) = plan::install_blocker(js::browser_features())
-    {
-        return view! {
-            <section class="install-panel" aria-label="Library installer">
-                <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
-            </section>
-        }
-        .into_any();
-    }
     let app = use_app();
     let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
     let (phase, progress) = match updates {
@@ -219,20 +218,14 @@ pub fn InstallPanel(
                         let before = !device.standalone() && device.ios_safari();
                         let aside = !device.standalone() && !device.ios_safari();
                         view! {
-                            {if resume {
-                                view! {
-                                    <p data-testid="install-kept">{format!(
-                                        "{} of {} files ({}) are already on this device.",
-                                        kept.files_done,
-                                        kept.files_total,
-                                        fmt::bytes(kept.bytes_done)
-                                    )}</p>
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <p>"Download the library once. After that, you can use it offline."</p>
-                                }.into_any()
-                            }}
+                            {resume.then(|| view! {
+                                <p data-testid="install-kept">{format!(
+                                    "{} of {} files ({}) are already on this device.",
+                                    kept.files_done,
+                                    kept.files_total,
+                                    fmt::bytes(kept.bytes_done)
+                                )}</p>
+                            })}
                             {before.then(|| view! {
                                 <p class="install-guidance"><strong>"On iPhone?"</strong>" "{IOS_GUIDANCE}</p>
                             })}
@@ -296,5 +289,4 @@ pub fn InstallPanel(
             <div class="sr-only" role="status" aria-live="polite" data-testid="install-announce">{announce}</div>
         </section>
     }
-    .into_any()
 }
