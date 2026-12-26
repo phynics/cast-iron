@@ -2886,7 +2886,15 @@ pub fn scroll_to_anchor_with(anchor: &str, focus: bool) -> bool {
     };
     open_enclosing_disclosure(&element);
     mark_scroll();
-    element.scroll_into_view();
+    // A sticky level heading can be a whole spell list away from its
+    // original position. Scroll its section but keep focus on the heading.
+    if element.class_list().contains("level-head")
+        && let Some(group) = element.parent_element()
+    {
+        group.scroll_into_view();
+    } else {
+        element.scroll_into_view();
+    }
     mark_landing(Stop::Anchor(anchor.to_string()), &element);
     if focus {
         focus_start(&element);

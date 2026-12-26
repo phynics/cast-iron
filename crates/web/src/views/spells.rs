@@ -434,13 +434,6 @@ impl Levels {
     fn jump(&self, level: u8) {
         let target = (self.target)(level);
         if target.href() == route::current_hash() {
-            // A pinned heading can already be on screen, far from its first spell.
-            if let Some(group) = document()
-                .get_element_by_id(&level_anchor(level))
-                .and_then(|head| head.parent_element())
-            {
-                group.scroll_into_view();
-            }
             route::scroll_to_anchor_with(&level_anchor(level), true);
         } else {
             route::push(&target);

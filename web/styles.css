@@ -12878,6 +12878,7 @@ button.cast-cell:enabled {
     margin-top: var(--space-2);
   }
 
+  :root:not([data-short="bars"]) .search-parts:has(.part-choice) .results-region,
   :root:not([data-short="bars"]) :is(
     .list-page:not(.spell-list-page) .list-main:has(.named-fields),
     .search-parts:has(.part-choice) .results-region,

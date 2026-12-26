@@ -2495,7 +2495,13 @@ fn results_to_start() {
     else {
         return;
     };
-    if status.get_bounding_client_rect().top() < 0.0 {
+    // Even a positive top can be behind the pinned Kind field.
+    let edge = document()
+        .query_selector(".search-parts .part-choice")
+        .ok()
+        .flatten()
+        .map_or(0.0, |bar| bar.get_bounding_client_rect().bottom());
+    if status.get_bounding_client_rect().top() < edge {
         route::scroll_to_anchor(LIST_ID);
     }
 }

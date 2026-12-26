@@ -269,6 +269,8 @@ test("Phone pickers switch Search kinds and book sections immediately and keep t
   await waitResults(page, "fire");
   const field = main(page).locator(".part-choice button");
   await expect(field).toHaveAccessibleName(/^Kind All kinds [\d,]+$/);
+  await page.evaluate(() => scrollBy(0, 720));
+  await expect.poll(() => top(page, ".results-region")).toBeLessThan(0);
   await field.click();
   await expect(sheet(page).locator("[aria-current]")).toHaveAccessibleName(/^All /);
   const spells = sheet(page).getByRole("link", { name: /^Spells / });
@@ -278,6 +280,10 @@ test("Phone pickers switch Search kinds and book sections immediately and keep t
   await expect(field).toHaveAccessibleName(`Kind Spells ${count}`);
   await expect(field).toBeFocused();
   await expect(page.locator("#filter-btn-book")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const bottom = document.querySelector(".part-choice")!.getBoundingClientRect().bottom;
+    return document.querySelector(".search-filters")!.getBoundingClientRect().top - bottom;
+  })).toBeGreaterThanOrEqual(-1);
   await expect(page).toHaveURL(/kind=spell/);
   await page.goBack();
   await expect(field).toHaveAccessibleName(/^Kind All kinds /);
@@ -452,6 +458,14 @@ test("A spell list goes on over its levels, and the heading jumps to a level and
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
   await expect(pick(5)).toBeFocused();
+  // A previous level's sticky heading can be far below its first spell.
+  await levelHead(page, 5).getByRole("button", { name: "Previous level" }).click();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/4");
+  await expect(levelHead(page, 4)).toBeFocused();
+  await expect(page.locator("#level-4 + .spell-rows .spell-row").first()).toBeInViewport();
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/3");
+  await expect(pick(5)).toBeInViewport();
   // The same address again goes back to its heading.
   await pick(5).click();
   await jump.click();
