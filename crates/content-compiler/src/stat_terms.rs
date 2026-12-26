@@ -265,7 +265,7 @@ fn holds(label: &str, title: Option<&str>) -> Holds {
 fn has_critical(text: &str) -> bool {
     text.match_indices('/').any(|(at, _)| {
         let rest = &text[at + 1..];
-        rest.starts_with(['×', '\u{d7}'])
+        rest.starts_with('×')
             || rest
                 .strip_prefix('x')
                 .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit()))
