@@ -620,6 +620,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                         <p class="error" role="alert">{error.reader_message()}</p>
                         {unknown.then(|| view! {
                             <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            <p>{super::util::update_link()}</p>
                         })}
                         {(!unknown).then(|| view! {
                             <p>{super::util::verify_link()}" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
@@ -1491,6 +1492,7 @@ fn EntryView(
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
                 <EntryStar id=entry.id.clone() title=plain_title kind />
+                {super::share_entry::control(&entry)}
             </div>
             <div class="entry-meta">
                 {kind_meta}
@@ -1754,7 +1756,7 @@ fn head_facts(entry: &RuleEntry) -> Vec<String> {
 /// The footer's licence sentence for an entry's `license_refs`. Open Game License wins when the
 /// entry names it (the line every entry carried before per-entry bases); an entry that names only
 /// the Community Use Policy says so; an entry that names neither says nothing about a licence.
-fn licence_line(license_refs: &[String]) -> &'static str {
+pub(super) fn licence_line(license_refs: &[String]) -> &'static str {
     let names = |wanted: &str| license_refs.iter().any(|reference| reference == wanted);
     if names("ogl-1.0a") {
         "Open Game License content. "

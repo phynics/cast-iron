@@ -59,6 +59,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
         }
         .into_any();
     }
+    let first_visit = notice.is_none();
     view! {
         <InstallerFrame heading="Install the rules library">
             <p class="lede">
@@ -69,7 +70,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
                 <p class="notice" role="status">{notice.text}</p>
                 {notice.detail.map(recovery_details)}
             })}
-            <InstallPanel />
+            <InstallPanel first_visit />
         </InstallerFrame>
     }
     .into_any()
@@ -93,9 +94,29 @@ const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and o
 
 /// Fetches the manifest, offers the download, runs it, and reports progress.
 #[component]
-fn InstallPanel() -> impl IntoView {
+fn InstallPanel(first_visit: bool) -> impl IntoView {
     let app = use_app();
     let phase = RwSignal::new(Phase::Checking);
+    // Opening another link in the same document only changes its fragment. Recheck startup
+    // for that link, but leave recovery, a deliberate install and a running download alone.
+    if first_visit {
+        let current = crate::route::use_route();
+        let initial = current.get_untracked();
+        super::util::effect(move || {
+            let route = current.get();
+            if route != initial && super::visitor::destination(&route).is_some() {
+                spawn_local(async move {
+                    let boot = crate::app::boot_check().await;
+                    if !phase.is_disposed()
+                        && matches!(phase.get_untracked(), Phase::Checking | Phase::Offer)
+                        && current.get_untracked() == route
+                    {
+                        app.boot.set(boot);
+                    }
+                });
+            }
+        });
+    }
     let progress = RwSignal::new(Progress::default());
     let manifest = RwSignal::new(None::<ContentManifest>);
     // What an interrupted first download left behind.

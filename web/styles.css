@@ -2406,6 +2406,77 @@ mark {
   margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
 }
 
+.entry-title-row .share-entry {
+  width: var(--touch);
+  padding: 0;
+  margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
+}
+
+.entry-sharing {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-block: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  border-block: var(--border);
+}
+
+.entry-sharing label,
+.open-entry-link label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-weight: 600;
+}
+
+.entry-sharing select {
+  min-height: var(--touch);
+  border: var(--border);
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.entry-sharing :is(select, input),
+.open-entry-link input {
+  width: 100%;
+  min-width: 0;
+}
+
+.entry-sharing .actions,
+.open-entry-link form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.open-entry-link form {
+  align-items: end;
+}
+
+.open-entry-link label {
+  flex: 1 1 15rem;
+}
+
+.visitor .app-header {
+  justify-content: space-between;
+}
+
+/* A visitor has the printed rule only, without the full reader's navigation column. */
+.visitor > main:has(> .entry) {
+  max-width: var(--measure);
+}
+
+.visitor .entry:has(> .rich) {
+  display: block;
+}
+
 /* Metadata: one text line. Kind and book stay links; more books open on demand. A line that wraps
    puts its rows 44 px apart, so the hit area of a link (`.meta-link::after`) ends where the one
    below it begins and never covers it (#978). A line that fits keeps its height. */
@@ -4691,6 +4762,9 @@ mark {
   .app-header,
   .app-footer,
   .bookmark-control,
+  .share-entry,
+  .entry-sharing,
+  .open-entry-link,
   .entry-title-row .bookmark-control,
   .entry-use,
   .link-preview,
