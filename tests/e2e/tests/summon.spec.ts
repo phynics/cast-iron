@@ -133,6 +133,16 @@ test("Monster III keeps quantity, filters, place and only eligible choices", asy
   await expect(name).toHaveValue("o");
   await button(page, /^Reset filters$/).click();
   await expect(top(page).locator(".summon-kept")).toContainText("Fiery, Augment Summoning");
+  await size.press("Enter");
+  await expect(button(page, /^All sizes$/)).toBeFocused();
+  await body.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const done = button(page, /^Done$/);
+  await done.focus();
+  await expect(size).not.toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(size).toBeFocused();
+  await expect(size).toBeInViewport();
+  await expect(top(page).locator(".summon-kept")).toContainText("Fiery, Augment Summoning");
   await button(page, /^Dolphin/).click();
   await expect(top(page)).toContainText("Fiery skipped");
   await expect(stats(page)).not.toContainText("vulnerable to cold");

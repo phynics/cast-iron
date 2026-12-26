@@ -133,13 +133,16 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
                     sheets.done(),
                 );
                 // Tab can leave a panel without closing it, even reaching Done.
-                // Give the open filter first refusal before Escape ends the casting.
+                // Dismiss the filter first and reveal its button in the scrolling sheet.
                 let escape = move |event: web_sys::KeyboardEvent| {
                     if !event.default_prevented() && event.key() == "Escape" {
                         for (index, menu) in menus.iter().enumerate() {
                             if menu.open.get_untracked() {
                                 event.prevent_default();
                                 menu.dismiss(&FILTERS[index]);
+                                if let Some(button) = document().active_element() {
+                                    super::util::scroll_nearest(&button);
+                                }
                                 break;
                             }
                         }
