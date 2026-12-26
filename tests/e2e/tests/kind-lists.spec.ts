@@ -75,8 +75,10 @@ test("On a phone a list has a strip that filters, one row of controls, and rows 
   await page.goBack();
   await expectOnStrip(page, "All");
 
-  // The strip stays under the masthead while the rows scroll.
-  await page.evaluate(() => scrollTo(0, 1200));
+  // The strip stays under the masthead while the rows scroll. The wheel ends the return of Back,
+  // which can undo a scroll without input.
+  await page.mouse.wheel(0, 1200);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(600);
   const head = (await page.locator("header.app-header").boundingBox())!;
   await expect.poll(async () => Math.abs((await listStrip(page).boundingBox())!.y - head.y - head.height)).toBeLessThanOrEqual(1);
 });

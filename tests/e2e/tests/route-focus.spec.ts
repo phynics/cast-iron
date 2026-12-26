@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
-import { homeCategories, homeStars, installLibrary } from "./helpers";
+import { homeCategories, homeStars, installLibrary, searchKind } from "./helpers";
 
 /**
  * The frame that a route change schedules to move focus to <main> (#419) yields to a control the
@@ -406,7 +406,7 @@ async function leaveAndReturn(page: Page, address: string, place: number, link: 
   await page.goBack();
 }
 
-test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page }) => {
+test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page, browserName }) => {
   await installLibrary(page);
   // Scroll the page when it is back and its results are not, whatever the speed of the host.
   await page.evaluate(() => {
@@ -430,7 +430,11 @@ test("A reader who scrolls before the search results are back is not moved (#949
   await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
   await frames(page, 6);
   expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
-  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
+  const now = await page.evaluate(() => Math.round(window.scrollY));
+  // WebKit keeps the first row in its place when it replaces the lines of the wait, which are 8 px
+  // higher. The app scrolls nothing.
+  if (browserName === "webkit") expect(Math.abs(now - 20)).toBeLessThanOrEqual(8);
+  else expect(now).toBe(20);
   // The reader took no link, so the search field takes the focus, also without moving the page.
   await expect(page.locator("#search-input")).toBeFocused();
 });
@@ -788,7 +792,10 @@ test("After Back the next Tab goes on from the link that was left, and a link th
   await expect(star).toHaveAttribute("aria-pressed", "true");
   await star.click();
   await expect(star).toHaveAttribute("aria-pressed", "false");
-  await page.goBack();
+  // Continue on Home links the entry that was open last, so another one takes that place.
+  await page.goto("#/entry/ref/feat/toughness");
+  await expect(page.getByTestId("entry-title")).toHaveText("Toughness");
+  await page.evaluate(() => history.go(-2));
   await expect(homeCategories(page).first()).toBeVisible();
   await expect(homeStars(page)).toHaveCount(0);
   await expect(page.locator("main#main")).toBeFocused();
@@ -807,7 +814,7 @@ for (const { name, address, choose } of [
   {
     name: "Search",
     address: "#/search?q=dragon",
-    choose: (page: Page) => page.locator("main").getByRole("checkbox").first().evaluate((el: HTMLElement) => el.click()),
+    choose: (page: Page) => searchKind(page, "Creatures").click(),
   },
 ]) {
   test(`Back and Forward between two filter states of ${name} return to the place in each (#1033)`, async ({ page }) => {

@@ -265,7 +265,7 @@ test("The options of a turn change the rolls, stay on the device only as long as
 
 test("Home continues the attack routine that has saved work, and the tools lead back to it", async ({ page }) => {
   await character(page, { bab: "6", str: "4", dex: "3" });
-  await add(page, "Longsword", { kind: "Melee" });
+  await add(page, "Longsword");
   await page.goto("#/");
   const line = homeContinue(page).filter({ hasText: "Attack routine" });
   await expect(line).toContainText("Longsword");

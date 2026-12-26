@@ -342,8 +342,8 @@ installedTest("Settings links to Manage books", async ({ page }) => {
 installedTest("A checkbox saves at once, survives a reload, and the count line follows", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
-  await openManagedGroup(page, source.id);
   const { book, source } = target();
+  await openManagedGroup(page, source.id);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await expect(toggle).toBeChecked();
@@ -493,6 +493,8 @@ test("A new install starts on Paizo Rulebooks", async ({ page }) => {
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   const wasActive = await toggle.isChecked();
   await toggle.setChecked(!wasActive);
+  // The box follows the press at once, and the write follows the box.
+  await expect.poll(async () => ((await storedMeta(page, "disabled_books")) ?? []).includes(book.source)).toBe(wasActive);
   await page.reload();
   await waitReady(page);
   await expect(toggle).toBeChecked({ checked: !wasActive });
@@ -542,9 +544,7 @@ test("No active books offers a direct recovery path from Home", async ({ page })
     };
   }), books);
   await page.reload();
-  await expect(page.locator(".notice", { hasText: "No books are active." })).toHaveText(
-    "No books are active. Turn some on in Manage books.",
-  );
+  await expect(page.locator(".home-note", { hasText: "No books are active." })).toHaveText("No books are active. Manage books");
   await page.getByRole("link", { name: "Manage books", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Manage books", exact: true })).toBeVisible();
   await expect(page.getByText(`0 of ${count(allBooks.length)} active`, { exact: true })).toBeVisible();

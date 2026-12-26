@@ -453,6 +453,7 @@ test("Scrolling writes no continue point; leaving, hiding the app and opening Se
   await openSearch(page);
   await expect.poll(async () => (await storedPlace(page))?.headings[0]).not.toBe(hidden.headings[0]);
   await continueRow(page).first().getByRole("link").click();
+  await expect(page.locator(".opt-rows > li").first()).toBeVisible();
   await expectReading(page, was);
 });
 

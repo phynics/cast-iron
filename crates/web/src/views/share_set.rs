@@ -42,8 +42,50 @@ fn show_status() {
 /// it began on.
 const LINK_ENTRY: &str = route::SHARE_LINK_FIELD;
 
+/// A link or a code that the reader answered with `Use this set`, and whose books are saved.
+#[derive(Clone)]
+struct Answer {
+    /// The mark of the entry whose link it was. None for a typed code.
+    link: Option<u32>,
+    /// The history entry that the reader pressed the button on.
+    entry: Option<u32>,
+    recent: Recent,
+}
+
+/// The answers since the app started. Search is a page of its own, so a save can finish while Manage
+/// books is gone: Back to the entry then builds a new page, which must not ask again and which says
+/// what was applied.
+#[derive(Clone, Copy)]
+pub struct Session(RwSignal<Vec<Answer>>);
+
+impl Session {
+    pub fn provide() {
+        provide_context(Self(RwSignal::new(Vec::new())));
+    }
+
+    /// The answer to the link of the entry with this mark.
+    fn to_link(self, mark: u32) -> Option<Answer> {
+        self.0.with(|answers| {
+            answers
+                .iter()
+                .find(|answer| answer.link == Some(mark))
+                .cloned()
+        })
+    }
+
+    /// What the last answer on this history entry applied.
+    fn on_entry(self, entry: Option<u32>) -> Option<Recent> {
+        entry?;
+        self.0.with_untracked(|answers| {
+            let last = answers.iter().rev().find(|answer| answer.entry == entry);
+            last.map(|answer| answer.recent.clone())
+        })
+    }
+}
+
 #[derive(Clone)]
 struct Panel {
+    session: Session,
     library: Library,
     /// The text in the `Enter a code` field.
     entered: RwSignal<String>,
@@ -201,6 +243,7 @@ impl Panel {
         self.copied.set(None);
         let review = self.current_review();
         let asked_on = route::current_entry_mark(LINK_ENTRY);
+        let entry = route::browser_entry();
         let panel = self.clone();
         // The question takes its buttons away. Without a line to show, the page heading above it
         // takes the focus.
@@ -215,6 +258,22 @@ impl Panel {
                         .unwrap_or_default()
                 })
                 .await;
+            let applied = match &result {
+                Ok(planned) if !planned.change.is_empty() => {
+                    Some(Recent::applied(planned, applied_line(&panel.library)))
+                }
+                _ => None,
+            };
+            if let Some(recent) = applied.clone() {
+                let link = asked_on;
+                panel.session.0.update(|answers| {
+                    answers.push(Answer {
+                        link,
+                        entry,
+                        recent,
+                    });
+                });
+            }
             // The reader may have left the page while this saved. The books are saved either way;
             // nothing on a page that is gone can be updated.
             if !panel.alive.load(Ordering::Relaxed) {
@@ -223,14 +282,13 @@ impl Panel {
             // Whether the question on screen is still the one this write answers. The reader may
             // have reviewed another code, cancelled, or left the entry while it saved.
             let current = panel.current_review() == review;
-            let saved = matches!(&result, Ok(planned) if !planned.change.is_empty());
+            let saved = applied.is_some();
+            // The books changed, whatever the screen shows now: the line follows the books.
+            if saved {
+                panel.recent.set(applied);
+            }
             match result {
-                Ok(planned) if planned.change.is_empty() => {}
-                // The books changed, whatever the screen shows now: the line follows the books.
-                Ok(planned) => {
-                    let text = applied_line(&panel.library);
-                    panel.recent.set(Some(Recent::applied(&planned, text)));
-                }
+                Ok(_) => {}
                 // A failure belongs to its own review: next to another question it would read as
                 // that question's failure.
                 Err(failure) if current => panel.notice.set(Some(format!(
@@ -364,13 +422,15 @@ pub fn share_parts() -> ShareParts {
         };
     }
     let route = use_route();
+    let session = expect_context::<Session>();
     let panel = Panel {
+        session,
         library: library.clone(),
         entered: RwSignal::new(String::new()),
         problem: RwSignal::new(None),
         notice: RwSignal::new(None),
         pending: RwSignal::new(None),
-        recent: RwSignal::new(None),
+        recent: RwSignal::new(session.on_entry(route::browser_entry())),
         copied: RwSignal::new(None),
         review_no: Arc::new(AtomicU64::new(0)),
         link_entry: Arc::new(AtomicU32::new(0)),
@@ -385,6 +445,13 @@ pub fn share_parts() -> ShareParts {
     // Find a book. Leaving the link's history entry by Back or Forward takes the question away.
     let linked = panel.clone();
     crate::views::util::effect(move || match route.get() {
+        Route::BooksSet(_)
+            if route::current_entry_mark(LINK_ENTRY)
+                .is_some_and(|mark| untrack(|| session.to_link(mark)).is_some()) =>
+        {
+            // The reader answered this link, and left the page before the books were saved.
+            replace(&Route::books_manage());
+        }
         Route::BooksSet(code) => {
             linked.entered.set(String::new());
             linked.review(&code, true);
@@ -394,6 +461,17 @@ pub fn share_parts() -> ShareParts {
             }
         }
         _ => linked.left_link_entry(),
+    });
+    // The reader is back at the question before the save that answers it has finished. The page that
+    // answered it is gone, so this one ends it.
+    let late = panel.clone();
+    crate::views::util::effect(move || {
+        let answered = session.to_link(late.link_entry.load(Ordering::Relaxed));
+        if let Some(answer) = answered {
+            late.recent.set(Some(answer.recent));
+            late.next_review();
+            late.finish(answer.link);
+        }
     });
     // Back or Forward between two entries with the same address (a link answered or rejected
     // there, and the entry before it) fires `popstate` and

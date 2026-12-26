@@ -65,6 +65,9 @@ struct Chapter {
     read: RefCell<Vec<Option<Read>>>,
     /// The piece that the reader is at, and how far they are past its heading.
     at: Cell<(usize, f64)>,
+    /// The part of a pixel that the last scroll left. Safari scrolls by whole pixels, and a chapter
+    /// comes in enough parts to add them up to a line.
+    rest: Cell<f64>,
 }
 
 /// The height in the view of the start of a piece. The first piece has no heading of its own.
@@ -128,7 +131,9 @@ impl Chapter {
         if route::has_arrived() && !route::holds_offset() {
             let (piece, past) = self.look();
             self.at.set((piece, past));
-            let past = (past + f64::from(PIXELS / 2)).clamp(0.0, f64::from(PIXELS - 1));
+            let past = (past + f64::from(PIXELS / 2))
+                .round()
+                .clamp(0.0, f64::from(PIXELS - 1));
             route::keep_shown(piece as u32 * PIXELS + past as u32);
         }
     }
@@ -219,9 +224,16 @@ impl Chapter {
         if let Some(before) = before
             && scrolls == route::scroll_generation()
             && let Some(after) = place(held)
-            && (after - before).abs() > 0.5
         {
-            window().scroll_by_with_x_and_y(0.0, after - before);
+            let by = after - before + self.rest.get();
+            if by.abs() <= 0.1 {
+                self.rest.set(by);
+                return;
+            }
+            window().scroll_by_with_x_and_y(0.0, by);
+            let left = place(held).map_or(0.0, |now| now - before + self.rest.get());
+            // More than a pixel is the end of the page, which no later scroll makes good.
+            self.rest.set(if left.abs() < 1.0 { left } else { 0.0 });
         }
     }
 
@@ -361,6 +373,7 @@ pub(super) fn chapter_body(
         drawn: pieces.iter().map(|_| RwSignal::new(None)).collect(),
         read: RefCell::new(vec![None; pieces.len()]),
         at: Cell::new((0, 0.0)),
+        rest: Cell::new(0.0),
         pieces,
     });
     let rows = index_rows(&page.pieces);

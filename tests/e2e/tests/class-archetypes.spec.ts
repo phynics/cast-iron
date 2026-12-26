@@ -172,7 +172,7 @@ test("Keep narrows the list to the archetypes that leave the chosen features alo
     const label = `Wizard at ${width}px`;
     await openClass(page, WIZARD, width);
     const keep = menu(page, "keep");
-    await expect(keep, label).toHaveText("Keep: Any feature");
+    await expect(keep, label).toHaveAccessibleName("Keep: Any feature");
     expect((await keep.boundingBox())!.height, label).toBeGreaterThanOrEqual(44);
     await expect(keep, label).toHaveAttribute("aria-expanded", "false");
     await keep.click();
@@ -181,7 +181,7 @@ test("Keep narrows the list to the archetypes that leave the chosen features alo
     await expect(choices, label).toBeVisible();
     // Tick one feature: Arcane Bond, which several archetypes replace.
     await choices.getByRole("checkbox", { name: /^Keep Arcane Bond, \d+ archetypes?$/ }).check();
-    await expect(keep, label).toHaveText("Keep: Arcane Bond");
+    await expect(keep, label).toHaveAccessibleName("Keep: Arcane Bond");
     // The choice is the route's: one history entry, in the address.
     await expect.poll(() => page.evaluate(() => location.hash), label).toContain("keep=arcane-bond");
     // It leaves the reader where they are: no jump to the section, focus stays on the row.
@@ -196,7 +196,7 @@ test("Keep narrows the list to the archetypes that leave the chosen features alo
     await expect(countLine(page), label).toContainText("Show all");
     // Two features.
     await choices.getByRole("checkbox", { name: /^Keep Scribe Scroll, \d+ archetypes?$/ }).check();
-    await expect(keep, label).toHaveText("Keep: 2 chosen");
+    await expect(keep, label).toHaveAccessibleName("Keep: 2 chosen");
     await expect.poll(() => page.evaluate(() => location.hash), label).toMatch(/keep=arcane-bond&keep=scribe-scroll/);
     want = expectedNarrowed(expected, ["arcane-bond", "scribe-scroll"]);
     expect(await rowTitles(rowsOf(page)), label).toEqual(titles(want.compatible));
@@ -204,10 +204,10 @@ test("Keep narrows the list to the archetypes that leave the chosen features alo
     await expect(list(page).locator(".hint").filter({ hasText: "recorded trades only" }), label).toBeVisible();
     // Back undoes the last tick and Forward restores it.
     await page.goBack();
-    await expect(keep, label).toHaveText("Keep: Arcane Bond");
+    await expect(keep, label).toHaveAccessibleName("Keep: Arcane Bond");
     expect(await rowTitles(rowsOf(page)), label).toEqual(titles(expectedNarrowed(expected, ["arcane-bond"]).compatible));
     await page.goForward();
-    await expect(keep, label).toHaveText("Keep: 2 chosen");
+    await expect(keep, label).toHaveAccessibleName("Keep: 2 chosen");
     // Rows the data cannot place are listed apart, never among the compatible ones.
     const unchecked = page.locator(".arch-unchecked");
     if (want.unchecked.length) {
@@ -222,7 +222,7 @@ test("Keep narrows the list to the archetypes that leave the chosen features alo
     await expect(keep, label).toBeFocused();
     // Show all clears the choice and moves focus to the first menu: its own button is gone.
     await countLine(page).getByRole("button", { name: "Show all" }).click();
-    await expect(keep, label).toHaveText("Keep: Any feature");
+    await expect(keep, label).toHaveAccessibleName("Keep: Any feature");
     await expect(keep, label).toBeFocused();
     expect(await page.evaluate(() => location.hash), label).not.toContain("keep=");
     await expect(list(page).locator(".hint").filter({ hasText: "recorded trades only" }), label).toHaveCount(0);
@@ -243,7 +243,7 @@ test("Combine with lists the archetypes that change no feature the chosen one ch
     const label = `Fighter at ${width}px`;
     await openClass(page, FIGHTER, width);
     const button = menu(page, "with");
-    await expect(button, label).toHaveText("Combine with: Any archetype");
+    await expect(button, label).toHaveAccessibleName("Combine with: Any archetype");
     await button.click();
     const choices = panel(page, "with");
     // More than ten archetypes: the panel has a find field and a status line.
@@ -253,7 +253,7 @@ test("Combine with lists the archetypes that change no feature the chosen one ch
     await expect(choices.getByRole("status"), label).toContainText("archetype");
     await choices.getByRole("link", { name: new RegExp(`^${chosen.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, \\d+$`) }).first().click();
     await expect(choices, label).toBeHidden();
-    await expect(button, label).toHaveText(`Combine with: ${chosen.title}`);
+    await expect(button, label).toHaveAccessibleName(`Combine with: ${chosen.title}`);
     await expect(button, label).toBeFocused();
     await expect.poll(() => page.evaluate(() => location.hash), label).toContain(`with=${encodeURIComponent(chosen.id)}`);
     const want = expectedNarrowed(expected, [], chosen.id);
@@ -265,11 +265,11 @@ test("Combine with lists the archetypes that change no feature the chosen one ch
     // The total leaves the chosen archetype out.
     await expect(countLine(page), label).toContainText(`${want.compatible.length} of ${expected.length - 1} archetypes`);
     await page.goBack();
-    await expect(button, label).toHaveText("Combine with: Any archetype");
+    await expect(button, label).toHaveAccessibleName("Combine with: Any archetype");
     await page.goForward();
-    await expect(button, label).toHaveText(`Combine with: ${chosen.title}`);
+    await expect(button, label).toHaveAccessibleName(`Combine with: ${chosen.title}`);
     await countLine(page).getByRole("button", { name: "Show all" }).click();
-    await expect(button, label).toHaveText("Combine with: Any archetype");
+    await expect(button, label).toHaveAccessibleName("Combine with: Any archetype");
     await expect(rowsOf(page), label).toHaveCount(expected.length);
     expect(await overflow(page), label).toBeLessThanOrEqual(0);
   }
@@ -337,13 +337,13 @@ test("A shared link opens filtered, and a chosen archetype the data cannot place
     await expect(countLine(page), label).toHaveText(`${expected.length} archetypes`);
     // A link with a choice opens with it applied.
     await coldLoad(`#/entry/${WIZARD}?s=archetypes&keep=arcane-bond`);
-    await expect(menu(page, "keep"), label).toHaveText("Keep: Arcane Bond");
+    await expect(menu(page, "keep"), label).toHaveAccessibleName("Keep: Arcane Bond");
     expect(await rowTitles(rowsOf(page)), label).toEqual(titles(expectedNarrowed(expected, ["arcane-bond"]).compatible));
     // An archetype with an unresolved trade: nothing is compatible, every other row is not checked.
     const unplaced = expected.find((row) => !row.checked && row.trades !== undefined);
     if (unplaced) {
       await coldLoad(`#/entry/${WIZARD}?s=archetypes&with=${encodeURIComponent(unplaced.id)}`);
-      await expect(menu(page, "with"), label).toHaveText(`Combine with: ${unplaced.title}`);
+      await expect(menu(page, "with"), label).toHaveAccessibleName(`Combine with: ${unplaced.title}`);
       await expect(rowsOf(page), label).toHaveCount(0);
       await expect(page.locator(".arch-unchecked"), label).toHaveText("Not checked");
       const want = expectedNarrowed(expected, [], unplaced.id);
@@ -354,7 +354,7 @@ test("A shared link opens filtered, and a chosen archetype the data cannot place
     }
     // An id that is not among the rows blocks the list the same way.
     await coldLoad(`#/entry/${WIZARD}?s=archetypes&with=ref%2Farc-wizard%2Fno-such-archetype`);
-    await expect(menu(page, "with"), label).toHaveText("Combine with: not in this list");
+    await expect(menu(page, "with"), label).toHaveAccessibleName("Combine with: not in this list");
     await expect(rowsOf(page), label).toHaveCount(0);
     await expect(page.locator(".arch-unchecked"), label).toHaveText("Not checked");
     await expect(list(page).getByText("is not in this list, so no archetype can be checked"), label).toBeVisible();
@@ -412,7 +412,7 @@ test("The first choice from a bare or an anchored address leaves scroll and focu
       // The address now names the stop and the choice; the page did not jump to the heading.
       expect(await page.evaluate(() => location.hash), label).toContain("s=archetypes");
       expect(await page.evaluate(() => location.hash), label).not.toContain("a=");
-      await expect(menu(page, "keep"), label).toHaveText("Keep: Arcane Bond");
+      await expect(menu(page, "keep"), label).toHaveAccessibleName("Keep: Arcane Bond");
       await page.waitForTimeout(600);
       await expect(checkbox, label).toBeFocused();
       expect(Math.abs((await scrollY()) - before), label).toBeLessThanOrEqual(2);
@@ -449,8 +449,9 @@ test("The familiar and the animal companion list their archetypes as a class doe
       expect(await rowTitles(rowsOf(page)), label).toEqual(titles(expected));
       await expect(page.locator(".rich").getByText("Modifies or Replaces:"), label).toHaveCount(0);
       await expect(page.locator(".entry-rel").getByRole("heading", { name: /^Archetypes/ }), label).toHaveCount(0);
-      // The rest of the page is that of a rule.
-      await expect(page.locator("section.class-card, .page-index"), label).toHaveCount(0);
+      // The rest of the page is that of a rule: no class card, and the index of a long page.
+      await expect(page.locator("section.class-card"), label).toHaveCount(0);
+      await expect(page.locator(".page-index"), label).toHaveCount(1);
 
       await menu(page, "keep").click();
       await panel(page, "keep").getByRole("checkbox", { name: /^Keep Improved Evasion, \d+ archetypes?$/ }).check();
@@ -471,7 +472,7 @@ test("The familiar and the animal companion list their archetypes as a class doe
       for (const title of unplaced) {
         const blocked = expected.find((row) => row.title === title)!;
         await page.goto(`#/entry/${id}?s=archetypes&with=${encodeURIComponent(blocked.id)}`);
-        await expect(menu(page, "with"), label).toHaveText(`Combine with: ${title}`);
+        await expect(menu(page, "with"), label).toHaveAccessibleName(`Combine with: ${title}`);
         await expect(rowsOf(page), label).toHaveCount(0);
         await expect(list(page), label).toContainText(/ features?[ ,].*so the filter cannot check any archetype against it/);
         await expect(list(page), label).not.toContainText("class feature");

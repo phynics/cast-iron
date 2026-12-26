@@ -169,7 +169,7 @@ test("With the automatic check off, no manifest request happens at start", async
   await installLibrary(page);
   await waitControlled(page);
   await page.goto("#/settings/about");
-  const toggle = page.getByRole("checkbox", { name: "Check for new rules daily" });
+  const toggle = page.getByRole("switch", { name: "Check for new rules daily" });
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect.poll(() => storedMeta(page, "auto_update_check")).toBe(false);
@@ -180,7 +180,7 @@ test("With the automatic check off, no manifest request happens at start", async
   await page.reload();
   await waitReady(page);
   // The switch renders from the stored value that the start path read before it would check.
-  await expect(page.getByRole("checkbox", { name: "Check for new rules daily" })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "Check for new rules daily" })).not.toBeChecked();
   await expect.poll(() => storedMeta(page, "update_check")).toBeNull();
   expect((await server.requests()).filter((p) => p === "content/manifest.json")).toEqual([]);
 });

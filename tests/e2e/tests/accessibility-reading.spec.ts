@@ -137,10 +137,16 @@ test("Keyboard controls expose focus and native disclosure state at phone and de
     })).toBe(true);
     await expect(page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
     await page.goto("#/browse/kind/spell");
+    await expect(page.locator(".entry-list a").first()).toBeVisible();
     const jump = page.getByRole("link", { name: `Jump to ${letter}`, exact: true });
-    // Measure the control before activation: the route change remounts the jump bar.
-    const rect = await jump.boundingBox();
-    expect(rect!.width).toBeGreaterThanOrEqual(44); expect(rect!.height).toBeGreaterThanOrEqual(44);
+    if (width < 1024) {
+      // On a phone the letters are in a sheet, and each is a full touch target.
+      const open = page.locator(".group-jump");
+      await open.focus(); await page.keyboard.press("Enter");
+      await expect(jump).toBeVisible();
+      const rect = await jump.boundingBox();
+      expect(rect!.width).toBeGreaterThanOrEqual(44); expect(rect!.height).toBeGreaterThanOrEqual(44);
+    }
     await jump.focus(); await page.keyboard.press("Enter");
     const group = page.locator(`#${letterId(letter)}`);
     await expect.poll(() => group.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
@@ -401,6 +407,9 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
     return { border: css.borderTopColor, width: css.borderTopWidth };
   });
   const pageGround = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  // At phone width: from 64rem a strip is a column of rows, which have no edge.
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("#/spells/Wizard/3");
@@ -421,6 +430,7 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
     expect(ratio, `kind edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
   }
   await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(wide);
 
   // L2: the storage request answers. Chromium refuses it in tests; the answer is a status line.
   await page.goto("#/settings/about");

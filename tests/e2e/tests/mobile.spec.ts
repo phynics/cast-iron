@@ -686,7 +686,8 @@ installedTest("Every other kind page at 390 px shows its first row in the first 
   for (const [kind, title] of kinds) {
     await page.goto(`#/browse/kind/${kind}`);
     await expect(main.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    const menu = main.locator(".filter-btn").first();
+    // The menus are in a sheet, which the one button above the list opens.
+    const menu = main.locator(".list-controls").getByRole("button", { name: /^Filter/ });
     await expect(menu).toBeEnabled();
     const first = main.locator(".entry-list a").first();
     await expect(first).toBeVisible();
@@ -1034,6 +1035,6 @@ installedTest("A class page's archetype list fits 390 px and keeps 44 px targets
   await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/keep=arcane-bond.*with=/);
   expect(await sideways()).toBeLessThanOrEqual(0);
   await page.goBack();
-  await expect(withMenu).toHaveText("Combine with: Any archetype");
-  await expect(keep).toHaveText("Keep: Arcane Bond");
+  await expect(withMenu).toHaveAccessibleName("Combine with: Any archetype");
+  await expect(keep).toHaveAccessibleName("Keep: Arcane Bond");
 });

@@ -163,8 +163,9 @@ pub async fn record(query: &str, scope: Option<Scope>) {
     change(|list| push_search(list, query, scope)).await;
 }
 
+/// Takes away every search that this version can read.
 pub async fn clear() {
-    let _ = store::set_meta(KEY, &Vec::<Row>::new()).await;
+    change(Vec::clear).await;
 }
 
 #[cfg(test)]
@@ -198,6 +199,15 @@ mod tests {
         for query in queries {
             push_search(list, query, None);
         }
+    }
+
+    #[test]
+    fn clearing_keeps_a_row_from_a_newer_version() {
+        let newer = serde_json::json!({ "query": "fireball" });
+        let stored = serde_json::json!(["grapple", newer, { "text": "dragon" }]);
+        let (rows, list) = edited(Some(stored), Vec::clear);
+        assert_eq!(rows, serde_json::json!([newer]));
+        assert!(list.is_empty());
     }
 
     #[test]

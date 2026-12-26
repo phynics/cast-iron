@@ -87,7 +87,7 @@ impl Sheets {
     }
 
     fn depth(self) -> u32 {
-        self.stack.with_untracked(Vec::len) as u32
+        self.stack.try_with_untracked(Vec::len).unwrap_or(0) as u32
     }
 
     /// Closes the sheet on top.
@@ -106,6 +106,10 @@ impl Sheets {
 
     /// The focus goes back to what opened the lowest sheet that closes.
     fn close_to(self, depth: u32, how: Close) {
+        // Work that a sheet began can end after the reader has left the page, and closes nothing.
+        if self.stack.is_disposed() {
+            return;
+        }
         // A number field reports its value when it loses the focus.
         leave_field();
         let depth = depth as usize;

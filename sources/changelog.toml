@@ -52,6 +52,7 @@ app = [
   "Tap a label in a creature's stat block to read what its terms mean.",
   "Going back to Home is faster, and in Chrome the installed app starts faster.",
   "If Cast Iron can't be installed in a browser, the screen says why.",
+  "Restoring a backup works after a visit to Spellcasting; before, the app could stop.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",
