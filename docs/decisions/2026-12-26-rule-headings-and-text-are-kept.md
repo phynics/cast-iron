@@ -16,4 +16,6 @@ Refs [#1133](https://github.com/phynics/cast-iron/issues/1133). It adds to [A se
 - **The limit is 12 MiB of text and headings.** The text of all rules of that corpus is 11.3 MB, so no file is read twice today. `grapple` alone needs 9.4 MB. With a limit of 8 MiB, `stealth` typed letter by letter read 67 files in place of 46.
 - **The cost is memory that stays.** The WASM memory never shrinks, so a session with several broad searches can hold about 11 MB more than before. A lower limit saves memory and reads files again; a file that was dropped is read as before.
 
-The numbers come from a native run of the search over the compiled library, on the assumption that the page read the rules of every letter. A fast typist stops that reading, so a real session reads and keeps less. No browser memory was measured.
+The numbers come from a native run of the search over the compiled library, on the assumption that the page read the rules of every letter. A fast typist stops that reading, so a real session reads and keeps less.
+
+In headless Chromium at phone size, with a key every 320 ms, typing `grapple` after a fresh launch read 9 rule files, each once, and Back from a rule read none. After seven searches the WASM memory was 85.5 MB, from 54.5 MB at the start.
