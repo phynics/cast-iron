@@ -21,6 +21,7 @@ use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
+use cast_iron_schema::forms::{AnimalForm, FORMS_FILE};
 use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::stat_terms::{STAT_TERMS_FILE, StatTexts};
@@ -163,6 +164,7 @@ struct Inner {
     readings: ReadingCache,
     /// Schema-4 class-option groups.
     option_groups: LoadOnce<Option<Rc<OptionGroupIndex>>>,
+    forms: LoadOnce<Option<Rc<Vec<AnimalForm>>>>,
     rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
     stats: LoadOnce<Rc<StatIndex>>,
     stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
@@ -385,6 +387,7 @@ impl Library {
             legacy_sections: LoadOnce::default(),
             readings: ReadingCache::default(),
             option_groups: LoadOnce::default(),
+            forms: LoadOnce::default(),
             rule_lists: LoadOnce::default(),
             stats: LoadOnce::default(),
             stat_texts: LoadOnce::default(),
@@ -1260,6 +1263,11 @@ impl Library {
             },
         )
         .await
+    }
+
+    pub async fn forms(&self) -> Result<Option<Rc<Vec<AnimalForm>>>, LibraryError> {
+        self.lazy(&self.0.forms, FORMS_FILE, |forms: Vec<AnimalForm>| forms)
+            .await
     }
 
     /// The rituals and the monster rules. `Ok(None)` for a library built before the file (#1168).

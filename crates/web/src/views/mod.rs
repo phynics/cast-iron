@@ -29,6 +29,7 @@ pub mod entry_contents;
 pub mod favored_options;
 pub mod filter_menu;
 pub mod footnotes;
+pub(crate) mod forms;
 pub(crate) mod fractional_bonuses;
 pub mod fresh;
 pub mod header_action;
