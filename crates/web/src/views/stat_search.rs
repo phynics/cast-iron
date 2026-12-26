@@ -155,36 +155,50 @@ impl Matches {
     }
 
     pub fn lines(&self, id: &EntryId) -> AnyView {
-        let lines = self.index.matching(id, &self.terms).map(|set| {
-            let mut fields = set.excerpts(&self.terms).into_iter().map(|excerpt| {
-                view! {
-                    <span class="stat-excerpt">
-                        <b>{marked(excerpt.label, &excerpt.label_marks)}</b>" "
-                        {excerpt.before.then_some("… ")}{marked(excerpt.value, &excerpt.marks)}{excerpt.after.then_some(" …")}
-                    </span>
-                }
-            });
-            let evidence = fields.by_ref().take(2).collect_view();
-            let more = (fields.len() > 0).then(|| {
-                let count = fields.len();
-                view! {
-                    <details>
-                        <summary>{crate::fmt::pluralize(count, "more field", "more fields")}</summary>
-                        {fields.collect_view()}
-                    </details>
-                }
-            });
-            let first = if let Some((title, anchor)) = &set.heading {
-                view! {
-                    <a href=Route::entry_at(id.clone(), Some(anchor.clone())).href()>
-                        <strong>{title.clone()}</strong>" · "{evidence}
-                    </a>
-                }.into_any()
+        let mut lines = Vec::new();
+        for set in self.index.matching(id, &self.terms) {
+            let mut fields = Vec::new();
+            for excerpt in set.excerpts(&self.terms) {
+                let before = if excerpt.before { "… " } else { "" };
+                let after = if excerpt.after { " …" } else { "" };
+                fields.push(
+                    view! {
+                        <span class="stat-excerpt">
+                            <b>{marked(excerpt.label, &excerpt.label_marks)}</b>" "
+                            {before}{marked(excerpt.value, &excerpt.marks)}{after}
+                        </span>
+                    }
+                    .into_any(),
+                );
+            }
+            // Keep the disclosure outside the link, with just one link per named set.
+            let rest = if fields.len() > 2 {
+                fields.split_off(2)
             } else {
-                evidence.into_any()
+                Vec::new()
             };
-            (first, more)
-        }).collect_view();
+            if let Some((title, anchor)) = &set.heading {
+                lines.push(
+                    view! {
+                        <a href=Route::entry_at(id.clone(), Some(anchor.clone())).href()>
+                            <strong>{title.clone()}</strong>" · "{fields}
+                        </a>
+                    }
+                    .into_any(),
+                );
+            } else {
+                lines.append(&mut fields);
+            }
+            if !rest.is_empty() {
+                let label = crate::fmt::pluralize(rest.len(), "more field", "more fields");
+                lines.push(
+                    view! {
+                        <details><summary>{label}</summary>{rest}</details>
+                    }
+                    .into_any(),
+                );
+            }
+        }
         view! { <div class="stat-matches">{lines}</div> }.into_any()
     }
 }
