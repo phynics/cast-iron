@@ -2093,8 +2093,6 @@ thread_local! {
     /// rows are drawn after that report.
     static TOGGLING: RefCell<Vec<(web_sys::HtmlDetailsElement, LatePart)>> =
         const { RefCell::new(Vec::new()) };
-    /// Whether the last `toggle` came from [`TOGGLING`].
-    static REOPENS: Cell<bool> = const { Cell::new(false) };
     /// The focus as [`return_focus`] left it, and what it was told, while rows can still bring the
     /// control that the reader left by.
     static FOCUS: RefCell<Option<(FocusTicket, bool)>> = const { RefCell::new(None) };
@@ -2646,11 +2644,9 @@ fn follow_disclosures() {
                 return;
             };
             // One that the page draws open reports it too, so the element tells which one it is.
-            REOPENS.set(TOGGLING.with_borrow_mut(|parts| {
-                let before = parts.len();
+            TOGGLING.with_borrow_mut(|parts| {
                 parts.retain(|(details, _)| !details.is_same_node(Some(&target)));
-                parts.len() < before
-            }));
+            });
             if !target.has_attribute(KEEP) {
                 return;
             }
@@ -2702,12 +2698,6 @@ fn disclosures() -> Vec<web_sys::HtmlDetailsElement> {
         .collect()
 }
 
-/// Whether the `toggle` that a view handles now is the app's, which opens or closes the disclosure
-/// again, and not the reader's.
-pub fn is_reopening() -> bool {
-    REOPENS.get()
-}
-
 /// Opens and closes the disclosures on screen as the reader left them at this history entry.
 fn reopen_disclosures() {
     let left = browser_entry()
@@ -2732,6 +2722,20 @@ fn reopen_disclosures() {
             let part = late_part();
             TOGGLING.with_borrow_mut(|parts| parts.push((details, part)));
         }
+    }
+}
+
+/// Replacing a whole subtree removes open details without a closing toggle.
+/// Forget just those keys so Back cannot reopen a discarded sibling.
+pub fn forget_disclosures_under(group: &str) {
+    if let Some(entry) = browser_entry() {
+        let suffix = format!("\n{group}\n");
+        restore(|restore| {
+            restore
+                .left(entry)
+                .disclosures
+                .retain(|(key, _)| !key.ends_with(&suffix))
+        });
     }
 }
 
