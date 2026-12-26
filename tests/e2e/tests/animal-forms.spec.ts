@@ -156,3 +156,23 @@ installedTest("Grab-only attacks stay with the grant and out of ordinary damage"
   await expect(page.locator(".stat-block")).toContainText("bite (1d6)");
   await expect(page.locator(".stat-block")).not.toContainText("tongue");
 });
+
+installedTest("Opening Size leaves focus on a checkbox reached before the next frame", async ({ page }) => {
+  await choose(page, "Beast Shape I");
+  const medium = page.getByRole("checkbox", { name: /^Size Medium,/ });
+  await page.evaluate(async () => {
+    const size = document.getElementById("filter-btn-size")!;
+    size.focus();
+    // Run just before the menu’s opening callback, even on a fast host.
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label^="Size Medium,"]')!.focus());
+    size.click();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(medium).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(medium).toBeChecked();
+  await expect(medium).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Size: Medium" })).toBeFocused();
+});

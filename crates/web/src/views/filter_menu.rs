@@ -624,12 +624,19 @@ pub fn MultiFilterMenuPanel(
         let all_id = all_id.clone();
         move || {
             if state.open.get() {
-                let (panel, all_id) = (panel_id(&spec), all_id.clone());
-                if find {
-                    request_animation_frame(move || open_at(&find_id(&spec)));
-                } else {
-                    request_animation_frame(move || focus_first_checked(&panel, &all_id));
-                }
+                // The reader may reach or toggle a checkbox before the opening frame runs.
+                let ticket = crate::focus_guard::FocusTicket::take();
+                let all_id = all_id.clone();
+                request_animation_frame(move || {
+                    if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
+                        return;
+                    }
+                    if find {
+                        open_at(&find_id(&spec));
+                    } else {
+                        focus_first_checked(&panel_id(&spec), &all_id);
+                    }
+                });
             }
         }
     });
