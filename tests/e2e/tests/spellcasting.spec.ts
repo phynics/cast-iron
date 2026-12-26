@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, installedTest as test, type Locator, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, comeBack, corpusEntry, installLibrary, waitControlled } from "./helpers";
 
 const bless = corpusEntry("spell", "Bless");
 const antHaul = corpusEntry("spell", "Ant Haul");
@@ -475,12 +475,12 @@ test("a failed save, a failed read and another tab lose nothing", async ({ page,
   await press(page, "Restore all");
   const undo = page.locator(".cast-view > .tool-toast").getByRole("button", { name: "Undo" });
   await expect(undo).toBeVisible();
-  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await comeBack(other);
   await expect(restored(other)).toHaveAccessibleName("Cast Bless");
   await restored(other).click();
   await expect(restored(other)).toHaveAccessibleName("Restore Bless");
   await expect.poll(async () => (await saved(page)).includes('"spent":true')).toBe(true);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await comeBack(page);
   await expect(restored(page)).toHaveAccessibleName("Restore Bless");
   await expect(undo).toHaveCount(0);
 
@@ -492,7 +492,7 @@ test("a failed save, a failed read and another tab lose nothing", async ({ page,
   await press(other.getByRole("dialog"), "Remove slot");
   await expect.poll(async () => (await saved(page)).includes("sanctuary")).toBe(false);
   await other.close();
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await comeBack(page);
   await expect(rowOf(first, "Sanctuary")).toHaveCount(0);
   await expect(page.locator(".cast-rules")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toBeHidden();

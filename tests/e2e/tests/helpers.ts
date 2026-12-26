@@ -867,6 +867,15 @@ export async function afterRouteFrame(page: Page) {
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
+/** Leaves the page and comes back to it, as from another tab. Without the `blur`, the app takes two returns within
+ *  200 ms as the two events of one (`on_return` in `views/util.rs`). */
+export async function comeBack(page: Page) {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+}
+
 /** Click "Show more results" until the whole grouped result list is on screen. */
 export async function showAllResults(page: Page) {
   // The empty page also has rows: what was viewed. They do not count as results.
