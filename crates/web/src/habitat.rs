@@ -72,9 +72,12 @@ fn classify(pairs: &str, choices: &Choices) -> Match {
         // A plane by itself says nothing about a terrestrial climate.
         let wider = choices.iter().any(|(k, v)| {
             k == "terrain"
-                && v != "plane"
+                && !v.eq_ignore_ascii_case("plane")
                 && (place == "any"
-                    || place == "land" && !matches!(v.as_str(), "water" | "sky" | "underground"))
+                    || place == "land"
+                        && !["water", "sky", "underground"]
+                            .iter()
+                            .any(|excluded| v.eq_ignore_ascii_case(excluded)))
         });
         if (here || wider) && (weather || zone == "any" && (place != "plane" || terrain)) {
             result = Match::Broad;
@@ -138,8 +141,11 @@ mod tests {
             assert_eq!(classify(broad, &cold), Match::Broad);
         }
         assert_eq!(classify("", &cold), Match::Unknown);
-        cold[0].1 = "water".into();
-        assert_eq!(classify("land:any", &cold), Match::Other);
+        for excluded in ["water", "Water", "SKY", "UnderGround", "Plane"] {
+            cold[0].1 = excluded.into();
+            assert_eq!(classify("land:any", &cold), Match::Other);
+        }
+        assert_eq!(classify("any:any", &cold), Match::Other);
         cold.remove(0);
         assert_eq!(classify("plane:any", &cold), Match::Other);
         assert_eq!(classify("mountains:cold", &cold), Match::Exact);

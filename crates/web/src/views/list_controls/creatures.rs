@@ -115,21 +115,25 @@ impl Edit {
                 if result.goal.is_none() || result.apl.is_none() {
                     return ().into_any();
                 }
-                let Some(top) = result.room() else {
-                    return view! {<p class="tool-note">"No creature fits the remaining XP."</p>}
-                        .into_any();
+                // Keep the switch in place when the last addition spends the
+                // budget. On desktop this panel sits above the quantity buttons.
+                let room = result.room();
+                let label = room.map_or("spent", |top| top.label());
+                let picked = self.picked(PARTY, label.into());
+                let note = match room {
+                    Some(_) => format!("{} · up to CR {label}", result.toward()),
+                    None => "No creature fits the remaining XP.".into(),
                 };
-                let picked = self.picked(PARTY, top.label().into());
                 let toggle = on(move |yes| {
                     let mut next = without(&choices.get_untracked(), CR);
                     if yes {
-                        next.extend(limit(Some(top)));
+                        next.extend(limit(room));
                     }
                     self.change.run(next);
                 });
                 rows(vec![
                     Row::switch("Limit to party XP", picked, toggle)
-                        .note(format!("{} · up to CR {}", result.toward(), top.label()))
+                        .note(note)
                         .view(),
                 ])
             })
