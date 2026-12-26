@@ -1,6 +1,6 @@
 import type { Locator, Request } from "@playwright/test";
 import { installedTest as test, expect, type Page } from "./fixtures";
-import { installLibrary, storedMeta, stripLink, waitControlled, writeMeta } from "./helpers";
+import { corpusEntry, inlineText, installLibrary, storedMeta, waitControlled, writeMeta } from "./helpers";
 
 const encounter = "#/quick/encounter";
 const button = (area: Page | Locator, name: string | RegExp) =>
@@ -64,7 +64,7 @@ test.beforeEach(async ({ page, context }) => {
 /** Sets the order of the creature list: a select on a wide screen, chips in the sheet on a phone. */
 async function sortBy(page: Page, order: string) {
   const select = list(page).getByRole("combobox", { name: "Sort" });
-  const filter = list(page).getByRole("button", { name: /^Filter/ });
+  const filter = list(page).getByRole("button", { name: /^More filters/ });
   await expect(select.or(filter).first()).toBeVisible();
   if (await select.isVisible()) return void (await select.selectOption({ label: order }));
   await filter.click();
@@ -88,7 +88,7 @@ test("The printed example is a challenging encounter of CR 10, with its sum, and
 
   // The goal opens the list at the creatures that it has room for, the strongest first.
   await openList(page);
-  await expect(list(page).getByRole("button", { name: "CR: 1/8 to 10" })).toBeVisible();
+  await expect(list(page).getByRole("button", { name: "CR, party XP: Up to 10" })).toBeVisible();
   await expect(list(page).locator(".letter-head").first()).toHaveText(/^CR 10 9,600 XP · fits 1×$/);
   await expect(page).toHaveURL(/sort=cr-desc/);
   await find(page, "Stone Giant");
@@ -283,7 +283,9 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   const place = await page.evaluate(() => scrollY);
   expect(place).toBeGreaterThan(50);
   await openList(page);
-  await stripLink(page, "Undead").click();
+  await button(list(page), "Type: Any").click();
+  await sheet(page).getByRole("checkbox", { name: /^Type Undead,/ }).check();
+  await applyChoices(page);
   await expect(listCount(page)).toHaveText(/^\d+ of /);
   await sortBy(page, "Lowest CR");
   await expect(page).toHaveURL(/sort=cr/);
@@ -473,4 +475,141 @@ test("A creature that is gone or whose book is off says so and still counts", as
   await expect(sheet(page).getByRole("link", { name: /Open the page/ })).toContainText("Bestiary 2 is turned off");
   await sheet(page).getByRole("link", { name: /Open the page/ }).click();
   await expect(page.getByRole("heading", { name: "Bodak", level: 1 })).toBeVisible();
+});
+
+async function applyChoices(page: Page) {
+  await button(sheet(page), /^Show [\d,]+ creatures?$/).click();
+  await expect(sheet(page)).toHaveCount(0);
+}
+
+function environment(name: string) {
+  const creature = corpusEntry("creature", name);
+  const row = creature.body.filter((block) => block.t === "stat_block")
+    .flatMap((block) => block.rows).find((row) => row.label === "Environment");
+  return row && inlineText(row.value);
+}
+
+async function coldForest(page: Page) {
+  await button(page, "Terrain: Any").click();
+  await button(sheet(page), "Cold").click();
+  await sheet(page).getByRole("checkbox", { name: /^Terrain Forest,/ }).check();
+  await expect(sheet(page).getByRole("switch", { name: "Broad habitats" })).not.toBeChecked();
+  await expect(sheet(page).getByRole("switch", { name: "Unknown habitats" })).not.toBeChecked();
+  await applyChoices(page);
+  await expect(button(page, "Terrain: Cold forest")).toBeVisible();
+}
+
+test("Cold forest wolves, party XP, Back and Reset filters work together offline", async ({ page }) => {
+  const wolf = environment("Wolf");
+  expect(wolf).toBe("cold or temperate forests");
+  expect(environment("Dire Wolf")).toBe(wolf);
+  expect(environment("Yeti")).toBe("cold mountains");
+  await number(page, "Level").fill("3");
+  await goal(page, "Average").click();
+  await find(page, "wolf");
+  await expect(button(page, "CR, party XP: Up to 3")).toBeVisible();
+  await coldForest(page);
+  await button(page, "Type: Any").click();
+  for (const kind of ["Animal", "Magical Beast"]) {
+    await sheet(page).getByRole("checkbox", { name: new RegExp(`^Type ${kind},`) }).check();
+  }
+  await applyChoices(page);
+  await expect(button(page, "Type: 2 types")).toBeVisible();
+  await expect(found(page, "Wolf")).toContainText(wolf);
+  await expect(found(page, "Dire Wolf")).toContainText(wolf);
+  await add(page, "Wolf");
+  await expect(list(page).locator(".encounter-foot")).toContainText("400 XP · 400 to Average");
+  await add(page, "Wolf");
+  await expect(list(page).locator(".encounter-foot")).toContainText("800 XP · Exactly Average");
+  await button(page, "Wolf: one less").click();
+  await expect(number(page, "Wolf")).toHaveValue("1");
+  await list(page).getByRole("link", { name: "Reset filters" }).click();
+  await expect(button(page, "Terrain: Any")).toBeVisible();
+  await expect(list(page).getByRole("searchbox", { name: "Find by name" })).toHaveValue("wolf");
+  await page.goBack();
+  await expect(button(page, "Terrain: Cold forest")).toBeVisible();
+  await expect(number(page, "Wolf")).toHaveValue("1");
+  await added(page);
+  await expect(goal(page, "Average")).toHaveAttribute("aria-pressed", "true");
+  await expect(number(page, "Level")).toHaveValue("3");
+  await expect(notes(page)).toHaveText(["CR 1 · 400 XP"]);
+  // Only 400 XP remain. Keep the habitat and name when lifting the initial CR limit.
+  await find(page, "Dire Wolf");
+  await coldForest(page);
+  await expect(listCount(page)).toHaveText(/^0 of /);
+  await expect(list(page)).toContainText("The CR limit comes from party XP.");
+  await list(page).getByRole("link", { name: /^Any CR/ }).click();
+  await expect(found(page, "Dire Wolf")).toContainText(wolf);
+  await add(page, "Dire Wolf");
+  await expect(list(page).locator(".encounter-foot")).toContainText("1,200 XP · 400 over Average");
+  await added(page);
+  await openList(page);
+  await expect(button(page, "CR, party XP: No room")).toBeVisible();
+  await expect(listCount(page)).toHaveText(/^0 of /);
+  await expect(list(page)).toContainText("No creature fits the remaining XP");
+});
+
+test("Printed alternatives, planes and missing environments stay distinct on desktop", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const kyrana = environment("Kyrana");
+  expect(kyrana).toBe("any underground or warm deserts");
+  const azer = environment("Azer");
+  expect(azer).toBe("any land (Plane of Fire)");
+  expect(environment("Accomplished Angler")).toBeUndefined();
+  await page.goto("#/browse/kind/creature?name=Kyrana");
+  const main = page.locator("main");
+  const terrain = button(main, /^Terrain:/);
+  await terrain.click();
+  const panel = main.locator("#creature-panel-terrain");
+  const tick = (name: string) => panel.getByRole("checkbox", { name: new RegExp(`^Terrain ${name},`) });
+  const row = main.locator(".kind-row");
+  await button(panel, "Warm").click();
+  await tick("Underground").check();
+  await expect(row).toHaveCount(0);
+  await tick("Desert").check();
+  await expect(row).toContainText(kyrana);
+  await page.goBack();
+  await expect(row).toHaveCount(0);
+  await panel.getByRole("switch", { name: "Broad habitats" }).check();
+  await expect(row).toContainText(`${kyrana} · broad habitat`);
+  await page.reload();
+  await expect(row).toContainText(kyrana);
+  const query = main.getByRole("searchbox", { name: "Find by name" });
+  await query.fill("Accomplished Angler");
+  await expect(row).toHaveCount(0);
+  await main.getByRole("link", { name: /^Include unknown habitats/ }).click();
+  await expect(row).toContainText("No environment in print");
+  await query.fill("Azer");
+  await terrain.click();
+  await tick("Forest").check();
+  await expect(row.filter({ has: page.getByText("Azer", { exact: true }) })).toHaveCount(0);
+  await button(panel, "Clear").click();
+  await terrain.click();
+  await tick("Another plane").check();
+  await expect(row.filter({ has: page.getByText("Azer", { exact: true }) })).toContainText(azer);
+  await page.goto("#/browse/kind/creature?facet=terrain:forest&facet=climate:cold&name=Yeti");
+  await expect(row).toHaveCount(0);
+  await query.fill("Wolf");
+  await expect(row.filter({ has: page.getByText("Wolf", { exact: true }) })).toContainText(environment("Wolf"));
+});
+
+test("A broad forest print keeps individual stat sets and their XP", async ({ page }) => {
+  expect(environment("Waldgeist")).toBe("any forests");
+  await find(page, "Waldgeist");
+  await coldForest(page);
+  await expect(listCount(page)).toHaveText(/^0 of /);
+  await list(page).getByRole("link", { name: /^Include broad habitats/ }).click();
+  const sets = list(page).locator(".encounter-sets");
+  await expect(sets.locator("summary")).toContainText("any forests · broad habitat");
+  await sets.locator("summary").click();
+  await add(page, "Possessed Tree");
+  await expect(list(page).locator(".encounter-foot")).toContainText("1,600 XP");
+  await add(page, "Waldgeist");
+  await expect(list(page).locator(".encounter-foot")).toContainText("6,400 XP");
+  await added(page);
+  await expect(notes(page)).toHaveText(["CR 8 · 4,800 XP", "CR 5 · 1,600 XP"]);
+  await find(page, "Weremantis");
+  await expect(sets.locator("summary")).toContainText("CR 4 · 2 stat sets");
+  await sets.locator("summary").click();
+  await expect(sets.locator(".encounter-found")).toHaveCount(2);
 });

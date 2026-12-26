@@ -1,8 +1,8 @@
 ---
 title: "The creature list itself adds to the encounter, and several encounters share one record"
 date: 2026-12-25
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-creature-habitats"]
 issues: [912]
 prs: []
 area: ui
