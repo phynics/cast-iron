@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, corpusEntry, count, expectOnStrip, featLeadsTo, installLibrary, isMember, leaveSearch, letterId, levelHead, listLetters, num, openManagedGroup, openSearch, openSearchFilter, searchField, searchFilter, searchKind, stripLink, visibleWithout, waitControlled, waitResults } from "./helpers";
+import { allSpellRows, corpusEntry, count, expectOnStrip, featLeadsTo, homeCategory, installLibrary, isMember, leaveSearch, letterId, levelHead, listLetters, num, openManagedGroup, openSearch, openSearchFilter, searchField, searchFilter, searchKind, stripLink, visibleWithout, waitControlled, waitResults } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -13,12 +13,20 @@ const activeStubs = corpus.catalog.entries.filter(
 );
 const activeIds = new Set(activeStubs.map((stub: any) => stub.id as string));
 
-test("Home blurbs describe the lists as they are", async ({ page }) => {
+test("Home names each list and counts what the list holds", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/");
-  await expect(page.getByText("Class variants, with a filter by class", { exact: true })).toBeVisible();
-  await expect(page.getByText("Standard and alternate traits of every race", { exact: true })).toBeVisible();
-  await expect(page.getByText("Bloodlines, domains, rage powers, and other class choices", { exact: true })).toBeVisible();
+  for (const [name, kind, plural] of [
+    ["Archetypes", "archetype", "archetypes"],
+    ["Racial traits", "racial_trait", "racial traits"],
+    ["Class options", "class_option", "class options"],
+  ]) {
+    const n = count(activeStubs.filter((stub: any) => stub.kind === kind).length);
+    await expect(homeCategory(page, name)).toHaveText(`${name} ${n}`);
+    await homeCategory(page, name).click();
+    await expect(page.locator("main .list-count")).toHaveText(`${n} ${plural}`);
+    await page.goBack();
+  }
 });
 
 test("Compact spell rows are shorter than Expanded ones on a wide screen too (#976)", async ({ page }) => {
@@ -240,11 +248,10 @@ test("The Races list sits under the printed group headings", async ({ page }) =>
   await expect(main.locator("h2.letter-head")).toHaveCount(1);
   await expect(main.locator(".list-count")).toHaveText(`${count(raceGroupCounts.get("core_race")!)} of ${count(raceCount)} races · Show all`);
 
-  // A book-filtered list stays one A to Z list.
+  // A list of one book keeps the headings of the groups that the book has.
   await page.goto("#/browse/kind/race?source=core-rulebook");
   await expect(main.locator(".entry-list a[href^='#/entry/']").first()).toBeVisible();
-  // It has no printed-group headings.
-  await expect(main.locator("h2.letter-head", { hasText: /races/i })).toHaveCount(0);
+  await expect(main.locator("h2.letter-head")).toHaveText([/^Core races/]);
 });
 
 // ---- Racial traits: the Race menu (#577) ----
@@ -503,7 +510,7 @@ test("The feat type menu opens, finds a type, filters the list in place, and Bac
   await expect(combat).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
-  const total = heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) feats?/)?.[1]), 0);
+  const total = heads.reduce((sum, head) => sum + num(head.match(/([\d,]+)\s+feats?/)?.[1]), 0);
   expect(total).toBe(featsInCombat);
 
   // A letter keeps the filter, and the filtered state is a history entry.
@@ -566,7 +573,7 @@ test("Escape closes the feat type menu and returns focus to its button without c
   expect(new URL(page.url()).hash).toBe("#/browse/kind/feat");
   // `All types` while it is current closes the panel too.
   await typeButton(page).click();
-  await page.locator(".choice-row[aria-current='true']").click();
+  await panel.locator(".choice-row[aria-current='true']").click();
   await expect(panel).toBeHidden();
   await expect(typeButton(page)).toBeFocused();
 });
@@ -781,10 +788,10 @@ test("Feat chains is a plain accent link beside the title, not a card", async ({
   expect(Number(style.weight)).toBeGreaterThanOrEqual(600);
   expect(style.svg).toBe(true);
   expect(Math.round((await link.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
-  // The row is on the same line as the menu, so the link adds no height.
-  const menu = (await typeButton(page).boundingBox())!;
+  // The link is on the line of the title, so it adds no height.
+  const title = (await page.getByRole("heading", { level: 1, name: "Feats", exact: true }).boundingBox())!;
   const box = (await link.boundingBox())!;
-  expect(Math.abs(box.y + box.height / 2 - (menu.y + menu.height / 2))).toBeLessThan(8);
+  expect(Math.abs(box.y + box.height / 2 - (title.y + title.height / 2))).toBeLessThan(8);
   await link.click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/feats/chains");
   await expect(page.getByRole("heading", { name: "Feat chains", level: 1 })).toBeVisible();
@@ -928,7 +935,7 @@ test("The item category menu finds one of many categories, filters in place, and
   await expect(choice).toBeFocused();
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
   const heads = await main.locator(".letter-head").allInnerTexts();
-  expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) items?/)?.[1]), 0)).toBe(rods);
+  expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+)\s+items?/)?.[1]), 0)).toBe(rods);
 
   // Back returns to all items, Forward to the category, and Show all clears it.
   await page.goBack();
@@ -1008,7 +1015,7 @@ test("Items filter by price and can be listed by price, and the items without on
     await expect(main.locator(".letter-head").last()).toHaveText(new RegExp(`^No single price ${count(unpriced)} items`));
     await expect(main.getByRole("navigation", { name: "Jump to price" })).toBeVisible();
     const heads = await main.locator(".letter-head").allInnerTexts();
-    expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+) items?/)?.[1]), 0)).toBe(items.length);
+    expect(heads.reduce((sum, head) => sum + num(head.match(/([\d,]+)\s+items?/)?.[1]), 0)).toBe(items.length);
   }
   await page.goto("#/browse/kind/item?sort=price&l=none");
   await expect(main.locator(".letter-group .entry-list a").first()).toBeVisible();
@@ -1832,7 +1839,9 @@ async function splitWords(page: Page, scope: string) {
     const found: string[] = [];
     const rows = document.querySelectorAll(`${selector} > li`);
     for (const row of rows) {
-      for (const part of row.querySelectorAll(":scope > a, :scope > .row-source")) {
+      for (const part of row.children) {
+        // A phone does not draw every part of a row.
+        if (!part.getClientRects().length) continue;
         const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
           const text = node.data;
@@ -1897,7 +1906,7 @@ for (const width of [390, 1280]) {
     expect(overflow.bad).toEqual([]);
     expect(overflow.page).toBeLessThanOrEqual(0);
 
-    // Creatures print their book on every row, and Bestiary titles are the long metadata.
+    // A creature row is a line of columns: the type, the CR and, on a wide screen, the size and book.
     await page.goto("#/browse/kind/creature?l=B");
     await expect(page.locator("#letter-B .entry-list > li > a").first()).toBeVisible();
     expect(await splitWords(page, "#letter-B .entry-list")).toEqual([]);
@@ -1932,15 +1941,17 @@ const lowestLiveHeight = (page: Page, rows: string) =>
   });
 
 for (const width of [320, 390, 1280]) {
-  test(`A row opens its entry from the book line and is live over 44 px at ${width} px`, async ({ page }) => {
+  test(`A row opens its entry from its muted line and is live over 44 px at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await installLibrary(page);
     await page.goto("#/browse/kind/feat?l=A");
-    const row = page.locator(".letter-group .entry-list > li:has(> a):has(> .row-source)").first();
+    // A wide screen draws the book. A phone draws the prerequisites below the name.
+    const part = width < 1024 ? ".row-prereq" : ".row-source";
+    const row = page.locator(`.letter-group .entry-list > li:has(> a):has(> ${part})`).first();
     const link = row.locator("a");
-    await expect(row.locator(".row-source")).toBeVisible();
+    await expect(row.locator(part)).toBeVisible();
     expect(await lowestLiveHeight(page, ".letter-group .entry-list > li")).toBeGreaterThanOrEqual(44);
-    // A list of one book has no book line, so its rows are the lowest.
+    // A list of one book has no book on its rows, so they are the lowest.
     await page.goto("#/browse/kind/feat?source=core-rulebook");
     await expect(page.locator(".entry-list > li").first()).toBeVisible();
     await expect(page.locator(".entry-list .row-source")).toHaveCount(0);
@@ -1956,7 +1967,7 @@ for (const width of [320, 390, 1280]) {
 
     await page.goto("#/browse/kind/feat?l=A");
     const href = (await link.getAttribute("href"))!;
-    const line = row.locator(".row-source");
+    const line = row.locator(part);
     await line.scrollIntoViewIfNeeded();
     // A press at the point, as a finger makes it: a locator click would refuse the covered text.
     const box = (await line.boundingBox())!;

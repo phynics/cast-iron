@@ -106,7 +106,8 @@ test("Mythic Adventures active: the base stacks one expanded version", async ({ 
   expect(baseAt).toBeGreaterThanOrEqual(0);
   expect(hrefs[baseAt + 1]).toBe(`#/entry/${MYTHIC}`);
   const row = page.locator(`.entry-list > li`).filter({ has: page.locator(`a[href="#/entry/${MYTHIC}"]`) });
-  await expect(row.locator(".row-source")).toHaveText("Mythic · Mythic Adventures");
+  await expect(row.locator(".row-tag")).toHaveText("Mythic");
+  await expect(row.locator(".row-source")).toHaveText("Mythic Adventures");
 
   // Search ranks the base first and labels the mythic row.
   await page.goto("#/search?q=dodge");
@@ -137,7 +138,9 @@ test("Mythic active, base inactive: the add-on stays listed and names the base",
   await expect(page.locator(`a[href="#/entry/${MYTHIC}"]`)).toBeVisible();
   await expect(page.locator(`a[href="#/entry/${BASE}"]`)).toHaveCount(0);
   const row = page.locator(`.entry-list > li`).filter({ has: page.locator(`a[href="#/entry/${MYTHIC}"]`) });
-  await expect(row.locator(".row-source")).toHaveText("Mythic · Mythic Adventures");
+  await expect(row.locator(".row-tag")).toHaveText("Mythic");
+  // One active book: no row names it.
+  await expect(row.locator(".row-source")).toHaveCount(0);
 
   await page.goto("#/search?q=power%20attack");
   await waitResults(page, "power attack");

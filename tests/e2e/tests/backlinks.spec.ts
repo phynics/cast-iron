@@ -58,7 +58,8 @@ const number = (text: string | null) => Number(/[\d,]+/.exec(text ?? "")?.[0].re
 /** The number of rows that the count line states: `2,625 results`. */
 async function results(page: Page) {
   const line = page.locator(".result-count");
-  await expect(line).toHaveText(/results?\b/);
+  // The button beside the number adds its own words: `231 resultsHide inactive books`.
+  await expect(line).toHaveText(/^(No|[\d,]+) result/);
   const text = (await line.textContent())!;
   return text.startsWith("No results") ? 0 : number(text);
 }

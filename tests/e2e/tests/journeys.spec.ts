@@ -48,7 +48,7 @@ test("Home search opens a matched rule section and keeps stars usable offline", 
   await expect.poll(() => page.url()).toContain("kind=rule");
   await expect(page.locator(".results .hit").first()).toBeVisible();
   await expect.poll(async () => {
-    const targets = await page.locator(".results .hit-link").evaluateAll((nodes) =>
+    const targets = await page.locator(".results a[href^='#/entry/']").evaluateAll((nodes) =>
       nodes.map((node) => (node as HTMLAnchorElement).hash.replace(/^#\/entry\//, "").split("?")[0]));
     return targets.length > 0 && targets.every((id) => corpus.entries.get(id)?.kind === "rule");
   }).toBe(true);
@@ -135,7 +135,7 @@ test("Home categories connect races, class options, spell levels, and reference 
   const listLevel = listSpell.fields.levels.find((level: any) => level.class === listClass).level;
   await primary.getByRole("link", { name: "Home", exact: true }).click();
   await afterRouteFrame(page);
-  await page.getByRole("link", { name: "Spell lists by class and level" }).click();
+  await category("Spell lists").click();
   await page.locator(".class-picker").getByRole("link", { name: new RegExp(`^${listClass} spells,`, "i") }).click();
   await expect(page.getByRole("heading", { level: 1, name: `${listClass} spells` })).toBeVisible();
   const levelName = listLevel === 0 ? "Cantrips" : `Level ${listLevel}`;

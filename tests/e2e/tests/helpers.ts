@@ -869,6 +869,8 @@ export async function afterRouteFrame(page: Page) {
 
 /** Click "Show more results" until the whole grouped result list is on screen. */
 export async function showAllResults(page: Page) {
+  // The empty page also has rows: what was viewed. They do not count as results.
+  await expect(page.locator(".result-count")).toHaveText(/result/);
   await expect(page.locator(".results .hit").first()).toBeVisible();
   const more = page.getByRole("button", { name: "Show more results" });
   for (let i = 0; i < 60; i++) {

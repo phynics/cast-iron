@@ -24,8 +24,8 @@ test("race racial traits and class archetypes link in both directions", async ({
   await expect(page.locator("#rel-traits")).toHaveText(/^(Alternate racial|Racial) traits [\d,]+$/);
   // A race can list one trait from two books, so pick the link by the exact entry, not by its title.
   // Its row opens the text, and the link to its own page is in there.
-  const own = page.locator(`.alt-list a[href="#/entry/${traitId}"]`);
-  await page.locator(".alt-row").filter({ has: own }).locator("> summary").click();
+  const own = page.locator(`.alt-row a[href="#/entry/${traitId}"]`);
+  await page.locator(".alt-row").filter({ has: page.locator(`a[href="#/entry/${traitId}"]`) }).locator("> summary").click();
   await own.click();
   await expect(page).toHaveURL(new RegExp(`#/entry/${traitId.replaceAll("/", "\\/")}$`));
   await expect(page.getByRole("heading", { name: trait.title, level: 1 })).toBeVisible();
@@ -83,10 +83,11 @@ test("spell lists filter by class, level, and query; search supports source filt
   await page.goBack();
   await expect(page.locator("#list-filter")).toHaveValue(spell.title);
   await expect(page.locator(".list-count")).toHaveText(narrowedCount);
-  // A school chosen in the filter menu keeps the name.
+  // A school chosen in the filter menu keeps the name. It is the school of the spell: a level that
+  // holds no row has no link to press.
   const schoolMenu = page.getByRole("button", { name: /^School: / });
   await schoolMenu.click();
-  await page.locator(`#${await schoolMenu.getAttribute("aria-controls")}`).getByRole("checkbox").first().check();
+  await page.locator(`#${await schoolMenu.getAttribute("aria-controls")}`).getByRole("checkbox", { name: /, [1-9][\d,]* spells?$/ }).first().check();
   await expect.poll(hash).toMatch(/school=/);
   expect(hash()).toContain(`name=${spell.title}`);
   // A level link, clicked, keeps the name and the school.

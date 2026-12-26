@@ -320,10 +320,15 @@ test("A party with mixed levels, small and large text, and a record that cannot 
       Math.max(...[...all.children].map((one) => one.getBoundingClientRect().right)) - all.getBoundingClientRect().right);
     expect(beyond, `budgets at ${width} px ${size}`).toBeLessThanOrEqual(0.5);
     if (size === "") {
-      const [word, cr] = [result(page).locator("b").first(), result(page).locator("b").last()];
-      expect(Math.abs((await top(word)) - (await top(cr))), `headline at ${width} px`).toBeLessThan(5);
-      const [xp, toward] = [result(page).locator("span").first(), result(page).locator("span").last()];
-      expect(await top(xp), `numbers at ${width} px`).toBe(await top(toward));
+      // One reading for both: the line moves as a whole when the bars return after the large text.
+      const tops = (part: "b" | "span") => result(page).evaluate((line, part) => {
+        const all = [...line.querySelectorAll(part)].map((el) => el.getBoundingClientRect().top);
+        return [all[0], all[all.length - 1]];
+      }, part);
+      const [word, cr] = await tops("b");
+      expect(Math.abs(word - cr), `headline at ${width} px`).toBeLessThan(5);
+      const [xp, toward] = await tops("span");
+      expect(xp, `numbers at ${width} px`).toBe(toward);
     }
   }
   // The list with its last line, small and with large text.

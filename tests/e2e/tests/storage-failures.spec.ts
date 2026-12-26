@@ -15,7 +15,7 @@ import {
 } from "./helpers";
 
 const unknown = { text: "dragon", scope: { kind: "from_the_future", facets: [] } };
-const autoToggle = (page: Page) => page.getByRole("checkbox", { name: "Check for new rules daily" });
+const autoToggle = (page: Page) => page.getByRole("switch", { name: "Check for new rules daily" });
 
 test("A recent search of an unknown kind, or a failed read, loses no saved search", async ({ page }) => {
   await installLibrary(page);

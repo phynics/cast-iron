@@ -57,7 +57,8 @@ async function seed(page: Page, rows: object[], meta: Record<string, unknown>) {
 const section = (page: Page) => page.locator("section[aria-labelledby=set-backup]");
 /** The question of a restore. */
 const sheet = (page: Page) => page.getByRole("dialog");
-const answer = (page: Page, name: string) => sheet(page).getByRole("button", { name, exact: true });
+/** A button of its last line. The cross at the top is a `Close` too. */
+const answer = (page: Page, name: string) => sheet(page).locator(".tool-sheet-foot").getByRole("button", { name, exact: true });
 /** What a restore changes, without the day of the file. */
 const changes = (page: Page) => page.getByTestId("backup-changes").locator("> div:not(:has(dt:text-is(\"Saved\")))");
 const button = (page: Page, name: string) => section(page).getByRole("button", { name, exact: true });

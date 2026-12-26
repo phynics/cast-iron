@@ -100,8 +100,9 @@ test("Prepared Cast Iron reads without storage and says once that it keeps nothi
     await openFile(page, hash);
     const notice = page.locator("main").getByTestId("storage-off");
     await expect(notice).toBeVisible();
-    const heading = page.getByRole("heading", { level: 1 });
-    await expect(heading).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    // The title of Home is only for a screen reader, so its first section says where the page starts.
+    const heading = page.getByRole("heading", { level: hash ? 1 : 2 }).first();
     // Wait for the page to finish its reads, which is when an error would appear.
     await expect(page.locator("main")).toHaveText(/Categories|1d6 points of fire damage|Legal and attribution/);
     await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));

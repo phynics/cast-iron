@@ -450,12 +450,14 @@ installedTest("A link's question sits above the Find a book field and keeps its 
   await expect(heading).toBeFocused();
   const field = page.getByRole("searchbox", { name: "Find a book", exact: true });
   await expect(field).toBeVisible();
-  // The question is first on the page: above the field, which is above the presets.
+  // The question is first on the page: above the field, and above the presets, which stand beside
+  // the field on a wide screen and under it on a phone.
   const headingY = (await heading.boundingBox())!.y;
   const fieldY = (await field.boundingBox())!.y;
   const presetsY = (await page.getByRole("heading", { name: "Presets", exact: true }).boundingBox())!.y;
   expect(headingY).toBeLessThan(fieldY);
-  expect(fieldY).toBeLessThan(presetsY);
+  expect(headingY).toBeLessThan(presetsY);
+  if (page.viewportSize()!.width < 1024) expect(fieldY).toBeLessThan(presetsY);
   // The field did not take the focus from the question.
   await expect(heading).toBeFocused();
 

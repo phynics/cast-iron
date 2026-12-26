@@ -279,7 +279,8 @@ installedTest("A book row shows a month-year and an entry count, and the Inactiv
   await page.locator(`.book-directory-item[data-book-id="${source.id}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true }).uncheck();
   await page.goto("#/books");
-  await expect(page.locator(".book-tier").first()).toBeVisible();
+  // Closed groups build their rows when they open, and the third-party books are in one.
+  await openBookGroups(page);
   const inactive = row.locator(".tag");
   await expect(inactive).toHaveText("Inactive");
   await expect(row.locator(".cat-blurb")).toContainText(`${grouped(entries)}`);
@@ -447,7 +448,8 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   const entryId = order.find((id, at) => {
     if (at >= order.length - 1) return false;
     const path = pathOfEntry(book, id);
-    return path !== null && first.path.every((part, depth) => path[depth] === part);
+    // Below the chapter: the page prints the chapter's own text, so nothing links to that entry.
+    return path !== null && path.length > first.path.length && first.path.every((part, depth) => path[depth] === part);
   });
   expect(entryId, "the first chapter has an entry with a next entry").toBeTruthy();
   const entry = corpus.entries.get(entryId!)!;
@@ -458,7 +460,7 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   await expect(page.getByTestId("chapter-title")).toHaveText(first.title);
   const chapterUrl = new URL(page.url()).hash;
 
-  const entryLink = page.locator(`main a[href^="#/entry/${entryId}"]`).first();
+  const entryLink = page.locator(`main a[href^="#/entry/${entryId}?"]`).first();
   await expect(entryLink).toBeVisible();
   await entryLink.click();
   await expect(page.getByRole("heading", { level: 1, name: entry.title, exact: true })).toBeVisible();
@@ -466,13 +468,11 @@ installedTest("A chapter page opens an entry, and Next continues the book before
   // The entry sits under its book and its chapter page (#571). The footer holds no trail, and
   // the tab is Books.
   const entryPath = pathOfEntry(book, entryId!)!;
-  const isChapterRow = entryPath.length === first.path.length;
+  expect(entryPath.length).toBeGreaterThan(first.path.length);
   const trail = page.getByRole("navigation", { name: "Breadcrumb" });
-  await expect(trail.locator("li")).toHaveText(isChapterRow ? [core.title] : [core.title, first.title]);
+  await expect(trail.locator("li")).toHaveText([core.title, first.title]);
   await expect(trail.getByRole("link", { name: core.title, exact: true })).toHaveAttribute("href", `#/browse/book/${core.id}`);
-  if (!isChapterRow) {
-    await expect(trail.getByRole("link", { name: first.title, exact: true })).toHaveAttribute("href", new RegExp(`^#/browse/book/${escape(core.id)}/[^/]+$`));
-  }
+  await expect(trail.getByRole("link", { name: first.title, exact: true })).toHaveAttribute("href", new RegExp(`^#/browse/book/${escape(core.id)}/[^/]+$`));
   await expect(page.locator(".book-trail")).toHaveCount(0);
   await expect(page.getByTestId("book-bar").getByText("In the book")).toBeVisible();
   await expect(page.locator('a.nav-link[aria-current="page"]')).toHaveText("Books");

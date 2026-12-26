@@ -17,7 +17,7 @@ test("the Books tab opens within a generous budget", async ({ page }, info) => {
   for (let round = 0; round < 3; round++) {
     // Leave Books for Settings so each round mounts the page again.
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Settings" }).click();
-    await expect(page.locator("[data-testid=library-facts]")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Settings", exact: true })).toBeVisible();
     // Time from the click to the first book row on screen after a paint.
     const elapsed = await page.evaluate(
       () =>

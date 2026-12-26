@@ -340,7 +340,7 @@ test("App update waits alongside a remembered library and a resumable download",
     await waitControlled(page);
     await page.goto("#/settings/about");
     const check = page.getByRole("button", { name: "Check now", exact: true });
-    const automatic = page.getByRole("checkbox", { name: "Check for new rules daily" });
+    const automatic = page.getByRole("switch", { name: "Check for new rules daily" });
     await automatic.uncheck();
     await expect.poll(() => storedMeta(page, "auto_update_check")).toBe(false);
     await expect(page.getByTestId("library-version")).toHaveText("v0.0.1");

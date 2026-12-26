@@ -191,7 +191,8 @@ test("Creatures with one title still fold, since they have no parent", async ({ 
   await page.goto("#/browse/kind/creature?l=A");
   const fold = page.locator(".entry-list .source-variants").filter({ has: page.locator("summary", { hasText: /^\s*Acolyte / }) });
   await expect(fold).toHaveCount(1);
-  await expect(fold.locator("summary .row-source")).toHaveCount(0);
+  // The line is what every creature row says: the type, the size and the CR. It names no parent.
+  await expect(fold.locator("summary .row-source")).toHaveText(/^Humanoid · Medium · CR /);
 });
 
 // ---- A fold lists the latest printing first, as search does (#637) ----

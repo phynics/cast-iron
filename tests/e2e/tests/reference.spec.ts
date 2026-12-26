@@ -93,7 +93,7 @@ test("Book routes, legacy routes, and separate class categories work offline", a
   const grouped = uniqueTitles(prestige).length;
   await expect(page.locator(".results .hit")).toHaveCount(grouped);
   await expect(page.locator(".results")).toContainText(onePrestige.title);
-  const hrefs = await page.locator(".results .hit-link").evaluateAll((nodes) =>
+  const hrefs = await page.locator(".results a[href^='#/entry/']").evaluateAll((nodes) =>
     nodes.map((node) => (node as HTMLAnchorElement).hash.replace(/^#\/entry\//, "").split("?")[0]));
   expect(hrefs.length).toBeGreaterThan(0);
   for (const id of hrefs) expect(corpus.entries.get(id)?.kind, id).toBe("prestige_class");
@@ -649,9 +649,12 @@ test("Rule entries preserve complex formatting: nested headings with anchors", a
   const last = headingAnchors(longest).at(-1)!.anchor;
   await page.goto(`#/entry/${longest.id}?a=${last}`);
   await expect
-    .poll(() => page.evaluate((a) => document.getElementById(`h-${a}`)?.getBoundingClientRect().top ?? -1, last), { timeout: 10_000 })
-    .toBeGreaterThanOrEqual(0);
-  expect(await page.evaluate((a) => document.getElementById(`h-${a}`)!.getBoundingClientRect().top < innerHeight / 2, last)).toBe(true);
+    .poll(() => page.evaluate((a) => {
+      // The heading is far below the view until the page has moved to it.
+      const top = document.getElementById(`h-${a}`)?.getBoundingClientRect().top ?? -1;
+      return top >= 0 && top < innerHeight / 2;
+    }, last), { timeout: 10_000 })
+    .toBe(true);
 });
 
 test("Duplicate heading keys scroll to their own section and old anchor URLs still work", async ({ page }) => {
