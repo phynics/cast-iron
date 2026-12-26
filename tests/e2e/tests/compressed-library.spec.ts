@@ -131,15 +131,26 @@ test("A stored search index that is damaged or cut is reported, and gives no res
 
   await page.goto("#/search?q=fireball");
   await expect.poll(async () => (await hitTitles(page))[0]).toBe(entry.title);
+  const main = page.getByRole("main");
+  const alert = main.getByRole("alert");
+  const verify = main.getByRole("link", { name: "Verify library in About", exact: true });
+  const details = main.locator("details.recovery-details");
   for (const how of ["checksum", "cut"] as const) {
     await change(how);
     await page.reload();
-    await expect(page.getByRole("alert").filter({ hasText: /search\.bin is damaged/ }), how).toBeVisible({ timeout: 60_000 });
+    await expect(alert, how).toBeVisible({ timeout: 60_000 });
+    await expect(alert, how).toHaveText("Part of the library can't be read on this device.");
+    await expect(verify, how).toBeVisible();
+    await expect(verify, how).toHaveAttribute("href", "#/settings/about");
+    await details.locator("summary").click();
+    await expect(details.locator("code"), how).toBeVisible();
+    await expect(details.locator("code"), how).toContainText(`${v1}/search.bin is damaged:`);
     expect(await hitTitles(page), how).toEqual([]);
   }
   await change("restore");
   await page.reload();
   await expect.poll(async () => (await hitTitles(page))[0]).toBe(entry.title);
+  await expect(alert).toHaveCount(0);
 });
 
 test("A browser without DecompressionStream reads a gzip library through the Rust fallback", async ({ page, context }) => {
