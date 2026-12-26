@@ -158,13 +158,16 @@ pub(super) fn library_check() -> AnyView {
         _ => String::new(),
     });
     let verify = on(verify);
+    // The count is a memo: a check that starts or ends without damage must not draw the button
+    // again, because the new one would not have the focus.
+    let count = memo(move || damaged.with(Vec::len));
     let row = move || {
-        let count = damaged.with(Vec::len);
+        let count = count.get();
         if SINGLE_FILE || count == 0 {
             let note = derive(move || done.get());
             return act(VERIFY, "Verify library", note, value, derive(busy), verify);
         }
-        let bytes: u64 = damaged.with(|files| {
+        let bytes: u64 = damaged.with_untracked(|files| {
             files
                 .iter()
                 .map(|file| manifest.files[file.index].bytes)

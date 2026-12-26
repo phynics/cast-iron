@@ -294,6 +294,11 @@ fn page(
             let (library, all) = (library.clone(), all.clone());
             local_resource(async move {
                 let index = library.search_index().await?;
+                if kind == EntryKind::ClassOption {
+                    // The strip draws the names of the groups once, so they have to be known. A
+                    // library without them shows the words of the index.
+                    let _ = library.option_groups().await;
+                }
                 let ids: Vec<&str> = all.iter().map(|stub| stub.id.as_str()).collect();
                 let mut facets = RowFacets::read(&index, &fields, &ids);
                 // An older library indexes `cr` for creatures, and at most for traps.

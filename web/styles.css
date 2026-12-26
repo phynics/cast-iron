@@ -1769,6 +1769,22 @@ mark {
   }
 }
 
+/* Large text on a small phone: both buttons keep the 44 px that a finger needs, and the typed words
+   take the rest. */
+@container search-bar (max-width: 11.99rem) {
+  .search-cancel {
+    min-width: 44px;
+  }
+
+  .search-clear {
+    width: 44px;
+  }
+
+  .search-field input[type="search"] {
+    padding-inline-end: 44px;
+  }
+}
+
 @media (max-width: 47.99rem) {
   .on-search > .search-bar {
     position: fixed;
