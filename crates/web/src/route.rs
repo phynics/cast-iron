@@ -1977,7 +1977,7 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 const SCROLL_ID_FIELD: &str = "scrollId";
 /// How many entries before this one the page stands that the reader searched from. Zero when the
 /// app opened on the search, so that no page of the app is before it.
-const SEARCH_STEPS_FIELD: &str = "searchSteps";
+pub(crate) const SEARCH_STEPS_FIELD: &str = "searchSteps";
 /// The field that marks the history entries of a tool's full-screen dialog (#971).
 pub const DIALOG_FIELD: &str = "dialog";
 /// The field that marks the history entry that holds a share link (#504): a number drawn once
@@ -2927,7 +2927,15 @@ pub fn scroll_to_anchor_with(anchor: &str, focus: bool) -> bool {
     };
     open_enclosing_disclosure(&element);
     mark_scroll();
-    element.scroll_into_view();
+    // A sticky level heading can be a whole spell list away from its
+    // original position. Scroll its section but keep focus on the heading.
+    if element.class_list().contains("level-head")
+        && let Some(group) = element.parent_element()
+    {
+        group.scroll_into_view();
+    } else {
+        element.scroll_into_view();
+    }
     mark_landing(Stop::Anchor(anchor.to_string()), &element);
     if focus {
         focus_start(&element);
