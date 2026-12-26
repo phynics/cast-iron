@@ -457,6 +457,7 @@ const OUT: &[&str] = &[
     store::KEY_DIAGNOSTICS,
     store::KEY_UPDATE_CHECK,
     // Marks of what this profile has gone through once.
+    store::KEY_CACHE_CLEANUP,
     store::KEY_BOOK_DEFAULTS,
     store::KEY_THIRD_PARTY_NOTICE,
     store::KEY_ID_MIGRATION,
@@ -521,6 +522,7 @@ fn every_stored_key_is_in_a_backup_or_left_out_on_purpose() {
     let decision = [
         include_str!("../../../../docs/decisions/2026-12-25-one-backup-file-for-a-readers-data.md"),
         include_str!("../../../../docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md"),
+        include_str!("../../../../docs/decisions/2026-12-26-library-cache-cleanup.md"),
     ]
     .concat();
     for (name, key) in &keys {
