@@ -153,4 +153,7 @@ largest_file_bytes = 30970000
 # Chapters as one text and Manage books by group (#1184): the text that arrives in parts, the place in it that
 # Back and Continue reading find, and the groups with their switches. Added 75,671 bytes to the 5,019,630 of
 # Settings above; with the start and Home that is about 5,104,948 bytes.
-wasm_bytes = 5109000
+# The lists by kind and the spell lists (#1182, #1041): the strip, the sheets and menus of the filters with the
+# grid of ratings, and the spell list that is drawn near the reader. Added 71,062 bytes to the 5,029,277 of the
+# start and Home above; with the chapters that is about 5,176,010 bytes.
+wasm_bytes = 5180000

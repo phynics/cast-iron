@@ -5,9 +5,9 @@
 //! building categories next, then the rest. Matches over `EntryKind` stay exhaustive, so a new
 //! kind cannot reach the hub without a description.
 
+use crate::facets::prune_facets;
 use crate::route::{ListSort, Route, RuleListPage};
 use crate::views::filter_menu::MenuSpec;
-use crate::views::search::prune_facets;
 use cast_iron_schema::EntryKind;
 
 /// The categories that `PRODUCT.md` names, in the order of the hub.

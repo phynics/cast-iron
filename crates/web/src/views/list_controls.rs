@@ -7,6 +7,7 @@
 //! `Show N`: a choice of three values is then one history entry, and the list does not move behind
 //! the sheet.
 
+use crate::facets::{facet_label, sort_facet_pairs};
 use crate::fmt;
 use crate::list_filter::RowFacets;
 use crate::rating;
@@ -21,7 +22,6 @@ use crate::views::icons;
 use crate::views::live_list::{
     Facets, LoadedFacets, RouteWith, sort_label, sort_select, with_choices,
 };
-use crate::views::search::{facet_label, sort_facet_pairs};
 use crate::views::tool::{Close, Opener, Row, Sheet, Sheets, button, on, pressed, rows};
 use crate::views::util::{Shared, reveal_current};
 use cast_iron_search::normalize;

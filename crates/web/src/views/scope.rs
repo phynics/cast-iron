@@ -6,10 +6,10 @@
 //! it as a removable pill ([`ScopePill`]), and removing it searches everything. No browser calls
 //! here, so the rules are tested natively.
 
+use crate::facets::facet_label;
 use crate::route::Route;
 use crate::views::categories::{BOOK_MENU, applied_facets};
 use crate::views::icons;
-use crate::views::search::facet_label;
 use cast_iron_schema::EntryKind;
 use cast_iron_schema::item_slots::OTHER_SLOT;
 use cast_iron_search::Filters;
@@ -419,11 +419,11 @@ mod tests {
 
     #[test]
     fn a_class_option_group_a_race_and_an_affliction_type_are_scopes_like_any_facet() {
-        crate::views::search::register_facet_titles(
+        crate::facets::register_facet_titles(
             "group",
             [("rage-power".to_string(), "Rage powers".to_string())],
         );
-        crate::views::search::register_facet_titles(
+        crate::facets::register_facet_titles(
             "racial_trait_race",
             [("dwarf".to_string(), "Dwarf".to_string())],
         );

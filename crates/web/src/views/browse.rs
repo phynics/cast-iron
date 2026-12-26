@@ -3,6 +3,7 @@
 
 use crate::animal_companion;
 use crate::book_presets;
+use crate::facets::facet_label;
 use crate::fmt;
 use crate::focus_guard::FocusTicket;
 use crate::library::{Library, use_library};
@@ -22,7 +23,6 @@ use crate::views::encounter::Adds;
 use crate::views::icons;
 use crate::views::list_controls::GroupJump;
 use crate::views::list_order::list_order;
-use crate::views::search::facet_label;
 use crate::views::source_variants::{
     Parent, SourceVariant, SourceVariants, group_variants, prerequisite_line,
 };

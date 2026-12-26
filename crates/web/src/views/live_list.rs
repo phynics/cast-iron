@@ -9,6 +9,7 @@
 use crate::animal_companion;
 use crate::class_options;
 use crate::encounter::Cr;
+use crate::facets::{facet_label, register_facet_titles, template_cr_text};
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
@@ -33,7 +34,6 @@ use crate::views::list_controls::{
 };
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
-use crate::views::search::{facet_label, register_facet_titles, template_cr_text};
 use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
