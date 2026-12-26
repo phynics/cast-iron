@@ -793,7 +793,6 @@ fn foot(
     controls: &Controls,
     draft: Draft,
     sheets: Sheets,
-    reset_order: bool,
     fields: Vec<&'static str>,
 ) -> Vec<AnyView> {
     let clear = {
@@ -802,9 +801,7 @@ fn foot(
             draft
                 .choices
                 .update(|c| c.retain(|(field, _)| !fields.contains(&field.as_str())));
-            if reset_order {
-                draft.sort.set(ListSort::Name);
-            }
+            draft.sort.set(ListSort::Name);
         })
     };
     actions(controls, draft, sheets, clear)
@@ -913,7 +910,7 @@ fn filter_sheet(
         title.into_any(),
         ().into_any(),
         body,
-        foot(controls, draft, sheets, true, fields),
+        foot(controls, draft, sheets, fields),
     )
 }
 
