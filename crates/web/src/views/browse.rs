@@ -127,6 +127,8 @@ pub struct RowTag {
     /// The size of a creature, which a phone shows in place of a type that all rows have.
     pub size: String,
     pub cr: String,
+    pub environment: String,
+    pub rated_sets: usize,
 }
 
 /// A row in columns: the name, what it is, and its book. The order in the markup is the one that a
@@ -161,6 +163,7 @@ fn tagged_row(
             {text("row-cr", &tag.cr)}
             {needs}
             {text("row-source", book.as_deref().unwrap_or_default())}
+            {text("row-environment", &tag.environment)}
         </li>
     }
 }
@@ -1416,7 +1419,7 @@ pub(crate) fn AzList(
         move |indices: &[usize]| {
             if let Some(adds) = &adds {
                 let rows = indices.iter();
-                let rows = rows.map(|&i| view! { <li>{adds.row(i, &stubs[i])}</li> }.into_any());
+                let rows = rows.map(|&i| view! { <li>{adds.row(i, &stubs[i], tags.as_ref().map(|tags| &tags[i]))}</li> }.into_any());
                 return rows.collect();
             }
             // Only the open letter needs comparison facts. Keep the row links available while
@@ -1506,7 +1509,13 @@ pub(crate) fn AzList(
                 let group = variant_group_by_id
                     .get(&stub.id)
                     .and_then(|group_index| presentation_groups.get(*group_index));
-                if let Some(group) = group.filter(|g| g.variants.len() > 1) {
+                // Each printing must show its own Environment.
+                if let Some(group) = group.filter(|g| {
+                    g.variants.len() > 1
+                        && tags
+                            .as_ref()
+                            .is_none_or(|tags| tags[i].environment.is_empty())
+                }) {
                     for variant in &group.variants {
                         if let Some(index) = entry_index_by_id.get(&variant.id) {
                             consumed.insert(*index);

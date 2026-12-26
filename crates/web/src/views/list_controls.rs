@@ -7,6 +7,8 @@
 //! `Show N`: a choice of three values is then one history entry, and the list does not move behind
 //! the sheet.
 
+pub(super) mod creatures;
+
 use crate::facets::{facet_label, sort_facet_pairs};
 use crate::fmt;
 use crate::list_filter::RowFacets;
@@ -693,6 +695,7 @@ fn foot(
     controls: &Controls,
     draft: Draft,
     sheets: Sheets,
+    reset_order: bool,
     fields: Vec<&'static str>,
 ) -> Vec<AnyView> {
     let clear = {
@@ -701,7 +704,7 @@ fn foot(
             draft
                 .choices
                 .update(|c| c.retain(|(field, _)| !fields.contains(&field.as_str())));
-            if fields.len() > 1 {
+            if reset_order {
                 draft.sort.set(ListSort::Name);
             }
         })
@@ -764,7 +767,7 @@ fn cr_sheet(controls: &Controls, draft: Draft, sheets: Sheets) -> AnyView {
         "Challenge rating".into_any(),
         ().into_any(),
         vec![grid],
-        foot(controls, draft, sheets, vec!["cr"]),
+        foot(controls, draft, sheets, false, vec!["cr"]),
     )
 }
 
@@ -904,7 +907,7 @@ fn filter_sheet(
         title.into_any(),
         ().into_any(),
         body,
-        foot(controls, draft, sheets, fields),
+        foot(controls, draft, sheets, fields.len() > 1, fields),
     )
 }
 

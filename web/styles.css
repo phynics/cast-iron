@@ -12546,6 +12546,193 @@ button.cast-cell:enabled {
   max-width: 16rem;
 }
 
+/* The two creature lists put the name above a single row of filter cells. */
+.creature-list .list-controls > .list-filter,
+.creature-edit {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.creature-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  container-type: inline-size;
+}
+
+.creature-bar {
+  display: grid;
+  flex: 1 1 19rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) var(--touch);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.creature-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 3.375rem;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--step--1);
+  line-height: var(--leading-tight);
+  text-align: start;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+
+.creature-cell + .creature-cell {
+  border-inline-start: 1px solid var(--control-edge);
+}
+
+.creature-cell .cell-arrow {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  inset-block-start: var(--space-1);
+  width: 1rem;
+  height: 1rem;
+  color: var(--ink-muted);
+}
+
+.creature-cell small {
+  padding-inline-end: 1rem;
+  font-size: var(--step--2);
+  color: var(--ink-muted);
+}
+
+.creature-cell.cell-on > span {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.creature-cell:last-child {
+  align-items: center;
+  padding: 0;
+}
+
+.creature-cell:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.creature-cell:focus-visible {
+  outline-offset: -3px;
+}
+
+.creature-cell:active,
+.creature-cell[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+
+@media (hover: hover) {
+  .creature-cell:enabled:hover {
+    background: var(--surface-2);
+  }
+}
+
+.creature-panel {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-height: none;
+  margin: 0;
+  padding: var(--space-3);
+}
+
+.creature-panel > .filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.creature-choices {
+  columns: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75rem), 1fr));
+  gap: 0 var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.creature-choices .choice-row {
+  gap: var(--space-2);
+  padding-inline: var(--space-1);
+}
+
+.creature-choices .choice-label {
+  flex-basis: 0;
+}
+
+.habitat-note,
+.kind-row > .row-environment {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  overflow-wrap: break-word;
+}
+
+.habitat-note {
+  margin: 0;
+}
+
+.habitat-note:empty {
+  display: none;
+}
+
+.kind-row > .row-environment {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+@media (max-width: 63.99rem) {
+  .creature-list .list-side {
+    display: none;
+  }
+
+  .creature-list .list-parts.has-strip {
+    --strip-h: 0rem;
+  }
+
+  @container (max-width: 19rem) {
+    .creature-bar {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .creature-cell:nth-child(n + 3) {
+      border-block-start: 1px solid var(--control-edge);
+    }
+
+    .creature-cell:nth-child(3) {
+      border-inline-start: 0;
+    }
+  }
+
+  @container (max-width: 12rem) {
+    .creature-bar {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .creature-cell + .creature-cell {
+      border-inline-start: 0;
+      border-block-start: var(--border);
+    }
+  }
+}
+
+@media (min-width: 64rem) {
+  .creature-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4rem;
+  }
+}
+
+
 .list-filter:has(> .search-field-icon) {
   position: relative;
   align-items: center;

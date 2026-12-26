@@ -1,0 +1,571 @@
+//! Direct controls for the two creature lists. A phone edits a sheet draft,
+//! a wide screen edits the route in place. Both use the same choices and counts.
+use super::*;
+use crate::focus_guard::{FocusTicket, Verdict};
+use crate::habitat::{self, FIELDS, PARTY, TERRAINS, has};
+use crate::views::browse::focus_heading_later;
+use crate::views::encounter::{Adding, limit};
+use crate::views::tool::{derive, live, memo};
+use cast_iron_search::HABITAT_FACET;
+
+const TYPE: &str = "creature_type";
+const TERRAIN: &str = "terrain";
+const MORE: &str = "more";
+const CR: &str = "cr";
+
+fn fields(key: &'static str) -> Vec<&'static str> {
+    match key {
+        TERRAIN => FIELDS.to_vec(),
+        CR => vec![CR, PARTY],
+        _ => vec![key],
+    }
+}
+
+fn without(choices: &Facets, key: &'static str) -> Facets {
+    let drop = fields(key);
+    choices
+        .iter()
+        .filter(|(k, _)| !drop.contains(&k.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn party(choices: &Facets) -> Option<&str> {
+    choices
+        .iter()
+        .find(|(k, _)| k == PARTY)
+        .map(|(_, v)| v.as_str())
+}
+
+fn summary(choices: &Facets, field: &str) -> String {
+    let values = chosen_in(choices, field);
+    if field == CR {
+        if let Some(top) = party(choices) {
+            return if top == "spent" {
+                "No room".into()
+            } else {
+                format!("Up to {top}")
+            };
+        }
+        if let Some(range) = rating::range_label(&values) {
+            return range;
+        }
+    }
+    let one = match values.as_slice() {
+        [] => String::new(),
+        [v] => facet_label(field, v),
+        many => format!(
+            "{} {}",
+            many.len(),
+            match field {
+                TYPE => "types",
+                TERRAIN => "terrains",
+                "climate" => "climates",
+                _ => "chosen",
+            }
+        ),
+    };
+    if field != TERRAIN {
+        return one;
+    }
+    let climate = summary(choices, "climate");
+    if climate.is_empty() {
+        one
+    } else if one.is_empty() {
+        climate
+    } else {
+        format!("{climate} {}", one.to_lowercase())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Edit {
+    choices: Signal<Facets>,
+    change: Callback<Facets>,
+}
+
+impl Edit {
+    fn toggle(self, field: &'static str, value: &str) {
+        let a = self.choices.get_untracked();
+        let values = toggled_choice(&chosen_in(&a, field), value);
+        let mut next = with_choices(&a, field, &values);
+        if !habitat::active(&next) {
+            next.retain(|(k, _)| k != "include");
+        }
+        self.change.run(next);
+    }
+
+    fn picked(self, field: &'static str, value: String) -> Signal<bool> {
+        derive(move || self.choices.with(|a| has(a, field, &value)))
+    }
+
+    fn ratings(self, controls: &Controls, adding: Option<Adding>) -> AnyView {
+        let choices = self.choices;
+        let chosen = derive(move || choices.with(|a| chosen_in(a, CR)));
+        let noun = controls.noun;
+        let controls = controls.clone();
+        let counts = derive(move || choices.with(|a| controls.counts(CR, a)));
+        let set = on(move |values: Vec<String>| {
+            let other = without(&choices.get_untracked(), CR);
+            self.change.run(with_choices(&other, CR, &values));
+        });
+        let cap = adding.map(|adding| {
+            live(move || {
+                let result = adding.result();
+                if result.goal.is_none() || result.apl.is_none() {
+                    return ().into_any();
+                }
+                let Some(top) = result.room() else {
+                    return view! {<p class="tool-note">"No creature fits the remaining XP."</p>}
+                        .into_any();
+                };
+                let picked = self.picked(PARTY, top.label().into());
+                let toggle = on(move |yes| {
+                    let mut next = without(&choices.get_untracked(), CR);
+                    if yes {
+                        next.extend(limit(Some(top)));
+                    }
+                    self.change.run(next);
+                });
+                rows(vec![
+                    Row::switch("Limit to party XP", picked, toggle)
+                        .note(format!("{} · up to CR {}", result.toward(), top.label()))
+                        .view(),
+                ])
+            })
+        });
+        view! {{cap}{cr_grid(chosen,counts,set,noun)}}.into_any()
+    }
+
+    fn options(self, controls: &Controls, field: &'static str) -> AnyView {
+        let choices = self.choices;
+        let types = field == TYPE;
+        let opts = if types {
+            untrack(|| controls.options(TYPE, &chosen_in(&choices.get_untracked(), TYPE)))
+        } else {
+            TERRAINS
+                .iter()
+                .map(|v| (v.to_string(), facet_label(TERRAIN, v)))
+                .collect()
+        };
+        let controls = controls.clone();
+        let counts = memo(move || {
+            choices.with(|a| {
+                if types {
+                    return controls.counts(TYPE, a);
+                }
+                let exact = with_choices(a, "include", &[]);
+                TERRAINS
+                    .iter()
+                    .map(|v| {
+                        let only = with_choices(&exact, TERRAIN, &[v.to_string()]);
+                        (v.to_string(), controls.rows(&only))
+                    })
+                    .collect()
+            })
+        });
+        let items = opts
+            .into_iter()
+            .map(|(value, label)| {
+                let checked = self.picked(field, value.clone());
+                let key = value.clone();
+                let n = derive(move || {
+                    counts.with(|all| all.iter().find(|(v, _)| *v == key).map_or(0, |(_, n)| *n))
+                });
+                let name = label.clone();
+                let description = move || {
+                    let kind = if types { "Type" } else { "Terrain" };
+                    let count = fmt::pluralize(n.get(), "creature", "creatures");
+                    format!("{kind} {name}, {count}")
+                };
+                view! {
+                    <li><label class="choice-row" class:choice-empty=move || n.get() == 0>
+                        <input type="checkbox" prop:checked=move || checked.get()
+                            aria-label=description on:change=move |_| self.toggle(field, &value) />
+                        <span class="choice-label">{label}</span>
+                        <span class="choice-count">{move || fmt::count(n.get())}</span>
+                    </label></li>
+                }
+            })
+            .collect_view();
+        view! {
+            <ul class="choice-list creature-choices" aria-label=if types {"Creature type"} else {"Terrain"}>
+                {items}
+            </ul>
+        }.into_any()
+    }
+
+    fn terrain(self, controls: &Controls) -> AnyView {
+        let climate = chip_group(
+            "Climate",
+            ["cold", "temperate", "warm"]
+                .into_iter()
+                .map(|v| {
+                    chip(
+                        facet_label("climate", v),
+                        self.picked("climate", v.into()),
+                        on(move |()| self.toggle("climate", v)),
+                    )
+                })
+                .collect(),
+        );
+        let switches = ["broad", "unknown"]
+            .into_iter()
+            .map(|key| {
+                let controls = controls.clone();
+                let (title, note) = if key == "broad" {
+                    ("Broad habitats", "Any land, any terrain or no climate")
+                } else {
+                    (
+                        "Unknown habitats",
+                        "No environment or an unclear description",
+                    )
+                };
+                Row::switch(
+                    title,
+                    self.picked("include", key.into()),
+                    on(move |_| self.toggle("include", key)),
+                )
+                .note(derive(move || {
+                    let n = self.choices.with(|a| extra(&controls, a, key));
+                    format!("{note} · {}", fmt::pluralize(n, "creature", "creatures"))
+                }))
+                .view()
+            })
+            .collect();
+        view! {
+            {climate}
+            <p class="sheet-group-title">"Terrain"</p>
+            {self.options(controls,TERRAIN)}
+            <div hidden=move || !self.choices.with(|a| habitat::active(a))>{rows(switches)}</div>
+        }
+        .into_any()
+    }
+}
+
+fn extra(controls: &Controls, choices: &Facets, key: &str) -> usize {
+    let exact = with_choices(choices, "include", &[]);
+    let more = with_choices(&exact, "include", &[key.into()]);
+    controls.rows(&more).saturating_sub(controls.rows(&exact))
+}
+
+fn body(key: &'static str, controls: &Controls, edit: Edit, adding: Option<Adding>) -> AnyView {
+    match key {
+        TYPE => edit.options(controls, TYPE),
+        TERRAIN => edit.terrain(controls),
+        _ => edit.ratings(controls, adding),
+    }
+}
+
+fn open(
+    controls: &Controls,
+    filters: &Filters,
+    key: &'static str,
+    adding: Option<Adding>,
+    draft: Draft,
+    opener: Opener,
+) {
+    draft.choices.set(controls.applied.get_untracked());
+    draft.sort.set(controls.sort.get_untracked());
+    let sheets = filters.sheets;
+    let controls = controls.clone();
+    let filters = filters.clone();
+    let sheet = Sheet::new(move || {
+        if key == MORE {
+            return filter_sheet(&controls, &filters, &filters.menus, draft);
+        }
+        let edit = Edit {
+            choices: draft.choices.into(),
+            change: on(move |a| draft.choices.set(a)),
+        };
+        let title = match key {
+            TYPE => "Type",
+            TERRAIN => "Terrain",
+            _ => "Challenge rating",
+        };
+        sheets.frame(
+            title.into_any(),
+            ().into_any(),
+            vec![body(key, &controls, edit, adding)],
+            foot(&controls, draft, sheets, false, fields(key)),
+        )
+    });
+    sheets.open(sheet, opener);
+}
+
+fn editor(controls: &Controls, filters: &Filters, adding: Option<Adding>, wide: bool) -> AnyView {
+    let applied = controls.applied;
+    let facets = controls.facets;
+    let active = RwSignal::new("");
+    let close = move || {
+        let key = active.get_untracked();
+        active.set("");
+        focus_without_scroll(&format!("creature-{key}"));
+    };
+    let draft = Draft {
+        choices: RwSignal::new(Vec::new()),
+        sort: RwSignal::new(ListSort::Name),
+    };
+    // On a wide screen the Type column already stands beside these cells.
+    let cell = |key: &'static str| {
+        let controls = controls.clone();
+        let filters = filters.clone();
+        let menus = filters.menus.clone();
+        let value = memo(move || {
+            applied.with(|a| {
+                if key != MORE {
+                    return summary(a, key);
+                }
+                let n = menus
+                    .iter()
+                    .filter(|s| a.iter().any(|(k, _)| k == s.field))
+                    .count();
+                if n == 0 { String::new() } else { n.to_string() }
+            })
+        });
+        let label = move || match key {
+            TYPE => "Type",
+            TERRAIN => "Terrain",
+            MORE => "More filters",
+            _ if applied.with(|a| party(a).is_some()) => "CR, party XP",
+            _ => "CR",
+        };
+        let text = move || {
+            if value.with(String::is_empty) {
+                "Any".into()
+            } else {
+                value.get()
+            }
+        };
+        let accessible = move || match (key, value.get()) {
+            (MORE, v) if v.is_empty() => label().to_owned(),
+            (MORE, v) => format!("More filters, {v} in use"),
+            (CR, v) if v.is_empty() => "CR: All CRs".into(),
+            _ => format!("{}: {}", label(), text()),
+        };
+        let contents = if key == MORE {
+            view! { {icons::filter()}<span>{move || value.get()}</span> }.into_any()
+        } else {
+            view! {
+                <small>{label}</small><span>{text}</span>
+                {icons::chevron_down("cell-arrow")}
+            }
+            .into_any()
+        };
+        let toggle = move |event: web_sys::MouseEvent| {
+            if !wide {
+                open(&controls, &filters, key, adding, draft, pressed(&event));
+            } else if active.get_untracked() == key {
+                close();
+            } else {
+                active.set(key);
+            }
+        };
+        let waits = move || {
+            facets.with(|loaded| match loaded {
+                Some(Ok(f)) => key == TERRAIN && f.values(HABITAT_FACET).is_empty(),
+                _ => true,
+            })
+        };
+        view! {
+            <button type="button" id=format!("creature-{key}") class="creature-cell"
+                class:cell-on=move || !value.with(String::is_empty) aria-label=accessible
+                aria-haspopup=(!wide).then_some("dialog")
+                aria-controls=wide.then(|| format!("creature-panel-{key}"))
+                aria-expanded=move || wide.then(|| (active.get() == key).to_string())
+                disabled=waits on:click=toggle>{contents}</button>
+        }
+    };
+    let cells = [TYPE, TERRAIN, CR, MORE]
+        .into_iter()
+        .filter(|key| !wide || *key != TYPE)
+        .map(cell)
+        .collect_view();
+    let parts = wide.then(|| {
+        let controls = controls.clone();
+        let mut filters = filters.clone();
+        let sort = filters.order.take().map(|(_, orders)| {
+            let controls = controls.clone();
+            sort_select(controls.sort, &orders, move |sort| controls.push(applied.get_untracked(), sort))
+        });
+        let panel = live(move || {
+            let key = active.get();
+            if key.is_empty() { return ().into_any(); }
+            let content = if key == MORE {
+                wide_filters(&controls, &filters)
+            } else {
+                let edit = Edit {
+                    choices: applied.into(),
+                    change: on({
+                        let controls = controls.clone();
+                        move |a| controls.push(a, controls.sort.get_untracked())
+                    }),
+                };
+                let clear = move |_| {
+                    edit.change.run(without(&applied.get_untracked(), key));
+                    close();
+                };
+                view! {
+                    {body(key, &controls, edit, adding)}
+                    <button type="button" class="text-btn" on:click=clear>"Clear"</button>
+                }.into_any()
+            };
+            let ticket = FocusTicket::take();
+            request_animation_frame(move || {
+                use wasm_bindgen::JsCast;
+                if ticket.verdict() == Verdict::Proceed
+                    && let Some(node) = document().get_element_by_id(&format!("creature-panel-{key}"))
+                    && let Ok(Some(first)) = node.query_selector("button:not([disabled]), input")
+                    && let Some(el) = first.dyn_ref::<web_sys::HtmlElement>()
+                {
+                    let _ = el.focus();
+                }
+            });
+            view! {
+                <div class="filter-panel creature-panel" id=format!("creature-panel-{key}")>{content}</div>
+            }.into_fresh()
+        });
+        (sort, panel)
+    });
+    view! {
+        <div class="creature-edit" on:keydown=move |event| {
+            if !event.default_prevented() && event.key() == "Escape" && !active.get_untracked().is_empty() {
+                event.prevent_default();
+                close();
+            }
+        }>
+            <div class="creature-bar" role="group" aria-label="Filters">{cells}</div>
+            {parts}
+        </div>
+    }.into_any()
+}
+
+pub(in crate::views) fn bar(
+    controls: &Controls,
+    mut filters: Filters,
+    field: AnyView,
+    adding: Option<Adding>,
+) -> AnyView {
+    filters.strip = None;
+    filters.menus.retain(|spec| spec.field != CR);
+    let wide = crate::views::util::at_least_64rem();
+    let parts = {
+        let controls = controls.clone();
+        live(move || editor(&controls, &filters, adding, wide.get()))
+    };
+    let controls = controls.clone();
+    let note = move || {
+        let a = controls.applied.get();
+        let mut lines = Vec::new();
+        // The live budget belongs in the footer and the CR picker. A new
+        // line here would move the quantity controls under the GM's finger.
+        if party(&a) == Some("spent") {
+            lines
+                .push("No creature fits the remaining XP. Adding one will exceed the goal.".into());
+        }
+        controls.facets.with(|loaded| match loaded {
+            Some(Err(_)) => lines.push("The filters could not be loaded.".into()),
+            Some(Ok(f)) if f.values(HABITAT_FACET).is_empty() => {
+                lines.push("Terrain needs a newer rules library.".into())
+            }
+            Some(Ok(_)) if habitat::active(&a) => {
+                for key in ["broad", "unknown"] {
+                    let n = extra(&controls, &a, key);
+                    let included = has(&a, "include", key);
+                    if n != 0 || included {
+                        lines.push(format!(
+                            "{} {key} habitats {}",
+                            fmt::count(n),
+                            if included { "included" } else { "left out" }
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        });
+        lines.join(" · ")
+    };
+    view! {<div class="list-controls">{field}{parts}</div>
+    <p class="muted habitat-note" role="status">{note}</p>}
+    .into_any()
+}
+
+pub(in crate::views) fn empty(
+    controls: &Controls,
+    a: &Facets,
+    name: &str,
+    book: Option<&str>,
+) -> AnyView {
+    let mut ways = Vec::new();
+    let mut offer = |label: &str, choices: Facets, query: &str| {
+        let n = if query.is_empty() && !name.is_empty() {
+            controls.named.with(|rows| {
+                controls
+                    .read(|f| f.rows(&choices, &vec![true; rows.len()]).len())
+                    .unwrap_or(0)
+            })
+        } else {
+            controls.rows(&choices)
+        };
+        if n > 0 {
+            let href = (controls.route_with)(choices, query.into(), controls.sort.get()).href();
+            ways.push(
+                Row::link(label, href)
+                    .click(on(focus_heading_later))
+                    .value(fmt::count(n))
+                    .view(),
+            );
+        }
+    };
+    if habitat::active(a) {
+        for (key, label) in [
+            ("broad", "Include broad habitats"),
+            ("unknown", "Include unknown habitats"),
+        ] {
+            let mut next = a.clone();
+            next.push(("include".into(), key.into()));
+            offer(label, next, name);
+        }
+    }
+    for (k, label) in [
+        (TYPE, "Any type"),
+        (TERRAIN, "Any terrain and climate"),
+        (CR, "Any CR"),
+        ("size", "Any size"),
+    ] {
+        let next = without(a, k);
+        if next.len() != a.len() {
+            offer(label, next, name);
+        }
+    }
+    if !name.is_empty() {
+        offer("Clear the name", a.clone(), "");
+    }
+    let plain: Facets = a
+        .iter()
+        .filter(|(k, _)| !FIELDS.contains(&k.as_str()) && k != PARTY)
+        .cloned()
+        .collect();
+    let mut line = crate::views::live_list::empty_line(
+        cast_iron_schema::EntryKind::Creature,
+        &plain,
+        name,
+        book,
+    );
+    if party(a) == Some("spent") {
+        line = "Choose another CR limit or adjust the goal in Encounter.".into();
+    } else if habitat::active(a) {
+        line = format!(
+            "No matches for {} with these filters.",
+            summary(a, TERRAIN).to_lowercase()
+        );
+    }
+    if party(a).is_some() && party(a) != Some("spent") {
+        line.push_str(" The CR limit comes from party XP.");
+    }
+    view!{
+        <p>{line}</p>
+        {(!ways.is_empty()).then(||rows(ways))}
+        <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>"Manage books"</a></p>
+    }.into_any()
+}
