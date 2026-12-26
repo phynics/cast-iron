@@ -804,7 +804,11 @@ impl Library {
     }
 
     pub fn source(&self, id: &str) -> Option<&SourceInfo> {
-        self.0.catalog.sources.iter().find(|s| s.id == id)
+        let sources = &self.0.catalog.sources;
+        match sources.binary_search_by(|s| s.id.as_str().cmp(id)) {
+            Ok(i) => Some(&sources[i]),
+            Err(_) => sources.iter().find(|s| s.id == id),
+        }
     }
 
     fn printing_orders(&self) -> &PrintingOrders {

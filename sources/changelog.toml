@@ -33,6 +33,7 @@ app = [
   "A spell list shows all its levels on one page, and the level buttons jump between them.",
   "An archetype page shows at the top what each feature replaces, with links to the text.",
   "An archetype page says how many archetypes it combines with and opens that list.",
+  "Reopening the app frees space left by an interrupted library cleanup.",
   "Long entries, including creatures, have the same index as class pages.",
   "Search is one page: results appear while you type, and one tap narrows them to a kind.",
   "The number beside a kind in Search matches the list, and a name stands before its mythic version.",

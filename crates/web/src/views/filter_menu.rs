@@ -176,7 +176,7 @@ pub(crate) fn find_id(spec: &MenuSpec) -> String {
     format!("filter-find-{}", spec.field)
 }
 
-pub(crate) fn focus_by_id(id: &str) {
+pub(crate) fn focus_without_scroll(id: &str) {
     let Some(element) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id(id))
@@ -192,7 +192,7 @@ pub(crate) fn focus_by_id(id: &str) {
 /// Focuses `id` in a panel that has just opened and scrolls it into view. A panel opens under its
 /// button, so at the end of a short view nothing but the chevron would show that it did (#979).
 fn open_at(id: &str) {
-    focus_by_id(id);
+    focus_without_scroll(id);
     if let Some(element) = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id(id))
@@ -204,8 +204,15 @@ fn open_at(id: &str) {
 /// Focuses `id` after the browser has painted twice. The route frame moves focus to the page
 /// in the first frame after a route change, and the button must be focused after that.
 fn focus_by_id_later(id: String) {
+    let ticket = crate::focus_guard::FocusTicket::take();
     request_animation_frame(move || {
-        request_animation_frame(move || focus_by_id(&id));
+        request_animation_frame(move || {
+            if ticket.verdict() != crate::focus_guard::Verdict::Stale
+                && !ticket.reader_moved_focus()
+            {
+                focus_without_scroll(&id);
+            }
+        });
     });
 }
 
@@ -234,7 +241,7 @@ impl MenuState {
     /// Closes the panel and puts focus back on its button.
     pub(crate) fn dismiss(self, spec: &MenuSpec) {
         self.close();
-        focus_by_id(&button_id(spec));
+        focus_without_scroll(&button_id(spec));
     }
 }
 
@@ -561,7 +568,7 @@ fn panel_shell(
                         <button type="button" class="filter-find-clear"
                             on:click=move |_| {
                                 state.query.set(String::new());
-                                focus_by_id(&find_id(&spec));
+                                focus_without_scroll(&find_id(&spec));
                             }>"Clear"</button>
                     })}
                 </div>

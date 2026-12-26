@@ -251,9 +251,8 @@ Two fields hold lower-case printed words, because the client shows them as writt
 `creature_type` is one of `aberration`, `animal`, `construct`, `dragon`, `fey`, `humanoid`,
 `magical beast`, `monstrous humanoid`, `ooze`, `outsider`, `plant`, `undead`, `vermin`, and a spell's
 `subschools` and `descriptors` read like the school line of print (`conjuration (calling) [fire]`).
-Until the pin carries phynics/cast-iron-data#287, `corpus-check` also accepts the old identifier
-spellings `magicalBeast` and `monstrousHumanoid`, and a capitalised subschool such as `Calling`;
-no check reads the case of a subschool. See
+The check rejects the old creature type spellings `magicalBeast` and `monstrousHumanoid`.
+It does not check the case of a subschool. See
 [the lower-case transition](decisions/2026-11-25-lower-case-creature-types-and-subschools.md).
 
 ### Trades

@@ -34,6 +34,8 @@ pub const BOOKMARKS: &str = "bookmarks";
 pub const COLLECTIONS: &str = "collections";
 
 pub const KEY_ACTIVE_LIBRARY: &str = "active_library";
+/// Maintenance state for this installation only. Never included in a backup.
+pub const KEY_CACHE_CLEANUP: &str = "cache_cleanup";
 pub const KEY_PENDING_INSTALL: &str = "pending_install";
 pub const KEY_THEME: &str = "theme";
 pub const KEY_SPELL_DENSITY: &str = "spell_density";

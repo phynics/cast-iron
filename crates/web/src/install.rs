@@ -230,7 +230,7 @@ pub async fn install(
     });
 
     // Only now is it safe to drop the previous library and any stale pending install.
-    remove_other_caches(&version).await;
+    prune_caches(&active, None).await;
     report(Phase::Done, plan.borrow().progress());
     Ok(active)
 }
@@ -331,15 +331,60 @@ pub async fn discard_pending(version: &str) {
     }
 }
 
-/// Deletes every content cache except the one for `keep`. Failures are ignored: the leftovers
-/// are unused, and the next activation tries again.
-pub async fn remove_other_caches(keep: &str) {
-    let keep = content_cache::cache_name(keep);
-    if let Ok(names) = content_cache::list_names().await {
-        for name in names.into_iter().filter(|n| *n != keep) {
-            let _ = content_cache::delete(&name).await;
+// The activation transaction can finish just before the tab closes. On the next launch
+// retry that cleanup once per app version and activation, off the startup path.
+fn cleanup_stamp(active: &ActiveLibrary) -> String {
+    format!(
+        "{}:{}:{}",
+        env!("CARGO_PKG_VERSION"),
+        active.content_version,
+        active.activated_at
+    )
+}
+
+pub(crate) async fn prune_leftovers() {
+    let Ok(Some(active)) = store::active_library().await else {
+        return;
+    };
+    let Ok(last) = store::get_meta::<String>(store::KEY_CACHE_CLEANUP).await else {
+        return;
+    };
+    if last == Some(cleanup_stamp(&active)) {
+        return;
+    }
+    let Some(_lock) = js::hold_install_lock()
+        .await
+        .filter(|lock| lock.exclusive())
+    else {
+        return;
+    };
+    // Another tab may have activated or paused a download since boot. If either record
+    // cannot be read, keep everything.
+    let Ok(Some(active)) = store::active_library().await else {
+        return;
+    };
+    let Ok(pending) = store::pending_install().await else {
+        return;
+    };
+    prune_caches(&active, pending.as_ref()).await;
+}
+
+/// Called under the install lock. A failed sweep leaves the stamp alone so a reload retries it.
+async fn prune_caches(active: &ActiveLibrary, pending: Option<&PendingInstall>) {
+    let keep = content_cache::cache_name(&active.content_version);
+    let paused = pending.map(|p| content_cache::cache_name(&p.content_version));
+    let Ok(names) = content_cache::list_names().await else {
+        return;
+    };
+    for name in names {
+        if name != keep
+            && Some(&name) != paused.as_ref()
+            && content_cache::delete(&name).await.is_err()
+        {
+            return;
         }
     }
+    let _ = store::set_meta(store::KEY_CACHE_CLEANUP, &cleanup_stamp(active)).await;
 }
 
 /// Re-reads every manifest file from the Cache API and re-hashes it. Goes on after a damaged file,

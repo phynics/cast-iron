@@ -18,7 +18,7 @@ use crate::focus_guard::FocusTicket;
 use crate::page_index::{Note, Row, place_name, row_of};
 use crate::route::{self, Route, Stop, use_route};
 use crate::scroll_mark::{Landed, Layout, ScrollMark};
-use crate::views::filter_menu::focus_by_id;
+use crate::views::filter_menu::focus_without_scroll;
 use crate::views::icons;
 use crate::views::util::Shared;
 use cast_iron_schema::EntryId;
@@ -340,7 +340,7 @@ pub fn PageIndex(
     let dismiss = move || {
         if open.get_untracked() {
             open.set(false);
-            focus_by_id(BUTTON_ID);
+            focus_without_scroll(BUTTON_ID);
         }
     };
     let toggle = move |_| {

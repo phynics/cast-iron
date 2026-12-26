@@ -95,29 +95,6 @@ pub fn price_key(copper: Option<u64>) -> GroupKey {
     GroupKey::Price(copper.map(price_band))
 }
 
-/// Entries of a kind as `(stub)` sorted by title.
-pub(crate) fn sorted_of_kind(library: &Library, kind: EntryKind) -> Vec<EntryStub> {
-    let mut list: Vec<EntryStub> = library.discovery().entries_of_kind(kind).cloned().collect();
-    sort_rows(&mut list);
-    list
-}
-
-/// A book's entries of one kind, sorted by title. It reads the catalog, not the active
-/// snapshot, so a disabled book still lists what it holds.
-pub(crate) fn sorted_of_kind_in_source(
-    library: &Library,
-    kind: EntryKind,
-    source: &str,
-) -> Vec<EntryStub> {
-    let mut list: Vec<EntryStub> = library
-        .entries_of_kind(kind)
-        .filter(|stub| library.stub_is_in_source(stub, source))
-        .cloned()
-        .collect();
-    sort_rows(&mut list);
-    list
-}
-
 /// Puts a list in display order, and returns each row's letter section. The order follows the
 /// titles of this list: a modifier title (`Greater Weapon Focus`) sits after its base (see
 /// `list_order`), so call this on the list that is shown, after any filter.
@@ -1226,7 +1203,16 @@ fn focus_element(element: &web_sys::Element) {
 /// Focuses the first filter control on screen, or the H1 when the page has none. A phone hides the
 /// controls that its `Filter` sheet holds. A filter button is disabled until its choices load, so
 /// wait while one is present, then fall back to the H1.
-pub(crate) fn focus_first_filter(tries: u32) {
+pub(crate) fn focus_first_filter() {
+    let address = crate::route::current_hash();
+    let ticket = crate::focus_guard::FocusTicket::take();
+    request_animation_frame(move || wait_for_filter(address, ticket, 120));
+}
+
+fn wait_for_filter(address: String, ticket: crate::focus_guard::FocusTicket, tries: u32) {
+    if crate::route::current_hash() != address || ticket.reader_moved_focus() {
+        return;
+    }
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
@@ -1242,17 +1228,32 @@ pub(crate) fn focus_first_filter(tries: u32) {
     }
     let pending = drawn(".filter-btn").is_some();
     if pending && tries > 0 {
-        request_animation_frame(move || focus_first_filter(tries - 1));
+        request_animation_frame(move || wait_for_filter(address, ticket, tries - 1));
         return;
     }
     // The shell focuses <main> one frame after the route change. Wait it out, as the Active
     // books H1 does, so the heading keeps focus.
-    focus_heading_later();
+    focus_heading_at(address);
 }
 
-pub(crate) fn focus_heading_later() {
-    request_animation_frame(|| {
-        request_animation_frame(|| {
+pub(crate) fn focus_heading_later(event: leptos::ev::MouseEvent) {
+    // The click precedes the hash change. Guard against the destination of the link.
+    if let Some(address) = event
+        .current_target()
+        .and_then(|el| el.dyn_into::<web_sys::Element>().ok())
+        .and_then(|el| el.get_attribute("href"))
+    {
+        focus_heading_at(address);
+    }
+}
+
+fn focus_heading_at(address: String) {
+    let ticket = crate::focus_guard::FocusTicket::take();
+    request_animation_frame(move || {
+        request_animation_frame(move || {
+            if crate::route::current_hash() != address || ticket.reader_moved_focus() {
+                return;
+            }
             let Some(heading) = web_sys::window()
                 .and_then(|window| window.document())
                 .and_then(|document| document.query_selector("main h1").ok().flatten())

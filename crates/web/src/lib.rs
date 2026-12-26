@@ -14,6 +14,7 @@
 
 // Tests do not ship in the WASM, so `clippy.toml` does not bind them.
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 mod also_available;
 mod animal_companion;

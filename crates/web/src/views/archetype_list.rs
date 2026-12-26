@@ -15,7 +15,7 @@ use crate::library::Library;
 use crate::route::{ArchFilter, Route, push, use_route};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
-    dismiss_on_change, focus_by_id, menu_button, menu_panel, multi_trigger_text, one_open,
+    dismiss_on_change, focus_without_scroll, menu_button, menu_panel, multi_trigger_text, one_open,
 };
 use crate::views::related::source_title;
 use crate::views::util::{Shared, sort_key};
@@ -344,7 +344,7 @@ pub fn ArchetypeList(
             push(&route_for(Vec::new(), None));
             // The button that was pressed goes away with the choice: focus moves to the first menu.
             let target = button_id(if has_features { &KEEP } else { &WITH });
-            request_animation_frame(move || focus_by_id(&target));
+            request_animation_frame(move || focus_without_scroll(&target));
         }
     };
 

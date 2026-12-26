@@ -288,6 +288,13 @@ impl FileStream {
 /// back. It is empty in a browser without Web Locks, where nothing keeps two tabs apart.
 pub struct InstallLock(Option<Function>);
 
+impl InstallLock {
+    /// Browsers without Web Locks allow manual installation but cannot safely prune in the background.
+    pub fn exclusive(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 impl Drop for InstallLock {
     fn drop(&mut self) {
         if let Some(release) = &self.0 {

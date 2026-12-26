@@ -382,6 +382,9 @@ pub fn App() -> impl IntoView {
         let boot = boot_check().await;
         if matches!(boot, Boot::Ready(_)) {
             crate::diagnostics::mark_ready();
+            if !SINGLE_FILE {
+                spawn_local(crate::install::prune_leftovers());
+            }
         }
         app.boot.set(boot);
     });

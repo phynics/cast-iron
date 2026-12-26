@@ -18,8 +18,8 @@ use crate::option_list::{self, OptionRow};
 use crate::route::{ArchFilter, OptionChoice, Route, push, replace, use_route};
 use crate::short_view::{Pinned, pinned};
 use crate::views::filter_menu::{
-    MenuOption, MenuSpec, MenuState, dismiss_on_change, focus_by_id, menu_button, menu_panel,
-    one_open,
+    MenuOption, MenuSpec, MenuState, dismiss_on_change, focus_without_scroll, menu_button,
+    menu_panel, one_open,
 };
 use crate::views::icons;
 use crate::views::util::{Shared, reveal_current, sort_key};
@@ -611,7 +611,7 @@ pub fn OptionsSection(
                 next.source = None;
                 next.level = None;
             }));
-            request_animation_frame(|| focus_by_id(FIND_ID));
+            request_animation_frame(|| focus_without_scroll(FIND_ID));
         }
     };
     let list = move || {
