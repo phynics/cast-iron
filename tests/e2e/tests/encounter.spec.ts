@@ -613,3 +613,50 @@ test("A broad forest print keeps individual stat sets and their XP", async ({ pa
   await sets.locator("summary").click();
   await expect(sets.locator(".encounter-found")).toHaveCount(2);
 });
+
+test("Removing the Bestiary filter on a phone focuses the first visible creature cell", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/browse/kind/creature?source=bestiary");
+  await button(page, "Remove filter: Bestiary").click();
+  await expect(page).toHaveURL(/#\/browse\/kind\/creature$/);
+  await expect(button(page, "Type: Any")).toBeFocused();
+});
+
+test("Material Plane alternatives retain terrestrial habitats without widening other planes", async ({ page }) => {
+  const main = page.locator("main");
+  const row = (name: string) => main.locator(".kind-row").filter({ has: page.getByRole("link", { name, exact: true }) });
+
+  await page.goto("#/browse/kind/creature?facet=terrain:mountains&facet=climate:cold&name=Dwiergeth");
+  await expect(row("Dwiergeth")).toContainText("cold mountains (Material Plane or the Abyss)");
+  await page.goto("#/browse/kind/creature?facet=terrain:plane&name=Dwiergeth");
+  await expect(button(page, "Terrain: Another plane")).toBeVisible();
+  const query = main.getByRole("searchbox", { name: "Find by name" });
+  for (const name of ["Dwiergeth", "Unfettered Phantom", "Anemos", "Maharishi Manu (Manasaputra)", "Azer"]) {
+    await query.fill(name);
+    await expect(row(name)).toContainText(environment(name));
+  }
+  await query.fill("Garipan");
+  await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+  await page.goto("#/browse/kind/creature?facet=terrain:forest&facet=include:broad&name=Garipan");
+  await expect(row("Garipan")).toContainText("any (Material Plane only) · broad habitat");
+  await query.fill("Unfettered Phantom");
+  await expect(row("Unfettered Phantom")).toContainText("any (Ethereal Plane or Material Plane) · broad habitat");
+  await query.fill("Azer");
+  await expect(row("Azer")).toHaveCount(0);
+});
+
+test("Climate-only alternatives stay independent of the following terrain", async ({ page }) => {
+  const main = page.locator("main");
+  for (const [name, terrain, climate] of [
+    ["Adherer", "forest", "temperate"],
+    ["Adherer", "underground", "cold"],
+    ["Cockroach Swarm", "forest", "warm"],
+    ["Cockroach Swarm", "urban", "temperate"],
+  ]) {
+    await page.goto(`#/browse/kind/creature?facet=terrain:${terrain}&facet=climate:${climate}&name=${encodeURIComponent(name)}`);
+    await expect(main.getByRole("searchbox", { name: "Find by name" })).toHaveValue(name);
+    await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+    await main.getByRole("link", { name: /^Include broad habitats/ }).click();
+    await expect(main.locator(".kind-row")).toContainText(`${environment(name)} · broad habitat`);
+  }
+});

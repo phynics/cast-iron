@@ -23,7 +23,12 @@ for an unavailable habitat shows no matches until the reader clears it or update
   to Desert. Underground qualifies for Warm only when the GM includes broad habitats.
 - A specific terrain with no climate can match that terrain alone. With a climate selected,
   a missing climate needs the broad switch. “Any land” excludes water, sky and underground.
-  Planar qualifications stay under Another plane, outside the general “any” choices.
+  Another plane applies only to other planes. A print naming the Material Plane and another
+  plane retains both its terrestrial match and Another plane.
+- In “any temperate or underground”, the climate and terrain are independent. In “cold or
+  temperate forests” both climates modify Forest. A second list after a coordinated pair
+  (“forest or plains, or urban”) leaves the last terrain’s climate unclear. Keep that terrain
+  without a climate and flag the uncertainty for review.
 - A place name alone, conflicting prints, an unclassified habitat and a missing row need a
   separate switch. The printed words stay visible when present. The compiler lists those gaps
   and partly classified alternatives in the Environment rows of its existing refused-rows report.
