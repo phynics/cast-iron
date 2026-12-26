@@ -219,6 +219,22 @@ impl Tier {
         }
     }
 
+    /// The name of the group in an address.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Tier::Rulebooks => "rulebooks",
+            Tier::PlayerCompanions => "player-companions",
+            Tier::CampaignSetting => "campaign-setting",
+            Tier::Adventures => "adventures",
+            Tier::Other => "other",
+            Tier::ThirdParty => "third-party",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<Tier> {
+        Self::ALL.into_iter().find(|tier| tier.slug() == slug)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Tier::Rulebooks => "Rulebooks",

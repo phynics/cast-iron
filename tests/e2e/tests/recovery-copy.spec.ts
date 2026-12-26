@@ -1,5 +1,5 @@
 import { test, installedTest, expect, loadCorpus, type Page } from "./fixtures";
-import { buildLibraryWithoutBooks, installLibrary, offNotice, openBookGroups, waitControlled, waitReady } from "./helpers";
+import { buildLibraryWithoutBooks, installLibrary, offNotice, openManagedGroup, waitControlled, waitReady } from "./helpers";
 
 const corpus = loadCorpus();
 
@@ -163,10 +163,9 @@ test("A browser that refuses its store says why in plain words, and Try again re
 
 /** The `Active {title}` checkbox for every book that Manage books lists, by title. */
 async function activeStates(page: Page, titles: string[]) {
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
   const states: Record<string, boolean> = {};
   for (const title of titles) {
+    await openManagedGroup(page, title);
     states[title] = await page.getByRole("checkbox", { name: `Active ${title}`, exact: true }).isChecked();
   }
   return states;

@@ -27,6 +27,7 @@ pub mod book_list;
 pub mod book_presets;
 pub mod book_share;
 pub mod book_source;
+pub mod chapter_text;
 pub mod class_options;
 pub mod class_sections;
 pub mod class_summary;

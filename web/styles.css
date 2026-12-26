@@ -5955,57 +5955,104 @@ ol.book-rows a > span {
   font-weight: 400;
 }
 
-/* A chapter page reads at the page width, not in the narrower contents column. First-level
-   sections are headings; deeper levels are plain, indented lists with no disclosure. */
+/* A chapter page: one text, with the index of a long page. */
 .chapter-page > h1 {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-1);
 }
 
-.chapter-sections {
-  margin-top: var(--space-5);
+.chapter-text {
+  max-width: var(--measure);
+  /* The page keeps the reader's place itself while texts come above it (`views/chapter.rs`). */
+  overflow-anchor: none;
 }
 
-.chapter-section + .chapter-section {
-  margin-top: var(--space-5);
+.chapter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  margin-block: var(--space-5) var(--space-1);
 }
 
-.chapter-section > h2 {
-  margin: 0 0 var(--space-2);
-  font-family: var(--font-display);
-  font-size: var(--step-1);
-  font-weight: 600;
-}
-
-.chapter-section > h2 a,
-.chapter-list a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-}
-
-.chapter-list {
-  list-style: none;
-  margin: 0;
-  padding-left: var(--space-4);
-  border-left: 2px solid var(--line);
-}
-
-.chapter-list > li {
-  padding: 0 0 var(--space-1) var(--space-3);
-}
-
-.chapter-list > li > span {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-}
-
-.chapter-list .chapter-list {
+.chapter-text > .rich > .chapter-head:first-child {
   margin-top: var(--space-1);
 }
 
-.chapter-own {
-  margin: 0 0 var(--space-4);
+.chapter-read.has-index .chapter-text :is(h2, h3, h4, h5, h6, p[id]) {
+  scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
+}
+
+.chapter-head > :is(h2, h3, h4, h5, h6) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.chapter-head > h2 {
+  font-size: 1.375rem;
+}
+
+.chapter-head > h3 {
+  font-size: 1.1875rem;
+}
+
+.chapter-head > :is(h4, h5, h6) {
+  font-size: 1.0625rem;
+}
+
+/* The whole heading is the way to its entry. The padding makes the line a full target and takes no
+   room of its own. */
+.chapter-head a {
+  display: inline-block;
+  margin-block: -0.5rem;
+  padding-block: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.chapter-head a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.chapter-head > .muted {
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+/* The place of a text that is still to come. It is about as long as most sections are, so that the
+   headings below it do not run through the view. */
+.chapter-wait {
+  height: 70vh;
+}
+
+@media print {
+  .chapter-wait {
+    display: none;
+  }
+}
+
+@media (min-width: 64rem) {
+  .chapter-read.has-index {
+    display: grid;
+    grid-template: none / min(17rem, 28%) minmax(0, 1fr);
+    gap: 0 var(--space-6);
+    margin-top: var(--space-4);
+  }
+
+  .chapter-read > .page-index {
+    align-self: stretch;
+    contain: size;
+    position: static;
+    margin: 0;
+  }
+
+  .chapter-page:has(.has-index) > .book-bar {
+    margin-inline-start: calc(min(17rem, 28%) + var(--space-6));
+  }
 }
 
 /* The saved place in a book, under the meta line. The link is the 44 px target. */
@@ -6461,22 +6508,6 @@ input::placeholder {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.series-head-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-}
-.series-head-row .series-head {
-  flex: 1 1 min(10rem, 100%);
-  min-width: 0;
-}
-.series-bulk {
-  flex: none;
-  margin-inline-start: auto;
-  padding-inline: var(--space-1);
-  font-size: var(--step--1);
-}
 .adventure-group > .series-body,
 .adventure-series > .series-body,
 .adventure-season > .series-body {
@@ -6522,34 +6553,201 @@ input::placeholder {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* Active books (#/books/active): a head row with Done, a count line, preset rows, then toggle rows.
-   A toggle row is a whole-row label that holds a native checkbox (DESIGN.md, Toggles). */
-.head-row {
+/* Manage books (#1184): the presets, the groups and sharing, then the books of one group. A phone
+   shows one of the two; from 64rem they stand side by side. */
+.manage-bar {
+  /* The page's side padding at each width (`main`), so the ground ends at the screen edge. */
+  --bleed: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin-inline: calc(-1 * var(--bleed));
+  padding: var(--space-1) var(--bleed);
+  border-block-end: var(--border);
+  background: var(--bg);
+}
+@media (min-height: 30rem) {
+  .manage-bar {
+    position: sticky;
+    top: var(--pinned-top);
+    z-index: 4;
+  }
+}
+/* The count goes below a long name. Done goes below both only where the text is very large. */
+.manage-title {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+.manage-bar h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--step-1);
+}
+.manage-bar h1:focus {
+  outline: none;
+}
+.manage-bar .text-btn {
+  margin-inline: auto calc(-1 * var(--space-2));
+}
+.manage-back {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  color: var(--accent);
+}
+.manage-back-chevron {
+  width: 1.5rem;
+  height: 1.5rem;
+  transform: rotate(180deg);
+}
+.books-count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.manage-title .books-count {
+  font-size: var(--step--1);
+}
+.manage-parts h2 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--step-1);
+}
+.manage-parts h2:focus {
+  outline: none;
+}
+.manage-parts :is(h2, h3) small {
+  color: var(--ink-muted);
+  font: 400 var(--step--1)/1.3 var(--font-text);
+  font-variant-numeric: tabular-nums;
+}
+.manage-parts ul {
+  list-style: none;
+  padding: 0;
+}
+.manage-find {
+  padding-block-start: var(--space-3);
+}
+.manage-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.manage-find-row > .book-find {
+  flex: 1 1 11rem;
+}
+.manage-find .search-field input {
+  background: var(--surface);
+}
+.manage-find + .manage-sets > section:first-child > h2 {
+  margin-block-start: var(--space-3);
+}
+.manage-list {
+  margin: 0;
+}
+.manage-list > li {
+  break-inside: avoid;
+}
+.manage-list > li:first-child {
+  border-top: 0;
+}
+.manage-parts .manage-head {
+  margin-block-end: 0;
+  padding-block-end: var(--space-1);
+  border-block-end: 1px solid var(--control-edge);
+}
+.manage-series-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
-  max-width: var(--book-column);
+  gap: 0 var(--space-3);
+  margin-block-start: var(--space-3);
+  border-block-end: 1px solid var(--control-edge);
 }
-/* Done drops below the title only where the longest word does not fit beside it. */
-.head-row h1 {
-  flex: 1 1 11rem;
-  flex-basis: min-content;
+.manage-series-head > :is(h2, h3) {
+  flex: 1 1 min(12rem, 100%);
   min-width: 0;
+  margin: 0;
+  font-size: var(--step-0);
 }
-.head-row h1:focus {
+.manage-series-head > .text-btn {
+  margin-inline-end: calc(-1 * var(--space-2));
+  font-size: var(--step--1);
+}
+/* The name opens the group, and its target is the whole row but the switch. */
+.manage-group > a {
+  color: inherit;
+  text-decoration: none;
+}
+.manage-group > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.manage-group > a:focus-visible {
   outline: none;
 }
-.books-count {
-  max-width: var(--book-column);
-  margin: 0 0 var(--space-3);
-  font-variant-numeric: tabular-nums;
+.manage-group > a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
-.books-save-note {
-  max-width: var(--book-column);
-  margin: calc(var(--space-2) * -1) 0 var(--space-3);
-  font-size: var(--text-sm);
+.manage-group:has(> a:active) {
+  background: var(--surface-2);
+}
+@media (hover: hover) {
+  .manage-group:hover {
+    background: var(--surface-2);
+  }
+}
+/* A pointer that just misses the switch still means the switch. */
+.manage-group > .tool-switch {
+  z-index: 1;
+  cursor: pointer;
+}
+.manage-group > .tool-switch::before {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+@media (max-width: 30rem) {
+  .manage-bar {
+    --bleed: var(--space-3);
+  }
+}
+@media (min-width: 48rem) {
+  .manage-bar {
+    --bleed: var(--space-5);
+  }
+}
+@media (min-width: 64rem) {
+  .manage-bar {
+    border-block-end: 0;
+  }
+  .manage-bar h1 {
+    font-size: var(--step-3);
+  }
+  .manage-parts {
+    display: grid;
+    grid-template: "sets find" auto "sets books" 1fr / 23rem minmax(0, 1fr);
+    column-gap: 2.5rem;
+  }
+  .manage-find { grid-area: find; }
+  .manage-sets { grid-area: sets; }
+  .manage-books { grid-area: books; }
+  .manage-list {
+    columns: 2;
+    column-gap: 2.5rem;
+  }
+  .manage-group:has(> a[aria-current]) {
+    background: var(--surface-2);
+    box-shadow: inset 3px 0 var(--accent);
+  }
 }
 .text-btn {
   display: inline-flex;
@@ -6567,55 +6765,8 @@ input::placeholder {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-.head-row .text-btn {
-  flex: none;
-  margin-inline-start: auto;
-  margin-inline-end: calc(-1 * var(--space-2));
-}
-.preset-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  max-width: var(--book-column);
-}
-.preset-list li {
-  border-bottom: var(--border);
-}
-.preset-list li:first-child {
-  border-top: var(--border);
-}
-.preset-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-3);
-  width: 100%;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.preset-row:hover {
-  background: var(--surface-2);
-}
-.preset-row[aria-pressed="true"] {
-  background: var(--surface-2);
-  font-weight: 600;
-}
-.preset-name {
-  flex: 1 1 min(9rem, 100%);
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-.preset-size {
-  flex: none;
-  margin-inline-start: auto;
+.preset-row > .tool-row-value {
   color: var(--ink-muted);
-  font-size: var(--step--1);
   font-variant-numeric: tabular-nums;
 }
 .preset-mark {
@@ -6626,6 +6777,7 @@ input::placeholder {
 }
 .undo-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   /* It does not grow with large text, which needs the width at 320 px. */
@@ -6670,29 +6822,21 @@ html:has(.home-undo.has-status) {
     scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
   }
 }
-/* Share a book set (#408): a disclosure on Manage books (#504) with the code, Copy and the field,
-   and the question that a code or a link opens. Same rhythm as the presets: a `--book-column` column, hairlines,
-   44 px targets, no card or tint. */
+/* Share a book set (#408): two rows on Manage books (#504), one with the code and its two buttons and
+   one with the field, and the question that a code or a link opens. */
 .share-set {
-  max-width: var(--book-column);
-  border-block: var(--border);
-  margin-block: var(--space-3);
+  margin-block: var(--space-4) var(--space-3);
 }
-.share-set > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
+.share-set summary {
   color: var(--accent);
-  font-weight: 600;
   cursor: pointer;
   list-style: none;
 }
-.share-set > summary::-webkit-details-marker {
+.share-set summary::-webkit-details-marker {
   display: none;
 }
 .share-body {
-  padding-block: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 .share-body > p {
   margin: 0 0 var(--space-3);
@@ -6721,6 +6865,10 @@ html:has(.home-undo.has-status) {
 .share-note {
   min-height: 1.5em;
   margin: 0 0 var(--space-3);
+}
+.share-note:empty {
+  min-height: 0;
+  margin: 0;
 }
 .share-form label {
   display: block;
@@ -6773,8 +6921,9 @@ html:has(.home-undo.has-status) {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: 3.5rem;
-  padding: var(--space-2) 0;
+  min-height: var(--touch);
+  padding: var(--space-1) 0;
+  line-height: 1.3;
   cursor: pointer;
 }
 .toggle-row:hover {
@@ -6787,19 +6936,16 @@ html:has(.home-undo.has-status) {
   margin: 0;
   accent-color: var(--accent);
 }
-.toggle-row .book-card-text {
+.toggle-name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.toggle-row .cat-name {
-  display: block;
-  font: 600 var(--step-0)/var(--leading-tight) var(--font-text);
-}
-.toggle-row .cat-blurb {
-  display: block;
-  margin: var(--space-1) 0 0;
+.toggle-date {
+  flex: none;
   color: var(--ink-muted);
   font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
 }
 .book-off-line {
   max-width: var(--book-column);
@@ -8356,7 +8502,7 @@ html:has(.quick-search[open]) {
 
 /* Find a book (#587): one labelled search field. On Books it shares the filter row with
    `Manage books ›`, at full width on a phone and at most 22rem from 48rem; on Manage books it
-   has its own block above the presets. The status line under it holds the match count and
+   stands over the lists. The status line under it holds the match count and
    `Clear`, and takes no room while no search is on. */
 .book-find-row {
   align-items: flex-end;
@@ -8381,10 +8527,6 @@ html:has(.quick-search[open]) {
   appearance: none;
 }
 
-.book-find-block {
-  margin: var(--space-3) 0 0;
-}
-
 .book-find-status {
   min-height: 0;
   margin: 0;
@@ -8399,10 +8541,6 @@ html:has(.quick-search[open]) {
 @media (min-width: 48rem) {
   .book-find {
     flex: 0 1 22rem;
-  }
-
-  .book-find-block .book-find {
-    max-width: 22rem;
   }
 }
 
@@ -9357,9 +9495,23 @@ button.cast-cell:enabled:active,
   background: var(--accent-ink);
 }
 
+/* Some of a group is on: a bar in the middle, in the color of on. */
+.tool-switch:indeterminate {
+  border-color: var(--accent);
+}
+
+.tool-switch:indeterminate::after {
+  inset-block-start: 0.5rem;
+  inset-inline-start: calc(50% - 0.625rem);
+  inline-size: 1.25rem;
+  block-size: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--accent);
+}
+
 @media (forced-colors: active) {
   .tool-switch::after { background: ButtonText; }
-  .tool-switch:checked::after { background: Highlight; }
+  .tool-switch:is(:checked, :indeterminate)::after { background: Highlight; }
 }
 
 .tool-step {
@@ -12537,10 +12689,6 @@ button.cast-cell:enabled {
 
 .chain-legend[hidden] {
   display: none;
-}
-
-.active-books > section {
-  max-width: var(--book-column);
 }
 
 .install-ios-note {
