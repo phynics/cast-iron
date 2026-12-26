@@ -140,7 +140,7 @@ test("Any entry of four headings has the index, and one of three keeps its side 
   await expect(folds.first()).toHaveJSProperty("open", true);
 
   // A feat, a spell and a rule. A row leads to its heading and is marked.
-  for (const [id, title] of [["ref/feat/magic-trick", "Magic Trick"], ["ref/spell/ceremony", "Ceremony"], ["ref/ability/animal-tricks", "Animal Tricks"]]) {
+  for (const [id, title] of [["ref/feat/magic-trick", "Magic Trick"], ["ref/spell/ceremony", "Ceremony"], ["ref/ability/animal-tricks", "Animal Tricks"], ["ref/rule/aiming-a-spell", "Aiming a Spell"]]) {
     await open(page, id, title);
     const printed = bodyHeadings(corpus.entries.get(id)!).filter((heading) => heading.level < 6 && heading.text.trim()).map((heading) => heading.text.trim());
     await expect(names).toHaveText([title, ...printed]);
@@ -150,6 +150,13 @@ test("Any entry of four headings has the index, and one of three keeps its side 
     await expectAtTop(page, `h-${anchor}`);
     await expect(row).toHaveAttribute("aria-current", "true");
   }
+
+  // A rule has no breadcrumb: its title stays above, with the index and the text side by side below.
+  await expect(page.locator(".entry > .crumbs")).toHaveCount(0);
+  const [head, index, text] = await Promise.all([".entry-head", ".page-index", ".entry > .rich"].map(async (part) => (await page.locator(part).boundingBox())!));
+  expect(head.y + head.height).toBeLessThanOrEqual(index.y + 1);
+  expect(Math.abs(index.y - text.y)).toBeLessThan(4);
+  expect(index.x + index.width).toBeLessThan(text.x);
 
   // The familiar's list of archetypes is a row with its number, and its address stays.
   await open(page, "ref/sidekick/familiar?s=archetypes", "Familiar");

@@ -6899,12 +6899,31 @@ html:has(.home-undo.has-status) {
     grid-area: auto / 2;
   }
 
-  .entry:has(> :is(.page-index, .page-side)) > .crumbs {
+  /* Rows 1 to 3 hold the link back to a tool, the breadcrumb and the head. A page can lack the first
+     two: what is there then spans their rows, because the text would move into an empty one. */
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link {
     grid-area: 1 / 1 / auto / -1;
+    justify-self: start;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .crumbs {
+    grid-area: 1 / 1 / 3 / -1;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link + .crumbs {
+    grid-row: 2;
   }
 
   .entry:has(> :is(.page-index, .page-side)) > .entry-head {
-    grid-area: 2 / 1 / auto / -1;
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .entry-head:first-child {
+    grid-row: 1 / 4;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link + .entry-head {
+    grid-row: 2 / 4;
   }
 
   /* The title line ends where the text does: the column of the index, the gap and the text. */
@@ -6913,7 +6932,7 @@ html:has(.home-undo.has-status) {
   }
 
   .entry > :is(.page-index, .page-side) {
-    grid-area: 3 / 1 / span 40;
+    grid-area: 4 / 1 / span 40;
     align-self: stretch;
     contain: size;
     position: static;
