@@ -30,6 +30,7 @@ app = [
   "On phones, choose creature types, terrain and a CR range together, then apply them in one step.",
   "Selected filters and challenge ratings stay underlined in high contrast mode.",
   "When you filter by CR, you can open the creatures left out because they have no rating.",
+  "On wide screens, checking a box under Choose several in Creatures keeps the page in place.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "Archetype counts show how many choices are visible and how many more fit your class.",
