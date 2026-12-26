@@ -333,6 +333,15 @@ test("Back and Forward keep edits made since opening the printed entry", async (
   await expect(stats(page)).toContainText("smite evil");
   await page.goBack();
   await expect(name).toHaveValue("dog");
+  await name.fill("do");
+  await page.evaluate(() => history.go(2));
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await page.goBack();
+  await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await expect(stats(page)).toContainText("smite evil");
+  await page.goBack();
+  await expect(name).toHaveValue("do");
   await button(page, /^Done$/).click();
   await expect(page.locator("#summon-open")).toBeFocused();
   await page.evaluate(() => history.go(3));
@@ -341,6 +350,26 @@ test("Back and Forward keep edits made since opening the printed entry", async (
   await expect(page.locator("#summon-open")).toBeVisible();
   await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Opening a casting after leaving a heading uses the new spell visit", async ({ page }) => {
+  const spell = corpus.entries.get("ref/spell/summon-monster-3")!;
+  const plain = "#/entry/" + spell.id;
+  await page.goto(plain + "?a=summon-monster-iii");
+  const opener = page.locator("#summon-open");
+  await expect(opener).toBeVisible();
+  const anchored = await page.evaluate(() => history.state.scrollId);
+  await page.goto(plain);
+  await expect.poll(() => page.evaluate(() => history.state?.scrollId || 0)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => history.state.scrollId)).not.toBe(anchored);
+  await opener.click();
+  await button(page, /^Dog\*/).click();
+  await top(page).getByRole("switch").check();
+  await top(page).getByRole("link", { name: "Printed entry" }).click();
+  await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get("ref/monster/dog")!.title);
+  await page.goBack();
+  await expect(top(page).getByRole("switch")).toBeChecked();
+  await expect(stats(page)).toContainText("Str 17, Dex 13, Con 19");
 });
 
 for (const family of ["monster", "natures-ally"]) {

@@ -29,7 +29,8 @@ const FILTERS: [MenuSpec; 3] = [
 
 #[derive(Clone, Copy)]
 struct Casting {
-    origin: Origin,
+    spell: Spell,
+    origin: StoredValue<Origin>,
     refresh: RwSignal<()>,
     library: StoredValue<Library, LocalStorage>,
     sheets: Sheets,
@@ -113,7 +114,7 @@ impl Casting {
             applied: self.applied.get_untracked(),
             current: self.current.get_value(),
         };
-        RETURN.set(Some((self.origin, saved)));
+        RETURN.set(Some((self.origin.get_value(), saved)));
     }
 
     fn leave(self, event: web_sys::MouseEvent, same_spell: bool) {
@@ -122,7 +123,11 @@ impl Casting {
         }
         self.save();
         if same_spell
-            && route::push_layer_entry(READING, self.origin.visit.reading.saturating_add(1), &[])
+            && route::push_layer_entry(
+                READING,
+                self.origin.get_value().visit.reading.saturating_add(1),
+                &[],
+            )
         {
             event.prevent_default();
             self.refresh.set(());
@@ -177,7 +182,7 @@ impl Casting {
         if !self.active(path) {
             return format!("{title} (book off)").into_any();
         }
-        let same = Spell::read(&id) == Some(self.origin.spell);
+        let same = Spell::read(&id) == Some(self.spell);
         view! { <a href=Route::entry(id).href() on:click=move |event| self.leave(event, same)>{title}</a> }.into_fresh()
     }
 }
@@ -204,15 +209,16 @@ fn casting(
     refresh: RwSignal<()>,
 ) -> AnyView {
     let sheets = Sheets::keeping("summon-open", on(|_| {}), &[READING]);
-    let page = visit();
     let reader = library.with_value(Library::selection_revision);
-    let origin = Origin {
-        visit: page,
+    let here = move || Origin {
+        visit: visit(),
         spell,
         reader,
         revision: reader.get_untracked(),
     };
+    let origin = StoredValue::new(here());
     let take = move || {
+        let origin = origin.get_value();
         RETURN
             .with_borrow_mut(|slot| slot.take_if(|(from, _)| *from == origin))
             .map(|(_, saved)| saved)
@@ -230,6 +236,7 @@ fn casting(
         None
     };
     let cast = Casting {
+        spell,
         origin,
         refresh,
         library,
@@ -248,6 +255,7 @@ fn casting(
     // Forward leaves without a click. Save the latest edits before the
     // dialog processes popstate, using the visit we are leaving.
     let history = window_event_listener(leptos::ev::popstate, move |_| {
+        let page = origin.get_value().visit;
         let next = visit();
         if next != page {
             if resume && sheets.depth() > 0 {
@@ -308,7 +316,7 @@ fn casting(
     })
     .asks()
     .closed(move |_| {
-        if visit() == page {
+        if visit() == origin.get_value().visit {
             drop(take());
         }
         cast.plan.set(Plan::default());
@@ -328,7 +336,12 @@ fn casting(
             sheets.open(chooser.clone(), None);
         }
     }
-    let start = move |event| sheets.open(chooser.clone(), tool::pressed(&event));
+    let start = move |event| {
+        // Removing a heading anchor can start another visit without
+        // rebuilding this spell. Bind the casting to the visit that opens it.
+        origin.set_value(here());
+        sheets.open(chooser.clone(), tool::pressed(&event));
+    };
     view! {
         <p class="opt-link entry-use">
             <button type="button" class="page-link text-btn" id="summon-open" aria-haspopup="dialog" on:click=start>
@@ -336,7 +349,7 @@ fn casting(
             </button>
         </p>
         // Back from the level I spell can belong to another spell’s picker.
-        {sheets.dialog(move || visit() != page)}
+        {sheets.dialog(move || visit() != origin.get_value().visit)}
     }.into_fresh()
 }
 
@@ -463,7 +476,7 @@ fn facets(items: &[Item]) -> RowFacets {
 }
 
 fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
-    let spell = cast.origin.spell;
+    let spell = cast.spell;
     let total = items.len();
     let Casting {
         name,
@@ -715,7 +728,9 @@ impl Casting {
         let sheet = Sheet::new(move || creature::view(self, &selected))
             .asks()
             .closed(move |_| {
-                if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
+                // A later Forward can skip the creature on its way to a
+                // reference. Keep it until another row or the chooser's exit.
+                if let Some(selected) = self.current.get_value() {
                     self.return_to.set(Some((selected.key, selected.top)));
                 }
             });
