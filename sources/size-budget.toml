@@ -174,5 +174,7 @@ largest_file_bytes = 30970000
 # No new library file.
 # Choosing animal forms (#1231) adds the spell routes, optional index reader, filtered list
 # and form stat block. The combined build measures 5,329,841 bytes, up 55,220 from 5,274,621.
+# Terrain and climate (#1229) add the shared creature controls, paired habitat matching,
+# printed evidence and recovery counts. Measured 5,379,573 bytes, up 49,732 from 5,329,841.
 # Keep about 4 KB of room.
-wasm_bytes = 5333900
+wasm_bytes = 5383600
