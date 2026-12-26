@@ -94,10 +94,10 @@ try {
         overflow: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth,
         primaryTop: document.querySelector('.entry > .rich')?.getBoundingClientRect().top,
         relatedTop: document.querySelector('#entry-related')?.getBoundingClientRect().top,
-        smallTargets: [...document.querySelectorAll('.letter-btn, .lvl')].filter(el => {
+        smallTargets: [...document.querySelectorAll('.letter-btn, .lvl, .level-head button, .named-field')].filter(el => {
           const r = el.getBoundingClientRect(); return r.width > 0 && (r.width < 44 || r.height < 44);
         }).length,
-        activeScopes: [...document.querySelectorAll('.search-strip a[aria-current="true"]')].map(el => ({ text:el.textContent, background:getComputedStyle(el).backgroundColor, foreground:getComputedStyle(el).color })),
+        activeScopes: [...document.querySelectorAll('.search-strip a[aria-current="true"], .search-page .part-choice .named-field > span')].map(el => ({ text:el.textContent, background:getComputedStyle(el).backgroundColor, foreground:getComputedStyle(el).color })),
       }));
       results.push({ tag, name, ...measurement });
     };
@@ -128,9 +128,10 @@ try {
     await capture('spell-list', '#/spells/Wizard/1', '.level-group');
     }
     await capture('search-all', '#/search?q=grapple', '.results .hit-link:visible');
-    await page.locator('.search-strip a', { hasText:/^Rules/ }).click();
+    if (mobile) await page.locator('.part-choice button').click();
+    await page.locator('.search-strip a, dialog[open] .single-choices a', { hasText:/^Rules/ }).click();
     await page.waitForFunction(() => location.hash.includes('kind=rule')
-      && document.querySelector('.search-strip a[aria-current="true"]')?.textContent.startsWith('Rules')
+      && document.querySelector('.search-strip a[aria-current="true"], .search-page .part-choice .named-field > span')?.textContent.startsWith('Rules')
       && document.querySelector('.results .hit-link') !== null);
     // The first row can be a group of publications and carry no anchor; some row must.
     await page.waitForFunction(() => [...document.querySelectorAll('.results .hit-link')].some(link => link.getAttribute('href')?.includes('?a=')));

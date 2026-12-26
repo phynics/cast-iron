@@ -55,7 +55,9 @@ test("On a phone Search opens with the cursor in its field, narrows, opens an en
   await expect(searchField(page)).toBeFocused();
   expect(await page.evaluate(() => history.length)).toBe(before + 1);
 
-  // Every number of the strip is the number of rows that a press shows.
+  // Each count in the sheet is the number of rows that a press shows.
+  const kinds = searchStrip(page).getByRole("button");
+  await kinds.click();
   const all = await searchKindCount(page, "All");
   const spells = await searchKindCount(page, "Spells");
   const rules = await searchKindCount(page, "Rules");
@@ -64,10 +66,14 @@ test("On a phone Search opens with the cursor in its field, narrows, opens an en
   await expect(page.locator(".result-count")).toContainText(`${rules.toLocaleString("en-US")} results`);
   await showAllResults(page);
   await expect(page.locator(".results > .hit")).toHaveCount(rules);
+  await kinds.click();
   expect(await searchKindCount(page, "All")).toBe(all);
 
   await searchKind(page, "Spells").click();
+  await expect(kinds).toHaveAccessibleName(`Kind Spells ${spells}`);
+  await kinds.click();
   await expect(searchKind(page, "Spells")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
   await expect(page.locator(".result-count")).toContainText(`${spells} results`);
   const panel = await openSearchFilter(page, "spell_level");
   await panel.getByRole("checkbox", { name: /^Level 3,/ }).check();
@@ -78,6 +84,7 @@ test("On a phone Search opens with the cursor in its field, narrows, opens an en
   // A second menu closes the first, and another kind closes that one.
   await openSearchFilter(page, "book");
   await expect(panel).toBeHidden();
+  await kinds.click();
   await searchKind(page, "All").click();
   await expect(page.locator(".search-books")).toBeHidden();
   await page.goBack();

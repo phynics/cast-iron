@@ -59,6 +59,8 @@ pub(crate) struct Sheets {
     openers: StoredValue<Vec<Place>, LocalStorage>,
     last: StoredValue<u32>,
     entries: DialogEntries,
+    /// A page may have changed its address in place, for example after a spell level jump.
+    opened_at: StoredValue<String>,
     /// The id of the element that takes the focus when the opener of a sheet has gone.
     home: &'static str,
     /// Runs after sheets have closed.
@@ -68,17 +70,30 @@ pub(crate) struct Sheets {
 impl Sheets {
     /// Create them with the page.
     pub(crate) fn new(home: &'static str, after: Callback<()>) -> Self {
+        Self::keeping(home, after, &[])
+    }
+
+    /// Keep the page's history marks that still apply while a sheet is open.
+    pub(crate) fn keeping(
+        home: &'static str,
+        after: Callback<()>,
+        keep: &'static [&'static str],
+    ) -> Self {
         Self {
             stack: RwSignal::new(Vec::new()),
             openers: StoredValue::new_local(Vec::new()),
             last: StoredValue::new(0),
-            entries: DialogEntries::of_tool(&[]),
+            entries: DialogEntries::of_tool(keep),
+            opened_at: StoredValue::new(String::new()),
             home,
             after,
         }
     }
 
     pub(crate) fn open(self, sheet: Sheet, opener: Opener) {
+        if self.depth() == 0 {
+            self.opened_at.set_value(address());
+        }
         self.last.update_value(|last| *last += 1);
         (self.openers).update_value(|openers| openers.push(Place::of(opener)));
         self.stack
@@ -217,10 +232,9 @@ impl Sheets {
         forward: impl Fn() -> bool + 'static,
     ) -> AnyView {
         let dialog = NodeRef::<leptos::html::Dialog>::new();
-        let page = address();
         let back = move |level| {
             // A link in a sheet leaves the page. That is no Back, and the sheet goes with the page.
-            if address() == page {
+            if self.opened_at.with_value(|page| address() == *page) {
                 self.close_to(level, Close::Back);
             }
         };

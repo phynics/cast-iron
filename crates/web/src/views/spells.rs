@@ -1,8 +1,8 @@
 //! Spell lists: every class with its levels (the hub), and the list of one class. The data is
 //! `lists.json`, an index of `SpellFields::levels`.
 //!
-//! The levels of a class stand below each other on one page (#1041). The strip and the address of a
-//! level move to it, and the strip marks the level in view. The filters work over all levels.
+//! The levels of a class stand below each other on one page (#1041). A heading on a phone or a
+//! link in the wide column jumps to a level. The filters work over all levels.
 
 use crate::app::use_app;
 use crate::density::{self, Density};
@@ -25,7 +25,7 @@ use crate::views::list_parts::{Part, drawn_near_reader};
 use crate::views::live_list::{Facets, LoadedFacets, RouteWith, named_books};
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::page_index::Mark;
-use crate::views::tool::{Row, Sheet, Sheets, on, pressed, rows, rows_title};
+use crate::views::tool::{Close, Row, Sheet, Sheets, on, pressed, rows, rows_title};
 use crate::views::util::{Shared, at_least_64rem, local_resource, set_title};
 use cast_iron_schema::{EntryId, EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
@@ -421,6 +421,113 @@ fn lists_sheet(lists: &SpellLists, own: &str, sheets: Sheets) -> AnyView {
     sheets.frame("Spell lists".into_any(), ().into_any(), body, sheets.done())
 }
 
+/// The level heading opens every level, including empty ones. Its arrows step over empty
+/// levels, as there is no heading to land on. The address keeps the filters and the name.
+struct Levels {
+    sheets: Sheets,
+    wide: ReadSignal<bool>,
+    counts: Vec<(u8, usize)>,
+    target: Box<dyn Fn(u8) -> Route>,
+}
+
+impl Levels {
+    fn jump(&self, level: u8) {
+        let target = (self.target)(level);
+        if target.href() == route::current_hash() {
+            route::scroll_to_anchor_with(&level_anchor(level), true);
+        } else {
+            route::push(&target);
+        }
+    }
+
+    fn picker(this: &Shared<Self>, current: u8) -> AnyView {
+        let sheets = this.sheets;
+        let links = this
+            .counts
+            .iter()
+            .map(|&(l, n)| {
+                let levels = this.clone();
+                let pick = move |_| {
+                    let levels = levels.clone();
+                    sheets.close_all(Close::Done);
+                    super::list_controls::on_page_entry(move || levels.jump(l), 60);
+                };
+                view! {
+                    <li>
+                        <button class="jump" type="button" disabled=n == 0
+                            aria-current=(l == current).then_some("true") on:click=pick>
+                            <span>{level_label(l)}</span>" "
+                            <span class="jump-count">{spells_noun(n)}</span>
+                        </button>
+                    </li>
+                }
+            })
+            .collect_view();
+        let list = view! { <ul class="single-choices">{links}</ul> }.into_any();
+        sheets.frame(
+            "Go to a level".into_any(),
+            ().into_any(),
+            vec![list],
+            super::list_choices::close(sheets),
+        )
+    }
+
+    fn heading(this: &Shared<Self>, level: u8, count: usize) -> AnyView {
+        let levels = this.clone();
+        let content = move || {
+            let label = view! {
+                {level_label(level)}" "<span class="muted">{spells_noun(count)}</span>
+            };
+            if levels.wide.get() {
+                return label.into_any();
+            }
+            let prev = levels
+                .counts
+                .iter()
+                .rev()
+                .find(|&&(l, n)| l < level && n > 0)
+                .map(|x| x.0);
+            let next = levels
+                .counts
+                .iter()
+                .find(|&&(l, n)| l > level && n > 0)
+                .map(|x| x.0);
+            let step = |name, to: Option<u8>, icon: AnyView| {
+                let levels = levels.clone();
+                view! {
+                    <button type="button" aria-label=name disabled=to.is_none()
+                        on:click=move |_| { if let Some(l) = to { levels.jump(l); } }>{icon}</button>
+                }
+            };
+            let open = {
+                let levels = levels.clone();
+                move |event| {
+                    let levels = levels.clone();
+                    let sheets = levels.sheets;
+                    sheets.open(
+                        Sheet::new(move || Self::picker(&levels, level)),
+                        pressed(&event),
+                    );
+                }
+            };
+            view! {
+                <button type="button" class="level-pick" aria-haspopup="dialog" on:click=open>
+                    {label}{icons::chevron_down("filter-btn-chevron")}
+                </button>
+                {step("Previous level", prev, icons::arrow_left("level-arrow").into_any())}
+                {step("Next level", next, icons::arrow_right("level-arrow").into_any())}
+            }
+            .into_any()
+        };
+        let head = NodeRef::<leptos::html::H2>::new();
+        super::list_choices::measure_bar(move || head.get().map(Into::into));
+        view! {
+            <h2 class="level-head" node_ref=head id=level_anchor(level) tabindex="-1">{content}</h2>
+        }
+        .into_any()
+    }
+}
+
 #[component]
 fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl IntoView {
     let app = use_app();
@@ -643,6 +750,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     // ---- the rows ----
     let show_all_href = Route::spell_list(class.clone(), None).href();
     let empty_href = show_all_href.clone();
+    let counts_for_heads = counts.clone();
     let body = {
         let (lists, library, name) = (lists.clone(), library.clone(), name.clone());
         move || {
@@ -670,18 +778,27 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                     rows: run.to_vec(),
                 });
             }
-            let heads: Vec<AnyView> = parts
+            let levels = Shared::new(Levels {
+                sheets,
+                wide,
+                counts: counts_for_heads
+                    .iter()
+                    .map(|(l, _)| *l)
+                    .zip(of_level.get_untracked())
+                    .collect(),
+                target: {
+                    let class = class.clone();
+                    Box::new(move |l| Route::SpellList {
+                        class: class.clone(),
+                        level: Some(l),
+                        facets: applied.get_untracked(),
+                        name: text.get_untracked(),
+                    })
+                },
+            });
+            let heads = parts
                 .iter()
-                .map(|part| {
-                    let l = places[part.rows[0]].0;
-                    view! {
-                        <h2 class="level-head" id=part.anchor.clone() tabindex="-1">
-                            {level_label(l)}" "
-                            <span class="muted">{spells_noun(part.rows.len())}</span>
-                        </h2>
-                    }
-                    .into_any()
-                })
+                .map(|part| Levels::heading(&levels, places[part.rows[0]].0, part.rows.len()))
                 .collect();
             let draw = {
                 let (lists, library, places) = (lists.clone(), library.clone(), places.clone());
@@ -777,10 +894,10 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                 {class_page}
             </div>
             <div class="list-parts has-strip" id=LIST_ID>
-                <div class="list-side" data-row=move || (!wide.get()).then_some("")>{strip}</div>
+                <div class="list-side">{strip}</div>
                 <div class="list-main">
                     {row}
-                    <p class="muted list-count" class:sr-only=move || !narrowed.get()
+                    <p class="muted list-count" class:sr-only=move || !narrowed.get() && wide.get()
                         role="status" aria-live="polite">{count_view}</p>
                     <p class="sr-only" role="status">{move || said.get()}</p>
                     {unknown}

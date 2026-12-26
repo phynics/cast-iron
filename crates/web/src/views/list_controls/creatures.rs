@@ -293,7 +293,13 @@ fn open(
     sheets.open(sheet, opener);
 }
 
-fn editor(controls: &Controls, filters: &Filters, adding: Option<Adding>, wide: bool) -> AnyView {
+fn editor(
+    controls: &Controls,
+    filters: &Filters,
+    adding: Option<Adding>,
+    draft: Draft,
+    wide: bool,
+) -> AnyView {
     let applied = controls.applied;
     let facets = controls.facets;
     let active = RwSignal::new("");
@@ -301,10 +307,6 @@ fn editor(controls: &Controls, filters: &Filters, adding: Option<Adding>, wide: 
         let key = active.get_untracked();
         active.set("");
         focus_without_scroll(&format!("creature-{key}"));
-    };
-    let draft = Draft {
-        choices: RwSignal::new(Vec::new()),
-        sort: RwSignal::new(ListSort::Name),
     };
     // On a wide screen the Type column already stands beside these cells.
     let cell = |key: &'static str| {
@@ -449,9 +451,11 @@ pub(in crate::views) fn bar(
     filters.strip = None;
     filters.menus.retain(|spec| spec.field != CR);
     let wide = crate::views::util::at_least_64rem();
+    // A phone sheet can outlive its opener when the viewport becomes wide.
+    let draft = Draft::new();
     let parts = {
         let controls = controls.clone();
-        live(move || editor(&controls, &filters, adding, wide.get()))
+        live(move || editor(&controls, &filters, adding, draft, wide.get()))
     };
     let controls = controls.clone();
     let note = move || {

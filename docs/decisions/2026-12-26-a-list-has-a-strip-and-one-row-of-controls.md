@@ -1,8 +1,8 @@
 ---
 title: "A list has a strip and one row of controls"
 date: 2026-12-26
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-named-fields-on-a-phone"]
 issues: [1041, 1182]
 prs: []
 area: ui

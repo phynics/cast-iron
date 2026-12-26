@@ -614,6 +614,23 @@ test("A broad forest print keeps individual stat sets and their XP", async ({ pa
   await expect(sets.locator(".encounter-found")).toHaveCount(2);
 });
 
+test("Terrain draft survives a resize to the wide creature list", async ({ page }) => {
+  await find(page, "wolf");
+  await button(page, "Terrain: Any").click();
+  await button(sheet(page), "Cold").click();
+  const forest = sheet(page).getByRole("checkbox", { name: /^Terrain Forest,/ });
+  await forest.check();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(list(page).locator("#creature-creature_type")).toHaveCount(0);
+  await expect(forest).toBeChecked();
+  await applyChoices(page);
+  await expect(button(page, "Terrain: Cold forest")).toBeVisible();
+  await expect(found(page, "Wolf")).toContainText(environment("Wolf"));
+  await page.goBack();
+  await expect(button(page, "Terrain: Any")).toBeVisible();
+  await expect(list(page).getByRole("searchbox")).toHaveValue("wolf");
+});
+
 test("Removing the Bestiary filter on a phone focuses the first visible creature cell", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/browse/kind/creature?source=bestiary");

@@ -2,7 +2,7 @@
 title: "A book page lists its entries"
 date: 2026-12-24
 status: partly-superseded
-superseded_by: ["2026-12-24-an-open-kind-of-a-book-links-to-its-filters"]
+superseded_by: ["2026-12-24-an-open-kind-of-a-book-links-to-its-filters", "2026-12-26-named-fields-on-a-phone"]
 issues: [1014]
 prs: []
 area: ui

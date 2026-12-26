@@ -940,7 +940,8 @@ for (const width of [320, 390, 1280]) {
     await expect(bookRows(page).first()).toBeVisible();
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    for (const control of [bookStrip(page).getByRole("link").first(), page.locator("#list-filter"), page.locator(".book-part select"), page.locator(".book-part-order .page-link")]) {
+    const part = width < 1024 ? bookStrip(page).getByRole("button") : bookStrip(page).getByRole("link").first();
+    for (const control of [part, page.locator("#list-filter"), page.locator(".book-part select"), page.locator(".book-part-order .page-link")]) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     // The link to the filters stands in the line of the order.

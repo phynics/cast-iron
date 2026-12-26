@@ -25,6 +25,7 @@ use crate::views::list_controls::{LIST_ID, strip_frame};
 use crate::views::scope::Scope;
 use crate::views::search_field::{Wired, use_search_field};
 use crate::views::search_start::SearchStart;
+use crate::views::tool::{Sheets, on};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
@@ -1330,6 +1331,11 @@ pub fn Search() -> impl IntoView {
             write(next, false);
         }
     };
+    // Commit typing on the Search entry before a picker pushes its own history entry.
+    let flush_now = move || {
+        typing_gen.update_untracked(|g| *g += 1);
+        flush();
+    };
     let schedule = move || {
         route::forget_restore();
         let id = typing_gen.get_untracked() + 1;
@@ -1743,7 +1749,7 @@ pub fn Search() -> impl IntoView {
             </a>
         }
     };
-    let strip = move || {
+    let links = move || {
         let first = stop(
             "All",
             all_rows.into(),
@@ -1770,7 +1776,45 @@ pub fn Search() -> impl IntoView {
                 }
             })
         };
-        let items = view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} };
+        view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} }.into_any()
+    };
+    let wide = crate::views::util::at_least_64rem();
+    let kinds = Sheets::keeping("search-input", on(|()| {}), &[route::SEARCH_STEPS_FIELD]);
+    let strip = move || {
+        if !wide.get() {
+            let value = Signal::derive(move || {
+                if shows_sections.get() {
+                    return format!("Book sections {}", fmt::count(section_total.get()));
+                }
+                let kinds = state.with(|s| s.kinds.clone());
+                let (label, count) = if kinds.is_empty() {
+                    ("All kinds".to_string(), all_rows.get())
+                } else {
+                    // Older addresses may name more than one kind.
+                    let names = kinds
+                        .iter()
+                        .map(|k| k.label())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let count = kind_rows.with(|rows| {
+                        Some(
+                            rows.as_ref()?
+                                .iter()
+                                .filter(|(kind, _)| kinds.contains(kind))
+                                .map(|(_, n)| *n)
+                                .sum(),
+                        )
+                    });
+                    (names, count)
+                };
+                match count {
+                    Some(n) => format!("{label} {}", fmt::count(n)),
+                    None => label,
+                }
+            });
+            return super::list_choices::single(kinds, "Kind", "Kinds", value, flush_now, links);
+        }
+        let items = links();
         let track = Signal::derive(move || {
             state.track();
             strip_kinds.track();
@@ -1948,7 +1992,7 @@ pub fn Search() -> impl IntoView {
                             aria-label=remove
                             on:click=move |_| {
                                 change_filters(&|s| s.linked = None);
-                                focus_search_element(".search-strip a");
+                                focus_search_element(".search-strip a, .part-choice button");
                             }>
                             <span>{name}</span>{icons::close()}
                         </button>
@@ -2233,13 +2277,9 @@ pub fn Search() -> impl IntoView {
     };
     field.wire(Wired {
         typed: Callback::new(move |()| schedule()),
-        flush: Callback::new(move |()| {
-            typing_gen.update_untracked(|g| *g += 1);
-            flush();
-        }),
+        flush: Callback::new(move |()| flush_now()),
         submit: Callback::new(move |()| {
-            typing_gen.update_untracked(|g| *g += 1);
-            flush();
+            flush_now();
             remember.run(());
             if pointer_is_fine() {
                 // Enter ends the typing: the next Tab stop after the count is the first result.
@@ -2288,7 +2328,8 @@ pub fn Search() -> impl IntoView {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
             <div class="search-parts" class:search-alone=move || !has_strip.get()>
-                <Show when=move || has_strip.get()>{strip()}</Show>
+                <Show when=move || has_strip.get()>{strip}</Show>
+                {kinds.dialog(|| false)}
                 <section
                     class="results-region"
                     id=LIST_ID
@@ -2454,7 +2495,13 @@ fn results_to_start() {
     else {
         return;
     };
-    if status.get_bounding_client_rect().top() < 0.0 {
+    // Even a positive top can be behind the pinned Kind field.
+    let edge = document()
+        .query_selector(".search-parts .part-choice")
+        .ok()
+        .flatten()
+        .map_or(0.0, |bar| bar.get_bounding_client_rect().bottom());
+    if status.get_bounding_client_rect().top() < edge {
         route::scroll_to_anchor(LIST_ID);
     }
 }
