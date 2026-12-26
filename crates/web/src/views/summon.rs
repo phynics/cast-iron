@@ -43,7 +43,13 @@ struct Casting {
     slots: StoredValue<Vec<usize>>,
     applied: RwSignal<bool>,
     current: StoredValue<Option<Shared<Selected>>>,
-    return_to: RwSignal<Option<(usize, i32)>>,
+    return_to: RwSignal<Option<ReturnTo>>,
+}
+
+#[derive(Clone, Copy)]
+enum ReturnTo {
+    Row(usize, i32),
+    Restrictions,
 }
 
 // A link can replace the whole spell page. Only keep the data needed to
@@ -120,6 +126,11 @@ impl Casting {
     fn leave(self, event: web_sys::MouseEvent, same_spell: bool) {
         if !super::spellcasting::plain_click(&event) {
             return;
+        }
+        // A link from the list replaces the Forward path through the
+        // previous creature. Its row is no longer the place to return to.
+        if self.sheets.depth() == 1 {
+            self.current.set_value(None);
         }
         self.save();
         if same_spell
@@ -230,11 +241,10 @@ fn casting(
     // A history jump can skip the creature on the way back to its list.
     // Retain the skipped row for a trip Forward and back to the creature,
     // but only open the levels requested by the destination.
-    let return_to = if depth == 1 {
-        saved.current.as_ref().map(|s| (s.key, s.top))
-    } else {
-        None
-    };
+    let return_to = (resume && depth == 1).then(|| match &saved.current {
+        Some(s) => ReturnTo::Row(s.key, s.top),
+        None => ReturnTo::Restrictions,
+    });
     let cast = Casting {
         spell,
         origin,
@@ -587,10 +597,11 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     };
     // A reference rebuilds this list asynchronously. Consume a return only
     // once its own rows are mounted, even if Back beat the library read.
+    let restrictions = matches!(cast.return_to.get_untracked(), Some(ReturnTo::Restrictions));
     let root = NodeRef::<leptos::html::Div>::new();
     super::util::effect(move || {
         let Some(list) = root.get() else { return };
-        let Some((key, top)) = cast.return_to.get() else {
+        let Some(place) = cast.return_to.get() else {
             return;
         };
         cast.return_to.set(None);
@@ -611,9 +622,15 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
             let Some(active) = document().active_element() else {
                 return;
             };
+            let title = active.id().starts_with("tool-sheet-");
+            let ReturnTo::Row(key, top) = place else {
+                if title {
+                    tool::focus_field(".summon-list .summon-limits[open] a");
+                }
+                return;
+            };
             let id = row_id(key);
-            if !(active.id() == id || active.id().starts_with("tool-sheet-") && tool::focus_id(&id))
-            {
+            if !(active.id() == id || title && tool::focus_id(&id)) {
                 return;
             }
             // The kept choices above the list can grow. Correct only the
@@ -634,7 +651,7 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     });
     view!{ <div class="summon-list" node_ref=root>
         <p class="tool-note">{scope}" Alignment and elemental subtypes affect the spell."</p>
-        <details class="summon-limits"><summary>"Summoning restrictions"</summary>
+        <details class="summon-limits" open=restrictions><summary>"Summoning restrictions"</summary>
             <p>"Choose a supporting environment. No summoning or conjuring other creatures, teleportation or planar travel. No spells or spell-like abilities duplicating spells with expensive material components. " {cast.link(spell.base().as_str())}</p>
         </details>
         {field}
@@ -731,7 +748,8 @@ impl Casting {
                 // A later Forward can skip the creature on its way to a
                 // reference. Keep it until another row or the chooser's exit.
                 if let Some(selected) = self.current.get_value() {
-                    self.return_to.set(Some((selected.key, selected.top)));
+                    self.return_to
+                        .set(Some(ReturnTo::Row(selected.key, selected.top)));
                 }
             });
         if picker {

@@ -352,6 +352,32 @@ test("Back and Forward keep edits made since opening the printed entry", async (
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("Following Summoning restrictions returns to the rule link after leaving Dog", async ({ page }) => {
+  await choose(page, "monster", 3);
+  const sheet = top(page);
+  const dog = button(page, /^Dog\*/);
+  await dog.click();
+  await sheet.getByRole("switch").check();
+  await sheet.getByRole("link", { name: "Printed entry" }).click();
+  await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get("ref/monster/dog")!.title);
+  await page.goBack();
+  await expect(sheet.getByRole("switch")).toBeChecked();
+  await page.goBack();
+  await expect(dog).toBeFocused();
+  await sheet.getByText("Summoning restrictions", { exact: true }).click();
+  const rule = sheet.getByRole("link", { name: "Summon Monster I", exact: true });
+  await rule.click();
+  await expect(page.getByTestId("entry-title")).toHaveText("Summon Monster I");
+  await page.goBack();
+  await expect(rule).toBeFocused();
+  await settle(rule);
+  await expect(rule).toBeInViewport();
+  await expect(rule).toBeFocused();
+  await expect(sheet.locator(".summon-kept")).toContainText("Augment Summoning");
+  await dog.click();
+  await expect(sheet.getByRole("switch")).toBeChecked();
+});
+
 test("Opening a casting after leaving a heading uses the new spell visit", async ({ page }) => {
   const spell = corpus.entries.get("ref/spell/summon-monster-3")!;
   const plain = "#/entry/" + spell.id;
