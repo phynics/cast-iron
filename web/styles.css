@@ -13493,6 +13493,11 @@ button.cast-cell:enabled {
   outline-offset: -3px;
 }
 
+/* The inset outline sits on the selected fill, like the rating itself. */
+.cr-cell[aria-pressed="true"]:focus-visible {
+  outline-color: currentColor;
+}
+
 .cr-panel {
   padding: var(--space-3);
 }
@@ -13535,6 +13540,14 @@ button.cast-cell:enabled {
 /* System colors can erase fills and inset shadows. Underline the selection
    independently of the focus outline, without changing the size of a cell. */
 @media (forced-colors: active) {
+  /* More filters can have just an icon, with no text to underline. */
+  .creature-cell[aria-expanded="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 15% 4px;
+    border-bottom: 2px solid ButtonText;
+  }
+
   .named-field[aria-pressed="true"] > small,
   .cr-cell[aria-pressed="true"] > :first-child,
   .sheet-chip[aria-pressed="true"],

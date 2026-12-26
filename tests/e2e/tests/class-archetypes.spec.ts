@@ -506,13 +506,21 @@ test("Fits yours counts visible picks and explains an empty Keep result without 
   const matches = await visible.count();
   expect(matches).toBeLessThan(total);
   await expect(countLine(page)).toContainText(`${matches} of ${total} archetypes, ${matches - 1} more`);
+  const empty = list(page).getByText("No archetype is known to fit that choice.");
+  // The second pick conflicts with every remaining addition.
+  const second = action(page, "Eldritch Raider");
+  await second.click();
+  await expect(visible).toHaveCount(2);
+  await expect(countLine(page)).toContainText(`2 of ${total} archetypes, 0 more`);
+  await expect(empty).toBeHidden();
+  await second.click();
+  await expect(visible).toHaveCount(matches);
   const keep = menu(page, "keep");
   await keep.click();
   for (const feature of ["Trapfinding", "Trap Sense", "Rogue Talents"]) {
     await panel(page, "keep").getByRole("checkbox", { name: new RegExp(`^Keep ${feature},`, "i") }).check();
   }
   await page.keyboard.press("Escape");
-  const empty = list(page).getByText("No archetype is known to fit that choice.");
   await expect(visible).toHaveCount(0);
   await expect(countLine(page)).toContainText(`0 of ${total} archetypes, 0 more`);
   await expect(empty).toBeVisible();
