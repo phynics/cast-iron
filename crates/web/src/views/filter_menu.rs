@@ -624,12 +624,23 @@ pub fn MultiFilterMenuPanel(
         let all_id = all_id.clone();
         move || {
             if state.open.get() {
-                let (panel, all_id) = (panel_id(&spec), all_id.clone());
-                if find {
-                    request_animation_frame(move || open_at(&find_id(&spec)));
-                } else {
-                    request_animation_frame(move || focus_first_checked(&panel, &all_id));
-                }
+                // A pending name edit may replace the URL without closing this panel.
+                // Compare focus directly: a tap can leave it on the body in Safari.
+                let before = document().active_element();
+                let all_id = all_id.clone();
+                request_animation_frame(move || {
+                    // A reader who already reached a checkbox keeps it.
+                    if state.open.try_get_untracked() != Some(true)
+                        || document().active_element() != before
+                    {
+                        return;
+                    }
+                    if find {
+                        open_at(&find_id(&spec));
+                    } else {
+                        focus_first_checked(&panel_id(&spec), &all_id);
+                    }
+                });
             }
         }
     });

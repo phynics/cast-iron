@@ -57,7 +57,8 @@ pub(crate) struct Sheets {
     /// The open sheets from the lowest, each with a number of its own.
     stack: RwSignal<Vec<(u32, Sheet)>>,
     openers: StoredValue<Vec<Place>, LocalStorage>,
-    last: StoredValue<u32>,
+    /// Each open or close cancels pending focus restores. An open uses its revision as the sheet id.
+    revision: StoredValue<u32>,
     entries: DialogEntries,
     /// A page may have changed its address in place, for example after a spell level jump.
     opened_at: StoredValue<String>,
@@ -82,7 +83,7 @@ impl Sheets {
         Self {
             stack: RwSignal::new(Vec::new()),
             openers: StoredValue::new_local(Vec::new()),
-            last: StoredValue::new(0),
+            revision: StoredValue::new(0),
             entries: DialogEntries::of_tool(keep),
             opened_at: StoredValue::new(String::new()),
             home,
@@ -90,18 +91,28 @@ impl Sheets {
         }
     }
 
+    fn next_revision(self) -> u32 {
+        self.revision.update_value(|revision| *revision += 1);
+        self.revision.get_value()
+    }
+
     pub(crate) fn open(self, sheet: Sheet, opener: Opener) {
-        if self.depth() == 0 {
-            self.opened_at.set_value(address());
-        }
-        self.last.update_value(|last| *last += 1);
-        (self.openers).update_value(|openers| openers.push(Place::of(opener)));
-        self.stack
-            .update(|stack| stack.push((self.last.get_value(), sheet)));
+        self.push(sheet, opener);
         self.entries.set(self.depth());
     }
 
-    fn depth(self) -> u32 {
+    /// Rebuild a lower level on return from a link. Only the final `open` should
+    /// reconcile history, or the first level would step back over the others.
+    pub(crate) fn push(self, sheet: Sheet, opener: Opener) {
+        if self.depth() == 0 {
+            self.opened_at.set_value(address());
+        }
+        let id = self.next_revision();
+        (self.openers).update_value(|openers| openers.push(Place::of(opener)));
+        self.stack.update(|stack| stack.push((id, sheet)));
+    }
+
+    pub(crate) fn depth(self) -> u32 {
         self.stack.try_with_untracked(Vec::len).unwrap_or(0) as u32
     }
 
@@ -127,6 +138,7 @@ impl Sheets {
         }
         // A number field reports its value when it loses the focus.
         leave_field();
+        let revision = self.next_revision();
         let depth = depth as usize;
         let opener = self
             .openers
@@ -150,7 +162,13 @@ impl Sheets {
         }
         self.after.run(());
         request_animation_frame(move || {
-            if !opener.is_some_and(|opener| opener.focus()) {
+            // Choosing a spell from its rules closes two sheets before the next frame.
+            // Only the last close may restore focus, and only while this tool is mounted.
+            if self.revision.try_get_value() != Some(revision) {
+                return;
+            }
+            // The reader can already be typing in the sheet that just came back.
+            if !focus_in_sheet() && !opener.is_some_and(|opener| opener.focus()) {
                 self.focus_title();
             }
         });
@@ -487,14 +505,17 @@ pub(crate) fn focus_id(id: &str) -> bool {
     element.is_some_and(|element| focus_still(&element))
 }
 
+fn focus_in_sheet() -> bool {
+    document().active_element().is_some_and(|node| {
+        node.closest(".tool-sheet:not([hidden])")
+            .is_ok_and(|sheet| sheet.is_some())
+    })
+}
+
 /// The focus goes to the field that asks for it, else to the title. It stays where it is inside
 /// the sheet, so that a row keeps it when the sheet that it opened closes.
 fn focus_into(id: u32) {
-    let inside = document().active_element().is_some_and(|node| {
-        node.closest(".tool-sheet:not([hidden])")
-            .is_ok_and(|sheet| sheet.is_some())
-    });
-    if !inside && !focus_field(".tool-sheet:not([hidden]) [autofocus]") {
+    if !focus_in_sheet() && !focus_field(".tool-sheet:not([hidden]) [autofocus]") {
         focus_id(&title_id(id));
     }
 }
