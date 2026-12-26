@@ -15,27 +15,35 @@ use wasm_bindgen::{JsCast, closure::Closure};
 pub(crate) fn measure_bar(node: impl Fn() -> Option<web_sys::HtmlElement> + 'static) {
     super::util::effect(move || {
         let Some(bar) = node() else { return };
-        let Ok(Some(page)) = bar.closest(".list-main, .book-parts, .search-parts") else {
+        // Each spell level clears its own heading. The other headings can be different heights.
+        let Ok(Some(scope)) = bar.closest(".level-group, .list-main, .book-parts, .search-parts")
+        else {
             return;
         };
         let Ok(Some(probe)) = document().query_selector(".view-probe") else {
             return;
         };
+        let level = scope.class_list().contains("level-group");
         let watched = (bar.clone(), probe.clone());
         let measure = move || {
             let (bar, probe) = &watched;
             let height = bar.offset_height();
-            let tall = height * 5 > probe.client_height();
+            // A compact level heading is one arrow high plus its bottom border. Check
+            // the rendered height so a wrapped label and a second row of arrows both unpin.
+            let wrapped = level
+                && bar
+                    .last_element_child()
+                    .is_some_and(|arrow| height > arrow.client_height() + 2);
+            let tall = wrapped || height * 5 > probe.client_height();
             if tall {
                 let _ = bar.set_attribute("data-unpinned", "");
             } else {
                 let _ = bar.remove_attribute("data-unpinned");
             }
             let height = if tall { 0 } else { height };
-            if let Some(page) = page.dyn_ref::<web_sys::HtmlElement>() {
-                let _ = page
-                    .style()
-                    .set_property("--fields-h", &format!("{height}px"));
+            if let Some(scope) = scope.dyn_ref::<web_sys::HtmlElement>() {
+                let property = if level { "--level-h" } else { "--fields-h" };
+                let _ = scope.style().set_property(property, &format!("{height}px"));
             }
         };
         measure();
@@ -70,14 +78,15 @@ pub(crate) fn field(
 }
 
 /// A kind of result or a part of a book. Build the links only while the picker is open.
+/// The page owns the dialog so switching to the wide column keeps its history listener.
 pub(crate) fn single(
+    sheets: Sheets,
     name: &'static str,
     title: &'static str,
     value: Signal<String>,
     before_open: impl Fn() + Send + Sync + 'static,
     links: impl Fn() -> AnyView + Send + Sync + 'static,
 ) -> AnyView {
-    let sheets = Sheets::new("part-choice", on(|()| {}));
     let sheet = Sheet::new(move || {
         let choose = move |event: web_sys::MouseEvent| {
             if event.button() != 0
@@ -112,7 +121,6 @@ pub(crate) fn single(
         <nav class="part-choice" node_ref=bar id="part-choice" tabindex="-1" aria-label=title>
             {field(name, value, Signal::derive(|| false), None, open)}
         </nav>
-        {sheets.dialog(|| false)}
     }
     .into_fresh()
 }

@@ -25,6 +25,7 @@ use crate::views::list_controls::{LIST_ID, strip_frame};
 use crate::views::scope::Scope;
 use crate::views::search_field::{Wired, use_search_field};
 use crate::views::search_start::SearchStart;
+use crate::views::tool::{Sheets, on};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
@@ -1778,6 +1779,7 @@ pub fn Search() -> impl IntoView {
         view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} }.into_any()
     };
     let wide = crate::views::util::at_least_64rem();
+    let kinds = Sheets::keeping("search-input", on(|()| {}), &[route::SEARCH_STEPS_FIELD]);
     let strip = move || {
         if !wide.get() {
             let value = Signal::derive(move || {
@@ -1810,7 +1812,7 @@ pub fn Search() -> impl IntoView {
                     None => label,
                 }
             });
-            return super::list_choices::single("Kind", "Kinds", value, flush_now, links);
+            return super::list_choices::single(kinds, "Kind", "Kinds", value, flush_now, links);
         }
         let items = links();
         let track = Signal::derive(move || {
@@ -2327,6 +2329,7 @@ pub fn Search() -> impl IntoView {
             <h1 class="sr-only">"Search"</h1>
             <div class="search-parts" class:search-alone=move || !has_strip.get()>
                 <Show when=move || has_strip.get()>{strip}</Show>
+                {kinds.dialog(|| false)}
                 <section
                     class="results-region"
                     id=LIST_ID

@@ -26,6 +26,7 @@ use crate::views::categories;
 use crate::views::icons;
 use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
+use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, drawn_in_frames, kind_name, reveal_current};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub};
 use leptos::prelude::*;
@@ -254,7 +255,8 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
         let (book, parts) = (book.clone(), parts.clone());
         move || part_links(&book, &parts, open, state)
     };
-    (move || {
+    let sections = Sheets::new("part-choice", on(|()| {}));
+    let controls = move || {
         if !wide.get() {
             let parts = parts.clone();
             let value = Signal::derive(move || {
@@ -266,6 +268,7 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                 format!("{} {}", part.label(), fmt::count(n))
             });
             return super::list_choices::single(
+                sections,
                 "Section",
                 "Parts of this book",
                 value,
@@ -276,13 +279,13 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
         let row = NodeRef::<leptos::html::Ul>::new();
         reveal_current(row, move || open.track());
         view! {
-            <nav class="book-strip" aria-label="Parts of this book">
+            <nav class="book-strip" id="part-choice" tabindex="-1" aria-label="Parts of this book">
                 <ul class="opt-chips" node_ref=row>{links()}</ul>
             </nav>
         }
         .into_any()
-    })
-    .into_any()
+    };
+    view! { {controls}{sections.dialog(|| false)} }.into_any()
 }
 
 fn part_links(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -> AnyView {

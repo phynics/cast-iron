@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, stripLink, waitResults, visibleWithout } from "./helpers";
+import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, openSearch, stripLink, waitResults, visibleWithout } from "./helpers";
 
 // The lists of one kind (#1182) and the spell lists (#1041): the strip, the row of controls under
 // it, the sheets of a phone, and the levels of a class as one list.
@@ -292,6 +292,90 @@ test("Phone pickers switch Search kinds and book sections immediately and keep t
   await expect(field).toBeFocused();
   await page.goBack();
   await expect(field).toHaveAccessibleName(/^Section Chapters /);
+});
+
+test("Kind and Section keep the sheet and its history when the wide column replaces the opener", async ({ page }) => {
+  await installLibrary(page);
+  const steps = () => page.evaluate(() => history.state?.searchSteps);
+  for (const book of [false, true]) {
+    for (const close of ["Back", "Escape"]) {
+      await page.setViewportSize(PHONE);
+      await page.goto("#/browse/kind/feat");
+      await expect(main(page).locator(".named-fields")).toBeVisible();
+      if (book) {
+        await page.goto("#/browse/book/core-rulebook");
+      } else {
+        await openSearch(page);
+        await page.locator("#search-input").fill("fire");
+        await waitResults(page, "fire");
+      }
+      const before = hashOf(page);
+      const distance = await steps();
+      if (!book) expect(distance).toBeGreaterThan(0);
+      await main(page).locator(".part-choice button").click();
+      await expect(sheet(page)).toBeVisible();
+      await page.setViewportSize(WIDE);
+      const rail = page.locator(book ? ".book-parts > .book-strip" : ".search-strip");
+      await expect(rail).toBeVisible();
+      await expect(sheet(page).locator("[aria-current]")).toBeVisible();
+      if (!book) expect(await steps()).toBe(distance);
+      if (close === "Back") await page.goBack();
+      else await page.keyboard.press("Escape");
+      await expect(sheet(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => !!history.state?.dialog)).toBe(false);
+      await expect(book ? rail : page.locator("#search-input")).toBeFocused();
+      expect(hashOf(page)).toBe(before);
+      if (book) {
+        await page.goBack();
+      } else {
+        expect(await steps()).toBe(distance);
+        await page.keyboard.press("Escape");
+      }
+      await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat");
+    }
+  }
+});
+
+test("Wizard level headings stay handy when compact and scroll away at 200% text", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard");
+  const heading = levelHead(page, 3);
+  await expect(heading).toBeVisible();
+  await allSpellRows(page);
+  const row = main(page).locator(".level-group:has(#level-3) .spell-name").nth(32);
+  // Make just the next heading wrap. Its rows must lose their clearance without
+  // changing the space reserved for this compact heading.
+  const next = levelHead(page, 4).locator(".level-pick");
+  await next.evaluate(el => { el.style.flexBasis = "100%"; });
+  const margin = (level: number) => main(page).locator(`.level-group:has(#level-${level}) .spell-name`)
+    .first().evaluate(el => parseFloat(getComputedStyle(el).scrollMarginTop));
+  const height = (await heading.boundingBox())!.height;
+  await expect.poll(async () => (await margin(3)) - (await margin(4))).toBeGreaterThanOrEqual(height - 1);
+  await next.evaluate(el => { el.style.flexBasis = ""; });
+  for (const large of [false, true]) {
+    if (large) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    }
+    await frames(page);
+    await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await row.focus();
+    await expect(row).toBeFocused();
+    if (large) await expect(heading).not.toBeInViewport();
+    else await expect(heading.locator(".level-pick")).toBeInViewport();
+    const bounds = await heading.evaluate(el => {
+      const top = Math.max(0, el.getBoundingClientRect().bottom,
+        document.querySelector("header.app-header")!.getBoundingClientRect().bottom);
+      const bottom = document.querySelector("header.app-header nav")!.getBoundingClientRect().top;
+      return { top, bottom, free: (bottom - top) / innerHeight };
+    });
+    expect(bounds.free).toBeGreaterThanOrEqual(0.6);
+    const box = (await row.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(bounds.top);
+    expect(box.y + box.height).toBeLessThanOrEqual(bounds.bottom);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+  }
 });
 
 test("On a phone the letters open from the heading of the group", async ({ page }) => {

@@ -12888,7 +12888,7 @@ button.cast-cell:enabled {
 
   /* The heading of a spell level takes the place of the fields while scrolling. */
   :root:not([data-short="bars"]) .spell-list-page .list-main .spell-row :is(a, button) {
-    scroll-margin-top: 5rem;
+    scroll-margin-top: calc(var(--level-h, var(--touch)) + var(--space-1));
   }
 
   .search-menus {
@@ -12912,7 +12912,7 @@ button.cast-cell:enabled {
   }
 
   .spell-list-page .named-fields,
-  :is(.named-fields, .part-choice)[data-unpinned],
+  :is(.named-fields, .part-choice, .level-head)[data-unpinned],
   :root[data-short="bars"] :is(.part-choice, .named-fields, .level-head) {
     position: static;
   }

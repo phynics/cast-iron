@@ -70,11 +70,20 @@ pub(crate) struct Sheets {
 impl Sheets {
     /// Create them with the page.
     pub(crate) fn new(home: &'static str, after: Callback<()>) -> Self {
+        Self::keeping(home, after, &[])
+    }
+
+    /// Keep the page's history marks that still apply while a sheet is open.
+    pub(crate) fn keeping(
+        home: &'static str,
+        after: Callback<()>,
+        keep: &'static [&'static str],
+    ) -> Self {
         Self {
             stack: RwSignal::new(Vec::new()),
             openers: StoredValue::new_local(Vec::new()),
             last: StoredValue::new(0),
-            entries: DialogEntries::of_tool(&[]),
+            entries: DialogEntries::of_tool(keep),
             opened_at: StoredValue::new(String::new()),
             home,
             after,

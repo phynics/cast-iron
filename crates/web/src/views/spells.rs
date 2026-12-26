@@ -526,8 +526,10 @@ impl Levels {
             }
             .into_any()
         };
+        let head = NodeRef::<leptos::html::H2>::new();
+        super::list_choices::measure_bar(move || head.get().map(Into::into));
         view! {
-            <h2 class="level-head" id=level_anchor(level) tabindex="-1">{content}</h2>
+            <h2 class="level-head" node_ref=head id=level_anchor(level) tabindex="-1">{content}</h2>
         }
         .into_any()
     }

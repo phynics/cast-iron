@@ -1906,7 +1906,7 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 const SCROLL_ID_FIELD: &str = "scrollId";
 /// How many entries before this one the page stands that the reader searched from. Zero when the
 /// app opened on the search, so that no page of the app is before it.
-const SEARCH_STEPS_FIELD: &str = "searchSteps";
+pub(crate) const SEARCH_STEPS_FIELD: &str = "searchSteps";
 /// The field that marks the history entries of a tool's full-screen dialog (#971).
 pub const DIALOG_FIELD: &str = "dialog";
 /// The field that marks the history entry that holds a share link (#504): a number drawn once
