@@ -26,6 +26,7 @@ use crate::views::categories;
 use crate::views::icons;
 use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
+use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, drawn_in_frames, kind_name, reveal_current};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub};
 use leptos::prelude::*;
@@ -53,7 +54,7 @@ pub fn back_to_parts() {
     }
 }
 
-/// A part of the strip.
+/// A part of the book.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
     Chapters,
@@ -236,12 +237,59 @@ pub fn book_list(
 
 type State = Memo<(Option<EntryKind>, String, ListSort)>;
 
-/// The parts with their counts: a row that scrolls sideways, and a column beside the list on a
-/// wide screen. The order goes with the reader to the next kind; the text does not.
+impl Part {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Chapters => "Chapters",
+            Self::Kind(kind) => kind.label(),
+        }
+    }
+}
+
+/// The order goes with the reader to the next kind. The text does not.
 fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -> AnyView {
-    let row = NodeRef::<leptos::html::Ul>::new();
-    reveal_current(row, move || open.track());
-    let items = parts
+    let wide = crate::views::util::at_least_64rem();
+    let book = Shared::new(book.clone());
+    let parts = Shared::new(parts.to_vec());
+    let links = {
+        let (book, parts) = (book.clone(), parts.clone());
+        move || part_links(&book, &parts, open, state)
+    };
+    let sections = Sheets::new("part-choice", on(|()| {}));
+    let controls = move || {
+        if !wide.get() {
+            let parts = parts.clone();
+            let value = Signal::derive(move || {
+                let part = open.get();
+                let n = parts
+                    .iter()
+                    .find(|(p, _)| *p == part)
+                    .map_or(0, |(_, n)| *n);
+                format!("{} {}", part.label(), fmt::count(n))
+            });
+            return super::list_choices::single(
+                sections,
+                "Section",
+                "Parts of this book",
+                value,
+                || {},
+                links.clone(),
+            );
+        }
+        let row = NodeRef::<leptos::html::Ul>::new();
+        reveal_current(row, move || open.track());
+        view! {
+            <nav class="book-strip" id="part-choice" tabindex="-1" aria-label="Parts of this book">
+                <ul class="opt-chips" node_ref=row>{links()}</ul>
+            </nav>
+        }
+        .into_any()
+    };
+    view! { {controls}{sections.dialog(|| false)} }.into_any()
+}
+
+fn part_links(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -> AnyView {
+    parts
         .iter()
         .map(|&(part, n)| {
             let book = book.clone();
@@ -249,10 +297,7 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                 book.route(part, state.with(|state| state.2), String::new())
                     .href()
             };
-            let label = match part {
-                Part::Chapters => "Chapters",
-                Part::Kind(kind) => kind.label(),
-            };
+            let label = part.label();
             view! {
                 <li class:book-strip-chapters=part == Part::Chapters>
                     <a class="jump" href=href
@@ -263,13 +308,8 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                 </li>
             }
         })
-        .collect_view();
-    view! {
-        <nav class="book-strip" aria-label="Parts of this book">
-            <ul class="opt-chips" node_ref=row>{items}</ul>
-        </nav>
-    }
-    .into_any()
+        .collect_view()
+        .into_any()
 }
 
 /// The entries of one kind, with the find field and the order.

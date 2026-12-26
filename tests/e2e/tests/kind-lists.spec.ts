@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, stripLink, visibleWithout } from "./helpers";
+import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, openSearch, stripLink, waitResults, visibleWithout } from "./helpers";
 
 // The lists of one kind (#1182) and the spell lists (#1041): the strip, the row of controls under
 // it, the sheets of a phone, and the levels of a class as one list.
@@ -140,6 +140,250 @@ test("The Filter sheet holds the other filters, the order and the books, and Esc
   await expect(main(page).locator(".letter-head").first()).toHaveText(/^CR /);
 });
 
+test("Named fields keep a draft across tabs, count a union once and apply one step of Back", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  const field = main(page).locator(".named-fields").getByRole("button", { name: /^Type/ });
+  await expect(field).toHaveAccessibleName("Type Any");
+  await field.press("Enter");
+  const combat = sheet(page).getByRole("checkbox", { name: /^Type Combat, / });
+  await combat.check();
+  await expect(combat).toBeFocused();
+  await sheet(page).getByRole("checkbox", { name: /^Type Teamwork, / }).check();
+  const wanted = active("feat").filter((entry) =>
+    entry.fields.feat_types?.some((t: string) => ["Combat", "Teamwork"].includes(t)));
+  const show = sheet(page).getByRole("button", { name: `Show ${count(wanted.length)} feats`, exact: true });
+  await expect(show).toBeVisible();
+  await sheet(page).getByRole("button", { name: "Book Any" }).click();
+  await sheet(page).getByRole("searchbox", { name: "Find a book" }).fill("core rule");
+  await sheet(page).getByRole("checkbox", { name: /^Book Core Rulebook, / }).check();
+  await expect(show).toHaveCount(0);
+  await sheet(page).getByRole("button", { name: "Clear" }).click();
+  await expect(show).toBeVisible();
+  await sheet(page).getByRole("button", { name: /^Type Combat or Teamwork/ }).click();
+  await expect(combat).toBeChecked();
+  expect(hashOf(page)).toBe("#/browse/kind/feat");
+  await show.click();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+  await expect(field).toHaveAccessibleName("Type Combat or Teamwork");
+  await expect(field).toBeFocused();
+  await expect(line(page)).toContainText(`${count(wanted.length)} of `);
+  await page.goBack();
+  await expect(field).toHaveAccessibleName("Type Any");
+  await field.click();
+  await combat.check();
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  await field.click();
+  await expect(combat).not.toBeChecked();
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+});
+
+test("A draft survives a resize to the wide column and applies once", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  await page.getByRole("button", { name: "Type Any" }).click();
+  const combat = sheet(page).getByRole("checkbox", { name: /^Type Combat, / });
+  await combat.check();
+  await page.setViewportSize(WIDE);
+  await expect(listStrip(page)).toBeVisible();
+  await expect(combat).toBeChecked();
+  await sheet(page).getByRole("button", { name: "Book Any" }).click();
+  await sheet(page).getByRole("button", { name: "Type Combat" }).click();
+  await expect(combat).toBeChecked();
+  expect(hashOf(page)).toBe("#/browse/kind/feat");
+  await sheet(page).getByRole("button", { name: /^Show [\d,]+ feats$/ }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectOnStrip(page, "Combat");
+  await expect(page).toHaveURL(/facet=feat_type:Combat$/);
+  await page.goBack();
+  await expectOnStrip(page, "All");
+});
+
+test("Opening Kind before the typing delay keeps the new query after dismissal", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/search");
+  const kind = main(page).locator(".part-choice button");
+  // Type and open in the same turn so the 250 ms timer cannot win on a busy runner.
+  await kind.evaluate((button: HTMLButtonElement) => {
+    const input = document.querySelector<HTMLInputElement>("#search-input")!;
+    input.value = "f";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    button.click();
+  });
+  await expect(sheet(page)).toBeVisible();
+  await waitResults(page, "f");
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(kind).toBeFocused();
+  await expect(page).toHaveURL(/#\/search\?q=f$/);
+  await expect(page.locator("#search-input")).toHaveValue("f");
+  await waitResults(page, "f");
+});
+
+test("Wrapped fields clear keyboard focus and leave room to read at 200% text", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+  const bar = main(page).locator(".named-fields");
+  await expect(bar).toContainText("Combat or Teamwork");
+  const rows = main(page).locator(".entry-list a");
+  await expect.poll(async () => {
+    const height = (await bar.boundingBox())!.height;
+    const margin = await rows.first().evaluate(el => parseFloat(getComputedStyle(el).scrollMarginTop));
+    return height > 80 && margin >= height - 1;
+  }).toBe(true);
+  await rows.nth(14).focus();
+  for (let step = 0; step < 10; step++) {
+    await page.keyboard.press("Shift+Tab");
+    const bottom = (await bar.boundingBox())!;
+    expect(await page.evaluate(() => document.activeElement!.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(bottom.y + bottom.height - 1);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  for (const kind of ["feat", "spell"]) {
+    if (kind === "spell") await page.goto("#/browse/kind/spell");
+    await expect(bar).toContainText(kind === "spell" ? "School" : "Combat or Teamwork");
+    await expect.poll(() => page.evaluate(() => {
+      scrollTo(0, 3000);
+      const covered = ["header.app-header", ".named-fields", "header.app-header nav"].map(selector => {
+        const box = document.querySelector(selector)!.getBoundingClientRect();
+        return Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+      });
+      return 1 - covered.reduce((sum, height) => sum + height, 0) / innerHeight;
+    })).toBeGreaterThanOrEqual(0.6);
+    await expect(bar).not.toBeInViewport();
+  }
+});
+
+test("Phone pickers switch Search kinds and book sections immediately and keep their addresses", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/search?q=fire");
+  await waitResults(page, "fire");
+  const field = main(page).locator(".part-choice button");
+  await expect(field).toHaveAccessibleName(/^Kind All kinds [\d,]+$/);
+  await page.evaluate(() => scrollBy(0, 720));
+  await expect.poll(() => top(page, ".results-region")).toBeLessThan(0);
+  await field.click();
+  await expect(sheet(page).locator("[aria-current]")).toHaveAccessibleName(/^All /);
+  const spells = sheet(page).getByRole("link", { name: /^Spells / });
+  const count = await spells.locator(".jump-count").innerText();
+  await spells.press("Enter");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(field).toHaveAccessibleName(`Kind Spells ${count}`);
+  await expect(field).toBeFocused();
+  await expect(page.locator("#filter-btn-book")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const bottom = document.querySelector(".part-choice")!.getBoundingClientRect().bottom;
+    return document.querySelector(".search-menus .filter-btn")!.getBoundingClientRect().top - bottom;
+  })).toBeGreaterThanOrEqual(-1);
+  await expect(page).toHaveURL(/kind=spell/);
+  await page.goBack();
+  await expect(field).toHaveAccessibleName(/^Kind All kinds /);
+  await page.goto("#/browse/book/core-rulebook");
+  await expect(field).toHaveAccessibleName(/^Section Chapters /);
+  await field.click();
+  await expect(sheet(page).locator("[aria-current]")).toHaveAccessibleName(/^Chapters /);
+  await sheet(page).getByRole("link", { name: /^Feats / }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/kind=feat/);
+  await expect(field).toHaveAccessibleName(/^Section Feats /);
+  await expect(field).toBeFocused();
+  await page.goBack();
+  await expect(field).toHaveAccessibleName(/^Section Chapters /);
+});
+
+test("Kind and Section keep the sheet and its history when the wide column replaces the opener", async ({ page }) => {
+  await installLibrary(page);
+  const steps = () => page.evaluate(() => history.state?.searchSteps);
+  for (const book of [false, true]) {
+    for (const close of ["Back", "Escape"]) {
+      await page.setViewportSize(PHONE);
+      await page.goto("#/browse/kind/feat");
+      await expect(main(page).locator(".named-fields")).toBeVisible();
+      if (book) {
+        await page.goto("#/browse/book/core-rulebook");
+      } else {
+        await openSearch(page);
+        await page.locator("#search-input").fill("fire");
+        await waitResults(page, "fire");
+      }
+      const before = hashOf(page);
+      const distance = await steps();
+      if (!book) expect(distance).toBeGreaterThan(0);
+      await main(page).locator(".part-choice button").click();
+      await expect(sheet(page)).toBeVisible();
+      await page.setViewportSize(WIDE);
+      const rail = page.locator(book ? ".book-parts > .book-strip" : ".search-strip");
+      await expect(rail).toBeVisible();
+      await expect(sheet(page).locator("[aria-current]")).toBeVisible();
+      if (!book) expect(await steps()).toBe(distance);
+      if (close === "Back") await page.goBack();
+      else await page.keyboard.press("Escape");
+      await expect(sheet(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => !!history.state?.dialog)).toBe(false);
+      await expect(book ? rail : page.locator("#search-input")).toBeFocused();
+      expect(hashOf(page)).toBe(before);
+      if (book) {
+        await page.goBack();
+      } else {
+        expect(await steps()).toBe(distance);
+        await page.keyboard.press("Escape");
+      }
+      await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat");
+    }
+  }
+});
+
+test("Wizard level headings stay handy when compact and scroll away at 200% text", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard");
+  const heading = levelHead(page, 3);
+  await expect(heading).toBeVisible();
+  await allSpellRows(page);
+  const row = main(page).locator(".level-group:has(#level-3) .spell-name").nth(32);
+  // Make just the next heading wrap. Its rows must lose their clearance without
+  // changing the space reserved for this compact heading.
+  const next = levelHead(page, 4).locator(".level-pick");
+  await next.evaluate(el => { el.style.flexBasis = "100%"; });
+  const margin = (level: number) => main(page).locator(`.level-group:has(#level-${level}) .spell-name`)
+    .first().evaluate(el => parseFloat(getComputedStyle(el).scrollMarginTop));
+  const height = (await heading.boundingBox())!.height;
+  await expect.poll(async () => (await margin(3)) - (await margin(4))).toBeGreaterThanOrEqual(height - 1);
+  await next.evaluate(el => { el.style.flexBasis = ""; });
+  for (const large of [false, true]) {
+    if (large) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    }
+    await frames(page);
+    await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+    await row.focus();
+    await expect(row).toBeFocused();
+    if (large) await expect(heading).not.toBeInViewport();
+    else await expect(heading.locator(".level-pick")).toBeInViewport();
+    const bounds = await heading.evaluate(el => {
+      const top = Math.max(0, el.getBoundingClientRect().bottom,
+        document.querySelector("header.app-header")!.getBoundingClientRect().bottom);
+      const bottom = document.querySelector("header.app-header nav")!.getBoundingClientRect().top;
+      return { top, bottom, free: (bottom - top) / innerHeight };
+    });
+    expect(bounds.free).toBeGreaterThanOrEqual(0.6);
+    const box = (await row.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(bounds.top);
+    expect(box.y + box.height).toBeLessThanOrEqual(bounds.bottom);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("On a phone the letters open from the heading of the group", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await installLibrary(page);
@@ -183,7 +427,7 @@ test("On a wide screen the strip is a column, the menus stand in the row and the
   await expect(line(page)).toContainText(" of ");
 });
 
-test("A spell list goes on over its levels, and the strip jumps to a level and marks the one in view", async ({ page }) => {
+test("A spell list goes on over its levels, and the heading jumps to a level and marks the one in view", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await installLibrary(page);
   await page.goto("#/spells/Wizard");
@@ -193,23 +437,46 @@ test("A spell list goes on over its levels, and the strip jumps to a level and m
   expect(heads.map((text) => text.replace(/\s+/g, " ").trim())).toEqual(
     Array.from({ length: 10 }, (_, level) => `${level ? `Level ${level}` : "Cantrips"} ${count(wizard(level).length)} spells`));
 
-  await stripLink(page, "Level 3").click();
+  const pick = (n: number) => levelHead(page, n).locator(".level-pick");
+  const jump = sheet(page).getByRole("button", { name: /^Level 3 / });
+  await pick(0).click();
+  await expect(sheet(page).locator(".single-choices button")).toHaveCount(10);
+  await expect(sheet(page).locator("[aria-current]")).toHaveAccessibleName(/^Cantrips /);
+  await jump.click();
   await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/3");
   await expect(levelHead(page, 3)).toBeFocused();
-  await expectOnStrip(page, "Level 3");
-  const strip = (await listStrip(page).boundingBox())!;
-  await expect.poll(async () => (await top(page, "#level-3")) - strip.y - strip.height).toBeGreaterThanOrEqual(-1);
-  expect((await top(page, "#level-3")) - strip.y - strip.height).toBeLessThan(40);
+  const head = (await page.locator("header.app-header").boundingBox())!;
+  await expect.poll(async () => (await top(page, "#level-3")) - head.y - head.height).toBeGreaterThanOrEqual(-1);
+  expect((await top(page, "#level-3")) - head.y - head.height).toBeLessThan(40);
 
   // The mark follows the reader, and the address does not.
-  await page.evaluate(() => scrollBy(0, document.getElementById("level-5")!.getBoundingClientRect().top - 100));
-  await expectOnStrip(page, "Level 5");
+  await page.evaluate(() => scrollBy(0, document.getElementById("level-5")!.getBoundingClientRect().top + 100));
+  await expect(pick(5)).toBeInViewport();
+  await pick(5).click();
+  await expect(sheet(page).locator("[aria-current]")).toHaveAccessibleName(/^Level 5 /);
   expect(hashOf(page)).toBe("#/spells/Wizard/3");
-  // The same level again goes back to its heading.
-  await stripLink(page, "Level 3").click();
-  await expect(levelHead(page, 3)).toBeInViewport();
+  await page.goBack();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(pick(5)).toBeFocused();
+  // A previous level's sticky heading can be far below its first spell.
+  await levelHead(page, 5).getByRole("button", { name: "Previous level" }).click();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/4");
+  await expect(levelHead(page, 4)).toBeFocused();
+  await expect(page.locator("#level-4 + .spell-rows .spell-row").first()).toBeInViewport();
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/3");
+  await expect(pick(5)).toBeInViewport();
+  // The same address again goes back to its heading.
+  await pick(5).click();
+  await jump.click();
+  await expect(levelHead(page, 3)).toBeFocused();
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard");
+  await levelHead(page, 0).getByRole("button", { name: "Next level" }).click();
+  await expect(levelHead(page, 1)).toBeFocused();
+  await levelHead(page, 1).getByRole("button", { name: "Previous level" }).click();
+  await expect(levelHead(page, 0)).toBeFocused();
+  await expect(main(page).locator(".level-head")).toHaveCount(10);
 
   // The title opens the list of another class, and Back returns.
   await page.evaluate(() => scrollTo(0, 0));

@@ -18,12 +18,12 @@ use crate::views::filter_menu::{
     menu_button, multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
 };
 use crate::views::fresh::IntoFresh as _;
-use crate::views::icons;
 use crate::views::live_list::{
     Facets, LoadedFacets, RouteWith, sort_label, sort_select, with_choices,
 };
 use crate::views::tool::{Close, Opener, Row, Sheet, Sheets, button, on, pressed, rows};
 use crate::views::util::{Shared, reveal_current};
+use crate::views::{icons, list_choices};
 use cast_iron_search::normalize;
 use leptos::prelude::*;
 
@@ -523,13 +523,22 @@ pub(crate) struct Filters {
 /// The row under the strip. The name field stays the same element when the screen gets wider.
 pub(crate) fn controls_row(controls: &Controls, filters: Filters, field: AnyView) -> AnyView {
     let wide = crate::views::util::at_least_64rem();
+    // The dialog stays mounted when a resize replaces the phone controls with wide menus.
+    // Its draft and the selected field must live as long as the list.
+    let draft = Draft {
+        choices: RwSignal::new(Facets::new()),
+        sort: RwSignal::new(ListSort::Name),
+    };
+    let tab = RwSignal::new(0);
     let rest = {
         let controls = controls.clone();
         move || {
             if wide.get() {
                 wide_filters(&controls, &filters)
+            } else if filters.strip == Some(categories::CREATURE_TYPE_MENU) {
+                phone_filters(&controls, &filters, draft)
             } else {
-                phone_filters(&controls, &filters)
+                named_filters(&controls, &filters, draft, tab)
             }
         }
     };
@@ -577,11 +586,202 @@ fn wide_filters(controls: &Controls, filters: &Filters) -> AnyView {
     view! { <div class="filter-row">{buttons}{sort}</div>{panels} }.into_fresh()
 }
 
-fn phone_filters(controls: &Controls, filters: &Filters) -> AnyView {
-    let draft = Draft {
-        choices: RwSignal::new(Facets::new()),
-        sort: RwSignal::new(ListSort::Name),
+/// Direct fields and the remaining filters share one draft, including across field switches.
+#[derive(Clone)]
+struct Fields {
+    controls: Controls,
+    filters: Filters,
+    direct: Vec<MenuSpec>,
+    draft: Draft,
+    tab: RwSignal<usize>,
+}
+
+fn named_filters(
+    controls: &Controls,
+    filters: &Filters,
+    draft: Draft,
+    tab: RwSignal<usize>,
+) -> AnyView {
+    let facets = controls.facets;
+    let (controls, filters) = (controls.clone(), filters.clone());
+    let fields = move || {
+        if !facets.with(|f| matches!(f, Some(Ok(_)))) {
+            return ().into_any();
+        }
+        let mut filters = filters.clone();
+        let mut direct = Vec::new();
+        let mut specs = filters.strip.take().into_iter().chain(filters.menus);
+        // The school of a class spell list is its first menu on a wide screen.
+        if let Some(first) = specs.next() {
+            direct.push(first);
+        }
+        filters.menus = specs
+            .filter(|spec| {
+                let plain = matches!(spec.field, "cr" | "book");
+                if plain && direct.len() < 2 {
+                    direct.push(*spec);
+                    false
+                } else {
+                    true
+                }
+            })
+            .collect();
+        let available = |spec: &MenuSpec| {
+            controls.holds(spec.field)
+                || controls
+                    .applied
+                    .with_untracked(|a| a.iter().any(|(f, _)| f == spec.field))
+        };
+        direct.retain(available);
+        filters.menus.retain(available);
+        filters.order = filters.order.filter(|(field, _)| controls.holds(field));
+        let fields = Shared::new(Fields {
+            controls: controls.clone(),
+            filters,
+            direct,
+            draft,
+            tab,
+        });
+        Fields::buttons(&fields, false)
     };
+    let bar = NodeRef::<leptos::html::Div>::new();
+    list_choices::measure_bar(move || bar.get().map(Into::into));
+    view! {
+        <div class="named-fields" node_ref=bar aria-busy=move || facets.with(Option::is_none).to_string()>
+            {fields}
+        </div>
+    }
+    .into_fresh()
+}
+
+impl Fields {
+    fn buttons(this: &Shared<Self>, editing: bool) -> AnyView {
+        let more = !this.filters.menus.is_empty()
+            || this.filters.order.is_some()
+            || this.filters.extra.is_some();
+        let buttons = (0..this.direct.len() + usize::from(more))
+            .map(|at| {
+                let (tab, sheets) = (this.tab, this.filters.sheets);
+                let spec = this.direct.get(at).copied();
+                let name = spec.map_or("More", |spec| spec.group);
+                let fields = this.clone();
+                let summary = Memo::new(move |_| {
+                    let choices = if editing {
+                        fields.draft.choices.get()
+                    } else {
+                        fields.controls.applied.get()
+                    };
+                    if let Some(spec) = spec {
+                        return fields.value(spec, &choices);
+                    }
+                    let order = if editing {
+                        fields.draft.sort.get()
+                    } else {
+                        fields.controls.sort.get()
+                    };
+                    let used = fields
+                        .filters
+                        .menus
+                        .iter()
+                        .filter(|spec| choices.iter().any(|(f, _)| f == spec.field))
+                        .count()
+                        + usize::from(order != ListSort::Name);
+                    if used == 0 {
+                        "Filters".into()
+                    } else {
+                        format!("{used} in use")
+                    }
+                });
+                let active = Signal::derive(move || summary.with(|v| v != "Any" && v != "Filters"));
+                let fields = this.clone();
+                let open = on(move |opener| {
+                    tab.set(at);
+                    if editing {
+                        return;
+                    }
+                    fields
+                        .draft
+                        .choices
+                        .set(fields.controls.applied.get_untracked());
+                    fields.draft.sort.set(fields.controls.sort.get_untracked());
+                    let fields = fields.clone();
+                    sheets.open(Sheet::new(move || Self::sheet(&fields)), opener);
+                });
+                let selected = editing.then(|| Signal::derive(move || tab.get() == at));
+                list_choices::field(name, summary.into(), active, selected, open)
+            })
+            .collect_view();
+        view! { <div class="field-row">{buttons}</div> }.into_any()
+    }
+
+    fn value(&self, spec: MenuSpec, choices: &Facets) -> String {
+        let chosen = chosen_in(choices, spec.field);
+        if spec.field == "cr"
+            && let Some(range) = rating::range_label(&chosen)
+        {
+            return range;
+        }
+        match chosen.len() {
+            0 => "Any".into(),
+            1 | 2 => self
+                .controls
+                .options(spec.field, &chosen)
+                .into_iter()
+                .filter(|(v, _)| chosen.iter().any(|c| c.eq_ignore_ascii_case(v)))
+                .map(|(_, label)| label)
+                .collect::<Vec<_>>()
+                .join(" or "),
+            n => format!("{} {}", fmt::count(n), spec.plural),
+        }
+    }
+
+    fn sheet(this: &Shared<Self>) -> AnyView {
+        let title = format!("Filter {}", this.controls.noun.1);
+        let (draft, sheets) = (this.draft, this.filters.sheets);
+        let tabs = Self::buttons(this, true);
+        let fields = this.clone();
+        let panel = move || {
+            let controls = &fields.controls;
+            match fields.direct.get(fields.tab.get()).copied() {
+                Some(spec) if spec.field == "cr" => cr_body(controls, draft),
+                Some(spec) => {
+                    let chosen = draft.choices.with_untracked(|c| chosen_in(c, spec.field));
+                    let mut options = controls.options(spec.field, &chosen);
+                    // Keep the initial ticks first without moving a row under the finger.
+                    cast_iron_sort::sort_by_key(&mut options, |(v, _)| {
+                        !chosen.iter().any(|c| c.eq_ignore_ascii_case(v))
+                    });
+                    values_body(controls, spec, &Shared::new(options), draft)
+                }
+                None => filter_body(controls, &fields.filters, &fields.filters.menus, draft)
+                    .0
+                    .into_any(),
+            }
+        };
+        let fields = this.clone();
+        let clear = on(move |_: Opener| {
+            let direct = fields.direct.get(fields.tab.get_untracked());
+            draft.choices.update(|choices| {
+                choices.retain(|(f, _)| match direct {
+                    Some(spec) => *f != spec.field,
+                    None => !fields.filters.menus.iter().any(|spec| *f == spec.field),
+                })
+            });
+            if direct.is_none() {
+                draft.sort.set(ListSort::Name);
+            }
+        });
+        let foot = actions(&this.controls, draft, sheets, clear);
+        sheets.frame(
+            title.into_any(),
+            ().into_any(),
+            vec![tabs, panel.into_any()],
+            foot,
+        )
+    }
+}
+
+fn phone_filters(controls: &Controls, filters: &Filters, draft: Draft) -> AnyView {
     let sheets = filters.sheets;
     let start = {
         let (applied, sort) = (controls.applied, controls.sort);
@@ -706,6 +906,15 @@ fn foot(
             }
         })
     };
+    actions(controls, draft, sheets, clear)
+}
+
+fn actions(
+    controls: &Controls,
+    draft: Draft,
+    sheets: Sheets,
+    clear: Callback<Opener>,
+) -> Vec<AnyView> {
     let count = {
         let controls = controls.clone();
         Signal::derive(move || {
@@ -745,7 +954,7 @@ fn foot(
 /// Runs `then` when the history is back on the entry of the page. A sheet that closes goes back
 /// over its own entry, and the browser does that a moment later; an entry pushed before would be
 /// the one that it goes back over.
-fn on_page_entry(then: impl FnOnce() + 'static, tries: u32) {
+pub(crate) fn on_page_entry(then: impl FnOnce() + 'static, tries: u32) {
     if route::layer_level(route::DIALOG_FIELD) == 0 || tries == 0 {
         then();
     } else {
@@ -753,13 +962,17 @@ fn on_page_entry(then: impl FnOnce() + 'static, tries: u32) {
     }
 }
 
-fn cr_sheet(controls: &Controls, draft: Draft, sheets: Sheets) -> AnyView {
+fn cr_body(controls: &Controls, draft: Draft) -> AnyView {
     let chosen = Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, "cr")));
     let counts = {
         let controls = controls.clone();
         Signal::derive(move || draft.choices.with(|choices| controls.counts("cr", choices)))
     };
-    let grid = cr_grid(chosen, counts, set_field(draft, "cr"), controls.noun);
+    cr_grid(chosen, counts, set_field(draft, "cr"), controls.noun)
+}
+
+fn cr_sheet(controls: &Controls, draft: Draft, sheets: Sheets) -> AnyView {
+    let grid = cr_body(controls, draft);
     sheets.frame(
         "Challenge rating".into_any(),
         ().into_any(),
@@ -802,6 +1015,23 @@ fn filter_sheet(
     specs: &[MenuSpec],
     draft: Draft,
 ) -> AnyView {
+    let (body, fields) = filter_body(controls, filters, specs, draft);
+    let sheets = filters.sheets;
+    let title = format!("Filter {}", controls.noun.1);
+    sheets.frame(
+        title.into_any(),
+        ().into_any(),
+        body,
+        foot(controls, draft, sheets, fields),
+    )
+}
+
+fn filter_body(
+    controls: &Controls,
+    filters: &Filters,
+    specs: &[MenuSpec],
+    draft: Draft,
+) -> (Vec<AnyView>, Vec<&'static str>) {
     let sheets = filters.sheets;
     let mut body = Vec::new();
     let mut long = Vec::new();
@@ -899,13 +1129,7 @@ fn filter_sheet(
     if !lines.is_empty() {
         body.push(rows(lines));
     }
-    let title = format!("Filter {}", controls.noun.1);
-    sheets.frame(
-        title.into_any(),
-        ().into_any(),
-        body,
-        foot(controls, draft, sheets, fields),
-    )
+    (body, fields)
 }
 
 fn plural_title(spec: &MenuSpec) -> String {
@@ -921,6 +1145,21 @@ fn values_sheet(
     options: &Shared<Vec<(String, String)>>,
     draft: Draft,
     sheets: Sheets,
+) -> AnyView {
+    let body = values_body(controls, spec, options, draft);
+    sheets.frame(
+        plural_title(&spec).into_any(),
+        ().into_any(),
+        vec![body],
+        sheets.done(),
+    )
+}
+
+fn values_body(
+    controls: &Controls,
+    spec: MenuSpec,
+    options: &Shared<Vec<(String, String)>>,
+    draft: Draft,
 ) -> AnyView {
     let query = RwSignal::new(String::new());
     let chosen =
@@ -980,20 +1219,15 @@ fn values_sheet(
         view! {
             <input type="search" class="filter-find-input" placeholder=spec.find_label
                 aria-label=spec.find_label autocomplete="off" autocapitalize="off"
-                spellcheck="false" on:input=move |event| query.set(event_target_value(&event)) />
+                spellcheck="false" prop:value=move || query.get()
+                on:input=move |event| query.set(event_target_value(&event)) />
         }
     });
-    let body = view! {
+    view! {
         {find}
         <ul class="choice-list sheet-values" aria-label=spec.list_label>{list}</ul>
     }
-    .into_any();
-    sheets.frame(
-        plural_title(&spec).into_any(),
-        ().into_any(),
-        vec![body],
-        sheets.done(),
-    )
+    .into_any()
 }
 
 // ---- the letters of a phone -------------------------------------------------------------

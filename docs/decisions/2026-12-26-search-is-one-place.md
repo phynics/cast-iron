@@ -1,8 +1,8 @@
 ---
 title: "Search is one place with one list"
 date: 2026-12-26
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-named-fields-on-a-phone"]
 issues: [1081]
 prs: []
 area: search

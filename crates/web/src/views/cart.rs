@@ -7,12 +7,63 @@
 //! last change back stays until the next one.
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use crate::fmt;
 use crate::focus_guard::focus_by_id;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::{Notice, Opener, button, derive, live, memo, pressed, words};
+
+/// The place of what is in view, so that a change above it does not move it.
+pub(super) struct Held(Vec<(web_sys::Element, f64)>);
+
+fn top_of(element: &web_sys::Element) -> f64 {
+    element.get_bounding_client_rect().top()
+}
+
+impl Held {
+    /// Holds the pressed control, or what is at the top of the view when the control is in the cart,
+    /// which does not scroll with the page.
+    pub(super) fn take(pressed: Option<&web_sys::HtmlElement>) -> Self {
+        let in_page = pressed.filter(|control| !matches!(control.closest(".cart"), Ok(Some(_))));
+        let mut held: Vec<(web_sys::Element, f64)> = in_page
+            .map(|control| (control.clone().into(), top_of(control)))
+            .into_iter()
+            .collect();
+        if let Ok(found) = document()
+            .query_selector_all(".entry > .rich > *, .alt-list > *, .alt-list li, .arch-row")
+        {
+            let covered = super::option_list::covered_to();
+            let parts = (0..found.length()).filter_map(|n| found.item(n)?.dyn_into().ok());
+            let below = parts.map(|part: web_sys::Element| {
+                let top = top_of(&part);
+                (part, top)
+            });
+            // A part that a filter hides has no place.
+            held.extend(
+                below
+                    .filter(|(part, top)| *top >= covered && part.client_height() > 0)
+                    .take(12),
+            );
+        }
+        Self(held)
+    }
+
+    /// Scrolls by what the first one that is still there has moved, before the page is painted.
+    pub(super) fn settle(self) {
+        request_animation_frame(move || {
+            let still = self.0.iter().find(|(part, _)| part.is_connected());
+            if let Some((part, was)) = still {
+                let moved = top_of(part) - was;
+                if moved.abs() > 0.5 {
+                    window().scroll_by_with_x_and_y(0.0, moved);
+                    crate::route::remember_scroll();
+                }
+            }
+        });
+    }
+}
 
 /// The button of the bar.
 pub(crate) const BAR_ID: &str = "cart-bar";
@@ -35,6 +86,7 @@ pub(crate) struct Picked {
 pub(crate) struct Left {
     pub(crate) name: String,
     pub(crate) count: usize,
+    pub(crate) noun: (&'static str, &'static str),
     pub(crate) href: String,
     pub(crate) go: Callback<web_sys::MouseEvent>,
 }
@@ -86,7 +138,7 @@ fn left_row(left: Left) -> AnyView {
                 <span>{left.name}</span>
                 <span class="jump-count">
                     {fmt::count(left.count)}
-                    <span class="sr-only">{if left.count == 1 { " alternate" } else { " alternates" }}</span>
+                    <span class="sr-only">{if left.count == 1 { left.noun.0 } else { left.noun.1 }}</span>
                 </span>
                 {icons::chevron_right_large()}
             </a>

@@ -81,7 +81,9 @@ test("The Wizard page offers its class-option groups and opens the filtered list
   await expect(firstRow.locator(".row-source")).toHaveText(/^(?!.* · )/);
 
   // 44 px targets, and the list never scrolls sideways at 390 px.
-  expect((await stripLink(page, discoveries.label).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const selected = page.viewportSize()!.width < 1024
+    ? page.locator(".named-fields .named-field").first() : stripLink(page, discoveries.label);
+  expect((await selected.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -188,7 +190,18 @@ test("The strip of groups filters the class-option list in place", async ({ page
     `${count(discoveries.entries.length)} of ${total} class options`,
   );
   await expectOnStrip(page, discoveries.label);
-  await stripLink(page, schools.label).click();
+  const choose = async (label: string) => {
+    if (page.viewportSize()!.width >= 1024) return stripLink(page, label).click();
+    await page.locator(".named-fields .named-field").first().click();
+    const sheet = page.locator("dialog[open]");
+    await sheet.getByRole("button", { name: "Clear" }).click();
+    if (label !== "All") {
+      await sheet.getByRole("searchbox", { name: "Find a group" }).fill(label);
+      await sheet.locator(".choice-row").filter({ hasText: label }).getByRole("checkbox").check();
+    }
+    await sheet.getByRole("button", { name: /^Show / }).click();
+  };
+  await choose(schools.label);
   await expect.poll(() => new URL(page.url()).hash).toBe(
     `#/browse/kind/class_option?facet=group:${schools.slug}`,
   );
@@ -197,7 +210,7 @@ test("The strip of groups filters the class-option list in place", async ({ page
     `${count(schools.entries.length)} of ${total} class options`,
   );
   // Rows in the whole list name their group before the book; the strip names it already.
-  await stripLink(page, "All").click();
+  await choose("All");
   await expect(page.locator(".list-count")).toContainText(`${total} class options`);
   // A single row's line (a direct child of its item), not a fold's, which names the group alone.
   await expect(page.locator(".entry-list > li > .row-source").first()).toContainText(" · ");

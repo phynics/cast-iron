@@ -115,6 +115,8 @@ pub struct Indexes {
     /// True when the class page lists its archetypes in its Archetypes section (#170, part D), so
     /// the panel below the text does not list them again.
     pub archetypes_in_page: bool,
+    /// The feature texts of archetypes on a class page (#1105).
+    pub archetype_texts: Vec<(EntryId, Vec<crate::class_build::Addition>)>,
     /// The standard racial traits that a core race lists in its text (#985), so the panel below the
     /// text does not list them again.
     pub listed: Option<Listed>,

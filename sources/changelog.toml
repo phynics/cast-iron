@@ -26,6 +26,9 @@ app = [
   "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
   "When you filter by CR, you can open the creatures left out because they have no rating.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
+  "Pick archetypes on a class page to see what changes in the table, features and index.",
+  "On phones, choose filters, search kinds and book sections without scrolling sideways.",
+  "Tap a spell level to jump to another, or use the arrows.",
 ]
 library = []
 

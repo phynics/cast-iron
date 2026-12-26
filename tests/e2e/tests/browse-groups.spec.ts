@@ -1597,7 +1597,7 @@ test("Removing the book pill on a class list focuses the first filter on screen"
   await installLibrary(page);
   const core = corpus.catalog.sources.find((source: any) => source.id === "core-rulebook")!;
   // A phone has its filters in one sheet, and hides the control of the wide layout.
-  for (const [width, filter] of [[1280, severalButton(page)], [390, page.locator("main").getByRole("button", { name: /^Filter/ })]] as const) {
+  for (const [width, filter] of [[1280, severalButton(page)], [390, page.locator(".named-fields .named-field").first()]] as const) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(`#/browse/kind/class?source=${core.id}`);
     await expect(page.getByRole("heading", { level: 1, name: "Classes" })).toBeVisible();

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { differingPixels } from "./png-diff";
-import { allSpellRows, bookStrip, bookTrees, chapterLinks, expectOnStrip, firstEntry, hasBlock, headingAnchors, installLibrary, listStrip, openBookGroups, openSearch, openSearchFilter, searchField, searchFilter, searchFor, searchIcon, searchKind, searchRows, searchStrip, seedHome, startRows, stripLink, waitHomeIdle, waitResults } from "./helpers";
+import { allSpellRows, bookStrip, bookTrees, chapterLinks, expectOnStrip, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openSearch, openSearchFilter, searchField, searchFilter, searchFor, searchIcon, searchKind, searchRows, searchStrip, seedHome, startRows, waitHomeIdle, waitResults } from "./helpers";
 
 // Runs in the mobile-chromium project (390 px wide). Layout rules live in docs/decisions.md.
 // Every screen names a target the compiled corpus actually holds; the two libraries differ
@@ -179,8 +179,13 @@ installedTest("Book rows, the book page contents tree and the groups fit the mob
   // and the first chapter, and nothing overflows.
   await expect(page.locator("main .crumbs")).toHaveCount(0);
   await expect(page.getByTestId("source-count")).toBeVisible();
-  const parts = bookStrip(page).getByRole("link");
+  const sections = bookStrip(page).getByRole("button");
+  await expect(sections).toHaveAccessibleName(/^Section Chapters /);
+  await sections.click();
+  const parts = page.locator("dialog[open]").getByRole("link");
+  await expect(parts.first()).toHaveAttribute("aria-current", "true");
   for (const part of await parts.all()) expect((await part.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Escape");
   expect((await chapter.boundingBox())!.y).toBeLessThan(844);
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
@@ -295,7 +300,7 @@ const pageOverflow = (page: Page) => page.evaluate(
   () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
 );
 
-installedTest("Search at 390 px: the field takes the place of the header, the kinds are one row, and results start near the top", async ({ page }) => {
+installedTest("Search at 390 px: the field takes the place of the header, the kind is one field, and results start near the top", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=fireball");
   await waitResults(page, "fireball");
@@ -309,18 +314,23 @@ installedTest("Search at 390 px: the field takes the place of the header, the ki
   expect(cancel.x + cancel.width).toBeLessThanOrEqual(390);
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
-  // The kinds are rectangles in one row that scrolls sideways; each is a 44 px target.
-  const boxes = await searchStrip(page).locator(".jump").evaluateAll((els) => els.map((el) => {
+  // The picker lists full-size rows without horizontal scrolling.
+  const kinds = searchStrip(page).getByRole("button");
+  await expect(kinds).toHaveAccessibleName(/^Kind All kinds /);
+  await kinds.click();
+  const boxes = await page.locator("dialog[open] .single-choices .jump").evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
-    return { top: Math.round(r.top), height: Math.round(r.height), radius: getComputedStyle(el).borderRadius };
+    return { top: Math.round(r.top), height: Math.round(r.height), radius: getComputedStyle(el).borderRadius, left: r.left, right: r.right };
   }));
   expect(boxes.length).toBeGreaterThan(3);
-  expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+  expect(new Set(boxes.map((box) => box.top)).size).toBe(boxes.length);
+  expect(boxes.every((box) => box.left >= 0 && box.right <= 390)).toBe(true);
   for (const box of boxes) {
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.radius).not.toBe("999px");
   }
   await expect(searchKind(page, "All")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
 
   const top = await pageTop(page.locator(".results > .hit"));
   console.log(`390 px: first result ${Math.round(top)} px`);
@@ -330,18 +340,21 @@ installedTest("Search at 390 px: the field takes the place of the header, the ki
   }
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
-  // A kind far along the strip comes into view when it is chosen, and stays there.
+  // The selected kind stays visible, wherever it stands in the sheet.
   await page.goto("#/search?q=fireball&kind=creature");
   await waitResults(page, "fireball");
-  const chosen = searchKind(page, "Creatures");
-  await expect(chosen).toHaveAttribute("aria-current", "true");
+  const chosen = searchStrip(page).getByRole("button");
+  await expect(chosen).toHaveAccessibleName(/^Kind Creatures /);
+  await chosen.click();
+  await expect(searchKind(page, "Creatures")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
   await expect.poll(async () => {
     const box = (await chosen.boundingBox())!;
     return box.x >= 0 && box.x + box.width <= 390;
   }).toBe(true);
 });
 
-installedTest("Search at 390 px: the strip stays under the field while the results scroll", async ({ page }) => {
+installedTest("Search at 390 px: the kind stays under the field while the results scroll", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
@@ -349,7 +362,7 @@ installedTest("Search at 390 px: the strip stays under the field while the resul
   const field = (await searchField(page).boundingBox())!;
   expect(field.y).toBeLessThan(20);
   await expect.poll(async () => Math.round((await searchStrip(page).boundingBox())!.y)).toBeLessThan(80);
-  await expect(searchKind(page, "All")).toBeInViewport();
+  await expect(searchStrip(page).getByRole("button", { name: /^Kind All kinds/ })).toBeInViewport();
 });
 
 installedTest("Search at 390 px: a filter menu opens in the page and returns the focus", async ({ page }) => {
@@ -511,15 +524,15 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   else expect(at(adventure!.id)).toBeLessThan(at("ref/spell/cone-of-cold"));
 
   // The schools stand in the sheet of the filters, which applies them to every level.
-  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("button", { name: "School Any", exact: true }).click();
   const sheet = page.locator("dialog[open]");
   for (const school of ["Evocation", "Conjuration"]) {
-    const chip = sheet.getByRole("group", { name: "School" }).getByRole("button", { name: school });
+    const chip = sheet.locator(".choice-row").filter({ hasText: school });
     expect(Math.round((await chip.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
     await chip.click();
   }
   await sheet.getByRole("button", { name: /^Show [\d,]+ spells$/ }).click();
-  await expect(page.getByRole("button", { name: "Filter, 1 in use", exact: true })).toBeVisible();
+  await expect(page.locator(".named-fields").getByRole("button", { name: "School Conjuration or Evocation" })).toBeVisible();
   await allSpellRows(page);
   expect(new Set(await page.locator(".spell-school").allInnerTexts())).toEqual(new Set(["Evocation", "Conjuration"]));
   expect(await overflow()).toBeLessThanOrEqual(0);
@@ -542,7 +555,7 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await expect(page.getByRole("radio", { name: /Compact|Expanded/ })).toHaveCount(0);
   const sheet = page.locator("dialog[open]");
   const compact = sheet.getByRole("group", { name: "Rows" }).getByRole("button", { name: "Compact" });
-  const openSheet = () => page.getByRole("button", { name: /^Filter/ }).click();
+  const openSheet = () => page.locator(".named-fields").getByRole("button", { name: /^More/ }).click();
   await openSheet();
   await expect(compact).toHaveAttribute("aria-pressed", "false");
   expect((await compact.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
@@ -551,10 +564,10 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}?name=${encodeURIComponent("no-such-spell")}`);
   await expect(page.locator(".empty")).toBeVisible();
   await expect(page.locator(".spell-row")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "More Filters", exact: true })).toBeVisible();
   await page.goto("#/spells");
   await expect(page.getByRole("heading", { level: 1, name: "Spell lists" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Filter/ })).toHaveCount(0);
+  await expect(page.locator(".named-fields").getByRole("button", { name: /^More/ })).toHaveCount(0);
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}`);
   await expect(list).toBeVisible();
   // With Expanded rows, two rows fit in the first screen.
@@ -628,7 +641,7 @@ installedTest("The empty Search page at 390 px: recent searches and viewed entri
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
 
-installedTest("Feats list at 390 px: the strip of types sticks under the masthead, and nothing else does", async ({ page }) => {
+installedTest("Feats list at 390 px: the row of fields sticks under the masthead, and nothing else does", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
   const main = page.locator("main");
@@ -636,20 +649,21 @@ installedTest("Feats list at 390 px: the strip of types sticks under the masthea
   await expect(main.locator(".list-count")).toHaveText(/^[\d,]+ feats$/);
   await expect(main.locator("nav.crumbs")).toHaveCount(0);
   await expect(main.locator(".lede-line")).toHaveCount(0);
-  await expect(listStrip(page)).toBeVisible();
-  // The strip sits at 60 px, under the rule of the masthead.
+  await expect(main.locator(".named-fields")).toBeVisible();
+  // The row sits at 60 px, under the rule of the masthead.
   await page.evaluate(() => window.scrollTo(0, 1200));
   const header = (await page.locator("header.app-header").boundingBox())!;
-  await expect.poll(async () => Math.abs((await listStrip(page).boundingBox())!.y - (header.y + header.height))).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await main.locator(".named-fields").boundingBox())!.y - (header.y + header.height))).toBeLessThanOrEqual(1);
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-installedTest("Feats at 390 px: the first feat row is in the first viewport, and the strip filters", async ({ page }) => {
+installedTest("Feats at 390 px: the first feat row is in the first viewport, and Type filters", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
   const main = page.locator("main");
-  await expect(stripLink(page, "Combat")).toBeVisible();
+  const type = main.getByRole("button", { name: "Type Any" });
+  await expect(type).toBeVisible();
   const viewport = page.viewportSize()!;
   const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
   const first = main.locator(".letter-group .entry-list a").first();
@@ -664,7 +678,10 @@ installedTest("Feats at 390 px: the first feat row is in the first viewport, and
   const chains = (await link.boundingBox())!;
   expect(chains.y).toBeLessThan(title.y + title.height);
   expect(chains.x + chains.width).toBeLessThanOrEqual(viewport.width);
-  await stripLink(page, "Combat").click();
+  await type.click();
+  const sheet = page.locator("dialog[open]");
+  await sheet.getByRole("checkbox", { name: /^Type Combat, / }).check();
+  await sheet.getByRole("button", { name: /^Show / }).click();
   await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:Combat");
   await expectOnStrip(page, "Combat");
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
@@ -686,8 +703,7 @@ installedTest("Every other kind page at 390 px shows its first row in the first 
   for (const [kind, title] of kinds) {
     await page.goto(`#/browse/kind/${kind}`);
     await expect(main.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    // The menus are in a sheet, which the one button above the list opens.
-    const menu = main.locator(".list-controls").getByRole("button", { name: /^Filter/ });
+    const menu = main.locator(".named-fields .named-field").first();
     await expect(menu).toBeEnabled();
     const first = main.locator(".entry-list a").first();
     await expect(first).toBeVisible();
@@ -978,14 +994,15 @@ installedTest("Class progression at 1280 px: the spells table has the core table
   }
 });
 
-installedTest("Search from a narrowed spell list at 390 px keeps its choices in one row of menus", async ({ page }) => {
+installedTest("Search from a narrowed spell list at 390 px keeps every menu in view without horizontal scrolling", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration&school=illusion&school=necromancy");
   await openSearch(page);
   await expect(searchFilter(page, "school")).toHaveText("School: 4 chosen");
   await expect(searchFilter(page, "class")).toHaveText("Class Wizard");
-  const tops = await page.locator(".search-menus > *").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-  expect(new Set(tops).size).toBe(1);
+  const boxes = await page.locator(".search-menus > *").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
+  expect(boxes.length).toBeGreaterThan(2);
+  expect(boxes.every((box) => box.left >= 0 && box.right <= 390 && box.height >= 44)).toBe(true);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
 
