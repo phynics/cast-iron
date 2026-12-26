@@ -27,6 +27,7 @@ use crate::route::{self, Route};
 use crate::single_file::storage_off;
 use crate::spell_table;
 use crate::store::{self, Bookmark};
+use crate::views::archetype_card::{combines_line, trade_card};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
@@ -34,7 +35,7 @@ use crate::views::book_tier::Tier;
 use crate::views::class_card::{class_card, spell_box};
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, EntryCrumbs, EntryFacts};
-use crate::views::entry_contents::{ArticleContents, JumpLink, lists_contents, resolve_anchor};
+use crate::views::entry_contents::{self, ArticleContents, resolve_anchor};
 use crate::views::favored_options::FavoredOptions;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
@@ -46,8 +47,7 @@ use crate::views::race_traits;
 use crate::views::recent;
 use crate::views::related::{Indexes, RACE_PANEL, Related, needs};
 use crate::views::rich::{
-    self, RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, muted_parts,
-    plain_text,
+    self, RELATED_ANCHOR, RichBody, blocks, is_favored_placeholder, muted_line, plain_text,
 };
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::spell_table::SpellTable;
@@ -56,10 +56,10 @@ use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
     addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
 };
-use cast_iron_schema::headings::{FeatureHead, feature_heads};
+use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::{
     Block, EntryId, EntryKind, EntryReference, Inline, RelationKind, RetirementReason, RuleEntry,
-    SpellLevel, TradeIndex, TradeOp, TypedFields,
+    SpellLevel, TypedFields,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -753,14 +753,6 @@ fn EntryView(
 
     let references = crate::linked::refers_to(&entry, indexes.relations.as_deref());
     let headings = heading_text(&entry.body);
-    // A page with an index has no side panel: its rows stay folded at every width. Any other entry
-    // folds them below 64 rem and shows them open in the side panel from there.
-    let fold_refs = matches!(
-        entry.kind,
-        EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Race
-    );
-    let wide = crate::views::util::at_least_64rem();
-    let refs_open = Signal::derive(move || !fold_refs && wide.get());
 
     let copyrights = entry
         .source_ids
@@ -1015,11 +1007,6 @@ fn EntryView(
     let hide_body = revision
         .as_ref()
         .is_some_and(|page| !page.active.is_revised());
-    let contents_body = if hide_body {
-        Vec::new()
-    } else {
-        entry.body.clone()
-    };
     // The printed spell `Level` row says `0: Class`; render it from the typed levels so the
     // reader sees `Cantrips`. Every other entry keeps its body as printed.
     let rendered_body = if hide_body {
@@ -1031,6 +1018,7 @@ fn EntryView(
     // leave the body, so no fact shows twice; every other paragraph stays.
     let is_class = matches!(kind, EntryKind::Class | EntryKind::PrestigeClass);
     let mut named = Vec::new();
+    let mut archetype_count = 0;
     let (class_head, rendered_body, class_sections, archetype_slot, class_inserts) = match is_class
         && !hide_body
     {
@@ -1184,7 +1172,7 @@ fn EntryView(
             (Some((head, has_index)), body, Some(sections), slot, inserts)
         }
         // The familiar and the animal companion have archetypes and are rules (#1064). Their pages
-        // have no card and no index: only the list takes the place of the blurbs.
+        // have no card: only the list takes the place of the blurbs.
         false => {
             let rows = match kind == EntryKind::Rule {
                 true => archetype_rows(&library, &entry.id, &indexes),
@@ -1193,6 +1181,7 @@ fn EntryView(
             match fold_archetypes(&rows, &rendered_body) {
                 Some((body, key)) => {
                     indexes.archetypes_in_page = true;
+                    archetype_count = rows.len();
                     let list = archetype_list(&entry, &book, rows, &body, "feature");
                     let sections = Sections::with_archetypes_only(key.clone());
                     (None, body, Some(sections), Some((key, list)), Vec::new())
@@ -1253,6 +1242,32 @@ fn EntryView(
             (head, rendered_body, None)
         }
     };
+    // Every other kind but a creature has the index from four headings on, and an archetype its card
+    // (#1185). A creature keeps its contents list.
+    let has_own_head = is_class || matches!(kind, EntryKind::Race | EntryKind::Creature);
+    let page_head = match page_head {
+        None if !has_own_head && !hide_body => {
+            let list = class_sections
+                .as_ref()
+                .and_then(Sections::archetypes_key)
+                .map(|key| (key, archetype_count));
+            let index = entry_contents::index_rows(&library, &entry, &rendered_body, list).map(
+                |rows| view! { <PageIndex page=Page::Entry { id: entry.id.clone(), book: book.clone() } rows /> },
+            );
+            let card = (kind == EntryKind::Archetype)
+                .then(|| {
+                    let heads = feature_heads(&rendered_body, entry.fields.features());
+                    trade_card(&entry, &indexes, &heads, book.as_ref())
+                })
+                .flatten();
+            let has_index = index.is_some();
+            (has_index || card.is_some()).then(|| (view! { {card}{index} }.into_any(), has_index))
+        }
+        head => head,
+    };
+    let combines = (kind == EntryKind::Archetype)
+        .then(|| combines_line(&library, &entry, &indexes))
+        .flatten();
     let mut body_inserts = class_inserts;
     body_inserts.append(&mut race_inserts);
     if entry.id.as_str() == animal_companion::OVERVIEW
@@ -1300,34 +1315,8 @@ fn EntryView(
                 (Some(entry.title.clone()), facts)
             }
             false => {
-                // A name of the trades line links to the feature of this page that states it, on a
-                // page long enough to list its sections: there the jump saves a scroll (#540).
-                let titles: Vec<String> = library
-                    .sources()
-                    .iter()
-                    .map(|source| source.title.clone())
-                    .collect();
-                let heads = match !features.is_empty() && lists_contents(&contents_body, &titles) {
-                    true => feature_heads(&contents_body, &features),
-                    false => Vec::new(),
-                };
-                let row = indexes
-                    .trades
-                    .as_deref()
-                    .and_then(|index| index.row(&entry.id));
-                let linked = match (&entry.fields, row) {
-                    (TypedFields::Archetype(_), Some(row)) if !heads.is_empty() => {
-                        Some(trade_facts(&entry.id, row, &heads, book.clone()))
-                    }
-                    _ => None,
-                };
-                let facts = match linked {
-                    Some(parts) => (!parts.is_empty()).then(|| muted_parts("entry-facts", parts)),
-                    None => {
-                        let facts = head_facts(&entry, indexes.trades.as_deref());
-                        (!facts.is_empty()).then(|| muted_line("entry-facts", &facts))
-                    }
-                };
+                let facts = head_facts(&entry);
+                let facts = (!facts.is_empty()).then(|| muted_line("entry-facts", &facts));
                 (None, facts)
             }
         };
@@ -1420,11 +1409,16 @@ fn EntryView(
     let stat_sets = (!hide_body && stat_sets::listed(&entry)).then(|| {
         view! { <StatSetList sets=entry.stat_sets.clone() id=entry.id.clone() /> }
     });
-    // The index names every heading that the contents would.
     let has_index = page_head.as_ref().is_some_and(|(_, has_index)| *has_index);
-    let contents = (!has_index).then(|| {
-        view! { <ArticleContents body=contents_body id=entry.id.clone() /> }
+    // The index names every heading that the contents would.
+    let contents = (has_own_head && !has_index && !hide_body).then(|| {
+        view! { <ArticleContents body=entry.body.clone() id=entry.id.clone() /> }
     });
+    // A page with an index has no side panel: its rows stay folded at every width. Any other entry
+    // folds them below 64 rem and shows them open in the side panel from there.
+    let fold_refs = has_index || is_class || kind == EntryKind::Race;
+    let wide = crate::views::util::at_least_64rem();
+    let refs_open = Signal::derive(move || !fold_refs && wide.get());
     let trail_facts = EntryFacts {
         kind,
         addon: is_addon,
@@ -1467,6 +1461,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
+            {combines}
             {use_weapon}
         </header>
         {disabled_book.then(|| off_notice(&library, &entry.id))}
@@ -1705,61 +1700,13 @@ fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
 }
 
 /// The typed facts that classify an entry, under its metadata line: a feat's types, a trait's
-/// detail, an archetype's replaced and altered features. Empty when the entry has none.
-fn head_facts(entry: &RuleEntry, trades: Option<&TradeIndex>) -> Vec<String> {
+/// detail. Empty when the entry has none.
+fn head_facts(entry: &RuleEntry) -> Vec<String> {
     match &entry.fields {
         TypedFields::Feat(fields) => fields.feat_types.clone(),
         TypedFields::Trait(fields) => fields.detail.iter().cloned().collect(),
-        TypedFields::Archetype(_) => trades
-            .and_then(|index| index.row(&entry.id))
-            .map(|row| {
-                [TradeOp::Replaces, TradeOp::Alters]
-                    .into_iter()
-                    .filter_map(|op| class_options::trade_line_of(row, op))
-                    .collect()
-            })
-            .unwrap_or_default(),
         _ => Vec::new(),
     }
-}
-
-/// The trades line of an archetype whose page lists features: `Replaces Bravery, Armor training`
-/// and `Alters …`, each name a link to the feature that states it when the trade names one that
-/// this page has (#540). The link's name keeps the printed name and adds where it goes.
-fn trade_facts(
-    id: &EntryId,
-    row: &cast_iron_schema::TradeRow,
-    heads: &[FeatureHead],
-    book: Option<String>,
-) -> Vec<AnyView> {
-    [TradeOp::Replaces, TradeOp::Alters]
-        .into_iter()
-        .filter_map(|op| {
-            let names = class_options::trade_names_of(row, op, heads);
-            if names.is_empty() {
-                return None;
-            }
-            let items = names
-                .into_iter()
-                .enumerate()
-                .map(|(index, name)| {
-                    let sep = (index > 0).then_some(", ");
-                    let body = match name.stated_in {
-                        Some((anchor, feature)) => view! {
-                            <JumpLink id=id.clone() anchor book=book.clone()>
-                                {name.printed}
-                                <span class="sr-only">{format!(" (stated under {feature})")}</span>
-                            </JumpLink>
-                        }
-                        .into_any(),
-                        None => name.printed.into_any(),
-                    };
-                    view! { {sep}{body} }
-                })
-                .collect_view();
-            Some(view! { {format!("{} ", op.label())}{items} }.into_any())
-        })
-        .collect()
 }
 
 /// The footer's licence sentence for an entry's `license_refs`. Open Game License wins when the
@@ -1864,8 +1811,7 @@ fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
 mod tests {
     use super::*;
     use cast_iron_schema::{
-        FeatFields, RacialTraitFields, Relation, RelationLabel, SpellFields, StatRow, Trade,
-        TradeRow, TraitFields,
+        FeatFields, RacialTraitFields, Relation, RelationLabel, SpellFields, StatRow, TraitFields,
     };
 
     #[test]
@@ -2062,10 +2008,10 @@ mod tests {
             )
         };
         assert_eq!(
-            head_facts(&feat(&["Combat", "Teamwork"]), None),
+            head_facts(&feat(&["Combat", "Teamwork"])),
             ["Combat", "Teamwork"]
         );
-        assert!(head_facts(&feat(&[]), None).is_empty());
+        assert!(head_facts(&feat(&[])).is_empty());
         let tr = |detail: Option<&str>| {
             of_kind(
                 EntryKind::Trait,
@@ -2075,33 +2021,8 @@ mod tests {
                 }),
             )
         };
-        assert_eq!(head_facts(&tr(Some("Half-Elf")), None), ["Half-Elf"]);
-        assert!(head_facts(&tr(None), None).is_empty());
-    }
-
-    #[test]
-    fn an_archetype_facts_line_reads_the_trades_and_is_absent_without_them() {
-        let archetype = of_kind(
-            EntryKind::Archetype,
-            TypedFields::Archetype(Default::default()),
-        );
-        assert!(head_facts(&archetype, None).is_empty());
-        let index = TradeIndex {
-            entries: vec![TradeRow {
-                id: archetype.id.clone(),
-                trades: vec![
-                    Trade::unresolved(TradeOp::Replaces, "Mutagen"),
-                    Trade::unresolved(TradeOp::Replaces, "Discovery"),
-                    Trade::unresolved(TradeOp::Alters, "Bomb"),
-                ],
-            }],
-        };
-        assert_eq!(
-            head_facts(&archetype, Some(&index)),
-            ["Replaces Mutagen, Discovery", "Alters Bomb"]
-        );
-        let empty = TradeIndex { entries: vec![] };
-        assert!(head_facts(&archetype, Some(&empty)).is_empty());
+        assert_eq!(head_facts(&tr(Some("Half-Elf"))), ["Half-Elf"]);
+        assert!(head_facts(&tr(None)).is_empty());
     }
 
     #[test]

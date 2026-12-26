@@ -4023,6 +4023,88 @@ mark {
   padding-top: var(--space-2);
 }
 
+/* The card of an archetype (#1185): a row for each feature with its level, its name and what it
+   replaces or alters. The whole row is the target of the name, so the targets meet and do not overlap. */
+.trade-card {
+  max-width: var(--measure);
+  margin-block: var(--space-2) var(--space-4);
+}
+
+.trade-card > ul {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1) 0;
+}
+
+.trade-card li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.35rem 9.6rem minmax(0, 1fr);
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  margin: 0;
+  padding-block: 0.38rem;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+
+.trade-card li + li {
+  border-top: 1px solid var(--line);
+}
+
+.trade-level {
+  color: var(--ink-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-card a {
+  grid-column: 2;
+  text-underline-offset: 0.15em;
+}
+
+.trade-card a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.trade-words,
+.trade-alone {
+  min-width: 0;
+  color: var(--ink-muted);
+}
+
+.trade-alone {
+  grid-column: 2 / -1;
+}
+
+@container (max-width: 19rem) {
+  .trade-card li {
+    grid-template-columns: 1.2rem 7.6rem minmax(0, 1fr);
+  }
+}
+
+/* Large text on a phone: what a feature replaces goes under its name. */
+@container (max-width: 15rem) {
+  .trade-card li {
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+  }
+
+  .trade-words,
+  .trade-alone {
+    grid-column: 2;
+  }
+}
+
+@container (min-width: 38rem) {
+  .trade-card li {
+    grid-template-columns: 1.6rem 15rem minmax(0, 1fr);
+    padding-block: 0.24rem;
+  }
+}
+
 /* The ability scores of a race. One that the race does not change is there in the quiet ink. */
 .stat-frame > .strip-race {
   margin: 0 0 0 -1px;
@@ -4218,7 +4300,7 @@ mark {
   }
 
   /* Room above the bottom navigation for the first line of prose. */
-  :is(.class-card, .race-card) {
+  :is(.class-card, .race-card, .trade-card:has(+ .page-index)) {
     margin-bottom: var(--space-1);
   }
 }
@@ -6971,6 +7053,7 @@ html:has(.home-undo.has-status) {
       "sentence ." auto
       "collision ." auto
       "original ." auto
+      "trades ." auto
       "contents refs" auto
       "body refs" auto
       "sources refs" auto
@@ -6999,6 +7082,9 @@ html:has(.home-undo.has-status) {
   }
   .entry > .rel-original {
     grid-area: original;
+  }
+  .entry > .trade-card {
+    grid-area: trades;
   }
   .entry > .article-contents {
     grid-area: contents;
@@ -7032,6 +7118,7 @@ html:has(.home-undo.has-status) {
       "sentence"
       "collision"
       "original"
+      "trades"
       "contents"
       "body"
       "sources"
@@ -7077,12 +7164,31 @@ html:has(.home-undo.has-status) {
     grid-area: auto / 2;
   }
 
-  .entry:has(> :is(.page-index, .page-side)) > .crumbs {
+  /* Rows 1 to 3 hold the link back to a tool, the breadcrumb and the head. A page can lack the first
+     two: what is there then spans their rows, because the text would move into an empty one. */
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link {
     grid-area: 1 / 1 / auto / -1;
+    justify-self: start;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .crumbs {
+    grid-area: 1 / 1 / 3 / -1;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link + .crumbs {
+    grid-row: 2;
   }
 
   .entry:has(> :is(.page-index, .page-side)) > .entry-head {
-    grid-area: 2 / 1 / auto / -1;
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .entry-head:first-child {
+    grid-row: 1 / 4;
+  }
+
+  .entry:has(> :is(.page-index, .page-side)) > .worksheet-link + .entry-head {
+    grid-row: 2 / 4;
   }
 
   /* The title line ends where the text does: the column of the index, the gap and the text. */
@@ -7092,7 +7198,7 @@ html:has(.home-undo.has-status) {
 
   .entry > :is(.page-index, .page-side),
   .legal-page:has(> .page-index) > .page-index {
-    grid-area: 3 / 1 / span 40;
+    grid-area: 4 / 1 / span 40;
     align-self: stretch;
     contain: size;
     position: static;
@@ -7116,7 +7222,7 @@ html:has(.home-undo.has-status) {
   }
 
   .legal-page:has(> .page-index) > h1 {
-    grid-area: 2 / 1 / auto / -1;
+    grid-area: 2 / 1 / 4 / -1;
   }
 
   .legal-page > .page-index + section > h2 {
@@ -7143,7 +7249,7 @@ html:has(.home-undo.has-status) {
     outline-offset: -3px;
   }
 
-  .entry:has(> :is(.page-index, .page-side)) > :is(.class-card, .race-card) {
+  .entry:has(> :is(.page-index, .page-side)) > :is(.class-card, .race-card, .trade-card) {
     margin-top: 0;
   }
 
@@ -9028,6 +9134,17 @@ label.choice-row {
 /* What a tool can do with the entry: the last line of its head. */
 .entry-use {
   margin: 0;
+}
+
+.combines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.combines > .muted {
+  font-size: var(--step--1);
 }
 
 /* The counts of a current row sit before its check mark. */

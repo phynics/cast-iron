@@ -465,14 +465,12 @@ test("Back to an address that names a place returns to the offset, and a new vis
   await expect.poll(top).toBeGreaterThan(-5);
 });
 
-test("Back after an On this page jump opens the contents again at the row that was left (#971)", async ({ page }) => {
+test("Back after a jump from the index returns to the place that was left (#971)", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/entry/ref/carried/ultimate-magic/rules/words-of-power/effect-words");
-  const contents = page.locator("details.article-contents");
-  await contents.locator("summary").click();
-  await expect(contents).toHaveJSProperty("open", true);
-  const link = contents.getByRole("link").nth(12);
-  await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const link = page.locator("#page-index-panel").getByRole("link").nth(12);
+  await expect(link).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 700));
   await frames(page);
   const offset = () => page.evaluate(() => Math.round(window.scrollY));
   const left = await offset();
@@ -480,9 +478,7 @@ test("Back after an On this page jump opens the contents again at the row that w
   await expect(page).toHaveURL(/[?&]a=/);
   await frames(page);
   await page.goBack();
-  await expect(contents).toHaveJSProperty("open", true);
   await expect.poll(offset).toBe(left);
-  await expect(link).toBeInViewport();
 });
 
 /** Where the top of `row` stands in the view. */

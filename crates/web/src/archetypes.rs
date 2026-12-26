@@ -270,19 +270,43 @@ pub fn count_text(shown: &Shown, total: usize) -> String {
     text
 }
 
+/// What the list shows when only `id` is chosen to combine with.
+fn narrow_to(rows: &[Row], id: &EntryId) -> (Shown, usize) {
+    let choice = ArchFilter {
+        with: Some(id.clone()),
+        ..Default::default()
+    };
+    (narrow(rows, &choice), others(rows, &choice))
+}
+
 /// How many other archetypes the data proves compatible with `row`, the ones with a note included:
 /// the count of the `Combine with` menu is the length of the list that the choice gives.
 pub fn compatible_with(rows: &[Row], row: &Row) -> usize {
-    narrow(
-        rows,
-        &ArchFilter {
-            keep: Vec::new(),
-            with: Some(row.id.clone()),
-            ..Default::default()
-        },
-    )
-    .compatible
-    .len()
+    narrow_to(rows, &row.id).0.compatible.len()
+}
+
+/// With how many of the other archetypes one combines (#1185).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fit {
+    pub fits: usize,
+    pub others: usize,
+    /// How many of the others the data cannot place.
+    pub unchecked: usize,
+    /// False when the data cannot place the archetype itself: then nothing is known.
+    pub checked: bool,
+}
+
+/// The [`Fit`] of the archetype `id`: the numbers of the list with it chosen. `None` when it is not
+/// among the rows, or alone there.
+pub fn fit(rows: &[Row], id: &EntryId) -> Option<Fit> {
+    let row = rows.iter().find(|row| &row.id == id)?;
+    let (shown, others) = narrow_to(rows, id);
+    (others > 0).then_some(Fit {
+        fits: shown.compatible.len(),
+        others,
+        unchecked: shown.unchecked.len(),
+        checked: row.checked,
+    })
 }
 
 /// Narrow `rows` by `choice`. With nothing chosen every row is compatible and none is unchecked.
@@ -949,17 +973,9 @@ mod tests {
             trade(TradeOp::Alters, "Skills", Some(feature("skills"))),
             alters("natural-armor-adj"),
         ];
-        let sage = row("Sage", trades.clone());
+        let sage = row("Sage", trades);
         assert_eq!(sage.alters, Some(format!("Alters {printed}, Skills")));
         assert!(sage.touches("int") && sage.touches("natural-armor-adj"));
-        // The page of the archetype says it once too.
-        let own = TradeRow {
-            id: id("ref/arc-familiar/sage"),
-            trades,
-        };
-        let names = crate::class_options::trade_names_of(&own, TradeOp::Alters, &[]);
-        let names: Vec<_> = names.iter().map(|name| name.printed.as_str()).collect();
-        assert_eq!(names, [printed, "Skills"]);
     }
 
     #[test]

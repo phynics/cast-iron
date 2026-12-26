@@ -82,10 +82,10 @@ pub fn needs(kind: EntryKind) -> Needs {
         | EntryKind::Template
         | EntryKind::Trait
         | EntryKind::RacialTrait => Needs::default(),
-        // The metadata line names the class and the facts line the replaced and altered
-        // features, so an archetype page reads the trades.
+        // The card of an archetype shows its trades, and the line above it counts the other
+        // archetypes of the class in the active books (#1185).
         EntryKind::Archetype => Needs {
-            relations: false,
+            relations: true,
             spell_lists: false,
             option_groups: false,
             trades: true,
@@ -1286,8 +1286,8 @@ mod tests {
         // Racial traits and traits read their own entry: no extra file.
         assert_eq!(needs(EntryKind::Trait), Needs::default());
         assert_eq!(needs(EntryKind::RacialTrait), Needs::default());
-        // An archetype's facts line reads the trades.
-        assert!(needs(EntryKind::Archetype).trades);
+        // An archetype's card reads the trades, and its line the archetypes of the class.
+        assert!(needs(EntryKind::Archetype).trades && needs(EntryKind::Archetype).relations);
     }
 
     fn labelled_edges(edges: &[(&str, &str, &str, Option<&str>)]) -> Relations {

@@ -1028,19 +1028,8 @@ fn level_tail(level: Option<u8>) -> Option<AnyView> {
 /// A muted line of facts joined by `·`. The dots are hidden from assistive technology and a
 /// visually hidden comma stands in for them.
 pub fn muted_line(class: &'static str, parts: &[String]) -> AnyView {
-    muted_parts(
-        class,
-        parts
-            .iter()
-            .map(|part| part.clone().into_any())
-            .collect::<Vec<_>>(),
-    )
-}
-
-/// [`muted_line`] for facts that hold links or other markup.
-pub fn muted_parts(class: &'static str, parts: Vec<AnyView>) -> AnyView {
     let items = parts
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(index, part)| {
             // The dot is decorative; a screen reader gets a comma between the facts.
@@ -1050,7 +1039,7 @@ pub fn muted_parts(class: &'static str, parts: Vec<AnyView>) -> AnyView {
                     <span class="sr-only">", "</span>
                 }
             });
-            view! { {sep}<span>{part}</span> }
+            view! { {sep}<span>{part.clone()}</span> }
         })
         .collect_view();
     view! { <p class=class>{items}</p> }.into_any()
