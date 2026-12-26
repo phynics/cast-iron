@@ -2,12 +2,17 @@
 //! state, so a search is deep-linkable and back works. Typing replaces the history entry after
 //! a short pause; toggling a filter or leaving Home with a query pushes one.
 
+use crate::facets::{drop_unindexed, facet_fields_for, facet_label, prune_facets};
 use crate::fmt;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::js;
 use crate::library::use_library;
 use crate::linked::{self, Limit, Linked, NoLimit};
 use crate::route::{self, Route, navigate, replace, use_route};
+use crate::search_run::{
+    FacetCache, Found, Options, SearchHit, SectionHit, Shape, find, materialize_search_hits,
+    next_hits,
+};
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
@@ -20,15 +25,8 @@ use crate::views::scope::{FilterPill, Scope, ScopePill};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
-use cast_iron_schema::item_slots::OTHER_SLOT;
-use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
-use cast_iron_schema::rule_lists::ABILITY_TAGS;
-use cast_iron_schema::{ChallengeRating, EntryId, EntryKind, RelationLabel, SourceInfo};
-use cast_iron_search::PRINTED_CR_FACET;
-use cast_iron_search::{
-    BOOK_SECTION_KIND, FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet,
-    normalize,
-};
+use cast_iron_schema::{EntryId, EntryKind, RelationLabel, SourceInfo};
+use cast_iron_search::{FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,143 +84,6 @@ pub fn highlight_segments(text: &str, ranges: &[(usize, usize)]) -> Vec<(usize, 
     out
 }
 
-/// Facet fields and their labels for a kind.
-pub fn facet_fields_of(kind: EntryKind) -> &'static [(&'static str, &'static str)] {
-    match kind {
-        EntryKind::Spell => &[
-            ("school", "School"),
-            ("class", "Class"),
-            ("spell_level", "Spell level"),
-        ],
-        EntryKind::Feat => &[("feat_type", "Feat type")],
-        EntryKind::Creature => &[
-            ("creature_type", "Creature type"),
-            ("cr", "CR"),
-            ("creature_group", "Monster or NPC"),
-            ("size", "Size"),
-            ("alignment", "Alignment"),
-            ("creature_subtype", "Subtype"),
-        ],
-        EntryKind::Item => &[
-            ("item_category", "Category"),
-            ("slot", "Slot"),
-            ("price_band", "Price"),
-        ],
-        EntryKind::Class | EntryKind::PrestigeClass => &[("class_type", "Class type")],
-        EntryKind::Race => &[("race_group", "Race group")],
-        EntryKind::Trait => &[("trait_category", "Trait category")],
-        EntryKind::Archetype => &[("archetype_class", "Class")],
-        EntryKind::ClassOption => &[("group", "Group")],
-        EntryKind::RacialTrait => &[("racial_trait_race", "Race")],
-        EntryKind::Affliction => &[("affliction_type", "Type"), ("affliction_save", "Save")],
-        EntryKind::Trap => &[("trap_type", "Trap type"), ("cr", "CR")],
-        EntryKind::Haunt => &[("cr", "CR")],
-        EntryKind::Deity => &[
-            ("deity_alignment", "Alignment"),
-            ("domain", "Domain"),
-            ("pantheon", "Pantheon"),
-        ],
-        EntryKind::Template => &[
-            ("template_type", "Template type"),
-            ("template_cr", "CR change"),
-        ],
-        _ => &[],
-    }
-}
-
-/// Facet fields to offer for the selected kinds, without repeats.
-pub fn facet_fields_for(kinds: &[EntryKind]) -> Vec<(&'static str, &'static str)> {
-    let mut out: Vec<(&'static str, &'static str)> = Vec::new();
-    for kind in kinds {
-        for field in facet_fields_of(*kind) {
-            if !out.contains(field) {
-                out.push(*field);
-            }
-        }
-    }
-    out
-}
-
-/// Facet fields that a library compiled before #577, #578, #592, #673, #910, #931, #943 and #1171 does not hold in its index.
-pub const NEWER_FACET_FIELDS: [&str; 13] = [
-    "template_cr",
-    "price_band",
-    "affliction_save",
-    "trap_type",
-    "group",
-    "racial_trait_race",
-    "affliction_type",
-    "creature_group",
-    "creature_subtype",
-    "deity_alignment",
-    "domain",
-    "pantheon",
-    "template_type",
-];
-
-/// The index field that shows whether a library knows the facet `field` of `kinds`, for a facet that
-/// an older one lacks. Such a library has `cr`, but not for traps or haunts ([`rated`]).
-pub fn newer_facet<'a>(field: &'a str, kinds: &[EntryKind]) -> Option<&'a str> {
-    if field == "cr" && matches!(kinds, [EntryKind::Trap] | [EntryKind::Haunt]) {
-        return Some(field);
-    }
-    NEWER_FACET_FIELDS.contains(&field).then_some(field)
-}
-
-/// Whether `index` holds a rating for one of `kinds`. Libraries from before #931 index `cr` for
-/// creatures alone, and those from before #1077 for creatures and traps.
-pub fn rated(kinds: &[EntryKind], index: &SearchIndex) -> bool {
-    kinds
-        .iter()
-        .any(|kind| index.kind_has_facet(kind.slug(), "cr"))
-}
-
-/// Drops the facets that `index` has no field for ([`newer_facet`]), as a link made with a newer
-/// library may name them and would match nothing. Says whether it dropped any.
-pub fn drop_unindexed(
-    facets: &mut Vec<(String, String)>,
-    kinds: &[EntryKind],
-    index: &SearchIndex,
-) -> bool {
-    if !facets
-        .iter()
-        .any(|(field, _)| newer_facet(field, kinds).is_some())
-    {
-        return false;
-    }
-    let held = index.facet_fields();
-    let before = facets.len();
-    facets.retain(|(field, _)| match newer_facet(field, kinds) {
-        None => true,
-        Some("cr") => rated(kinds, index),
-        Some(needed) => held.iter().any(|held| held == needed),
-    });
-    facets.len() != before
-}
-
-/// Drops facets whose field the selected kinds do not offer.
-pub fn prune_facets(facets: &[(String, String)], kinds: &[EntryKind]) -> Vec<(String, String)> {
-    let allowed = facet_fields_for(kinds);
-    facets
-        .iter()
-        .filter(|(f, _)| allowed.iter().any(|(name, _)| name == f))
-        .cloned()
-        .collect()
-}
-
-/// The facets a kind's list page applies from its URL: those the kind offers, one value for
-/// each field. A list page narrows by one value per field, so a hand-made URL with two values
-/// for one field uses the first.
-pub fn list_facets(facets: &[(String, String)], kind: EntryKind) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    for (field, value) in prune_facets(facets, &[kind]) {
-        if !out.iter().any(|(earlier, _)| *earlier == field) {
-            out.push((field, value));
-        }
-    }
-    out
-}
-
 pub fn toggled<T: PartialEq + Clone>(list: &[T], item: &T) -> Vec<T> {
     if list.contains(item) {
         list.iter().filter(|x| *x != item).cloned().collect()
@@ -231,176 +92,6 @@ pub fn toggled<T: PartialEq + Clone>(list: &[T], item: &T) -> Vec<T> {
         next.push(item.clone());
         next
     }
-}
-
-/// Orders facet values for display: levels numerically, CR by value, the rest alphabetically.
-pub fn sort_facet_values(field: &str, values: &mut [String]) {
-    cast_iron_sort::sort_by_cached_key(values, |v| facet_sort_key(field, v));
-}
-
-/// The same order for `(value, count)` pairs.
-pub fn sort_facet_pairs(field: &str, values: &mut [(String, u32)]) {
-    cast_iron_sort::sort_by_cached_key(values, |(v, _)| facet_sort_key(field, v));
-}
-
-fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
-    match field {
-        "spell_level" => (value.parse::<u32>().unwrap_or(u32::MAX), String::new()),
-        "cr" => (
-            ChallengeRating::parse(value).map_or(u32::MAX, |c| c.twenty_fourths),
-            String::new(),
-        ),
-        "price_band" => (
-            price_band_named(value).map_or(u32::MAX, |band| band as u32),
-            String::new(),
-        ),
-        "slot" => (u32::from(value == OTHER_SLOT), value.to_lowercase()),
-        "ability_type" => {
-            let rank = ABILITY_TAGS.iter().position(|known| *known == value);
-            (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
-        }
-        // The changes from low to high, then `Varies`.
-        "template_cr" => (
-            value
-                .parse::<i32>()
-                .map_or(u32::MAX, |change| (change + 100) as u32),
-            String::new(),
-        ),
-        // Fine to Colossal, and lawful good to chaotic evil, not A to Z. A value that the list does
-        // not know follows them.
-        "size" | "alignment" | "deity_alignment" => {
-            let order: &[&str] = if field == "size" {
-                &SIZE_ORDER
-            } else {
-                &ALIGNMENT_ORDER
-            };
-            let rank = order
-                .iter()
-                .position(|known| known.eq_ignore_ascii_case(value))
-                .map_or(u32::MAX, |rank| rank as u32);
-            (rank, value.to_lowercase())
-        }
-        _ => (0, value.to_lowercase()),
-    }
-}
-
-/// The creature sizes from smallest to largest, as the index holds them.
-const SIZE_ORDER: [&str; 9] = [
-    "fine",
-    "diminutive",
-    "tiny",
-    "small",
-    "medium",
-    "large",
-    "huge",
-    "gargantuan",
-    "colossal",
-];
-
-/// The alignments in the order of the printed grid, by row.
-const ALIGNMENT_ORDER: [&str; 9] = [
-    "lawful good",
-    "neutral good",
-    "chaotic good",
-    "lawful neutral",
-    "neutral",
-    "chaotic neutral",
-    "lawful evil",
-    "neutral evil",
-    "chaotic evil",
-];
-
-/// The text of a facet value on screen. The value itself stays what the index holds, because
-/// routes and filters use it. Most values read well as they are; the ones below do not.
-pub fn facet_label(field: &str, value: &str) -> String {
-    match (field, value) {
-        // The stored value stays `0`; the reader sees the word that creature spell lists use.
-        ("spell_level", "0") => fmt::spell_level(0),
-        ("race_group", "standard_race") => "Core Rulebook races".into(),
-        ("race_group", "core_race") => "Core races (Advanced Race Guide)".into(),
-        ("race_group", "featured_race") => "Featured races".into(),
-        ("race_group", "uncommon_race") => "Uncommon races".into(),
-        ("race_group", "monster_race") => "Monster races".into(),
-        ("race_group", "other_race") => "Other races".into(),
-        ("class_type", "npc") => "NPC".into(),
-        ("creature_group", "npc") => "NPCs".into(),
-        ("creature_group", "monster") => "Monsters".into(),
-        ("slot", OTHER_SLOT) => "Other slots".into(),
-        ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
-        ("price_band", _) => price_band_named(value)
-            .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
-        // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
-        // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
-        // words; `capitalize_words` then labels both.
-        ("creature_type", "magicalBeast") => "Magical Beast".into(),
-        ("creature_type", "monstrousHumanoid") => "Monstrous Humanoid".into(),
-        ("creature_type", _)
-        | (
-            "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"
-            | "affliction_type" | "trap_type" | "deity_alignment" | "template_type" | "slot",
-            _,
-        ) => capitalize_words(value),
-        // A group's label and a race's title come from the library (see `register_facet_titles`).
-        // The fallback is for a screen that has the slug and no library data yet. The words of a
-        // class slug are the title of the class (`unchained-summoner`).
-        ("group" | "racial_trait_race" | "archetype_class", _) => {
-            facet_title(field, value).unwrap_or_else(|| capitalize_words(&value.replace('-', " ")))
-        }
-        _ => value.to_string(),
-    }
-}
-
-thread_local! {
-    /// Display titles of facet values that the index holds as slugs: the class-option groups'
-    /// plural labels (`rage-power` is `Rage powers`) and the race titles of the racial-trait
-    /// facet (`half-elf` is `Half-Elf`). The library fills it when it reads the data, so a pill
-    /// built from a route names the value the way the menu does.
-    static FACET_TITLES: std::cell::RefCell<BTreeMap<(String, String), String>> =
-        const { std::cell::RefCell::new(BTreeMap::new()) };
-}
-
-/// Remembers the titles of `field`'s values.
-pub fn register_facet_titles(
-    field: &'static str,
-    titles: impl IntoIterator<Item = (String, String)>,
-) {
-    FACET_TITLES.with(|all| {
-        let mut all = all.borrow_mut();
-        for (value, title) in titles {
-            all.insert((field.to_string(), value), title);
-        }
-    });
-}
-
-fn facet_title(field: &str, value: &str) -> Option<String> {
-    FACET_TITLES.with(|all| {
-        all.borrow()
-            .get(&(field.to_string(), value.to_string()))
-            .cloned()
-    })
-}
-
-/// Connective words that stay lowercase inside a facet label, except as the first word.
-const SHORT_CONNECTIVES: [&str; 4] = ["or", "and", "of", "the"];
-
-fn capitalize_words(text: &str) -> String {
-    text.split(' ')
-        .enumerate()
-        .map(|(i, word)| {
-            if i > 0 {
-                let lower = word.to_lowercase();
-                if SHORT_CONNECTIVES.contains(&lower.as_str()) {
-                    return lower;
-                }
-            }
-            let mut chars = word.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The count a chip shows: the latest result's, or `total` until the first result arrives.
@@ -1010,36 +701,6 @@ fn every_kind() -> Vec<String> {
         .collect()
 }
 
-/// What folds results into one row: the kind and the title. The reference panels of an entry count
-/// with the same key, so that their number is the number of rows here.
-pub(crate) fn fold_key(kind: &str, title: &str) -> (String, String) {
-    (
-        kind.to_string(),
-        crate::views::source_variants::normalized_title(title),
-    )
-}
-
-/// Keep the best ranked record as the group position, retaining every publication choice.
-pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
-    let mut positions = std::collections::BTreeMap::<(String, String), usize>::new();
-    let mut groups: Vec<SearchHit> = Vec::new();
-    for summary in hits {
-        let key = fold_key(&summary.kind, &summary.title);
-        if let Some(&position) = positions.get(&key) {
-            groups[position].variants.push(summary.into_hit());
-        } else {
-            positions.insert(key, groups.len());
-            groups.push(SearchHit {
-                hit: summary.into_hit(),
-                variants: Vec::new(),
-                tags: Vec::new(),
-                heading: None,
-            });
-        }
-    }
-    groups
-}
-
 /// The kinds whose class features are search aliases with a deep link (#540).
 pub fn feature_alias_kind(kind: &str) -> bool {
     [
@@ -1072,15 +733,6 @@ enum Phase {
     Failed(String),
 }
 
-#[derive(Clone)]
-pub(crate) struct SearchHit {
-    hit: Hit,
-    variants: Vec<Hit>,
-    tags: Vec<String>,
-    /// For a folded group whose title does not match: the heading that does, with its marks.
-    heading: Option<Snippet>,
-}
-
 /// What a row learns from the text of its rule, which is in a file of the library: the heading that
 /// the link opens, and an excerpt with the match when the text in the index ends before it.
 #[derive(Clone, PartialEq)]
@@ -1097,19 +749,8 @@ fn note_on<'a>(notes: &'a RuleNotes, id: &str) -> Option<&'a RuleNote> {
     Some(note)
 }
 
-/// One book-section row. The target comes from the document metadata, not from an entry id.
-#[derive(Clone)]
-struct SectionHit {
-    hit: Hit,
-    chapter: String,
-    anchor: String,
-}
-
 /// Kinds offered when the chosen kind has no match.
 const RECOVERY_KINDS: usize = 4;
-
-/// How many book sections the results page lists before the entry results.
-const SECTION_LIMIT: usize = 8;
 
 /// Matches the query found in inactive books: how many results they are, the book that holds the
 /// most, and how many other books hold the rest.
@@ -1134,26 +775,6 @@ impl InactiveMatches {
             self.title
         )
     }
-}
-
-/// The book to name for the hidden matches, and how many other books hold some: the one with the
-/// most hidden matches, then the higher-priority `Tier`, then the source id ascending, so a tie
-/// is deterministic. `None` when nothing is hidden.
-fn inactive_matches(
-    hits: &[HitSummary],
-    source_of: impl Fn(&HitSummary) -> String,
-    tier_of: impl Fn(&str) -> Tier,
-) -> Option<(String, usize)> {
-    let mut counts = BTreeMap::<String, usize>::new();
-    for hit in hits {
-        *counts.entry(source_of(hit)).or_default() += 1;
-    }
-    let (source, _) = counts.iter().max_by(|a, b| {
-        a.1.cmp(b.1)
-            .then_with(|| tier_of(b.0).cmp(&tier_of(a.0)))
-            .then_with(|| b.0.cmp(a.0))
-    })?;
-    Some((source.clone(), counts.len() - 1))
 }
 
 /// What to try when nothing matches. A correction already says to check the spelling, and hidden
@@ -1325,177 +946,6 @@ impl CachedPageResults {
     }
 }
 
-/// Take one slice per set so active groups never use up the inactive page allowance.
-fn next_hits(
-    grouped: &[SearchHit],
-    active_groups: usize,
-    active: usize,
-    inactive: usize,
-    limit: usize,
-) -> (Vec<SearchHit>, usize) {
-    let (first, second) = grouped.split_at(active_groups);
-    let mut next = first[active..limit.min(first.len())].to_vec();
-    let added_active = next.len();
-    next.extend_from_slice(&second[inactive..limit.min(second.len())]);
-    (next, added_active)
-}
-
-fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
-    use cast_iron_schema::Block;
-    use cast_iron_schema::headings::plain_text;
-    for block in blocks {
-        match block {
-            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
-                let s = plain_text(content);
-                if !s.is_empty() {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(&s);
-                }
-            }
-            Block::List { items, .. } => {
-                for item in items {
-                    append_blocks_text(item, out);
-                }
-            }
-            Block::Table(table) => {
-                for row in table
-                    .head
-                    .iter()
-                    .chain(table.body.iter())
-                    .chain(table.foot.iter())
-                {
-                    // One row per line and a bar between the cells, as the compiler writes the
-                    // stored text, so an excerpt shows the row that matched (#974).
-                    out.push('\n');
-                    for (i, cell) in row.cells.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(" | ");
-                        }
-                        out.push_str(&plain_text(&cell.content));
-                    }
-                }
-                out.push('\n');
-            }
-            Block::Quote { content } => append_blocks_text(content, out),
-            Block::StatBlock { title, rows } => {
-                if let Some(title) = title
-                    && !title.is_empty()
-                {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(title);
-                }
-                for row in rows {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(&row.label);
-                    out.push(' ');
-                    out.push_str(&plain_text(&row.value));
-                }
-            }
-            Block::EntryLink { title, .. } => {
-                if !title.is_empty() {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(title);
-                }
-            }
-        }
-    }
-}
-
-/// A facet value as a result row names it. A spell level stands there without the name of its
-/// menu, so it says that it is a level, and so does a challenge rating.
-fn row_tag(field: &str, value: &str) -> String {
-    match (field, value) {
-        ("spell_level", "0") => "Cantrip".into(),
-        ("spell_level", _) => format!("Level {value}"),
-        ("cr", _) => format!("CR {value}"),
-        (PRINTED_CR_FACET, _) => template_cr_text(value),
-        // Says less than no tag.
-        ("slot", OTHER_SLOT) => String::new(),
-        ("affliction_save", _) => format!("{value} save"),
-        _ => facet_label(field, value),
-    }
-}
-
-/// What a template prints for the CR, as a row says it: `CR +1 or +2`, `CR varies`.
-pub(super) fn template_cr_text(printed: &str) -> String {
-    match printed {
-        "Varies" => "CR varies".into(),
-        _ => format!("CR {printed}"),
-    }
-}
-
-/// Picks 1–2 concise facet metadata tags for a search result row (#794).
-fn row_facet_tags(
-    kind: &str,
-    facets: &[(std::sync::Arc<str>, std::sync::Arc<str>)],
-) -> Vec<String> {
-    let preferred: &[&str] = match kind {
-        "spell" => &["school", "spell_level"],
-        "creature" => &["cr", "creature_type"],
-        "feat" => &["feat_type"],
-        "trap" => &["cr", "trap_type"],
-        "haunt" => &["cr"],
-        "template" => &["template_type", PRINTED_CR_FACET],
-        "affliction" => &["affliction_type", "affliction_save"],
-        _ => &[],
-    };
-    let mut tags = Vec::new();
-    for &field in preferred {
-        if let Some((_, value)) = facets.iter().find(|(f, _)| f.as_ref() == field) {
-            let label = row_tag(field, value);
-            if !label.is_empty() && !tags.contains(&label) {
-                tags.push(label);
-            }
-        }
-        if tags.len() >= 2 {
-            break;
-        }
-    }
-    if tags.is_empty() {
-        // An item's prices are no tag: the exact one is a bare number.
-        for (field, value) in facets
-            .iter()
-            .filter(|(field, _)| !field.starts_with("price_"))
-            .take(2)
-        {
-            let label = row_tag(field, value);
-            if !label.is_empty() && !tags.contains(&label) {
-                tags.push(label);
-            }
-        }
-    }
-    tags
-}
-
-/// Fills the highlights, the excerpts and the facet tags of the rows that go on screen (#790, #794).
-/// Everything comes from the index: a list never waits for a file.
-fn materialize_search_hits(idx: &SearchIndex, query: &Query, hits: &mut [SearchHit]) {
-    let highlighter = idx.highlighter(query);
-    for result in hits.iter_mut() {
-        idx.materialize_hit(&highlighter, &mut result.hit);
-        if let Some(doc) = idx.doc(result.hit.ord) {
-            result.tags = row_facet_tags(doc.kind, doc.facets);
-        }
-        for hit in &mut result.variants {
-            idx.materialize_hit(&highlighter, hit);
-        }
-        if !result.variants.is_empty() {
-            result.heading = std::iter::once(&result.hit)
-                .chain(&result.variants)
-                .find_map(|hit| hit.alias.as_deref())
-                .map(|alias| idx.snippet_for(&highlighter, alias));
-        }
-    }
-}
-
 /// Whether a row shows no match at all, because the text of its rule in the index ends before it.
 /// Its note brings the excerpt.
 fn awaits_excerpt(hit: &Hit) -> bool {
@@ -1514,9 +964,10 @@ fn listed_rules(hits: &[SearchHit]) -> Vec<(EntryId, bool)> {
         .collect()
 }
 
-/// Reads the rules that a list shows and writes a note on each. The rows are on screen by then. A
-/// file of rules takes longer to decode than the search, so the reading starts after a pause, goes
-/// file by file, and stops when `newest` says that another search or another reading has started.
+/// Writes a note on each rule that a list shows, from the texts that the library keeps or from the
+/// rule's file. The rows are on screen by then. A file takes longer to read and parse than the
+/// search, so the reading starts after a pause, goes file by file, and stops when `newest` says that
+/// another search or another reading has started.
 async fn note_rules(
     library: crate::library::Library,
     newest: StoredValue<u64>,
@@ -1536,29 +987,27 @@ async fn note_rules(
         if newest.try_get_value() != Some(of) {
             return;
         }
-        let Ok(shard) = library.shard_once(path.unwrap_or_default()).await else {
+        let Ok(texts) = library.rule_texts(path.unwrap_or_default()).await else {
             continue;
         };
         if newest.try_get_value() != Some(of) {
             return;
         }
         let mut read = RuleNotes::new();
-        for entry in shard.iter() {
-            let Some((_, unmarked)) = now.iter().find(|(id, _)| *id == entry.id) else {
+        for rule in texts.iter() {
+            let Some((_, unmarked)) = now.iter().find(|(id, _)| *id == rule.id) else {
                 continue;
             };
-            let excerpt = unmarked.then(|| {
-                let mut text = String::new();
-                append_blocks_text(&entry.body, &mut text);
-                idx.snippet_for(&highlighter, &text)
-            });
+            let excerpt = unmarked.then(|| idx.snippet_for(&highlighter, &rule.text));
             let note = RuleNote {
-                anchor: crate::views::entry_contents::matching_heading(&entry.body, &query.text),
+                anchor: crate::views::entry_contents::matching_heading_in(
+                    &rule.headings,
+                    &query.text,
+                ),
                 excerpt: excerpt.filter(|excerpt| !excerpt.matches.is_empty()),
             };
-            read.push((entry.id.clone(), note));
+            read.push((rule.id.clone(), note));
         }
-        drop(shard);
         notes.update(|notes| notes.extend(read));
         // The browser answers a key press or a tap before the next file.
         js::sleep(0).await;
@@ -1599,7 +1048,7 @@ pub fn Search() -> impl IntoView {
     // Facet values do not depend on the query or the active filters: only on the library and
     // the active-book selection. Cache them per revision so typing and toggling chips do not
     // rescan every indexed document for every field on every search.
-    let facet_values_cache = StoredValue::new(None::<((u64, bool), BTreeMap<String, Vec<String>>)>);
+    let facet_values_cache = StoredValue::new(FacetCache::None);
     let discovery_cache = StoredValue::new_local(None::<(u64, Rc<crate::discovery::Discovery>)>);
     // The entries that the last limit named. What an entry refers to can change with the active
     // books, so the selection is part of the key.
@@ -1725,17 +1174,15 @@ pub fn Search() -> impl IntoView {
                     focus_late();
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;
-                    if let Ok(fresh) = discovery
-                        .filter_counts_counted_cached(
+                    if let Ok(ready) = discovery.ready().await
+                        && alive()
+                    {
+                        counts.set(Some(ready.filter_counts_counted_cached(
                             "",
                             &Filters::default(),
                             has_revisions,
                             counts_row,
-                        )
-                        .await
-                        && alive()
-                    {
-                        counts.set(Some(fresh));
+                        )));
                     }
                     return;
                 }
@@ -1744,7 +1191,9 @@ pub fn Search() -> impl IntoView {
                 if !alive() {
                     return;
                 }
-                let Some(idx) = loaded else { return };
+                if loaded.is_none() {
+                    return;
+                }
                 // A limited search runs over the references that the library holds. Without them it
                 // must say so: a search over everything would answer another question.
                 let limit = match current.linked.clone() {
@@ -1794,195 +1243,67 @@ pub fn Search() -> impl IntoView {
                 if limit.is_some() && query.filters.is_empty() {
                     query.filters.kinds = every_kind();
                 }
-                let discovery = discovery.within(limit);
-                let counted = |id: &str| discovery.counts(revision_state.as_deref(), id);
+                let ready = discovery.within(limit).ready().await;
+                if !alive() {
+                    return;
+                }
+                let ready = match ready {
+                    Ok(ready) => ready,
+                    Err(error) => {
+                        inactive.set(None);
+                        phase.set(Phase::Failed(error.to_string()));
+                        return;
+                    }
+                };
                 // An address from a newer library names a facet this index lacks: show the
                 // search without it.
                 let mut without = current.clone();
-                if drop_unindexed(&mut without.facets, &current.kinds, &idx) {
+                if drop_unindexed(&mut without.facets, &current.kinds, &ready.index) {
                     replace(&without.route());
                     return;
                 }
-                let started = now();
-                let index_wait_ms = started - search_began;
-                let all_hits = match discovery.search_summaries(&query).await {
-                    Ok(hits) => hits,
-                    Err(error) => {
-                        if alive() {
-                            inactive.set(None);
-                            phase.set(Phase::Failed(error.to_string()));
-                        }
-                        return;
-                    }
-                };
-                // A revision is a second indexed document with the same title. Rewrite it to
-                // the original id and keep one row, so a search never shows the pair.
-                let all_hits = match revision_state.as_ref() {
-                    Some(revisions) => {
-                        crate::revisions::effective_hits(all_hits, revisions.view(), |id| {
-                            discovery.is_eligible(id)
-                        })
-                    }
-                    None => all_hits,
-                };
-                let section_hits = match discovery.section_summaries(&query).await {
-                    Ok(hits) => hits,
-                    Err(error) => {
-                        if alive() {
-                            phase.set(Phase::Failed(error.to_string()));
-                        }
-                        return;
-                    }
-                };
-                if !alive() {
-                    return;
-                }
-                let mut extra = if library.has_inactive_books() {
-                    discovery.inactive_summaries(&idx, &query)
-                } else {
-                    Vec::new()
-                };
-                extra.retain(|hit| counts_row(&hit.id));
-                let book = inactive_matches(
-                    &extra,
-                    |hit| {
-                        EntryId::parse(hit.id.clone())
-                            .ok()
-                            .and_then(|id| {
-                                // A topic page is in no book. Turning on the book of its first
-                                // topic shows the page, so the hint names that book.
-                                let stub = library.stub(&id)?;
-                                let listed = || stub.listed_books.first().map(String::as_str);
-                                library.row_book(stub).or_else(listed).map(str::to_owned)
-                            })
-                            .unwrap_or_else(|| hit.source.clone())
+                let began = now();
+                let index_wait_ms = began - search_began;
+                let options = Options {
+                    shape: Shape::Page {
+                        kinds: &current.kinds,
                     },
-                    |id| library.source(id).map_or(Tier::Other, Tier::of),
-                );
-                let total = all_hits.len() + if include { extra.len() } else { 0 };
-                // Fold printings within each set so inactive rows never displace active ones. The
-                // hint counts the folded rows, which is what Show adds to the count above it.
-                let hidden = grouped_hits(extra);
-                let message = book.map(|(source, others)| InactiveMatches {
-                    count: hidden.len(),
-                    title: library
-                        .source(&source)
-                        .map_or_else(|| source.clone(), |s| s.title.clone()),
+                    include_inactive: include,
+                };
+                let Some(found) = facet_values_cache.try_update_value(|cache| {
+                    find(
+                        &ready,
+                        revision_state.as_deref(),
+                        &query,
+                        options,
+                        cache,
+                        now,
+                    )
+                }) else {
+                    return;
+                };
+                let Found {
+                    rows,
+                    active_rows,
+                    total,
+                    inactive_count,
+                    inactive_book,
+                    sections,
+                    section_total,
+                    correction,
+                    named_kinds,
+                    counts: fresh_counts,
+                    facets,
+                    engine_ms,
+                } = found;
+                let message = inactive_book.map(|(title, others)| InactiveMatches {
+                    count: inactive_count,
+                    title,
                     others,
                 });
-                let correction = discovery
-                    .suggest_correction(
-                        &current.q,
-                        &query.filters,
-                        true,
-                        total + section_hits.len(),
-                    )
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|correction| correction.text);
-                // The chosen kind has nothing: find the kinds that hold an entry of this name.
-                let named_kinds = if total == 0 && !current.kinds.is_empty() {
-                    let mut named = discovery
-                        .named_kinds(&query, counted)
-                        .await
-                        .unwrap_or_default();
-                    named.retain(|(kind, _)| !current.kinds.contains(kind));
-                    named
-                } else {
-                    Vec::new()
-                };
-                if !alive() {
-                    return;
-                }
-                let mut grouped = grouped_hits(all_hits);
-                let active_groups = grouped.len();
-                if include {
-                    grouped.extend(hidden);
-                }
-                let groups = grouped.len();
-                let (mut hits, active_shown) = next_hits(&grouped, active_groups, 0, 0, page_limit);
-                // Only the rendered rows scan their document text for highlights.
-                let highlighter = idx.highlighter(&query);
-                let section_total = section_hits.len();
-                let mut sections = section_hits
-                    .into_iter()
-                    .take(SECTION_LIMIT)
-                    .filter_map(|summary| {
-                        let hit = summary.into_hit();
-                        let doc = idx.doc(hit.ord)?;
-                        let (chapter, anchor) = (doc.chapter.to_string(), doc.anchor.to_string());
-                        Some(SectionHit {
-                            hit,
-                            chapter,
-                            anchor,
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                for section in &mut sections {
-                    idx.materialize_hit(&highlighter, &mut section.hit);
-                }
-                let engine_ms = now() - started;
-                let fresh_counts = if include {
-                    let mask = idx.eligible_mask(|doc| {
-                        doc.kind != BOOK_SECTION_KIND
-                            && discovery.in_limit(doc.id)
-                            && counted(doc.id)
-                    });
-                    Some(idx.filter_counts_masked(&current.q, &query.filters, &mask))
-                } else {
-                    discovery
-                        .filter_counts_counted_cached(
-                            &current.q,
-                            &query.filters,
-                            has_revisions,
-                            counted,
-                        )
-                        .await
-                        .ok()
-                };
-                let mut facet_data = Vec::new();
-                for (field, _) in facet_fields_for(&current.kinds) {
-                    if !alive() {
-                        return;
-                    }
-                    // The values are of every kind, so an older library would offer the
-                    // creature ratings for traps or haunts that it has none for.
-                    if field == "cr" && !rated(&current.kinds, &idx) {
-                        continue;
-                    }
-                    let facet_key = (revision, include);
-                    let cached = facet_values_cache.with_value(|slot| match slot {
-                        Some((cached, values)) if *cached == facet_key => {
-                            values.get(field).cloned()
-                        }
-                        _ => None,
-                    });
-                    let values = match cached {
-                        Some(values) => values,
-                        None => {
-                            let pairs = idx.facet_values_eligible(field, |id| {
-                                (include || discovery.is_eligible(id)) && counts_row(id)
-                            });
-                            let mut values = pairs.into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-                            sort_facet_values(field, &mut values);
-                            let for_cache = values.clone();
-                            facet_values_cache.update_value(|slot| {
-                                let fresh =
-                                    !matches!(slot, Some((cached, _)) if *cached == facet_key);
-                                if fresh {
-                                    *slot = Some((facet_key, BTreeMap::new()));
-                                }
-                                if let Some((_, values)) = slot {
-                                    values.insert(field.to_owned(), for_cache);
-                                }
-                            });
-                            values
-                        }
-                    };
-                    facet_data.push((field.to_owned(), values));
-                }
-                let found_ms = now() - started;
+                let groups = rows.len();
+                let (mut hits, active_shown) = next_hits(&rows, active_rows, 0, 0, page_limit);
+                let found_ms = now() - began;
                 run_ms.set_value(found_ms);
                 // Keys that came during the search go first. The search for the text that they leave
                 // takes the place of this one before the rows are drawn, which costs more than finding
@@ -2000,18 +1321,18 @@ pub fn Search() -> impl IntoView {
                     }
                 }
                 let drawing = now();
-                materialize_search_hits(&idx, &query, &mut hits);
+                materialize_search_hits(&ready.index, &query, &mut hits);
                 cached_pages.set_value(Some(CachedPageResults {
                     seq: id,
-                    index: idx,
+                    index: ready.index,
                     query,
-                    grouped,
-                    active_groups,
+                    grouped: rows,
+                    active_groups: active_rows,
                 }));
                 if inactive.get_untracked() != message {
                     inactive.set(message);
                 }
-                eligible_facets.set(facet_data);
+                eligible_facets.set(facets);
                 if let Some(fresh) = fresh_counts {
                     counts.set(Some(fresh));
                 }
@@ -3744,6 +3065,9 @@ fn hit_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facets::*;
+    use crate::search_run::inactive_matches;
+    use cast_iron_search::HitSummary;
 
     #[test]
     fn highlight_splits_on_ranges() {

@@ -3,14 +3,14 @@
 //!
 //! The panel and the results page count the same rows, because both take the entries of the
 //! active books, show a revision and its base once, and fold the entries of one kind and one
-//! title into one row ([`crate::revisions::effective_hits`], [`crate::views::search::fold_key`]).
+//! title into one row ([`crate::revisions::effective_hits`], [`crate::search_run::fold_key`]).
 
 use crate::graph::Relations;
 use crate::library::{Library, Resolution};
 use crate::revisions::{self, RevisionView};
+use crate::search_run::fold_key;
 use crate::views::entry::unique_targets;
 use crate::views::related::needs;
-use crate::views::search::fold_key;
 use crate::views::util::sort_key;
 use cast_iron_schema::{BacklinkSource, EntryId, EntryKind, RelationKind, RuleEntry};
 use cast_iron_search::HitSummary;
@@ -341,7 +341,7 @@ async fn shown_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::views::search::grouped_hits;
+    use crate::search_run::grouped_hits;
     use cast_iron_schema::{RelationEdge, RelationIndex};
 
     fn source(id: &str, anchor: Option<&str>) -> BacklinkSource {

@@ -11,13 +11,13 @@ use cast_iron_schema::{Block, EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Heading {
+pub(crate) struct Heading {
     level: u8,
-    title: String,
-    anchor: String,
+    pub(crate) title: String,
+    pub(crate) anchor: String,
 }
 
-fn headings(body: &[Block]) -> Vec<Heading> {
+pub(crate) fn headings(body: &[Block]) -> Vec<Heading> {
     keyed_headings(body)
         .into_iter()
         .filter_map(|(block, key)| {
@@ -114,13 +114,18 @@ fn words(text: &str) -> Vec<String> {
 
 /// Find the best matching heading key in a typed rule body.
 /// Exact heading matches win, then whole-word matches, then headings containing every query token.
-pub fn matching_heading(body: &[Block], query: &str) -> Option<String> {
+#[cfg(test)]
+fn matching_heading(body: &[Block], query: &str) -> Option<String> {
+    matching_heading_in(&headings(body), query)
+}
+
+/// [`matching_heading`] over headings that were read before.
+pub(crate) fn matching_heading_in(all: &[Heading], query: &str) -> Option<String> {
     let query = query.trim();
     let query_words = words(query);
     if query_words.is_empty() {
         return None;
     }
-    let all = headings(body);
     let exact = all
         .iter()
         .find(|heading| heading.title.trim().eq_ignore_ascii_case(query));

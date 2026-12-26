@@ -14,6 +14,7 @@ use crate::lru::Lru;
 use crate::membership::{self, BookMembership};
 use crate::reading::{BookReading, ReadingCache};
 use crate::revisions::EffectiveRevisions;
+use crate::rule_texts::{self, FileTexts, RuleTexts};
 use crate::single_file::{SINGLE_FILE, storage_off};
 use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
@@ -132,6 +133,8 @@ struct Inner {
     catalog: Catalog,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
+    /// What results pages keep of the rule files that they read (#1133).
+    rule_texts: RefCell<RuleTexts>,
     index: RefCell<Option<Rc<SearchIndex>>>,
     /// The load of the search index while it runs. Everyone who asks meanwhile waits for this one.
     index_load: RefCell<Option<IndexTask>>,
@@ -366,6 +369,7 @@ impl Library {
             catalog,
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
+            rule_texts: RefCell::new(RuleTexts::new(rule_texts::LIMIT_BYTES)),
             index: RefCell::new(None),
             index_load: RefCell::new(None),
             printing_orders: std::cell::OnceCell::new(),
@@ -398,7 +402,7 @@ impl Library {
             migration_refused: RwSignal::new(false),
         })));
         // The racial-trait facet holds the race's slug; its menu and pill read the race's title.
-        crate::views::search::register_facet_titles(
+        crate::facets::register_facet_titles(
             "racial_trait_race",
             library.entries_of_kind(EntryKind::Race).filter_map(|stub| {
                 let slug = stub.id.as_str().rsplit('/').next()?;
@@ -981,6 +985,16 @@ impl Library {
         }
     }
 
+    /// The headings and the text of the rules of a file, read from it once while the store has
+    /// room for them.
+    pub(crate) async fn rule_texts(&self, path: &str) -> Result<FileTexts, LibraryError> {
+        if let Some(texts) = self.0.rule_texts.borrow_mut().get(path) {
+            return Ok(texts);
+        }
+        let shard = self.shard_once(path).await?;
+        Ok(self.0.rule_texts.borrow_mut().keep(path, &shard))
+    }
+
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
     /// so a second caller can arrive while it runs: both wait for the same load. It runs in a task
     /// of its own and goes on when the screen that asked for it is gone.
@@ -1219,7 +1233,7 @@ impl Library {
             &self.0.option_groups,
             OPTION_GROUPS_FILE,
             |index: OptionGroupIndex| {
-                crate::views::search::register_facet_titles(
+                crate::facets::register_facet_titles(
                     "group",
                     index
                         .groups
