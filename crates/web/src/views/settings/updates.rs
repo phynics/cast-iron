@@ -19,7 +19,7 @@ use wasm_bindgen::JsValue;
 
 /// The name of the library row. It stands while its buttons come and go, so it takes the focus of
 /// a button that goes away with its press.
-const LIBRARY_NAME: &str = "update-library";
+pub(super) const LIBRARY_NAME: &str = "update-library";
 
 const APP_FAILED: &str =
     "Couldn’t check for an app update. Reload this page while online and try again.";

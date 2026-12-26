@@ -27,7 +27,7 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::icons;
 use crate::views::sources::aon_line;
 use crate::views::spellcasting::plain_click;
-use crate::views::util::{Shared, local_resource, recovery_details, set_title};
+use crate::views::util::{Shared, library_error, local_resource, old_library, set_title};
 use cast_iron_schema::books::{
     ChapterRow, ContentsRow, Hide, chapter_rows as schema_chapter_rows, contents_row,
     hidden_from_contents, left_contents, legacy_anchor_path, moved_row_entry, resolve_contents_row,
@@ -170,8 +170,11 @@ pub const BOOK_UNAVAILABLE_LINE: &str =
     "This book isn't in your library. The link may be old or mistyped.";
 
 /// A book's contents or chapter that cannot be read: no file name, which goes under details.
-pub(super) const BOOK_UNREADABLE_LINE: &str =
-    "This book's contents can't be read on this device. Open Settings and verify the library.";
+pub(super) fn unreadable_book(detail: String) -> AnyView {
+    library_error("This book's contents can't be read on this device.", detail)
+}
+
+const NO_ORDER: &str = "This library has no chapter order.";
 const CHAPTER_UNAVAILABLE_TITLE: &str = "Chapter unavailable";
 
 #[component]
@@ -302,15 +305,8 @@ pub fn BookView(source: String) -> impl IntoView {
                 let library = library.clone();
                 lookup.with(|state| match state {
                     None => view! { <p class="status" role="status">"Loading contents…"</p> }.into_any(),
-                    Some(Err(error)) => view! {
-                        <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
-                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                        {recovery_details(error.to_string())}
-                    }.into_any(),
-                    Some(Ok(None)) => view! {
-                        <p class="notice">"This library has no chapter order. Open Settings to check for a library update."</p>
-                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                    }.into_any(),
+                    Some(Err(error)) => unreadable_book(error.to_string()),
+                    Some(Ok(None)) => old_library(NO_ORDER),
                     Some(Ok(Some(books))) => match books.books().iter().position(|b| b.source == source) {
                         Some(index) => contents(Shared::from_rc(books.clone()), &library, index, target),
                         None => view! {
@@ -453,15 +449,11 @@ pub fn ChapterView(
                     Some(Err(error)) => {
                         set_title(CHAPTER_UNAVAILABLE_TITLE);
                         view! {
-                        <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
-                        <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
-                        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                        {recovery_details(error.to_string())}
+                            <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
+                            {unreadable_book(error.to_string())}
                         }.into_any()
                     }
-                    Some(Ok(None)) => view! {
-                        <p class="notice">"This library has no chapter order. Open Settings to check for a library update."</p>
-                    }.into_any(),
+                    Some(Ok(None)) => old_library(NO_ORDER),
                     Some(Ok(Some(books))) => {
                         let Some(tree) = books.book(&source) else {
                             return view! {

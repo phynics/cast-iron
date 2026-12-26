@@ -215,8 +215,11 @@ fn text(
         Ok(entry) => entry,
         Err(error) => {
             // It takes the place of `Loading…`, so it says itself.
-            return view! { <p class="notice" role="alert">{error.reader_message()}</p> }
-                .into_any();
+            return view! {
+                <p class="notice" role="alert">{error.reader_message()}</p>
+                {(!matches!(error, LibraryError::UnknownEntry(_))).then(super::util::verify_link)}
+            }
+            .into_any();
         }
     };
     let Some((body, more)) = excerpt(&entry.body, rule.part, all) else {

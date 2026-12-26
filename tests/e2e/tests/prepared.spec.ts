@@ -62,7 +62,8 @@ test("Prepared Cast Iron opens from disk, searches and opens an entry", async ({
   await expect(page.getByTestId("library-version")).toContainText(distManifest().corpus_tag!);
   await expect(page.getByRole("link", { name: /^Look for a newer file/ })).toHaveAttribute("href", RELEASES);
   await expect(page.getByRole("link", { name: /^Install the app that updates/ })).toHaveAttribute("href", WEBSITE);
-  await expect(page.getByRole("button", { name: /Check now|Install as an app|Request persistent storage/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Verify library", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Check now|Repair,|Install as an app|Request persistent storage/ })).toHaveCount(0);
   await expect(page.locator("main .error:visible")).toHaveCount(0);
 
   // A link for another player leads to the website and not to the path of this file.

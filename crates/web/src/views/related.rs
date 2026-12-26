@@ -531,9 +531,7 @@ fn AddonBody(
         {move || {
             body.with(|state| match state {
                 None => view! { <p class="status" role="status">{loading}</p> }.into_fresh(),
-                Some(Err(error)) => view! {
-                    <p class="error" role="alert">{error.to_string()}</p>
-                }.into_fresh(),
+                Some(Err(error)) => super::util::unreadable(error.to_string()),
                 Some(Ok(entry)) => {
                     let sources = source_line(
                         &entry.sources,

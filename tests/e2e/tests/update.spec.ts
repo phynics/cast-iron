@@ -444,7 +444,7 @@ test("Verify library names the damaged files, and Repair library downloads only 
   await page.goto("#/settings/about");
   const section = page.locator("section[aria-labelledby=about-library]");
   const status = page.getByTestId("verify-status");
-  const repair = section.getByRole("button", { name: "Repair library", exact: true });
+  const repair = section.getByRole("button", { name: /^Repair, / });
   await page.getByRole("button", { name: "Verify library", exact: true }).click();
   await expect(status).toContainText("2 files are damaged. Some pages may not open.", { timeout: 120_000 });
   // The paths are for a bug report only.
@@ -484,12 +484,13 @@ test("A repair offers the update when the server already has a newer library (#9
     const status = page.getByTestId("verify-status");
     await expect(status).toContainText("1 file is damaged", { timeout: 120_000 });
     await server.clearLog();
-    await page.getByRole("button", { name: "Repair library", exact: true }).click();
+    await page.getByRole("button", { name: /^Repair, / }).click();
     await expect(status).toContainText("The server has a newer library now");
-    await expect(page.getByRole("button", { name: "Repair library", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Repair, / })).toHaveCount(0);
     await expect(page.getByTestId("library-update").getByRole("button", { name: "Download library update" })).toBeVisible();
     await page.getByRole("button", { name: "Go to the library update", exact: true }).click();
-    await expect(page.locator("#set-updates")).toBeFocused();
+    await expect(page).toHaveURL(/#\/settings\/about$/);
+    await expect(page.locator("#update-library")).toBeFocused();
     // Only the list of files was read, and the installed library is still the active one.
     expect((await server.requests()).filter((p) => p.startsWith("content/"))).toEqual(["content/manifest.json"]);
     expect((await activeLibrary(page)).content_version).toBe(v1);

@@ -76,7 +76,7 @@ pub enum NoLimit {
     /// An older library, which does not say what refers to an entry.
     NoIndex { title: String },
     /// A file of the library cannot be read.
-    Failed(&'static str),
+    Failed(crate::library::LibraryError),
 }
 
 impl NoLimit {
@@ -92,7 +92,7 @@ impl NoLimit {
             NoLimit::NoIndex { title } => {
                 format!("This version of the rules library can't list what mentions {title}.")
             }
-            NoLimit::Failed(message) => message.to_string(),
+            NoLimit::Failed(error) => error.reader_message().to_string(),
         }
     }
 
@@ -276,13 +276,12 @@ pub async fn limit(library: &Library, linked: &Linked) -> Result<Rc<Limit>, NoLi
         .stub(&id)
         .map(|stub| stub.title.clone())
         .ok_or(NoLimit::Unknown)?;
-    let failed = |error: crate::library::LibraryError| NoLimit::Failed(error.reader_message());
     let ids: BTreeSet<String> = match linked.way {
         Way::Mentions => {
             if !library.has_backlinks() {
                 return Err(NoLimit::NoIndex { title });
             }
-            let sources = library.backlinks(&id).await.map_err(failed)?;
+            let sources = library.backlinks(&id).await.map_err(NoLimit::Failed)?;
             cast_iron_sort::set_of(
                 sources
                     .unwrap_or_default()
@@ -291,7 +290,7 @@ pub async fn limit(library: &Library, linked: &Linked) -> Result<Rc<Limit>, NoLi
             )
         }
         Way::MentionedIn => {
-            let (entry, relations) = shown_entry(library, &id).await.map_err(failed)?;
+            let (entry, relations) = shown_entry(library, &id).await.map_err(NoLimit::Failed)?;
             cast_iron_sort::set_of(
                 refers_to(&entry, relations.as_deref())
                     .into_iter()

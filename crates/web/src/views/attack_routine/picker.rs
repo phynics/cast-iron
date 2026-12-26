@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::library::{Library, use_library};
+use crate::views::util::{update_link, verify_link};
 
 /// The weapons that the list shows at first, and that `Show more weapons` adds.
 const PAGE_SIZE: usize = 40;
@@ -78,9 +79,7 @@ pub(super) fn picker(page: Page) -> AnyView {
         shelf.with(|shelf| match shelf {
             Shelf::Closed | Shelf::Loading => "Loading weapons…".to_string(),
             Shelf::Failed(why) => why.to_string(),
-            Shelf::Open(all) if all.is_empty() => {
-                "Your library states no weapon values. Update it in Settings.".into()
-            }
+            Shelf::Open(all) if all.is_empty() => "Your library states no weapon values.".into(),
             Shelf::Open(_) => {
                 let count = found.with(Vec::len);
                 crate::fmt::pluralize(count, "weapon", "weapons")
@@ -116,7 +115,11 @@ pub(super) fn picker(page: Page) -> AnyView {
         .into_fresh(),
         view! { <p class="tool-note" class:sr-only=move || has_some.get() role="status">{words(status)}</p> }
             .into_fresh(),
-        when(failed, vec![button("btn", "Retry", on(retry))]),
+        when(failed, vec![button("btn", "Retry", on(retry)), verify_link()]),
+        when(
+            derive(move || shelf.with(|shelf| matches!(shelf, Shelf::Open(all) if all.is_empty()))),
+            vec![update_link()],
+        ),
         when(
             derive(move || found.with(|found| !found.is_empty())),
             vec![rows(vec![keyed(shown, row)])],
