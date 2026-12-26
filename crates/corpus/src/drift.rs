@@ -1430,6 +1430,7 @@ mod tests {
             sources: vec![],
             expanded_in: vec![],
             stat_sets: vec![],
+            stat_terms: vec![],
             section: vec![],
             parent: None,
             body,

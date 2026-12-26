@@ -4,7 +4,7 @@ use crate::also_available;
 use crate::animal_companion;
 use crate::archetypes;
 use crate::attack_routine::Found;
-use crate::bold_features;
+use crate::bold_features::{self, Named};
 use crate::class_options;
 use crate::class_sections::{Drawn, Section, Sections, index_rows};
 use crate::class_summary;
@@ -49,6 +49,7 @@ use crate::views::rich::{
 use crate::views::search::facet_label;
 use crate::views::sources::{aon_line, expanded_line, printings_line, source_line};
 use crate::views::spell_table::SpellTable;
+use crate::views::stat_note;
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
     addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
@@ -1292,6 +1293,13 @@ fn EntryView(
                 (None, facts)
             }
         };
+    // The lines of the statistics that explain their terms (#1155).
+    let mut stat_lines = Vec::new();
+    if !hide_body {
+        let (lines, places) = stat_note::lines(&library, &entry);
+        stat_lines = lines;
+        named.extend(places.into_iter().map(|(at, key)| Named::place(at, key)));
+    }
     let section_marks = class_sections
         .as_ref()
         .map(Sections::body_marks)
@@ -1423,7 +1431,7 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead named entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody body=rendered_body anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
@@ -1978,6 +1986,7 @@ mod tests {
             sources: vec![],
             expanded_in: vec![],
             stat_sets: vec![],
+            stat_terms: vec![],
             section: vec![],
             parent: None,
             body: vec![],

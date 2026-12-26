@@ -34,6 +34,7 @@ app = [
   "Home has two new categories: Occult rituals and Monster rules.",
   "Items can be filtered by slot.",
   "Templates can be filtered by CR and by name, and each row shows its CR.",
+  "Tap a label in a creature's stat block to read what its terms mean.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

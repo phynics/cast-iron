@@ -19,6 +19,7 @@ use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
+use cast_iron_schema::stat_terms::{STAT_TERMS_FILE, StatTexts};
 use cast_iron_schema::{
     ALIASES_FILE, AliasIndex, BACKLINKS_FILE, BOOKS_FILE, BacklinkIndex, BacklinkSource,
     BacklinkTarget, BookIndex, Catalog, ContentManifest, CoverageReport, EntryId, EntryKind,
@@ -159,6 +160,7 @@ struct Inner {
     /// "this library has no such file".
     option_groups: RefCell<Option<Option<Rc<OptionGroupIndex>>>>,
     rule_lists: RefCell<Option<Option<Rc<RuleLists>>>>,
+    stat_texts: RefCell<Option<Option<Rc<StatTexts>>>>,
     feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
     favored_class_options: RefCell<Option<Option<Rc<FavoredClassOptions>>>>,
     /// Schema-4 typed replacements for archetypes and class options.
@@ -374,6 +376,7 @@ impl Library {
             readings: ReadingCache::default(),
             option_groups: RefCell::new(None),
             rule_lists: RefCell::new(None),
+            stat_texts: RefCell::new(None),
             feat_prerequisites: RefCell::new(None),
             favored_class_options: RefCell::new(None),
             trades: RefCell::new(None),
@@ -1208,6 +1211,15 @@ impl Library {
     pub async fn rule_lists(&self) -> Result<Option<Rc<RuleLists>>, LibraryError> {
         self.lazy(&self.0.rule_lists, RULE_LISTS_FILE, |lists: RuleLists| {
             lists
+        })
+        .await
+    }
+
+    /// The short texts of the terms in stat blocks, read when the first note opens. `Ok(None)` for
+    /// a library built before the file (#1155).
+    pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {
+        self.lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
+            texts
         })
         .await
     }
