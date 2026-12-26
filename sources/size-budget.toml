@@ -168,5 +168,9 @@ largest_file_bytes = 30970000
 # Summon Monster and Summon Nature’s Ally (#1225, #1231) add reviewed list links,
 # creature and template sheets, per-creature casting choices, variant rebuilds and
 # stat comparisons. Measured 5,248,090 bytes, up 120,710 from the final feat chains build.
+# Creature stat block search (#1228) adds the on-demand lookup, scope and linked excerpts to both
+# creature lists. Before summons and the query replacement fix it measured 5,153,652 bytes
+# (+26,272 over 5,127,380). The combined build measures 5,274,621 bytes (+26,531 over 5,248,090).
+# No new library file.
 # Keep about 4 KB of room.
-wasm_bytes = 5252200
+wasm_bytes = 5278700

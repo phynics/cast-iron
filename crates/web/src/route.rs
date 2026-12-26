@@ -167,6 +167,8 @@ pub enum Route {
         /// The order of the list (`?sort=`). Only a kind with ratings or prices offers another
         /// than the name (`categories::list_order_of`).
         sort: ListSort,
+        /// Search the visible stat block rows instead of creature names.
+        stat_blocks: bool,
         /// The creature list that adds to the encounter, at `#/quick/encounter/creatures`.
         adds: bool,
     },
@@ -368,6 +370,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -382,6 +385,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -395,6 +399,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -465,6 +470,18 @@ impl Route {
         self
     }
 
+    pub fn with_stat_blocks(mut self, on: bool) -> Self {
+        if let Route::BrowseKind {
+            kind: EntryKind::Creature,
+            stat_blocks,
+            ..
+        } = &mut self
+        {
+            *stat_blocks = on;
+        }
+        self
+    }
+
     /// The list of a kind with the choices that a query says.
     fn parse_kind(kind: EntryKind, query: Option<&str>) -> Self {
         let sort = ListSort::parse(&parse_text(query, "sort"));
@@ -475,6 +492,7 @@ impl Route {
             source: parse_source(query),
             name: parse_text(query, "name"),
             sort,
+            stat_blocks: kind == EntryKind::Creature && parse_text(query, "scope") == "stat",
             adds: false,
         }
     }
@@ -745,6 +763,7 @@ impl Route {
                 source,
                 name,
                 sort,
+                stat_blocks,
                 adds,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
@@ -752,6 +771,9 @@ impl Route {
                     pairs.push(format!("source={}", percent_encode(source)));
                 }
                 pairs.extend(facets.iter().map(facet_pair));
+                if *stat_blocks {
+                    pairs.push("scope=stat".into());
+                }
                 if !name.trim().is_empty() {
                     pairs.push(format!("name={}", percent_encode(name)));
                 }
@@ -1176,15 +1198,23 @@ pub fn page_move(shown: &Route, next: &Route, screen: Screen) -> Move {
             // Another letter or rating is a jump down the list, which starts at its top.
             (
                 R::BrowseKind {
-                    facets, name, sort, ..
+                    facets,
+                    name,
+                    sort,
+                    stat_blocks,
+                    ..
                 },
                 R::BrowseKind {
                     facets: f,
                     name: n,
                     sort: s,
+                    stat_blocks: b,
                     ..
                 },
-            ) => own_address(shown) == own_address(next) && (facets != f || name != n || sort != s),
+            ) => {
+                own_address(shown) == own_address(next)
+                    && (facets != f || name != n || sort != s || stat_blocks != b)
+            }
             (R::Books { .. } | R::BookRemoved(_), R::Books { .. }) => true,
             // On a wide screen another group opens beside the groups.
             (R::BooksManage { group: a, .. }, R::BooksManage { group: b, .. }) => {
@@ -3486,6 +3516,24 @@ mod tests {
     }
 
     #[test]
+    fn stat_scope_only_applies_to_creatures_and_survives_list_choices() {
+        for adds in [false, true] {
+            let route =
+                Route::browse_kind_facets(EntryKind::Creature, vec![("cr".into(), "8".into())])
+                    .with_adds(adds)
+                    .with_stat_blocks(true)
+                    .with_name("Trample".into())
+                    .with_sort(ListSort::RatingDown);
+            round_trip(route.clone());
+            round_trip(route.with_name(String::new()));
+        }
+        assert_eq!(
+            Route::parse("#/browse/kind/feat?scope=stat"),
+            Route::browse_kind(EntryKind::Feat)
+        );
+    }
+
+    #[test]
     fn kind_routes_carry_the_selected_letter() {
         let plain = Route::browse_kind(EntryKind::Spell);
         assert_eq!(plain.href(), "#/browse/kind/spell");
@@ -3523,6 +3571,7 @@ mod tests {
                         source: source.clone(),
                         name: String::new(),
                         sort: ListSort::Name,
+                        stat_blocks: false,
                         adds: false,
                     };
                     round_trip(route);
@@ -3574,6 +3623,7 @@ mod tests {
                 source: Some("no-such-book".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -3701,6 +3751,7 @@ mod tests {
                 source: None,
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -4042,6 +4093,7 @@ mod tests {
                 source: Some("game-mastery-guide".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -4054,6 +4106,7 @@ mod tests {
                 source: Some("bestiary".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
