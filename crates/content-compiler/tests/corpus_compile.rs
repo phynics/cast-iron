@@ -3,9 +3,8 @@
 use cast_iron_content_compiler::corpus_build::{compile_corpus, compile_corpus_with_slots};
 use cast_iron_content_compiler::pipeline::Failure;
 use cast_iron_corpus::{
-    Config, Exclusions, SPLIT_BOOKS_FORMAT, entry_path, read_entry, write_books, write_config,
-    write_curated_book, write_entry, write_entry_with_access, write_exclusions, write_history,
-    write_legal, write_publications,
+    Config, Exclusions, entry_path, read_entry, write_config, write_curated_book, write_entry,
+    write_entry_with_access, write_exclusions, write_history, write_legal, write_publications,
 };
 use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, ContentManifest, CoverageHistory, EntryId, EntryKind,
@@ -112,11 +111,20 @@ fn write_corpus_in(dir: &Path, format: u32) {
 
 /// `expansion` adds a second book, `monster-handbook`, that no entry prints. `Some(true)` makes
 /// the grapple rule name it in `expanded_in`; `Some(false)` leaves the rule as it was.
-///
-/// The format is the last one with a single `books.toml`, which the tests that swap the books
-/// file rely on. The split layout of format 3 has its own tests below.
 fn write_corpus_with(dir: &Path, expansion: Option<bool>) {
-    write_corpus_full(dir, expansion, SPLIT_BOOKS_FORMAT - 1);
+    write_corpus_full(dir, expansion, cast_iron_corpus::CORPUS_FORMAT);
+}
+
+fn write_chapter(dir: &Path, reachable: bool) {
+    let mut tree = printed_chapter().books.remove(0);
+    if !reachable {
+        tree.chapters = vec![node("Combat", None, vec![])];
+    }
+    fs::write(
+        dir.join("books/core-rulebook.toml"),
+        write_curated_book(&tree),
+    )
+    .unwrap();
 }
 
 fn write_corpus_full(dir: &Path, expansion: Option<bool>, format: u32) {
@@ -198,18 +206,8 @@ fn write_corpus_full(dir: &Path, expansion: Option<bool>, format: u32) {
         rejected: vec![],
         resolved: vec![],
     };
-    if format >= SPLIT_BOOKS_FORMAT {
-        fs::create_dir_all(dir.join("books")).unwrap();
-        for tree in printed_chapter().books {
-            fs::write(
-                dir.join(format!("books/{}.toml", tree.source)),
-                write_curated_book(&tree),
-            )
-            .unwrap();
-        }
-    } else {
-        fs::write(dir.join("books.toml"), write_books(&printed_chapter())).unwrap();
-    }
+    fs::create_dir_all(dir.join("books")).unwrap();
+    write_chapter(dir, true);
     for (name, text) in [
         ("corpus.toml", write_config(&config)),
         ("publications.toml", write_publications(&sources)),
@@ -603,8 +601,7 @@ fn trade_sentences(printed: &str) -> impl Iterator<Item = Block> {
     })
 }
 
-/// An archetype of `classes` with the given trades, their printed sentences, and a `Replaces:`
-/// row, which only the format-1 anchor check reads.
+/// An archetype with trades and their printed sentences.
 fn archetype_entry(
     id: &str,
     classes: &[&str],
@@ -616,17 +613,7 @@ fn archetype_entry(
         id,
         EntryKind::Archetype,
         "Example Archetype",
-        std::iter::once(Block::Paragraph {
-            style: ParagraphStyle::Normal,
-            content: vec![
-                Inline::Strong {
-                    c: vec![Inline::text("Replaces:")],
-                },
-                Inline::text(format!(" {printed}.")),
-            ],
-        })
-        .chain(trade_sentences(printed))
-        .collect(),
+        trade_sentences(printed).collect(),
         TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
             features: Default::default(),
             trades,
@@ -726,7 +713,7 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
         Default::default(),
     );
     let fighter = class_entry("ref/class/fighter", &[("trap-sense", "Trap Sense (Ex)")]);
-    write_entries(&corpus, 2, &[class_option, archetype, fighter]);
+    write_entries(&corpus, 4, &[class_option, archetype, fighter]);
     fs::write(
         corpus.join("option-groups.toml"),
         "[groups.discoveries]\nlabel = \"Discoveries\"\nsingular = \"Discovery\"\nclasses = [\"ref/class/fighter\"]\n",
@@ -913,7 +900,7 @@ fn a_trade_may_name_a_class_statistic() {
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        2,
+        4,
         &[
             class_entry("ref/class/rogue", &[("trap-sense", "Trap Sense (Ex)")]),
             archetype_entry(
@@ -955,7 +942,7 @@ fn an_archetype_may_trade_against_a_base_that_is_not_a_class() {
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        2,
+        4,
         &[familiar.clone(), archetype("improved-evasion")],
     );
     let (trades, _) = compile_trades(&corpus, "familiar").unwrap();
@@ -967,7 +954,7 @@ fn an_archetype_may_trade_against_a_base_that_is_not_a_class() {
     // An anchor that the base lacks still fails.
     let corpus = temp("familiar-missing");
     write_corpus(&corpus);
-    write_entries(&corpus, 2, &[familiar, archetype("evasion")]);
+    write_entries(&corpus, 4, &[familiar, archetype("evasion")]);
     let error = compile_trades(&corpus, "familiar-missing").unwrap_err();
     assert!(
         error.contains("not a heading anchor") && error.contains("ref/sidekick/familiar"),
@@ -991,7 +978,7 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        2,
+        4,
         &[
             bard.clone(),
             skald.clone(),
@@ -1018,7 +1005,7 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        2,
+        4,
         &[
             bard,
             skald,
@@ -1242,11 +1229,7 @@ fn a_failed_gate_leaves_the_previous_library_unchanged() {
     // Take the rules out of their printed chapter: no route reaches them without the
     // catch-all chapter, which the reachability gate refuses. The gate runs after the library
     // is derived, so the compiler holds every file before it fails.
-    fs::write(
-        corpus.join("books.toml"),
-        write_books(&BookIndex::default()),
-    )
-    .unwrap();
+    write_chapter(&corpus, false);
     let failure = compile_corpus(&corpus, &out, &reports, None, None)
         .expect_err("an unreachable entry must fail the build");
     let text = failure.lines.join("\n");
@@ -1319,15 +1302,11 @@ fn a_compile_recovers_from_an_interrupted_handoff() {
     compile_corpus(&corpus, &out, &reports, None, None).unwrap();
     let before = tree(&out);
     fs::rename(&out, beside(&out, "backup")).unwrap();
-    fs::write(
-        corpus.join("books.toml"),
-        write_books(&BookIndex::default()),
-    )
-    .unwrap();
+    write_chapter(&corpus, false);
     compile_corpus(&corpus, &out, &reports, None, None).expect_err("the gate must fail");
     assert_eq!(tree(&out), before, "the previous library was not restored");
     assert!(!beside(&out, "backup").exists());
-    fs::write(corpus.join("books.toml"), write_books(&printed_chapter())).unwrap();
+    write_chapter(&corpus, true);
 
     // Step 3 done, step 4 not: a new library and a leftover backup.
     let out = base.join("after-activate");
@@ -1366,11 +1345,7 @@ fn a_second_compile_cannot_clean_a_live_writers_staging_directory() {
 
     // Compile B fails its gates, and compile C would pass them. Neither runs, and neither
     // touches the staging directory or the library.
-    fs::write(
-        corpus.join("books.toml"),
-        write_books(&BookIndex::default()),
-    )
-    .unwrap();
+    write_chapter(&corpus, false);
     let failing = compile_corpus(&corpus, &out, &reports, None, None).expect_err("B must stop");
     assert!(
         failing
@@ -1378,7 +1353,7 @@ fn a_second_compile_cannot_clean_a_live_writers_staging_directory() {
             .join("\n")
             .contains("another compile may be writing")
     );
-    fs::write(corpus.join("books.toml"), write_books(&printed_chapter())).unwrap();
+    write_chapter(&corpus, true);
     let passing = compile_corpus(&corpus, &out, &reports, None, None).expect_err("C must stop");
     assert!(
         passing
@@ -1497,7 +1472,7 @@ fn compiled_books(out: &Path) -> BookIndex {
 #[test]
 fn a_split_corpus_compiles_its_curated_book_and_derives_the_others_with_the_same_bytes() {
     let corpus = temp("split");
-    write_corpus_full(&corpus, Some(false), SPLIT_BOOKS_FORMAT);
+    write_corpus_with(&corpus, Some(false));
     // `monster-handbook` has no curated file and no member: the compiler still gives it a book.
     let mut trees = Vec::new();
     for run in 0..2 {
@@ -1521,7 +1496,7 @@ fn a_split_corpus_compiles_its_curated_book_and_derives_the_others_with_the_same
 #[test]
 fn a_book_without_a_curated_file_is_derived_from_the_pages_and_reaches_every_member() {
     let corpus = temp("split-derived");
-    write_corpus_full(&corpus, None, SPLIT_BOOKS_FORMAT);
+    write_corpus(&corpus);
     fs::remove_file(corpus.join("books/core-rulebook.toml")).unwrap();
     let out = temp("split-derived-out");
     let reports = temp("split-derived-reports");
@@ -1548,7 +1523,7 @@ fn a_book_without_a_curated_file_is_derived_from_the_pages_and_reaches_every_mem
 #[test]
 fn a_curated_book_gets_the_catch_all_chapter_for_the_entries_it_does_not_place() {
     let corpus = temp("split-catch-all");
-    write_corpus_full(&corpus, None, SPLIT_BOOKS_FORMAT);
+    write_corpus(&corpus);
     let mut tree_without_grapple = printed_chapter().books.remove(0);
     tree_without_grapple.chapters = vec![node(
         "Combat",
@@ -1644,7 +1619,7 @@ fn a_creature_with_several_stat_sets_stores_them_and_a_single_set_stores_none() 
         TypedFields::None,
         vec![],
     );
-    write_entries(&corpus, 2, &[many, single, template]);
+    write_entries(&corpus, 4, &[many, single, template]);
     let files = compile_tree(&corpus, "stat-sets");
     let entries: Vec<RuleEntry> = files
         .iter()

@@ -397,7 +397,7 @@ mod tests {
         ] {
             let body = vec![text(&format!("This ability alters {printed}."))];
             let entry = archetype(body, &[], vec![trade(printed, Some(anchor), None)]);
-            let report = crate::check(&corpus_in_format(2, vec![rogue(), entry]));
+            let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
             assert!(
                 report.problems.is_empty(),
                 "{printed}: {:?}",
@@ -412,7 +412,7 @@ mod tests {
         // Another name is still no anchor, and the message lists the statistics.
         let body = vec![text("This ability alters skills.")];
         let entry = archetype(body, &[], vec![trade("Skills", Some("skills"), None)]);
-        let report = crate::check(&corpus_in_format(2, vec![rogue(), entry]));
+        let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         assert!(
             report.problems[0].contains(
@@ -427,7 +427,7 @@ mod tests {
     fn a_class_heading_may_not_take_a_reserved_anchor() {
         let found = |entry| {
             let mut report = Report::default();
-            check_reserved_anchors(&corpus_in_format(2, vec![entry]), &mut report);
+            check_reserved_anchors(&corpus_in_format(4, vec![entry]), &mut report);
             report.problems
         };
         let problems = found(class(&[("class-skills", "Class Skills")]));
@@ -456,7 +456,7 @@ mod tests {
                 "class skills",
             )])],
         );
-        let report = crate::check(&corpus_in_format(2, vec![rogue(), entry]));
+        let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         assert!(
             report.problems[0].contains("points at a heading that does not exist"),

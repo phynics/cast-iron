@@ -4811,10 +4811,17 @@ mod tests {
                 }],
             }],
         };
-        corpus.books_text = "[[books.chapters]]\nentry = \"ref/rule/b\"\n".into();
+        corpus.book_texts.insert(
+            "core-rulebook".into(),
+            "[[books]]\nsource = \"core-rulebook\"\n\n[[books.chapters]]\nentry = \"ref/rule/b\"\n"
+                .into(),
+        );
         let report = check(&corpus);
         let problem = &report.problems[0];
-        assert!(problem.starts_with("books.toml:2:"), "{problem}");
+        assert!(
+            problem.starts_with("books/core-rulebook.toml:5:"),
+            "{problem}"
+        );
         assert!(problem.contains("entries/rule/b.md"), "{problem}");
         assert!(problem.contains("`effects`"), "{problem}");
     }
@@ -4864,11 +4871,15 @@ mod tests {
                 tree("other-book", vec![placed("A again", "ref/rule/a", vec![])]),
             ],
         };
-        corpus.books_text = "[[books]]\nsource = \"core-rulebook\"\n\n[[books.chapters]]\nentry = \"ref/rule/a\"\n\n[[books]]\nsource = \"other-book\"\n\n[[books.chapters]]\nentry = \"ref/rule/a\"\n".into();
+        corpus.book_texts.insert(
+            "other-book".into(),
+            "[[books]]\nsource = \"other-book\"\n\n[[books.chapters]]\nentry = \"ref/rule/a\"\n"
+                .into(),
+        );
         let report = check(&corpus);
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         let problem = &report.problems[0];
-        assert!(problem.starts_with("books.toml:11:"), "{problem}");
+        assert!(problem.starts_with("books/other-book.toml:5:"), "{problem}");
         assert!(
             problem.contains("book `other-book` places `ref/rule/a`"),
             "{problem}"
@@ -4926,9 +4937,12 @@ mod tests {
                 )],
             };
             let report = check(&corpus);
-            assert_eq!(report.problems.len(), 1, "{chapter}: {:?}", report.problems);
+            assert_eq!(report.problems.len(), 2, "{chapter}: {:?}", report.problems);
             assert!(
-                report.problems[0].contains(&format!("in `{chapter}` (chapter `{chapter}`)")),
+                report
+                    .problems
+                    .iter()
+                    .any(|p| p.contains(&format!("in `{chapter}` (chapter `{chapter}`)"))),
                 "{chapter}: {:?}",
                 report.problems
             );
@@ -4941,7 +4955,8 @@ mod tests {
             });
             let report = check(&corpus);
             assert!(
-                report.problems.is_empty(),
+                report.problems.len() == 1
+                    && report.problems[0].contains("a curated book may not hold"),
                 "{chapter}: {:?}",
                 report.problems
             );
@@ -4966,7 +4981,7 @@ mod tests {
         // An anchored node may repeat its entry within one book; each node is a placement.
         let repeated = || {
             vec![placed(
-                "Page order",
+                "Chapter",
                 "ref/rule/b",
                 vec![
                     anchored("First", "ref/rule/a", "effects"),
@@ -5009,7 +5024,7 @@ mod tests {
         assert!(membership[0].contains("in `First`"), "{membership:?}");
         assert!(membership[1].contains("in `Second`"), "{membership:?}");
         assert!(
-            membership[0].contains("(chapter `Page order`)"),
+            membership[0].contains("(chapter `Chapter`)"),
             "{membership:?}"
         );
     }
@@ -5066,13 +5081,17 @@ mod tests {
         corpus.books = BookIndex {
             books: vec![tree("core-rulebook", vec![]), tree("phantom-book", vec![])],
         };
-        corpus.books_text =
-            "[[books]]\nsource = \"core-rulebook\"\n\n[[books]]\nsource = \"phantom-book\"\n"
-                .into();
+        corpus.book_texts.insert(
+            "phantom-book".into(),
+            "[[books]]\nsource = \"phantom-book\"\n".into(),
+        );
         let report = check(&corpus);
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         let problem = &report.problems[0];
-        assert!(problem.starts_with("books.toml:5:"), "{problem}");
+        assert!(
+            problem.starts_with("books/phantom-book.toml:2:"),
+            "{problem}"
+        );
         assert!(
             problem.contains("book `phantom-book` has no row in publications.toml"),
             "{problem}"
@@ -5119,7 +5138,7 @@ mod tests {
             rule("ref/rule/child", vec![]),
         ]);
         first.books = books(node());
-        first.books_text = "[[books.chapters]]\nentry = \"ref/rule/list\"\n".into();
+        first.book_texts.insert("core-rulebook".into(), "[[books]]\nsource = \"core-rulebook\"\n\n[[books.chapters]]\nentry = \"ref/rule/list\"\n".into());
         let report = check(&first);
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
@@ -5141,7 +5160,7 @@ mod tests {
             rule("ref/rule/child", vec![]),
         ]);
         corpus.books = books(node());
-        corpus.books_text = "[[books.chapters]]\nentry = \"ref/rule/list\"\n".into();
+        corpus.book_texts.insert("core-rulebook".into(), "[[books]]\nsource = \"core-rulebook\"\n\n[[books.chapters]]\nentry = \"ref/rule/list\"\n".into());
         assert!(check(&corpus).warnings.is_empty());
     }
 
@@ -6084,7 +6103,9 @@ mod tests {
     }
 
     fn fighter_archetype(trades: Vec<Trade>, printed_line: &str) -> RuleEntry {
-        fighter_archetype_with(trades, Default::default(), printed_line)
+        let mut entry = fighter_archetype_with(trades, Default::default(), printed_line);
+        entry.body = sentences("replaces", printed_line);
+        entry
     }
 
     #[test]
@@ -6869,7 +6890,7 @@ mod tests {
     }
 
     #[test]
-    fn a_polluted_page_is_a_problem_in_the_split_layout_and_a_warning_before() {
+    fn a_polluted_page_is_a_problem() {
         let mut entry = rule("ref/rule/a", vec![]);
         entry.sources = vec![
             Citation {
@@ -6881,20 +6902,7 @@ mod tests {
                 page: Some("12-14".into()),
             },
         ];
-        let single = corpus(vec![entry]);
-        let report = check(&single);
-        assert!(report.problems.is_empty(), "{:?}", report.problems);
-        assert_eq!(
-            report
-                .warnings
-                .iter()
-                .filter(|w| w.contains("is not a page"))
-                .count(),
-            1,
-            "{:?}",
-            report.warnings
-        );
-        let report = check(&split(single, vec![]));
+        let report = check(&corpus(vec![entry]));
         let problems: Vec<_> = report
             .problems
             .iter()

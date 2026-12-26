@@ -253,7 +253,7 @@ pub(crate) fn check_class_option_powers(corpus: &Corpus, report: &mut Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{corpus, paragraph, rule};
+    use crate::testkit::{paragraph, rule};
     use cast_iron_schema::{Block, ClassOptionFields, Inline, TypedFields};
 
     fn strong(text: &str) -> Inline {
@@ -507,7 +507,7 @@ mod tests {
 
     /// The report of the rule on entries, and the corpus.
     fn check(entries: Vec<cast_iron_schema::RuleEntry>) -> (Report, Corpus) {
-        let corpus = corpus(entries);
+        let corpus = crate::testkit::corpus_in_format(2, entries);
         let mut report = Report::default();
         check_class_option_powers(&corpus, &mut report);
         (report, corpus)

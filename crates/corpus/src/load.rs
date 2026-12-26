@@ -337,7 +337,7 @@ mod tests {
     use super::*;
     use crate::config::{Config, write_config};
     use crate::entry::{entry_path, write_entry};
-    use crate::files::{write_books, write_exclusions, write_legal};
+    use crate::files::{write_exclusions, write_legal};
     use crate::testkit::{corpus, paragraph, rule};
     use cast_iron_schema::Inline;
 
@@ -361,7 +361,14 @@ mod tests {
             "[[publication]]\nid = \"core-rulebook\"\ntitle = \"Core Rulebook\"\n",
         )
         .unwrap();
-        fs::write(dir.join("books.toml"), write_books(&source.books)).unwrap();
+        fs::create_dir_all(dir.join("books")).unwrap();
+        for tree in &source.books.books {
+            fs::write(
+                dir.join(format!("books/{}.toml", tree.source)),
+                crate::files::write_curated_book(tree),
+            )
+            .unwrap();
+        }
         fs::write(dir.join("legal.toml"), write_legal(&source.legal)).unwrap();
         fs::write(
             dir.join("exclusions.toml"),
@@ -401,7 +408,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A split corpus: one curated book (`core-rulebook`) written by the migration, format 3.
+    /// One curated book (`core-rulebook`).
     fn split_corpus(name: &str) -> PathBuf {
         use cast_iron_schema::{BookIndex, BookNode, BookTree};
         let dir = temp_dir(name);
@@ -427,7 +434,6 @@ mod tests {
             }],
         };
         write_corpus(&dir, &source);
-        crate::layout::migrate_to_split(&dir).unwrap();
         dir
     }
 
@@ -436,7 +442,7 @@ mod tests {
         let dir = split_corpus("split-load");
         let loaded = Corpus::load(&dir).unwrap();
         assert_eq!(loaded.layout, BookLayout::Split);
-        assert_eq!(loaded.config.format, 3);
+        assert_eq!(loaded.config.format, crate::CORPUS_FORMAT);
         assert_eq!(loaded.books.books.len(), 1);
         assert!(loaded.book_texts["core-rulebook"].contains("[[books]]"));
         let index = loaded.book_index();
@@ -493,11 +499,12 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&dir);
 
-        // Format 3 with a single books.toml is refused and names the command.
-        let dir = temp_dir("single-format-3");
+        // A single books.toml is refused.
+        let dir = temp_dir("old-book-layout");
         let source = corpus(vec![rule("ref/rule/a", vec![])]);
         write_corpus(&dir, &source);
-        fs::write(dir.join("corpus.toml"), write_config(&Config::default())).unwrap();
+        fs::remove_dir(dir.join("books")).unwrap();
+        fs::write(dir.join("books.toml"), "").unwrap();
         let errors = Corpus::load(&dir).unwrap_err();
         assert!(
             errors
