@@ -557,11 +557,10 @@ const pageKinds: PageKind[] = [
     kind: "feat chains",
     address: "#/feats/chains",
     open: [
-      ".chain-heads > li:nth-child(1) > details > summary",
-      ".chain-heads > li:nth-child(1) .chain-branch >> nth=-1 >> summary >> nth=0",
-      ".chain-heads > li:nth-child(3) > details > summary",
+      ".chain-heads >> nth=0 >> button >> nth=0",
+      ".chain-pane > ul > .chain-branch > details > summary >> nth=-1",
     ],
-    row: (page) => page.locator(".chain-heads > li:nth-child(1) .chain-branch > details[open] > .chain-go a").first(),
+    row: (page) => page.locator(".chain-pane .chain-branch:has(> details[open]) > .chain-open").first(),
   },
   { kind: "spell list", address: "#/spells/Wizard", row: (page) => page.locator("main .spell-name").nth(200) },
   // The first visit to an entry puts `Continue reading` above the rows.

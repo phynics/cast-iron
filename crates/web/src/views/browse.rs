@@ -224,12 +224,10 @@ impl FeatRows {
     /// The prerequisite line of a row. A row that shows a revision shows the revision's own
     /// prerequisites, and none when the revision removed them.
     fn prerequisites(&self, id: &EntryId) -> Option<String> {
-        let revised = self
+        let id = self
             .revisions
             .as_ref()
-            .filter(|state| state.rows().source_of(id).is_some())
-            .and_then(|state| state.view().in_force(id));
-        let id = revised.map_or(id, |active| &active.revision);
+            .map_or(id, |state| state.prerequisite_source(id));
         self.prerequisites.as_ref()?.line(id).map(str::to_string)
     }
 }
