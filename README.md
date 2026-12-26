@@ -8,7 +8,7 @@ Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works wi
 
 **The app:** open **<https://phynics.github.io/cast-iron/>** and download the rules library once.
 
-**Prepared Cast Iron:** the whole app and its library in one HTML file, for a computer where you do not want to install anything. It comes with each release from 1.5.0 on. Until 1.5.0 is out, there is no download.
+**Prepared Cast Iron:** the whole app and its library in one HTML file, for a computer where you do not want to install anything. Download the zip from the [latest release](https://github.com/phynics/cast-iron/releases/latest).
 
 | | The app | Prepared Cast Iron |
 |---|---|---|
