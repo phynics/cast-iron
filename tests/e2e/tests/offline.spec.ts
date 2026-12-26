@@ -64,7 +64,7 @@ test("No application feature requires a runtime server", async ({ page, context,
     await page.goto(hash);
     await expect(page.locator("main h1").first()).toBeVisible();
   }
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   await page.getByRole("button", { name: "Verify library" }).click();
   await expect(page.getByTestId("verify-status")).toContainText("verified");
   // A new tab and a full reload are served from the service worker too.

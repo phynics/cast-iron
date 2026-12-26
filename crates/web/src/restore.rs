@@ -426,6 +426,17 @@ impl Restore {
         }
     }
 
+    /// The page knows the place that it returns to better than by its offset: it is at `y` now.
+    pub fn place_at(&mut self, y: f64) {
+        if let Some(page) = &mut self.page
+            && matches!(page.to, Target::Offset(_))
+        {
+            page.to = Target::Offset(y);
+            let entry = page.entry;
+            self.left(entry).y = Some(y);
+        }
+    }
+
     /// The reader has started something else on the page, such as another search, so the place that
     /// they came back to is history.
     pub fn forget(&mut self) {

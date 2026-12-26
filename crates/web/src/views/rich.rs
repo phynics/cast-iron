@@ -365,6 +365,8 @@ struct Renderer {
     /// The listed features (corpus format 4, #540). A heading that `feature_of` finds in them
     /// renders as a feature head.
     features: Vec<FeatureFact>,
+    /// The chapter whose page prints this body between others.
+    chapter: Option<String>,
 }
 
 /// What the renderer knows about the footnotes of the entry it renders: where each note stands,
@@ -372,6 +374,8 @@ struct Renderer {
 struct NoteState {
     entry: EntryId,
     book: Option<String>,
+    /// The chapter page that prints the entry, when that is the page.
+    chapter: Option<String>,
     /// Per note, in order: the final heading key, the printed label, the anchor as written, and
     /// how many main blocks come before it.
     notes: Vec<NoteInfo>,
@@ -382,6 +386,26 @@ struct NoteState {
 }
 
 impl NoteState {
+    /// The address of a note or a marker on the page.
+    fn href(&self, anchor: &str) -> String {
+        let anchor = Some(anchor.to_string());
+        match (&self.chapter, &self.book) {
+            (Some(chapter), Some(source)) => Route::BookChapter {
+                source: source.clone(),
+                chapter: chapter.clone(),
+                anchor,
+            },
+            _ => Route::Entry {
+                id: self.entry.clone(),
+                anchor,
+                book: self.book.clone(),
+                section: None,
+                arch: Default::default(),
+            },
+        }
+        .href()
+    }
+
     /// The note that a superscript cites, if it cites one of this entry, and the new id of the
     /// marker. The citation is recorded here, so the way back lists the markers in the order
     /// this is called: the order the page renders in, whether a marker stands in a paragraph, a
@@ -453,6 +477,7 @@ impl Renderer {
             hub: None,
             book: None,
             features: Vec::new(),
+            chapter: None,
         }
     }
 
@@ -587,6 +612,7 @@ impl Renderer {
         self.notes = Some(NoteState {
             entry,
             book,
+            chapter: self.chapter.clone(),
             cited_by: vec![Vec::new(); notes.len()],
             notes,
             position: 0,
@@ -1059,14 +1085,7 @@ impl Renderer {
             [Inline::Link { c: inner, .. }] => inner.as_slice(),
             _ => c.as_slice(),
         };
-        let href = Route::Entry {
-            id: state.entry.clone(),
-            anchor: Some(info.key.clone()),
-            book: state.book.clone(),
-            section: None,
-            arch: Default::default(),
-        }
-        .href();
+        let href = state.href(&info.key);
         let content = vec![
             view! { <a href=href aria-label=info.name.clone()>{inlines(shown)}</a> }.into_any(),
         ];
@@ -1093,14 +1112,7 @@ impl Renderer {
                     .iter()
                     .enumerate()
                     .map(|(n, marker)| {
-                        let href = Route::Entry {
-                            id: state.entry.clone(),
-                            anchor: Some(marker.clone()),
-                            book: state.book.clone(),
-                            section: None,
-                            arch: Default::default(),
-                        }
-                        .href();
+                        let href = state.href(marker);
                         let name = match cited.len() {
                             1 => format!("Back to note {} in the text", info.label),
                             many => format!(
@@ -1477,6 +1489,36 @@ impl Renderer {
             })
             .collect()
     }
+}
+
+// ---- chapter ------------------------------------------------------------------------------
+
+/// The section of a chapter page that a body stands under.
+pub struct InChapter<'a> {
+    pub source: &'a str,
+    pub chapter: &'a str,
+    /// The id of the section's heading. The ids of the body start with it, because two sections
+    /// can each have a heading or a note of the same name.
+    pub id: &'a str,
+    /// The level of the section's heading.
+    pub level: u8,
+}
+
+/// The text of `entry` as a section of a chapter page prints it: the same blocks as on the entry's
+/// own page, with their headings under the heading of the section.
+pub fn chapter_text(body: &[Block], entry: &EntryId, place: &InChapter<'_>) -> Vec<AnyView> {
+    let mut renderer = Renderer::new(body);
+    for key in renderer.keys.values_mut().flatten() {
+        *key = format!("{}~{key}", place.id);
+    }
+    for level in renderer.levels.values_mut() {
+        level.element = outline::printed(level.element + place.level - 1);
+        // The look follows the outline too: a heading of the text stands under the section's.
+        level.printed = level.element;
+    }
+    renderer.chapter = Some(place.chapter.to_string());
+    let book = Some(place.source.to_string());
+    renderer.entry_body(body, entry.clone(), book, &Plan::default())
 }
 
 // ---- body ---------------------------------------------------------------------------------
@@ -1976,6 +2018,7 @@ mod tests {
         NoteState {
             entry: EntryId::parse("ref/spell/nightmare").unwrap(),
             book: None,
+            chapter: None,
             cited_by: vec![Vec::new(); notes.len()],
             notes,
             position: 0,

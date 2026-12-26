@@ -4,15 +4,17 @@
 use crate::book_presets::{self, Change};
 use crate::content_cache;
 use crate::diagnostics::{self, IndexLoad};
-use crate::discovery::CountedKey;
+use crate::discovery::{CountedKey, DiscoveryCache, PerRevision, count_kinds};
 use crate::graph::{BookLookup, Relations};
 use crate::gunzip;
 use crate::install;
 use crate::linked::Linked;
+use crate::load_once::LoadOnce;
 use crate::lru::Lru;
 use crate::membership::{self, BookMembership};
 use crate::reading::{BookReading, ReadingCache};
 use crate::revisions::EffectiveRevisions;
+use crate::rule_texts::{self, FileTexts, RuleTexts};
 use crate::single_file::{SINGLE_FILE, storage_off};
 use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
@@ -32,8 +34,8 @@ use cast_iron_schema::{
     can_state_weapon,
 };
 use cast_iron_search::{Hit, IndexLoader, Query, SearchIndex};
-use futures::FutureExt;
 use futures::future::{LocalBoxFuture, Shared};
+use futures::{FutureExt, TryFutureExt};
 use js_sys::Uint8Array;
 use leptos::prelude::*;
 use send_wrapper::SendWrapper;
@@ -131,45 +133,44 @@ struct Inner {
     catalog: Catalog,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
+    /// What results pages keep of the rule files that they read (#1133).
+    rule_texts: RefCell<RuleTexts>,
     index: RefCell<Option<Rc<SearchIndex>>>,
     /// The load of the search index while it runs. Everyone who asks meanwhile waits for this one.
     index_load: RefCell<Option<IndexTask>>,
     /// The per-book facts behind the printing order of search and list folds, built on first
     /// use from the immutable catalog.
     printing_orders: std::cell::OnceCell<PrintingOrders>,
-    legal: RefCell<Option<Rc<LegalNotices>>>,
-    coverage: RefCell<Option<Rc<CoverageReport>>>,
+    legal: LoadOnce<Rc<LegalNotices>>,
+    coverage: LoadOnce<Rc<CoverageReport>>,
     /// The legacy alias map, loaded lazily once an unknown/legacy id is resolved or when
     /// `aliases_sha256` differs from the stored migration marker (#795).
-    aliases: RefCell<Option<Rc<AliasIndex>>>,
+    aliases: LoadOnce<Rc<AliasIndex>>,
     /// The manifest hash of `aliases.json`, used as the idempotent migration marker.
     aliases_sha256: String,
-    /// Schema-3 files. The outer `Option` is "not loaded yet"; the inner one is "this library
-    /// does not have the file", which is a normal state for schemas 1 and 2.
-    relations: RefCell<Option<Option<Rc<Relations>>>>,
-    spell_lists: RefCell<Option<Option<Rc<SpellLists>>>>,
-    books: RefCell<Option<Option<Rc<BookLookup>>>>,
-    /// The table of old positional section addresses, read only when one arrives. The inner
-    /// `Option` is "this library has no such file", which is every library before the table.
-    legacy_sections: RefCell<Option<Option<Rc<LegacySections>>>>,
+    /// Schema-3 files. `None` is "this library does not have the file", which is a normal state
+    /// for schemas 1 and 2. The same holds for the optional files below.
+    relations: LoadOnce<Option<Rc<Relations>>>,
+    spell_lists: LoadOnce<Option<Rc<SpellLists>>>,
+    books: LoadOnce<Option<Rc<BookLookup>>>,
+    /// The table of old positional section addresses, read only when one arrives.
+    legacy_sections: LoadOnce<Option<Rc<LegacySections>>>,
     /// The flattened Contents reading order of each book, built on first query. Contents
     /// visibility comes from the immutable catalog kind, so the active-book selection does not
     /// invalidate it; a new library instance starts empty, so an old content version never
     /// answers for a new one.
     readings: ReadingCache,
-    /// Schema-4 class-option groups. The outer `Option` is "not loaded yet"; the inner one is
-    /// "this library has no such file".
-    option_groups: RefCell<Option<Option<Rc<OptionGroupIndex>>>>,
-    rule_lists: RefCell<Option<Option<Rc<RuleLists>>>>,
-    stat_texts: RefCell<Option<Option<Rc<StatTexts>>>>,
-    feat_prerequisites: RefCell<Option<Option<Rc<FeatPrerequisites>>>>,
-    favored_class_options: RefCell<Option<Option<Rc<FavoredClassOptions>>>>,
-    race_facts: RefCell<Option<Option<Rc<RaceFactsIndex>>>>,
+    /// Schema-4 class-option groups.
+    option_groups: LoadOnce<Option<Rc<OptionGroupIndex>>>,
+    rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
+    stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
+    feat_prerequisites: LoadOnce<Option<Rc<FeatPrerequisites>>>,
+    favored_class_options: LoadOnce<Option<Rc<FavoredClassOptions>>>,
+    race_facts: LoadOnce<Option<Rc<RaceFactsIndex>>>,
     /// Schema-4 typed replacements for archetypes and class options.
-    trades: RefCell<Option<Option<Rc<TradeIndex>>>>,
-    /// The optional reverse body-link descriptor. The outer `Option` is "not loaded yet";
-    /// the inner one is "this library has no such file".
-    backlinks: RefCell<Option<Option<Rc<BacklinkIndex>>>>,
+    trades: LoadOnce<Option<Rc<TradeIndex>>>,
+    /// The optional reverse body-link descriptor.
+    backlinks: LoadOnce<Option<Rc<BacklinkIndex>>>,
     backlink_shards: RefCell<Lru<u32, Rc<Vec<BacklinkTarget>>>>,
     disabled_books: RefCell<BTreeSet<String>>,
     /// Catalog entries per member book, counted once on first use. The catalog does not change
@@ -177,10 +178,14 @@ struct Inner {
     source_counts: OnceCell<BTreeMap<String, usize>>,
     /// The eligible id set of the current selection revision, shared by every `discovery()` call
     /// until the reader changes the active books or a new library is installed.
-    discovery: crate::discovery::DiscoveryCache,
+    discovery: DiscoveryCache,
     /// The effective revision state of the current selection revision. A new revision rebuilds
     /// it once; lists, chains, pages and count predicates all read the same value.
     revisions: RefCell<Option<(u64, Option<Rc<EffectiveRevisions>>)>>,
+    /// Held while `revisions` is worked out, so that callers at the same time share the work.
+    revisions_turn: futures::lock::Mutex<()>,
+    /// Changes each time `revisions` does.
+    revisions_loaded: RwSignal<u64>,
     selection_revision: RwSignal<u64>,
     selection_write_in_flight: RefCell<bool>,
     /// Set when IndexedDB refused the id rewrite. The library still reads correctly through
@@ -364,37 +369,40 @@ impl Library {
             catalog,
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
+            rule_texts: RefCell::new(RuleTexts::new(rule_texts::LIMIT_BYTES)),
             index: RefCell::new(None),
             index_load: RefCell::new(None),
             printing_orders: std::cell::OnceCell::new(),
-            legal: RefCell::new(None),
-            coverage: RefCell::new(None),
-            aliases: RefCell::new(aliases),
+            legal: LoadOnce::default(),
+            coverage: LoadOnce::default(),
+            aliases: LoadOnce::new(aliases),
             aliases_sha256,
-            relations: RefCell::new(None),
-            spell_lists: RefCell::new(None),
-            books: RefCell::new(books_cell),
-            legacy_sections: RefCell::new(None),
+            relations: LoadOnce::default(),
+            spell_lists: LoadOnce::default(),
+            books: LoadOnce::new(books_cell),
+            legacy_sections: LoadOnce::default(),
             readings: ReadingCache::default(),
-            option_groups: RefCell::new(None),
-            rule_lists: RefCell::new(None),
-            stat_texts: RefCell::new(None),
-            feat_prerequisites: RefCell::new(None),
-            favored_class_options: RefCell::new(None),
-            race_facts: RefCell::new(None),
-            trades: RefCell::new(None),
-            backlinks: RefCell::new(None),
+            option_groups: LoadOnce::default(),
+            rule_lists: LoadOnce::default(),
+            stat_texts: LoadOnce::default(),
+            feat_prerequisites: LoadOnce::default(),
+            favored_class_options: LoadOnce::default(),
+            race_facts: LoadOnce::default(),
+            trades: LoadOnce::default(),
+            backlinks: LoadOnce::default(),
             backlink_shards: RefCell::new(Lru::new(BACKLINK_SHARD_CACHE)),
             disabled_books: RefCell::new(disabled_books),
             source_counts: OnceCell::new(),
-            discovery: crate::discovery::DiscoveryCache::default(),
+            discovery: DiscoveryCache::default(),
             revisions: RefCell::new(None),
+            revisions_turn: Default::default(),
+            revisions_loaded: RwSignal::new(0),
             selection_revision: RwSignal::new(0),
             selection_write_in_flight: RefCell::new(false),
             migration_refused: RwSignal::new(false),
         })));
         // The racial-trait facet holds the race's slug; its menu and pill read the race's title.
-        crate::views::search::register_facet_titles(
+        crate::facets::register_facet_titles(
             "racial_trait_race",
             library.entries_of_kind(EntryKind::Race).filter_map(|stub| {
                 let slug = stub.id.as_str().rsplit('/').next()?;
@@ -432,12 +440,8 @@ impl Library {
 
     /// Loads `aliases.json` on demand when not yet cached (#795).
     pub async fn ensure_aliases(&self) -> Result<Rc<AliasIndex>, LibraryError> {
-        if let Some(aliases) = self.0.aliases.borrow().as_ref() {
-            return Ok(Rc::clone(aliases));
-        }
-        let aliases = load_aliases_from_cache(&self.0.cache, &self.0.manifest).await?;
-        *self.0.aliases.borrow_mut() = Some(Rc::clone(&aliases));
-        Ok(aliases)
+        let load = load_aliases_from_cache(&self.0.cache, &self.0.manifest);
+        self.0.aliases.get(load).await
     }
 
     /// One-step legacy-to-canonical lookup. A canonical catalog id always wins; a retired id
@@ -747,29 +751,31 @@ impl Library {
     /// not rebuild the 31k-id set each time. A new revision, or a new library, rebuilds it.
     pub fn discovery(&self) -> crate::discovery::Discovery {
         let revision = self.0.selection_revision.get_untracked();
-        let eligible = self.0.discovery.ids(revision, || {
+        let eligible = self.0.discovery.ids.get(revision, || {
             BookMembership::new(&self.0.disabled_books.borrow())
                 .visible_ids(&self.0.catalog.entries)
         });
         crate::discovery::Discovery::new(self.clone(), eligible, revision)
     }
 
-    /// The search masks of selection `revision`, built at most once per revision. A snapshot
-    /// from an older revision builds its own and leaves the cache alone, so a stale page cannot
-    /// replace the masks of the current selection.
-    pub(crate) fn selection_masks(
+    /// One value of selection `revision`, built at most once per revision. A snapshot from an
+    /// older revision builds its own and leaves the cache alone, so a stale page cannot replace
+    /// what belongs to the current selection.
+    pub(crate) fn per_selection<T>(
         &self,
         revision: u64,
-        build: impl FnOnce() -> crate::discovery::SelectionMasks,
-    ) -> Rc<crate::discovery::SelectionMasks> {
+        slot: impl FnOnce(&DiscoveryCache) -> &PerRevision<T>,
+        build: impl FnOnce() -> T,
+    ) -> Rc<T> {
         if revision == self.0.selection_revision.get_untracked() {
-            self.0.discovery.masks(revision, build)
+            slot(&self.0.discovery).get(revision, build)
         } else {
             Rc::new(build())
         }
     }
 
-    /// [`Self::selection_masks`] of a search that is limited to the entries of `limit`.
+    /// The search masks of selection `revision`, for a search that is limited to the entries of
+    /// `limit`.
     pub(crate) fn limited_masks(
         &self,
         revision: u64,
@@ -841,11 +847,26 @@ impl Library {
 
     /// Entry counts per kind, in `EntryKind::ALL` order, without empty kinds.
     pub fn kind_counts(&self) -> Vec<(EntryKind, usize)> {
-        EntryKind::ALL
-            .into_iter()
-            .map(|kind| (kind, self.entries_of_kind(kind).count()))
-            .filter(|(_, n)| *n > 0)
-            .collect()
+        count_kinds(self.0.catalog.entries.iter().map(|stub| stub.kind))
+    }
+
+    /// Totals per kind over the rows that the lists of the active books show. Reading them is
+    /// cheap: only the first call after a change of books counts. The totals are without the
+    /// revisions until something has loaded those ([`Self::revisions`]), and the reader of this
+    /// signal then runs again.
+    pub fn shown_kind_counts(&self) -> Vec<(EntryKind, usize)> {
+        self.0.revisions_loaded.track();
+        let revision = self.0.selection_revision.get_untracked();
+        let loaded = self.0.revisions.borrow();
+        let revisions = loaded.as_ref().filter(|(of, _)| *of == revision);
+        self.discovery()
+            .kind_counts(revisions.and_then(|(_, state)| state.as_deref()))
+    }
+
+    /// True while a third-party book is on. Only such a book revises rules of other books, so
+    /// without one the revisions change no row.
+    pub fn has_third_party_on(&self) -> bool {
+        (self.sources().iter()).any(|book| book.third_party && self.book_active(&book.id))
     }
 
     /// The full entry, from its shard. Shards are parsed once and kept in a small LRU.
@@ -964,6 +985,16 @@ impl Library {
         }
     }
 
+    /// The headings and the text of the rules of a file, read from it once while the store has
+    /// room for them.
+    pub(crate) async fn rule_texts(&self, path: &str) -> Result<FileTexts, LibraryError> {
+        if let Some(texts) = self.0.rule_texts.borrow_mut().get(path) {
+            return Ok(texts);
+        }
+        let shard = self.shard_once(path).await?;
+        Ok(self.0.rule_texts.borrow_mut().keep(path, &shard))
+    }
+
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
     /// so a second caller can arrive while it runs: both wait for the same load. It runs in a task
     /// of its own and goes on when the screen that asked for it is gone.
@@ -1067,13 +1098,8 @@ impl Library {
     }
 
     pub async fn legal(&self) -> Result<Rc<LegalNotices>, LibraryError> {
-        if let Some(legal) = self.0.legal.borrow().clone() {
-            return Ok(legal);
-        }
-        let legal: LegalNotices = read_json(&self.0.cache, &self.0.manifest, "legal.json").await?;
-        let legal = Rc::new(legal);
-        *self.0.legal.borrow_mut() = Some(legal.clone());
-        Ok(legal)
+        let load = read_json(&self.0.cache, &self.0.manifest, "legal.json");
+        self.0.legal.get(load.map_ok(Rc::new)).await
     }
 
     /// Whether this library has the relation index. False for schemas 1 and 2: the screens that
@@ -1109,14 +1135,26 @@ impl Library {
     /// graph and the two merged revisions' printed links; every later call reuses the same value.
     pub async fn revisions(&self) -> Result<Option<Rc<EffectiveRevisions>>, LibraryError> {
         let revision = self.0.selection_revision.get_untracked();
-        if let Some((cached, state)) = self.0.revisions.borrow().as_ref()
-            && *cached == revision
-        {
-            return Ok(state.clone());
+        let known = || match self.0.revisions.borrow().as_ref() {
+            Some((of, state)) if *of == revision => Some(state.clone()),
+            _ => None,
+        };
+        if let Some(state) = known() {
+            return Ok(state);
         }
+        let _turn = self.0.revisions_turn.lock().await;
+        // Whoever had the turn before may have worked it out.
+        if let Some(state) = known() {
+            return Ok(state);
+        }
+        let keep = |state: Option<Rc<EffectiveRevisions>>| {
+            *self.0.revisions.borrow_mut() = Some((revision, state.clone()));
+            let loaded = self.0.revisions_loaded;
+            let _ = loaded.try_update(|count| *count = count.wrapping_add(1));
+            Ok(state)
+        };
         let Some(relations) = self.relations().await? else {
-            *self.0.revisions.borrow_mut() = Some((revision, None));
-            return Ok(None);
+            return keep(None);
         };
         // A merged revision names its destination in the printed body. Read only the two links
         // whose own book is active; a merge target lets the graph point the base's dependents
@@ -1134,33 +1172,31 @@ impl Library {
         }
         let discovery = self.discovery();
         let state = Rc::new(EffectiveRevisions::build(
-            &relations,
+            relations,
             |id| self.is_entry_active(id),
             |id| self.stub(id).map(|stub| stub.source.clone()),
             |id| merge_targets.get(id).cloned(),
-            |id| discovery.is_eligible(id.as_str()),
+            discovery.shared_ids(),
         ));
-        *self.0.revisions.borrow_mut() = Some((revision, Some(state.clone())));
-        Ok(Some(state))
+        keep(Some(state))
     }
 
     /// Spell lists per class and level. `Ok(None)` for a library without `lists.json`.
     pub async fn spell_lists(&self) -> Result<Option<Rc<SpellLists>>, LibraryError> {
         if self.0.manifest.schema_version >= 9 {
-            if let Some(loaded) = self.0.spell_lists.borrow().clone() {
-                return Ok(loaded);
-            }
             if !self.has_spell_lists() {
                 return Ok(None);
             }
-            let packed: cast_iron_schema::compact::PackedLists =
-                read_json(&self.0.cache, &self.0.manifest, SPELL_LISTS_FILE).await?;
-            let lists = Rc::new(packed.unpack().map_err(|message| LibraryError::Corrupt {
-                path: format!("{}/{SPELL_LISTS_FILE}", self.version()),
-                message,
-            })?);
-            *self.0.spell_lists.borrow_mut() = Some(Some(lists.clone()));
-            return Ok(Some(lists));
+            let load = async {
+                let packed: cast_iron_schema::compact::PackedLists =
+                    read_json(&self.0.cache, &self.0.manifest, SPELL_LISTS_FILE).await?;
+                let lists = packed.unpack().map_err(|message| LibraryError::Corrupt {
+                    path: format!("{}/{SPELL_LISTS_FILE}", self.version()),
+                    message,
+                })?;
+                Ok(Some(Rc::new(lists)))
+            };
+            return self.0.spell_lists.get(load).await;
         }
         self.lazy(
             &self.0.spell_lists,
@@ -1197,7 +1233,7 @@ impl Library {
             &self.0.option_groups,
             OPTION_GROUPS_FILE,
             |index: OptionGroupIndex| {
-                crate::views::search::register_facet_titles(
+                crate::facets::register_facet_titles(
                     "group",
                     index
                         .groups
@@ -1267,22 +1303,20 @@ impl Library {
     /// so its rows come back as unresolved `Replaces` trades: the Replaces line works, and no
     /// compatibility filter has a feature to compare. `Ok(None)` for a library with neither file.
     pub async fn trades(&self) -> Result<Option<Rc<TradeIndex>>, LibraryError> {
-        if let Some(loaded) = self.0.trades.borrow().clone() {
-            return Ok(loaded);
-        }
-        let loaded = if manifest_has_file(&self.0.manifest, TRADES_FILE) {
-            let parsed: TradeIndex =
-                read_json(&self.0.cache, &self.0.manifest, TRADES_FILE).await?;
-            Some(Rc::new(parsed))
-        } else if manifest_has_file(&self.0.manifest, REPLACES_FILE) {
-            let older: ReplacesIndex =
-                read_json(&self.0.cache, &self.0.manifest, REPLACES_FILE).await?;
-            Some(Rc::new(TradeIndex::from_replaces(older)))
-        } else {
-            None
+        let load = async {
+            if manifest_has_file(&self.0.manifest, TRADES_FILE) {
+                let parsed: TradeIndex =
+                    read_json(&self.0.cache, &self.0.manifest, TRADES_FILE).await?;
+                Ok(Some(Rc::new(parsed)))
+            } else if manifest_has_file(&self.0.manifest, REPLACES_FILE) {
+                let older: ReplacesIndex =
+                    read_json(&self.0.cache, &self.0.manifest, REPLACES_FILE).await?;
+                Ok(Some(Rc::new(TradeIndex::from_replaces(older))))
+            } else {
+                Ok(None)
+            }
         };
-        *self.0.trades.borrow_mut() = Some(loaded.clone());
-        Ok(loaded)
+        self.0.trades.get(load).await
     }
 
     /// The entries whose bodies link to `target`, or `Ok(None)` when the library has no
@@ -1303,20 +1337,17 @@ impl Library {
     }
 
     async fn backlink_index(&self) -> Result<Option<Rc<BacklinkIndex>>, LibraryError> {
-        if let Some(loaded) = self.0.backlinks.borrow().clone() {
-            return Ok(loaded);
-        }
-        let loaded = if self.has_backlinks() {
+        let load = async {
+            if !self.has_backlinks() {
+                return Ok(None);
+            }
             let path = format!("{}/{BACKLINKS_FILE}", self.version());
             let bytes = read_file(&self.0.cache, &self.0.manifest, BACKLINKS_FILE).await?;
             let index = parse_backlink_index(&bytes)
                 .map_err(|message| LibraryError::Corrupt { path, message })?;
-            Some(Rc::new(index))
-        } else {
-            None
+            Ok(Some(Rc::new(index)))
         };
-        *self.0.backlinks.borrow_mut() = Some(loaded.clone());
-        Ok(loaded)
+        self.0.backlinks.get(load).await
     }
 
     async fn backlink_shard(&self, shard: u32) -> Result<Rc<Vec<BacklinkTarget>>, LibraryError> {
@@ -1335,32 +1366,23 @@ impl Library {
 
     async fn lazy<T: DeserializeOwned, U>(
         &self,
-        slot: &RefCell<Option<Option<Rc<U>>>>,
+        slot: &LoadOnce<Option<Rc<U>>>,
         file: &str,
         build: impl FnOnce(T) -> U,
     ) -> Result<Option<Rc<U>>, LibraryError> {
-        if let Some(loaded) = slot.borrow().clone() {
-            return Ok(loaded);
-        }
-        let loaded = if manifest_has_file(&self.0.manifest, file) {
+        let load = async {
+            if !manifest_has_file(&self.0.manifest, file) {
+                return Ok(None);
+            }
             let parsed: T = read_json(&self.0.cache, &self.0.manifest, file).await?;
-            Some(Rc::new(build(parsed)))
-        } else {
-            None
+            Ok(Some(Rc::new(build(parsed))))
         };
-        *slot.borrow_mut() = Some(loaded.clone());
-        Ok(loaded)
+        slot.get(load).await
     }
 
     pub async fn coverage(&self) -> Result<Rc<CoverageReport>, LibraryError> {
-        if let Some(coverage) = self.0.coverage.borrow().clone() {
-            return Ok(coverage);
-        }
-        let coverage: CoverageReport =
-            read_json(&self.0.cache, &self.0.manifest, "coverage.json").await?;
-        let coverage = Rc::new(coverage);
-        *self.0.coverage.borrow_mut() = Some(coverage.clone());
-        Ok(coverage)
+        let load = read_json(&self.0.cache, &self.0.manifest, "coverage.json");
+        self.0.coverage.get(load.map_ok(Rc::new)).await
     }
 }
 

@@ -16,6 +16,8 @@ import {
   memberBooks,
   offNotice,
   openBookGroups,
+  managedOn,
+  openManagedGroup,
   openQuickSearch,
   quickOptions,
   storedMeta,
@@ -65,8 +67,7 @@ installedTest("Quick search suggestions follow the active books", async ({ page 
   // With every book active, the book that holds the entry is suggested.
   expect(fromBook(await suggestions())).toBe(true);
 
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await toggle.uncheck();
@@ -83,9 +84,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
   let page = await context.newPage();
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await waitReady(page);
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const row = page.locator(`.book-directory-item[data-book-id="${book.source}"]`);
   const toggle = row.getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await expect(toggle).toBeChecked();
@@ -93,8 +92,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
   await page.locator(".bookmark-toggle").click();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await row.getByRole("checkbox", { name: `Active ${source.title}`, exact: true }).uncheck();
   await expect(row.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
   await expect(row.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).toBeEnabled();
@@ -102,9 +100,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
 
   context = await openProfile({ offline: true });
   page = await context.newPage();
-  await page.goto("#/books/manage");
-  await waitReady(page);
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const restored = page.locator(`.book-directory-item[data-book-id="${book.source}"]`);
   await expect(restored.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
   // A modifier title sits under the letter of its base (#678), so the letter of a row and the
@@ -153,8 +149,7 @@ installedTest("An entry stays visible while any of its books is active, whatever
   const titleOf = (id: string) => corpus.catalog.sources.find((row: any) => row.id === id)!.title;
 
   await installLibrary(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, mythic);
   const toggle = (id: string) =>
     page.locator(`.book-directory-item[data-book-id="${id}"]`)
       .getByRole("checkbox", { name: `Active ${titleOf(id)}`, exact: true });
@@ -170,8 +165,7 @@ installedTest("An entry stays visible while any of its books is active, whatever
   await expect(page.locator(`.results a[href="#/entry/${acrobatic.id}"]`).first()).toBeVisible();
 
   // Core Rulebook is the one book that prints it: turn it off and the feat leaves search.
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, "core-rulebook");
   await toggle("core-rulebook").uncheck();
   await expect(toggle("core-rulebook")).not.toBeChecked();
   await expect(toggle("core-rulebook")).toBeEnabled();
@@ -199,8 +193,7 @@ installedTest("An entry printed in two books stays with one on, is named by the 
     page.locator(`.book-directory-item[data-book-id="${id}"]`)
       .getByRole("checkbox", { name: `Active ${titleOf(id)}`, exact: true });
   const setBook = async (id: string, on: boolean) => {
-    await page.goto("#/books/manage");
-    await openBookGroups(page);
+    await openManagedGroup(page, id);
     if (on) await toggle(id).check();
     else await toggle(id).uncheck();
     await expect(toggle(id)).toBeEnabled();
@@ -282,6 +275,8 @@ const presets = [
 ];
 const countLine = (active: number, name?: string) =>
   `${count(active)} of ${count(allBooks.length)} books active` + (name ? ` · ${name}` : "");
+/** The count beside the title of Manage books. */
+const activeLine = (active: number) => `${count(active)} of ${count(allBooks.length)} active`;
 
 installedTest("Manage books opens from Books, and Done returns to the link it came from", async ({ page }) => {
   await installLibrary(page);
@@ -303,10 +298,18 @@ installedTest("Manage books opens from Books, and Done returns to the link it ca
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   await expect(page.getByRole("button", { name: /Activate all|Deactivate all|Only Rulebooks/ })).toHaveCount(0);
-  // A checkbox row is one label of at least 56 px, with no chevron and no link.
+  // A checkbox row is one label of at least 44 px, with no link.
   const first = page.locator(".book-directory-item").first();
-  expect((await first.locator(".toggle-row").boundingBox())!.height).toBeGreaterThanOrEqual(56);
-  await expect(first.locator("a, .book-chevron")).toHaveCount(0);
+  expect((await first.locator(".toggle-row").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(first.locator("a")).toHaveCount(0);
+
+  // Another group opens beside the groups. The focus stays, and Done still leaves for Books.
+  const adventures = page.getByRole("link", { name: "Adventures", exact: true });
+  await adventures.click();
+  await expect(page).toHaveURL(/#\/books\/manage\/adventures$/);
+  await expect(page.locator(".manage-head")).toContainText("Adventures");
+  await expect(adventures).toBeFocused();
+  await expect(heading).toBeVisible();
 
   await done.click();
   await expect(page).toHaveURL(/#\/books$/);
@@ -338,7 +341,7 @@ installedTest("The old #/books/active address opens Manage books and writes the 
 installedTest("Settings links to Manage books", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/settings");
-  const link = page.getByRole("link", { name: "Manage books", exact: true });
+  const link = page.getByRole("main").getByRole("link", { name: /^Books \d+ of \d+$/ });
   await expect(link).toHaveAttribute("href", "#/books/manage");
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: "Manage books", exact: true })).toBeVisible();
@@ -347,22 +350,20 @@ installedTest("Settings links to Manage books", async ({ page }) => {
 installedTest("A checkbox saves at once, survives a reload, and the count line follows", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const { book, source } = target();
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await expect(toggle).toBeChecked();
-  await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length));
+  await expect(page.locator(".books-count")).toHaveText(activeLine(paizoBooks.length));
   await toggle.uncheck();
-  await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length - 1));
+  await expect(page.locator(".books-count")).toHaveText(activeLine(paizoBooks.length - 1));
   // The checkbox never disables itself, so keyboard focus stays on it.
   await expect(toggle).toBeEnabled();
   await page.reload();
   await waitReady(page);
-  await openBookGroups(page);
   await expect(toggle).not.toBeChecked();
-  await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length - 1));
+  await expect(page.locator(".books-count")).toHaveText(activeLine(paizoBooks.length - 1));
   // Books names the set Custom, and nothing is saved on the book rows themselves.
   await page.goto("#/books");
   await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length - 1, "Custom"));
@@ -379,7 +380,7 @@ installedTest("Each preset sets its books, the count line names it, and Undo res
   const row = (name: string) => page.getByRole("button", { name, exact: true });
   // A settled profile keeps every Paizo book active, which matches Paizo Everything.
   await expect(row("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length));
+  await expect(page.locator(".books-count")).toHaveText(activeLine(paizoBooks.length));
   await page.goto("#/books");
   await expect(page.locator(".books-count")).toHaveText(countLine(paizoBooks.length, "Paizo Everything"));
   await page.goto("#/books/manage");
@@ -388,18 +389,10 @@ installedTest("Each preset sets its books, the count line names it, and Undo res
     await row(preset.name).click();
     await expect(page.getByRole("status").filter({ hasText: `Applied ${preset.name}.` })).toBeVisible();
     await expect(row(preset.name)).toHaveAttribute("aria-pressed", "true");
-    await expect(row(preset.name)).toContainText(`${count(preset.ids.length)} books`);
-    await expect(page.locator(".books-count")).toHaveText(countLine(preset.ids.length));
+    await expect(row(preset.name)).toHaveText(`${preset.name}${count(preset.ids.length)} books`);
+    await expect(page.locator(".books-count")).toHaveText(activeLine(preset.ids.length));
     // The checkboxes agree with the preset, book for book.
-    await openBookGroups(page);
-    const checked: string[] = await page
-      .locator(".book-directory-item")
-      .evaluateAll((items) =>
-        items
-          .filter((item) => (item.querySelector("input") as HTMLInputElement).checked)
-          .map((item) => item.getAttribute("data-book-id") as string),
-      );
-    expect([...checked].sort(), preset.name).toEqual([...preset.ids].sort());
+    expect(await managedOn(page), preset.name).toEqual([...preset.ids].sort());
     // Books names the preset in its count line.
     await page.goto("#/books");
     await expect(page.locator(".books-count")).toHaveText(countLine(preset.ids.length, preset.name));
@@ -414,12 +407,11 @@ installedTest("Each preset sets its books, the count line names it, and Undo res
   await expect(page.getByRole("status").filter({ hasText: "Restored your earlier choice." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
   await expect(row("Paizo Rulebooks & More")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".books-count")).toHaveText(countLine(presets[1].ids.length));
+  await expect(page.locator(".books-count")).toHaveText(activeLine(presets[1].ids.length));
 
   // A single change ends Undo, and the preset row is no longer pressed: the set is Custom.
   await row("Paizo Rulebooks").click();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
-  await openBookGroups(page);
   await page.locator(".book-directory-item").first().getByRole("checkbox").uncheck();
   await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
   await expect(page.locator('.preset-row[aria-pressed="true"]')).toHaveCount(0);
@@ -442,8 +434,8 @@ installedTest("A preset keeps downloads and stars, and changes what search finds
   await page.goto("#/books/manage");
   await page.getByRole("button", { name: "Paizo Rulebooks", exact: true }).click();
   const adventureBooks = corpus.catalog.sources.filter(isAdventure);
-  await expect(page.locator('.book-tier[data-tier="Adventures"] .tier-active')).toHaveText(
-    `0 of ${adventureBooks.length} active`,
+  await expect(page.locator('.manage-group[data-tier="Adventures"] small')).toHaveText(
+    `0 of ${adventureBooks.length}`,
   );
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
@@ -462,8 +454,8 @@ installedTest("A preset keeps downloads and stars, and changes what search finds
   // Undo brings the Adventures back with no reload.
   await page.goto("#/books/manage");
   await page.getByRole("button", { name: "Paizo Everything", exact: true }).click();
-  await expect(page.locator('.book-tier[data-tier="Adventures"] .tier-active')).toHaveText(
-    `${adventureBooks.length} books`,
+  await expect(page.locator('.manage-group[data-tier="Adventures"] small')).toHaveText(
+    `${adventureBooks.length} of ${adventureBooks.length}`,
   );
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
@@ -501,18 +493,16 @@ test("A new install starts on Paizo Rulebooks", async ({ page }) => {
   await expect(page.locator('.book-tier[data-tier="Rulebooks"] .tier-active')).toHaveText(
     `${rulebooks.ids.length} ${rulebooks.ids.length === 1 ? "book" : "books"}`,
   );
-  await page.goto("#/books/manage");
+  const { book, source } = target();
+  await openManagedGroup(page, source.id);
   await expect(page.getByRole("button", { name: "Paizo Rulebooks", exact: true })).toHaveAttribute("aria-pressed", "true");
   // The default survives a reload and is written once: a later change is kept, not reset.
-  const { book, source } = target();
-  await openBookGroups(page);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   const wasActive = await toggle.isChecked();
   await toggle.setChecked(!wasActive);
   await page.reload();
   await waitReady(page);
-  await openBookGroups(page);
   await expect(toggle).toBeChecked({ checked: !wasActive });
 });
 
@@ -565,7 +555,7 @@ test("No active books offers a direct recovery path from Home", async ({ page })
   );
   await page.getByRole("link", { name: "Manage books", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Manage books", exact: true })).toBeVisible();
-  await expect(page.getByText("No books active", { exact: true })).toBeVisible();
+  await expect(page.getByText(`0 of ${count(allBooks.length)} active`, { exact: true })).toBeVisible();
   const first = page.getByRole("checkbox", { name: /^Active / }).first();
   await first.check();
   await expect(first).toBeChecked();
@@ -578,11 +568,9 @@ installedTest("A tab with an old page changes only the book its reader taps, and
   const box = (tab: typeof page, source: any) =>
     tab.getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   const old = await context.newPage();
-  await old.goto("#/books/manage");
-  await openBookGroups(old);
+  await openManagedGroup(old, first.id);
   await expect(box(old, first)).toBeChecked();
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, first.id);
 
   // This tab turns one book off. The other tab still shows the page it read before, and turns
   // off another book: both choices stay.
@@ -623,8 +611,7 @@ installedTest("Invalid book choices recover without removing the library or star
   await waitReady(page);
   await page.goto("#/");
   await expect(page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true })).toBeVisible();
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await expect(page.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).toBeChecked();
 });
 
@@ -707,9 +694,7 @@ installedTest("The book page meta line is the book's size and survives deactivat
   await expect(page.getByTestId("book-off-line")).toHaveCount(0);
 
   // Turn the book off on Manage books; the book page itself has no control.
-  await page.goto("#/books/manage");
-  await waitReady(page);
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const row = page.locator(`.book-directory-item[data-book-id="${book.source}"]`);
   const toggle = row.getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await expect(toggle).toBeChecked();
@@ -731,8 +716,7 @@ installedTest("A search hint offers to include an inactive book without changing
   const { entry, book, source } = target();
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await toggle.uncheck();
@@ -744,8 +728,7 @@ installedTest("A search hint offers to include an inactive book without changing
   const hint = page.locator(".inactive-books-hint");
   await expect(hint).toContainText(`inactive books (${source.title}`);
   // Reading the hint changes nothing: the book is still inactive in the stored set.
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
 
@@ -769,8 +752,7 @@ installedTest("A search hint offers to include an inactive book without changing
   }
   await expect(spell).toBeVisible();
   await expect(spell).toContainText(`${source.title} · Inactive`);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
 });
@@ -780,19 +762,19 @@ installedTest("A search hint offers to include an inactive book without changing
 const manageField = (page: any) => page.getByRole("searchbox", { name: "Find a book", exact: true });
 const manageStatus = (page: any) => page.locator(".book-find-status");
 
-installedTest("Manage books has the Find a book field above Presets, and a search narrows the rows", async ({ page }) => {
+installedTest("Manage books has the Find a book field above the books, and a search narrows the rows", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/books/manage");
   await waitReady(page);
   const field = manageField(page);
   await expect(page.locator("label[for='book-find']")).toHaveText("Find a book");
   expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  // Under the count line, above the presets.
+  // Under the title, above the books.
   const countY = (await page.locator(".books-count").boundingBox())!.y;
   const fieldY = (await field.boundingBox())!.y;
-  const presetsY = (await page.getByRole("heading", { name: "Presets", exact: true }).boundingBox())!.y;
+  const booksY = (await page.locator(".manage-books").boundingBox())!.y;
   expect(fieldY).toBeGreaterThan(countY);
-  expect(fieldY).toBeLessThan(presetsY);
+  expect(fieldY).toBeLessThan(booksY);
 
   const core = corpus.catalog.sources.find((row: any) => row.id === "core-rulebook")!;
   await field.fill("core rulebook");
@@ -803,14 +785,14 @@ installedTest("Manage books has the Find a book field above Presets, and a searc
   await expect(page.locator(`.book-directory-item[data-book-id="${core.id}"]`)).toBeVisible();
   // Only the groups that hold a match are in the page.
   const tiersOfMatches = new Set(matches.map((row: any) => row.category));
-  await expect(page.locator(".book-tier")).toHaveCount(tiersOfMatches.size);
+  await expect(page.locator(".manage-head")).toHaveCount(tiersOfMatches.size);
   // The presets are still there, and they still act on every book (the bulk change is the page's).
   await expect(page.getByRole("button", { name: "Paizo Rulebooks", exact: true })).toBeVisible();
 
   await manageStatus(page).getByRole("button", { name: "Clear", exact: true }).click();
   await expect(field).toHaveValue("");
   await expect(page).toHaveURL(/#\/books\/manage$/);
-  await expect(page.locator(".book-tier").first()).toBeVisible();
+  await expect(page.locator(".manage-head")).toHaveText(/^Rulebooks/);
 });
 
 installedTest("Ticking a checkbox inside a filtered view changes the count line, which still counts all books", async ({ page }) => {
@@ -819,17 +801,17 @@ installedTest("Ticking a checkbox inside a filtered view changes the count line,
   await waitReady(page);
   const core = corpus.catalog.sources.find((row: any) => row.id === "core-rulebook")!;
   const line = page.locator(".books-count");
-  await expect(line).toHaveText(`${count(paizoBooks.length)} of ${count(allBooks.length)} books active`);
+  await expect(line).toHaveText(activeLine(paizoBooks.length));
   const box = page.locator(`.book-directory-item[data-book-id="${core.id}"]`)
     .getByRole("checkbox", { name: `Active ${core.title}`, exact: true });
   await expect(box).toBeChecked();
   await box.uncheck();
-  await expect(line).toHaveText(`${count(paizoBooks.length - 1)} of ${count(allBooks.length)} books active`);
+  await expect(line).toHaveText(activeLine(paizoBooks.length - 1));
   // The search is where it was, and Back keeps the page.
   await expect(manageField(page)).toHaveValue("core rulebook");
   await expect(page).toHaveURL(/q=core%20rulebook$/);
   await box.check();
-  await expect(line).toHaveText(`${count(paizoBooks.length)} of ${count(allBooks.length)} books active`);
+  await expect(line).toHaveText(activeLine(paizoBooks.length));
 });
 
 installedTest("A topic page is shown while a book of any listed rule is on (#989)", async ({ page }) => {

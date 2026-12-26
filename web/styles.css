@@ -615,6 +615,13 @@ progress {
   margin-bottom: var(--space-3);
 }
 
+/* The panel is the box already. */
+.install-panel .error {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
 .install-panel .btn {
   width: 100%;
 }
@@ -650,154 +657,315 @@ progress {
   overflow-wrap: break-word;
 }
 
-.settings-section {
-  margin-bottom: var(--space-5);
-}
+/* ---- Settings, About and Diagnostics (#1165) ---------------------------------------------- */
 
-/* A value whose text changes when an answer arrives keeps the height of its longest text: the
-   longest text sits invisible in the same grid cell, so the row never resizes (#666). */
-.reserve-text {
-  display: grid;
-}
-
-.reserve-text::after {
-  content: attr(data-reserve);
-  grid-area: 1 / 1;
+/* The page shows when it knows which rows its first box has, so that nothing moves (#666). */
+.settings-page.is-asking {
   visibility: hidden;
 }
 
-.reserve-text > * {
-  grid-area: 1 / 1;
+.settings-page > h1 {
+  margin-block: 0 var(--space-2);
+  font-size: 1.625rem;
+}
+
+.settings-page > h1:first-child {
+  margin-block-start: var(--space-3);
+}
+
+.settings-page > h1:focus-visible {
+  outline: 0;
+}
+
+.settings-page h2 {
+  margin: var(--space-3) 0.125rem 0.4rem;
+  font-size: 1.0625rem;
+  line-height: 1.2;
+}
+
+.settings-page h2 > small {
+  margin-inline-start: var(--space-1);
+  color: var(--ink-muted);
+  font: 400 0.8125rem var(--font-text);
+}
+
+.settings-page .tool-rows {
+  margin-block: 0;
+}
+
+.settings-page .tool-row-value {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-page .tool-row b {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The first box can take the focus when the header action opens it. */
+.settings-first:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.settings-page .tool-segments-beside > div {
+  flex-basis: 13rem;
+}
+
+/* A page that leaves the app has the icon of a new tab in the place of the chevron. */
+.settings-page .tool-row-chevron > svg {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin-block: auto;
+}
+
+.way-back {
+  margin: 0;
+}
+
+.way-back > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-block-size: var(--touch);
+  margin-inline-start: -0.3rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.way-back > a:hover {
+  text-decoration: underline;
+}
+
+.way-back-icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  transform: scaleX(-1);
+}
+
+/* An update that waits, or damaged files: the words, and the button that acts on them. */
+.update-row {
+  padding-block: 0.4rem;
+}
+
+.update-row > .tool-row-name {
+  flex-basis: 9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-row > .btn {
+  margin-inline-start: auto;
+}
+
+.update-row > progress {
+  flex: 1 0 100%;
+}
+
+.update-row :focus-visible:not(button, summary) {
+  outline: 0;
+}
+
+.update-error {
+  flex: 1 0 100%;
+}
+
+.update-error > p {
+  margin: 0;
+}
+
+.update-error > .error {
+  margin-block: var(--space-1);
+}
+
+.tool-row > .recovery-details,
+.update-error > .recovery-details {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+/* What a release changed: one row until the reader opens it. */
+.release-notes {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.tool-rows > .release-notes,
+.notes-pending > .release-notes {
+  margin-block-start: -1px;
+  padding-inline: var(--space-3);
+  border-block-start: var(--border);
+}
+
+.notes-pending > .release-notes {
+  visibility: hidden;
+}
+
+.release-notes > summary {
+  color: var(--accent);
+}
+
+.release-notes > summary:focus-visible {
+  outline-offset: -3px;
+}
+
+:is(.release-notes, .sheet-notes) ul {
+  margin: 0 0 var(--space-3);
+  padding-inline-start: 1.1rem;
+}
+
+:is(.release-notes, .sheet-notes) li + li {
+  margin-block-start: 0.3rem;
+}
+
+.settings-page :is(.release-notes, .sheet-notes) h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font: 600 1rem/1.2 var(--font-text);
+}
+
+.settings-page .release-notes > summary + h3,
+.settings-page .sheet-notes > h3:first-child {
+  margin-block-start: 0;
+}
+
+:is(.release-notes, .sheet-notes) h3 > .muted {
+  font-weight: 400;
+}
+
+.sheet-notes {
+  padding-block-end: var(--space-3);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.sheet-notes > p {
+  margin: 0 0 var(--space-2);
+}
+
+.settings-page .tool-sheet-head > h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+}
+
+.settings-page .tool-sheet-body > p {
+  margin: 0 0 var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.tool-sheet-foot:empty {
+  display: none;
+}
+
+.sheet-close {
+  display: grid;
+  place-items: center;
+  inline-size: var(--touch);
+  block-size: var(--touch);
+  margin-inline-end: -0.5rem;
+  padding: 0;
+  border: 0;
+  color: var(--ink-muted);
+  background: none;
+  cursor: pointer;
+}
+
+.sheet-close > svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+/* What a backup changes: a value goes below its name without the room. */
+.sheet-facts {
+  margin: 0 0 var(--space-3);
+  font-size: 0.9375rem;
+}
+
+.sheet-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: var(--border);
+}
+
+.sheet-facts dt {
+  color: var(--ink-muted);
+}
+
+.sheet-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .diagnostics-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
 }
 
-/* Diagnostics: the text that Copy puts on the clipboard, wrapped to the screen. */
-.diagnostics-section pre {
+.diagnostics-page > .muted {
+  margin: 0.4rem 0 0;
+  font-size: 0.9375rem;
+}
+
+.diagnostics-page > :is(section, .undo-line) {
+  max-width: var(--measure);
+}
+
+/* The text that Copy puts on the clipboard, wrapped to the screen. */
+.diagnostics-page pre {
   margin: 0;
-  padding: var(--space-3);
-  background: var(--surface-2);
+  padding: 0.6rem var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  font: 0.875rem/1.5 var(--font-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Parallel sections keep each release, check result and action together. */
-.update-row {
-  margin-bottom: var(--space-3);
-  padding: var(--space-4);
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 22rem) {
+  .settings-page .tool-segments-beside > div {
+    flex-basis: 100%;
+  }
 }
 
-.update-row h3,
-.update-row p {
-  margin: 0;
-}
+@media (min-width: 64rem) {
+  .settings-page > h1 {
+    font-size: 2rem;
+  }
 
-.update-row p:not(:empty),
-.update-row .btn,
-.update-row progress {
-  margin-top: var(--space-2);
-}
-
-.update-row p,
-.update-check .muted,
-#set-updates > .muted {
-  font-size: var(--step--1);
-}
-
-.update-row p {
-  text-wrap: pretty;
-}
-
-.update-row strong,
-.update-row p[role="status"] {
-  font-size: var(--step-0);
-}
-
-.update-row strong {
-  color: var(--accent);
-}
-
-.update-row .install-panel {
-  border: 0;
-  padding: 0;
-}
-
-.update-row .btn {
-  width: auto;
-  max-width: 100%;
-}
-
-/* What a release changed: one quiet line in the row until the reader opens it. */
-.release-notes {
-  font-size: var(--step--1);
-}
-
-.release-notes > summary {
-  font-weight: 600;
-}
-
-.release-notes ul {
-  margin: 0 0 var(--space-3);
-  padding-inline-start: var(--space-4);
-}
-
-.release-notes li + li {
-  margin-top: var(--space-1);
-}
-
-.release-notes h4 {
-  margin: var(--space-3) 0 var(--space-1);
-  font-size: inherit;
-}
-
-.release-notes > summary + h4 {
-  margin-top: 0;
-}
-
-.release-notes h4 .muted {
-  font-weight: 400;
-}
-
-.shell-pending {
-  visibility: hidden;
-}
-
-.version-arrow {
-  margin-inline: var(--space-1);
-  vertical-align: text-bottom;
-}
-
-.update-row .status:empty {
-  min-height: 0;
-}
-
-/* The Updates heading can take focus when the header action opens this section. */
-#set-updates:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
-}
-
-.update-check {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
+  .settings-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 2.5rem;
+    align-items: start;
+  }
 }
 
 /* ---- Legal text and tables --------------------------------------------------------------- */
 
+/* An address breaks after a slash (`<wbr>`), and a word only when it is longer than the line. */
+.legal-page > * {
+  max-width: var(--measure);
+}
+
+.legal-page > .page-index {
+  max-width: none;
+}
+
+.legal-page > h1 {
+  margin-block-start: 0;
+}
+
 .legal-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-family: var(--font-text);
   font-size: var(--step--1);
   line-height: 1.5;
@@ -822,7 +990,7 @@ progress {
 
 .legal-list li {
   margin-bottom: var(--space-3);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .data-table {
@@ -844,6 +1012,15 @@ progress {
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
+}
+
+/* Three columns do not fit a phone with large text: the table scrolls, and its words stay whole. */
+.table-wrap > .data-table tr > :first-child {
+  min-inline-size: 7rem;
+}
+
+.table-wrap > .data-table caption {
+  padding-inline: var(--space-2);
 }
 
 .data-table thead th {
@@ -2186,7 +2363,7 @@ mark {
   inset: calc((var(--touch) - 1lh) / -2) -0.35rem;
 }
 
-/* A plain text link on its own line (the colophon's legal line, the diagnostics way back) keeps
+/* A plain text link on its own line (the colophon's legal line) keeps
    the 44 px target through the same larger hit area. */
 .touch-link {
   position: relative;
@@ -4365,7 +4542,8 @@ mark {
    so this adds the bar's own height. */
 .entry [data-class-section],
 .entry:has(> :is(.page-index, .page-side)) > .rich :is(h2, h3, h4, h5, h6, p[id]),
-.entry:has(> :is(.page-index, .page-side)) #rel-traits {
+.entry:has(> :is(.page-index, .page-side)) #rel-traits,
+.legal-page h2 {
   scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
 }
 
@@ -5859,57 +6037,104 @@ ol.book-rows a > span {
   font-weight: 400;
 }
 
-/* A chapter page reads at the page width, not in the narrower contents column. First-level
-   sections are headings; deeper levels are plain, indented lists with no disclosure. */
+/* A chapter page: one text, with the index of a long page. */
 .chapter-page > h1 {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-1);
 }
 
-.chapter-sections {
-  margin-top: var(--space-5);
+.chapter-text {
+  max-width: var(--measure);
+  /* The page keeps the reader's place itself while texts come above it (`views/chapter.rs`). */
+  overflow-anchor: none;
 }
 
-.chapter-section + .chapter-section {
-  margin-top: var(--space-5);
+.chapter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  margin-block: var(--space-5) var(--space-1);
 }
 
-.chapter-section > h2 {
-  margin: 0 0 var(--space-2);
-  font-family: var(--font-display);
-  font-size: var(--step-1);
-  font-weight: 600;
-}
-
-.chapter-section > h2 a,
-.chapter-list a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-}
-
-.chapter-list {
-  list-style: none;
-  margin: 0;
-  padding-left: var(--space-4);
-  border-left: 2px solid var(--line);
-}
-
-.chapter-list > li {
-  padding: 0 0 var(--space-1) var(--space-3);
-}
-
-.chapter-list > li > span {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-}
-
-.chapter-list .chapter-list {
+.chapter-text > .rich > .chapter-head:first-child {
   margin-top: var(--space-1);
 }
 
-.chapter-own {
-  margin: 0 0 var(--space-4);
+.chapter-read.has-index .chapter-text :is(h2, h3, h4, h5, h6, p[id]) {
+  scroll-margin-top: calc(var(--index-bar-h) + var(--space-1));
+}
+
+.chapter-head > :is(h2, h3, h4, h5, h6) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.chapter-head > h2 {
+  font-size: 1.375rem;
+}
+
+.chapter-head > h3 {
+  font-size: 1.1875rem;
+}
+
+.chapter-head > :is(h4, h5, h6) {
+  font-size: 1.0625rem;
+}
+
+/* The whole heading is the way to its entry. The padding makes the line a full target and takes no
+   room of its own. */
+.chapter-head a {
+  display: inline-block;
+  margin-block: -0.5rem;
+  padding-block: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.chapter-head a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.chapter-head > .muted {
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+/* The place of a text that is still to come. It is about as long as most sections are, so that the
+   headings below it do not run through the view. */
+.chapter-wait {
+  height: 70vh;
+}
+
+@media print {
+  .chapter-wait {
+    display: none;
+  }
+}
+
+@media (min-width: 64rem) {
+  .chapter-read.has-index {
+    display: grid;
+    grid-template: none / min(17rem, 28%) minmax(0, 1fr);
+    gap: 0 var(--space-6);
+    margin-top: var(--space-4);
+  }
+
+  .chapter-read > .page-index {
+    align-self: stretch;
+    contain: size;
+    position: static;
+    margin: 0;
+  }
+
+  .chapter-page:has(.has-index) > .book-bar {
+    margin-inline-start: calc(min(17rem, 28%) + var(--space-6));
+  }
 }
 
 /* The saved place in a book, under the meta line. The link is the 44 px target. */
@@ -6365,22 +6590,6 @@ input::placeholder {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.series-head-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-}
-.series-head-row .series-head {
-  flex: 1 1 min(10rem, 100%);
-  min-width: 0;
-}
-.series-bulk {
-  flex: none;
-  margin-inline-start: auto;
-  padding-inline: var(--space-1);
-  font-size: var(--step--1);
-}
 .adventure-group > .series-body,
 .adventure-series > .series-body,
 .adventure-season > .series-body {
@@ -6426,34 +6635,201 @@ input::placeholder {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* Active books (#/books/active): a head row with Done, a count line, preset rows, then toggle rows.
-   A toggle row is a whole-row label that holds a native checkbox (DESIGN.md, Toggles). */
-.head-row {
+/* Manage books (#1184): the presets, the groups and sharing, then the books of one group. A phone
+   shows one of the two; from 64rem they stand side by side. */
+.manage-bar {
+  /* The page's side padding at each width (`main`), so the ground ends at the screen edge. */
+  --bleed: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin-inline: calc(-1 * var(--bleed));
+  padding: var(--space-1) var(--bleed);
+  border-block-end: var(--border);
+  background: var(--bg);
+}
+@media (min-height: 30rem) {
+  .manage-bar {
+    position: sticky;
+    top: var(--pinned-top);
+    z-index: 4;
+  }
+}
+/* The count goes below a long name. Done goes below both only where the text is very large. */
+.manage-title {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+.manage-bar h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--step-1);
+}
+.manage-bar h1:focus {
+  outline: none;
+}
+.manage-bar .text-btn {
+  margin-inline: auto calc(-1 * var(--space-2));
+}
+.manage-back {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  margin-inline: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  color: var(--accent);
+}
+.manage-back-chevron {
+  width: 1.5rem;
+  height: 1.5rem;
+  transform: rotate(180deg);
+}
+.books-count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.manage-title .books-count {
+  font-size: var(--step--1);
+}
+.manage-parts h2 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--step-1);
+}
+.manage-parts h2:focus {
+  outline: none;
+}
+.manage-parts :is(h2, h3) small {
+  color: var(--ink-muted);
+  font: 400 var(--step--1)/1.3 var(--font-text);
+  font-variant-numeric: tabular-nums;
+}
+.manage-parts ul {
+  list-style: none;
+  padding: 0;
+}
+.manage-find {
+  padding-block-start: var(--space-3);
+}
+.manage-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.manage-find-row > .book-find {
+  flex: 1 1 11rem;
+}
+.manage-find .search-field input {
+  background: var(--surface);
+}
+.manage-find + .manage-sets > section:first-child > h2 {
+  margin-block-start: var(--space-3);
+}
+.manage-list {
+  margin: 0;
+}
+.manage-list > li {
+  break-inside: avoid;
+}
+.manage-list > li:first-child {
+  border-top: 0;
+}
+.manage-parts .manage-head {
+  margin-block-end: 0;
+  padding-block-end: var(--space-1);
+  border-block-end: 1px solid var(--control-edge);
+}
+.manage-series-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
-  max-width: var(--book-column);
+  gap: 0 var(--space-3);
+  margin-block-start: var(--space-3);
+  border-block-end: 1px solid var(--control-edge);
 }
-/* Done drops below the title only where the longest word does not fit beside it. */
-.head-row h1 {
-  flex: 1 1 11rem;
-  flex-basis: min-content;
+.manage-series-head > :is(h2, h3) {
+  flex: 1 1 min(12rem, 100%);
   min-width: 0;
+  margin: 0;
+  font-size: var(--step-0);
 }
-.head-row h1:focus {
+.manage-series-head > .text-btn {
+  margin-inline-end: calc(-1 * var(--space-2));
+  font-size: var(--step--1);
+}
+/* The name opens the group, and its target is the whole row but the switch. */
+.manage-group > a {
+  color: inherit;
+  text-decoration: none;
+}
+.manage-group > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.manage-group > a:focus-visible {
   outline: none;
 }
-.books-count {
-  max-width: var(--book-column);
-  margin: 0 0 var(--space-3);
-  font-variant-numeric: tabular-nums;
+.manage-group > a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
-.books-save-note {
-  max-width: var(--book-column);
-  margin: calc(var(--space-2) * -1) 0 var(--space-3);
-  font-size: var(--text-sm);
+.manage-group:has(> a:active) {
+  background: var(--surface-2);
+}
+@media (hover: hover) {
+  .manage-group:hover {
+    background: var(--surface-2);
+  }
+}
+/* A pointer that just misses the switch still means the switch. */
+.manage-group > .tool-switch {
+  z-index: 1;
+  cursor: pointer;
+}
+.manage-group > .tool-switch::before {
+  content: "";
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+}
+@media (max-width: 30rem) {
+  .manage-bar {
+    --bleed: var(--space-3);
+  }
+}
+@media (min-width: 48rem) {
+  .manage-bar {
+    --bleed: var(--space-5);
+  }
+}
+@media (min-width: 64rem) {
+  .manage-bar {
+    border-block-end: 0;
+  }
+  .manage-bar h1 {
+    font-size: var(--step-3);
+  }
+  .manage-parts {
+    display: grid;
+    grid-template: "sets find" auto "sets books" 1fr / 23rem minmax(0, 1fr);
+    column-gap: 2.5rem;
+  }
+  .manage-find { grid-area: find; }
+  .manage-sets { grid-area: sets; }
+  .manage-books { grid-area: books; }
+  .manage-list {
+    columns: 2;
+    column-gap: 2.5rem;
+  }
+  .manage-group:has(> a[aria-current]) {
+    background: var(--surface-2);
+    box-shadow: inset 3px 0 var(--accent);
+  }
 }
 .text-btn {
   display: inline-flex;
@@ -6471,55 +6847,8 @@ input::placeholder {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-.head-row .text-btn {
-  flex: none;
-  margin-inline-start: auto;
-  margin-inline-end: calc(-1 * var(--space-2));
-}
-.preset-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  max-width: var(--book-column);
-}
-.preset-list li {
-  border-bottom: var(--border);
-}
-.preset-list li:first-child {
-  border-top: var(--border);
-}
-.preset-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-3);
-  width: 100%;
-  min-height: var(--touch);
-  padding: 0 var(--space-2);
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.preset-row:hover {
-  background: var(--surface-2);
-}
-.preset-row[aria-pressed="true"] {
-  background: var(--surface-2);
-  font-weight: 600;
-}
-.preset-name {
-  flex: 1 1 min(9rem, 100%);
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-.preset-size {
-  flex: none;
-  margin-inline-start: auto;
+.preset-row > .tool-row-value {
   color: var(--ink-muted);
-  font-size: var(--step--1);
   font-variant-numeric: tabular-nums;
 }
 .preset-mark {
@@ -6530,6 +6859,7 @@ input::placeholder {
 }
 .undo-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   /* It does not grow with large text, which needs the width at 320 px. */
@@ -6574,29 +6904,21 @@ html:has(.home-undo.has-status) {
     scroll-padding-bottom: calc(var(--nav-h) + var(--touch) + var(--space-5) + env(safe-area-inset-bottom));
   }
 }
-/* Share a book set (#408): a disclosure on Manage books (#504) with the code, Copy and the field,
-   and the question that a code or a link opens. Same rhythm as the presets: a `--book-column` column, hairlines,
-   44 px targets, no card or tint. */
+/* Share a book set (#408): two rows on Manage books (#504), one with the code and its two buttons and
+   one with the field, and the question that a code or a link opens. */
 .share-set {
-  max-width: var(--book-column);
-  border-block: var(--border);
-  margin-block: var(--space-3);
+  margin-block: var(--space-4) var(--space-3);
 }
-.share-set > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch);
+.share-set summary {
   color: var(--accent);
-  font-weight: 600;
   cursor: pointer;
   list-style: none;
 }
-.share-set > summary::-webkit-details-marker {
+.share-set summary::-webkit-details-marker {
   display: none;
 }
 .share-body {
-  padding-block: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 .share-body > p {
   margin: 0 0 var(--space-3);
@@ -6625,6 +6947,10 @@ html:has(.home-undo.has-status) {
 .share-note {
   min-height: 1.5em;
   margin: 0 0 var(--space-3);
+}
+.share-note:empty {
+  min-height: 0;
+  margin: 0;
 }
 .share-form label {
   display: block;
@@ -6677,8 +7003,9 @@ html:has(.home-undo.has-status) {
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: 3.5rem;
-  padding: var(--space-2) 0;
+  min-height: var(--touch);
+  padding: var(--space-1) 0;
+  line-height: 1.3;
   cursor: pointer;
 }
 .toggle-row:hover {
@@ -6691,19 +7018,16 @@ html:has(.home-undo.has-status) {
   margin: 0;
   accent-color: var(--accent);
 }
-.toggle-row .book-card-text {
+.toggle-name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.toggle-row .cat-name {
-  display: block;
-  font: 600 var(--step-0)/var(--leading-tight) var(--font-text);
-}
-.toggle-row .cat-blurb {
-  display: block;
-  margin: var(--space-1) 0 0;
+.toggle-date {
+  flex: none;
   color: var(--ink-muted);
   font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
 }
 .book-off-line {
   max-width: var(--book-column);
@@ -6931,12 +7255,37 @@ html:has(.home-undo.has-status) {
     max-width: calc(min(17rem, 28%) + var(--space-6) + var(--measure));
   }
 
-  .entry > :is(.page-index, .page-side) {
+  .entry > :is(.page-index, .page-side),
+  .legal-page:has(> .page-index) > .page-index {
     grid-area: 4 / 1 / span 40;
     align-self: stretch;
     contain: size;
     position: static;
     margin: 0;
+  }
+
+  /* The legal page has the way back and the title above its index. */
+  .legal-page:has(> .page-index) {
+    display: grid;
+    grid-template: none / min(17rem, 28%) minmax(0, 1fr);
+    gap: 0 var(--space-6);
+  }
+
+  .legal-page:has(> .page-index) > * {
+    grid-area: auto / 2;
+    inline-size: 100%;
+  }
+
+  .legal-page:has(> .page-index) > .way-back {
+    grid-area: 1 / 1 / auto / -1;
+  }
+
+  .legal-page:has(> .page-index) > h1 {
+    grid-area: 2 / 1 / 4 / -1;
+  }
+
+  .legal-page > .page-index + section > h2 {
+    margin-block-start: 0;
   }
 
   .page-index-bar {
@@ -7788,10 +8137,6 @@ html:has(.home-undo.has-status) {
   }
 }
 
-.settings-install p {
-  margin: 0 0 var(--space-3);
-}
-
 /* The brand never shrinks on its own; the two rules below let it give way. */
 .app-header .brand {
   flex: none;
@@ -8263,7 +8608,7 @@ html:has(.quick-search[open]) {
 
 /* Find a book (#587): one labelled search field. On Books it shares the filter row with
    `Manage books ›`, at full width on a phone and at most 22rem from 48rem; on Manage books it
-   has its own block above the presets. The status line under it holds the match count and
+   stands over the lists. The status line under it holds the match count and
    `Clear`, and takes no room while no search is on. */
 .book-find-row {
   align-items: flex-end;
@@ -8288,10 +8633,6 @@ html:has(.quick-search[open]) {
   appearance: none;
 }
 
-.book-find-block {
-  margin: var(--space-3) 0 0;
-}
-
 .book-find-status {
   min-height: 0;
   margin: 0;
@@ -8306,10 +8647,6 @@ html:has(.quick-search[open]) {
 @media (min-width: 48rem) {
   .book-find {
     flex: 0 1 22rem;
-  }
-
-  .book-find-block .book-find {
-    max-width: 22rem;
   }
 }
 
@@ -9004,7 +9341,7 @@ label.choice-row {
    the column) plus main's own `--space-5` padding. The background and the border stay
    full-bleed. The safe-area insets still apply as a floor.
 
-   Pages at the reading measure (Settings, Legal, the installer) keep their line length but
+   Pages at the reading measure (the installer) keep their line length but
    start at the same left edge: `main` is left-aligned inside the `--wide` column instead of
    centred. The footer paragraphs do the same. A `--wide` main is unchanged, because its
    offset equals the one the auto margin gave it. */
@@ -9098,18 +9435,18 @@ label.choice-row {
   text-decoration: none;
 }
 
-:is(.tool-page, .encounter-list) {
+:is(.tool-page, .encounter-list, .settings-page) {
   /* What the navigation covers at the bottom. */
   --tab-bar: 0rem;
 }
 
 @media (max-width: 47.99rem) {
-  :is(.tool-page, .encounter-list) {
+  :is(.tool-page, .encounter-list, .settings-page) {
     --tab-bar: calc(var(--nav-h) + env(safe-area-inset-bottom));
   }
 }
 
-.tool-page [hidden] {
+:is(.tool-page, .settings-page) [hidden] {
   display: none;
 }
 
@@ -9119,7 +9456,7 @@ label.choice-row {
 }
 
 /* The ground of a control under the pointer and of a pressed one: a step from the ground it stands on. */
-:is(.tool-page, .encounter-list) {
+:is(.tool-page, .encounter-list, .settings-page) {
   --wash: var(--surface-2);
 }
 
@@ -9275,9 +9612,23 @@ button.cast-cell:enabled:active,
   background: var(--accent-ink);
 }
 
+/* Some of a group is on: a bar in the middle, in the color of on. */
+.tool-switch:indeterminate {
+  border-color: var(--accent);
+}
+
+.tool-switch:indeterminate::after {
+  inset-block-start: 0.5rem;
+  inset-inline-start: calc(50% - 0.625rem);
+  inline-size: 1.25rem;
+  block-size: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--accent);
+}
+
 @media (forced-colors: active) {
   .tool-switch::after { background: ButtonText; }
-  .tool-switch:checked::after { background: Highlight; }
+  .tool-switch:is(:checked, :indeterminate)::after { background: Highlight; }
 }
 
 .tool-step {
@@ -12279,15 +12630,6 @@ button.cast-cell:enabled {
   .home-page h2:not(.sub-head) {
     font-size: var(--step-1);
   }
-  .update-row {
-    padding: var(--space-3);
-    margin-bottom: var(--space-2);
-  }
-  .update-row p:not(:empty),
-  .update-row .btn,
-  .update-row progress {
-    margin-top: var(--space-1);
-  }
 }
 
 /* Search sidebar: reuse native accent checkboxes in compact choice-row layout. */
@@ -12464,10 +12806,6 @@ button.cast-cell:enabled {
 
 .chain-legend[hidden] {
   display: none;
-}
-
-.active-books > section {
-  max-width: var(--book-column);
 }
 
 .install-ios-note {

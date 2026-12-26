@@ -8,6 +8,7 @@
 //! `browse::BrowseKind`, whose single-choice menus open a new page.
 
 use crate::encounter::Cr;
+use crate::facets::{facet_label, sort_facet_pairs, template_cr_text};
 use crate::fmt;
 use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{Names, RowFacets, needle};
@@ -32,7 +33,6 @@ use crate::views::filter_menu::{
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::scope::{FilterPill, Scope};
-use crate::views::search::{facet_label, sort_facet_pairs, template_cr_text};
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, FeatPrerequisites};

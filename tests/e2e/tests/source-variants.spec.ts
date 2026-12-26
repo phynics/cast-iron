@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus, goOffline } from "./fixtures";
-import { latestPrintingGroups, listLetters, memberBooks, installLibrary, offNotice, openBookGroups, waitControlled, waitResults } from "./helpers";
+import { latestPrintingGroups, listLetters, memberBooks, installLibrary, offNotice, openManagedGroup, waitControlled, waitResults } from "./helpers";
 
 const corpus = loadCorpus();
 /**
@@ -69,8 +69,7 @@ test("Source variants retain distinct entries in browse and search after book fi
   for (const stub of variants) await expect(searchGroup.locator(`a[href="#/entry/${stub.id}"]`)).toBeVisible();
   const disabled = variants[0].source;
   const source = corpus.catalog.sources.find((candidate) => candidate.id === disabled)!;
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await page.getByRole("checkbox", { name: `Active ${source.title}`, exact: true }).uncheck();
   await expect(page.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeDisabled();
   await page.goto(`#/search?q=${encodeURIComponent(title)}&kind=${kind}`);

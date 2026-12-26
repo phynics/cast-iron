@@ -128,7 +128,7 @@ fn a_new_device_gets_everything_and_a_second_restore_changes_nothing() {
             "Fractional bonuses: 2 classes",
             "Encounters: Kept for a newer app version",
             "Automatic update check: Off",
-            "Spell row density: Compact",
+            "Spell rows: Compact",
             "Theme: Dark",
         ]
     );

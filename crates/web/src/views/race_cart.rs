@@ -31,7 +31,7 @@ use crate::views::filter_menu::{
 };
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
-use crate::views::page_index::PageIndex;
+use crate::views::page_index::{Page, PageIndex};
 use crate::views::race_card::{CardName, race_card};
 use crate::views::race_traits::TraitTexts;
 use crate::views::related::{RACE_PANEL, attached_body, source_title};
@@ -840,7 +840,7 @@ impl RacePage {
         });
         let index = live(move || {
             let data = self.data();
-            view! { <PageIndex id=data.id.clone() book=data.book.clone() rows=rows.get() out=None /> }
+            view! { <PageIndex page=Page::Entry { id: data.id.clone(), book: data.book.clone() } rows=rows.get() /> }
                 .into_fresh()
         });
         view! {

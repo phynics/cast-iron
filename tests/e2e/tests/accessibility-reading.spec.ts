@@ -230,8 +230,8 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
     }, [x, cy]);
   };
   await page.goto("#/settings/diagnostics");
-  await expect(page.getByRole("link", { name: "Back to Settings" })).toBeVisible();
-  expect(await reaches(page.getByRole("link", { name: "Back to Settings" }))).toEqual({ above: true, below: true });
+  await expect(page.getByRole("link", { name: "About Cast Iron" })).toBeVisible();
+  expect(await reaches(page.getByRole("link", { name: "About Cast Iron" }))).toEqual({ above: true, below: true });
   await page.goto("#/browse/book/core-rulebook");
   const legal = page.locator("footer.colophon").getByRole("link", { name: "Legal and attribution" });
   await expect(legal).toBeVisible();
@@ -312,15 +312,6 @@ test("Keyboard and touch readers keep the tab bar and stat values usable at 200 
     await expect(nav.locator('a[aria-current="page"]')).toHaveCount(1);
   };
   const labelWidth = () => page.locator('nav[aria-label="Primary"] .nav-label').first().evaluate((el) => el.getBoundingClientRect().width);
-
-  // A fact's term sits above its value on a phone at normal size, as before the flex rows.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("#/settings");
-  await expect(page.locator("h1")).toBeVisible();
-  const row = page.locator(".facts > div").first();
-  await expect(row).toBeVisible();
-  const [term, value] = await Promise.all([row.locator("dt").boundingBox(), row.locator("dd").boundingBox()]);
-  expect(value!.y, "a Settings fact stacks its value under its term at 390 px").toBeGreaterThanOrEqual(term!.y + term!.height - 0.5);
 
   const viewports = [{ width: 390, height: 844 }, { width: 320, height: 700 }];
   const pages = [
@@ -429,7 +420,7 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
   await page.emulateMedia({ colorScheme: null });
 
   // L2: the storage request answers. Chromium refuses it in tests; the answer is a status line.
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   const request = page.getByRole("button", { name: "Request persistent storage" });
   await expect(request).toBeVisible();
   const status = page.getByTestId("storage-request-status");
@@ -437,9 +428,9 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
   await expect(status).toHaveText("");
   await request.focus();
   await page.keyboard.press("Enter");
-  await expect(status).toHaveText(/^(Granted\. The browser will not clear|Not granted\. On iPhone, add Cast Iron to the Home Screen)/);
+  await expect(status).toHaveText(/^(Granted\. The browser will not clear|Not granted, so the browser may clear .* add Cast Iron to the Home Screen)/);
   if (/^Not granted/.test(await status.innerText())) await expect(request).toBeFocused();
-  else await expect(status).toBeFocused();
+  else await expect(page.locator("#storage-persistent")).toBeFocused();
 });
 
 test("Manage books leaves the focus on a control that the reader focused as the page opened", async ({ page }) => {
@@ -499,13 +490,13 @@ test("Keyboard focus stays on the page when a press takes its button away or kee
   await expect(preset("Paizo Everything")).toBeFocused();
   await expect(preset("Paizo Everything")).toHaveAttribute("aria-pressed", "true");
 
-  // Settings: a busy button ignores presses and keeps the focus.
-  await page.goto("#/settings");
+  // About: a busy button ignores presses and keeps the focus.
+  await page.goto("#/settings/about");
   const check = page.getByRole("button", { name: "Check now", exact: true });
   await expect(check).toBeEnabled();
   await check.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("update-status")).toHaveText("The library is up to date.");
+  await expect(page.getByTestId("update-status")).toHaveText("Up to date today");
   await expect(check).toBeEnabled({ timeout: 40_000 });
   await expect(check).toBeFocused();
   const verify = page.getByRole("button", { name: "Verify library", exact: true });
@@ -653,8 +644,8 @@ test("Large text gives a field and a name the room that the control beside it to
   // Manage books: the presets, and a code of nine characters.
   await page.goto("#/books/manage");
   await expect(page.locator(".preset-row").first()).toBeVisible();
-  expect(await cut(".preset-name")).toEqual([]);
-  await page.locator(".share-set > summary").click();
+  expect(await cut(".preset-row > .tool-row-name")).toEqual([]);
+  await page.locator(".share-take > summary").click();
   const code = page.getByRole("textbox", { name: "Enter a code" });
   await code.fill("ABC123XYZ");
   expect(await code.evaluate((el) => el.scrollWidth - el.clientWidth), "the whole code shows").toBeLessThanOrEqual(1);

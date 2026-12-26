@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, installLibrary, openBookGroups, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, installLibrary, openManagedGroup, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 /** A row that opens a sheet or acts. Its name goes on with its note and its value. */
@@ -833,7 +833,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   try {
     await server.overlay(replacement.dir);
     await context.setOffline(false);
-    await page.goto("#/settings");
+    await page.goto("#/settings/about");
     await button(page, "Check now").click();
     await button(page, "Download library update").click();
     await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);
@@ -1248,8 +1248,7 @@ test("The page of a weapon keeps a form with input, names the character and serv
   // The reader looks at the weapon, so its book can be off. The picker has only the books that are on.
   await page.goto("#/entry/ref/eq-weapon/halfling-stitched-sling");
   const book = (await page.locator(".entry-meta .meta-link").nth(1).innerText()).trim();
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book);
   const active = page.getByRole("checkbox", { name: `Active ${book}`, exact: true });
   await active.uncheck();
   await expect(active).not.toBeChecked();

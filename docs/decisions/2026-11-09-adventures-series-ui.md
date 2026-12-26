@@ -1,8 +1,8 @@
 ---
 title: "Adventures series UI"
 date: 2026-11-09
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-manage-books-is-groups-first"]
 issues: [159]
 prs: []
 area: ui

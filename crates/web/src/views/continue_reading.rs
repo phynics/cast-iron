@@ -99,6 +99,7 @@ mod tests {
             entry_id: EntryId::parse(entry).unwrap(),
             read_at,
             place: None,
+            chapter: None,
         }
     }
 

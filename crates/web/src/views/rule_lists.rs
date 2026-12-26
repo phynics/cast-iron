@@ -4,6 +4,7 @@
 //! The page filters in place as a kind's list does ([`crate::views::live_list`]): the route holds the
 //! choices and the name, and the page reads them without being rebuilt.
 
+use crate::facets::facet_label;
 use crate::fmt;
 use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
@@ -12,7 +13,6 @@ use crate::views::browse::focus_heading_later;
 use crate::views::filter_menu::{MenuSpec, MenuState, one_open};
 use crate::views::live_list::{Facets, LoadedFacets, RouteWith, menu};
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
-use crate::views::search::facet_label;
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::rule_lists::RuleLists;

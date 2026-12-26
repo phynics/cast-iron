@@ -38,6 +38,7 @@ test("From 48rem up the install screen starts at the brand's left edge", async (
 test("Representative rules dataset installs completely", async ({ page }) => {
   await page.goto("./");
   await expect(page.getByRole("heading", { name: "Install the rules library" })).toBeVisible();
+  await expect(page.getByText(/works without a connection|use it offline/)).toHaveCount(1);
   await expect(page.getByTestId("download-size")).toHaveText(/\d+(\.\d+)? [MG]B/);
   // The version is the corpus tag with a short id, never the bare content hash (#584).
   await expect(page.getByText("Library version", { exact: true })).toBeVisible();
@@ -249,6 +250,8 @@ test("A second tab waits while the first one downloads the library, and opens wh
   const second = await context.newPage();
   await second.goto("./");
   await expect(second.getByTestId("install-other-tab")).toContainText("Another tab is downloading the library.");
+  await expect(second.getByRole("heading", { level: 1 })).toHaveText("Download in progress");
+  await expect(second.getByRole("main")).not.toContainText("needs to download");
   await expect(second.locator(".app-install")).not.toContainText("did not finish");
   await expect(second.locator(".app-install").getByRole("button")).toHaveCount(0);
   expect(await activeLibrary(second)).toBeNull();
@@ -276,7 +279,10 @@ test("An insecure address gets a reason on the install screen instead of a downl
     "This address is not secure, so your browser cannot save the library. Open Cast Iron over HTTPS, or on localhost.",
   );
   expect(await page.evaluate(() => ["caches" in window, "serviceWorker" in navigator, "subtle" in crypto])).toEqual([false, false, false]);
-  await expect(page.getByRole("heading", { name: "Install the rules library" })).toBeVisible();
+  // The screen that cannot install promises no download, and the reason is its only box (#1187).
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cast Iron can't be installed here");
+  await expect(page.getByRole("main")).not.toContainText(/download/i);
+  await expect(page.locator(".install-panel")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
   await expect(page.getByTestId("download-size")).toHaveCount(0);
   expect((await server.requests()).filter((path) => path.startsWith("content/"))).toEqual([]);

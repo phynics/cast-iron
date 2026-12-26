@@ -15,14 +15,6 @@ use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallMode {
-    /// No usable library yet.
-    Fresh,
-    /// A library is active and a newer one is available.
-    Update,
-}
-
 /// Why the installer is on screen when a library was expected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallNotice {
@@ -33,7 +25,7 @@ pub struct InstallNotice {
 
 /// The masthead, heading and footer that the screens before the first library share.
 #[component]
-fn InstallerFrame(children: Children) -> impl IntoView {
+fn InstallerFrame(heading: &'static str, children: Children) -> impl IntoView {
     view! {
         <div class="app app-install">
             <header class="app-header">
@@ -43,11 +35,7 @@ fn InstallerFrame(children: Children) -> impl IntoView {
                 </span>
             </header>
             <main id="main" tabindex="-1" class="install-main">
-                <h1>"Install the rules library"</h1>
-                <p class="lede">
-                    "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
-                    "It needs to download its library once. After that it works without a connection."
-                </p>
+                <h1>{heading}</h1>
                 {children()}
             </main>
             <footer class="app-footer">
@@ -59,18 +47,32 @@ fn InstallerFrame(children: Children) -> impl IntoView {
     }
 }
 
-/// The first-run screen.
+/// The first-run screen. An address or a browser that cannot finish an install gets the reason
+/// and no word of a download (#1048, #1187).
 #[component]
 pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
+    if let Some(reason) = plan::install_blocker(js::browser_features()) {
+        return view! {
+            <InstallerFrame heading="Cast Iron can't be installed here">
+                <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
+            </InstallerFrame>
+        }
+        .into_any();
+    }
     view! {
-        <InstallerFrame>
+        <InstallerFrame heading="Install the rules library">
+            <p class="lede">
+                "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
+                "It needs to download its library once. After that it works without a connection."
+            </p>
             {notice.map(|notice| view! {
                 <p class="notice" role="status">{notice.text}</p>
                 {notice.detail.map(recovery_details)}
             })}
-            <InstallPanel mode=InstallMode::Fresh />
+            <InstallPanel />
         </InstallerFrame>
     }
+    .into_any()
 }
 
 /// The first-run screen of a second tab while the first one downloads. It offers no download of
@@ -79,7 +81,7 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
 pub fn OtherTabScreen() -> impl IntoView {
     use_app().follow_other_tab();
     view! {
-        <InstallerFrame>
+        <InstallerFrame heading="Download in progress">
             <p class="notice" role="status" data-testid="install-other-tab">
                 "Another tab is downloading the library. Keep that tab open. This page continues on its own when the download ends."
             </p>
@@ -89,38 +91,14 @@ pub fn OtherTabScreen() -> impl IntoView {
 
 const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and open Cast Iron from your Home Screen before downloading. The Home Screen app may need its own library download, and stars saved in Safari may not carry over.";
 
-/// Fetches the manifest (unless given one), offers the download, runs it, and reports progress.
+/// Fetches the manifest, offers the download, runs it, and reports progress.
 #[component]
-pub fn InstallPanel(
-    mode: InstallMode,
-    #[prop(optional)] manifest: Option<ContentManifest>,
-) -> impl IntoView {
-    // A first install that this address or browser cannot finish is not offered (#1048). An
-    // update stays as it is: its library was installed here.
-    if mode == InstallMode::Fresh
-        && let Some(reason) = plan::install_blocker(js::browser_features())
-    {
-        return view! {
-            <section class="install-panel" aria-label="Library installer">
-                <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
-            </section>
-        }
-        .into_any();
-    }
+fn InstallPanel() -> impl IntoView {
     let app = use_app();
-    let updates = (mode == InstallMode::Update).then(crate::updates::use_updates);
-    let (phase, progress) = match updates {
-        Some(ctx) => (ctx.phase, ctx.progress),
-        None => (
-            RwSignal::new(Phase::Checking),
-            RwSignal::new(Progress::default()),
-        ),
-    };
-    // `aria-disabled`, so that a check that starts by itself does not take the focus (#983).
-    let disabled = move || updates.is_some_and(|ctx| ctx.checking.get() || !app.online.get());
-    let primary = move || updates.is_none() || app.shell_update.get().is_none();
-    let manifest = RwSignal::new(manifest);
-    // What an interrupted first download left behind. An update shows its own in Settings.
+    let phase = RwSignal::new(Phase::Checking);
+    let progress = RwSignal::new(Progress::default());
+    let manifest = RwSignal::new(None::<ContentManifest>);
+    // What an interrupted first download left behind.
     let kept = RwSignal::new(Progress::default());
     let device = use_install();
     // Pressing Download or Retry unmounts the button that had focus, so the status line (always
@@ -140,9 +118,7 @@ pub fn InstallPanel(
                 Ok(found) => {
                     // Only an interrupted download leaves a marker. An installed library that is
                     // damaged has its files by name too, and is downloaded again, not resumed.
-                    if mode == InstallMode::Fresh
-                        && matches!(store::pending_install().await, Ok(Some(_)))
-                    {
+                    if matches!(store::pending_install().await, Ok(Some(_))) {
                         let _ = kept.try_set(install::kept_progress(&found).await);
                     }
                     let _ = manifest.try_set(Some(found));
@@ -154,14 +130,9 @@ pub fn InstallPanel(
             }
         });
     };
-    if manifest.get_untracked().is_none() {
-        load_manifest();
-    }
+    load_manifest();
 
     let start = move || {
-        if untrack(disabled) {
-            return;
-        }
         if let Some(status) = status_ref.get_untracked() {
             let _ = status.focus();
         }
@@ -194,9 +165,7 @@ pub fn InstallPanel(
 
     view! {
         <section class="install-panel" aria-label="Library installer">
-            // The facts belong to the first install. In Settings the update row already names the
-            // version and the size, so the update form says neither again (#584).
-            {move || (mode == InstallMode::Fresh).then(|| manifest.get()).flatten().map(|m| view! {
+            {move || manifest.get().map(|m| view! {
                 <dl class="facts">
                     <div><dt>"Library version"</dt><dd data-testid="install-version">{
                         fmt::corpus_label(m.corpus_tag.as_deref(), &m.content_version)
@@ -210,8 +179,7 @@ pub fn InstallPanel(
             })}
             {move || match phase.get() {
                 Phase::Checking => view! { <p class="status" role="status">"Checking the library…"</p> }.into_any(),
-                Phase::Offer => match mode {
-                    InstallMode::Fresh => {
+                Phase::Offer => {
                         let kept = kept.get();
                         let resume = kept.files_done > 0;
                         // In Safari on iPhone the advice decides where to download, so it comes
@@ -219,20 +187,14 @@ pub fn InstallPanel(
                         let before = !device.standalone() && device.ios_safari();
                         let aside = !device.standalone() && !device.ios_safari();
                         view! {
-                            {if resume {
-                                view! {
-                                    <p data-testid="install-kept">{format!(
-                                        "{} of {} files ({}) are already on this device.",
-                                        kept.files_done,
-                                        kept.files_total,
-                                        fmt::bytes(kept.bytes_done)
-                                    )}</p>
-                                }.into_any()
-                            } else {
-                                view! {
-                                    <p>"Download the library once. After that, you can use it offline."</p>
-                                }.into_any()
-                            }}
+                            {resume.then(|| view! {
+                                <p data-testid="install-kept">{format!(
+                                    "{} of {} files ({}) are already on this device.",
+                                    kept.files_done,
+                                    kept.files_total,
+                                    fmt::bytes(kept.bytes_done)
+                                )}</p>
+                            })}
                             {before.then(|| view! {
                                 <p class="install-guidance"><strong>"On iPhone?"</strong>" "{IOS_GUIDANCE}</p>
                             })}
@@ -249,11 +211,6 @@ pub fn InstallPanel(
                                 </details>
                             })}
                         }.into_any()
-                    }
-                    // Settings keeps the guidance visible when the button becomes progress.
-                    InstallMode::Update => view! {
-                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| start()>"Download library update"</button>
-                    }.into_any(),
                 },
                 Phase::Failed(failure) => {
                     let listed = manifest.with(Option::is_some);
@@ -269,10 +226,7 @@ pub fn InstallPanel(
                         {keeps.then(|| view! {
                             <p>"Files that were verified are kept, so a retry continues where it stopped."</p>
                         })}
-                        <button class="btn" class:btn-primary=primary aria-disabled=move || disabled().then_some("true") type="button" on:click=move |_| {
-                            if untrack(disabled) {
-                                return;
-                            }
+                        <button class="btn btn-primary" type="button" on:click=move |_| {
                             if matches!(phase.get_untracked(), Phase::Failed(ref f) if f.kind == FailureKind::Schema) {
                                 manifest.set(None);
                             }
@@ -296,5 +250,4 @@ pub fn InstallPanel(
             <div class="sr-only" role="status" aria-live="polite" data-testid="install-announce">{announce}</div>
         </section>
     }
-    .into_any()
 }

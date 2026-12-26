@@ -1,8 +1,8 @@
 ---
 title: "The share section lives on Manage books"
 date: 2026-11-19
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-manage-books-is-groups-first"]
 issues: [504]
 prs: [506]
 area: ui

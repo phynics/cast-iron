@@ -69,7 +69,7 @@ const SETTINGS: [Setting; 3] = [
     },
     Setting {
         key: store::KEY_SPELL_DENSITY,
-        label: "Spell row density",
+        label: "Spell rows",
         read: |json| {
             let density = Density::from_slug(&parse::<String>(json)?)?;
             Some((density.label(), to_json(&density.slug())))

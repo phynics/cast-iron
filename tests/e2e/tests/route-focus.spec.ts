@@ -562,7 +562,7 @@ const pageKinds: PageKind[] = [
   { kind: "spell list", address: "#/spells/Wizard", row: (page) => page.locator("main .spell-name").nth(200) },
   // The first visit to an entry puts `Continue reading` above the rows.
   { kind: "book page", address: "#/browse/book/core-rulebook?kind=item", row: (page) => page.locator("ul.book-rows > li > a").nth(300) },
-  { kind: "chapter page", address: "#/browse/book/core-rulebook/combat", row: (page) => page.locator("main .chapter-page a[href*='#/entry/']").nth(20) },
+  { kind: "chapter page", address: "#/browse/book/core-rulebook/combat", row: (page) => page.locator("main .chapter-head a").nth(20) },
   { kind: "search", address: "#/search?q=dragon", row: (page) => page.locator(".results a[href*='#/entry/']").nth(15) },
   { kind: "Home", address: "#/", row: (page) => page.locator("main .cat").last() },
 ];

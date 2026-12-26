@@ -2,7 +2,7 @@
 title: "Settings opens with one Version & updates section, and a paused library update survives a reload"
 date: 2026-11-27
 status: partly-superseded
-superseded_by: ["2026-12-16-settings-release-dates", "2026-12-23-a-damaged-library-is-repaired-by-file-and-one-tab-downloads"]
+superseded_by: ["2026-12-16-settings-release-dates", "2026-12-23-a-damaged-library-is-repaired-by-file-and-one-tab-downloads", "2026-12-26-settings-and-about"]
 issues: [747]
 prs: [750]
 area: ui

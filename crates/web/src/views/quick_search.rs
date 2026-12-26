@@ -10,13 +10,13 @@ use crate::discovery::Discovery;
 use crate::js;
 use crate::library::{Library, use_library};
 use crate::route::{self, Route, use_route};
+use crate::search_run::{Options, Shape, find};
 use crate::store::{self, ContinuePoint};
 use crate::views::continue_reading;
 use crate::views::dialog_entries::DialogEntries;
 use crate::views::icons;
 use crate::views::quick_rows::{
-    self, GroupKind, List, MAX_SUGGESTIONS, Row, Suggestion, ViewedRow, dedupe_hits,
-    shortest_completion_first, step, valid_active,
+    self, GroupKind, List, MAX_SUGGESTIONS, Row, Suggestion, ViewedRow, step, valid_active,
 };
 use crate::views::recent::{self, Recent};
 use crate::views::recent_searches::{self, RecentSearch, normalize};
@@ -116,7 +116,7 @@ fn viewed_rows(library: &Library, recents: &[Recent]) -> Vec<ViewedRow> {
             id,
             title: stub.title.clone(),
             detail,
-            book: None,
+            to: None,
             place: None,
         })
     })
@@ -133,6 +133,10 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
     let point = store::latest_continue_point(&active)?;
     let source = library.source(&point.source)?;
     let id = continue_reading::live_target(library, &point.entry_id)?;
+    let point = ContinuePoint {
+        entry_id: id.clone(),
+        ..point.clone()
+    };
     if !library.is_entry_active(&id) {
         return None;
     }
@@ -141,7 +145,7 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
         id,
         title: format!("Continue {}", source.title),
         detail: stub.title.clone(),
-        book: Some(point.source.clone()),
+        to: Some(point.route()),
         place: point.place.clone(),
     })
 }
@@ -292,7 +296,7 @@ impl QuickSearch {
             scope
                 .facets
                 .iter()
-                .any(|(field, _)| super::search::newer_facet(field, &[scope.kind]).is_some())
+                .any(|(field, _)| crate::facets::newer_facet(field, &[scope.kind]).is_some())
         });
         self.scope.set(scope);
         if by_newer_facet {
@@ -307,7 +311,7 @@ impl QuickSearch {
                 };
                 self.scope.try_update(|scope| {
                     if let Some(scope) = scope.as_mut() {
-                        super::search::drop_unindexed(&mut scope.facets, &[scope.kind], &index);
+                        crate::facets::drop_unindexed(&mut scope.facets, &[scope.kind], &index);
                     }
                 });
             });
@@ -467,13 +471,8 @@ impl QuickSearch {
                 arch: Default::default(),
             }),
             Row::Continue(viewed) => {
-                let to = Route::Entry {
-                    id: viewed.id.clone(),
-                    anchor: None,
-                    book: viewed.book.clone(),
-                    section: None,
-                    arch: Default::default(),
-                };
+                let entry = || Route::entry(viewed.id.clone());
+                let to = viewed.to.clone().unwrap_or_else(entry);
                 route::continue_at(to.clone(), viewed.place.clone());
                 self.go(to);
             }
@@ -611,8 +610,7 @@ fn watch_suggestions(quick: QuickSearch) {
                 filters: scope.map(|scope| scope.filters()).unwrap_or_default(),
                 limit: LOOKUP_LIMIT,
             };
-            let filters = query.filters.clone();
-            let index = library.search_index().await;
+            let ready = discovery.ready().await;
             // Every key pressed while the index loads waits here. Only the newest goes on.
             if quick.lookup.try_get_value() != Some(id) {
                 return;
@@ -628,50 +626,36 @@ fn watch_suggestions(quick: QuickSearch) {
                 return;
             }
             let engine_began = crate::diagnostics::now();
-            let hits = discovery.search_summaries(&query).await;
-            let (Ok(index), Ok(hits)) = (index, hits) else {
+            let Ok(ready) = ready else {
                 quick.loading.try_set(false);
                 return;
             };
-            let engine_ms = crate::diagnostics::now() - engine_began;
-            // One suggestion per feat, under the original id, when a revision is in force.
-            let hits = match revisions.as_ref() {
-                Some(revisions) => crate::revisions::effective_hits(hits, revisions.view(), |id| {
-                    discovery.is_eligible(id)
-                }),
-                None => hits,
+            let options = Options {
+                shape: Shape::Names {
+                    rows: MAX_SUGGESTIONS,
+                },
+                include_inactive: include,
             };
-            let fixed = discovery
-                .suggest_correction(&typed, &filters, false, hits.len())
-                .await
-                .ok()
-                .flatten()
-                .map(|correction| correction.text);
-            let mut hits = dedupe_hits(shortest_completion_first(hits, &typed), MAX_SUGGESTIONS);
-            // Apply the inactive predicate before the limit, even when active hits fill the list.
-            let mut inactive_count = 0usize;
-            if library.has_inactive_books() {
-                let mut extra = discovery.inactive_summaries(&index, &query);
-                let capped = extra.len() >= LOOKUP_LIMIT;
-                if let Some(state) = &revisions {
-                    extra.retain(|hit| !state.hides(&hit.id));
-                }
-                // One count per title and kind, as the rows and the results page show them.
-                let extra = dedupe_hits(shortest_completion_first(extra, &typed), usize::MAX);
-                // A capped lookup stays capped when a revision hides some of its hits.
-                inactive_count = match extra.len() {
-                    1.. if capped => LOOKUP_LIMIT,
-                    n => n,
-                };
-                if include {
-                    hits.extend(extra.into_iter().take(MAX_SUGGESTIONS));
-                }
-            }
+            // The page keeps no filter values for this shape.
+            let mut cache = None;
+            let found = find(
+                &ready,
+                revisions.as_deref(),
+                &query,
+                options,
+                &mut cache,
+                crate::diagnostics::now,
+            );
+            let engine_ms = found.engine_ms;
+            let inactive_count = found.inactive_count;
+            let fixed = found.correction;
+            let index = &ready.index;
             let highlighter = index.highlighter(&query);
-            let list: Vec<Suggestion> = hits
+            let list: Vec<Suggestion> = found
+                .rows
                 .into_iter()
-                .filter_map(|summary| {
-                    let mut hit = summary.into_hit();
+                .filter_map(|row| {
+                    let mut hit = row.hit;
                     index.materialize_name(&highlighter, &mut hit);
                     let id = EntryId::parse(hit.id.clone()).ok()?;
                     let kind = EntryKind::from_slug(&hit.kind).map_or("", kind_name);
