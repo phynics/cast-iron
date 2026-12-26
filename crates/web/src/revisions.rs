@@ -265,6 +265,14 @@ impl EffectiveRevisions {
         &self.rows
     }
 
+    /// The printing whose prerequisite line is in force for a visible feat.
+    pub fn prerequisite_source<'a>(&'a self, id: &'a EntryId) -> &'a EntryId {
+        self.rows()
+            .source_of(id)
+            .and_then(|_| self.view().in_force(id))
+            .map_or(id, |active| &active.revision)
+    }
+
     pub fn graph(&self) -> Rc<Relations> {
         Rc::clone(self.graph.get_or_init(|| {
             let visible = |id: &EntryId| self.visible.contains(id.as_str());

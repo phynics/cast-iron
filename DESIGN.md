@@ -230,7 +230,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 |---|---|
 | A kind's list page | none |
 | A kind's list page filtered by a book the library holds (`?source=`) | `{Book}` |
-| Feat chains | `Feats` |
+| Feat chains | `Feats`, then `Feat chains` on the phone screen of one chain |
 | Spell hub | `Spells` |
 | Spell list | `Spells › Spell lists` |
 | Manage books | none |
@@ -377,11 +377,15 @@ A mythic version (`Protection from Evil, Mythic`) is a row of its own under its 
 
 ### Feat chains
 
-The page is a list page: `Feats` crumb, the `h1`, the count line (`171 feats start a chain`, `Loading feat chains…` while the relations load), the rows, and below them one muted note on where the links come from. No lede sits above the rows. Chain-head names use the row type (`--font-text`, weight 600).
+The index starts with the `Feats` crumb, `Feat chains` and a `Find a feat` field. Heads use the row type (`--font-text`, weight 600) and a tabular count of distinct followers. The accessible name spells out what the number counts. Heads run from the largest chain to the smallest, then by title, in three groups. The group of up to five followers starts closed. A search includes followers, shows their path, and opens that path at the match.
 
-A chain on the Feat chains page folds when its head has more than 20 feats below it, each counted once (the number of the head summary and of the chain marker). A shorter chain stays fully open. In a folding chain every feat that has dependents is a native nested `<details>`, closed by default, like the head rows: the summary is the 44 px row with the shared chevron, the title, and `N feats build on it`, with N the distinct feats below that feat; the body is the `Open the feat` link and the feat's own rows, in title order. A feat with no dependents is a plain link. A feat that two routes reach keeps a row on each, and its branch folds at each. A row under a feat that names another feat of the same chain says so on a muted line: under Dodge, Greater Spring Attack reads `Also needs Improved Spring Attack`. Only the last such feat of each route is named, and an either-or feat is not. Each step in has an indent and a rule at its left, the first step too; the indent is shorter on a phone and shorter again with large text. The rows of a branch are built when it first opens. There is no `role="tree"` and no roving tabindex: Tab, Enter and Space on the native summaries are the whole keyboard story. The chain on a feat's own page (`Prerequisite chain`) does not fold.
+From 64rem the list stands beside the chain. The largest chain shows until the reader picks one. The column scrolls on its own and sticks below the masthead from 40rem of height. On a phone the chosen chain has the screen to itself. The `Feat chains` crumb returns to the list.
 
-Opening a chain head writes `?open=<feat id>` into the address, replacing the current history entry, so Back from one of its feats returns to the open chain; closing it clears the address again. `#/feats/chains?open=<feat id>` opens that head and scrolls to it. Nested folds are not in the address.
+The head gives the distinct total and the number of next steps. `Lead further` groups the branches and `End here` the plain feat links. A branch is a native disclosure, built on first opening. Opening one closes its siblings. The head and each branch have a separate arrow link on the same line, named `Open {feat}` and at least 44 px square. Tab reaches each action separately. Enter and Space toggle a summary. An indent and a rule mark each step, with less space taken at large text sizes.
+
+A feat stands under its last necessary prerequisites. A row that needs another feat says `Also needs {feat}`, omitting either-or choices. Independent routes remain. A cycle says `repeats`, and a truncated walk says `The chain goes on beyond this point.` The chain on a feat’s own page (`Prerequisite chain`) stays unfolded.
+
+Choosing a head writes `?open=<feat id>` by replacing the current history entry. Closing clears it. Back from a feat returns to the chain with its disclosures and place restored. Nested folds stay out of the address.
 
 ### Search
 
