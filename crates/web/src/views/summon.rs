@@ -41,6 +41,7 @@ struct Casting {
     slots: StoredValue<Vec<usize>>,
     applied: RwSignal<bool>,
     current: StoredValue<Option<Selected>>,
+    return_to: RwSignal<Option<(usize, i32)>>,
 }
 
 // A link can replace the whole spell page. Only keep the data needed to
@@ -167,7 +168,15 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         .flatten()
         .filter(|s| s.entry == page && s.revision == revision);
     let resume = saved.is_some();
-    let saved = saved.unwrap_or_default();
+    let mut saved = saved.unwrap_or_default();
+    let depth = route::layer_level(route::DIALOG_FIELD);
+    // A history jump can skip the creature on the way back to its list.
+    // The spell's scroll id alone cannot distinguish those two entries.
+    let return_to = if depth == 1 {
+        saved.current.take().map(|s| (s.key, s.offset))
+    } else {
+        None
+    };
     let library = StoredValue::new_local(library);
     let cast = Casting {
         spell,
@@ -182,6 +191,7 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         slots: StoredValue::new(saved.slots),
         applied: RwSignal::new(saved.applied),
         current: StoredValue::new(saved.current),
+        return_to: RwSignal::new(return_to),
     };
     let title = entry.title.clone();
     let chooser = Sheet::new(move || {
@@ -237,12 +247,13 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         cast.level.set(String::new());
         cast.choices.set(vec![]);
         cast.current.set_value(None);
+        cast.return_to.set(None);
         cast.slots.set_value(vec![]);
     });
     if resume {
         if cast.current.with_value(Option::is_some) {
             sheets.push(chooser.clone(), None);
-            cast.open_creature(None, route::layer_level(route::DIALOG_FIELD) == 3);
+            cast.open_creature(None, depth == 3);
         } else {
             sheets.open(chooser.clone(), None);
         }
@@ -497,7 +508,40 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     } else {
         "* Celestial for good, fiendish for evil. Neutral casters choose. Marked creatures match your alignment."
     };
-    view!{ <div class="summon-list">
+    // A reference rebuilds this list asynchronously. Consume a return only
+    // once its own rows are mounted, even if Back beat the library read.
+    let root = NodeRef::<leptos::html::Div>::new();
+    super::util::effect(move || {
+        let Some(list) = root.get() else { return };
+        let Some((key, offset)) = cast.return_to.get() else {
+            return;
+        };
+        cast.return_to.set(None);
+        let Ok(Some(body)) = list.closest(".tool-sheet-body") else {
+            return;
+        };
+        let before = body.scroll_top();
+        // Sheets restores the original opener in its frame, or the title
+        // when the reference replaced it. Respect any newer interaction.
+        request_animation_frame(move || {
+            if !list.is_connected()
+                || body.scroll_top() != before
+                || route::layer_level(route::DIALOG_FIELD) != 1
+                || !matches!(list.closest(".tool-sheet:not([hidden])"), Ok(Some(_)))
+            {
+                return;
+            }
+            let Some(active) = document().active_element() else {
+                return;
+            };
+            let id = row_id(key);
+            if active.id() == id || (active.id().starts_with("tool-sheet-") && tool::focus_id(&id))
+            {
+                body.set_scroll_top(offset);
+            }
+        });
+    });
+    view!{ <div class="summon-list" node_ref=root>
         <p class="tool-note">{scope}" Alignment and elemental subtypes affect the spell."</p>
         <details class="summon-limits"><summary>"Summoning restrictions"</summary>
             <p>"Choose a supporting environment. No summoning or conjuring other creatures, teleportation or planar travel. No spells or spell-like abilities duplicating spells with expensive material components. " {cast.link(spell.base().as_str())}</p>
@@ -592,17 +636,7 @@ impl Casting {
         .asks()
         .closed(move |_| {
             if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
-                // After a trip to a reference there is no original opener.
-                // Let the dialog focus its fallback title before the new row.
-                request_animation_frame(move || {
-                    request_animation_frame(move || {
-                        if let Some(body) = list_body()
-                            && tool::focus_id(&row_id(selected.key))
-                        {
-                            body.set_scroll_top(selected.offset);
-                        }
-                    })
-                });
+                self.return_to.set(Some((selected.key, selected.offset)));
             }
         });
         if picker {

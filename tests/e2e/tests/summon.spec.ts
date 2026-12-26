@@ -246,6 +246,46 @@ test("A backdrop press and reference links keep the casting until Done", async (
   await expect(stats(page)).not.toContainText("smite evil");
 });
 
+test("Jumping back to the list keeps its filters and the forward reference", async ({ page }) => {
+  await choose(page, "monster", 3);
+  const sheet = top(page);
+  const list = sheet.getByRole("combobox", { name: "List", exact: true });
+  await list.selectOption("1");
+  const name = sheet.getByRole("searchbox", { name: "Find by name" });
+  await name.fill("dog");
+  const dog = button(page, /^Dog\*/);
+  await dog.click();
+  await sheet.getByRole("switch").check();
+  await sheet.getByRole("link", { name: "Printed entry" }).click();
+  const printed = corpus.entries.get("ref/monster/dog")!;
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await page.evaluate(() => history.go(-2));
+  await expect(dog).toBeFocused();
+  await expect(name).toHaveValue("dog");
+  await expect(list).toHaveValue("1");
+  await expect(sheet.locator(".summon-kept")).toContainText("Augment Summoning");
+  await page.evaluate(() => history.go(2));
+  await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Back leaves a reader who has already moved to the name field in place", async ({ page }) => {
+  await choose(page, "monster", 3);
+  await button(page, /^Dog\*/).click();
+  // Let the dialog return focus in the first frame, then move as a fast reader can.
+  await page.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener("popstate", () => requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(".summon-list input[type=search]")!;
+      input.focus();
+      input.closest(".tool-sheet-body")!.scrollTop = 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }), { once: true });
+    history.back();
+  }));
+  await expect(top(page).getByRole("searchbox", { name: "Find by name" })).toBeFocused();
+  expect(await top(page).locator(".tool-sheet-body").evaluate(el => el.scrollTop)).toBe(0);
+});
+
 test("A change of active books while reading a reference ends the casting", async ({ page }) => {
   await choose(page, "monster", 3);
   await button(page, /^Dog\*/).click();
