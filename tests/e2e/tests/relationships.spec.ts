@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openAllRows, openBookEntry, waitControlled, closeQuickSearch, chapterLinks } from "./helpers";
+import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openBookEntry, waitControlled, closeQuickSearch, chapterLinks } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -23,8 +23,10 @@ test("race racial traits and class archetypes link in both directions", async ({
   await expect(page.getByRole("heading", { name: race.title, level: 1 })).toBeVisible();
   await expect(page.locator("#rel-traits")).toHaveText(/^(Alternate racial|Racial) traits [\d,]+$/);
   // A race can list one trait from two books, so pick the link by the exact entry, not by its title.
-  await openAllRows(page.locator(".entry-rel"));
-  await page.locator(`.entry-rel a[href="#/entry/${traitId}"]`).click();
+  // Its row opens the text, and the link to its own page is in there.
+  const own = page.locator(`.alt-list a[href="#/entry/${traitId}"]`);
+  await page.locator(".alt-row").filter({ has: own }).locator("> summary").click();
+  await own.click();
   await expect(page).toHaveURL(new RegExp(`#/entry/${traitId.replaceAll("/", "\\/")}$`));
   await expect(page.getByRole("heading", { name: trait.title, level: 1 })).toBeVisible();
   // The racial trait names its kind and its race in the metadata line (#574); no end panel does.

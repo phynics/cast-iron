@@ -674,7 +674,7 @@ Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or 
 
 A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
 
-**Race pages** (#985). The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. The lines are read after the first paint; a page that opens at an anchor or at a kept offset waits for them. For the text see Race page.
+**Race pages** (#985, #1104). The end panel, `Alternate racial traits {N}`, is the list that the cart is filled from: one list, each row the trait's name over a muted line with what it replaces and its book. See Race page. A race without a cart keeps the older panel: one group per book, and a link in each row.
 
 #### Reference panels
 
@@ -792,6 +792,32 @@ A race page is the printed page with a card and the page index (#1084, decision
 - **Index.** The parts in the order of the text, with their traits, subtypes and other subheadings one
   step in. `Favored class options` has its number of classes and no row for each class. The last row,
   `Alternate traits {N}`, leads to the end panel.
+- **Way to the alternates.** A standard trait with alternates ends its head with `24 alternates ›` (`.alt-link`,
+  44 px high, in the accent). It goes to the list, narrowed to this trait.
+- **List** (`.alt-list`). A `Replaces` filter menu, then rows. A row is a `details`: a tap on it opens the
+  text in place. Its button stands beside the name: `Add` (accent line), `Added` with a check (filled), or
+  `Swap` (neutral line), and then the row names what goes in ink: `In place of Arcane Focus`. A trait whose
+  condition the race cannot meet has `Needs …` and no button. Below 17rem the button goes under the name.
+- **With picks.** A line in the accent stands over the card: `With 2 alternate traits` and `Show as printed`.
+  A replaced trait keeps its name, struck out, and the new trait stands under it with its book and a remove
+  button. A name that comes from a pick is in the accent, semibold, in the card and in the index.
+
+#### Cart
+
+What the reader picked on a page, in one box that stays in view (`views/cart.rs`, decision
+`docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md`). It is named for its page: `Your elf`.
+Without a pick there is none.
+
+- **Below 64rem** a bar over the tab bar (`--surface`, 2 px accent rule, 48 px high): the title in
+  `--font-display`, the number in a filled badge, the names in one cut line, a chevron. It opens upward to
+  at most two thirds of the view. In a view under 14 lines it stands in the page and not over it.
+- **From 64rem** a box with an accent line above the page's index, always open. Cart and index share the
+  height of the column, and each scrolls alone.
+- **Rows:** the pick in the accent over what it replaces, and a 44 px remove button. A pick that does not
+  count now is muted and gives the reason. On a phone `Still standard` follows, one row for each part with
+  nothing picked, with the number of choices. The actions are last.
+- **A change that takes something away** shows one line with `Undo` at the top of the cart, until the next
+  change. Whatever was tapped keeps its place in the view.
 
 #### Archetype list
 

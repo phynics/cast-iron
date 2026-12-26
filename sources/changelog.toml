@@ -23,6 +23,8 @@ corpus = "v1.0.0"
 app = [
   "Prepared Cast Iron, the whole app and its library in one file, is on the releases page.",
   "The spell table of a class is always open; tap a level to keep its numbers in view.",
+  "Pick alternate racial traits on a race page and see the race with them.",
+  "A link shares the alternate traits you picked, and the backup file keeps them.",
   "The index of a prestige class lists each of its features.",
   "The familiar and animal companion pages list their archetypes, with Keep and Combine with.",
   "A quick reload of a class page returns to the place where you were.",
