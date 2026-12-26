@@ -24,7 +24,7 @@ pub enum RuleList {
     UniversalMonsterRule,
     /// The mythic version of a spell. Its line goes to `lists.json`, not to `rule-lists.json`.
     MythicSpell,
-    /// A short text for a term of a stat block, such as CMB. It explains a value, not an ability.
+    /// A short text for a value such as CMB or a named ability such as Evasion.
     StatTerm,
 }
 

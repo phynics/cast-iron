@@ -246,7 +246,12 @@ fn holds(label: &str, title: Option<&str>) -> Holds {
         Holds::Attacks
     } else if is(&["immune", "dr", "resist", "sr"]) {
         Holds::Traits
-    } else if is(&["caster level", "concentration"]) {
+    } else if is(&[
+        "caster level",
+        "concentration",
+        "opposition schools",
+        "prohibited schools",
+    ]) {
         Holds::Nothing
     } else if magic
         || list
@@ -281,6 +286,7 @@ struct Counts {
 
 struct Matcher {
     rules: Names,
+    abilities: Names,
     feats: Names,
     spells: Names,
     /// Every entry that can have a row in the file.
@@ -327,12 +333,15 @@ impl Matcher {
 
     fn named(&self, sort: Sort, label: &str, name: &str, item: &str) -> Option<&EntryId> {
         let find = |name: &str| match sort {
-            // A constant spell stands among the senses: `see invisibility`.
-            Sort::Ability => self.rule(name, item).or_else(|| {
-                matches!(label, "Senses" | "Aura")
-                    .then(|| self.spell(name))
-                    .flatten()
-            }),
+            Sort::Ability => self
+                .rule(name, item)
+                .or_else(|| self.abilities.get(name))
+                // A constant spell stands among the senses: `see invisibility`.
+                .or_else(|| {
+                    matches!(label, "Senses" | "Aura")
+                        .then(|| self.spell(name))
+                        .flatten()
+                }),
             Sort::Feat => self.feats.get(name),
             Sort::Spell => self.spell(name).or_else(|| self.rule(name, item)),
         };
@@ -498,6 +507,7 @@ pub fn take(entries: &mut [RuleEntry], spells: &SpellLists, rules: Option<&RuleL
     let mut lines: BTreeMap<EntryId, String> = BTreeMap::new();
     let mut matcher = Matcher {
         rules: Names::default(),
+        abilities: Names::default(),
         feats: Names::default(),
         spells: Names::default(),
         known: BTreeSet::new(),
@@ -512,6 +522,18 @@ pub fn take(entries: &mut [RuleEntry], spells: &SpellLists, rules: Option<&RuleL
         lines.insert(row.id.clone(), row.summary.clone());
     }
     for row in &rules.stat_terms {
+        // A named ability is shared by classes. Match it only on ability lines, never as
+        // a spell, a row label or a rider on a weapon attack.
+        if !matcher.values.contains(row.id.as_str())
+            && let Ok(at) = entries.binary_search_by(|entry| entry.id.cmp(&row.id))
+        {
+            let title = &entries[at].title;
+            matcher.abilities.add(title, &row.id);
+            if row.id.as_str() == "ref/ability/channel-energy" {
+                matcher.abilities.add("Channel positive energy", &row.id);
+                matcher.abilities.add("Channel negative energy", &row.id);
+            }
+        }
         lines.insert(row.id.clone(), row.summary.clone());
     }
     for (spell, detail) in spells.spells.iter().zip(&spells.details) {
@@ -879,6 +901,65 @@ mod tests {
         assert_eq!(of("/run"), Some(""));
         assert_eq!(of("/fly"), Some("Subject flies."));
         assert_eq!(of("/twin-a"), None);
+    }
+
+    #[test]
+    fn a_named_stat_term_explains_abilities_only_and_the_local_rule_wins() {
+        let mut entries = vec![
+            entry(
+                "ref/ability/channel-energy",
+                "rule",
+                "Channel Energy",
+                json!([]),
+            ),
+            entry("ref/ability/evasion", "rule", "Evasion", json!([])),
+            entry("ref/ability/trap-sense", "rule", "Trap Sense", json!([])),
+            creature(
+                &[
+                    ("Defensive abilities", text("evasion, trap sense +2")),
+                    (
+                        "Special attacks",
+                        text("channel negative energy 3/day (2d6)"),
+                    ),
+                    ("At will", text("trap sense")),
+                    ("Melee", text("claw +4 (1d4 plus trap sense)")),
+                ],
+                &["Evasion (Ex)"],
+            ),
+        ];
+        let rules = RuleLists {
+            stat_terms: entries[..3]
+                .iter()
+                .map(|entry| StatTermRow {
+                    id: entry.id.clone(),
+                    summary: format!("Text of {}", entry.title),
+                })
+                .collect(),
+            ..RuleLists::default()
+        };
+        let taken = take(&mut entries, &SpellLists::default(), Some(&rules));
+        let lines = &entries[3].stat_terms;
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0].2,
+            [
+                StatTerm::Own(1),
+                StatTerm::Entry(id("ref/ability/trap-sense"))
+            ]
+        );
+        assert_eq!(
+            lines[1].2,
+            [StatTerm::Entry(id("ref/ability/channel-energy"))]
+        );
+        assert_eq!(taken.texts.unwrap().terms[1].text, "Text of Trap Sense.");
+        assert!(taken.report.contains("1\tspell\ttrap sense\n"));
+    }
+
+    #[test]
+    fn schools_in_a_spell_list_are_not_spells() {
+        for label in ["Opposition Schools", "Prohibited Schools"] {
+            assert_eq!(holds(label, Some("Wizard spells prepared")), Holds::Nothing);
+        }
     }
 
     #[test]
