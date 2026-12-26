@@ -38,7 +38,7 @@ use crate::views::favored_options::FavoredOptions;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::option_list::{self as option_view, OptionsLink, OptionsSection};
-use crate::views::page_index::{OutLink, PageIndex};
+use crate::views::page_index::{OutLink, Page, PageIndex};
 use crate::views::race_card::race_card;
 use crate::views::race_traits;
 use crate::views::recent;
@@ -1122,7 +1122,7 @@ fn EntryView(
                     count: fmt::count(crate::graph::list_total(list)),
                     href: Route::spell_list(list.name.clone(), None).href(),
                 });
-                view! { <PageIndex id=entry.id.clone() book=book.clone() rows=index out /> }
+                view! { <PageIndex page=Page::Entry { id: entry.id.clone(), book: book.clone() } rows=index out /> }
             });
             let mut inserts = match option_groups.is_empty() {
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
@@ -1203,7 +1203,7 @@ fn EntryView(
                 (!panel.is_empty()).then_some((panel.len(), RACE_PANEL)),
             );
             let index = page_index::worth_an_index(&rows).then(|| {
-                view! { <PageIndex id=entry.id.clone() book=book.clone() rows out=None /> }
+                view! { <PageIndex page=Page::Entry { id: entry.id.clone(), book: book.clone() } rows /> }
             });
             let has_index = index.is_some();
             let card = race_card(&summary, &layout.traits, &entry.id, book.as_ref());
@@ -1520,7 +1520,7 @@ pub(super) fn off_notice(library: &Library, id: &EntryId) -> AnyView {
         <p class="notice disabled-book-notice">
             {off_sentence(first, books.len().saturating_sub(1), topic_page)}
             " "
-            <a href=Route::BooksManage { find: first.to_string() }.href()>"Manage books"</a>
+            <a href=Route::BooksManage { group: None, find: first.to_string() }.href()>"Manage books"</a>
         </p>
     }
     .into_any()

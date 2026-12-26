@@ -127,6 +127,15 @@ fn printed_page(page: Option<&str>) -> Option<&str> {
     page.map(str::trim).filter(|page| !page.is_empty())
 }
 
+/// The printed page on its own: `p. 221`, or `inside cover` as written.
+pub fn page_text(page: Option<&str>) -> Option<String> {
+    let page = printed_page(page)?;
+    Some(format!(
+        "{}{page}",
+        page_lead(page).trim_start_matches([',', ' '])
+    ))
+}
+
 /// `Title p. 221`, `Title, inside cover`, or `Title` when the citation has no page.
 pub fn citation_text(row: &SourceRow) -> String {
     match printed_page(row.page.as_deref()) {

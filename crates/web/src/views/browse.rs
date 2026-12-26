@@ -587,40 +587,31 @@ fn book_row(row: BookListEntry, library: Library) -> AnyView {
 
 // ---- Adventures series grouping -----------------------------------------------------------
 
-pub(crate) type RowFactory = dyn Fn(BookListEntry) -> AnyView + Send + Sync;
-pub(crate) type CountFactory = dyn Fn(&[String]) -> String + Send + Sync;
-pub(crate) type BulkFactory = dyn Fn(&str, Vec<String>) -> AnyView + Send + Sync;
+type RowFactory = dyn Fn(BookListEntry) -> AnyView + Send + Sync;
+type CountFactory = dyn Fn(&[String]) -> String + Send + Sync;
 type ItemsFactory = dyn Fn() -> AnyView + Send + Sync;
 
-/// How a page draws the rows and counts inside the Adventures series groups: Books uses links
-/// and total counts, Manage books uses toggle rows, active tallies and a bulk button per group.
+/// The rows and counts inside the Adventures series groups of the Books page.
 #[derive(Clone)]
-pub(crate) struct SeriesRender {
+struct SeriesRender {
     row: Shared<Box<RowFactory>>,
     count: Shared<Box<CountFactory>>,
-    bulk: Option<Shared<Box<BulkFactory>>>,
     /// The ids of the books that match the `Find a book` text (#587), while a search is on.
-    /// Only those rows are drawn, and a heading counts matches. A bulk button still acts on its
-    /// whole group, whatever the search shows.
+    /// Only those rows are drawn, and a heading counts matches.
     find: Option<Shared<BTreeSet<String>>>,
 }
 
 impl SeriesRender {
-    pub(crate) fn new(
-        row: Box<RowFactory>,
-        count: Box<CountFactory>,
-        bulk: Option<Box<BulkFactory>>,
-    ) -> Self {
+    fn new(row: Box<RowFactory>, count: Box<CountFactory>) -> Self {
         Self {
             row: Shared::new(row),
             count: Shared::new(count),
-            bulk: bulk.map(Shared::new),
             find: None,
         }
     }
 
     /// The same page furniture, narrowed to the books of a search (`None`: no search).
-    pub(crate) fn found(&self, find: Option<Shared<BTreeSet<String>>>) -> Self {
+    fn found(&self, find: Option<Shared<BTreeSet<String>>>) -> Self {
         Self {
             find,
             ..self.clone()
@@ -656,12 +647,6 @@ impl SeriesRender {
         }
         let count: &CountFactory = &**self.count;
         count(ids)
-    }
-
-    fn bulk(&self, label: &str, ids: Vec<String>) -> Option<AnyView> {
-        let bulk = self.bulk.as_ref()?;
-        let bulk: &BulkFactory = &**bulk;
-        Some(bulk(label, ids))
     }
 }
 
@@ -726,7 +711,6 @@ fn series_block(
     label: String,
     count: impl Fn() -> String + Send + 'static,
     items: Shared<Box<ItemsFactory>>,
-    bulk: Option<AnyView>,
     start_open: bool,
 ) -> AnyView {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -755,13 +739,9 @@ fn series_block(
         SeriesLevel::Section => view! { <h3 class="series-head">{toggle}</h3> }.into_any(),
         SeriesLevel::Subsection => view! { <h4 class="series-head">{toggle}</h4> }.into_any(),
     };
-    let head_row = match bulk {
-        Some(bulk) => view! { <div class="series-head-row">{heading}{bulk}</div> }.into_any(),
-        None => heading,
-    };
     view! {
         <section class=class data-series=data_series>
-            {head_row}
+            {heading}
             <div id=body_id class="series-body" hidden=move || !open.get()>
                 {move || built.get().then(|| {
                     let items: &ItemsFactory = &**items;
@@ -777,7 +757,7 @@ fn series_block(
 /// by season, and a plain Other list for the publications with no series. Every series block
 /// starts open inside the tier, so opening Adventures shows the same rows it did before the
 /// grouping; a reader folds a path or a season to shorten the list.
-pub(crate) fn adventure_tier_section(
+fn adventure_tier_section(
     books: Vec<BookListEntry>,
     ids: Vec<String>,
     render: SeriesRender,
@@ -785,27 +765,26 @@ pub(crate) fn adventure_tier_section(
 ) -> AnyView {
     let sections = adventure_sections(&books);
     let books = Shared::new(books);
-    // A search keeps the series that hold a match, each with only its matches. The bulk button
-    // of a series still names the whole series.
+    // A search keeps the series that hold a match, each with only its matches.
     let found = render.searching();
     let body = {
         let books = books.clone();
         let render = render.clone();
         move || {
             let mut blocks: Vec<AnyView> = Vec::new();
-            // One series: its name, the rows to draw, and every book it holds.
-            let paths: Vec<(String, Vec<usize>, Vec<usize>)> = sections
+            // One series: its name and the rows to draw.
+            let paths: Vec<(String, Vec<usize>)> = sections
                 .paths
                 .iter()
                 .filter_map(|NamedGroup { name, books: all }| {
                     let shown = render.shown(&books, all);
-                    (!shown.is_empty()).then(|| (name.clone(), shown, all.clone()))
+                    (!shown.is_empty()).then(|| (name.clone(), shown))
                 })
                 .collect();
             if !paths.is_empty() {
                 let ap_ids: Vec<String> = paths
                     .iter()
-                    .flat_map(|(_, shown, _)| series_ids(&books, shown))
+                    .flat_map(|(_, shown)| series_ids(&books, shown))
                     .collect();
                 let items: Shared<Box<ItemsFactory>> = {
                     let books = books.clone();
@@ -813,11 +792,10 @@ pub(crate) fn adventure_tier_section(
                     Shared::new(Box::new(move || {
                         let children = paths
                             .iter()
-                            .map(|(name, shown, all)| {
+                            .map(|(name, shown)| {
                                 let child_ids = series_ids(&books, shown);
                                 let rows =
                                     series_list(books.clone(), shown.clone(), render.clone(), true);
-                                let bulk = render.bulk(name, series_ids(&books, all));
                                 series_block(
                                     SeriesLevel::Subsection,
                                     "adventure-series",
@@ -825,7 +803,6 @@ pub(crate) fn adventure_tier_section(
                                     name.clone(),
                                     series_count(&render, &child_ids),
                                     rows,
-                                    bulk,
                                     true,
                                 )
                             })
@@ -840,7 +817,6 @@ pub(crate) fn adventure_tier_section(
                     "Adventure Paths".to_string(),
                     series_count(&render, &ap_ids),
                     items,
-                    None,
                     true,
                 ));
             }
@@ -849,7 +825,6 @@ pub(crate) fn adventure_tier_section(
             if !modules.is_empty() {
                 let module_ids = series_ids(&books, &modules);
                 let rows = series_list(books.clone(), modules, render.clone(), true);
-                let bulk = render.bulk("Modules", series_ids(&books, &sections.modules));
                 blocks.push(series_block(
                     SeriesLevel::Section,
                     "adventure-group",
@@ -857,23 +832,22 @@ pub(crate) fn adventure_tier_section(
                     "Modules".to_string(),
                     series_count(&render, &module_ids),
                     rows,
-                    bulk,
                     true,
                 ));
             }
 
-            let seasons: Vec<(u16, Vec<usize>, Vec<usize>)> = sections
+            let seasons: Vec<(u16, Vec<usize>)> = sections
                 .seasons
                 .iter()
                 .filter_map(|SeasonGroup { season, books: all }| {
                     let shown = render.shown(&books, all);
-                    (!shown.is_empty()).then(|| (*season, shown, all.clone()))
+                    (!shown.is_empty()).then(|| (*season, shown))
                 })
                 .collect();
             if !seasons.is_empty() {
                 let society_ids: Vec<String> = seasons
                     .iter()
-                    .flat_map(|(_, shown, _)| series_ids(&books, shown))
+                    .flat_map(|(_, shown)| series_ids(&books, shown))
                     .collect();
                 let items: Shared<Box<ItemsFactory>> = {
                     let books = books.clone();
@@ -881,12 +855,11 @@ pub(crate) fn adventure_tier_section(
                     Shared::new(Box::new(move || {
                         let children = seasons
                             .iter()
-                            .map(|(season, shown, all)| {
+                            .map(|(season, shown)| {
                                 let season_ids = series_ids(&books, shown);
                                 let label = format!("Season {season}");
                                 let rows =
                                     series_list(books.clone(), shown.clone(), render.clone(), true);
-                                let bulk = render.bulk(&label, series_ids(&books, all));
                                 series_block(
                                     SeriesLevel::Subsection,
                                     "adventure-season",
@@ -894,7 +867,6 @@ pub(crate) fn adventure_tier_section(
                                     label,
                                     series_count(&render, &season_ids),
                                     rows,
-                                    bulk,
                                     true,
                                 )
                             })
@@ -909,7 +881,6 @@ pub(crate) fn adventure_tier_section(
                     "Pathfinder Society".to_string(),
                     series_count(&render, &society_ids),
                     items,
-                    None,
                     true,
                 ));
             }
@@ -925,7 +896,6 @@ pub(crate) fn adventure_tier_section(
                     "Other".to_string(),
                     series_count(&render, &other_ids),
                     rows,
-                    None,
                     true,
                 ));
             }
@@ -989,7 +959,7 @@ pub(crate) fn adventure_tier_section(
 /// The tier groups of Books and Manage books, from one list of rows. Each group is empty-checked
 /// first: a search leaves out the groups with no match, so they are not in the accessibility
 /// tree. A page draws a row with `render`, and a search is on while `render` holds one.
-pub(crate) fn groups_view(
+fn groups_view(
     rows: &Shared<Vec<BookListEntry>>,
     render: &SeriesRender,
     library: &Library,
@@ -1097,7 +1067,7 @@ pub fn Books() -> impl IntoView {
             .count();
         group_count_text(active, ids.len())
     });
-    let render = SeriesRender::new(row, count, None);
+    let render = SeriesRender::new(row, count);
     let find = Find::new(FindPage::Books);
     let matched = book_find::matched(rows.clone(), find.needle);
     let groups = {

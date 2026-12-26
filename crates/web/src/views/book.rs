@@ -21,6 +21,7 @@ use crate::library::{Library, use_library};
 use crate::route::{self, Route, replace, toc_id, use_route};
 use crate::store::ContinuePoint;
 use crate::views::book_list;
+use crate::views::chapter::chapter_body;
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::icons;
@@ -29,13 +30,13 @@ use crate::views::spellcasting::plain_click;
 use crate::views::util::{Shared, local_resource, recovery_details, set_title};
 use cast_iron_schema::books::{
     ChapterRow, ContentsRow, Hide, chapter_rows as schema_chapter_rows, contents_row,
-    hidden_from_contents, left_contents, legacy_anchor_path, listed_children, moved_row_entry,
-    resolve_contents_row, resolve_legacy_anchor, section_anchors,
+    hidden_from_contents, left_contents, legacy_anchor_path, moved_row_entry, resolve_contents_row,
+    resolve_legacy_anchor,
 };
 use cast_iron_schema::{BookNode, BookTree, EntryId, EntryKind, LegacyBook, LegacySections};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// Distinct entries that a book's contents tree reaches. Every placement counts once, whether
 /// or not the book is active and whether or not the entry's first placement is another book.
@@ -185,7 +186,7 @@ pub const BOOK_UNAVAILABLE_LINE: &str =
     "This book isn't in your library. The link may be old or mistyped.";
 
 /// A book's contents or chapter that cannot be read: no file name, which goes under details.
-const BOOK_UNREADABLE_LINE: &str =
+pub(super) const BOOK_UNREADABLE_LINE: &str =
     "This book's contents can't be read on this device. Open Settings and verify the library.";
 const CHAPTER_UNAVAILABLE_TITLE: &str = "Chapter unavailable";
 
@@ -288,17 +289,10 @@ pub fn BookView(source: String) -> impl IntoView {
     // was already dropped by the load, so this only fails when there is nothing to show.
     let continue_link = {
         let library = library.clone();
-        let source = source.clone();
         move || {
             let point = saved.get()?;
             let stub = library.stub(&point.entry_id)?;
-            let to = Route::Entry {
-                id: point.entry_id,
-                anchor: None,
-                book: Some(source.clone()),
-                section: None,
-                arch: Default::default(),
-            };
+            let to = point.route();
             let (href, place) = (to.href(), point.place);
             // A new tab opens the entry at the top: the address does not name the place.
             let open = move |event: web_sys::MouseEvent| {
@@ -351,9 +345,8 @@ pub fn BookView(source: String) -> impl IntoView {
     .into_any()
 }
 
-/// One chapter page: the chapter at full width, its first-level sections as headings and every
-/// deeper level as a plain indented list. Nothing here folds, except that a section whose own
-/// page lists its children shows only its link; the page is for reading downward.
+/// One chapter page: the text of the chapter (`views::chapter`), and the way to the chapters around
+/// it.
 #[component]
 pub fn ChapterView(
     source: String,
@@ -515,40 +508,17 @@ pub fn ChapterView(
                             source: source.clone(),
                             chapter: None,
                         };
-                        let own = node
-                            .entry
-                            .as_ref()
-                            .filter(|entry| !hide(entry))
-                            .map(|entry| {
-                                Route::Entry {
-                                    id: entry.clone(),
-                                    anchor: node.anchor.clone(),
-                                    book: Some(source.clone()),
-                                    section: None,
-                                    arch: Default::default(),
-                                }
-                                .href()
-                            });
                         let kinds = kinds_under(node, |id| library.stub(id).map(|stub| stub.kind));
-                        let anchors = section_anchors(node, &row.path);
-                        let sections = listed_children(node, &hide)
-                            .into_iter()
-                            .filter_map(|index| {
-                                let child = node.children.get(index)?;
-                                let mut path = row.path.clone();
-                                path.push(index);
-                                Some(chapter_section(child, &source, &hide, &path, &anchors))
-                            })
-                            .collect_view();
+                        let kinds = (!kinds.is_empty()).then(|| kind_section(&kinds, &source));
+                        let text = chapter_body(&library, &source, &row.id, node, &row.path, &hide, kinds);
+                        let steps = chapter_steps(tree, &rows, row, &hide);
+                        let book_off = book_off.clone();
                         view! {
                             <Crumbs items=vec![Crumb::new(tree.title.clone(), book_route)] />
                             <h1 data-testid="chapter-title">{row.title.clone()}</h1>
-                            {book_off().then(off_line)}
-                            {own.map(|href| view! {
-                                <p class="chapter-own"><a class="jump" href=href>"Read this chapter"</a></p>
-                            })}
-                            {(!kinds.is_empty()).then(|| kind_section(&kinds, &source))}
-                            <div class="chapter-sections">{sections}</div>
+                            {move || book_off().then(off_line)}
+                            {text}
+                            {steps}
                         }.into_any()
                     }
                 })
@@ -556,84 +526,6 @@ pub fn ChapterView(
         </div>
     }
     .into_any()
-}
-
-/// A first-level section of a chapter: an `h2`, then the deeper nodes as one plain list.
-fn chapter_section(
-    node: &BookNode,
-    source: &str,
-    hide: Hide<'_>,
-    path: &[usize],
-    anchors: &HashMap<Vec<usize>, String>,
-) -> AnyView {
-    let title = crate::views::util::section_label(&node.title);
-    let id = row_id(anchors, path);
-    let heading = match entry_link(node, source, hide) {
-        Some(href) => view! { <a href=href>{title.clone()}</a> }.into_any(),
-        None => view! { {title.clone()} }.into_any(),
-    };
-    let children = listed_children(node, hide);
-    let list = (!node_collapses(node, hide, false) && !children.is_empty()).then(|| {
-        let items = children
-            .into_iter()
-            .filter_map(|index| {
-                node.children.get(index).map(|child| {
-                    let mut child_path = path.to_vec();
-                    child_path.push(index);
-                    chapter_list_item(child, source, hide, &child_path, anchors)
-                })
-            })
-            .collect_view();
-        view! { <ul class="chapter-list">{items}</ul> }
-    });
-    view! {
-        <section class="chapter-section">
-            <h2 id=id>{heading}</h2>
-            {list}
-        </section>
-    }
-    .into_any()
-}
-
-/// One deeper node: a label or entry link, with its children in a nested plain list.
-fn chapter_list_item(
-    node: &BookNode,
-    source: &str,
-    hide: Hide<'_>,
-    path: &[usize],
-    anchors: &HashMap<Vec<usize>, String>,
-) -> AnyView {
-    fn walk(
-        node: &BookNode,
-        source: &str,
-        hide: Hide<'_>,
-        path: &mut Vec<usize>,
-        anchors: &HashMap<Vec<usize>, String>,
-    ) -> AnyView {
-        let title = crate::views::util::section_label(&node.title);
-        let label = match entry_link(node, source, hide) {
-            Some(href) => view! { <a href=href>{title.clone()}</a> }.into_any(),
-            None => view! { <span>{title.clone()}</span> }.into_any(),
-        };
-        let children = listed_children(node, hide);
-        let list = (!node_collapses(node, hide, false) && !children.is_empty()).then(|| {
-            let items = children
-                .into_iter()
-                .filter_map(|index| {
-                    let child = node.children.get(index)?;
-                    path.push(index);
-                    let item = walk(child, source, hide, path, anchors);
-                    path.pop();
-                    Some(item)
-                })
-                .collect_view();
-            view! { <ul class="chapter-list">{items}</ul> }
-        });
-        let id = row_id(anchors, path);
-        view! { <li id=id>{label}{list}</li> }.into_any()
-    }
-    let mut path = path.to_vec();
-    walk(node, source, hide, &mut path, anchors)
 }
 
 /// Where a chapter address opens when what it named left Contents with its kind (#673): the
@@ -733,13 +625,7 @@ fn legacy_rows<E>(
     }
 }
 
-/// The DOM id of a chapter-page row: its stable anchor. A node that has none (a path the walk of
-/// `section_anchors` did not reach, which the page never asks for) keeps its positional id.
-fn row_id(anchors: &HashMap<Vec<usize>, String>, path: &[usize]) -> String {
-    anchors.get(path).cloned().unwrap_or_else(|| toc_id(path))
-}
-
-/// An entry link for a chapter-page row, with the book context that keeps previous/next on this
+/// An entry link for a row of the chapters, with the book context that keeps previous/next on this
 /// book after a reload.
 fn entry_link(node: &BookNode, source: &str, hide: Hide<'_>) -> Option<String> {
     let entry = node.entry.as_ref().filter(|entry| !hide(entry))?;
@@ -811,8 +697,78 @@ fn contents(
     book_list::book_list(library, &source, lookup, book, chapters, marked)
 }
 
-/// The chapters of a book, each a row that opens its page. A chapter that the corpus marks to
-/// collapse opens its entry, whose page lists what is under it.
+/// The page of a chapter. A chapter that the corpus marks to collapse opens its entry, whose page
+/// lists what is under it.
+fn chapter_href(tree: &BookTree, row: &ChapterRow, node: &BookNode, hide: Hide<'_>) -> String {
+    let entry = node_collapses(node, hide, true)
+        .then(|| entry_link(node, &tree.source, hide))
+        .flatten();
+    entry.unwrap_or_else(|| {
+        Route::BookChapter {
+            source: tree.source.clone(),
+            chapter: row.id.clone(),
+            anchor: None,
+        }
+        .href()
+    })
+}
+
+/// The end of a chapter page: the chapters before and after it, in the form of the reading footer
+/// of an entry.
+fn chapter_steps(
+    tree: &BookTree,
+    rows: &[ChapterRow],
+    here: &ChapterRow,
+    hide: Hide<'_>,
+) -> Option<AnyView> {
+    let at = rows.iter().position(|row| row.id == here.id)?;
+    let step = |row: Option<&ChapterRow>, next: bool| {
+        let row = row?;
+        let href = chapter_href(tree, row, node_at(tree, &row.path)?, hide);
+        let dir = if next {
+            "Next chapter"
+        } else {
+            "Previous chapter"
+        };
+        Some(step_link(href, next, dir.to_string(), row.title.clone()))
+    };
+    let before = step(at.checked_sub(1).and_then(|at| rows.get(at)), false);
+    let after = step(rows.get(at + 1), true);
+    if before.is_none() && after.is_none() {
+        return None;
+    }
+    Some(
+        view! {
+            <nav class="book-bar" aria-label="Chapters" data-testid="chapter-steps">
+                <p class="book-where">{where_line(&tree.review)}</p>
+                <div class="book-steps">{before}{after}</div>
+            </nav>
+        }
+        .into_any(),
+    )
+}
+
+/// One link of a reading footer.
+fn step_link(href: String, next: bool, dir: String, title: String) -> AnyView {
+    let class = if next {
+        "step step-next"
+    } else {
+        "step step-prev"
+    };
+    view! {
+        <a class=class href=href rel=if next { "next" } else { "prev" }>
+            <span class="step-dir">
+                {(!next).then(|| icons::arrow_left("step-arrow"))}
+                {dir}
+                {next.then(|| icons::arrow_right("step-arrow"))}
+            </span>
+            <span class="step-title">{title}</span>
+        </a>
+    }
+    .into_any()
+}
+
+/// The chapters of a book, each a row that opens its page.
 fn chapter_list(
     tree: &BookTree,
     library: &Library,
@@ -824,17 +780,7 @@ fn chapter_list(
         .iter()
         .filter_map(|row| {
             let node = node_at(tree, &row.path)?;
-            let entry = node_collapses(node, &hide, true)
-                .then(|| entry_link(node, &tree.source, &hide))
-                .flatten();
-            let href = entry.unwrap_or_else(|| {
-                Route::BookChapter {
-                    source: tree.source.clone(),
-                    chapter: row.id.clone(),
-                    anchor: None,
-                }
-                .href()
-            });
+            let href = chapter_href(tree, row, node, &hide);
             let path = row.path.clone();
             let current = move || {
                 target
@@ -987,17 +933,12 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
                         (true, false) => format!("Next in {}", book.title),
                         (true, true) => format!("Next in {} · {chapter}", book.title),
                     };
-                    let class = if next { "step step-next" } else { "step step-prev" };
-                    view! {
-                        <a class=class href=href rel=if next { "next" } else { "prev" }>
-                            <span class="step-dir">
-                                {(!next).then(|| icons::arrow_left("step-arrow"))}
-                                {dir}
-                                {next.then(|| icons::arrow_right("step-arrow"))}
-                            </span>
-                            <span class="step-title">{crate::views::util::section_label(&neighbor.title)}</span>
-                        </a>
-                    }
+                    step_link(
+                        href,
+                        next,
+                        dir,
+                        crate::views::util::section_label(&neighbor.title),
+                    )
                 })
             };
             view! {

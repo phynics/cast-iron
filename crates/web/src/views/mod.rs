@@ -14,6 +14,7 @@ pub mod bookmarks;
 pub mod browse;
 pub mod categories;
 pub mod chains;
+mod chapter;
 pub mod class_card;
 pub mod continue_reading;
 pub mod crumbs;
