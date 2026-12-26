@@ -5,8 +5,8 @@
 # that directory holds both layers (decoded and gzip), and a device downloads and stores only
 # the gzip one (docs/decisions/2026-11-27-precompressed-library.md, section 7).
 #
-# Schema 9 on v0.1.76 uses 40,450,252 bytes including the manifest.
-# The largest decoded file, search.bin, uses 29,494,150 bytes.
+# Schema 11 on v1.0.0 with libdeflate level 12 (#1089) uses 39,370,414 bytes including the manifest.
+# The largest decoded file, search.bin, uses 29,381,175 bytes.
 # Each library limit includes 5% headroom rounded up to the next 10,000.
 #
 # wasm_bytes was reset on 2026-11-22: the `wasm-release` profile (opt-level "z", the search crate
@@ -20,8 +20,8 @@
 #
 # To raise a value, change one line in a pull request and say why the build grew. A reviewer
 # approves that line. Never raise it to make a build pass without a reason.
-library_bytes = 42480000
-largest_file_bytes = 30970000
+library_bytes = 41340000
+largest_file_bytes = 30860000
 # Raised for Search Group 5 (#790, #792, #793, #794): measured 2,753,153 bytes.
 # Schema 9 reads both installed schema 8 and compact files (#791, #796).
 # Measured 2,816,709 bytes with both readers.
