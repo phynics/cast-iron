@@ -13,6 +13,7 @@ use crate::lru::Lru;
 use crate::membership::{self, BookMembership};
 use crate::reading::{BookReading, ReadingCache};
 use crate::revisions::EffectiveRevisions;
+use crate::rule_texts::{self, FileTexts, RuleTexts};
 use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
@@ -128,6 +129,8 @@ struct Inner {
     catalog: Catalog,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
+    /// What results pages keep of the rule files that they read (#1133).
+    rule_texts: RefCell<RuleTexts>,
     index: RefCell<Option<Rc<SearchIndex>>>,
     /// The load of the search index while it runs. Everyone who asks meanwhile waits for this one.
     index_load: RefCell<Option<IndexTask>>,
@@ -352,6 +355,7 @@ impl Library {
             catalog,
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
+            rule_texts: RefCell::new(RuleTexts::new(rule_texts::LIMIT_BYTES)),
             index: RefCell::new(None),
             index_load: RefCell::new(None),
             printing_orders: std::cell::OnceCell::new(),
@@ -948,6 +952,16 @@ impl Library {
                 Ok(Rc::new(parsed))
             }
         }
+    }
+
+    /// The headings and the text of the rules of a file, read from it once while the store has
+    /// room for them.
+    pub(crate) async fn rule_texts(&self, path: &str) -> Result<FileTexts, LibraryError> {
+        if let Some(texts) = self.0.rule_texts.borrow_mut().get(path) {
+            return Ok(texts);
+        }
+        let shard = self.shard_once(path).await?;
+        Ok(self.0.rule_texts.borrow_mut().keep(path, &shard))
     }
 
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,

@@ -68,6 +68,7 @@ pub mod restore;
 pub mod revisions;
 pub mod route;
 pub mod row_parents;
+mod rule_texts;
 pub mod scroll_mark;
 mod search_run;
 mod short_view;

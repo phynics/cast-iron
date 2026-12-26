@@ -946,75 +946,6 @@ impl CachedPageResults {
     }
 }
 
-fn append_blocks_text(blocks: &[cast_iron_schema::Block], out: &mut String) {
-    use cast_iron_schema::Block;
-    use cast_iron_schema::headings::plain_text;
-    for block in blocks {
-        match block {
-            Block::Heading { content, .. } | Block::Paragraph { content, .. } => {
-                let s = plain_text(content);
-                if !s.is_empty() {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(&s);
-                }
-            }
-            Block::List { items, .. } => {
-                for item in items {
-                    append_blocks_text(item, out);
-                }
-            }
-            Block::Table(table) => {
-                for row in table
-                    .head
-                    .iter()
-                    .chain(table.body.iter())
-                    .chain(table.foot.iter())
-                {
-                    // One row per line and a bar between the cells, as the compiler writes the
-                    // stored text, so an excerpt shows the row that matched (#974).
-                    out.push('\n');
-                    for (i, cell) in row.cells.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(" | ");
-                        }
-                        out.push_str(&plain_text(&cell.content));
-                    }
-                }
-                out.push('\n');
-            }
-            Block::Quote { content } => append_blocks_text(content, out),
-            Block::StatBlock { title, rows } => {
-                if let Some(title) = title
-                    && !title.is_empty()
-                {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(title);
-                }
-                for row in rows {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(&row.label);
-                    out.push(' ');
-                    out.push_str(&plain_text(&row.value));
-                }
-            }
-            Block::EntryLink { title, .. } => {
-                if !title.is_empty() {
-                    if !out.is_empty() {
-                        out.push(' ');
-                    }
-                    out.push_str(title);
-                }
-            }
-        }
-    }
-}
-
 /// Whether a row shows no match at all, because the text of its rule in the index ends before it.
 /// Its note brings the excerpt.
 fn awaits_excerpt(hit: &Hit) -> bool {
@@ -1033,9 +964,10 @@ fn listed_rules(hits: &[SearchHit]) -> Vec<(EntryId, bool)> {
         .collect()
 }
 
-/// Reads the rules that a list shows and writes a note on each. The rows are on screen by then. A
-/// file of rules takes longer to decode than the search, so the reading starts after a pause, goes
-/// file by file, and stops when `newest` says that another search or another reading has started.
+/// Writes a note on each rule that a list shows, from the texts that the library keeps or from the
+/// rule's file. The rows are on screen by then. A file takes longer to read and parse than the
+/// search, so the reading starts after a pause, goes file by file, and stops when `newest` says that
+/// another search or another reading has started.
 async fn note_rules(
     library: crate::library::Library,
     newest: StoredValue<u64>,
@@ -1055,29 +987,27 @@ async fn note_rules(
         if newest.try_get_value() != Some(of) {
             return;
         }
-        let Ok(shard) = library.shard_once(path.unwrap_or_default()).await else {
+        let Ok(texts) = library.rule_texts(path.unwrap_or_default()).await else {
             continue;
         };
         if newest.try_get_value() != Some(of) {
             return;
         }
         let mut read = RuleNotes::new();
-        for entry in shard.iter() {
-            let Some((_, unmarked)) = now.iter().find(|(id, _)| *id == entry.id) else {
+        for rule in texts.iter() {
+            let Some((_, unmarked)) = now.iter().find(|(id, _)| *id == rule.id) else {
                 continue;
             };
-            let excerpt = unmarked.then(|| {
-                let mut text = String::new();
-                append_blocks_text(&entry.body, &mut text);
-                idx.snippet_for(&highlighter, &text)
-            });
+            let excerpt = unmarked.then(|| idx.snippet_for(&highlighter, &rule.text));
             let note = RuleNote {
-                anchor: crate::views::entry_contents::matching_heading(&entry.body, &query.text),
+                anchor: crate::views::entry_contents::matching_heading_in(
+                    &rule.headings,
+                    &query.text,
+                ),
                 excerpt: excerpt.filter(|excerpt| !excerpt.matches.is_empty()),
             };
-            read.push((entry.id.clone(), note));
+            read.push((rule.id.clone(), note));
         }
-        drop(shard);
         notes.update(|notes| notes.extend(read));
         // The browser answers a key press or a tap before the next file.
         js::sleep(0).await;
