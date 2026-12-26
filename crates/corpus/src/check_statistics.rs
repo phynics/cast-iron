@@ -328,7 +328,6 @@ mod tests {
                 })
                 .collect(),
             trades,
-            ..Default::default()
         });
         entry.relations = vec![Relation {
             kind: RelationKind::Archetype,

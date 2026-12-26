@@ -849,7 +849,6 @@ fn feature_facts_reach_the_library_and_the_trade_names_its_feature() {
                 by: vec!["shattering-strike".into()],
                 ..replaces("Bravery", Some("bravery"), None)
             }],
-            ..Default::default()
         }),
         vec![cast_iron_schema::Relation {
             kind: cast_iron_schema::RelationKind::Archetype,

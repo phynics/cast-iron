@@ -490,7 +490,6 @@ mod tests {
                     by: vec!["a".into()],
                     ..crate::Trade::unresolved(crate::TradeOp::Replaces, "B")
                 }],
-                ..Default::default()
             }),
             TypedFields::Class(ClassFields {
                 features: vec![crate::FeatureFact {

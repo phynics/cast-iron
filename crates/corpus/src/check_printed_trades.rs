@@ -416,7 +416,6 @@ mod tests {
                 })
                 .collect(),
             trades,
-            ..Default::default()
         });
         entry
     }

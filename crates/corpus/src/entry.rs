@@ -1605,7 +1605,6 @@ mod tests {
                 },
             ],
             trades: vec![shattering, chop],
-            ..Default::default()
         });
         let text = round_trip_with(&entry, &Config::default());
         assert!(

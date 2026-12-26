@@ -2726,7 +2726,6 @@ mod tests {
                     })
                     .collect(),
                 trades,
-                ..Default::default()
             }),
             body,
         ))
@@ -3443,7 +3442,6 @@ mod tests {
                     })
                     .collect(),
                 trades,
-                ..Default::default()
             }),
             body,
         )))
