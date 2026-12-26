@@ -140,6 +140,9 @@ pub fn Home() -> impl IntoView {
                     spawn_local(async move {
                         let _ = library.search_index().await;
                         crate::diagnostics::mark_index_ready();
+                        // The first suggestions of Quick search wait for these, and the counts
+                        // below read them. Neither is worth holding up the start for.
+                        let _ = library.revisions().await;
                         index_ready.try_set(true);
                     });
                 });

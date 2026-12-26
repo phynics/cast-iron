@@ -1,4 +1,4 @@
-//! What a release changed, in the rows of "Version & updates" (#1008). The notes are plain text
+//! What a release changed, in the rows of About and in a sheet of Settings (#1008). The notes are plain text
 //! in lists (AGENTS.md rule 2). Without notes there is no disclosure and no heading.
 
 use crate::fmt;
@@ -30,18 +30,24 @@ pub fn installed(
 
 /// The space of a closed disclosure, so that the notes do not move the page when they arrive.
 pub fn placeholder() -> AnyView {
-    fold("What’s new".to_string(), ().into_any())
+    view! { <div class="notes-pending">{fold("What’s new".to_string(), ().into_any())}</div> }
+        .into_any()
 }
 
-/// What an update changes.
-pub fn waiting(mut since: NotesSince, row: &str) -> Option<AnyView> {
-    let summary = waiting_summary(&since, row)?;
-    let body = if since.releases.len() > 1 {
-        by_release(since.releases)
-    } else {
-        sentences(since.releases.pop()?.notes)
+/// What an update changes, for a sheet under `waiting_summary`.
+pub fn waiting(mut since: NotesSince) -> AnyView {
+    if since.releases.len() > 1 {
+        return by_release(since.releases);
+    }
+    let Some(release) = since.releases.pop() else {
+        return ().into_any();
     };
-    Some(fold(summary, body))
+    let date = (release.date.as_deref()).and_then(fmt::day_month_year);
+    view! {
+        {date.map(|date| view! { <p class="muted">{format!("Released {date}")}</p> })}
+        {sentences(release.notes)}
+    }
+    .into_any()
 }
 
 /// For an update that has no notes because its rules have the installed tag (#1044): the library
@@ -55,7 +61,8 @@ pub fn same_rules(
         .then_some("The rules are the same. They were prepared again for new features.")
 }
 
-fn waiting_summary(since: &NotesSince, row: &str) -> Option<String> {
+/// The name of what an update changes. `None` without notes.
+pub fn waiting_summary(since: &NotesSince, row: &str) -> Option<String> {
     let first = since.releases.first()?;
     let count = since.releases.len();
     Some(if count == 1 {
@@ -86,7 +93,7 @@ fn by_release(releases: Vec<ReleaseNotes>) -> AnyView {
                 .and_then(fmt::day_month_year)
                 .map(|date| view! { <span class="muted">{format!(" · {date}")}</span> });
             view! {
-                <h4>{release.version}{date}</h4>
+                <h3>{release.version}{date}</h3>
                 {sentences(release.notes)}
             }
         })

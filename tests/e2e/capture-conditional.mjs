@@ -66,10 +66,12 @@ const UPDATE_BUTTONS = {
   both: 'Updates available. Open Settings',
 };
 
-/** Ask for an update check from Settings, as a reader does. */
+/** Ask for an update check from About, as a reader does, and return to Settings. */
 async function checkNow(page) {
+  await page.goto('#/settings/about');
+  await page.getByRole('button', { name: 'Check now', exact: true }).click();
+  await page.locator('[data-testid="app-update"], [data-testid="library-update"]').first().waitFor();
   await page.goto('#/settings');
-  await page.getByRole('button', { name: 'Check now', exact: true }).first().click();
 }
 
 /**
@@ -112,8 +114,8 @@ const GROUPS = [
     steps: [
       'Install the library from the built site.',
       'POST /__test/shell {version} so the server hands out sw.js with a different SHELL_VERSION.',
-      'Settings → Updates → Check now. The new shell installs and waits; nothing reloads.',
-      'Open a reading page: the header shows "Update ready". Open Settings: the Updates section shows the reload row.',
+      'Settings → About Cast Iron → Check now. The new shell installs and waits; nothing reloads.',
+      'Open a reading page: the header shows "Update ready". Open Settings: the first box shows the reload row.',
     ],
     async run({ page, capture }) {
       await control('shell', { version: `capture-next-${build.shell_version}` });
@@ -128,7 +130,7 @@ const GROUPS = [
       await page.goto('#/settings');
       await page.getByTestId('app-update').waitFor();
       await capture('settings-updates', {
-        description: 'Settings → Updates with the app-update row and its Reload button; the library is unchanged.',
+        description: 'Settings with the app-update row and its Reload button; the library is unchanged.',
         ready: '#set-updates [data-testid="app-update"]',
       });
     },
@@ -141,7 +143,7 @@ const GROUPS = [
     steps: [
       'Install the library from the built site.',
       'POST /__test/overlay {dir}: the server answers content/manifest.json from a copy that names a newer content version (no content files; it is never downloaded).',
-      'Settings → Updates → Check now. The newer library is offered with its size and "Download library update"; the app does not download it.',
+      'Settings → About Cast Iron → Check now. The newer library is offered with its size and "Download library update"; the app does not download it.',
       'Open a reading page: the header shows "Update ready" for the library.',
     ],
     async run({ page, capture }) {
@@ -151,8 +153,8 @@ const GROUPS = [
         await checkNow(page);
         await page.getByRole('button', { name: 'Download library update' }).waitFor();
         await capture('settings-updates', {
-          description: 'Settings → Updates with a newer rules library offered (version, size, Download library update). Nothing downloads.',
-          ready: '#set-updates [data-testid="library-update"] .install-panel .btn-primary',
+          description: 'Settings with a newer rules library offered (version, size, Download library update). Nothing downloads.',
+          ready: '#set-updates [data-testid="library-update"] .btn-primary',
         });
         await page.goto(FIREBALL);
         await header(page).getByRole('button', { name: UPDATE_BUTTONS.library }).waitFor();
@@ -173,7 +175,7 @@ const GROUPS = [
     steps: [
       'Install the library from the built site.',
       'Do both of the shell-update and library-update fixtures: a different SHELL_VERSION and an overlay manifest with a newer content version.',
-      'Settings → Updates → Check now. The header action and Settings both say that updates are waiting.',
+      'Settings → About Cast Iron → Check now. The header action and Settings both say that updates are waiting.',
       'On a phone scroll to the library action for the second frame.',
     ],
     async run({ page, capture, viewport }) {
@@ -186,12 +188,12 @@ const GROUPS = [
         await header(page).getByRole('button', { name: UPDATE_BUTTONS.both }).waitFor();
         await page.getByTestId('app-update').waitFor();
         await capture('settings-updates', {
-          description: 'Settings → Updates with the app reload row and the newer library offered together.',
-          ready: '#set-updates [data-testid="library-update"] .install-panel .btn',
+          description: 'Settings with the app reload row and the newer library offered together.',
+          ready: '#set-updates [data-testid="library-update"] .btn',
         });
         // The phone frame shows the app first. Keep a frame of the library action below it.
         if (viewport === 'phone') await capture('settings-library-row', {
-          description: 'Settings → Updates scrolled to the library download action.',
+          description: 'Settings scrolled to the library download action.',
           ready: '[data-testid="app-update"]',
           scrollTo: { selector: '[data-testid="library-update"] button', text: ['Download library update'] },
         });
@@ -216,8 +218,8 @@ const GROUPS = [
     steps: [
       'Install the library in WebKit.',
       'Reopen with the iPhone Safari user agent, touch and mobile emulation (the app detects iOS Safari from that user agent).',
-      'The header shows Install. Tap it: the Add to Home Screen guide opens as a modal dialog. Settings → Install app offers the same guide.',
-      'Settings is taller than the viewport: the frame from the top shows no install row. Scroll the Install section to the middle for the scrolled frame, which needs the row fully in view with its sentence and button.',
+      'The header shows Install. Tap it: the Add to Home Screen guide opens as a modal dialog. About → Install as an app offers the same guide.',
+      'About is taller than the viewport: the frame from the top shows no install row. Scroll the row to the middle for the scrolled frame.',
     ],
     async run({ page, capture }) {
       await page.goto(FIREBALL);
@@ -237,18 +239,18 @@ const GROUPS = [
         note: 'A modal dialog: the backdrop dims the masthead by design, so the frame probe is not expected to find it.',
       });
       await dialog.getByRole('button', { name: 'Done' }).click();
-      await page.goto('#/settings');
-      await page.getByRole('button', { name: 'Install app' }).waitFor();
+      await page.goto('#/settings/about');
+      await page.getByRole('button', { name: 'Install as an app' }).waitFor();
       await capture('settings-install-row', {
-        description: 'Settings with the Install app row that opens the same guide.',
-        ready: 'main button:text("Install app")',
+        description: 'About with the Install as an app row that opens the same guide.',
+        ready: 'main button:has-text("Install as an app")',
       });
-      // The Install section is below the first screen, so the frame above does not show the row it
+      // The row is below the first screen, so the frame above does not show the row it
       // names. This frame scrolls the row into the middle and checks its bounds and text (#448).
       await capture('settings-install-row-scrolled', {
-        description: 'Settings scrolled to the Install section: the Install app row with its sentence and button in view.',
+        description: 'About scrolled to the Install as an app row.',
         ready: '[data-testid="app-install"]',
-        scrollTo: { selector: '[data-testid="app-install"]', text: ['Install Cast Iron as an app', 'Install app'] },
+        scrollTo: { selector: '[data-testid="app-install"]', text: ['Install as an app'] },
       });
     },
   },

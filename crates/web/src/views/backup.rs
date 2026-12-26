@@ -1,25 +1,27 @@
-//! Backup in Settings: save the reader's data as a file, and restore one after its changes are
-//! confirmed. What a file holds and what a restore changes is `crate::backup`, which has the tests.
+//! Your data in Settings: save the reader's data as a file, and restore one after its changes are
+//! confirmed in a sheet. What a file holds and what a restore changes is `crate::backup`, which has the tests.
 
 use crate::app::{AppCtx, use_app};
 use crate::backup::{self, Device, Here, Line, MAX_BYTES, Plan, Refusal, Undo};
 use crate::density;
-use crate::focus_guard::{focus_after_render, focus_by_id};
 use crate::js::{self, Saved};
 use crate::library::{Library, use_library};
+use crate::single_file::SINGLE_FILE;
 use crate::updates::{UpdateCtx, use_updates};
-use crate::views::fresh::IntoFresh;
-use crate::views::settings::iso_date;
+use crate::views::settings::{act, close_button, data_section, iso_date};
+use crate::views::tool::{Close, Sheet, Sheets, button, derive, focus_id, live, on, rows};
 use crate::{fmt, pwa, route, store, theme};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
-const HEADING: &str = "backup-question";
 const STATUS: &str = "backup-status";
 const RESTORE: &str = "backup-restore";
 
-/// What stands below the two buttons.
+const FILE_NOTE: &str =
+    "This browser can forget your stars, books and tools when the file is moved or renamed.";
+
+/// What stands below the two rows.
 #[derive(Clone)]
 enum Shown {
     /// The last restore with its `Undo`, while there is one.
@@ -27,8 +29,6 @@ enum Shown {
     /// What the last press did.
     Status(String),
     Error(String),
-    /// The changes of a file that waits for an answer.
-    Question(Box<Question>),
 }
 
 #[derive(Clone)]
@@ -45,6 +45,9 @@ struct Panel {
     library: Library,
     updates: UpdateCtx,
     shown: RwSignal<Shown>,
+    /// The changes of a file that waits for an answer, in the sheet.
+    question: RwSignal<Option<Question>>,
+    sheets: Sheets,
     busy: RwSignal<bool>,
 }
 
@@ -73,7 +76,7 @@ fn here<'a>(
 }
 
 impl Panel {
-    /// Runs one job at a time. What it returns stands below the buttons then.
+    /// Runs one job at a time. What it returns stands below the rows then.
     fn run(self, job: impl Future<Output = Option<Shown>> + 'static) {
         if self.busy.get_untracked() {
             return;
@@ -115,7 +118,7 @@ impl Panel {
     fn open(self, file: web_sys::File) {
         self.shown.set(Shown::Last);
         let library = self.library.clone();
-        self.run(async move {
+        self.clone().run(async move {
             let shown = match read_file(&file).await {
                 Err(message) => Shown::Error(message),
                 Ok(backup) => {
@@ -125,50 +128,69 @@ impl Panel {
                         Err(error) => Shown::Error(format!("Nothing was changed. {error}")),
                         Ok(device) => {
                             let plan = plan_for(&library, &backup, &device);
-                            Shown::Question(Box::new(Question {
+                            self.ask(Question {
                                 backup,
                                 plan,
                                 again: false,
-                            }))
+                            });
+                            return None;
                         }
                     }
                 }
             };
-            if matches!(shown, Shown::Question(_)) {
-                focus_after_render(HEADING.into());
-            }
             Some(shown)
         });
     }
 
-    fn close(self) {
-        self.shown.set(Shown::Last);
-        focus_by_id(RESTORE);
+    fn ask(self, question: Question) {
+        // The reader can have left Settings by then.
+        if self.question.try_set(Some(question)).is_some() {
+            return;
+        }
+        let (panel, sheets) = (self.clone(), self.sheets);
+        let row = document().get_element_by_id(RESTORE);
+        let row = row.and_then(|row| row.dyn_into::<web_sys::HtmlElement>().ok());
+        sheets.open(Sheet::new(move || question_view(panel.clone())).asks(), row);
     }
 
-    fn restore(self, question: Question) {
+    /// Closes the sheet, and the focus goes to what the answer did.
+    fn answered(&self) {
+        self.sheets.close_all(Close::Done);
+        // The sheet gives the focus to the row that opened it in the same frame, before this.
+        request_animation_frame(|| {
+            focus_id(STATUS);
+        });
+    }
+
+    fn restore(self) {
+        let Some(Question { backup, plan, .. }) = self.question.get_untracked() else {
+            return;
+        };
         let panel = self.clone();
         self.run(async move {
-            let Question { backup, plan, .. } = question;
             let planned = |device: &Device| plan_for(&panel.library, &backup, device);
-            Some(match store::restore(&planned, &plan).await {
-                Err(error) => Shown::Error(format!("Nothing was changed. {error}")),
+            match store::restore(&planned, &plan).await {
+                Err(error) => {
+                    panel.sheets.close_all(Close::Done);
+                    Some(Shown::Error(format!("Nothing was changed. {error}")))
+                }
                 Ok(Err(plan)) => {
-                    focus_after_render(HEADING.into());
                     let again = true;
-                    Shown::Question(Box::new(Question {
+                    panel.question.try_set(Some(Question {
                         backup,
                         plan,
                         again,
-                    }))
+                    }));
+                    panel.sheets.to_top();
+                    None
                 }
                 Ok(Ok(undo)) => {
                     panel.app.restored.set(Some(undo));
                     panel.follow().await;
-                    focus_after_render(STATUS.into());
-                    Shown::Last
+                    panel.answered();
+                    Some(Shown::Last)
                 }
-            })
+            }
         });
     }
 
@@ -180,7 +202,9 @@ impl Panel {
                 Ok(stay) => {
                     panel.app.restored.set(None);
                     panel.follow().await;
-                    focus_after_render(STATUS.into());
+                    request_animation_frame(|| {
+                        focus_id(STATUS);
+                    });
                     Shown::Status(match stay.is_empty() {
                         true => "Your earlier data is back.".into(),
                         false => format!(
@@ -216,67 +240,87 @@ async fn read_file(file: &web_sys::File) -> Result<backup::Backup, String> {
     backup::read(&text.as_string().unwrap_or_default()).map_err(|error| error.message().into())
 }
 
-fn question_view(panel: Panel, question: Question) -> AnyView {
-    let Question { backup, plan, .. } = &question;
-    let is_empty = plan.lines.is_empty();
-    let title = match is_empty {
+fn question_view(panel: Panel) -> AnyView {
+    let (question, sheets) = (panel.question, panel.sheets);
+    let is_empty = move || {
+        question.with(|question| (question.as_ref()).is_none_or(|q| q.plan.lines.is_empty()))
+    };
+    let title = move || match is_empty() {
         true => "Nothing to restore",
         false => "Restore this backup?",
     };
-    let saved = fmt::day_month_year(&backup.date).map(|date| format!("Saved {date}."));
-    let note = match (is_empty, question.again) {
-        (true, _) => Some("Everything in this file is already here."),
-        (_, true) => Some("Your data has changed meanwhile. This is the new list."),
-        _ => None,
-    };
-    let left_out = (!plan.left_out.is_empty()).then(|| {
-        format!(
-            "Left out, because this version of Cast Iron can’t read it: {}.",
-            plan.left_out.join(", ")
-        )
-    });
-    let rows = plan.lines.iter().cloned().map(|Line { label, text }| {
-        view! { <div><dt>{label}</dt><dd>{text}</dd></div> }
-    });
-    let rows = rows.collect_view();
-    let line = |text: Option<String>| text.map(|text| view! { <p class="muted">{text}</p> });
-    let close = panel.clone();
-    let restore = (!is_empty).then(|| {
+    let body = move || {
+        let Some(Question {
+            backup,
+            plan,
+            again,
+        }) = question.get()
+        else {
+            return ().into_any();
+        };
+        let note = match (plan.lines.is_empty(), again) {
+            (true, _) => Some("Everything in this file is already here."),
+            (_, true) => Some("Your data has changed meanwhile. This is the new list."),
+            _ => None,
+        };
+        let left_out = (!plan.left_out.is_empty()).then(|| {
+            format!(
+                "Left out, because this version of Cast Iron can’t read it: {}.",
+                plan.left_out.join(", ")
+            )
+        });
+        let saved = fmt::day_month_year(&backup.date).map(|date| Line {
+            label: "Saved".into(),
+            text: date,
+        });
+        let facts = saved.into_iter().chain(plan.lines);
+        let facts = facts.map(|Line { label, text }| {
+            view! { <div><dt>{label}</dt><dd>{text}</dd></div> }
+        });
         view! {
-            <button type="button" class="btn btn-primary"
-                on:click=move |_| panel.clone().restore(question.clone())>"Restore"</button>
+            {note.map(|note| view! { <p>{note}</p> })}
+            <dl class="sheet-facts" data-testid="backup-changes">{facts.collect_view()}</dl>
+            {left_out.map(|text| view! { <p class="muted">{text}</p> })}
         }
-    });
-    view! {
-        <section class="share-confirm" aria-labelledby=HEADING>
-            <h3 id=HEADING tabindex="-1">{title}</h3>
-            {line(saved)}
-            {line(note.map(String::from))}
-            <dl class="facts" data-testid="backup-changes">{rows}</dl>
-            {line(left_out)}
-            <div class="share-actions">
-                {restore}
-                <button type="button" class="btn" on:click=move |_| close.clone().close()>
-                    {if is_empty { "Close" } else { "Cancel" }}
-                </button>
-            </div>
-        </section>
-    }
-    .into_fresh()
+        .into_any()
+    };
+    let restore = panel.clone();
+    let foot = move || {
+        let close = on(move |_| sheets.close(Close::Done));
+        if is_empty() {
+            return button("btn", "Close", close);
+        }
+        let (busy, restore) = (panel.busy, restore.clone());
+        view! {
+            {button("btn", "Cancel", close)}
+            <button type="button" class="btn btn-primary tool-sheet-end"
+                aria-disabled=move || busy.get().then_some("true")
+                on:click=move |_| restore.clone().restore()>"Restore"</button>
+        }
+        .into_any()
+    };
+    sheets.frame(
+        title.into_any(),
+        close_button(sheets),
+        vec![live(body)],
+        vec![live(foot)],
+    )
 }
 
 #[component]
-pub fn Backup() -> impl IntoView {
+pub fn Backup(sheets: Sheets) -> impl IntoView {
     let app = use_app();
     let panel = Panel {
         app,
         library: use_library(),
         updates: use_updates(),
         shown: RwSignal::new(Shown::Last),
+        question: RwSignal::new(None),
+        sheets,
         busy: RwSignal::new(false),
     };
     let file = NodeRef::<leptos::html::Input>::new();
-    let (save, open, undo, view) = (panel.clone(), panel.clone(), panel.clone(), panel.clone());
+    let (save, open, undo) = (panel.clone(), panel.clone(), panel.clone());
     let chosen = move |_| {
         let Some(input) = file.get_untracked() else {
             return;
@@ -290,7 +334,6 @@ pub fn Backup() -> impl IntoView {
         }
     };
     let shown = panel.shown;
-    let busy = panel.busy;
     // It stays while the reader looks at the result on other pages.
     let last =
         move || (app.restored.get()).filter(|_| shown.with(|shown| matches!(shown, Shown::Last)));
@@ -306,21 +349,24 @@ pub fn Backup() -> impl IntoView {
             <button type="button" class="text-btn" on:click=move |_| undo.clone().undo(last.clone())>"Undo"</button>
         })
     };
-    view! {
-        <section class="settings-section" aria-labelledby="set-backup">
-            <h2 id="set-backup">"Backup"</h2>
-            <div class="share-actions">
-                <button type="button" class="btn" aria-disabled=move || busy.get().then_some("true")
-                    on:click=move |_| save.clone().save()>"Save a backup"</button>
-                <button type="button" class="btn" id=RESTORE aria-disabled=move || busy.get().then_some("true")
-                    on:click=move |_| {
-                        if let Some(input) = file.get_untracked() {
-                            input.click();
-                        }
-                    }>"Restore a backup"</button>
-                <input type="file" hidden accept=".json,application/json" aria-label="Backup file"
-                    node_ref=file on:change=chosen />
-            </div>
+    let busy = derive(move || panel.busy.get());
+    let none = derive(String::new);
+    let note = derive(|| if SINGLE_FILE { FILE_NOTE } else { "" }.to_string());
+    let pick = on(move |()| {
+        if let Some(input) = file.get_untracked() {
+            input.click();
+        }
+    });
+    let save = on(move |()| save.clone().save());
+    let list = rows(vec![
+        act("backup-save", "Save a backup", note, none, busy, save),
+        act(RESTORE, "Restore a backup", none, none, busy, pick),
+    ]);
+    data_section(
+        view! {
+            {list}
+            <input type="file" hidden accept=".json,application/json" aria-label="Backup file"
+                node_ref=file on:change=chosen />
             <p class="undo-line share-status" role="status" id=STATUS tabindex="-1"
                 class:has-status=move || !status().is_empty()>
                 {status}
@@ -329,8 +375,8 @@ pub fn Backup() -> impl IntoView {
             {move || match shown.get() {
                 Shown::Last | Shown::Status(_) => ().into_any(),
                 Shown::Error(message) => view! { <p class="error" role="alert">{message}</p> }.into_any(),
-                Shown::Question(question) => question_view(view.clone(), *question),
             }}
-        </section>
-    }
+        }
+        .into_any(),
+    )
 }

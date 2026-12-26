@@ -1136,7 +1136,7 @@ fn EntryView(
                     count: fmt::count(crate::graph::list_total(list)),
                     href: Route::spell_list(list.name.clone(), None).href(),
                 });
-                view! { <PageIndex id=entry.id.clone() book=book.clone() rows=index out /> }
+                view! { <PageIndex id=Some(entry.id.clone()) book=book.clone() rows=index out /> }
             });
             let mut inserts = match option_groups.is_empty() {
                 false => options_inserts(&body, options_at, &entry, &book, option_groups),
@@ -1229,7 +1229,7 @@ fn EntryView(
                     (!panel.is_empty()).then_some((panel.len(), RACE_PANEL)),
                 );
                 let index = page_index::worth_an_index(&rows).then(|| {
-                    view! { <PageIndex id=entry.id.clone() book=book.clone() rows out=None /> }
+                    view! { <PageIndex id=Some(entry.id.clone()) book=book.clone() rows out=None /> }
                 });
                 let has_index = index.is_some();
                 let names: Vec<CardName> = summary

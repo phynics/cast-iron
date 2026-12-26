@@ -2,7 +2,7 @@ import { test, installedTest, expect, distManifest, loadCorpus, type Page } from
 import { count, installLibrary, quickField, quickSearch, searchFor, searchIcon, storedMeta, waitControlled, waitHomeIdle, waitReady, activeLibrary } from "./helpers";
 
 /**
- * Settings, Diagnostics (#423): the numbers that the app records about itself, for the iPhone
+ * About, Diagnostics (#423): the numbers that the app records about itself, for the iPhone
  * measurement session (`docs/research/iphone-measurement.md`). The page shows plain text and
  * Copy puts that text on the clipboard. Nothing is sent anywhere (rule 1).
  */
@@ -33,7 +33,7 @@ async function openDiagnostics(page: Page) {
 async function shown(page: Page) {
   const sections = await page.locator(".diagnostics-section").evaluateAll((nodes) =>
     nodes.map((node) => ({
-      title: node.querySelector("h2")!.textContent!,
+      title: node.getAttribute("aria-label")!,
       body: node.querySelector("pre")!.textContent!,
     })),
   );
@@ -43,9 +43,9 @@ async function shown(page: Page) {
   return { sections, copied, text: sections.map((s) => s.body).join("\n") };
 }
 
-installedTest("Settings links to Diagnostics, which lists the launch, the library and the install", async ({ page, browserName }) => {
+installedTest("About links to Diagnostics, which lists the launch, the library and the install", async ({ page, browserName }) => {
   await installLibrary(page);
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   await page.getByRole("main").getByRole("link", { name: "Diagnostics", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/diagnostics$/);
   await expect(page.getByRole("heading", { level: 1, name: "Diagnostics" })).toBeVisible();
@@ -134,7 +134,7 @@ installedTest("Quick search suggestions are measured too", async ({ page }) => {
   expect(text).not.toContain("fireball");
 });
 
-installedTest("Clear diagnostics removes this record and nothing else", async ({ page }) => {
+installedTest("Clear removes this record and nothing else, and Undo brings it back", async ({ page }) => {
   await installLibrary(page);
   await searchFor(page, "grapple");
   await openDiagnostics(page);
@@ -143,8 +143,23 @@ installedTest("Clear diagnostics removes this record and nothing else", async ({
   const libraryBefore = await activeLibrary(page);
   expect(libraryBefore).toBeTruthy();
 
-  await page.getByRole("button", { name: "Clear diagnostics", exact: true }).click();
-  await expect(page.getByTestId("diagnostics-status")).toContainText("Cleared.");
+  const clear = page.getByRole("button", { name: "Clear", exact: true });
+  const status = page.getByTestId("diagnostics-status");
+  await clear.click();
+  await expect(status).toHaveText("Cleared.");
+  expect((await shown(page)).text).toContain("none recorded since this feature arrived");
+  // A second press leaves what Undo has.
+  await clear.click();
+  await expect(status).toHaveText("Cleared.");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(status).toHaveText("The results are back.");
+  await expect(status).toBeFocused();
+  // The time of the report is the one line that is new, with what is measured as it is made.
+  const kept = (all: string) => all.split("\n").filter((line) => /^(launch|total|scan|downloaded|first|last|#)/.test(line));
+  expect(kept((await shown(page)).text)).toEqual(kept(before));
+
+  await clear.click();
+  await expect(status).toHaveText("Cleared.");
   const { text, sections } = await shown(page);
   expect(text).toContain("none recorded since this feature arrived");
   expect(sections.find((section) => section.title.startsWith("Earlier launches"))!.body).toBe("none");
@@ -208,7 +223,7 @@ installedTest("Copy puts the text on the clipboard, and no request leaves the pa
 installedTest("Diagnostics fits the screen and its buttons are 44 px targets", async ({ page }) => {
   await installLibrary(page);
   await openDiagnostics(page);
-  for (const name of ["Copy results", "Refresh"]) {
+  for (const name of ["Copy results", "Refresh", "Clear"]) {
     const box = await page.getByRole("button", { name, exact: true }).boundingBox();
     expect(box!.height, name).toBeGreaterThanOrEqual(44);
   }
@@ -280,7 +295,7 @@ test("A restart with no network is recorded as an offline launch that reached Ho
   expect(text).toMatch(/persistent storage asked for: (granted|not granted)/);
 });
 
-installedTest("Settings and Diagnostics close the channel that asks for the version, with an answer and without", async ({ page }) => {
+installedTest("About and Diagnostics close the channel that asks for the version, with an answer and without", async ({ page }) => {
   await page.addInitScript(() => {
     const counts = { opened: 0, closed: 0, silent: false };
     (window as any).__channels = counts;
@@ -307,7 +322,7 @@ installedTest("Settings and Diagnostics close the channel that asks for the vers
   const counts = () => page.evaluate(() => (window as any).__channels as { opened: number; closed: number });
   const open = () => counts().then((c) => c.opened - c.closed);
   for (let visit = 0; visit < 3; visit++) {
-    await page.goto("#/settings");
+    await page.goto("#/settings/about");
     await expect(page.getByTestId("shell-version")).not.toHaveText("Checking…");
     await openDiagnostics(page);
   }
@@ -316,8 +331,8 @@ installedTest("Settings and Diagnostics close the channel that asks for the vers
 
   // No answer: the wait ends after 1.5 s, and the page still says what it knows.
   await page.evaluate(() => ((window as any).__channels.silent = true));
-  await page.goto("#/settings");
-  await expect(page.getByTestId("shell-version")).toHaveText("Version unavailable until you reload");
+  await page.goto("#/settings/about");
+  await expect(page.getByTestId("shell-version")).toHaveText("Unknown until you reload");
   await openDiagnostics(page);
   await expect.poll(open).toBe(0);
 });

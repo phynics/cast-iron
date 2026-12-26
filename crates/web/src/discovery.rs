@@ -39,19 +39,19 @@ impl SelectionMasks {
         ids: &BTreeSet<String>,
         book_active: impl Fn(&str) -> bool,
     ) -> Self {
+        // One pass, because a lookup among the ids is what the masks cost.
+        let [entries, inactive, sections] = index.group_masks(|doc| {
+            if doc.kind == BOOK_SECTION_KIND {
+                if book_active(doc.source) { 2 } else { 3 }
+            } else {
+                usize::from(!ids.contains(doc.id))
+            }
+        });
         Self {
-            entries: index.eligible_mask_ids(|id| ids.contains(id)),
-            inactive: index
-                .eligible_mask(|doc| doc.kind != BOOK_SECTION_KIND && !ids.contains(doc.id)),
-            sections: index
-                .eligible_mask(|doc| doc.kind == BOOK_SECTION_KIND && book_active(doc.source)),
-            both: index.eligible_mask(|doc| {
-                if doc.kind == BOOK_SECTION_KIND {
-                    book_active(doc.source)
-                } else {
-                    ids.contains(doc.id)
-                }
-            }),
+            both: entries.or(&sections),
+            entries,
+            inactive,
+            sections,
             ranks: index.active_doc_ranks(book_active),
         }
     }
@@ -90,14 +90,40 @@ fn counts_row(
 /// the search.
 pub(crate) type CountedKey = (u64, Option<Linked>);
 
-/// The eligible id set and the search masks of one selection revision, shared by every
-/// [`Discovery`] at that revision. `Library::discovery` keeps one of these, so a page that asks
-/// once per entry kind does not rebuild the set each time, and a keystroke does not rebuild the
-/// masks.
+/// One value of the newest selection revision that asked for it.
+pub(crate) struct PerRevision<T>(RefCell<Option<(u64, Rc<T>)>>);
+
+impl<T> Default for PerRevision<T> {
+    fn default() -> Self {
+        Self(RefCell::new(None))
+    }
+}
+
+impl<T> PerRevision<T> {
+    /// The value for `revision`, built only when the cache is empty or holds another revision.
+    pub(crate) fn get(&self, revision: u64, build: impl FnOnce() -> T) -> Rc<T> {
+        if let Some((cached, value)) = self.0.borrow().as_ref()
+            && *cached == revision
+        {
+            return Rc::clone(value);
+        }
+        let value = Rc::new(build());
+        *self.0.borrow_mut() = Some((revision, Rc::clone(&value)));
+        value
+    }
+}
+
+/// What depends on one selection revision, shared by every [`Discovery`] at that revision.
+/// `Library::discovery` keeps one of these, so a page that asks once per entry kind does not
+/// rebuild the id set each time, and a keystroke does not rebuild the masks. A new library has its
+/// own cache, so an installed library never reads the old one's ids.
 #[derive(Default)]
 pub(crate) struct DiscoveryCache {
-    cached: RefCell<Option<(u64, Rc<BTreeSet<String>>)>>,
-    masks: RefCell<Option<(u64, Rc<SelectionMasks>)>>,
+    pub(crate) ids: PerRevision<BTreeSet<String>>,
+    pub(crate) masks: PerRevision<SelectionMasks>,
+    /// The totals per kind over the ids, without a look at the revisions.
+    pub(crate) kind_counts: PerRevision<Vec<(EntryKind, usize)>>,
+    pub(crate) spell_lists: PerRevision<SpellLists>,
     /// The masks of the last limited search (#1012). They have a place of their own, so that a search
     /// without the limit still finds its masks.
     limited: RefCell<Option<(u64, Linked, Rc<SelectionMasks>)>>,
@@ -105,40 +131,6 @@ pub(crate) struct DiscoveryCache {
 }
 
 impl DiscoveryCache {
-    /// The ids for `revision`, building them only when the cache is empty or holds another
-    /// revision. A new library has its own cache, so an installed library never reads the old
-    /// one's ids.
-    pub(crate) fn ids(
-        &self,
-        revision: u64,
-        build: impl FnOnce() -> BTreeSet<String>,
-    ) -> Rc<BTreeSet<String>> {
-        if let Some((cached_revision, ids)) = self.cached.borrow().as_ref()
-            && *cached_revision == revision
-        {
-            return Rc::clone(ids);
-        }
-        let ids = Rc::new(build());
-        *self.cached.borrow_mut() = Some((revision, Rc::clone(&ids)));
-        ids
-    }
-
-    /// The masks for `revision`, built only when the cache is empty or holds another revision.
-    pub(crate) fn masks(
-        &self,
-        revision: u64,
-        build: impl FnOnce() -> SelectionMasks,
-    ) -> Rc<SelectionMasks> {
-        if let Some((cached_revision, masks)) = self.masks.borrow().as_ref()
-            && *cached_revision == revision
-        {
-            return Rc::clone(masks);
-        }
-        let masks = Rc::new(build());
-        *self.masks.borrow_mut() = Some((revision, Rc::clone(&masks)));
-        masks
-    }
-
     /// The masks for `(revision, limit)`, built only when the cache holds another pair.
     pub(crate) fn limited(
         &self,
@@ -427,11 +419,15 @@ impl Discovery {
     }
 
     fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
-        let whole = self.library.selection_masks(self.revision, || {
-            SelectionMasks::build(index, &self.eligible_ids, |source| {
-                self.library.book_active(source)
-            })
-        });
+        let whole = self.library.per_selection(
+            self.revision,
+            |cache| &cache.masks,
+            || {
+                SelectionMasks::build(index, &self.eligible_ids, |source| {
+                    self.library.book_active(source)
+                })
+            },
+        );
         match &self.limit {
             None => whole,
             Some(limit) => self
@@ -444,6 +440,9 @@ impl Discovery {
 
     pub fn active_ids(&self) -> &BTreeSet<String> {
         self.eligible_ids.as_ref()
+    }
+    pub(crate) fn shared_ids(&self) -> Rc<BTreeSet<String>> {
+        Rc::clone(&self.eligible_ids)
     }
     pub fn is_eligible(&self, id: &str) -> bool {
         self.eligible_ids.contains(id)
@@ -462,8 +461,22 @@ impl Discovery {
         self.entries()
             .filter(move |stub| self.library.stub_is_in_source(stub, source))
     }
-    pub fn kind_counts(&self) -> Vec<(EntryKind, usize)> {
-        self.kind_counts_counted(|_| true)
+    /// Kind totals over the active entries, counted once for each choice of books. With
+    /// `revisions`, a revision and a removed or merged base count for nothing, as in
+    /// [`Self::kind_counts_counted`]; only that part is worked out again.
+    pub fn kind_counts(&self, revisions: Option<&EffectiveRevisions>) -> Vec<(EntryKind, usize)> {
+        let counts = self.library.per_selection(
+            self.revision,
+            |cache| &cache.kind_counts,
+            || self.kind_counts_counted(|_| true),
+        );
+        let hidden = revisions.into_iter().flat_map(|state| {
+            let ids = state.rows().hidden_ids();
+            ids.filter(|id| self.is_eligible(id.as_str()))
+                .filter_map(|id| self.library.stub(id))
+                .map(|stub| stub.kind)
+        });
+        without_hidden(&counts, hidden)
     }
     /// Kind totals over the rows a caller also counts. A revision selection hides the revision
     /// row and a removed or merged base, so neither inflates a chip total.
@@ -546,9 +559,11 @@ impl Discovery {
     /// disabled spells and empty levels/lists are removed. A disabled class link is cleared.
     pub async fn spell_lists(&self) -> Result<Option<Rc<SpellLists>>, LibraryError> {
         Ok(self.library.spell_lists().await?.map(|lists| {
-            Rc::new(filtered_spell_lists(&lists, |id| {
-                self.is_eligible(id.as_str())
-            }))
+            self.library.per_selection(
+                self.revision,
+                |cache| &cache.spell_lists,
+                || filtered_spell_lists(&lists, |id| self.is_eligible(id.as_str())),
+            )
         }))
     }
 
@@ -569,7 +584,7 @@ impl Discovery {
 
 /// Totals per kind in `EntryKind::ALL` order, without empty kinds. One pass: the caller's tests
 /// for a row (a set lookup among 31,000 ids) run once for each entry, not once for each kind.
-fn count_kinds(kinds: impl Iterator<Item = EntryKind>) -> Vec<(EntryKind, usize)> {
+pub(crate) fn count_kinds(kinds: impl Iterator<Item = EntryKind>) -> Vec<(EntryKind, usize)> {
     let mut totals = [0usize; EntryKind::ALL.len()];
     for kind in kinds {
         if let Some(at) = EntryKind::ALL.iter().position(|known| *known == kind) {
@@ -583,10 +598,82 @@ fn count_kinds(kinds: impl Iterator<Item = EntryKind>) -> Vec<(EntryKind, usize)
         .collect()
 }
 
+/// `counts` less one for each kind in `hidden`, without the kinds that end empty.
+fn without_hidden(
+    counts: &[(EntryKind, usize)],
+    hidden: impl Iterator<Item = EntryKind>,
+) -> Vec<(EntryKind, usize)> {
+    let mut counts = counts.to_vec();
+    for kind in hidden {
+        if let Some((_, count)) = counts.iter_mut().find(|(known, _)| *known == kind) {
+            *count = count.saturating_sub(1);
+        }
+    }
+    counts.retain(|(_, count)| *count > 0);
+    counts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn the_counts_less_the_hidden_rows_are_the_counts_over_the_rows_that_show() {
+        use cast_iron_schema::{EntryId, RelationEdge, RelationIndex, RelationKind, RelationLabel};
+        // Three feats of the base book and a spell. The third-party book revises one feat, removes
+        // another, and prints a feat of its own.
+        let base = [
+            ("one", "feat"),
+            ("two", "feat"),
+            ("three", "feat"),
+            ("light", "spell"),
+        ];
+        let third_party = [("one/new", "feat"), ("two/new", "feat"), ("own", "feat")];
+        let id = |name: &str, kind: &str| format!("ref/{kind}/{name}");
+        let edge = |from: &str, label, to: &str| {
+            RelationEdge(
+                EntryId::parse(id(from, "feat")).unwrap(),
+                RelationKind::Revision,
+                EntryId::parse(id(to, "feat")).unwrap(),
+                label,
+            )
+        };
+        let relations = Rc::new(Relations::new(RelationIndex {
+            counts: Default::default(),
+            edges: vec![
+                edge("one/new", None, "one"),
+                edge("two/new", Some(RelationLabel::Removed), "two"),
+            ],
+        }));
+        let kind_of = |id: &str| match id.split('/').nth(1) {
+            Some("spell") => EntryKind::Spell,
+            _ => EntryKind::Feat,
+        };
+        for on in [false, true] {
+            let books = base
+                .iter()
+                .chain(on.then_some(&third_party).into_iter().flatten());
+            let active: BTreeSet<String> =
+                cast_iron_sort::set_of(books.map(|(name, kind)| id(name, kind)));
+            let state = EffectiveRevisions::build(
+                Rc::clone(&relations),
+                |id| active.contains(id.as_str()),
+                |_| None,
+                |_| None,
+                Rc::new(active.clone()),
+            );
+            let all = count_kinds(active.iter().map(|id| kind_of(id)));
+            let hidden = state.rows().hidden_ids().map(|id| kind_of(id.as_str()));
+            let shown = without_hidden(&all, hidden);
+            assert_eq!(shown, [(EntryKind::Spell, 1), (EntryKind::Feat, 3)]);
+            let rows = active.iter().filter(|id| !state.hides(id));
+            assert_eq!(shown, count_kinds(rows.map(|id| kind_of(id))));
+        }
+        // A kind without a row leaves.
+        let hidden = [EntryKind::Spell].into_iter();
+        assert!(without_hidden(&[(EntryKind::Spell, 1)], hidden).is_empty());
+    }
 
     #[test]
     fn kinds_are_counted_in_the_fixed_order_without_the_empty_ones() {
@@ -614,12 +701,12 @@ mod tests {
     fn the_same_revision_reuses_the_cached_ids() {
         let cache = DiscoveryCache::default();
         let builds = Cell::new(0);
-        let first = cache.ids(7, || {
+        let first = cache.ids.get(7, || {
             builds.set(builds.get() + 1);
             BTreeSet::from(["a".to_string()])
         });
         // A second call at the same revision must not run its builder at all.
-        let second = cache.ids(7, || {
+        let second = cache.ids.get(7, || {
             builds.set(builds.get() + 1);
             BTreeSet::from(["b".to_string()])
         });
@@ -641,8 +728,8 @@ mod tests {
                 BTreeSet::from([value.clone()])
             }
         };
-        cache.ids(1, build("a"));
-        let next = cache.ids(2, build("b"));
+        cache.ids.get(1, build("a"));
+        let next = cache.ids.get(2, build("b"));
         assert_eq!(builds.get(), 2);
         assert_eq!(next.as_ref(), &BTreeSet::from(["b".to_string()]));
     }
@@ -652,10 +739,10 @@ mod tests {
         // A new library has a new `Inner` and so a new cache. Its first call must build, even
         // at the revision number the old library ended on.
         let old = DiscoveryCache::default();
-        old.ids(3, || BTreeSet::from(["old".to_string()]));
+        old.ids.get(3, || BTreeSet::from(["old".to_string()]));
         let swapped = DiscoveryCache::default();
         let built = Cell::new(false);
-        let ids = swapped.ids(3, || {
+        let ids = swapped.ids.get(3, || {
             built.set(true);
             BTreeSet::from(["new".to_string()])
         });
@@ -721,15 +808,17 @@ mod tests {
                 source == "book-a"
             })
         };
-        let first = cache.masks(4, build);
+        let first = cache.masks.get(4, build);
         // Searches at the same revision read the cached masks and never build again.
         for _ in 0..5 {
-            let again = cache.masks(4, || unreachable!("the revision did not change"));
+            let again = cache
+                .masks
+                .get(4, || unreachable!("the revision did not change"));
             assert!(Rc::ptr_eq(&first, &again));
         }
         assert_eq!(builds.get(), 1);
         // A changed selection is a new revision, and builds again.
-        let next = cache.masks(5, build);
+        let next = cache.masks.get(5, build);
         assert_eq!(builds.get(), 2);
         assert!(!Rc::ptr_eq(&first, &next));
     }
@@ -813,7 +902,7 @@ mod tests {
             ..Default::default()
         };
         for label in [None, Some(RelationLabel::Removed)] {
-            let relations = Relations::new(RelationIndex {
+            let relations = Rc::new(Relations::new(RelationIndex {
                 counts: BTreeMap::new(),
                 edges: vec![RelationEdge(
                     EntryId::parse(REVISION).unwrap(),
@@ -821,15 +910,15 @@ mod tests {
                     EntryId::parse(BASE).unwrap(),
                     label,
                 )],
-            });
+            }));
             // The base's book is on, or off.
             for eligible in [ids(&[BASE, REVISION]), ids(&[REVISION])] {
                 let state = EffectiveRevisions::build(
-                    &relations,
+                    Rc::clone(&relations),
                     |id| eligible.contains(id.as_str()),
                     |_| None,
                     |_| None,
-                    |id| eligible.contains(id.as_str()),
+                    Rc::new(eligible.clone()),
                 );
                 let whole = SelectionMasks::build(&index, &eligible, |_| true);
                 for limit in [ids(&[REVISION]), ids(&[BASE]), ids(&[BASE, REVISION])] {
