@@ -23,4 +23,5 @@ pub mod publish;
 pub mod published;
 pub mod reachability;
 pub mod relations;
+mod stat_terms;
 pub mod text;

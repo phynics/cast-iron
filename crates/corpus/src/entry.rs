@@ -590,6 +590,7 @@ pub fn read_entry_with_lines(
         expanded_in,
         // Derived from the body by the compiler; the corpus never stores it.
         stat_sets: vec![],
+        stat_terms: vec![],
         section: raw.section,
         parent,
         body,
@@ -1116,6 +1117,7 @@ mod tests {
             }],
             expanded_in: vec![],
             stat_sets: vec![],
+            stat_terms: vec![],
             section: vec!["Spells".into()],
             parent: Some(EntryId::parse("ref/spell").unwrap()),
             body: vec![
