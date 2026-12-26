@@ -42,6 +42,7 @@ app = [
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
   "Keyboard focus stays on a checkbox you reach while a filter opens.",
   "Tap a spell level to jump to another, or use the arrows.",
+  "The app takes less space and does less work when opening Home and searching your books.",
 ]
 library = []
 
