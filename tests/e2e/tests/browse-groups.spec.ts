@@ -1487,7 +1487,17 @@ test("NPCs can be listed alone and left out, and a filter counts the creatures t
   expect([...unrated, ...unsized].filter(isNpc)).toEqual([]);
   const leftOut = (n: number, field: string) => `${count(n)} creatures are not listed: the library has no ${field} for them.`;
   await page.goto("#/browse/kind/creature?facet=cr:5");
-  await expect(note).toHaveText(leftOut(unrated.length, "CR"));
+  const summary = note.locator("summary");
+  await expect(summary).toHaveText(`${count(unrated.length)} creatures have no CR in the library.`);
+  await summary.click();
+  const omitted = note.getByRole("link");
+  await expect(omitted).toHaveCount(unrated.length);
+  expect(await omitted.evaluateAll(links => links.map(link => link.getAttribute("href")).sort()))
+    .toEqual(unrated.map(entry => `#/entry/${entry.id}`).sort());
+  await omitted.first().click();
+  await expect(page).toHaveURL(/#\/entry\//);
+  await page.goBack();
+  await expect(omitted.first()).toBeVisible();
   await page.goto("#/browse/kind/creature?facet=creature_group:monster&facet=size:large");
   await expect(note).toHaveText(leftOut(unsized.length, "size"));
   // With the monsters left out, nothing is missing.
@@ -1496,6 +1506,31 @@ test("NPCs can be listed alone and left out, and a filter counts the creatures t
   await page.goto("#/browse/kind/creature?facet=creature_group:npc&facet=size:medium");
   await expect(listCount(page)).toHaveText(narrowed(mediumNpcs.length));
   await expect(note).toBeHidden();
+});
+
+test("CR 3 to 6 leaves Corpse Cat out of the results and links to its entry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await page.context().setOffline(true);
+  const types = [...ofCreatureType("undead"), ...ofCreatureType("aberration")];
+  const wanted = types.filter(entry => hasCr(entry, 3, 6));
+  const missing = types.filter(entry => !crsOf(entry).length);
+  expect(missing.map(entry => entry.title)).toEqual(["Corpse Cat"]);
+  const typesOnly = "#/browse/kind/creature?facet=creature_type:undead&facet=creature_type:aberration";
+  const filtered = typesOnly + "&facet=cr:3&facet=cr:4&facet=cr:5&facet=cr:6";
+  await page.goto(filtered);
+  const note = page.locator("main .list-note");
+  await expect(note).toHaveText("Corpse Cat has no CR in the library.");
+  await expect.poll(() => rowIds(page)).toEqual(wanted.map(entry => entry.id).sort());
+  const link = note.getByRole("link", { name: "Corpse Cat" });
+  await link.click();
+  await expect.poll(() => hashOf(page)).toBe(`#/entry/${missing[0].id}`);
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe(filtered);
+  await expect(link).toBeVisible();
+  await page.goto(typesOnly + "&name=corpse");
+  await expect(note).toBeHidden();
+  await expect(page.locator(`.entry-list a[href="#/entry/${missing[0].id}"]`)).toBeVisible();
 });
 
 test("A humanoid NPC is listed under Show: NPCs with Type: Humanoid (#910)", async ({ page }) => {
