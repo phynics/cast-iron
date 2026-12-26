@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { installedTest as test, expect, goOffline, ROOT, type Page } from "./fixtures";
-import { homeStars, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { comeBack, homeStars, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 // What a file holds and what a restore changes has its tests in crates/web/src/backup/tests.rs. Here the
 // file goes through a real browser: the download, the file field, the transaction and the open pages.
@@ -239,7 +239,7 @@ test("A change in another tab gives a new list, and other tabs follow a restore"
 
   // The theme follows at once, the tool when the reader comes back to the tab.
   await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
-  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await comeBack(other);
   await other.goto("#/quick");
   await expect(other.getByRole("link", { name: /^Spellcasting/ })).toContainText(/\d/);
 });

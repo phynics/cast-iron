@@ -4,6 +4,7 @@ import type { Locator } from "@playwright/test";
 import { installedTest as test, distManifest, expect, loadCorpus, ROOT, type Page } from "./fixtures";
 import {
   buildLibraryWithEntryPatch,
+  comeBack,
   findLibraryFile,
   homeCategories,
   inlineText,
@@ -1015,7 +1016,7 @@ test("Fractional bonuses never overwrites another tab, and keeps data that it ca
   await openClass(other, "Wizard");
   await pressButton(other.locator(".fractional-form"), "Remove class");
   await expect.poll(async () => JSON.parse((await classRecord(page))!).classes.length).toBe(1);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await comeBack(page);
   await expect(classButton(page, "Wizard")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.locator(".fractional-form")).toHaveCount(0);
