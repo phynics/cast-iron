@@ -18,6 +18,7 @@ pub mod categories;
 pub mod chains;
 mod chapter;
 pub mod class_card;
+pub(crate) mod class_cart;
 pub mod continue_reading;
 pub mod crumbs;
 pub mod diagnostics;

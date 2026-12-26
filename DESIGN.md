@@ -900,6 +900,20 @@ the list say `feature` where a class page says `class feature`.
   `Not checked` heading with a hint that says what is missing, never among the compatible rows. When the
   chosen archetype cannot be checked, nothing is compatible: every other row stands under `Not checked`.
 
+#### Archetypes on the class (#1105)
+
+The [class cart](docs/decisions/2026-12-26-class-page-archetype-cart.md) uses the same bar,
+column and Undo line as the race cart. The archetype name stays a link. Beside it a separate
+44 px button reads `Add`, `Added` with a check, or `Swap` with the names it would remove on the row.
+An unchecked archetype has a reason in place of the button. With picks, the count line says how
+many more fit. The `Show` menu offers `Fits yours` and `All archetypes` in the same alphabetical
+order. The existing `Keep` and `Combine with` menus still narrow that list.
+
+The Special column strikes the old name beside the new link. A wholly replaced feature keeps its
+heading struck through, with the new text and its source below it. The new index rows take the old
+row's place. A partial change keeps the printed text and names the trade. `Show as printed` above
+the class card and in the cart switches the table, features and index together.
+
 #### Options section
 
 A base class that has at least one option group (rogue talents, domains, hexes; `option-groups.json`, a

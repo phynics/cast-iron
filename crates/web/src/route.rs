@@ -70,8 +70,8 @@ pub struct ArchFilter {
     /// The Options section's group and filters. Boxed: a route is copied everywhere, and the
     /// choices are used on one page.
     pub options: Box<OptionChoice>,
-    /// What the address of a race page says about its alternate traits. Boxed for the same reason.
-    pub race: Box<RaceChoice>,
+    /// The picks and list filter of a race or class page. Boxed for the same reason.
+    pub cart: Box<CartChoice>,
 }
 
 impl ArchFilter {
@@ -96,12 +96,14 @@ pub struct OptionChoice {
     pub level: Option<u8>,
 }
 
-/// The alternate traits in the address of a race page (#1104).
+/// The cart on a race or class page (#1104, #1105).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RaceChoice {
+pub struct CartChoice {
     /// The standard trait that the list is narrowed to, by its heading key without `trait-`.
     pub replaces: Option<String>,
-    /// The choices of a shared link. The page takes them out of the address when they are settled.
+    /// Limit the class list to what fits the picks.
+    pub fits: bool,
+    /// A race settles these into its saved record. A class keeps them in the address.
     pub picks: Vec<String>,
 }
 
@@ -662,7 +664,8 @@ impl Route {
                         picks.push(value);
                     }
                 }
-                let race = RaceChoice {
+                let cart = CartChoice {
+                    fits: text("fits").as_deref() == Some("1"),
                     replaces: text("replaces"),
                     picks,
                 };
@@ -675,7 +678,7 @@ impl Route {
                         keep,
                         with,
                         options: Box::new(options),
-                        race: Box::new(race),
+                        cart: Box::new(cart),
                     },
                 }
             }
@@ -911,10 +914,13 @@ impl Route {
                 if let Some(level) = options.level {
                     pairs.push(format!("level={level}"));
                 }
-                if let Some(replaces) = &arch.race.replaces {
+                if arch.cart.fits {
+                    pairs.push("fits=1".into());
+                }
+                if let Some(replaces) = &arch.cart.replaces {
                     pairs.push(format!("replaces={}", percent_encode(replaces)));
                 }
-                for pick in &arch.race.picks {
+                for pick in &arch.cart.picks {
                     pairs.push(format!("pick={}", percent_encode(pick)));
                 }
                 if pairs.is_empty() {
@@ -1013,18 +1019,18 @@ impl Route {
         }
     }
 
-    /// Whether `other` is another choice of the alternate traits on the race page that `self` shows
+    /// Whether `other` is another choice in the cart on the page that `self` shows
     /// (#1104), at the same place of it. The reader looks at the list, so the frame leaves scroll and
     /// focus alone.
-    pub fn only_race_differs(&self, other: &Route) -> bool {
+    pub fn only_cart_differs(&self, other: &Route) -> bool {
         let (Route::Entry { arch, .. }, Route::Entry { arch: next, .. }) = (self, other) else {
             return false;
         };
-        let race = &next.race;
-        arch.race != *race && {
+        let cart = &next.cart;
+        arch.cart != *cart && {
             let mut same = self.clone();
             if let Route::Entry { arch, .. } = &mut same {
-                arch.race = race.clone();
+                arch.cart = cart.clone();
             }
             same == *other
         }
@@ -1195,7 +1201,7 @@ pub fn page_move(shown: &Route, next: &Route, screen: Screen) -> Move {
             (R::Entry { .. }, R::Entry { .. }) => {
                 shown.only_arch_differs(next)
                     || shown.only_options_differ(next)
-                    || shown.only_race_differs(next)
+                    || shown.only_cart_differs(next)
             }
             _ => false,
         }
@@ -3396,7 +3402,8 @@ mod tests {
             book: None,
             section: None,
             arch: ArchFilter {
-                race: Box::new(RaceChoice {
+                cart: Box::new(CartChoice {
+                    fits: false,
                     replaces: replaces.map(str::to_string),
                     picks: picks.iter().map(ToString::to_string).collect(),
                 }),
@@ -3412,16 +3419,16 @@ mod tests {
         round_trip(race(Some("rel-traits"), Some("elven-magic"), &[]));
         // Another choice at the same place keeps the page where it is.
         let bare = race(None, None, &[]);
-        assert!(shared.only_race_differs(&bare) && bare.only_race_differs(&shared));
-        assert!(!bare.only_race_differs(&bare));
-        assert!(!bare.only_race_differs(&race(Some("rel-traits"), Some("elven-magic"), &[])));
+        assert!(shared.only_cart_differs(&bare) && bare.only_cart_differs(&shared));
+        assert!(!bare.only_cart_differs(&bare));
+        assert!(!bare.only_cart_differs(&race(Some("rel-traits"), Some("elven-magic"), &[])));
         // One id counts once, and a link has a limit.
         let many: String = (0..99).map(|n| format!("&pick=x{n}&pick=x0")).collect();
         let Route::Entry { arch, .. } = Route::parse(&format!("#/entry/ref/race/elf?{many}"))
         else {
             panic!("an entry");
         };
-        assert_eq!(arch.race.picks.len(), MAX_IN_LINK);
+        assert_eq!(arch.cart.picks.len(), MAX_IN_LINK);
     }
 
     #[test]

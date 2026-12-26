@@ -484,3 +484,106 @@ test("The familiar and the animal companion list their archetypes as a class doe
     await expect(page.locator(".list-count")).toHaveText(new RegExp(`^${expected.length} of [\\d,]+ archetypes`));
   }
 });
+
+// The cart is separate from Combine with. These are real printed trades, including a repeated
+// feature, a trade at only one level, an alteration and a trade the library cannot resolve.
+const cartRow = (page: Page, name: string) =>
+  rowsOf(page).filter({ has: page.getByRole("link", { name, exact: true }) });
+const action = (page: Page, name: string) => cartRow(page, name).getByRole("button");
+const special = (page: Page, level: number) =>
+  page.locator(".progression-table tbody tr:not(.head-again)").nth(level - 1).locator("td").last();
+
+test("Rogue picks stay in alphabetical order, swap known conflicts, and leave unchecked trades read-only", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, "ref/class/rogue", 390);
+  const original = await rowsOf(page).locator("a").allTextContents();
+  const swamp = cartRow(page, "Swamp Poisoner");
+  await expect(swamp).toContainText(/Not checked: .*Danger sense/);
+  await expect(swamp.getByRole("button")).toHaveCount(0);
+  await expect(swamp.getByRole("link")).toHaveAttribute("href", "#/entry/ref/arc-rogue/swamp-poisoner");
+  const scout = action(page, "Scout");
+  await scout.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await scout.focus();
+  const top = (await scout.boundingBox())!.y;
+  await page.keyboard.press("Enter");
+  await expect(scout).toHaveAccessibleName("Added: Scout");
+  await expect(scout).toBeFocused();
+  await expect.poll(async () => Math.abs((await scout.boundingBox())!.y - top)).toBeLessThan(2);
+  await action(page, "Thug").click();
+  const picked = page.locator(".cart-items b");
+  await expect(picked).toHaveText(["Scout", "Thug"]);
+  expect(await rowsOf(page).locator("a").allTextContents()).toEqual(original);
+  await expect(special(page, 4).locator("s")).toHaveText("uncanny dodge");
+  await expect(special(page, 4).getByRole("link")).toHaveText("Scout's Charge");
+  await expect(special(page, 15).locator("s")).toHaveText("trap sense +5");
+  await expect(special(page, 15)).not.toContainText("Brutal Beating");
+  await expect(page.locator("#h-uncanny-dodge s")).toHaveText("Uncanny Dodge");
+  await expect(page.locator(".rich")).not.toContainText("a rogue can react to danger before");
+  await expect(page.locator(".rich")).toContainText("whenever a scout makes a charge");
+  await expect(action(page, "Knife Master")).toHaveAccessibleName("Swap Thug for Knife Master");
+  await menu(page, "arch-show").click();
+  await panel(page, "arch-show").getByRole("link", { name: /^Fits yours/ }).click();
+  await expect(menu(page, "arch-show")).toBeFocused();
+  await expect(action(page, "Knife Master")).toBeHidden();
+  await expect(swamp).toBeHidden();
+  await expect(scout).toBeVisible();
+  await expect(action(page, "Underground Chemist")).toBeVisible();
+  await countLine(page).getByRole("button", { name: "Show all" }).click();
+  await action(page, "Knife Master").click();
+  await expect(picked).toHaveText(["Scout", "Knife Master"]);
+  await expect(special(page, 1)).toContainText("Sneak attack +1d6 (changed)");
+  await expect(special(page, 1).locator("s")).toHaveText("trapfinding");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(picked).toHaveText(["Scout", "Thug"]);
+  await action(page, "Underground Chemist").click();
+  await expect(special(page, 4).locator("s")).toHaveText(["Rogue talent", "uncanny dodge"]);
+  await expect(special(page, 6).locator("s")).toHaveText("trap sense +2");
+  await expect(page.locator("#h-rogue-talents s")).toHaveCount(0);
+  await page.locator("#cart-bar").click();
+  await expect(page.locator(".cart-left")).toContainText("Still standard");
+  await page.locator(".cart").getByRole("button", { name: "Show as printed" }).click();
+  await expect(page.locator(".progression-table s")).toHaveCount(0);
+  await expect(page.locator(".rich")).toContainText("a rogue can react to danger before");
+  await expect(page.locator(".rich")).not.toContainText("whenever a scout makes a charge");
+  await expect(picked).toHaveText(["Scout", "Thug", "Underground Chemist"]);
+  await page.locator(".cart-mode").getByRole("button", { name: "Show your rogue" }).click();
+  await page.locator("#page-index-button").click();
+  const index = page.locator("#page-index-panel");
+  await expect(index).not.toContainText("Uncanny Dodge");
+  await index.getByRole("link", { name: /Scout's Charge/ }).click();
+  await expect(page.locator('.feature-head [id$="--scout-s-charge"]')).toBeInViewport();
+  await page.reload();
+  await expect(picked).toHaveText(["Scout", "Thug", "Underground Chemist"]);
+  await expect(page.locator('.feature-head [id$="--scout-s-charge"]')).toBeInViewport();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test("Fighter shows each trade at its level and keeps Combine with independent of the cart", async ({ page }) => {
+  await installLibrary(page);
+  await openClass(page, FIGHTER, 1280);
+  await action(page, "Two-Handed Fighter").click();
+  await expect(page.locator(".cart-title")).toHaveText("Your fighter 1");
+  await expect(special(page, 2).locator("s")).toHaveText("bravery +1");
+  await expect(special(page, 2).getByRole("link")).toHaveText("Shattering Strike");
+  await expect(special(page, 6).locator("s")).toHaveText("bravery +2");
+  await expect(special(page, 3).getByRole("link")).toHaveText("Overhand Chop");
+  await expect(special(page, 7).getByRole("link")).toHaveText("Backswing");
+  await expect(special(page, 11).getByRole("link")).toHaveText("Piledriver");
+  await expect(special(page, 15).getByRole("link")).toHaveText("Greater Power Attack");
+  await expect(special(page, 5)).toHaveText("Weapon training 1");
+  await expect(page.locator("#page-index-panel")).not.toContainText("Bravery");
+  await expect(page.locator("#page-index-panel")).toContainText("Shattering Strike");
+  await special(page, 7).getByRole("link").click();
+  await expect(page.locator('.feature-head [id$="--backswing"]')).toBeInViewport();
+  await menu(page, "with").click();
+  await panel(page, "with").getByRole("link", { name: /^Archer, / }).click();
+  await expect(menu(page, "with")).toHaveAccessibleName("Combine with: Archer");
+  await expect(page.locator(".cart-items b")).toHaveText("Two-Handed Fighter");
+  await page.locator(".cart").getByRole("button", { name: "Remove all" }).click();
+  await expect(page.locator(".progression-table s")).toHaveCount(0);
+  await expect(menu(page, "with")).toHaveAccessibleName("Combine with: Archer");
+  await expect(page.locator("#h-bravery")).toBeVisible();
+  await page.locator(".cart").getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".cart-items b")).toHaveText("Two-Handed Fighter");
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});

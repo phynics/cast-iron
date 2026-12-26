@@ -2,6 +2,7 @@
 //! node; nothing here builds markup from strings. Pure helpers sit at the top and have native
 //! tests.
 
+use super::class_cart::ClassPage;
 use super::{footnotes, icons, progression, stat_note};
 use crate::bold_features::Named;
 use crate::class_sections::Section;
@@ -354,6 +355,7 @@ struct Renderer {
     /// The listed features (corpus format 4, #540). A heading that `feature_of` finds in them
     /// renders as a feature head.
     features: Vec<FeatureFact>,
+    class_page: Option<ClassPage>,
     /// The chapter whose page prints this body between others.
     chapter: Option<String>,
 }
@@ -466,6 +468,7 @@ impl Renderer {
             hub: None,
             book: None,
             features: Vec::new(),
+            class_page: None,
             chapter: None,
         }
     }
@@ -654,6 +657,19 @@ impl Renderer {
             if !run.is_empty() {
                 let list = std::mem::take(&mut run);
                 out.push(view! { <ul class="entry-links">{list}</ul> }.into_any());
+            }
+            if top
+                && let Some(page) = self.class_page
+                && let Block::Heading { level, anchor, .. } = item
+                && let Some((count, view)) = page.feature(
+                    item,
+                    self.level_of(item, *level),
+                    self.feature_of(anchor.as_deref()),
+                )
+            {
+                covered = count;
+                out.push(view);
+                continue;
             }
             out.push(self.block(item, top));
             if top && self.slot_open {
@@ -961,6 +977,23 @@ fn feature_head(
     };
     let heading = heading(level, id, section, Some("power-name"), content);
     view! { <div class="power-head feature-head">{heading}{level_tail(gained)}</div> }.into_any()
+}
+
+pub(super) fn class_head(
+    level: Level,
+    anchor: &str,
+    gained: Option<Option<u8>>,
+    content: &[Inline],
+    replaced: bool,
+) -> AnyView {
+    if replaced {
+        return trait_head(anchor, content, true, None);
+    }
+    let id = Some(heading_dom_id(anchor));
+    match gained {
+        Some(level_gained) => feature_head(level, id, None, level_gained, content),
+        None => heading(level, id, None, None, inlines(content)),
+    }
 }
 
 /// The head of a racial trait that the page draws itself (#1104), as [`feature_head`] draws it.
@@ -1395,15 +1428,25 @@ impl Renderer {
         let breakable = class.is_some();
         // The sections render in document order, so the citations record in that order.
         let head = (!table.head.is_empty()).then(|| {
-            view! { <thead>{self.table_rows(&table.head, "head", breakable)}</thead> }
+            view! { <thead>{self.table_rows(&table.head, "head", breakable,None)}</thead> }
         });
-        let mut rows = self.table_rows(&table.body, "body", breakable);
+        let special = breakable
+            .then(|| {
+                table
+                    .head
+                    .first()?
+                    .cells
+                    .iter()
+                    .position(|cell| plain_text(&cell.content) == "Special")
+            })
+            .flatten();
+        let mut rows = self.table_rows(&table.body, "body", breakable, special);
         if breakable {
             rows = with_heads_again(rows, &table.head);
         }
         let body = view! { <tbody>{rows}</tbody> };
         let foot = (!table.foot.is_empty()).then(|| {
-            view! { <tfoot>{self.table_rows(&table.foot, "foot", breakable)}</tfoot> }
+            view! { <tfoot>{self.table_rows(&table.foot, "foot", breakable,None)}</tfoot> }
         });
         let table_class = match class {
             Some(extra) => format!("rules-table {extra}"),
@@ -1447,6 +1490,7 @@ impl Renderer {
         rows: &[TableRow],
         section: &'static str,
         breakable: bool,
+        special: Option<usize>,
     ) -> Vec<AnyView> {
         rows.iter()
             .map(|row| {
@@ -1467,8 +1511,17 @@ impl Renderer {
                             }
                             .into_any()
                         } else {
+                            let content = if special == Some(i)
+                                && let Some(page) = self.class_page
+                                && let [Inline::Text { v }] = cell.content.as_slice()
+                                && let Some(level) = crate::class_build::level(row)
+                            {
+                                vec![page.special(level, v.clone())]
+                            } else {
+                                self.cell_content(&cell.content, breakable)
+                            };
                             view! {
-                                <td class=class colspan=colspan rowspan=rowspan>{self.cell_content(&cell.content, breakable)}</td>
+                                <td class=class colspan=colspan rowspan=rowspan>{content}</td>
                             }
                             .into_any()
                         }
@@ -1554,6 +1607,7 @@ pub fn RichBody(
     /// index, and one at `body.len()` goes at the end (#739).
     #[prop(optional_no_strip)]
     inserts: Inserts,
+    #[prop(optional_no_strip)] class_page: Option<ClassPage>,
     #[prop(optional)] companion_sheet: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {
@@ -1574,6 +1628,7 @@ pub fn RichBody(
         .with_features(&features)
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);
+    renderer.class_page = class_page;
     let content = match entry {
         Some(entry) => renderer.entry_body(&body, entry, book, &plan),
         None => renderer.blocks(&body),
