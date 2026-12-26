@@ -172,7 +172,7 @@ largest_file_bytes = 30970000
 # creature lists. Before summons and the query replacement fix it measured 5,153,652 bytes
 # (+26,272 over 5,127,380). The combined build measures 5,274,621 bytes (+26,531 over 5,248,090).
 # No new library file.
-# Terrain and climate (#1229) add the shared creature controls, paired habitat matching,
-# printed evidence and recovery counts. Measured 5,324,156 bytes, up 49,535 from 5,274,621.
+# Choosing animal forms (#1231) adds the spell routes, optional index reader, filtered list
+# and form stat block. The combined build measures 5,329,841 bytes, up 55,220 from 5,274,621.
 # Keep about 4 KB of room.
-wasm_bytes = 5328200
+wasm_bytes = 5333900

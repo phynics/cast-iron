@@ -42,6 +42,7 @@ mod facets;
 mod favored_options;
 mod fmt;
 mod focus_guard;
+mod forms;
 mod fractional_bonuses;
 mod graph;
 mod gunzip;
