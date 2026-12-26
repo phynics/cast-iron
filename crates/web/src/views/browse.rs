@@ -1223,25 +1223,24 @@ fn focus_element(element: &web_sys::Element) {
     let _ = element.focus_with_options(&options);
 }
 
-/// Focuses the first filter control, or the H1 when the page has none. A filter button is
-/// disabled until its choices load, so wait while one is present, then fall back to the H1.
+/// Focuses the first filter control on screen, or the H1 when the page has none. A phone hides the
+/// controls that its `Filter` sheet holds. A filter button is disabled until its choices load, so
+/// wait while one is present, then fall back to the H1.
 pub(crate) fn focus_first_filter(tries: u32) {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
-    if let Some(control) = document
-        .query_selector(".filter-btn:not([disabled])")
-        .ok()
-        .flatten()
-    {
+    let drawn = |selector: &str| {
+        let found = document.query_selector_all(selector).ok()?;
+        (0..found.length())
+            .filter_map(|n| found.item(n)?.dyn_into::<web_sys::HtmlElement>().ok())
+            .find(|control| control.offset_width() > 0)
+    };
+    if let Some(control) = drawn(".filter-btn:not([disabled])") {
         focus_element(&control);
         return;
     }
-    let pending = document
-        .query_selector(".filter-btn")
-        .ok()
-        .flatten()
-        .is_some();
+    let pending = drawn(".filter-btn").is_some();
     if pending && tries > 0 {
         request_animation_frame(move || focus_first_filter(tries - 1));
         return;

@@ -977,9 +977,11 @@ installedTest("Recent searches persist offline, stay unique and newest first, an
   await page.getByRole("button", { name: "Clear recent searches" }).click();
   await expect(recent).toHaveCount(0);
   await expect(searchField(page)).toBeFocused();
+  // The rows go at once, and the stored list follows: a reload in the same moment would stop it.
+  await expect.poll(() => storedMeta(page, "recent_searches")).toEqual([]);
   await page.reload();
-  await waitHomeIdle(page).catch(() => undefined);
-  await expect(page.locator(".search-page")).toBeVisible();
+  // The page says this only after it has read the stored list, and found nothing in it.
+  await expect(page.getByText("Choose a kind, or type a name or words from the text.")).toBeVisible();
   await expect(recent).toHaveCount(0);
 });
 
@@ -1679,8 +1681,10 @@ installedTest("The Book menu says when no book of the results has the typed name
 installedTest("Search opens a rule at the section that the words name (#974)", async ({ page }) => {
   await installLibrary(page);
   await searchFromHeader(page, "flaming burst");
-  const row = page.locator(".results .hit").filter({ has: page.locator(".hit-meta", { hasText: /^Rule/ }) })
-    .locator("a.hit-link[href*='?a=']:visible").first();
+  // The sections of one name are one row, which opens in place.
+  const fold = page.locator(".results > .hit-group").filter({ has: page.locator("summary .hit-meta", { hasText: /^Rule/ }) }).first();
+  await fold.locator("summary").click();
+  const row = fold.locator("a.hit-link[href*='?a=']").first();
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.locator("main").getByRole("heading", { name: /^Flaming Burst/i }).first()).toBeInViewport();
@@ -1743,7 +1747,11 @@ installedTest("A match in a title keeps the color of the title, in light and dar
   await waitResults(page, "fireball");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    // The mark has no background of its own, so its contrast is that with the page behind it.
     const contrast = await page.locator(".results .hit-title mark").first().evaluate((mark) => {
+      const clear = (el: Element) => /^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(el).backgroundColor);
+      let behind: Element = mark;
+      while (clear(behind) && behind.parentElement) behind = behind.parentElement;
       const parts = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
       const luminance = (color: string) => {
         const [r, g, b] = parts(color).map((value) => {
@@ -1753,7 +1761,7 @@ installedTest("A match in a title keeps the color of the title, in light and dar
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
       const css = getComputedStyle(mark);
-      const [low, high] = [luminance(css.color), luminance(css.backgroundColor)].sort((a, b) => a - b);
+      const [low, high] = [luminance(css.color), luminance(getComputedStyle(behind).backgroundColor)].sort((a, b) => a - b);
       return { ratio: (high + 0.05) / (low + 0.05), same: css.color === getComputedStyle(mark.parentElement!).color };
     });
     expect(contrast.same, colorScheme).toBe(true);

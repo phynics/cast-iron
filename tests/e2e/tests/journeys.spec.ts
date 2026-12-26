@@ -10,7 +10,6 @@ import {
   homeStars,
   installLibrary,
   listedChapters,
-  openAllRows,
   openBookContents,
   openBookEntry,
   pathStartsWith,
@@ -101,8 +100,10 @@ test("Home categories connect races, class options, spell levels, and reference 
   await expect(page.getByRole("heading", { level: 1, name: race.title })).toBeVisible();
   // A race can list the same trait from more than one book (an APG and an ARG printing of
   // one alternate racial trait), so pick the link by the exact entry, not by its title.
-  await openAllRows(page.locator(".entry-rel"));
-  await page.locator(`.entry-rel a[href="#/entry/${raceTrait.id}"]`).click();
+  // Its row opens the text, and the link to its own page is in there.
+  const traitLink = `a[href="#/entry/${raceTrait.id}"]`;
+  await page.locator(".alt-row").filter({ has: page.locator(traitLink) }).locator("> summary").click();
+  await page.locator(`.alt-row ${traitLink}`).click();
   await expect(page.getByRole("heading", { level: 1, name: raceTrait.title })).toBeVisible();
   await expect(page.locator(".entry-meta").getByRole("link", { name: /^(Alternate|Standard) racial trait$/ })).toBeVisible();
 

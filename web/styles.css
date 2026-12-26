@@ -6967,6 +6967,7 @@ html:has(.home-undo.has-status) {
 .share-entry input {
   flex: 1 1 11rem;
   min-width: 0;
+  padding-inline: var(--space-2);
   font-family: var(--font-mono);
   text-transform: uppercase;
 }
@@ -12882,7 +12883,7 @@ button.cast-cell:enabled {
   }
 
   .list-page .entry-list > .kind-row {
-    min-height: 2.35rem;
+    min-height: calc(var(--touch) + 1px);
     padding-block: var(--space-1);
   }
 
