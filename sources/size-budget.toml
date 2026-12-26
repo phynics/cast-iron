@@ -147,4 +147,7 @@ largest_file_bytes = 30970000
 # they are the first to use. Added 171,468 bytes to the 4,819,565 of main; measured 4,991,033 bytes.
 # Settings and About as two pages (#1165): the second page, the sheets for a backup and for what an update
 # changes, and the words for each state of a check. Added 28,597 bytes; measured 5,019,630 bytes.
-wasm_bytes = 5024000
+# The start and Home load and count once (#1136), with the first screens that differ (#1187): one holder for a
+# value or the load that is running, used by each file of the library, and the counts and lists that are kept
+# for a choice of books. Added 9,647 bytes; measured 5,029,277 bytes.
+wasm_bytes = 5033000

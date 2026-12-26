@@ -171,3 +171,20 @@ test("A return to a page reads once, and hiding a tool reads nothing", async ({ 
   await setVisibility(page, "visible");
   await expect.poll(() => read("spellcasting_worksheet")).toBe(1);
 });
+
+test("An entry opened from a book reads the order of the books once (#1136)", async ({ page }) => {
+  await start(page);
+  const source = "core-rulebook";
+  const feat = (corpus.catalog.entries as { id: string; kind: string; source: string }[]).find(
+    (stub) => stub.kind === "feat" && stub.source === source,
+  )!;
+  await page.goto(`#/entry/${feat.id}?book=${source}`);
+  await page.reload();
+  await waitReady(page);
+  await expect(page.locator(".entry h1")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const reads = (await counts(page)).reads.map((url) => url.split("/").pop()!.replace(/\.gz$/, ""));
+  expect(reads.filter((name) => name === "books.json")).toHaveLength(1);
+  // The relations have several readers on this page too.
+  expect(reads.filter((name) => name === "relations.json")).toHaveLength(1);
+});
