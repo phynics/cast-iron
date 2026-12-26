@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openBookGroups, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
+import { allSpellRows, corpusEntry, isMember, visibleWithout, count, featLeadsTo, installLibrary, letterId, listLetters, num, openManagedGroup, openQuickSearch, quickField, waitControlled, waitResults, closeQuickSearch } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -1735,8 +1735,7 @@ test("An inactive book's list still shows its entries with the pill", async ({ p
   await installLibrary(page);
   const core = corpus.catalog.sources.find((source: any) => source.id === "core-rulebook")!;
   const spells = inBook(core.id, "spell");
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, core.id);
   const active = page.locator(`.book-directory-item[data-book-id="${core.id}"]`)
     .getByRole("checkbox", { name: `Active ${core.title}`, exact: true });
   await active.uncheck();

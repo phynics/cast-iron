@@ -49,17 +49,6 @@ async function openAdventures(page: any) {
   return tier;
 }
 
-/** Open Manage books and the Adventures tier, with every series group at its default state. */
-async function openManageAdventures(page: any) {
-  await page.goto("#/books/manage");
-  const tier = page.locator('.book-tier[data-tier="Adventures"]');
-  const toggle = tier.locator(".tier-toggle");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  return tier;
-}
-
 // A series count is the tier's form: `6 books` while every book of the group is active.
 const grouped = (n: number) => n.toLocaleString("en-US");
 const allActive = (n: number) => `${grouped(n)} ${n === 1 ? "book" : "books"}`;
@@ -148,60 +137,24 @@ installedTest("Pathfinder Society groups by season and lists its scenarios by nu
   }
 });
 
-installedTest("An Adventure Path's bulk toggle changes its active tally", async ({ page }) => {
-  const tier = await openManageAdventures(page);
-  const group = tier.locator(
-    '.adventure-group[data-series="adventure-paths"] .adventure-series[data-series="Rise of the Runelords"]',
-  );
-  await expect(group).toBeVisible();
+installedTest("Manage books lists the adventures by series, and a series button turns all its books off and on", async ({ page }) => {
+  await page.goto("#/books/manage/adventures");
+  const books = page.locator(".manage-books");
+  const path = books.locator('.manage-series[data-series="Rise of the Runelords"]');
   const volumes = apVolumes("Rise of the Runelords");
-  const count = group.locator(".series-count");
-  await expect(count).toHaveText(allActive(volumes.length));
+  await expect(path.getByRole("heading", { level: 3 })).toHaveText(`Rise of the Runelords ${volumes.length} of ${volumes.length}`);
+  await expect(path.locator(".toggle-name")).toHaveText(volumes.map(volumeTitle));
+  // Every series is there, and every book once.
+  await expect(books.locator('.manage-series[data-series="Modules"] [data-book-id]')).toHaveCount(moduleBooks().length);
+  for (const season of seasonsOf()) {
+    await expect(books.locator(`.manage-series[data-series="Society Season ${season}"] [data-book-id]`))
+      .toHaveCount(societyBooks().filter((source) => source.season === season).length);
+  }
 
-  // Every series group on Manage books carries the tally, not only a path.
-  const modules = tier.locator('.adventure-group[data-series="modules"]');
-  await expect(modules.locator(".series-count")).toHaveText(
-    allActive(moduleBooks().length),
-  );
-
-  const off = group.getByRole("button", { name: `Turn off all Rise of the Runelords books`, exact: true });
-  await expect(off).toHaveCount(1);
-  await off.click();
-  await expect(count).toHaveText(`0 of ${volumes.length} active`);
-  await expect(group.getByRole("button", { name: `Turn on all Rise of the Runelords books`, exact: true })).toHaveCount(1);
-
-  const on = group.getByRole("button", { name: `Turn on all Rise of the Runelords books`, exact: true });
-  await on.click();
-  await expect(count).toHaveText(allActive(volumes.length));
-  await expect(group.getByRole("button", { name: `Turn off all Rise of the Runelords books`, exact: true })).toHaveCount(1);
-});
-
-// ---- Find a book (#587) ---------------------------------------------------------------------
-
-installedTest("A series bulk button acts on the whole series while a search shows only some of its books", async ({ page }) => {
-  const volumes = apVolumes("Rise of the Runelords");
-  const burnt = volumes[0];
-  await page.goto("#/books/manage?q=burnt%20offerings");
-  const tier = page.locator('.book-tier[data-tier="Adventures"]');
-  const group = tier.locator('.adventure-series[data-series="Rise of the Runelords"]');
-  await expect(group).toBeVisible();
-  // The search keeps the series that holds the match, with only the match, counted as a match.
-  await expect(group.locator(".book-directory-item")).toHaveCount(1);
-  await expect(group.locator(".book-directory-item").first()).toHaveAttribute("data-book-id", burnt.id);
-  await expect(group.locator(".series-count")).toHaveText("1 match");
-  // The bulk button still names the series, and turns every one of its volumes off.
-  const off = group.getByRole("button", { name: "Turn off all Rise of the Runelords books", exact: true });
-  await off.click();
-  await expect(group.getByRole("button", { name: "Turn on all Rise of the Runelords books", exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: "Clear", exact: true }).click();
-  await expect(page.locator(".book-tier").first()).toBeVisible();
-  const full = page.locator('.book-tier[data-tier="Adventures"]');
-  await full.locator(".tier-toggle").click();
-  const path = full.locator('.adventure-series[data-series="Rise of the Runelords"]');
-  await expect(path.locator(".series-count")).toHaveText(`0 of ${volumes.length} active`);
-  // A volume the search never showed is off too.
-  const last = volumes[volumes.length - 1];
-  await expect(
-    path.locator(`.book-directory-item[data-book-id="${last.id}"]`).getByRole("checkbox"),
-  ).not.toBeChecked();
+  await path.getByRole("button", { name: "Turn off all Rise of the Runelords books", exact: true }).click();
+  await expect(path.getByRole("heading")).toHaveText(`Rise of the Runelords 0 of ${volumes.length}`);
+  await expect(path.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "All Adventures books", exact: true })).toBeChecked({ indeterminate: true });
+  await path.getByRole("button", { name: "Turn on all Rise of the Runelords books", exact: true }).click();
+  await expect(path.getByRole("heading")).toHaveText(`Rise of the Runelords ${volumes.length} of ${volumes.length}`);
 });

@@ -116,7 +116,7 @@ fn viewed_rows(library: &Library, recents: &[Recent]) -> Vec<ViewedRow> {
             id,
             title: stub.title.clone(),
             detail,
-            book: None,
+            to: None,
             place: None,
         })
     })
@@ -133,6 +133,10 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
     let point = store::latest_continue_point(&active)?;
     let source = library.source(&point.source)?;
     let id = continue_reading::live_target(library, &point.entry_id)?;
+    let point = ContinuePoint {
+        entry_id: id.clone(),
+        ..point.clone()
+    };
     if !library.is_entry_active(&id) {
         return None;
     }
@@ -141,7 +145,7 @@ fn continue_viewed_row(library: &Library, points: &[ContinuePoint]) -> Option<Vi
         id,
         title: format!("Continue {}", source.title),
         detail: stub.title.clone(),
-        book: Some(point.source.clone()),
+        to: Some(point.route()),
         place: point.place.clone(),
     })
 }
@@ -467,13 +471,8 @@ impl QuickSearch {
                 arch: Default::default(),
             }),
             Row::Continue(viewed) => {
-                let to = Route::Entry {
-                    id: viewed.id.clone(),
-                    anchor: None,
-                    book: viewed.book.clone(),
-                    section: None,
-                    arch: Default::default(),
-                };
+                let entry = || Route::entry(viewed.id.clone());
+                let to = viewed.to.clone().unwrap_or_else(entry);
                 route::continue_at(to.clone(), viewed.place.clone());
                 self.go(to);
             }

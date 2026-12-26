@@ -741,6 +741,57 @@ export function buildGzippedLibrary() {
   return { dir, version, manifest, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
+/** The groups of Manage books in their order, with the last part of the address of each. */
+export const MANAGED_GROUPS = [
+  ["Rulebooks", "rulebooks"],
+  ["Player Companions", "player-companions"],
+  ["Campaign Setting", "campaign-setting"],
+  ["Adventures", "adventures"],
+  ["Other", "other"],
+  ["Third party", "third-party"],
+] as const;
+
+/** The address of the group that holds a book, on Manage books. Restated from `book_tier.rs`. */
+export function managedGroup(book: string): string {
+  const source = loadCorpus().catalog.sources.find((row: any) => row.id === book || row.title === book);
+  if (!source) throw new Error(`The compiled catalog has no book ${JSON.stringify(book)}.`);
+  const byCategory: Record<string, string> = {
+    RPG: "rulebooks",
+    "Player Companion": "player-companions",
+    "Campaign Setting": "campaign-setting",
+    "Adventure Path": "adventures",
+    Module: "adventures",
+    Society: "adventures",
+  };
+  const group = source.third_party
+    ? "third-party"
+    : byCategory[source.category ?? ""] ?? (source.series_kind ? "adventures" : "other");
+  return `#/books/manage/${group}`;
+}
+
+/** Opens the group of a book (an id or a title) on Manage books, and waits for its row. */
+export async function openManagedGroup(page: Page, book: string) {
+  await page.goto(managedGroup(book));
+  await waitReady(page);
+  const { id } = loadCorpus().catalog.sources.find((row: any) => row.id === book || row.title === book)!;
+  await expect(page.locator(`.manage-books [data-book-id="${id}"]`)).toBeVisible();
+}
+
+/** The ids of the books that Manage books shows as on, from all its groups. It ends on the page of the groups. */
+export async function managedOn(page: Page): Promise<string[]> {
+  const on: string[] = [];
+  for (const [, slug] of MANAGED_GROUPS) {
+    if ((await page.locator(`#group-switch-${slug}`).count()) === 0) continue;
+    await page.goto(`#/books/manage/${slug}`);
+    await expect(page.locator(`.manage-group a[aria-current][href$="/${slug}"]`)).toHaveCount(1);
+    on.push(...await page.locator(".manage-books [data-book-id]").evaluateAll((rows) =>
+      rows.filter((row) => row.querySelector("input")!.checked).map((row) => row.getAttribute("data-book-id")!)));
+  }
+  await page.goto("#/books/manage");
+  await expect(page.getByRole("heading", { level: 1, name: "Manage books", exact: true })).toBeVisible();
+  return on.sort();
+}
+
 /**
  * Open every priority-tier group on the Books page. Only Rulebooks start open, so a test that
  * reaches a book by title opens the groups first. Waits for the groups to be in the document.

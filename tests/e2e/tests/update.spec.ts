@@ -10,7 +10,7 @@ import {
   findLibraryFile,
   firstBookPlacement,
   installLibrary,
-  openBookGroups,
+  openManagedGroup,
   storedMeta,
   waitControlled,
   waitHomeIdle,
@@ -43,8 +43,7 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     await page.goto(`#/entry/${entry.id}`);
     await page.locator(".bookmark-toggle").click();
     await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
-    await page.goto("#/books/manage");
-    await openBookGroups(page);
+    await openManagedGroup(page, otherSource!.id);
     await page.getByRole("checkbox", { name: `Active ${otherSource!.title}`, exact: true }).uncheck();
     await expect(page.getByRole("checkbox", { name: `Active ${otherSource!.title}`, exact: true })).toBeEnabled();
 
@@ -122,8 +121,7 @@ test("Content update keeps user records", async ({ page, context, server }) => {
     await page.goto("#/bookmarks");
     await expect(page.locator(".home-bookmarks")).toContainText(entry.title);
     await expect(page.locator(".home-bookmarks")).not.toContainText("not in this library");
-    await page.goto("#/books/manage");
-    await openBookGroups(page);
+    await openManagedGroup(page, otherSource!.id);
     await expect(page.getByRole("checkbox", { name: `Active ${otherSource!.title}`, exact: true })).not.toBeChecked();
     await page.goto(`#/entry/${entry.id}`);
     await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");

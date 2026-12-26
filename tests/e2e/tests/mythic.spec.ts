@@ -3,7 +3,7 @@ import {
   bookSources,
   hitTitles,
   installLibrary,
-  openBookGroups,
+  openManagedGroup,
   openQuickSearch,
   quickField,
   quickOptions,
@@ -72,9 +72,7 @@ test("Mythic Adventures active: the base stacks one expanded version", async ({ 
   await onlyBooks(page, [CORE]);
 
   // Turn the book on through Manage books, as a reader does.
-  await page.goto("#/books/manage");
-  await waitReady(page);
-  await openBookGroups(page);
+  await openManagedGroup(page, MYTHIC_BOOK);
   const toggle = page
     .locator(`.book-directory-item[data-book-id="${MYTHIC_BOOK}"]`)
     .getByRole("checkbox", { name: "Active Mythic Adventures", exact: true });

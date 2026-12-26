@@ -18,11 +18,13 @@ use crate::views::book_series::display_title;
 use crate::views::book_tier::Tier;
 use crate::views::browse::BookListEntry;
 use crate::views::filter_menu::focus_by_id;
+use crate::views::icons;
 use crate::views::util::Shared;
 use cast_iron_schema::SeriesKind;
 use cast_iron_search::normalize;
 use cast_iron_sort::set_of;
 use leptos::prelude::*;
+use leptos::text_prop::TextProp;
 use std::collections::BTreeSet;
 
 /// The DOM id of the field on Books and on Manage books.
@@ -100,8 +102,12 @@ pub fn same_page(previous: &Route, next: &Route) -> bool {
         (
             Route::Books { .. } | Route::BookRemoved(_),
             Route::Books { .. }
-        ) | (Route::BooksManage { .. }, Route::BooksManage { .. })
-    ) || matches!((previous, next), (Route::BooksSet(_), Route::BooksManage { find }) if !find.is_empty())
+        )
+    ) || matches!((previous, next), (
+        Route::BooksManage { group: from, .. },
+        Route::BooksManage { group: to, .. },
+    ) if from == to)
+        || matches!((previous, next), (Route::BooksSet(_), Route::BooksManage { find, .. }) if !find.is_empty())
 }
 
 /// Which page the field belongs to. A search on Books never writes the Manage books address.
@@ -130,9 +136,8 @@ impl Find {
     pub fn new(page: Page) -> Find {
         let route = use_route();
         let text = Memo::new(move |_| match (page, route.get()) {
-            (Page::Books, Route::Books { find }) | (Page::Manage, Route::BooksManage { find }) => {
-                find
-            }
+            (Page::Books, Route::Books { find })
+            | (Page::Manage, Route::BooksManage { find, .. }) => find,
             _ => String::new(),
         });
         let needle = Memo::new(move |_| needle(&text.get()));
@@ -166,9 +171,13 @@ impl Find {
             (Page::Books, Route::Books { .. } | Route::BookRemoved(_)) => {
                 Route::Books { find: text }
             }
-            (Page::Manage, Route::BooksManage { .. } | Route::BooksSet(_)) => {
-                Route::BooksManage { find: text }
+            (Page::Manage, Route::BooksManage { group, .. }) => {
+                Route::BooksManage { group, find: text }
             }
+            (Page::Manage, Route::BooksSet(_)) => Route::BooksManage {
+                group: None,
+                find: text,
+            },
             _ => return,
         };
         replace(&target);
@@ -195,15 +204,37 @@ impl Find {
         self.write(String::new());
     }
 
-    /// The labelled field.
+    /// The labelled field of Books.
     pub fn field(self) -> AnyView {
+        let input = self.input("Title or series");
         view! {
             <div class="book-find">
                 <label for=FIELD_ID>"Find a book"</label>
+                {input}
+            </div>
+        }
+        .into_any()
+    }
+
+    /// The field of Manage books, whose text says what it looks in.
+    pub fn named_field(self, name: impl Fn() -> String + Clone + Send + Sync + 'static) -> AnyView {
+        let input = self.input(name.clone());
+        view! {
+            <div class="book-find">
+                <label class="sr-only" for=FIELD_ID>{name}</label>
+                <div class="search-field">{icons::search_field()}{input}</div>
+            </div>
+        }
+        .into_any()
+    }
+
+    fn input(self, placeholder: impl Into<TextProp>) -> AnyView {
+        let placeholder = placeholder.into();
+        view! {
                 <input
                     id=FIELD_ID
                     type="search"
-                    placeholder="Title or series"
+                    placeholder=placeholder
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
@@ -222,7 +253,6 @@ impl Find {
                         }
                     }
                 />
-            </div>
         }
         .into_any()
     }
@@ -367,7 +397,15 @@ mod tests {
     #[test]
     fn a_new_text_is_the_same_page_and_a_new_page_is_not() {
         let books = |find: &str| Route::Books { find: find.into() };
-        let manage = |find: &str| Route::BooksManage { find: find.into() };
+        let manage = |find: &str| Route::BooksManage {
+            group: None,
+            find: find.into(),
+        };
+        let group = Route::BooksManage {
+            group: Some(Tier::Other),
+            find: String::new(),
+        };
+        assert!(!same_page(&manage(""), &group));
         assert!(same_page(&books(""), &books("a")));
         assert!(same_page(&books("a"), &books("")));
         assert!(same_page(&manage(""), &manage("a")));

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary, openBookGroups, visibleWithout, waitControlled } from "./helpers";
+import { installLibrary, openManagedGroup, visibleWithout, waitControlled } from "./helpers";
 
 // The Options section of a class page (#739): a stop between Features and Archetypes when the class
 // has an option group, one chip per group, the group's options as rows with a name field and a
@@ -326,8 +326,7 @@ test("With a book turned off, its options leave the chip count and the list", as
 
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book);
   const toggle = page
     .locator(`.book-directory-item[data-book-id="${book}"]`)
     .getByRole("checkbox", { name: `Active ${bookTitle}`, exact: true });
