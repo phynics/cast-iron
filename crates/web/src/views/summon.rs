@@ -132,20 +132,22 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
                     vec![list.into_any()],
                     sheets.done(),
                 );
-                // Tab can leave a panel without closing it, even reaching Done.
-                // Dismiss the filter first and reveal its button in the scrolling sheet.
                 let escape = move |event: web_sys::KeyboardEvent| {
-                    if !event.default_prevented() && event.key() == "Escape" {
-                        for (index, menu) in menus.iter().enumerate() {
-                            if menu.open.get_untracked() {
-                                event.prevent_default();
-                                menu.dismiss(&FILTERS[index]);
-                                if let Some(button) = document().active_element() {
-                                    super::util::scroll_nearest(&button);
-                                }
-                                break;
-                            }
-                        }
+                    if event.key() != "Escape" {
+                        return;
+                    }
+                    // The panel handles Escape itself unless Tab took focus outside it.
+                    if !event.default_prevented() {
+                        let Some(index) = menus.iter().position(|menu| menu.open.get_untracked())
+                        else {
+                            return;
+                        };
+                        event.prevent_default();
+                        menus[index].dismiss(&FILTERS[index]);
+                    }
+                    // Either path can return focus to a button above the visible rows.
+                    if let Some(button) = document().active_element() {
+                        super::util::scroll_nearest(&button);
                     }
                 };
                 view! { <div class="tool-sheet-form" on:keydown=escape>{frame}</div> }.into_fresh()
