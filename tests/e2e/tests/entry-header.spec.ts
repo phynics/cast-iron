@@ -211,13 +211,14 @@ test("A rule names its kind as plain text in the metadata line, because no list 
   await expect(meta.getByRole("link", { name: "Rule", exact: true })).toHaveCount(0);
 });
 
-test("An archetype names its class in the metadata line and what it replaces in the facts line", async ({ page }) => {
+test("An archetype names its class in the metadata line, and what it replaces in its card", async ({ page }) => {
   await page.goto("#/entry/ref/arc-alchemist/aerochemist");
   const meta = page.locator(".entry-meta");
   await expect(meta.getByRole("link", { name: "Archetype", exact: true })).toBeVisible();
   await expect(meta.getByRole("link", { name: "Alchemist", exact: true })).toBeVisible();
   await expect(page.locator("#rel-archetype-of")).toHaveCount(0);
-  expect((await factTexts(page))[0]).toMatch(/^Replaces /);
+  await expect(page.locator(".entry-head > .entry-facts")).toHaveCount(0);
+  await expect(page.locator(".trade-card")).toContainText(/replaces /i);
 });
 
 test("A racial trait names its kind and its race in the metadata line", async ({ page }) => {

@@ -4,8 +4,8 @@ import { buildLibraryWithFeatures, installLibrary, quickSearchFor, waitControlle
 
 // The feature heads of an archetype in corpus format 4 (#540; decision
 // `2026-11-24-feature-heads-and-search-aliases`): a listed feature renders as the head of a
-// class-option power (name, dotted leader, `Level N`), keeps its anchor and its place in
-// `On this page`, and a trade of the Replaces line links to the feature that states it. The pinned
+// class-option power (name, dotted leader, `Level N`), keeps its anchor and its place in the index, and
+// a trade stands in the row of the feature that states it (`archetype-pages.spec.ts`). The pinned
 // corpus types 81 archetypes of the Advanced Player's Guide, Two-Handed Fighter among them (v0.1.46);
 // an overlay still replaces its body and `features`, so the spec does not depend on the printed prose.
 // The head rule, the aliases and the link choice are the native tests' business.
@@ -74,7 +74,7 @@ async function settledScrollY(page: Page) {
   return scrollY(page);
 }
 
-test("an archetype in format 4 shows its features as heads, a trade link and the contents", async ({ page, server }) => {
+test("an archetype in format 4 shows its features as heads, the card and the index", async ({ page, server }) => {
   // The overlay and the first install of the library take longer than the default budget.
   test.setTimeout(300_000);
   expect(corpus.entries.get(TARGET), "the compiled library has Two-Handed Fighter").toBeTruthy();
@@ -157,36 +157,34 @@ test("an archetype in format 4 shows its features as heads, a trade link and the
       expect(await scrollY(page)).toBeGreaterThan(300);
     });
 
-    await test.step("On this page lists the features with the other headings, in page order", async () => {
+    await test.step("the index lists the features with the other headings, in page order", async () => {
       await open(page, TARGET);
-      const contents = page.locator("details.article-contents");
-      await expect(contents).toHaveCount(1);
-      await contents.locator("summary").click();
-      const links = contents.getByRole("link");
-      await expect(links).toHaveText(["Shattering Strike (Ex)", "Piledriver (Ex)", "Weapon Training", "Notes"]);
-      await expect(links.nth(1)).toHaveAttribute("href", `#/entry/${TARGET}?a=piledriver`);
-      await links.nth(1).click();
+      const index = page.locator("#page-index-panel");
+      await expect(page.locator("details.article-contents")).toHaveCount(0);
+      await expect(index.locator("a > span:first-child")).toHaveText([
+        corpus.entries.get(TARGET)!.title,
+        "Shattering Strike (Ex)",
+        "Piledriver (Ex)",
+        "Weapon Training",
+        "Notes",
+      ]);
+      const piledriver = index.getByRole("link").nth(2);
+      await expect(piledriver).toHaveAttribute("href", `#/entry/${TARGET}?a=piledriver`);
+      await piledriver.click();
       await expect(page.locator("#h-piledriver")).toBeInViewport();
     });
 
-    await test.step("a trade that names a feature links to it; one that names none stays text", async () => {
+    await test.step("a trade stands in the row of the feature that states it; one that names none stays text", async () => {
       await open(page, TARGET);
-      const facts = page.locator(".entry-facts");
-      const bravery = facts.getByRole("link", { name: "Bravery (stated under Shattering Strike)" });
-      await expect(bravery).toHaveAttribute("href", `#/entry/${TARGET}?a=shattering-strike`);
-      // The first `by` anchor that has a head on the page: `gone` has none.
-      await expect(facts.getByRole("link", { name: "Armor training 2 (stated under Weapon Training)" })).toHaveAttribute(
-        "href",
-        `#/entry/${TARGET}?a=weapon-training`,
-      );
-      await expect(facts.getByRole("link", { name: /^Armor training 3/ })).toHaveCount(0);
-      await expect(facts).toContainText("Armor mastery");
-      await expect(facts.getByRole("link", { name: /^Armor mastery/ })).toHaveCount(0);
-      // Bravery, Armor training 1 and Armor training 2 name a feature; the rest stay text.
-      await expect(facts.getByRole("link")).toHaveCount(3);
-      // The names keep the order and the commas of the plain line.
-      await expect(facts).toContainText("Replaces Bravery");
-      await facts.getByRole("link", { name: /^Armor training 1/ }).click();
+      const card = page.locator(".trade-card");
+      const row = (name: string) => card.getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
+      await expect(row("Shattering Strike")).toHaveText(/^Level 2 Shattering Strike replaces Bravery\s*$/);
+      await expect(row("Shattering Strike").getByRole("link")).toHaveAttribute("href", `#/entry/${TARGET}?a=shattering-strike`);
+      // `gone` has no head on the page. A feature without a level comes before the levels.
+      await expect(row("Weapon Training")).toHaveText(/^Weapon Training replaces Armor training 2\s*$/);
+      await expect(card.getByRole("link")).toHaveText(["Weapon Training", "Shattering Strike", "Piledriver"]);
+      await expect(card.getByRole("listitem").filter({ hasText: "Armor mastery" })).toHaveText("Replaces Armor mastery");
+      await row("Piledriver").getByRole("link").click();
       await expect(page).toHaveURL(new RegExp(`#/entry/${TARGET}\\?a=piledriver$`));
       await expect(page.locator("#h-piledriver")).toBeInViewport();
     });
@@ -214,7 +212,7 @@ test("an archetype in format 4 shows its features as heads, a trade link and the
       if (CONTROL === undefined) return;
       await open(page, CONTROL);
       await expect(page.locator(".feature-head")).toHaveCount(0);
-      await expect(page.locator(".entry-facts a")).toHaveCount(0);
+      await expect(page.locator(".trade-card a")).toHaveCount(0);
     });
   } finally {
     variant.cleanup();

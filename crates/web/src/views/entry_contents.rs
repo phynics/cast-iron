@@ -1,13 +1,18 @@
-//! Rule article contents and heading-aware search matching.
+//! The sections of an entry: its index (`views::page_index`), the contents list of a creature, and
+//! heading-aware search matching.
 
-use crate::library::use_library;
-use crate::route::Route;
+use crate::class_sections::Section;
+use crate::fmt;
+use crate::library::{Library, use_library};
+use crate::page_index::{Note, Row};
+use crate::route::{Route, Stop};
 use crate::views::footnotes;
 use crate::views::icons;
 use crate::views::rich::{keyed_headings, plain_text};
 use cast_iron_schema::headings::feature_heads;
+use cast_iron_schema::power::split_ability_tag;
 use cast_iron_schema::stat_layout;
-use cast_iron_schema::{Block, EntryId, EntryKind, RuleEntry};
+use cast_iron_schema::{Block, EntryId, EntryKind, FeatureFact, RuleEntry};
 use leptos::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,14 +182,70 @@ pub fn resolve_anchor(entry: &RuleEntry, anchor: &str) -> String {
     anchor.to_string()
 }
 
+/// The titles of the publications, which are no sections of an entry.
+fn publication_titles(library: &Library) -> Vec<String> {
+    let titles = library.sources().iter().map(|source| source.title.clone());
+    titles.collect()
+}
+
 /// The article lists its sections from this many headings on. A listed feature is a heading of
 /// the body, so it counts like any other (#540).
 const CONTENTS_MIN: usize = 4;
 
-/// Whether the page lists its sections under `On this page`: enough headings after the
-/// publication names. A link that jumps within the page adds value on such a page only.
-pub fn lists_contents(body: &[Block], publication_titles: &[String]) -> bool {
-    contents(body, publication_titles).len() >= CONTENTS_MIN
+/// The rows of the page's index, in the order of the text (#1185). `None` for an entry with fewer than
+/// [`CONTENTS_MIN`] headings. `list` is the heading of the archetype list, with the number of its rows.
+pub fn index_rows(
+    library: &Library,
+    entry: &RuleEntry,
+    body: &[Block],
+    list: Option<(&str, usize)>,
+) -> Option<Vec<Row>> {
+    let items = contents(body, &publication_titles(library));
+    (items.len() >= CONTENTS_MIN).then(|| {
+        let features = entry.fields.features();
+        rows_of(&entry.title, items, features, list)
+    })
+}
+
+/// A heading of the shallowest level is a part, and a deeper one stands one step in under the part
+/// before it. A listed feature has its level.
+fn rows_of(
+    title: &str,
+    items: Vec<Heading>,
+    features: &[FeatureFact],
+    list: Option<(&str, usize)>,
+) -> Vec<Row> {
+    let top = items.iter().map(|heading| heading.level).min();
+    let mut rows = vec![Row::part(None, title, None)];
+    let mut in_part = false;
+    for heading in items {
+        in_part |= Some(heading.level) == top;
+        let level = features
+            .iter()
+            .find(|fact| fact.anchor == heading.anchor)
+            .and_then(|fact| fact.level)
+            .filter(|level| *level > 0);
+        let (name, tag) = match split_ability_tag(heading.title.trim()) {
+            (name, Some(tag)) if !name.trim().is_empty() => (name.trim(), Some(tag.to_string())),
+            _ => (heading.title.trim(), None),
+        };
+        let count = list.filter(|(key, _)| *key == heading.anchor);
+        rows.push(Row {
+            name: name.to_string(),
+            tag,
+            note: match count {
+                Some((_, count)) => Some(Note::Count(fmt::count(count))),
+                None => level.map(Note::Level),
+            },
+            nested: in_part && Some(heading.level) != top,
+            chosen: false,
+            stop: Some(match count {
+                Some(_) => Stop::Section(Section::Archetypes),
+                None => Stop::Anchor(heading.anchor),
+            }),
+        });
+    }
+    rows
 }
 
 /// A link to an anchor of the entry that is open. A plain click on the page's own address scrolls
@@ -216,13 +277,7 @@ pub fn JumpLink(
 /// Show a compact disclosure only when the article has enough sections to benefit from it.
 #[component]
 pub fn ArticleContents(body: Vec<Block>, id: EntryId) -> impl IntoView {
-    let library = use_library();
-    let publication_titles: Vec<String> = library
-        .sources()
-        .iter()
-        .map(|source| source.title.clone())
-        .collect();
-    let items = contents(&body, &publication_titles);
+    let items = contents(&body, &publication_titles(&use_library()));
     if items.len() < CONTENTS_MIN {
         return ().into_any();
     }
@@ -392,12 +447,49 @@ mod tests {
             h(3, "Piledriver (Ex)", "piledriver"),
             h(2, "Alternate Racial Traits", "traits"),
         ];
-        assert!(lists_contents(&body, &[]));
         let found = contents(&body, &[]);
         assert_eq!(found[1].anchor, "shattering-strike");
         assert_eq!(found[1].title, "Shattering Strike (Ex)");
-        // Three headings stay below the rule: the list appears at four or more.
-        assert!(!lists_contents(&body[..3], &[]));
+    }
+
+    #[test]
+    fn the_index_has_parts_and_one_step_of_subheadings_with_tags_and_levels() {
+        let body = vec![
+            h(3, "Details", "details"),
+            h(2, "Trick Shot (Su)", "trick-shot"),
+            h(3, "Range", "range"),
+            h(4, "Bows", "bows"),
+            h(2, "Archetypes", "archetypes"),
+        ];
+        let features = [FeatureFact {
+            anchor: "trick-shot".into(),
+            level: Some(11),
+        }];
+        let rows = rows_of(
+            "Zen Archer",
+            contents(&body, &[]),
+            &features,
+            Some(("archetypes", 20)),
+        );
+        let drawn: Vec<(String, bool)> =
+            rows.iter().map(|row| (row.printed(), row.nested)).collect();
+        let row = |name: &str, nested| (name.to_string(), nested);
+        assert_eq!(
+            drawn,
+            [
+                row("Zen Archer", false),
+                // No part stands before it, so it is one itself.
+                row("Details", false),
+                row("Trick Shot (Su)", false),
+                row("Range", true),
+                row("Bows", true),
+                row("Archetypes", false),
+            ]
+        );
+        assert_eq!(rows[2].tag.as_deref(), Some("(Su)"));
+        assert_eq!(rows[2].note, Some(Note::Level(11)));
+        assert_eq!(rows[5].stop, Some(Stop::Section(Section::Archetypes)));
+        assert_eq!(rows[5].note, Some(Note::Count("20".into())));
     }
 
     #[test]

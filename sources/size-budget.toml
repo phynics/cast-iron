@@ -156,4 +156,6 @@ largest_file_bytes = 30970000
 # The lists by kind and the spell lists (#1182, #1041): the strip, the sheets and menus of the filters with the
 # grid of ratings, and the spell list that is drawn near the reader. Added 71,062 bytes to the 5,029,277 of the
 # start and Home above; with the chapters that is about 5,176,010 bytes.
-wasm_bytes = 5180000
+# The card and the line of an archetype and the index of long entries (#1185) added about 1,743 bytes: about
+# 5,177,753 bytes with the lists above.
+wasm_bytes = 5182000
