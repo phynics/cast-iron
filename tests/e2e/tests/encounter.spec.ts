@@ -628,6 +628,35 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   await expect(row.filter({ has: page.getByText("Wolf", { exact: true }) })).toContainText(environment("Wolf"));
 });
 
+test("Reset filters keeps the latest query when consecutive edits have no matches", async ({ page }) => {
+  const main = page.locator("main");
+  const name = main.getByRole("searchbox", { name: "Find by name" });
+  const reset = main.getByRole("link", { name: "Reset filters" });
+  const target = "Elemental, Air, Large";
+  for (const path of ["#/browse/kind/creature", "#/quick/encounter/creatures"]) {
+    await page.goto(path + "?facet=creature_type:undead");
+    await name.fill("air ele");
+    await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+    await expect(page).toHaveURL(/name=air%20ele$/);
+    await name.fill("air elementals");
+    await expect(page).toHaveURL(/name=air%20elementals$/);
+    await name.press("End");
+    await name.press("Backspace");
+    await expect(page).toHaveURL(/name=air%20elemental$/);
+    await expect(reset).toHaveAttribute("href", path + "?name=air%20elemental");
+    await reset.focus();
+    await page.keyboard.press("Enter");
+    await expect(name).toHaveValue("air elemental");
+    await expect(button(main, "Type: Any")).toBeVisible();
+    await expect(main.locator("#list-title")).toBeFocused();
+    await expect(main.getByText(target, { exact: true }).first()).toBeVisible();
+    await page.goBack();
+    await expect(name).toHaveValue("air elemental");
+    await expect(button(main, "Type: Undead")).toBeVisible();
+    await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+  }
+});
+
 test("Empty creature results let the reader lift just one More filter", async ({ page }) => {
   const main = page.locator("main");
   const yeti = main.locator(".kind-row").filter({ has: page.getByText("Yeti", { exact: true }) });
