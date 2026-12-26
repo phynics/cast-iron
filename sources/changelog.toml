@@ -18,6 +18,15 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.6.0"
+corpus = "v1.0.0"
+app = [
+  "On phones, choose filters, search kinds and book sections without scrolling sideways.",
+  "Tap a spell level to jump to another, or use the arrows.",
+]
+library = []
+
+[[release]]
 version = "1.5.0"
 date = "2026-12-26"
 corpus = "v1.0.0"
