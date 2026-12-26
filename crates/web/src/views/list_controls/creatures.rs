@@ -172,35 +172,28 @@ impl Edit {
                     .collect()
             })
         });
-        let items = opts
-            .into_iter()
-            .map(|(value, label)| {
-                let checked = self.picked(field, value.clone());
-                let key = value.clone();
-                let n = derive(move || {
-                    counts.with(|all| all.iter().find(|(v, _)| *v == key).map_or(0, |(_, n)| *n))
-                });
-                let name = label.clone();
-                let description = move || {
-                    let kind = if types { "Type" } else { "Terrain" };
-                    let count = fmt::pluralize(n.get(), "creature", "creatures");
-                    format!("{kind} {name}, {count}")
-                };
-                view! {
-                    <li><label class="choice-row" class:choice-empty=move || n.get() == 0>
-                        <input type="checkbox" prop:checked=move || checked.get()
-                            aria-label=description on:change=move |_| self.toggle(field, &value) />
-                        <span class="choice-label">{label}</span>
-                        <span class="choice-count">{move || fmt::count(n.get())}</span>
-                    </label></li>
-                }
-            })
-            .collect_view();
-        view! {
-            <ul class="choice-list creature-choices" aria-label=if types {"Creature type"} else {"Terrain"}>
-                {items}
-            </ul>
-        }.into_any()
+        let spec = if types {
+            categories::CREATURE_TYPE_MENU
+        } else {
+            MenuSpec {
+                field: TERRAIN,
+                group: "Terrain",
+                all_label: "All terrains",
+                find_label: "Find a terrain",
+                list_label: "Terrain",
+                singular: "terrain",
+                plural: "terrains",
+            }
+        };
+        choice_list(
+            spec,
+            &Shared::new(opts),
+            derive(move || choices.with(|a| chosen_in(a, field))),
+            counts,
+            on(move |value: String| self.toggle(field, &value)),
+            controls.noun,
+            "choice-list creature-choices",
+        )
     }
 
     fn terrain(self, controls: &Controls) -> AnyView {
@@ -586,6 +579,10 @@ pub(in crate::views) fn empty(
         (TERRAIN, "Any terrain and climate"),
         (CR, "Any CR"),
         ("size", "Any size"),
+        (categories::BOOK_MENU.field, "Any book"),
+        (categories::CREATURE_ALIGNMENT_MENU.field, "Any alignment"),
+        (categories::CREATURE_SUBTYPE_MENU.field, "Any subtype"),
+        (categories::CREATURE_GROUP_MENU.field, "Monsters and NPCs"),
     ] {
         let next = without(a, k);
         if next.len() != a.len() {

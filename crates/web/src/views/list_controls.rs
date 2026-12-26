@@ -1078,7 +1078,6 @@ fn values_body(
     options: &Shared<Vec<(String, String)>>,
     draft: Draft,
 ) -> AnyView {
-    let query = RwSignal::new(String::new());
     let chosen =
         Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, spec.field)));
     let counts = {
@@ -1090,7 +1089,29 @@ fn values_body(
         })
     };
     let set = set_field(draft, spec.field);
-    let noun = controls.noun;
+    choice_list(
+        spec,
+        options,
+        chosen,
+        counts,
+        on(move |value: String| set.run(toggled_choice(&chosen.get_untracked(), &value))),
+        controls.noun,
+        "choice-list sheet-values",
+    )
+}
+
+/// Searching labels only narrows the visible rows. The caller owns the choices,
+/// including checked values that the current query hides.
+fn choice_list(
+    spec: MenuSpec,
+    options: &Shared<Vec<(String, String)>>,
+    chosen: Signal<Vec<String>>,
+    counts: Memo<Vec<(String, usize)>>,
+    toggle: Callback<String>,
+    noun: (&'static str, &'static str),
+    class: &'static str,
+) -> AnyView {
+    let query = RwSignal::new(String::new());
     let list = {
         let options = options.clone();
         move || {
@@ -1113,7 +1134,7 @@ fn values_body(
                                 <input type="checkbox"
                                     aria-label=move || row_name(&spec, &name, Some(count.get()), noun)
                                     prop:checked=move || chosen.with(|c| c.iter().any(|v| v.eq_ignore_ascii_case(&own)))
-                                    on:change=move |_| set.run(toggled_choice(&chosen.get_untracked(), &tick)) />
+                                    on:change=move |_| toggle.run(tick.clone()) />
                                 <span class="choice-label">{label.clone()}</span>
                                 <span class="choice-count">{move || fmt::count(count.get())}</span>
                             </label>
@@ -1142,7 +1163,7 @@ fn values_body(
     });
     view! {
         {find}
-        <ul class="choice-list sheet-values" aria-label=spec.list_label>{list}</ul>
+        <ul class=class aria-label=spec.list_label>{list}</ul>
     }
     .into_any()
 }
