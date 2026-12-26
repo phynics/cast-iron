@@ -1,6 +1,7 @@
 //! Small helpers shared by views.
 
 use crate::route::{LatePart, late_part};
+use crate::single_file::APP_NAME;
 use cast_iron_schema::{EntryKind, RelationLabel};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -260,9 +261,9 @@ pub fn recovery_details(text: String) -> impl IntoView {
 pub fn set_title(title: &str) {
     if let Some(document) = web_sys::window().and_then(|w| w.document()) {
         document.set_title(&if title.is_empty() {
-            "Cast Iron".to_string()
+            APP_NAME.to_string()
         } else {
-            format!("{title} · Cast Iron")
+            format!("{title} · {APP_NAME}")
         });
     }
 }

@@ -44,6 +44,8 @@ pub struct Printed {
     pub name: String,
     /// The text below the heading, without markup.
     pub text: String,
+    /// The entry that the text comes from, on a core race.
+    pub entry: Option<EntryId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -113,6 +115,9 @@ pub fn lay_out(body: &[Block], listed: Option<&Listed>) -> Layout {
                     c: vec![Inline::text(&item.name)],
                 };
                 out.push_trait(vec![link], item.body.clone());
+                if let Some(printed) = out.traits.last_mut() {
+                    printed.entry = Some(item.id.clone());
+                }
             }
             continue;
         }
@@ -176,6 +181,7 @@ impl Layout {
             anchor,
             name,
             text: text_of(&blocks),
+            entry: None,
         });
         self.body.extend(blocks);
     }
@@ -290,6 +296,7 @@ pub fn index_rows(title: &str, body: &[Block], alternates: Option<(usize, &str)>
                 tag,
                 note: None,
                 nested: true,
+                chosen: false,
             });
         }
     }
@@ -298,6 +305,164 @@ pub fn index_rows(title: &str, body: &[Block], alternates: Option<(usize, &str)>
         rows.push(Row::part(stop, "Alternate traits", Some(count(n))));
     }
     rows
+}
+
+/// The rows of the page's index with the alternate traits that are chosen (#1104). `shown` says what
+/// stands for each printed trait: its own row or none, with the number of its alternates, and the
+/// rows of the choices that stand there.
+pub fn rows_with_choices(rows: Vec<Row>, shown: &[ShownTrait]) -> Vec<Row> {
+    let mut out = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let place = match &row.stop {
+            Some(Stop::Anchor(anchor)) => shown.iter().find(|item| item.anchor == *anchor),
+            _ => None,
+        };
+        let Some(place) = place else {
+            out.push(row);
+            continue;
+        };
+        if !place.replaced {
+            row.note =
+                (place.alternates > 0).then(|| Note::Count(crate::fmt::count(place.alternates)));
+            out.push(row);
+        }
+        out.extend(place.chosen.iter().map(|(anchor, name)| Row {
+            stop: Some(Stop::Anchor(anchor.clone())),
+            name: name.clone(),
+            tag: None,
+            note: None,
+            nested: true,
+            chosen: true,
+        }));
+    }
+    out
+}
+
+/// What the index shows at a printed trait.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShownTrait {
+    pub anchor: String,
+    pub replaced: bool,
+    pub alternates: usize,
+    /// The heading key and the name of each choice.
+    pub chosen: Vec<(String, String)>,
+}
+
+/// The standard traits taken out of a body, for a page that draws them again when the reader picks
+/// an alternate trait.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Parted {
+    /// The body without the traits.
+    pub body: Vec<Block>,
+    /// Where traits stood in the body, and which ones.
+    pub runs: Vec<(usize, std::ops::Range<usize>)>,
+    /// The heading and the text of each trait.
+    pub traits: Vec<(Vec<Inline>, Vec<Block>)>,
+}
+
+pub fn part(layout: &Layout) -> Parted {
+    let mut out = Parted::default();
+    let mut inside = false;
+    for block in &layout.body {
+        if let Block::Heading {
+            anchor, content, ..
+        } = block
+        {
+            inside = layout
+                .traits
+                .iter()
+                .any(|item| anchor.as_ref() == Some(&item.anchor));
+            if inside {
+                let (at, n) = (out.body.len(), out.traits.len());
+                out.traits.push((content.clone(), Vec::new()));
+                match out.runs.last_mut() {
+                    Some((known, range)) if *known == at => range.end = n + 1,
+                    _ => out.runs.push((at, n..n + 1)),
+                }
+                continue;
+            }
+        }
+        match out.traits.last_mut() {
+            Some((_, text)) if inside => text.push(block.clone()),
+            _ => out.body.push(block.clone()),
+        }
+    }
+    out
+}
+
+/// The printed section of alternate traits, when a list of `titles` can stand for all of it: the
+/// body without the section, and the key of its heading.
+pub fn take_alternates(body: &[Block], titles: &[&str]) -> Option<(Vec<Block>, String)> {
+    let (at, key) = keyed_headings(body).into_iter().find_map(|(block, key)| {
+        let Block::Heading { level, content, .. } = block else {
+            return None;
+        };
+        let is_part = *level <= PART && part_of(&plain_text(content)) == Some(Part::Alternate);
+        let at = body.iter().position(|found| std::ptr::eq(found, block))?;
+        is_part.then_some((at, key?))
+    })?;
+    let section = section_after(body, at + 1);
+    let mut named = false;
+    for block in section {
+        match (block, opening_name(block)) {
+            (Block::Heading { .. }, _) => named = false,
+            (_, Some(name)) if titles.contains(&name.as_str()) => named = true,
+            // More text of the trait before it.
+            (_, None) if named => {}
+            _ => return None,
+        }
+    }
+    let mut rest = body.to_vec();
+    rest.drain(at..at + 1 + section.len());
+    Some((rest, key))
+}
+
+/// The bold name that opens a paragraph of an alternate trait. `**Sources:**` is no name.
+fn opening_name(block: &Block) -> Option<String> {
+    let Block::Paragraph { content, .. } = block else {
+        return None;
+    };
+    let [Inline::Strong { c }, ..] = content.as_slice() else {
+        return None;
+    };
+    let name = plain_text(c).trim().to_string();
+    (!name.ends_with(':')).then_some(name)
+}
+
+/// The text of an alternate trait that stands only in the text of its race: under a heading with
+/// its title, or in a paragraph that opens with it.
+pub fn alternate_text(body: &[Block], title: &str) -> Vec<Block> {
+    let heading = |block: &Block| match block {
+        Block::Heading { level, content, .. } => {
+            Some((*level, plain_text(content).trim() == title))
+        }
+        _ => None,
+    };
+    let headed = body.iter().enumerate().find_map(|(at, block)| {
+        let (level, named) = heading(block)?;
+        named.then_some((at, level))
+    });
+    if let Some((at, level)) = headed {
+        let ends = |block: &&Block| heading(block).is_none_or(|(next, _)| next > level);
+        return body[at + 1..].iter().take_while(ends).cloned().collect();
+    }
+    let Some(at) = body
+        .iter()
+        .position(|block| opening_name(block).as_deref() == Some(title))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Block::Paragraph { style, content } = &body[at] {
+        let rest = content[1..].iter();
+        out.push(Block::Paragraph {
+            style: *style,
+            content: rest.skip_while(|c| **c == Inline::Break).cloned().collect(),
+        });
+    }
+    let more = |block: &&Block| heading(block).is_none() && opening_name(block).is_none();
+    out.extend(body[at + 1..].iter().take_while(more).cloned());
+    out
 }
 
 /// The blocks from `start` to the next part.
@@ -331,6 +496,72 @@ fn bold_names(section: &[Block]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_traits_leave_the_body_and_know_their_place() {
+        let layout = lay_out(&trox(), None);
+        let parted = part(&layout);
+        let at = parted.runs[0].0;
+        assert_eq!(parted.runs, [(at, 0..3)]);
+        assert_eq!(parted.traits.len(), layout.traits.len());
+        assert_eq!(plain_text(&parted.traits[1].0), "Change Shape (Su)");
+        let mut whole = parted.body.clone();
+        for (n, (content, text)) in parted.traits.into_iter().enumerate().rev() {
+            let anchor = Some(layout.traits[n].anchor.clone());
+            let head = Block::Heading {
+                level: 3,
+                anchor,
+                content,
+            };
+            whole.splice(at..at, [vec![head], text].concat());
+        }
+        assert_eq!(whole, layout.body);
+    }
+
+    #[test]
+    fn a_list_takes_the_place_of_the_printed_section() {
+        let layout = lay_out(&trox(), None);
+        let (rest, key) = take_alternates(&layout.body, &["Tremorsense"]).unwrap();
+        assert_eq!(key, "sec-trox-alternate-racial-traits");
+        assert_eq!(rest.len(), layout.body.len() - 3);
+        // A paragraph that the list does not have keeps the section.
+        assert!(take_alternates(&layout.body, &["Other"]).is_none());
+        assert_eq!(
+            alternate_text(&trox(), "Tremorsense"),
+            [plain(" Some trox feel.")]
+        );
+        assert_eq!(alternate_text(&trox(), "Medium"), [plain("Add 1.")]);
+        assert!(alternate_text(&trox(), "Other").is_empty());
+    }
+
+    #[test]
+    fn the_index_shows_the_choices_in_place_of_the_traits() {
+        let layout = lay_out(&trox(), None);
+        let rows = index_rows("Trox", &layout.body, None);
+        let shown = [
+            ShownTrait {
+                anchor: "trait-change-shape".into(),
+                alternates: 4,
+                ..Default::default()
+            },
+            ShownTrait {
+                anchor: "trait-languages".into(),
+                replaced: true,
+                alternates: 1,
+                chosen: vec![("pick-feral".into(), "Feral".into())],
+            },
+        ];
+        let next = rows_with_choices(rows.clone(), &shown);
+        assert_eq!(next.len(), rows.len());
+        let find = |name: &str| next.iter().find(|row| row.name == name);
+        assert_eq!(
+            find("Change Shape").unwrap().note,
+            Some(Note::Count("4".into()))
+        );
+        assert!(find("Languages").is_none());
+        assert!(find("Feral").unwrap().chosen);
+        assert_eq!(rows_with_choices(rows.clone(), &[]), rows);
+    }
 
     fn heading(level: u8, anchor: Option<&str>, text: &str) -> Block {
         Block::Heading {

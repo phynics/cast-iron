@@ -112,6 +112,16 @@ impl FocusTicket {
         });
     }
 
+    /// Whether a control had the focus. Safari gives a tapped button none.
+    pub fn had_focus(&self) -> bool {
+        self.focused.is_some()
+    }
+
+    /// Whether nothing has it now, on the same page.
+    pub fn has_lost_focus(&self) -> bool {
+        self.generation == generation() && focused_element().is_none()
+    }
+
     /// Focuses `id` when the control that had the focus at the ticket has lost it to the page
     /// body. The second frame is the first one in which a control that the change disabled has
     /// given it up. Does nothing when no control had the focus: Safari gives a tapped button none.

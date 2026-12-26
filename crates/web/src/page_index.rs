@@ -27,6 +27,8 @@ pub struct Row {
     pub note: Option<Note>,
     /// Whether the row is a feature of the part before it.
     pub nested: bool,
+    /// Whether the reader put it on the page (#1104).
+    pub chosen: bool,
 }
 
 impl Row {
@@ -37,6 +39,7 @@ impl Row {
             tag: None,
             note,
             nested: false,
+            chosen: false,
         }
     }
 
@@ -98,6 +101,7 @@ mod tests {
                 tag: Some("(Su)".into()),
                 note: Some(Note::Level(1)),
                 nested: true,
+                chosen: false,
             },
             Row::part(Some(Stop::Anchor("sec-domains".into())), "Domains", None),
         ]

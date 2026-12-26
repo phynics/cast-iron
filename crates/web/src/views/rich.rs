@@ -2,7 +2,7 @@
 //! node; nothing here builds markup from strings. Pure helpers sit at the top and have native
 //! tests.
 
-use super::{footnotes, icons, progression};
+use super::{footnotes, icons, progression, stat_note};
 use crate::bold_features::Named;
 use crate::class_sections::Section;
 use crate::library::Library;
@@ -24,6 +24,10 @@ pub use cast_iron_schema::headings::{
     RELATED_ANCHOR, RESERVED_ANCHOR_KEYS, heading_keys, headings_in_order, keyed_headings,
     plain_text, slugify, split_heading_tag,
 };
+
+/// Views that the page draws among the blocks of a body, each with the index of the block it goes
+/// before.
+pub type Inserts = Vec<(usize, Callback<(), AnyView>)>;
 
 /// The DOM id for a heading key. The prefix keeps content ids away from app ids.
 pub fn heading_dom_id(key: &str) -> String {
@@ -326,6 +330,10 @@ struct Renderer {
     levels: BTreeMap<*const Block, Level>,
     /// How each stat block draws, and the paragraphs whose text moved into one (#1013, #911).
     layouts: BTreeMap<*const Block, Layout>,
+    /// The lines with a note, by the stat block that draws them (#1155), and those of the block
+    /// that is drawn now.
+    stat_lines: BTreeMap<*const Block, Vec<stat_note::Line>>,
+    block_lines: Vec<stat_note::Line>,
     /// Lowercase labels of the stat rows that a revision changed.
     changed: BTreeSet<String>,
     /// The headings where a class page's sections start, by heading key.
@@ -430,6 +438,8 @@ impl Renderer {
                     .into_iter()
                     .map(|(index, layout)| (std::ptr::from_ref(&body[index]), layout)),
             ),
+            stat_lines: BTreeMap::new(),
+            block_lines: Vec::new(),
             changed: BTreeSet::new(),
             marks: BTreeMap::new(),
             progressions: 0,
@@ -448,11 +458,7 @@ impl Renderer {
 
     /// Views that the page draws among the blocks of `body`: each goes before the block at its
     /// index, and one at `body.len()` goes after the last block.
-    fn with_inserts(
-        mut self,
-        body: &[Block],
-        inserts: Vec<(usize, Callback<(), AnyView>)>,
-    ) -> Self {
+    fn with_inserts(mut self, body: &[Block], inserts: Inserts) -> Self {
         for (index, view) in inserts {
             match body.get(index) {
                 Some(block) => self
@@ -511,6 +517,18 @@ impl Renderer {
         self.named = cast_iron_sort::map_of(named.iter().filter_map(|named| {
             Some((std::ptr::from_ref(body.get(named.at)?), named.key.clone()))
         }));
+        self
+    }
+
+    fn with_stat_lines(mut self, body: &[Block], lines: Vec<stat_note::Line>) -> Self {
+        for line in lines {
+            if let Some(block) = body.get(line.block) {
+                self.stat_lines
+                    .entry(std::ptr::from_ref(block))
+                    .or_default()
+                    .push(line);
+            }
+        }
         self
     }
 
@@ -750,6 +768,10 @@ impl Renderer {
                     .layouts
                     .remove(&std::ptr::from_ref(item))
                     .unwrap_or_else(|| stat_layout::plain(rows));
+                self.block_lines = self
+                    .stat_lines
+                    .remove(&std::ptr::from_ref(item))
+                    .unwrap_or_default();
                 self.stat_block(&layout)
             }
             Block::EntryLink { target, title } => {
@@ -924,6 +946,44 @@ fn feature_head(
     };
     let heading = heading(level, id, section, Some("power-name"), content);
     view! { <div class="power-head feature-head">{heading}{level_tail(gained)}</div> }.into_any()
+}
+
+/// The head of a racial trait that the page draws itself (#1104), as [`feature_head`] draws it.
+/// `tail` is what stands at the right. A trait that another one replaces is struck out.
+pub fn trait_head(
+    anchor: &str,
+    content: &[Inline],
+    replaced: bool,
+    tail: Option<AnyView>,
+) -> AnyView {
+    let (name, tag) = split_heading_tag(content);
+    let mut content = match replaced {
+        true => vec![
+            view! { <s>{plain_text(&name)}</s><span class="sr-only">" (replaced)"</span> }
+                .into_any(),
+        ],
+        false => vec![view! { <span class="feature-name">{inlines(&name)}</span> }.into_any()],
+    };
+    if let Some(tag) = tag {
+        content.push(" ".into_any());
+        content.push(view! { <span class="ability-tag">{tag}</span> }.into_any());
+    }
+    let level = Level {
+        element: 3,
+        printed: 3,
+    };
+    let heading = heading(
+        level,
+        Some(heading_dom_id(anchor)),
+        None,
+        Some("power-name"),
+        content,
+    );
+    let tail = tail.map(|tail| {
+        view! { <span class="power-leader" aria-hidden="true"></span>{tail} }
+    });
+    view! { <div class="power-head feature-head" class:is-replaced=replaced>{heading}{tail}</div> }
+        .into_any()
 }
 
 /// The leader and `Level N` at the right of a head. Nothing when there is no level.
@@ -1284,7 +1344,15 @@ impl Renderer {
     fn stat_term(&self, pair: &Pair) -> AnyView {
         let class = pair.hidden.then_some("sr-only");
         let changed = self.changed_tag(pair);
-        view! { <dt class=class>{pair.label.clone()}{changed}</dt> }.into_any()
+        let line = self
+            .block_lines
+            .iter()
+            .find(|line| line.label == pair.label);
+        let label = match line.filter(|_| !pair.hidden) {
+            Some(line) => stat_note::label(line.clone(), unique("note")),
+            None => pair.label.clone().into_any(),
+        };
+        view! { <dt class=class>{label}{changed}</dt> }.into_any()
     }
 
     /// The quiet `changed` label, when a revision changed a row that `pair` draws.
@@ -1443,6 +1511,9 @@ pub fn RichBody(
     /// The paragraphs that print a feature of a prestige class (#1122).
     #[prop(optional)]
     named: Vec<Named>,
+    /// The lines of a creature's stat block that have a note (#1155).
+    #[prop(optional)]
+    stat_lines: Vec<stat_note::Line>,
     /// The entry this body belongs to, and the book the reader came from. With an entry, the
     /// body's footnotes become one Notes group after the text (#507), and markers link to them.
     #[prop(optional)]
@@ -1462,7 +1533,7 @@ pub fn RichBody(
     /// Views that the page draws among the top-level blocks: each goes before the block at its
     /// index, and one at `body.len()` goes at the end (#739).
     #[prop(optional_no_strip)]
-    inserts: Vec<(usize, Callback<(), AnyView>)>,
+    inserts: Inserts,
     #[prop(optional)] companion_sheet: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {
@@ -1479,6 +1550,7 @@ pub fn RichBody(
         .with_marks(marks)
         .with_features_lead(&body, features_lead)
         .with_named(&body, &named)
+        .with_stat_lines(&body, stat_lines)
         .with_features(&features)
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);

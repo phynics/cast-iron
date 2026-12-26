@@ -64,6 +64,8 @@ pub const KEY_ATTACK_ROUTINE: &str = "attack_routine_weapons";
 pub const KEY_SPELLCASTING: &str = "spellcasting_worksheet";
 pub const KEY_FRACTIONAL_BONUSES: &str = "fractional_bonuses";
 pub const KEY_ENCOUNTER_BUILDER: &str = "tool:encounter_builder";
+/// The alternate racial traits that the reader picked on the race pages (#1104).
+pub const KEY_RACIAL_TRAITS: &str = "tool:racial_traits";
 /// The key of a later tool is this and the name that the tool has in a backup file, so that an app
 /// from before the tool can keep its record (`backup.rs`).
 pub const TOOL_PREFIX: &str = "tool:";
@@ -737,6 +739,17 @@ pub struct BootMeta {
     pub book_source_migration_done: bool,
     pub known_third_party: Option<std::collections::BTreeSet<String>>,
     pub id_migration_sha256: Option<String>,
+}
+
+impl BootMeta {
+    /// What a new profile holds, for a browser that keeps nothing.
+    pub fn new_profile() -> Self {
+        Self {
+            book_defaults_marker: Some(crate::book_presets::DEFAULTS_PENDING.to_string()),
+            book_source_migration_done: true,
+            ..Self::default()
+        }
+    }
 }
 
 /// Reads all steady-state boot metadata keys in a single readonly IndexedDB transaction (#795).

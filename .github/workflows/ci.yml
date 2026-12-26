@@ -188,7 +188,8 @@ jobs:
     # Browser signal must not disappear when formatting, clippy, or unit tests fail.
     needs: [content]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The site took 4 minutes, and Prepared Cast Iron compiles the app a second time.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -220,6 +221,22 @@ jobs:
           key: ${{ steps.setup.outputs.trunk-tools-key }}
       - name: Screen the publication scope and attribution
         run: python3 scripts/check-publication.py
+      # Prepared Cast Iron is published from the run that tested it (docs/releasing.md), so the
+      # packing step of the release runs here too, against the site of this commit.
+      - name: Build Prepared Cast Iron
+        run: |
+          cargo xtask single-file
+          version=$(sed -n '0,/^version/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          page="target/single-file/prepared-cast-iron-$version.html"
+          python3 scripts/check-publication.py "$page"
+          python3 scripts/release-archive.py prepared "$page" dist "$version" target/prepared
+          cat target/prepared/*.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prepared-cast-iron
+          path: target/single-file/*.html
+          if-no-files-found: error
+          retention-days: 14
       - name: Dist size summary
         run: |
           {
@@ -306,6 +323,10 @@ jobs:
         with:
           name: dist
           path: .
+      - uses: actions/download-artifact@v8
+        with:
+          name: prepared-cast-iron
+          path: target/single-file
       - uses: ./.github/actions/setup-e2e
       # Chromium and the 390 px mobile project gate CI. Every shard is required.
       - name: Tests on Chromium (required)
@@ -367,6 +388,10 @@ jobs:
         with:
           name: dist
           path: .
+      - uses: actions/download-artifact@v8
+        with:
+          name: prepared-cast-iron
+          path: target/single-file
       - uses: ./.github/actions/setup-e2e
       - name: Tests on WebKit (informational)
         env:

@@ -46,6 +46,7 @@ fn rule(id: &str, text: &str, link: Option<&str>) -> RuleEntry {
         sources: vec![],
         expanded_in: vec![],
         stat_sets: vec![],
+        stat_terms: vec![],
         section: vec![],
         parent: None,
         body: vec![Block::Paragraph {
@@ -555,6 +556,7 @@ fn typed_entry(
         sources: vec![],
         expanded_in: vec![],
         stat_sets: vec![],
+        stat_terms: vec![],
         section: vec![],
         parent: None,
         body,

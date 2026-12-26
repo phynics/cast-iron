@@ -340,6 +340,7 @@ pub fn index_rows(
                     .filter(|level| *level > 0)
                     .map(Note::Level),
                 nested: true,
+                chosen: false,
             });
         }
     }

@@ -21,7 +21,10 @@
 version = "1.5.0"
 corpus = "v1.0.0"
 app = [
+  "Prepared Cast Iron, the whole app and its library in one file, is on the releases page.",
   "The spell table of a class is always open; tap a level to keep its numbers in view.",
+  "Pick alternate racial traits on a race page and see the race with them.",
+  "A link shares the alternate traits you picked, and the backup file keeps them.",
   "The index of a prestige class lists each of its features.",
   "The familiar and animal companion pages list their archetypes, with Keep and Combine with.",
   "A quick reload of a class page returns to the place where you were.",
@@ -33,6 +36,7 @@ app = [
   "Home has two new categories: Occult rituals and Monster rules.",
   "Items can be filtered by slot.",
   "Templates can be filtered by CR and by name, and each row shows its CR.",
+  "Tap a label in a creature's stat block to read what its terms mean.",
 ]
 library = [
   "The spell lists show a short summary line for about 2,700 spells.",

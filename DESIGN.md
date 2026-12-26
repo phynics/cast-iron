@@ -193,7 +193,7 @@ A sheet is a modal `<dialog>`. Filter menus and other disclosures stay in the pa
 
 The sticky header holds the brand, the primary nav (from 48rem; below it the nav is the bottom bar), the header action (Install or Update), the Offline mark and the search icon. Its height stays `--header-h` (3.75rem) and every control keeps a 44 px target. In a short view it scrolls away with the page (see Large text and Dynamic Type).
 
-- **Brand.** The [masthead wordmark](docs/decisions/2026-12-17-copper-skillet-wordmark.md) uses the app icon’s copper skillet as the “o” in “Iron”. The other letters in `web/icons/wordmark.svg` keep the outlined Rozha One design (SIL OFL 1.1, `LICENSES/OFL-1.1-Rozha-One.txt`) and a 4-unit round stroke so the serifs survive at phone size. The mark is 1.4rem high inside a 44 px target and aligns with the page title.
+- **Brand.** The [masthead wordmark](docs/decisions/2026-12-17-copper-skillet-wordmark.md) uses the app icon’s copper skillet as the “o” in “Iron”. The other letters in `web/icons/wordmark.svg` keep the outlined Rozha One design (SIL OFL 1.1, `LICENSES/OFL-1.1-Rozha-One.txt`) and a 4-unit round stroke so the serifs survive at phone size. The mark is 1.4rem high inside a 44 px target and aligns with the page title. Prepared Cast Iron, the single HTML file, has a fried egg in the pan and the word “Prepared” above the mark (`web/prepared/`); its height stays the same.
 - **One file, both themes.** The SVG masks the theme’s `--ink` on `.brand-mark`. A static gradient mixes `--accent` with the ink across the skillet. In forced colors the whole mark uses `CanvasText`.
 - **Name.** The mark is `aria-hidden`; the brand link carries a `.sr-only` "Cast Iron", once. The installer's masthead uses the same two spans.
 - **Search stays at the far right.** Install, Update and Offline appear to its left so Search stays put as the connection and update state change. The idle header search icon is a bare 20 px glyph in `--ink-muted` with no fill and no border; hover and focus bring `--ink` and the `--surface-2` fill. It never competes with the mark.
@@ -672,7 +672,7 @@ Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or 
 
 A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
 
-**Race pages** (#985). The end panel holds only what the text does not list: `Alternate racial traits {N}`, one group per book, each row the trait's link over a muted `Replaces …` line in the words of its printed sentence. A trait with no such sentence has no line. The lines are read after the first paint; a page that opens at an anchor or at a kept offset waits for them. For the text see Race page.
+**Race pages** (#985, #1104). The end panel, `Alternate racial traits {N}`, is the list that the cart is filled from: one list, each row the trait's name over a muted line with what it replaces and its book. See Race page. A race without a cart keeps the older panel: one group per book, and a link in each row.
 
 #### Reference panels
 
@@ -699,6 +699,14 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 - **Proof.** `cargo xtask stat-blocks` fails when a word, link or raised mark of a row is lost, drawn twice or drawn under the label of another row, and when a heading stays without its text; `cargo xtask content` runs it. It does not see order, punctuation or the drawing itself (`stat_layout::faults` has the full list).
 
 **Creatures and NPCs.** The top block holds CR and XP, what the creature is, senses with Perception, and aura. Its strip has armor class with touch and flat-footed, hit points with Hit Dice, initiative and the three saves: one row from 34 rem, two rows of three below. A note on the saves takes a whole row under them. Defense, Offense, Statistics and Ecology follow as lines under accent headings, outside the two accent rules. A hairline stands above each heading, but not above the first one after the lower accent rule, which divides already; a creature whose statistics the corpus keeps in one block gets the same section names as text (`.stat-section`), which are no headings and have no anchor. The ability scores are a strip of six, and a missing score is a dash. A spell list has one line for each level or use. Each stat set has its own strip; a creature without an armor class has none.
+
+**Notes on a line.** On a creature, a label is a button (`.term`) when its line has a term with a short text ([decision](docs/decisions/2026-12-25-a-stat-line-explains-its-terms.md)). A press opens one note with every such term of the line.
+
+- **What gets a note.** Universal monster rules, spells, feats, the creature's own abilities, and the values AC, space and reach, CMB and critical range. A name that no entry or more than one entry has gets no text. A line without a text keeps a plain label. Only creatures have notes.
+- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline stays the sign of a link, and the words of the line get no new links. Paper shows no mark.
+- **Note** (`.term-note`). The surface, border and shadow of the link preview, at most 30 rem wide and 480 px high, with its own scroll. A row has the name as a link to the entry, the book with its page, and one sentence. An ability of the creature says `Below` and leads down the page. A term without a sentence is its name alone.
+- **Behaviour.** A second press, a press elsewhere or Escape closes it. The focus stays on the label, and Tab goes into the note. It opens under the line, or above it when there is more room, and moves with the page. Nothing on the page moves.
+- **Press area.** It reaches past the word; in the strip it is the whole cell, under any link in it.
 
 #### Class summary card
 
@@ -782,6 +790,32 @@ A race page is the printed page with a card and the page index (#1084, decision
 - **Index.** The parts in the order of the text, with their traits, subtypes and other subheadings one
   step in. `Favored class options` has its number of classes and no row for each class. The last row,
   `Alternate traits {N}`, leads to the end panel.
+- **Way to the alternates.** A standard trait with alternates ends its head with `24 alternates ›` (`.alt-link`,
+  44 px high, in the accent). It goes to the list, narrowed to this trait.
+- **List** (`.alt-list`). A `Replaces` filter menu, then rows. A row is a `details`: a tap on it opens the
+  text in place. Its button stands beside the name: `Add` (accent line), `Added` with a check (filled), or
+  `Swap` (neutral line), and then the row names what goes in ink: `In place of Arcane Focus`. A trait whose
+  condition the race cannot meet has `Needs …` and no button. Below 17rem the button goes under the name.
+- **With picks.** A line in the accent stands over the card: `With 2 alternate traits` and `Show as printed`.
+  A replaced trait keeps its name, struck out, and the new trait stands under it with its book and a remove
+  button. A name that comes from a pick is in the accent, semibold, in the card and in the index.
+
+#### Cart
+
+What the reader picked on a page, in one box that stays in view (`views/cart.rs`, decision
+`docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md`). It is named for its page: `Your elf`.
+Without a pick there is none.
+
+- **Below 64rem** a bar over the tab bar (`--surface`, 2 px accent rule, 48 px high): the title in
+  `--font-display`, the number in a filled badge, the names in one cut line, a chevron. It opens upward to
+  at most two thirds of the view. In a view under 14 lines it stands in the page and not over it.
+- **From 64rem** a box with an accent line above the page's index, always open. Cart and index share the
+  height of the column, and each scrolls alone.
+- **Rows:** the pick in the accent over what it replaces, and a 44 px remove button. A pick that does not
+  count now is muted and gives the reason. On a phone `Still standard` follows, one row for each part with
+  nothing picked, with the number of choices. The actions are last.
+- **A change that takes something away** shows one line with `Undo` at the top of the cart, until the next
+  change. Whatever was tapped keeps its place in the view.
 
 #### Archetype list
 
