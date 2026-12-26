@@ -383,7 +383,6 @@ fn editor(
         let accessible = move || match (key, value.get()) {
             (MORE, v) if v.is_empty() => label().to_owned(),
             (MORE, v) => format!("More filters, {v} in use"),
-            (CR, v) if v.is_empty() => "CR: All CRs".into(),
             _ => format!("{}: {}", label(), text()),
         };
         let contents = if key == MORE {

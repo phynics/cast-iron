@@ -86,6 +86,9 @@ test("On a phone Search opens with the cursor in its field, narrows, opens an en
   await expect(panel).toBeHidden();
   await kinds.click();
   await searchKind(page, "All").click();
+  // The picker closes before its link navigates. Wait for All, otherwise Back
+  // can race the pending change of kind in WebKit.
+  await expect(kinds).toHaveAccessibleName(/^Kind All kinds /);
   await expect(page.locator(".search-books")).toBeHidden();
   await page.goBack();
   await expect(searchFilter(page, "spell_level")).toHaveText("Level 3");

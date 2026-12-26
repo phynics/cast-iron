@@ -45,7 +45,7 @@ test("On a phone Creatures has three filter cells and More below the name, and r
   const controls = [
     type,
     main(page).getByRole("button", { name: "Terrain: Any" }),
-    main(page).getByRole("button", { name: "CR: All CRs", exact: true }),
+    main(page).getByRole("button", { name: "CR: Any", exact: true }),
     main(page).getByRole("button", { name: "More filters", exact: true }),
   ];
   const middles: number[] = [];
@@ -81,7 +81,7 @@ test("CR is chosen from a grid: two presses are a range, and the sheet applies i
   await installLibrary(page);
   const wanted = active("creature").filter((entry) => hasCr(entry, 5, 7));
   await page.goto("#/browse/kind/creature");
-  await main(page).getByRole("button", { name: "CR: All CRs", exact: true }).click();
+  await main(page).getByRole("button", { name: "CR: Any", exact: true }).click();
   const grid = sheet(page).getByRole("group", { name: "Challenge rating" });
   await expect(grid.getByRole("button")).toHaveCount(35);
   const cells = await grid.getByRole("button").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((box) => Math.min(box.width, box.height)));
@@ -99,6 +99,53 @@ test("CR is chosen from a grid: two presses are a range, and the sheet applies i
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
   await expect(line(page)).toHaveText(`${count(active("creature").length)} creatures`);
+});
+
+test("Forced colors keep a CR range, the active tab and a size distinct from keyboard focus", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Chromium emulates forced colors");
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/creature");
+  await main(page).getByRole("button", { name: "CR: Any", exact: true }).press("Enter");
+  const dialog = sheet(page);
+  const rating = (value: number) => dialog.getByRole("button", { name: new RegExp(`^CR ${value},`) });
+  await rating(5).press("Space");
+  await rating(7).press("Space");
+  await page.keyboard.press("Shift+Tab");
+  await expect(rating(6)).toBeFocused();
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(rating(6)).toHaveCSS("outline-style", "solid");
+    await expect.poll(() => rating(6).evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.outlineColor === style.color && style.color !== style.backgroundColor;
+    })).toBe(true);
+  }
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(rating(8)).toBeFocused();
+  await expect(rating(8)).toHaveCSS("outline-style", "solid");
+  await expect(rating(8).locator("span").first()).toHaveCSS("text-decoration-line", "none");
+  for (const value of [5, 6, 7]) {
+    await expect(rating(value)).toHaveAttribute("aria-pressed", "true");
+    await expect(rating(value).locator("span").first()).toHaveCSS("text-decoration-line", "underline");
+  }
+  await expect(dialog.locator('.named-field[aria-pressed="true"] small')).toHaveCSS("text-decoration-line", "underline");
+  await page.keyboard.press("Escape");
+  await main(page).getByRole("button", { name: "More filters", exact: true }).click();
+  const size = dialog.getByRole("group", { name: "Size", exact: true });
+  await size.getByRole("button", { name: "Large", exact: true }).click();
+  await expect(size.getByRole("button", { name: "Large", exact: true })).toHaveCSS("text-decoration-line", "underline");
+  await expect(size.getByRole("button", { name: "Small", exact: true })).toHaveCSS("text-decoration-line", "none");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize(WIDE);
+  const cr = main(page).locator("#creature-cr[aria-expanded]");
+  await cr.press("Enter");
+  await expect(main(page).locator(".creature-panel :focus")).toHaveCount(1);
+  await expect(cr).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => cr.evaluate(el => getComputedStyle(el, "::after").borderBottomWidth)).toBe("2px");
 });
 
 test("The Filter sheet holds the other filters, the order and the books, and Escape drops the draft", async ({ page }) => {
@@ -224,14 +271,19 @@ test("Opening Kind before the typing delay keeps the new query after dismissal",
 test("Wrapped fields clear keyboard focus and leave room to read at 200% text", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await installLibrary(page);
-  await page.goto("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+  await page.goto("#/browse/kind/feat?facet=feat_type:Item%20Creation&facet=feat_type:Metamagic");
   const bar = main(page).locator(".named-fields");
-  await expect(bar).toContainText("Combat or Teamwork");
+  const label = bar.getByText("Item Creation or Metamagic", { exact: true });
+  await expect(label).toBeVisible();
+  // Measure the value itself. A tall field can still have a single line.
+  await expect.poll(() => label.evaluate(el =>
+    el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+  )).toBeGreaterThan(1.5);
   const rows = main(page).locator(".entry-list a");
   await expect.poll(async () => {
     const height = (await bar.boundingBox())!.height;
     const margin = await rows.first().evaluate(el => parseFloat(getComputedStyle(el).scrollMarginTop));
-    return height > 80 && margin >= height - 1;
+    return margin >= height - 1;
   }).toBe(true);
   await rows.nth(14).focus();
   for (let step = 0; step < 10; step++) {
@@ -244,7 +296,7 @@ test("Wrapped fields clear keyboard focus and leave room to read at 200% text", 
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   for (const kind of ["feat", "spell"]) {
     if (kind === "spell") await page.goto("#/browse/kind/spell");
-    await expect(bar).toContainText(kind === "spell" ? "School" : "Combat or Teamwork");
+    await expect(bar).toContainText(kind === "spell" ? "School" : "Item Creation or Metamagic");
     await expect.poll(() => page.evaluate(() => {
       scrollTo(0, 3000);
       const covered = ["header.app-header", ".named-fields", "header.app-header nav"].map(selector => {

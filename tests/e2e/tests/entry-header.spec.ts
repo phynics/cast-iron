@@ -114,11 +114,13 @@ test("Chips keep one form per role", async ({ page }) => {
   const selectedBg = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(selectedBg).not.toBe("rgba(0, 0, 0, 0)");
 
-  // A list page filters through a menu button, not a pill: 6 px corners and the page flow.
+  // The joined creature controls share one rounded frame with square cells.
   await page.goto("#/browse/kind/creature");
-  const menu = page.getByRole("button", { name: /^CR: / });
-  await expect(menu).toBeVisible();
-  expect(await menu.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("6px");
+  const bar = page.locator(".creature-bar");
+  await expect(bar).toHaveCSS("border-radius", "6px");
+  const rating = bar.getByRole("button", { name: /^CR: / });
+  await expect(rating).toBeVisible();
+  await expect(rating).toHaveCSS("border-radius", "0px");
   expect(corpus.catalog.entries.length).toBeGreaterThan(0);
 });
 
