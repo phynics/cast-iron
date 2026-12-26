@@ -376,6 +376,13 @@ pub fn package(
         derived_bytes.insert(name.to_string(), bytes.len() as u64);
         files.insert(name.into(), bytes);
     }
+    let forms: Vec<_> = entries.iter().filter_map(crate::forms::animal).collect();
+    if !forms.is_empty() {
+        let file = cast_iron_schema::forms::FORMS_FILE;
+        let bytes = json_bytes(&forms)?;
+        derived_bytes.insert(file.into(), bytes.len() as u64);
+        files.insert(file.into(), bytes);
+    }
     if let Some(facts) = race_facts {
         let bytes = json_bytes(&facts)?;
         derived_bytes.insert(RACE_FACTS_FILE.to_string(), bytes.len() as u64);
