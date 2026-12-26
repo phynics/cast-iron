@@ -641,6 +641,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let row = controls_row(&controls, filters, field);
 
     // ---- the rows ----
+    let show_all_href = Route::spell_list(class.clone(), None).href();
+    let empty_href = show_all_href.clone();
     let body = {
         let (lists, library, name) = (lists.clone(), library.clone(), name.clone());
         move || {
@@ -648,7 +650,17 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
             if shown.is_empty() {
                 let filtered = applied.with_untracked(|a| !a.is_empty());
                 let line = text.with_untracked(|text| empty_line(filtered, text));
-                return view! { <p class="empty" role="status">{line}</p> }.into_any();
+                let show_all = narrowed.get_untracked().then(|| {
+                    view! {
+                        <p class="empty-actions">
+                            <a class="count-action" href=empty_href.clone()
+                                on:click=|_| focus_heading_later()>
+                                "Show all spells"
+                            </a>
+                        </p>
+                    }
+                });
+                return view! { <p class="empty" role="status">{line}</p>{show_all} }.into_any();
             }
             // Runs of one level, in the order of the list.
             let mut parts: Vec<Part> = Vec::new();
@@ -699,7 +711,6 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         }
     };
 
-    let show_all_href = Route::spell_list(class.clone(), None).href();
     let count_view = move || {
         let narrowed = narrowed.get();
         let n = shown.with(Vec::len);
