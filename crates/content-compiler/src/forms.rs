@@ -129,7 +129,7 @@ fn movement(form: &mut AnimalForm, speed: &str) {
         }
         let (kind, rest) = part.split_once(' ').unwrap_or((part, ""));
         if !matches!(kind, "climb" | "swim" | "fly") {
-            withhold(form, kind);
+            withhold(form, if feet(rest).is_some() { kind } else { part });
             continue;
         }
         let Some(n) = feet(rest) else {
@@ -351,6 +351,15 @@ mod tests {
         assert_eq!(form.grants[0].first, None);
         assert_eq!(form.grants[0].second, "grab with tongue touch (no damage)");
         assert!(!form.check.is_empty());
+    }
+
+    #[test]
+    fn withheld_speeds_keep_the_ability_name_without_the_distance() {
+        let mut form = sample();
+        movement(&mut form, "50 ft., burrow 5 ft.; nimble footing");
+        assert_eq!(form.land, Some(50));
+        assert_eq!(form.withheld, ["burrow", "nimble footing"]);
+        assert!(form.grants.is_empty());
     }
 
     #[test]
