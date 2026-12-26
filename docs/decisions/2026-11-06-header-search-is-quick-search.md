@@ -1,8 +1,8 @@
 ---
 title: "Header search is Quick search"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: []
 prs: [181]
 area: search

@@ -1,8 +1,8 @@
 ---
 title: "Search results: book sections fold into one row"
 date: 2026-11-15
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: [167, 387]
 prs: []
 area: search

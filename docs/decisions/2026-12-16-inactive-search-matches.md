@@ -1,8 +1,8 @@
 ---
 title: "Reveal inactive matches for one search"
 date: 2026-12-16
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: [806]
 prs: []
 area: search

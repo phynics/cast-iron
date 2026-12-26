@@ -1,8 +1,8 @@
 ---
 title: "Starred uses the category card columns"
 date: 2026-11-16
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-26-home-continues"]
 issues: [404]
 prs: []
 area: ui

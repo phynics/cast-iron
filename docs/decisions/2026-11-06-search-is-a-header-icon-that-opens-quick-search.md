@@ -1,8 +1,8 @@
 ---
 title: "Search is a header icon that opens Quick search"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: [151, 164]
 prs: []
 area: search

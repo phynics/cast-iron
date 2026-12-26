@@ -1,8 +1,8 @@
 ---
 title: "Search results page: compact controls"
 date: 2026-11-15
-status: partly-superseded
-superseded_by: ["2026-12-16-inactive-search-matches"]
+status: superseded
+superseded_by: ["2026-12-16-inactive-search-matches", "2026-12-26-search-is-one-place"]
 issues: [167]
 prs: []
 area: search
