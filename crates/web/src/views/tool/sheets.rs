@@ -97,16 +97,22 @@ impl Sheets {
     }
 
     pub(crate) fn open(self, sheet: Sheet, opener: Opener) {
+        self.push(sheet, opener);
+        self.entries.set(self.depth());
+    }
+
+    /// Rebuild a lower level on return from a link. Only the final `open` should
+    /// reconcile history, or the first level would step back over the others.
+    pub(crate) fn push(self, sheet: Sheet, opener: Opener) {
         if self.depth() == 0 {
             self.opened_at.set_value(address());
         }
         let id = self.next_revision();
         (self.openers).update_value(|openers| openers.push(Place::of(opener)));
         self.stack.update(|stack| stack.push((id, sheet)));
-        self.entries.set(self.depth());
     }
 
-    fn depth(self) -> u32 {
+    pub(crate) fn depth(self) -> u32 {
         self.stack.try_with_untracked(Vec::len).unwrap_or(0) as u32
     }
 
