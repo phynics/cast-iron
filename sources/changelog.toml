@@ -24,6 +24,7 @@ app = [
   "Edit creatures saved before their stat sets had separate counts, and keep your latest search when you open filters.",
   "Use Forward to revisit a summon’s stat block and template choices while the casting is open.",
   "Library errors link straight to About to verify the library or check for updates.",
+  "The app takes less space offline, though long spell lists may take a little longer to appear.",
   "The library takes less space, but this update downloads the whole library once.",
   "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",
   "Choose an animal form from Beast Shape I, Beast Shape II or Polymorph and see which abilities the spell grants.",
