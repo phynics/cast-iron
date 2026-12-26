@@ -181,5 +181,5 @@ largest_file_bytes = 30970000
 # clearance for wrapped controls (#1230) add 50,252 bytes over the class cart build.
 # Measured 5,437,764 bytes.
 # Terrain and climate filters (#1229), printed habitats, recovery counts and the party XP
-# limit add 33,957 bytes. Measured 5,471,721 bytes. Keep about 4 KB of room.
+# limit add 33,984 bytes. Measured 5,471,748 bytes. Keep about 4 KB of room.
 wasm_bytes = 5475800

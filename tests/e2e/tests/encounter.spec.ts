@@ -549,6 +549,25 @@ test("Cold forest wolves, party XP, Back and Reset filters work together offline
   await expect(list(page)).toContainText("No creature fits the remaining XP");
 });
 
+test("Spending the last XP with CR open keeps the quantity controls in place", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  await number(page, "Level").fill("1");
+  await goal(page, "Average").click();
+  await find(page, "Wolf");
+  await button(list(page), "CR, party XP: Up to 1").click();
+  const panel = list(page).locator("#creature-panel-cr");
+  await expect(panel.getByRole("switch", { name: "Limit to party XP" })).toBeChecked();
+  const plus = button(page, "Wolf: one more");
+  const before = await top(plus);
+  await plus.click();
+  await expect(panel).toContainText("No creature fits the remaining XP.");
+  await expect(number(page, "Wolf")).toHaveValue("1");
+  expect(await top(plus)).toBe(before);
+  await button(page, "Wolf: one less").click();
+  await expect(panel.getByRole("switch", { name: "Limit to party XP" })).toBeChecked();
+  expect(await top(plus)).toBe(before);
+});
+
 test("Printed alternatives, planes and missing environments stay distinct on desktop", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 840 });
   const kyrana = environment("Kyrana");
@@ -655,6 +674,10 @@ test("Material Plane alternatives retain terrestrial habitats without widening o
   await query.fill("Garipan");
   await expect(main.locator(".list-count")).toHaveText(/^0 of /);
   await page.goto("#/browse/kind/creature?facet=terrain:forest&facet=include:broad&name=Garipan");
+  await expect(row("Garipan")).toContainText("any (Material Plane only) · broad habitat");
+  await page.goto("#/browse/kind/creature?facet=terrain:Plane&facet=include:broad&name=Garipan");
+  await expect(main.locator(".list-count")).toHaveText(/^0 of /);
+  await page.goBack();
   await expect(row("Garipan")).toContainText("any (Material Plane only) · broad habitat");
   await query.fill("Unfettered Phantom");
   await expect(row("Unfettered Phantom")).toContainText("any (Ethereal Plane or Material Plane) · broad habitat");
