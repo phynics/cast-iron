@@ -156,3 +156,47 @@ installedTest("Grab-only attacks stay with the grant and out of ordinary damage"
   await expect(page.locator(".stat-block")).toContainText("bite (1d6)");
   await expect(page.locator(".stat-block")).not.toContainText("tongue");
 });
+
+installedTest("Opening Size leaves focus on a checkbox reached before the next frame", async ({ page }) => {
+  await choose(page, "Beast Shape I");
+  const medium = page.getByRole("checkbox", { name: /^Size Medium,/ });
+  await page.evaluate(async () => {
+    const size = document.getElementById("filter-btn-size")!;
+    size.focus();
+    // Run just before the menu’s opening callback, even on a fast host.
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[aria-label^="Size Medium,"]')!.focus());
+    size.click();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(medium).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(medium).toBeChecked();
+  await expect(medium).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Size: Medium" })).toBeFocused();
+});
+
+for (const mode of ["keyboard", "tap"] as const) {
+  installedTest(`A pending name edit lets Size focus its first choice (${mode})`, async ({ page }) => {
+    await choose(page, "Beast Shape I");
+    // Schedule the name replacement and the menu opening in the same frame.
+    await page.getByRole("searchbox", { name: "Find by name" }).evaluate((input: HTMLInputElement, mode) => {
+      input.focus();
+      input.value = "wolf";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const size = document.getElementById("filter-btn-size")!;
+      // Safari can leave focus on the body when a reader taps the button.
+      if (mode === "keyboard") size.focus();
+      else input.blur();
+      size.click();
+    }, mode);
+    await expect(page).toHaveURL(/name=wolf/);
+    const all = page.getByRole("link", { name: "All sizes", exact: true });
+    await expect(all).toBeFocused();
+    await expect(all).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#filter-btn-size")).toBeFocused();
+    await expect(result(page, wolf.title)).toBeVisible();
+  });
+}

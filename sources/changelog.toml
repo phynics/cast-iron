@@ -36,6 +36,7 @@ app = [
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "Archetype counts show how many choices are visible and how many more fit your class.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
+  "Keyboard focus stays on a checkbox you reach while a filter opens.",
   "Tap a spell level to jump to another, or use the arrows.",
 ]
 library = []
