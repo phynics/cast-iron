@@ -18,6 +18,15 @@ use crate::summon::{self, Choice, Plan, Row, Spell, Stats};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
 
+const FILTERS: [MenuSpec; 3] = [
+    CREATURE_TYPE_MENU,
+    CREATURE_SIZE_MENU,
+    MenuSpec {
+        list_label: "Creature ability",
+        ..ABILITY
+    },
+];
+
 #[derive(Clone, Copy)]
 struct Casting {
     spell: Spell,
@@ -108,19 +117,35 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
                     }
                 });
                 let loaded = local_resource(load(lib, spell));
+                let menus = FILTERS.map(|_| MenuState::new());
+                one_open(&menus);
                 let list = move || {
                     loaded.with(|result| match result {
                         None => view! {<p role="status">"Reading summon lists…"</p>}.into_any(),
                         Some(Err(message)) => view! {<p role="alert">{*message}</p>}.into_any(),
-                        Some(Ok(items)) => list(cast, items.clone()),
+                        Some(Ok(items)) => list(cast, items.clone(), menus),
                     })
                 };
-                sheets.frame(
+                let frame = sheets.frame(
                     title.clone().into_any(),
                     ().into_any(),
                     vec![list.into_any()],
                     sheets.done(),
-                )
+                );
+                // Tab can leave a panel without closing it, even reaching Done.
+                // Give the open filter first refusal before Escape ends the casting.
+                let escape = move |event: web_sys::KeyboardEvent| {
+                    if !event.default_prevented() && event.key() == "Escape" {
+                        for (index, menu) in menus.iter().enumerate() {
+                            if menu.open.get_untracked() {
+                                event.prevent_default();
+                                menu.dismiss(&FILTERS[index]);
+                                break;
+                            }
+                        }
+                    }
+                };
+                view! { <div class="tool-sheet-form" on:keydown=escape>{frame}</div> }.into_fresh()
             })
             .asks(),
             tool::pressed(&event),
@@ -264,7 +289,7 @@ fn facets(items: &[Item]) -> RowFacets {
     ])
 }
 
-fn list(cast: Casting, items: Vec<Item>) -> AnyView {
+fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     let spell = cast.spell;
     let total = items.len();
     let name = RwSignal::new(String::new());
@@ -307,18 +332,9 @@ fn list(cast: Casting, items: Vec<Item>) -> AnyView {
     let lists = (1..=spell.level).rev().map(|n| {
         view! { <option value=n.to_string()>{format!("List {n} · {}", spell.quantity(n))}</option> }
     }).collect_view();
-    let menus = [MenuState::new(), MenuState::new(), MenuState::new()];
-    one_open(&menus);
     let mut buttons = Vec::new();
     let mut panels = Vec::new();
-    let ability = MenuSpec {
-        list_label: "Creature ability",
-        ..ABILITY
-    };
-    for (spec, menu) in [CREATURE_TYPE_MENU, CREATURE_SIZE_MENU, ability]
-        .into_iter()
-        .zip(menus)
-    {
+    for (spec, menu) in FILTERS.into_iter().zip(menus) {
         let change = on(move |values: Vec<String>| {
             choices.update(|c| *c = with_choices(c, spec.field, &values));
         });

@@ -119,6 +119,18 @@ test("Monster III keeps quantity, filters, place and only eligible choices", asy
   await expect(ability).toHaveAccessibleName("Ability: 3 chosen");
   await expect(dog).toContainText("Has scent");
   await expect(dog).not.toContainText(/fly|swim/);
+  // Focus can leave the panel while it is still open. Escape must keep the casting.
+  const size = button(page, /^Size:/);
+  await size.press("Enter");
+  await expect(button(page, /^All sizes$/)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(ability).toBeFocused();
+  await expect(size).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(size).toBeFocused();
+  await expect(size).toHaveAttribute("aria-expanded", "false");
+  await expect(top(page).locator(".summon-kept")).toContainText("Fiery, Augment Summoning");
+  await expect(name).toHaveValue("o");
   await button(page, /^Reset filters$/).click();
   await expect(top(page).locator(".summon-kept")).toContainText("Fiery, Augment Summoning");
   await button(page, /^Dolphin/).click();
