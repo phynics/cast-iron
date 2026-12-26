@@ -12953,3 +12953,17 @@ button.cast-cell:enabled {
 .animal-forms .lenses {
   margin-block: var(--space-2);
 }
+
+/* A match can be the last ability on the line. Keep all of them visible. */
+.animal-forms .entry-list {
+  columns: 1;
+}
+
+.animal-forms .entry-list .row-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.form-scope > a:first-child + a {
+  margin-inline-end: var(--space-3);
+}
