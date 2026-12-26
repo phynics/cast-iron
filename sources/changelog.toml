@@ -21,6 +21,7 @@
 version = "1.6.0"
 corpus = "v1.0.0"
 app = [
+  "Share a rule or heading and read it from a link without downloading the whole library.",
   "Library errors link straight to About to verify the library or check for updates.",
   "The library takes less space, but this update downloads the whole library once.",
   "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",

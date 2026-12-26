@@ -499,6 +499,7 @@ pub fn Home() -> impl IntoView {
                 <Categories hint=Signal::derive(move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())) />
             </Show>
             </div>
+            {super::share_entry::open_link()}
             // Undo line for an accidental unstar.
             <p class="undo-line home-undo" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
                 {move || last_unstarred.with(|item| item.as_ref().map(|b| format!("Removed “{}” from Starred.", b.title_snapshot)).unwrap_or_default())}

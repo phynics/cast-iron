@@ -1429,7 +1429,7 @@ fn catalog_has(catalog: &Catalog, id: &EntryId) -> bool {
         .is_ok()
 }
 
-fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
+pub(crate) fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
     if catalog_has(catalog, id) {
         return Resolution::Canonical(id.clone());
     }
@@ -1520,7 +1520,10 @@ fn commit_plan(
 }
 
 /// The manifest row of a library file, by the name the reader uses (its logical path).
-fn manifest_row<'a>(manifest: &'a ContentManifest, relative: &str) -> Option<&'a ManifestFile> {
+pub(crate) fn manifest_row<'a>(
+    manifest: &'a ContentManifest,
+    relative: &str,
+) -> Option<&'a ManifestFile> {
     let logical = format!("{}/{relative}", manifest.content_version);
     manifest
         .files

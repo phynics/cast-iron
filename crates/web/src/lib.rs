@@ -90,6 +90,7 @@ mod summon;
 mod theme;
 mod updates;
 mod views;
+mod visitor;
 
 /// Entry point for the browser build.
 pub fn start() {
