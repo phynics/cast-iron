@@ -211,7 +211,11 @@ pub(super) fn with_sets(
     });
     live(move || match sets.get() {
         None => view! { <p class="tool-note" role="status">"Loading stat sets…"</p> }.into_any(),
-        Some(Err(why)) => view! { <p class="tool-note" role="status">{why}</p> }.into_any(),
+        Some(Err(why)) => view! {
+            <p class="tool-note" role="status">{why}</p>
+            {crate::views::util::verify_link()}
+        }
+        .into_any(),
         Some(Ok(found)) => rows(found.into_iter().map(&row).collect()),
     })
 }

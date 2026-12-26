@@ -1,6 +1,6 @@
 //! `Verify library` in About and, when files are damaged, their repair.
 
-use super::{act, open_updates};
+use super::{act, updates::LIBRARY_NAME};
 use crate::app::use_app;
 use crate::fmt;
 use crate::focus_guard::FocusTicket;
@@ -175,12 +175,12 @@ pub(super) fn library_check() -> AnyView {
         });
         let button = if replaced.get() {
             view! {
-                <button class="btn btn-primary" type="button" on:click=|_| open_updates()>"Go to the library update"</button>
+                <button class="btn btn-primary" type="button" on:click=|_| { crate::focus_guard::focus_by_id(LIBRARY_NAME); }>"Go to the library update"</button>
             }
             .into_any()
         } else {
             view! {
-                <button class="btn btn-primary" type="button" aria-label="Repair library" on:click=repair.clone()
+                <button class="btn btn-primary" type="button" on:click=repair.clone()
                     aria-disabled=move || waits().then_some("true")>{format!("Repair, {}", fmt::bytes(bytes))}</button>
             }
             .into_any()

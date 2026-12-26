@@ -21,6 +21,7 @@
 version = "1.6.0"
 corpus = "v1.0.0"
 app = [
+  "Library errors link straight to About to verify the library or check for updates.",
   "The library takes less space, but this update downloads the whole library once.",
   "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",
   "Choose an animal form from Beast Shape I, Beast Shape II or Polymorph and see which abilities the spell grants.",

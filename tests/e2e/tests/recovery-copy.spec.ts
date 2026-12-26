@@ -1,5 +1,5 @@
-import { test, installedTest, expect, loadCorpus, type Page } from "./fixtures";
-import { buildLibraryWithoutBooks, installLibrary, offNotice, openManagedGroup, waitControlled, waitReady } from "./helpers";
+import { test, installedTest, expect, distManifest, loadCorpus, type Page } from "./fixtures";
+import { buildLibraryWithoutBooks, findLibraryFile, installLibrary, offNotice, openManagedGroup, waitControlled, waitReady } from "./helpers";
 
 const corpus = loadCorpus();
 
@@ -263,17 +263,69 @@ test("A book the library does not hold is Book unavailable, with a way out", asy
   await expect(page.locator('a.nav-link[aria-current="page"]')).toHaveText("Home");
 });
 
-test("A real book without chapter order keeps its own explanation", async ({ page, server }) => {
+test("A damaged file leads to Verify library in About and names the repair size", async ({ page, context }) => {
+  test.setTimeout(300_000);
+  const manifest = distManifest();
+  const file = findLibraryFile(manifest, "legal.json");
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.evaluate(async ({ version, path }) => {
+    const cache = await caches.open(`cast-iron-content-${version}`);
+    await cache.put(`content/${path}`, new Response("damaged"));
+  }, { version: manifest.content_version, path: file.path });
+
+  await context.setOffline(true);
+  await page.goto("#/legal");
+  await page.reload();
+  const main = page.locator("main");
+  await expect(main.getByRole("alert")).toHaveText("Part of the library can't be read on this device.");
+  await expect(main.locator(".recovery-details code")).toBeHidden();
+  expect(await visibleText(page)).not.toContain(file.path);
+  await expect(main.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("href", "#/settings");
+  const link = main.getByRole("link", { name: "Verify library in About", exact: true });
+  await expect(link).toHaveAttribute("href", "#/settings/about");
+  await capture(page, "damaged-library");
+  await link.click();
+  await expect(page).toHaveURL(/#\/settings\/about$/);
+  await main.getByRole("button", { name: "Verify library", exact: true }).click();
+  await expect(page.getByTestId("verify-status")).toContainText("1 file is damaged", { timeout: 120_000 });
+  const repair = page.getByTestId("library-check").getByRole("button");
+  await expect(repair).toHaveText(/^Repair, \d+(\.\d+)? [KMG]?B$/);
+  await expect(repair).toHaveAccessibleName(await repair.innerText());
+  await expect(repair).toBeDisabled();
+  await repair.scrollIntoViewIfNeeded();
+  await capture(page, "repair-size");
+  await context.setOffline(false);
+  await expect(repair).toBeEnabled();
+});
+
+test("A real book without chapter order keeps its own explanation and leads to Check now in About", async ({ page, server }) => {
   const book = corpus.catalog.sources.find((source: any) => source.id === "core-rulebook") ?? corpus.catalog.sources[0];
-  const variant = buildLibraryWithoutBooks();
+  const variant = buildLibraryWithoutBooks("lists.json", "rule-lists.json", "relations.json");
   try {
     await server.overlay(variant.dir);
     await installLibrary(page);
     await waitControlled(page);
     await page.goto(`#/browse/book/${encodeURIComponent(book.id)}`);
     await expect(page.getByRole("heading", { level: 1, name: book.title, exact: true })).toBeVisible();
-    await expect(page.getByText("This library has no chapter order. Open Settings to check for a library update.")).toBeVisible();
+    await expect(page.getByText("This library has no chapter order.", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Book unavailable" })).toHaveCount(0);
+    const link = page.getByRole("link", { name: "Check now for updates in About", exact: true });
+    await expect(link).toHaveAttribute("href", "#/settings/about");
+    await capture(page, "old-library");
+    await link.click();
+    await expect(page).toHaveURL(/#\/settings\/about$/);
+    await expect(page.getByRole("button", { name: "Check now", exact: true })).toBeEnabled();
+    for (const [address, notice] of [
+      [`#/browse/book/${encodeURIComponent(book.id)}/chapter`, "This library has no chapter order."],
+      ["#/spells", "This library has no spell lists."],
+      ["#/lists/occult-rituals", "This library does not have this list."],
+      ["#/feats/chains", "This library has no feat chains."],
+    ]) {
+      await page.goto(address);
+      await expect(page.getByText(notice, { exact: true }), address).toBeVisible();
+      await expect(link, address).toHaveAttribute("href", "#/settings/about");
+    }
   } finally {
     variant.cleanup();
   }
@@ -376,7 +428,7 @@ test("An unknown entry says so in plain words and offers a search, not Settings"
   expect(text).not.toContain("ref/");
   expect(text).not.toMatch(DEVELOPER_WORDS);
   expect(text).not.toMatch(OLD_STATE_WORDS);
-  await expect(main.getByRole("link", { name: "Open Settings" })).toHaveCount(0);
+  await expect(main.locator('a[href^="#/settings"]')).toHaveCount(0);
   await expect(main.getByRole("link", { name: "Search for it", exact: true })).toHaveAttribute(
     "href",
     "#/search?q=does%20not%20exist",

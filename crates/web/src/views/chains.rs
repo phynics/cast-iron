@@ -146,7 +146,9 @@ pub fn FeatChains() -> impl IntoView {
     set_title("Feat chains");
     let library = use_library();
     let loaded = local_resource(async move {
-        let revisions = library.revisions().await.ok().flatten()?;
+        let Some(revisions) = library.revisions().await? else {
+            return Ok::<_, crate::library::LibraryError>(None);
+        };
         let graph = Shared::from_rc(revisions.graph());
         let lines = library
             .feat_prerequisites()
@@ -160,27 +162,23 @@ pub fn FeatChains() -> impl IntoView {
                 sort_key(&title_of(&library, &a.id)).cmp(&sort_key(&title_of(&library, &b.id)))
             })
         });
-        Some(Shared::new(Chains {
+        Ok(Some(Shared::new(Chains {
             library,
             graph,
             revisions: Shared::from_rc(revisions),
             lines,
             heads,
             index: OnceCell::new(),
-        }))
+        })))
     });
     let body = move || {
         let status = match loaded.get() {
             None => view! {
                 <p class="muted list-count" role="status" aria-live="polite">"Loading feat chains…"</p>
             }.into_any(),
-            Some(None) => view! {
-                <p class="notice">
-                    "This library has no feat chains. It was installed before they existed. "
-                    "Open Settings and check for a library update."
-                </p>
-            }.into_any(),
-            Some(Some(chains)) => return browser(chains),
+            Some(Err(error)) => super::util::unreadable(error.to_string()),
+            Some(Ok(None)) => super::util::old_library("This library has no feat chains."),
+            Some(Ok(Some(chains))) => return browser(chains),
         };
         view! { {crumbs()}<h1 tabindex="-1">"Feat chains"</h1>{status} }.into_any()
     };

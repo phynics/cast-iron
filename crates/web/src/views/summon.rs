@@ -11,7 +11,7 @@ use super::live_list::{Facets, with_choices};
 use super::name_filter::{FILTER_BY_NAME, name_input};
 use super::tool::{self, Close, Sheet, Sheets, derive, on};
 use super::util::{Shared, local_resource};
-use crate::library::{Library, use_library};
+use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{FacetValue, RowFacets};
 use crate::route::Route;
 use crate::summon::{self, Choice, Plan, Row, Spell, Stats};
@@ -122,8 +122,11 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
                 let list = move || {
                     loaded.with(|result| match result {
                         None => view! {<p role="status">"Reading summon lists…"</p>}.into_any(),
-                        Some(Err(message)) => view! {<p role="alert">{*message}</p>}.into_any(),
-                        Some(Ok(items)) => list(cast, items.clone(), menus),
+                        Some(Err(error)) => super::util::unreadable(error.to_string()),
+                        Some(Ok(None)) => view! {
+                            <p role="alert">"Check the printed spell. Its list format is unavailable in this library."</p>
+                        }.into_any(),
+                        Some(Ok(Some(items))) => list(cast, items.clone(), menus),
                     })
                 };
                 let frame = sheets.frame(
@@ -174,24 +177,18 @@ struct Item {
     problem: &'static str,
 }
 
-async fn load(lib: Library, spell: Spell) -> Result<Vec<Item>, &'static str> {
-    let base = lib
-        .entry(&spell.base())
-        .await
-        .map_err(|_| "This library could not read the level I spell.")?;
-    let rows = spell
-        .rows(&base.body)
-        .ok_or("Check the printed spell. Its list format is unavailable in this library.")?;
+async fn load(lib: Library, spell: Spell) -> Result<Option<Vec<Item>>, LibraryError> {
+    let base = lib.entry(&spell.base()).await?;
+    let Some(rows) = spell.rows(&base.body) else {
+        return Ok(None);
+    };
     let ids = rows
         .iter()
         .flat_map(|r| &r.ids)
         .filter(|id| lib.is_entry_active(id))
         .cloned()
         .collect::<Vec<_>>();
-    let read = lib
-        .read_entries(&ids, summon::sets)
-        .await
-        .map_err(|_| "Could not read the creature statistics. Check the installed library.")?;
+    let read = lib.read_entries(&ids, summon::sets).await?;
     let mut items = vec![];
     for row in rows {
         let mut problem = "";
@@ -249,7 +246,7 @@ async fn load(lib: Library, spell: Spell) -> Result<Vec<Item>, &'static str> {
             });
         }
     }
-    Ok(items)
+    Ok(Some(items))
 }
 
 const ABILITIES: [&str; 18] = [

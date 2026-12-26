@@ -669,14 +669,14 @@ export function buildLibraryWithEntryPatch(
  * A manifest overlay that leaves out `books.json`, so the client installs a library with no
  * book order. The legacy `#/browse/source/<id>` route then renders its kind groups instead of
  * the book doorway, which lets the acceptance test compare the header against those links.
- * The content version stays the same, so the unchanged files keep coming from dist.
+ * Recovery tests also omit other indexes that older libraries lack. The content version
+ * stays the same, so the unchanged files keep coming from dist.
  */
-export function buildLibraryWithoutBooks() {
+export function buildLibraryWithoutBooks(...otherIndexes: string[]) {
   const old = distManifest();
-  const isBooks = (f: ManifestFile) => logicalPath(f).endsWith("/books.json");
-  const books = old.files.filter(isBooks);
-  const files = old.files.filter((f) => !isBooks(f));
-  const total_bytes = old.total_bytes - books.reduce((n, f) => n + f.bytes, 0);
+  const omitted = new Set(["books.json", ...otherIndexes].map((name) => findLibraryFile(old, name)));
+  const files = old.files.filter((file) => !omitted.has(file));
+  const total_bytes = files.reduce((sum, file) => sum + file.bytes, 0);
   const manifest = { ...old, total_bytes, files };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cast-iron-e2e-no-books-"));
   fs.mkdirSync(path.join(dir, "content"), { recursive: true });

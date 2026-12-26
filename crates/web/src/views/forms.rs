@@ -54,12 +54,8 @@ pub fn page(spell: Spell, id: Option<EntryId>) -> impl IntoView {
             <h1 tabindex="-1">{title}</h1>
             {move || forms.with(|loaded| match loaded {
                 None => view! { <p role="status">"Loading forms…"</p> }.into_any(),
-                Some(Err(error)) => view! { <p role="alert" class="error">{error.to_string()}</p> }.into_any(),
-                Some(Ok(None)) => view! {
-                    <p class="notice">"This library has no animal form list. "
-                        <a href=Route::About.href()>"Check for a library update"</a>
-                    </p>
-                }.into_any(),
+                Some(Err(error)) => super::util::unreadable(error.to_string()),
+                Some(Ok(None)) => super::util::old_library("This library has no animal form list."),
                 Some(Ok(Some(forms))) => match &id {
                     None => list(&library, forms, spell),
                     Some(id) => forms.iter().find(|f| &f.id == id)
