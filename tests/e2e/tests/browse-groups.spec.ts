@@ -1512,9 +1512,51 @@ test("NPCs can be listed alone and left out, and a filter counts the creatures t
   await expect(note).toBeHidden();
 });
 
-test("CR 3 to 6 leaves Corpse Cat out of the results and links to its entry", async ({ page }) => {
+test("Search, Creatures and Add creatures find air elemental offline and restore the result on Back", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  const query = "air elemental";
+  const target = corpusEntry("creature", "Elemental, Air, Large");
+  const href = `#/entry/${target.id}`;
+  const returnToResult = async (area: string) => {
+    const link = page.locator(`${area} a[href="${href}"]`).first();
+    await expect(link).toBeVisible();
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => hashOf(page)).toBe(href);
+    await expect(page.getByTestId("entry-title")).toBeVisible();
+    await page.goBack();
+    await expect(link).toBeInViewport();
+    await expect(link).toBeFocused();
+  };
+  await page.goto("#/");
+  await openSearch(page, { keyboard: true });
+  await searchField(page).fill(query);
+  await waitResults(page, query);
+  await returnToResult(".results");
+  await expect(searchField(page)).toHaveValue(query);
+  await leaveSearch(page);
+
+  const field = page.locator("main").getByRole("searchbox", { name: "Find by name" });
+  await page.goto("#/browse/kind/creature");
+  await field.fill(query);
+  await returnToResult("main .entry-list");
+  await expect(field).toHaveValue(query);
+
+  await page.goto("#/quick/encounter");
+  await page.getByRole("button", { name: "Add a creature" }).click();
+  await field.fill(query);
+  await page.getByRole("button", { name: `${target.title}: one more`, exact: true }).click();
+  await returnToResult(".encounter-found");
+  await expect(field).toHaveValue(query);
+  await expect(page.getByRole("spinbutton", { name: target.title, exact: true })).toHaveValue("1");
+});
+
+test("Undead or aberrations at CR 3 to 6 in one phone draft, with a link to unrated Corpse Cat", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
+  await waitControlled(page);
   await page.context().setOffline(true);
   const types = [...ofCreatureType("undead"), ...ofCreatureType("aberration")];
   const wanted = types.filter(entry => hasCr(entry, 3, 6));
@@ -1522,7 +1564,34 @@ test("CR 3 to 6 leaves Corpse Cat out of the results and links to its entry", as
   expect(missing.map(entry => entry.title)).toEqual(["Corpse Cat"]);
   const typesOnly = "#/browse/kind/creature?facet=creature_type:undead&facet=creature_type:aberration";
   const filtered = typesOnly + "&facet=cr:3&facet=cr:4&facet=cr:5&facet=cr:6";
-  await page.goto(filtered);
+  const start = "#/browse/kind/creature";
+  await page.goto(start);
+  const main = page.locator("main");
+  const sheet = page.locator(".tool-sheet:not([hidden])");
+  const apply = async (n: number) => {
+    await sheet.getByRole("button", { name: `Show ${count(n)} creatures`, exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(listCount(page)).toHaveText(narrowed(n));
+  };
+  const type = main.getByRole("button", { name: /^Type: / });
+  const cr = creatureCrButton(page);
+  await type.click();
+  await expect(sheet.getByText("A creature can match any selected type.")).toBeVisible();
+  const undead = sheet.getByRole("checkbox", { name: /^Type Undead, / });
+  const aberration = sheet.getByRole("checkbox", { name: /^Type Aberration, / });
+  await undead.check();
+  await aberration.check();
+  await expect(undead).toBeChecked();
+  await sheet.locator(".named-field").filter({ hasText: "CR" }).click();
+  await expect(sheet.getByText("Choose the first and last ratings to include everything between them.")).toBeVisible();
+  await sheet.getByRole("button", { name: /^CR 3, / }).click();
+  await sheet.getByRole("button", { name: /^CR 6, / }).click();
+  await expect(sheet.locator('.cr-cell[aria-pressed="true"] > span:first-child')).toHaveText(["3", "4", "5", "6"]);
+  await expect.poll(() => hashOf(page)).toBe(start);
+  await apply(wanted.length);
+  await expect.poll(() => hashOf(page)).toBe(filtered);
+  await expect(main.getByText("Undead or Aberration", { exact: true })).toBeVisible();
+  await expect(cr).toHaveAccessibleName("CR: 3 to 6");
   const note = page.locator("main .list-note");
   await expect(note).toHaveText("Corpse Cat has no CR in the library.");
   await expect.poll(() => rowIds(page)).toEqual(wanted.map(entry => entry.id).sort());
@@ -1532,8 +1601,20 @@ test("CR 3 to 6 leaves Corpse Cat out of the results and links to its entry", as
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe(filtered);
   await expect(link).toBeVisible();
-  await page.goto(typesOnly + "&name=corpse");
+  // Changing a type leaves CR alone. Back restores both types.
+  await type.click();
+  await aberration.uncheck();
+  await apply(wanted.filter(entry => entry.fields.creature_type === "undead").length);
+  await expect(cr).toHaveAccessibleName("CR: 3 to 6");
+  await expect(type).toHaveAccessibleName("Type: Undead");
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe(filtered);
+  await cr.click();
+  await sheet.getByRole("button", { name: "Clear", exact: true }).click();
+  await apply(types.length);
+  await expect.poll(() => hashOf(page)).toBe(typesOnly);
   await expect(note).toBeHidden();
+  await main.getByRole("searchbox", { name: "Find by name" }).fill("corpse");
   await expect(page.locator(`.entry-list a[href="#/entry/${missing[0].id}"]`)).toBeVisible();
 });
 
@@ -1976,13 +2057,27 @@ const lowestLiveHeight = (page: Page, rows: string) =>
       row.scrollIntoView({ block: "center" });
       const box = row.getBoundingClientRect();
       const link = row.querySelector("a");
-      for (const x of [box.left + 4, box.left + box.width / 2, box.right - 4]) {
-        let live = 0;
-        for (let y = box.top + 0.5; y < box.bottom; y++) {
-          if (document.elementFromPoint(x, y)?.closest("a") === link) live++;
+      const measure = (target: Element, left: number, right: number) => {
+        for (const x of [left + 4, (left + right) / 2, right - 4]) {
+          let live = 0;
+          for (let y = box.top + 0.5; y < box.bottom; y++) {
+            if (document.elementFromPoint(x, y)?.closest("a, button") === target) live++;
+          }
+          lowest = Math.min(lowest, live);
         }
-        lowest = Math.min(lowest, live);
+      };
+      // The archetype cart has its own target. Beside the name it occupies the
+      // row's end padding. Under the name the link still spans the full width.
+      const cart = row.querySelector(".alt-btn");
+      let end = box.right;
+      if (cart) {
+        const button = cart.getBoundingClientRect();
+        measure(cart, button.left, button.right);
+        if (getComputedStyle(cart).position === "absolute") {
+          end -= parseFloat(getComputedStyle(row).paddingInlineEnd);
+        }
       }
+      measure(link!, box.left, end);
     }
     return lowest;
   });
@@ -2007,6 +2102,7 @@ for (const width of [320, 390, 1280]) {
     // The archetype and option rows of a class page are the same target.
     await page.goto("#/entry/ref/class/rogue?s=archetypes");
     await expect(page.locator(".arch-rows > li").first()).toBeVisible();
+    await expect(page.locator(".arch-rows .alt-btn").first()).toBeVisible();
     expect(await lowestLiveHeight(page, ".arch-rows > li")).toBeGreaterThanOrEqual(44);
     await page.goto("#/entry/ref/class/rogue?s=options&group=rogue-talent");
     await expect(page.locator(".opt-rows > li").first()).toBeVisible();
